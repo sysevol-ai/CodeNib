@@ -48,9 +48,19 @@ def apply_prune_policy(target, exemptions: list[str], policy_sha256: str) -> Non
     The external evaluator still validates the original frozen repo config,
     runtime policy and snapshot. Only its grading-time START guard is changed.
     All source/test exclusions, extensions and keep rules remain authoritative.
+
+    ``residue_prune_policy_source`` is left as the evaluator resolved it: the
+    evaluator checks that a pinned repo config's capture filter matches only
+    when that source is ``repo-config-pinned``. The grading policy is recorded
+    through the effective policy digest and CodeNib's grading receipt instead.
     """
     if exemptions and not target.residue_prune_enabled:
         raise ValueError("grading exemption requires enabled source-residue pruning")
+    if list(target.prune_start_guard_exempt or []):
+        raise ValueError(
+            "repo config already declares START-guard exemptions; "
+            "a grading policy would replace them"
+        )
     metadata_sha = hashlib.sha256(
         (target.workspace_root / "metadata.json").read_bytes()
     ).hexdigest()
@@ -65,11 +75,9 @@ def apply_prune_policy(target, exemptions: list[str], policy_sha256: str) -> Non
         ).encode()
     ).hexdigest()
     target.prune_start_guard_exempt = exemptions
-    target.residue_prune_policy_source = "codenib-explicit-grading-policy"
     target.residue_prune_policy_sha256 = effective_sha
     target._eval_meta.update(
         residue_prune_start_guard_exempt=exemptions,
-        residue_prune_policy_source=target.residue_prune_policy_source,
         residue_prune_policy_sha256=effective_sha,
     )
 

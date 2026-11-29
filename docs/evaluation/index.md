@@ -262,7 +262,10 @@ exemption. The JSON contains `schema_version: 1` and
 `prune_start_guard_exempt: ["db/migrations"]`. Its hash is included in the grading
 identity. This changes which evaluator-added files survive reconstruction while
 retaining the snapshot's original config binding, source/test partition,
-extension rules and keep list. Use the same explicit policy for every condition.
+extension rules and keep list. The evaluator's own checks still run, including
+the check that a pinned config matches the snapshot's capture filter. A config
+that already lists its own exemptions is refused rather than overridden. Use
+the same explicit policy for every condition.
 
 ??? note "Integration scope and evaluation policy"
     Snapshot grading was checked on one saved Navidrome submission through the
