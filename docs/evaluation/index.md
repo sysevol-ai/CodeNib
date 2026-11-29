@@ -256,6 +256,14 @@ and `--runtime-policy-mode` together. The policy and workspace metadata hashes
 become part of the grading identity; the evaluator continues to enforce the
 snapshot's original bindings.
 
+For re-scoring a snapshot whose frozen repository config owns pruning settings,
+use `--grading-prune-policy POLICY.json` to declare a grading-only START-guard
+exemption. The JSON contains `schema_version: 1` and
+`prune_start_guard_exempt: ["db/migrations"]`. Its hash is included in the grading
+identity. This changes which evaluator-added files survive reconstruction while
+retaining the snapshot's original config binding, source/test partition,
+extension rules and keep list. Use the same explicit policy for every condition.
+
 ??? note "Integration scope and evaluation policy"
     Snapshot grading was checked on one saved Navidrome submission through the
     external Docker evaluator. Native CodeNib agent execution is still pending.

@@ -308,6 +308,7 @@ benchmarks:
     modules:
       - codenib/eval/benchmarks/swe_milestone_runner.py
       - codenib/eval/benchmarks/swe_milestone_harness.py
+      - codenib/eval/benchmarks/swe_milestone_evaluator.py
 
   - id: deepswe
     name: DeepSWE

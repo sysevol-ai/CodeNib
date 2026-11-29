@@ -71,6 +71,7 @@ def score_snapshot(
     allow_legacy: bool = False,
     runtime_policy: Path | None = None,
     runtime_policy_mode: str | None = None,
+    grading_prune_policy: Path | None = None,
 ) -> dict:
     """Grade in a new directory and retain command, policy and artifact hashes.
 
@@ -97,6 +98,8 @@ def score_snapshot(
     }
     if runtime_policy is not None:
         inputs["runtime_policy"] = runtime_policy.resolve()
+    if grading_prune_policy is not None:
+        inputs["grading_prune_policy"] = grading_prune_policy.resolve()
     before = {name: file_sha256(path) for name, path in inputs.items()}
     policy = {
         "repo_config_sha256": before["repo_config"],
@@ -107,6 +110,8 @@ def score_snapshot(
         "runtime_policy_mode": runtime_policy_mode,
         "workspace_metadata_sha256": before["workspace_metadata"],
     }
+    if grading_prune_policy is not None:
+        policy["grading_prune_policy_sha256"] = before["grading_prune_policy"]
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=False)
     result_path = output_dir / "evaluation_result.json"
@@ -145,6 +150,16 @@ def score_snapshot(
                 before["runtime_policy"],
                 "--runtime-policy-mode",
                 runtime_policy_mode,
+            ]
+        )
+    if grading_prune_policy is not None:
+        command[2] = "codenib.eval.benchmarks.swe_milestone_evaluator"
+        command.extend(
+            [
+                "--grading-prune-policy",
+                str(inputs["grading_prune_policy"]),
+                "--grading-prune-policy-sha256",
+                before["grading_prune_policy"],
             ]
         )
     receipt = {

@@ -135,6 +135,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     score.add_argument("--allow-partial-build-reports", action="store_true")
     score.add_argument("--allow-legacy-snapshot", action="store_true")
     score.add_argument("--runtime-policy", type=Path)
+    score.add_argument("--grading-prune-policy", type=Path)
     score.add_argument(
         "--runtime-policy-mode", choices=["protected", "unprotected", "absent"]
     )
@@ -163,6 +164,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             allow_legacy=args.allow_legacy_snapshot,
             runtime_policy=args.runtime_policy,
             runtime_policy_mode=args.runtime_policy_mode,
+            grading_prune_policy=args.grading_prune_policy,
         )
         identity = evaluator_identity(receipt["evaluator_commit"], receipt["settings"])
         output = summarize_result(
