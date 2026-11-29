@@ -76,6 +76,19 @@ describe("buildWikiGraph", () => {
     expect(colors.get("p8")).toBe(NEUTRAL_COLOR);
     expect(colors.get("p9")).toBe(NEUTRAL_COLOR);
   });
+
+  it("gives the areas the main path enters their hues first", () => {
+    const many = [page("overview"), ...Array.from({ length: 10 }, (_, index) => page(`p${index}`))];
+    const map = { available: true, areas: [], links: [], colour_first: ["p9", "p8"] };
+    const { colors } = buildWikiGraph(many, map);
+    expect(colors.get("p8")).not.toBe(NEUTRAL_COLOR);
+    expect(colors.get("p9")).not.toBe(NEUTRAL_COLOR);
+    // Two areas off the path give up their hues; hues still run in outline order.
+    expect(colors.get("p6")).toBe(NEUTRAL_COLOR);
+    expect(colors.get("p7")).toBe(NEUTRAL_COLOR);
+    expect(colors.get("p0")).toBe(AREA_COLORS[0]);
+    expect(colors.get("p9")).toBe(AREA_COLORS[7]);
+  });
 });
 
 describe("neighborhood", () => {
@@ -101,5 +114,17 @@ describe("labelLines", () => {
   it("leaves one unbreakable word whole", () => {
     const word = "x".repeat(40);
     expect(labelLines(word)).toEqual([word]);
+  });
+});
+
+describe("neutral groups", () => {
+  it("draws a catch-all group grey without taking an area colour", () => {
+    const pages = [
+      { id: "other", title: "Other", children: [] },
+      { id: "a", title: "A", children: [] },
+    ];
+    const graph = buildWikiGraph(pages, null, new Set(["other"]));
+    expect(graph.colors.get("other")).toBe(NEUTRAL_COLOR);
+    expect(graph.colors.get("a")).toBe(AREA_COLORS[0]);
   });
 });

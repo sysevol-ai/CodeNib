@@ -148,6 +148,22 @@ export async function fetchRepos(
   }
 }
 
+/**
+ * True when the backend said this repository has no such optional artifact
+ * (walkthroughs, visual evidence, the code-activity overlay). Its route would
+ * answer 404, which the browser reports as an error, so the Wiki skips the
+ * request. An unknown answer, or a list that could not be read, still asks.
+ */
+export async function knownAbsent(repoId: string, artifact: string): Promise<boolean> {
+  if (isStaticRuntime()) return false;
+  try {
+    const repo = (await fetchRepos()).find((item) => item.id === repoId);
+    return repo?.capabilities?.[artifact] === false;
+  } catch {
+    return false;
+  }
+}
+
 export interface WikiPageRef {
   id: string;
   title: string;
@@ -321,6 +337,8 @@ export interface WikiVisualNode {
   label: string;
   detail: string;
   evidence: string[];
+  /** The map area its first cited source is in, when one holds it. */
+  area?: { id: string; title: string; evidence?: string };
   kind?:
     | "external"
     | "frontend"
@@ -582,6 +600,7 @@ export async function fetchWikiVisualEvidence(
   opts: { signal?: AbortSignal } = {},
 ): Promise<WikiVisualEvidence | null> {
   if (isStaticRuntime()) return null;
+  if (await knownAbsent(repoId, "visual_evidence")) return null;
   const response = await fetch(
     `${API_BASE}/api/repos/${encodeURIComponent(repoId)}/visual-evidence`,
     { signal: opts.signal },
@@ -917,6 +936,37 @@ export interface WikiAreaMap {
   areas: WikiArea[];
   links: WikiAreaLink[];
   reason?: "outline_pending" | "graph_unavailable" | "no_cross_area_calls" | null;
+  /** The areas the Overview's main path enters: they take the hues first. */
+  colour_first?: string[];
+}
+
+/** A definition the index recorded, as the jump palette lists it. */
+export interface SymbolMatch {
+  name: string;
+  kind: string;
+  file: string;
+  /** 1-based, like citations. */
+  line: number;
+  end_line: number | null;
+  /** The Wiki page, top-level areas first, that cites this definition's file. */
+  page?: { id: string; title: string } | null;
+}
+
+/** Functions, methods and classes named like *query*. A published Wiki has
+ *  no index to ask, so it finds none. */
+export async function searchSymbols(
+  repoId: string,
+  query: string,
+  options: { signal?: AbortSignal; limit?: number } = {},
+): Promise<{ available: boolean; symbols: SymbolMatch[] }> {
+  if (isStaticRuntime()) return { available: false, symbols: [] };
+  const params = new URLSearchParams({ q: query, limit: String(options.limit ?? 12) });
+  const res = await fetch(
+    `${API_BASE}/api/repos/${encodeURIComponent(repoId)}/symbols?${params}`,
+    { signal: options.signal },
+  );
+  if (!res.ok) throw new Error(`Failed to search symbols (${res.status})`);
+  return res.json();
 }
 
 // How the wiki's top-level areas call each other in the indexed graph.
@@ -1022,8 +1072,10 @@ export function fetchCodeActivity(repoId: string): Promise<CodeActivityOverlay |
   const url = isStaticRuntime()
     ? staticDataUrl("repos", repoId, "threads.json")
     : `${API_BASE}/api/repos/${encodeURIComponent(repoId)}/threads`;
-  const request = fetch(url)
+  const request = knownAbsent(repoId, "code_activity")
+    .then((absent) => (absent ? null : fetch(url)))
     .then(async (res) => {
+      if (!res) return null;
       if (!res.ok) {
         // Only 404 says there is no overlay; another status may pass.
         if (res.status !== 404) codeActivityRequests.delete(repoId);
@@ -1054,8 +1106,12 @@ export function fetchWalkthroughs(repoId: string): Promise<WalkthroughSet | null
   if (isStaticRuntime()) return Promise.resolve(null);
   const cached = walkthroughRequests.get(repoId);
   if (cached) return cached;
-  const request = fetch(`${API_BASE}/api/repos/${encodeURIComponent(repoId)}/walkthroughs`)
+  const request = knownAbsent(repoId, "walkthroughs")
+    .then((absent) =>
+      absent ? null : fetch(`${API_BASE}/api/repos/${encodeURIComponent(repoId)}/walkthroughs`),
+    )
     .then(async (res) => {
+      if (!res) return null;
       if (!res.ok) {
         // Only 404 says there are none; another status may pass.
         if (res.status !== 404) walkthroughRequests.delete(repoId);

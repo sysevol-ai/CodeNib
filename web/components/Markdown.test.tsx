@@ -142,7 +142,10 @@ describe("Markdown reading hierarchy", () => {
         {"## Retrieval\n\n*With memory built, the method retrieves context.* [E1](#evidence-E1)\n\nA *named* term stays italic."}
       </Markdown>,
     );
-    expect(html).toContain('<p class="md-bridge">With memory built, the method retrieves context.');
+    // The last word and its source share one unbreakable span.
+    expect(html).toContain(
+      '<p class="md-bridge">With memory built, the method retrieves <span class="cite-tail">context.<span class="cite-group"',
+    );
     expect(html).not.toContain("<em>With memory built");
     expect(html).toContain("<em>named</em>");
   });
@@ -166,5 +169,18 @@ describe("Markdown reading hierarchy", () => {
     expect(html).toContain("formatter&lt;…&gt;.parse()");
     expect(html).toContain("detail.parse_arg_id()");
     expect(html).not.toContain("type-parameter");
+  });
+});
+
+describe("Markdown punctuation after code", () => {
+  it("keeps a short name and its full stop on one line", () => {
+    const html = renderToStaticMarkup(<Markdown>{"Passes them on with the method `get`. Then it returns."}</Markdown>);
+    expect(html).toContain('<span class="md-glue"><code>get</code>.</span> Then it returns.');
+  });
+
+  it("leaves a long name free to break where it needs to", () => {
+    const long = "fmt.detail.dragonbox.shorter_interval_case";
+    const html = renderToStaticMarkup(<Markdown>{`It calls \`${long}\`.`}</Markdown>);
+    expect(html).not.toContain("md-glue");
   });
 });

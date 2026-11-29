@@ -14,6 +14,7 @@ import {
   type WikiAreaMap,
   type WikiPageRef,
 } from "@/lib/api";
+import { routeFromJourney, type MapRoute } from "@/lib/mapRoute";
 import { extractJourney, splitWikiMarkdown, type Journey } from "@/lib/wikiPresentation";
 
 /** Repositories whose traced path lands in a named area at every step, one
@@ -32,17 +33,31 @@ export interface Loaded {
   journey: Journey | null;
 }
 
-type LoadedGraph = Pick<Loaded, "id" | "map" | "pages">;
+type LoadedGraph = Pick<Loaded, "id" | "map" | "pages"> & { route: MapRoute | null };
 
 const graphCache = new Map<string, Promise<LoadedGraph>>();
 
-/** What the home map draws: the areas and the page tree, nothing per page. */
+/** What the home map draws: the areas, the page tree and the Overview's main
+ *  path. A missing Overview only leaves the path out. */
 function loadRepoGraph(id: string): Promise<LoadedGraph> {
   let pending = graphCache.get(id);
   if (!pending) {
-    pending = Promise.all([fetchWikiAreaMap(id), fetchWikiTree(id, { cachedOnly: true })]).then(
-      ([map, tree]) => ({ id, map, pages: tree.pages }),
-    );
+    pending = Promise.all([
+      fetchWikiAreaMap(id),
+      fetchWikiTree(id, { cachedOnly: true }),
+      fetchWikiPage(id, "overview", { materializeMedia: false }).catch(() => null),
+    ]).then(([map, tree, overview]) => ({
+      id,
+      map,
+      pages: tree.pages,
+      route: overview
+        ? routeFromJourney(
+            extractJourney(splitWikiMarkdown(overview.markdown || "").body).journey,
+            overview.citations,
+            map.areas.map((area) => area.id),
+          )
+        : null,
+    }));
     pending.catch(() => graphCache.delete(id));
     graphCache.set(id, pending);
   }
@@ -76,14 +91,17 @@ export function loadRepoMap(id: string): Promise<Loaded> {
 /** The home page's live map: one indexed repository at a time, drawn the way
  *  its Wiki draws it. */
 export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
-  const available = HOME_MAP_REPOS.filter(
-    (item) => repos.length === 0 || repos.some((repo) => repo.id === item.id),
-  );
-  const [selected, setSelected] = useState(available[0]?.id ?? HOME_MAP_REPOS[0].id);
+  // Only repositories this backend serves: a map is never requested for a
+  // repository it does not have.
+  const available = HOME_MAP_REPOS.filter((item) => repos.some((repo) => repo.id === item.id));
+  const [chosen, setSelected] = useState<string | null>(null);
+  const selected =
+    chosen && available.some((item) => item.id === chosen) ? chosen : (available[0]?.id ?? null);
   const [loaded, setLoaded] = useState<LoadedGraph | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!selected) return;
     let cancelled = false;
     setFailed(false);
     loadRepoGraph(selected)
@@ -110,6 +128,18 @@ export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
   const repo = repos.find((item) => item.id === selected) ?? null;
   const showing = loaded && loaded.id === selected ? loaded : null;
 
+  // Before the repository list arrives, or when none of the prepared maps is
+  // served here, there is nothing to draw.
+  if (!selected) {
+    return repos.length ? null : (
+      <div className="home-map">
+        <div className="home-map-placeholder" role="status">
+          <span>Loading the map…</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="home-map">
       <div className="home-map-tabs" role="tablist" aria-label="Choose a repository">
@@ -133,6 +163,7 @@ export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
           repoName={repo?.repo ?? showing.id.replace("__", "/")}
           pages={showing.pages}
           map={showing.map}
+          route={showing.route}
           wikiHref={`/${encodeURIComponent(showing.id)}`}
           onPick={(page) => navigate(`/${encodeURIComponent(showing.id)}?p=${encodeURIComponent(page)}`)}
         />

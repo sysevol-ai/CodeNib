@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 
 import "./RepoPoster.css";
 
@@ -15,7 +16,9 @@ import {
 } from "@/lib/api";
 import { breakableCode } from "@/lib/breakable";
 import { ghFileUrl } from "@/lib/github";
+import { NEUTRAL_COLOR } from "@/lib/wikiGraph";
 import {
+  ATLAS_MORE,
   layoutAtlas,
   layoutPoster,
   posterMode,
@@ -65,13 +68,66 @@ const SVG_STYLE_PROPS = [
   "font-variant-numeric",
 ];
 
+/** A computed colour as plain rgba(): an exported image's canvas reads
+ *  color-mix() and color(srgb …) as black, so each is painted once on a
+ *  pixel and read back. */
+const plainColor = (() => {
+  let context: CanvasRenderingContext2D | null = null;
+  const cache = new Map<string, string>();
+  return (value: string): string => {
+    const text = value.trim();
+    if (!text || text === "none" || /^(rgba?\(|#|transparent$|currentcolor$|url\()/i.test(text)) return value;
+    const known = cache.get(text);
+    if (known) return known;
+    context ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (!context) return value;
+    // The page resolves color-mix() first; the canvas then reads what the
+    // page computed (Chromium's canvas does not parse color-mix itself).
+    const probe = document.createElement("span");
+    probe.style.color = text;
+    probe.style.display = "none";
+    document.body.appendChild(probe);
+    const resolved = getComputedStyle(probe).color || text;
+    probe.remove();
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = resolved;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    const plain = `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+    cache.set(text, plain);
+    return plain;
+  };
+})();
+const COLOR_PROPS = new Set(["fill", "stroke", "color", "stop-color", "background-color", "border-color"]);
+
 function inlineSvgStyles(root: Element): () => void {
-  const saved: Array<[Element, string | null]> = [];
+  // Every value is read before any is written: writing first would drop a
+  // group's --area before its boxes are read, and they would export black.
+  // Written values are appended, so custom properties stay in place.
+  const writes: Array<[Element, string]> = [];
   for (const el of root.querySelectorAll("svg *")) {
     const computed = getComputedStyle(el);
-    saved.push([el, el.getAttribute("style")]);
-    const inline = SVG_STYLE_PROPS.map((prop) => `${prop}:${computed.getPropertyValue(prop)}`).join(";");
-    el.setAttribute("style", inline);
+    const inline = SVG_STYLE_PROPS.map((prop) => {
+      const value = computed.getPropertyValue(prop);
+      return `${prop}:${COLOR_PROPS.has(prop) ? plainColor(value) : value}`;
+    }).join(";");
+    writes.push([el, inline]);
+  }
+  // The poster's own boxes and text outside the drawing, the same way.
+  for (const el of [root, ...root.querySelectorAll(":not(svg *)")]) {
+    if (!(el instanceof HTMLElement)) continue;
+    const computed = getComputedStyle(el);
+    const colors = ["color", "background-color", "border-top-color", "border-bottom-color", "border-left-color", "border-right-color"]
+      .map((prop) => `${prop}:${plainColor(computed.getPropertyValue(prop))}`)
+      .join(";");
+    writes.push([el, colors]);
+  }
+  const saved: Array<[Element, string | null]> = [];
+  for (const [el, inline] of writes) {
+    const original = el.getAttribute("style");
+    saved.push([el, original]);
+    el.setAttribute("style", original ? `${original};${inline}` : inline);
   }
   return () => {
     for (const [el, style] of saved) {
@@ -141,7 +197,7 @@ function EdgeCallout({
         </button>
       </div>
       <div className="poster-callout-meta">
-        {number.format(edge.weight)} recorded references
+        {plural(edge.weight, "recorded reference")}
         {edge.calls !== edge.weight && <> · {number.format(edge.calls)} distinct pairs</>}
       </div>
       {link && (
@@ -196,6 +252,12 @@ function EdgeCallout({
  * between them, with the traced entry path played along it. Everything drawn
  * comes from the code index; the model wrote none of it.
  */
+const counted = new Intl.NumberFormat("en-US");
+/** "1 file", "12 files": one wording for every count the poster prints. */
+function plural(count: number, noun: string): string {
+  return `${counted.format(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export default function RepoPoster({
   repoId,
   repo,
@@ -212,6 +274,10 @@ export default function RepoPoster({
   wikiHref,
   at,
   titleAs: Title = "h2",
+  colors,
+  pathLabel = "Traced call path",
+  roles = false,
+  capture,
 }: {
   repoId: string;
   repo: RepoInfo | null;
@@ -238,12 +304,72 @@ export default function RepoPoster({
   at?: number;
   /** "h1" where the poster opens a page and nothing above it names the page. */
   titleAs?: "h1" | "h2";
+  /** Each area's colour on the Wiki map, so the poster keys the Overview's
+   *  coloured path; without it the poster keeps its own palette. */
+  colors?: Map<string, string>;
+  /** What the marked path is: traced calls, or the architecture's parts. */
+  pathLabel?: string;
+  /** The path's stops are named parts in words, not calls. */
+  roles?: boolean;
+  /** Internal: this is the offscreen copy a saved image is drawn from; it
+   *  hands its root over once laid out. */
+  capture?: (node: HTMLElement) => void;
 }) {
   // "card": the static 1200x630 link-preview image; no motion, no controls.
   const card = variant === "card";
   const hero = variant === "hero" || card;
   const stages = journey?.stages ?? [];
-  const stageAreas = useMemo(() => journeyAreas(stages, pages), [stages, pages]);
+  // How many Wiki pages an area holds, itself included.
+  const pagesIn = (areaId: string): number => {
+    const count = (list: WikiPageRef[]): number =>
+      list.reduce((sum, page) => sum + 1 + count(page.children ?? []), 0);
+    const area = pages.find((page) => page.id === areaId);
+    return area ? count([area]) : 0;
+  };
+  // The stop numbers of an area listed outside the drawing, as its box's
+  // tags would show them.
+  // A listed name with its stop numbers: the last word and the numbers
+  // never part, so a number cannot drop onto a line of its own.
+  const nameWithStops = (title: string, areaId: string) => {
+    const badges = stopBadges(areaId);
+    if (!badges) return title;
+    const cut = title.lastIndexOf(" ") + 1;
+    return (
+      <>
+        {title.slice(0, cut)}
+        <span className="poster-name-tail">
+          {title.slice(cut)}
+          {badges}
+        </span>
+      </>
+    );
+  };
+  const stopBadges = (areaId: string) => {
+    const staged = stagedIn(areaId);
+    if (!staged.length) return null;
+    return (
+      <span className="poster-row-stops" aria-label={`Stops ${staged.map(({ index }) => index + 1).join(", ")}`}>
+        {staged.map(({ index }) => (
+          <span key={index} className={`poster-step-no${stageNow === index ? " is-now" : ""}`}>{index + 1}</span>
+        ))}
+      </span>
+    );
+  };
+  // The area a treemap cell opens: its own, or the one area a combined
+  // cell names; none for "+3".
+  const target = (cell: { id: string; lines: string[] }): string | null => {
+    if (cell.id !== ATLAS_MORE) return cell.id;
+    const ids = (cell as { moreIds?: string[] }).moreIds ?? [];
+    return ids.length === 1 && !cell.lines[0]?.startsWith("+") ? ids[0] : null;
+  };
+  // An area's map colour as --area, for its box, its path and its tags.
+  const areaStyle = (areaId: string): CSSProperties | undefined => {
+    const color = colors?.get(areaId);
+    return color ? ({ "--area": color } as CSSProperties) : undefined;
+  };
+  // Kept while its content holds: the page re-renders (and refetches its
+  // tree every 15 s) with new arrays, which would restart the trace.
+  const stageAreas = useStableValue(journeyAreas(stages, pages), (areas) => areas.map((area) => area ?? "").join("\u0000"));
   const { hops } = useMemo(() => tracedHops(stageAreas), [stageAreas]);
   const stopTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -273,7 +399,12 @@ export default function RepoPoster({
   // Too few recorded references to draw a map: show how the code divides
   // by size instead, and say how many references there were.
   const { mode, linked } = useMemo(() => posterMode(map.areas, map.links), [map]);
-  const shownAreas = useMemo(() => map.areas.filter((area) => area.symbols > 0), [map]);
+  // An area the path enters is shown even with no symbols mapped to it, so
+  // no stop number goes missing from the poster.
+  const shownAreas = useMemo(
+    () => map.areas.filter((area) => area.symbols > 0 || stopTags.has(area.id)),
+    [map, stopTags],
+  );
   const isolated = mode === "network" ? shownAreas.filter((area) => !linked.has(area.id)) : [];
   const layout = useMemo(
     () =>
@@ -286,9 +417,18 @@ export default function RepoPoster({
         : null,
     [map, mode, linked, hops, canvasWidth, stopTags],
   );
+  // Areas with a hue of their own on the map; in the Overview, the others
+  // wait under the picture so grey there means only "listed below".
+  const huedAreas = useMemo(
+    () =>
+      colors
+        ? new Set([...colors.entries()].filter(([, color]) => color !== NEUTRAL_COLOR).map(([id]) => id))
+        : undefined,
+    [colors],
+  );
   const atlas = useMemo(
-    () => (mode === "atlas" ? layoutAtlas(map.areas, canvasWidth, stopTags) : null),
-    [map, mode, canvasWidth, stopTags],
+    () => (mode === "atlas" ? layoutAtlas(map.areas, canvasWidth, stopTags, huedAreas) : null),
+    [map, mode, canvasWidth, stopTags, huedAreas],
   );
   const edges = layout?.edges ?? [];
   // In the atlas the recorded links are listed, not drawn; they still open
@@ -318,9 +458,12 @@ export default function RepoPoster({
 
   const totals = useMemo(
     () => ({
-      areas: shownAreas.length,
+      // Every area the Wiki has, as its map draws them, code or not.
+      areas: map.areas.length,
       symbols: shownAreas.reduce((sum, area) => sum + area.symbols, 0),
-      files: repo?.file_count || shownAreas.reduce((sum, area) => sum + area.files, 0),
+      // The repository's own count only: a sum over areas would show first
+      // and then change under the reader.
+      files: repo?.file_count ?? null,
       references: map.links.reduce((sum, link) => sum + link.weight, 0),
     }),
     [shownAreas, map, repo?.file_count],
@@ -331,11 +474,14 @@ export default function RepoPoster({
   const [selected, setSelected] = useState<string | null>(null);
   const [activeStage, setActiveStage] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  // The copy is drawn in its saved form; the live poster never changes.
+  const exporting = capture != null;
+  const [saving, setSaving] = useState<number | null>(null);
   const pathRefs = useRef(new Map<string, SVGPathElement>());
   const pulseRef = useRef<SVGCircleElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const played = useRef(false);
+  const autoplayRef = useRef<number | null>(null);
 
   // One timeline: rest on each stage, travel along the hop when the next
   // stage lives in another area.
@@ -361,8 +507,11 @@ export default function RepoPoster({
   useEffect(() => {
     if (!playing || seeking || timeline.length === 0) return;
     let handle = 0;
-    const started = performance.now();
+    // The clock starts at the first frame's own time: performance.now()
+    // can run ahead of it, and a negative time draws nothing.
+    let started: number | null = null;
     const tick = (now: number) => {
+      started ??= now;
       const frame = traceFrame(timeline, now - started);
       placePulse(frame);
       if (!frame) {
@@ -385,12 +534,12 @@ export default function RepoPoster({
   // asked for less motion.
   useEffect(() => {
     const node = rootRef.current;
-    if (!node || played.current || timeline.length === 0 || card || seeking) return;
+    if (!node || played.current || timeline.length === 0 || card || seeking || exporting) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting) && !played.current) {
         played.current = true;
-        window.setTimeout(() => setPlaying(true), 500);
+        autoplayRef.current = window.setTimeout(() => setPlaying(true), 500);
         observer.disconnect();
       }
     }, { threshold: 0.4 });
@@ -400,22 +549,26 @@ export default function RepoPoster({
 
   // Save the poster as an image a reader can post. The copy carries the
   // page's address; controls that only work on the page are left out.
-  const exportImage = async () => {
+  // The image is drawn from an offscreen copy at the poster's width, at
+  // rest and in its saved form, so the page itself never changes: no
+  // flash, no hover, and a trace in progress plays on.
+  const exportImage = () => {
     const node = rootRef.current;
-    if (!node || exporting) return;
-    setSelected(null);
-    setPlaying(false);
-    setActiveStage(null);
-    setExporting(true);
+    if (!node || saving != null) return;
+    setSaving(Math.round(node.getBoundingClientRect().width));
+  };
+  const captureCopy = async (node: HTMLElement) => {
     try {
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const { toPng } = await import("html-to-image");
       const restore = inlineSvgStyles(node);
       let url: string;
       try {
         url = await toPng(node, {
           pixelRatio: 2,
-          backgroundColor: "#070b14",
+          // The poster's own margin would shift the copy inside its frame.
+          style: { margin: "0" },
+          // The theme's own ground: a light page exports a light poster.
+          backgroundColor: plainColor(getComputedStyle(rootRef.current ?? node).backgroundColor) || "#070b14",
           filter: (child) =>
             !(child instanceof Element && child.classList.contains("poster-no-export")),
         });
@@ -429,9 +582,24 @@ export default function RepoPoster({
     } catch {
       // A failed capture leaves the page as it was; nothing to undo.
     } finally {
-      setExporting(false);
+      setSaving(null);
     }
   };
+
+  // The copy hands itself over once laid out and its fonts are ready.
+  useEffect(() => {
+    if (!capture) return;
+    let cancelled = false;
+    void (async () => {
+      await document.fonts?.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!cancelled && rootRef.current) capture(rootRef.current);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const stageNow = seeking ? seekFrame?.stage ?? null : activeStage;
   const focusArea = stageNow != null ? stageAreas[stageNow] ?? null : null;
@@ -462,13 +630,50 @@ export default function RepoPoster({
     );
   };
   const hasTrace = stages.length > 1;
-  const [owner, name] = (repo?.repo || repoId).includes("/")
-    ? [(repo?.repo || repoId).split("/")[0] + "/", (repo?.repo || repoId).split("/").slice(1).join("/")]
-    : ["", repo?.repo || repoId];
+  // The snapshot's commit, its room held until the repository's record
+  // arrives so the footer never rewraps under the reader.
+  const commitAt = repo ? (
+    repo.commit_short ? ` at ${repo.commit_short}` : ""
+  ) : (
+    <span aria-hidden="true" style={{ visibility: "hidden" }}> at 0000000</span>
+  );
+  // The address names the repository ("psf__requests"), so the title is
+  // right before the repository's record arrives.
+  const slug = repo?.repo || repoId.replace("__", "/");
+  const [owner, name] = slug.includes("/")
+    ? [slug.split("/")[0] + "/", slug.split("/").slice(1).join("/")]
+    : ["", slug];
+
+  const copy =
+    saving != null && typeof document !== "undefined"
+      ? createPortal(
+          <div className="poster-export-stage" aria-hidden="true" style={{ width: saving }}>
+            <RepoPoster
+              repoId={repoId}
+              repo={repo}
+              map={map}
+              pages={pages}
+              journey={journey}
+              lead={lead}
+              variant={variant}
+              brandHost={brandHost}
+              brandLabel={brandLabel}
+              titleAs={Title}
+              colors={colors}
+              pathLabel={pathLabel}
+              roles={roles}
+              capture={captureCopy}
+            />
+          </div>,
+          rootRef.current?.parentElement ?? document.body,
+        )
+      : null;
 
   return (
+    <>
+    {copy}
     <section
-      className={`repo-poster${hero ? " is-hero" : ""}${card ? " is-card" : ""}${exporting ? " is-exporting" : ""}`}
+      className={`repo-poster${hero ? " is-hero" : ""}${card ? " is-card" : ""}${exporting ? " is-exporting" : ""}${colors ? " has-colours" : ""}`}
       ref={rootRef}
       aria-label={`System map of ${repo?.repo || repoId}`}
     >
@@ -482,8 +687,18 @@ export default function RepoPoster({
         <dl className="poster-stats">
           <div><dt>areas</dt><dd>{number.format(totals.areas)}</dd></div>
           <div><dt>symbols</dt><dd>{number.format(totals.symbols)}</dd></div>
-          <div><dt>files</dt><dd>{number.format(totals.files)}</dd></div>
-          <div><dt>recorded references</dt><dd>{number.format(totals.references)}</dd></div>
+          {/* Until the repository's count arrives its place is held, so the
+              line never rewraps under the reader. */}
+          <div
+            aria-hidden={totals.files === null ? true : undefined}
+            style={totals.files === null ? { visibility: "hidden" } : undefined}
+          >
+            <dt>files</dt>
+            <dd>{number.format(totals.files ?? shownAreas.reduce((sum, area) => sum + area.files, 0))}</dd>
+          </div>
+          {totals.references > 0 && (
+            <div><dt>recorded references</dt><dd>{number.format(totals.references)}</dd></div>
+          )}
         </dl>
       </header>
 
@@ -503,18 +718,25 @@ export default function RepoPoster({
                   key={cell.id}
                   className={`poster-node poster-cell${lit ? " is-lit" : ""}${
                     focusArea === cell.id ? " is-active" : ""
-                  }`}
+                  }${colors?.get(target(cell) ?? "") ? " has-area" : ""}${cell.id === ATLAS_MORE && !target(cell) ? " is-more" : ""}`}
+                  style={areaStyle(target(cell) ?? cell.id)}
                   transform={`translate(${cell.x} ${cell.y})`}
                   onMouseEnter={() => setHoverNode(cell.id)}
                   onMouseLeave={() => setHoverNode(null)}
-                  onClick={() => onPick?.(cell.id)}
-                  role="link"
-                  tabIndex={0}
+                  // The combined cell stands for the rows listed below it; one
+                  // area named in it is that area, and opens it.
+                  onClick={target(cell) ? () => onPick?.(target(cell)!) : undefined}
+                  role={target(cell) ? "link" : undefined}
+                  tabIndex={target(cell) ? 0 : undefined}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") onPick?.(cell.id);
+                    if (event.key === "Enter" && target(cell)) onPick?.(target(cell)!);
                   }}
                 >
-                  <title>{`${cell.title}: ${number.format(cell.symbols)} symbols in ${cell.files} files`}</title>
+                  <title>
+                    {cell.id === ATLAS_MORE && !target(cell)
+                      ? `${plural((cell as { moreCount?: number }).moreCount ?? 1, "smaller area")}, listed below: ${plural(cell.symbols, "symbol")}`
+                      : `${cell.title}: ${plural(cell.symbols, "symbol")} in ${plural(cell.files, "file")}`}
+                  </title>
                   <rect
                     className="poster-node-box"
                     width={cell.w}
@@ -522,34 +744,67 @@ export default function RepoPoster({
                     rx="4"
                     style={{ fillOpacity: 0.55 + Math.min(0.45, cell.share * 2.2) }}
                   />
-                  {cell.lines.map((line, index) => (
-                    <text
-                      key={index}
-                      className="poster-node-title"
-                      x="12"
-                      y={10 + cell.titleOffset + cell.fontSize + index * lineHeight}
-                      style={{ fontSize: cell.fontSize }}
-                    >
-                      {line}
-                    </text>
-                  ))}
-                  {cell.lines.length > 0 && cell.w >= 150 && cell.h >= cell.titleOffset + cell.lines.length * lineHeight + 44 && (
+                  {cell.vertical
+                    ? cell.lines.slice(0, 2).map((line, index, shown) => (
+                        <text
+                          key={`vertical-${index}`}
+                          className="poster-node-title"
+                          transform={`translate(${Math.round(
+                            cell.w / 2 + cell.fontSize * 0.36 + (index - (shown.length - 1) / 2) * lineHeight,
+                          )} ${cell.h - 12}) rotate(-90)`}
+                          style={{ fontSize: cell.fontSize }}
+                        >
+                          {line}
+                        </text>
+                      ))
+                    : cell.lines.map((line, index) => (
+                        <text
+                          key={index}
+                          className="poster-node-title"
+                          x="12"
+                          y={10 + cell.titleOffset + cell.fontSize + index * lineHeight}
+                          style={{ fontSize: cell.fontSize }}
+                        >
+                          {line}
+                        </text>
+                      ))}
+                  {!cell.vertical && cell.lines.length > 0 && cell.w >= 150 && cell.h >= cell.titleOffset + cell.lines.length * lineHeight + 44 && (
                     <text
                       className="poster-node-meta"
                       x="12"
                       y={10 + cell.titleOffset + cell.fontSize + (cell.lines.length - 1) * lineHeight + 22}
                     >
-                      {number.format(cell.symbols)} symbols · {cell.files} file{cell.files === 1 ? "" : "s"}
+                      {number.format(cell.symbols)} symbol{cell.symbols === 1 ? "" : "s"} · {cell.files} file{cell.files === 1 ? "" : "s"}
                     </text>
                   )}
                   <text className="poster-cell-share" x={cell.w - 12} y={cell.h - 12} textAnchor="end">
-                    {cell.w >= 64 && cell.h >= 40 ? `${Math.round(cell.share * 100)}%` : ""}
+                    {!cell.vertical && !cell.noShare && cell.w >= 64 && cell.h >= 40 ? `${Math.round(cell.share * 100)}%` : ""}
                   </text>
                   {pins(cell.id, cell.w)}
                 </g>
               );
             })}
           </svg>
+        )}
+        {atlas?.rest && atlas.rest.length > 0 && (
+          // Areas too small to name inside the picture, each on its own line.
+          <ul className="poster-rest" aria-label="Smaller areas">
+            {atlas.rest.map((area) => (
+              <li key={area.id}>
+                <button
+                  type="button"
+                  className={focusArea === area.id ? "is-now" : undefined}
+                  style={areaStyle(area.id)}
+                  onClick={() => onPick?.(area.id)}
+                >
+                  <span className="poster-rest-name">{nameWithStops(area.title, area.id)}</span>
+                  <span className="poster-rest-share">
+                    {area.symbols > 0 ? `${Math.max(1, Math.round(area.share * 100))}%` : plural(pagesIn(area.id), "page")}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
         {layout && (
         <svg
@@ -600,7 +855,8 @@ export default function RepoPoster({
                   key={key}
                   data-source={edge.source}
                   data-target={edge.target}
-                  className={`poster-edge${edge.traced ? " is-traced" : ""}${dim ? " is-dim" : ""}${hot ? " is-hot" : ""}`}
+                  className={`poster-edge${edge.traced ? " is-traced" : ""}${dim ? " is-dim" : ""}${hot ? " is-hot" : ""}${colors?.get(edge.target) ? " has-area" : ""}`}
+                  style={areaStyle(edge.target)}
                 >
                   <path
                     className="poster-edge-line"
@@ -620,7 +876,7 @@ export default function RepoPoster({
                     onClick={() => setSelected((current) => (current === key ? null : key))}
                   >
                     <title>
-                      {`${titles.get(edge.source)} → ${titles.get(edge.target)}: ${number.format(edge.weight)} references`}
+                      {`${titles.get(edge.source)} → ${titles.get(edge.target)}: ${plural(edge.weight, "reference")}`}
                     </title>
                   </path>
                 </g>
@@ -642,7 +898,8 @@ export default function RepoPoster({
                   data-area={node.id}
                   className={`poster-node${lit ? " is-lit" : ""}${dim ? " is-dim" : ""}${
                     focusArea === node.id ? " is-active" : ""
-                  }`}
+                  }${colors?.get(node.id) ? " has-area" : ""}`}
+                  style={areaStyle(node.id)}
                   transform={`translate(${node.x} ${node.y})`}
                   onMouseEnter={() => setHoverNode(node.id)}
                   onMouseLeave={() => setHoverNode(null)}
@@ -661,7 +918,7 @@ export default function RepoPoster({
                     </text>
                   ))}
                   <text className="poster-node-meta" x="14" y={30 + node.lines.length * 18 + 6}>
-                    {number.format(node.symbols)} symbols · {node.files} file{node.files === 1 ? "" : "s"}
+                    {number.format(node.symbols)} symbol{node.symbols === 1 ? "" : "s"} · {node.files} file{node.files === 1 ? "" : "s"}
                   </text>
                   {pins(node.id, node.w)}
                 </g>
@@ -703,11 +960,13 @@ export default function RepoPoster({
               <button
                 key={area.id}
                 type="button"
-                className={`poster-chip${focusArea === area.id ? " is-now" : ""}`}
+                className={`poster-chip is-area${focusArea === area.id ? " is-now" : ""}`}
+                style={areaStyle(area.id)}
                 onClick={() => onPick?.(area.id)}
               >
-                {area.title}
-                <span>{number.format(area.symbols)}</span>
+                <span className="poster-chip-name">{nameWithStops(area.title, area.id)}</span>
+                {/* An area with no symbols mapped still has its pages. */}
+                <span>{area.symbols > 0 ? plural(area.symbols, "symbol") : plural(pagesIn(area.id), "page")}</span>
               </button>
             ))}
           </div>
@@ -741,7 +1000,7 @@ export default function RepoPoster({
       {hasTrace && (
         <div className="poster-trace">
           <div className="poster-trace-head">
-            <span className="poster-trace-label">Traced call path</span>
+            <span className="poster-trace-label">{pathLabel}</span>
             <span className="poster-trace-title">
               {leadNodes(
                 journey!.title.replace(/`([^`]+)`/g, (_match, symbol: string) =>
@@ -774,17 +1033,44 @@ export default function RepoPoster({
           <ol className="poster-steps">
             {stages.map((stage, index) => (
               <li key={stage.index}>
-                <button
-                  type="button"
-                  className={`poster-step${stageNow === index ? " is-now" : ""}`}
-                  onMouseEnter={() => !playing && setActiveStage(index)}
-                  onMouseLeave={() => !playing && setActiveStage(null)}
-                  onClick={() => stage.page && onPick?.(stage.page.id)}
-                  title={stage.page ? `Open ${stage.page.title}` : undefined}
-                >
-                  <span className="poster-step-no">{index + 1}</span>
-                  <code title={stage.symbol}>{breakableCode(displaySymbol(stage.symbol, { short: true }))}</code>
-                </button>
+                {(() => {
+                  const className = `poster-step${stageNow === index ? " is-now" : ""}${
+                    stageAreas[index] && colors?.get(stageAreas[index]!) ? " has-area" : ""
+                  }`;
+                  const style = stageAreas[index] ? areaStyle(stageAreas[index]!) : undefined;
+                  const body = (
+                    <>
+                      <span className="poster-step-no">{index + 1}</span>
+                      {roles ? (
+                        <span className="poster-step-role">{stage.symbol}</span>
+                      ) : (
+                        <code title={stage.symbol}>
+                          {/* Saved, a name stays whole: the copy's break
+                              points split "run_/with_error_handler()". */}
+                          {exporting
+                            ? displaySymbol(stage.symbol, { short: true })
+                            : breakableCode(displaySymbol(stage.symbol, { short: true }))}
+                        </code>
+                      )}
+                    </>
+                  );
+                  // The copy is drawn with its own font metrics, so a saved
+                  // image gets text, not a box sized on the page.
+                  if (exporting) return <span className={className} style={style}>{body}</span>;
+                  return (
+                    <button
+                      type="button"
+                      className={className}
+                      style={style}
+                      onMouseEnter={() => !playing && setActiveStage(index)}
+                      onMouseLeave={() => !playing && setActiveStage(null)}
+                      onClick={() => stage.page && onPick?.(stage.page.id)}
+                      title={stage.page ? `Open ${stage.page.title}` : undefined}
+                    >
+                      {body}
+                    </button>
+                  );
+                })()}
               </li>
             ))}
           </ol>
@@ -794,12 +1080,12 @@ export default function RepoPoster({
       <footer className="poster-foot">
         {mode === "network" ? (
           <span>
-            Every line is a reference recorded in the code index{repo?.commit_short ? ` at ${repo.commit_short}` : ""}.
+            Every line is a reference recorded in the code index{commitAt}.
             No model drew this map.<span className="poster-no-export"> Click a line to see one.</span>
           </span>
         ) : (
           <span>
-            Area sizes are the symbols the code index{repo?.commit_short ? ` at ${repo.commit_short}` : ""} assigns
+            Area sizes are the symbols the code index{commitAt} assigns
             to each area. No model drew this map.
           </span>
         )}
@@ -807,32 +1093,52 @@ export default function RepoPoster({
           <span className="poster-actions">
             {wikiHref ? (
               <a className="poster-link" href={wikiHref}>
-                Open the {repo?.repo || repoId} Wiki →
+                Open the {slug} Wiki
               </a>
             ) : (
               <AppLink className="poster-link" href={wikiRoute(repoId)}>
-                Open the {repo?.repo || repoId} Wiki →
+                Open the {slug} Wiki
               </AppLink>
             )}
           </span>
         ) : (
         <span className="poster-actions poster-no-export">
-          <button type="button" className="poster-link" onClick={exportImage} disabled={exporting}>
-            {exporting ? "Saving…" : "Download image"}
+          <button type="button" className="poster-link" onClick={exportImage} disabled={saving != null}>
+            {saving != null ? "Saving…" : "Download image"}
           </button>
           {onOpenGraph && (
             <button type="button" className="poster-link" onClick={onOpenGraph}>
-              Open the symbol-level map →
+              Open the symbol-level map
+              <svg className="poster-link-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
             </button>
           )}
         </span>
         )}
         <span className="poster-brand" aria-hidden>
           <b>CodeNib</b> ·{" "}
-          {brandLabel ??
-            `${brandHost ?? (typeof window !== "undefined" ? window.location.host : "demo.codenib.ai")}/${repoId}`}
+          {brandLabel ?? (
+            <>
+              {/* The address may break after its host, never leaving
+                  "CodeNib ·" alone on a line. */}
+              {brandHost ?? (typeof window !== "undefined" ? window.location.host : "demo.codenib.ai")}/
+              <wbr />
+              <span className="poster-brand-repo">{repoId}</span>
+            </>
+          )}
         </span>
       </footer>
     </section>
+    </>
   );
+}
+
+/** The same value while its key holds, so a re-render with equal content
+ *  keeps every memo and effect built on it. */
+function useStableValue<T>(value: T, keyOf: (value: T) => string): T {
+  const key = keyOf(value);
+  const ref = useRef({ key, value });
+  if (ref.current.key !== key) ref.current = { key, value };
+  return ref.current.value;
 }

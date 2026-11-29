@@ -144,21 +144,70 @@ function groupTrailingCitations(
   const tail = items.slice(end).filter(isCitationElement);
   if (tail.length === 0) return children;
   const body = items.slice(0, end);
-  if (tail.length === 1) {
-    // One source is short enough to show as it is, line number included.
-    return (
-      <>
-        {body}
-        <span className="cite-group" data-single="">{tail}</span>
-      </>
-    );
+  // The sources go with the last word: a browser may break a line beside a
+  // chip even with no space before it, so the word and its sources are held
+  // on one line, and a line never ends leaving them alone.
+  let word: ReactNode = null;
+  const last = body[body.length - 1];
+  if (typeof last === "string") {
+    const trimmed = last.replace(/\s+$/, "");
+    const lead = /(\S+)$/.exec(trimmed);
+    body[body.length - 1] = lead ? trimmed.slice(0, trimmed.length - lead[1].length) : trimmed;
+    word = lead ? lead[1] : null;
+  } else if (isValidElement(last) && nodeText(last).length <= GLUE_MAX_CHARS) {
+    word = body.pop() ?? null;
   }
+  // One source is short enough to show as it is, line number included.
+  const group =
+    tail.length === 1 ? (
+      <span className="cite-group" data-single="">{tail}</span>
+    ) : (
+      <CiteGroup items={tail} fileOf={fileOf} />
+    );
   return (
     <>
       {body}
-      <CiteGroup items={tail} fileOf={fileOf} />
+      <span className="cite-tail">
+        {word}
+        {group}
+      </span>
     </>
   );
+}
+
+/**
+ * A cited name is drawn as a button, and a line may break after a button, so
+ * the full stop after `get` could start the next line on its own. A short
+ * name and the punctuation after it are held together; a long one keeps its
+ * own break points, since it may need them on a phone.
+ */
+const GLUE_MAX_CHARS = 32;
+export function glueTrailingPunctuation(children: ReactNode): ReactNode {
+  const items = Children.toArray(children);
+  const out: ReactNode[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const next = items[index + 1];
+    const mark = typeof next === "string" ? /^[.,;:!?)\]]+/.exec(next) : null;
+    if (
+      mark &&
+      isValidElement(item) &&
+      !isCitationElement(item) &&
+      nodeText(item).length <= GLUE_MAX_CHARS
+    ) {
+      out.push(
+        <span className="md-glue" key={`glue-${index}`}>
+          {item}
+          {mark[0]}
+        </span>,
+        (next as string).slice(mark[0].length),
+      );
+      index += 1;
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 /** Emoji copied from a README are decoration, not part of the explanation. */
@@ -331,6 +380,25 @@ export default function Markdown({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSlug]}
         components={{
+          h1({ node: _node, children, ...props }) {
+            // A repository's own name, "owner/name", heads its Overview: the
+            // owner steps back, as on the home page and the phone poster.
+            const text =
+              typeof children === "string"
+                ? children
+                : Array.isArray(children) && children.length === 1 && typeof children[0] === "string"
+                  ? children[0]
+                  : null;
+            const slug = text ? /^([\w.-]+\/)([\w.-]+)$/.exec(text.trim()) : null;
+            if (!slug) return <h1 {...props}>{children}</h1>;
+            return (
+              <h1 {...props} className="is-repo-title">
+                <span className="title-owner">{slug[1]}</span>
+                <wbr />
+                {slug[2]}
+              </h1>
+            );
+          },
           img({ alt, ...props }) {
             // Exported illustrations are shown through validated media slots.
             // Markdown from a cached page must not load a remote/live image.
@@ -427,12 +495,12 @@ export default function Markdown({
             const bridge = bridgeSentence(children);
             return (
               <p className={bridge ? "md-bridge" : undefined}>
-                {groupTrailingCitations(withoutEmoji(bridge ?? children), citationFileOf)}
+                {groupTrailingCitations(glueTrailingPunctuation(withoutEmoji(bridge ?? children)), citationFileOf)}
               </p>
             );
           },
           li({ children }) {
-            return <li>{groupTrailingCitations(withoutEmoji(children), citationFileOf)}</li>;
+            return <li>{groupTrailingCitations(glueTrailingPunctuation(withoutEmoji(children)), citationFileOf)}</li>;
           },
           pre({ children }) {
             const codeEl = (Array.isArray(children) ? children[0] : children) as
@@ -519,9 +587,14 @@ export default function Markdown({
                 );
               }
             }
+            const shown = inline ? cleanTemplateArguments(text) : "";
             return (
-              <code className={className}>
-                {inline ? breakableCode(cleanTemplateArguments(text)) : children}
+              // A short call with spaces stays on one line ("pow(i, d, n)",
+              // not "n)" alone); short code without spaces cannot break.
+              <code
+                className={[className, inline && shown.length < 23 && /\s/.test(shown) ? "is-whole" : ""].filter(Boolean).join(" ") || undefined}
+              >
+                {inline ? breakableCode(shown) : children}
               </code>
             );
           },

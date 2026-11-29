@@ -14,18 +14,20 @@ import {
 import AskIcon from "@/components/AskIcon";
 import Header from "@/components/Header";
 import Markdown from "@/components/Markdown";
-import SystemArchitecture, { type ArchitectureJourney } from "@/components/SystemArchitecture";
+import SystemArchitecture, { type ArchitectureCascade, type ArchitectureJourney } from "@/components/SystemArchitecture";
 import CodeActivity from "@/components/CodeActivity";
 import { activityMarks } from "@/lib/codeActivity";
 import PageBoundaryCard from "@/components/PageBoundary";
 import CallPathFigure from "@/components/CallPathFigure";
+import ChapterCards from "@/components/ChapterCards";
 import MainPath from "@/components/MainPath";
 import ReadNext from "@/components/ReadNext";
 import WikiToc from "@/components/WikiToc";
 import WikiGraphPane from "@/components/WikiGraphPane";
 import Walkthrough, { WalkthroughList } from "@/components/Walkthrough";
 import type { WalkthroughSet } from "@/lib/walkthrough";
-import { buildWikiGraph } from "@/lib/wikiGraph";
+import { buildWikiGraph, NEUTRAL_COLOR } from "@/lib/wikiGraph";
+import JumpPalette, { type JumpPage } from "@/components/JumpPalette";
 import { childPages } from "@/lib/wikiNav";
 import { displaySymbol } from "@/lib/symbols";
 import AreaMap from "@/components/AreaMap";
@@ -53,6 +55,7 @@ import {
   wikiRetryNotice,
   repositoryFacts,
   titleOverviewLead,
+  type Journey,
 } from "@/lib/wikiPresentation";
 import {
   fetchCommits,
@@ -191,9 +194,11 @@ function mediaKindLabel(kind: WikiMediaSlot["kind"]): string {
 function MediaPreview({
   slot,
   trace,
+  cascade,
 }: {
   slot: WikiMediaSlot;
   trace?: ArchitectureJourney;
+  cascade?: ArchitectureCascade;
 }) {
   const adapter = slot.render_contract?.adapter;
   if (adapter === "flow") return <CallPathFigure slot={slot} />;
@@ -204,7 +209,7 @@ function MediaPreview({
     adapter === "architecture" &&
     slot.render_contract?.provenance === "architecture-plan"
   ) {
-    return <SystemArchitecture slot={slot} trace={trace} />;
+    return <SystemArchitecture slot={slot} trace={trace} cascade={cascade} />;
   }
   if (adapter === "storyboard") {
     return <StoryPath slot={slot} />;
@@ -273,11 +278,11 @@ function MediaStatus({ slot }: { slot: WikiMediaSlot }) {
 function mediaOpenLabel(slot: WikiMediaSlot): string {
   switch (slot.render_contract?.adapter) {
     case "architecture":
-      return "Open as image ↗";
+      return "Open as image";
     case "flow":
-      return "Open as image ↗";
+      return "Open as image";
     case "storyboard":
-      return "Open as image ↗";
+      return "Open as image";
     default:
       return "Open generated asset ↗";
   }
@@ -326,12 +331,15 @@ function MultimodalMedia({
   repo,
   variant = "section",
   trace,
+  cascade,
 }: {
   slots: WikiMediaSlot[];
   repo: RepoInfo | null;
   variant?: "lead" | "bridge" | "section";
   /** The Overview's entry path, drawn inside the architecture card. */
   trace?: ArchitectureJourney;
+  /** The architecture drawn as the main path is, in the map's colours. */
+  cascade?: ArchitectureCascade;
 }) {
   // A call path is drawn from its contract, so it needs no stored image.
   const visibleSlots = slots.filter(
@@ -349,14 +357,16 @@ function MultimodalMedia({
           return (
             <article className="wiki-story-map" key={slot.id}>
               <div className="wiki-story-map-frame">
-                <MediaPreview slot={slot} trace={trace} />
+                <MediaPreview slot={slot} trace={trace} cascade={cascade} />
               </div>
               {/* A call path's own caption says where it came from. */}
               {slot.render_contract?.adapter !== "flow" && (
                 <div className="wiki-story-map-footer">
                   <MediaStatus slot={slot} />
                   <MediaCitations slot={slot} repo={repo} />
-                  {assetUrl && (
+                  {/* A planned architecture is drawn here as the page's own
+                      waterfall; its older generated picture is not offered. */}
+                  {assetUrl && slot.render_contract?.provenance !== "architecture-plan" && (
                     <a
                       className="wiki-media-open"
                       href={assetUrl}
@@ -380,6 +390,42 @@ function MultimodalMedia({
     ? mediaAssetUrl(primary.asset.uri)
     : null;
 
+  // The repository's own figure leads as a figure: the image, then one
+  // line saying where it comes from. No card, label or chips around it.
+  if (variant === "lead" && primary && primary.asset?.provider === "repository" && !secondary.length) {
+    const files = primary.source_citations ?? [];
+    const asset = files.find((file) => !/(^|\/)readme[^/]*$/i.test(file)) ?? files[0];
+    const assetHref = asset ? ghFileUrl(repo?.repo, repo?.source_url, repo?.base_commit, asset) : null;
+    return (
+      <figure className="wiki-repo-figure" aria-label="Figure from the repository">
+        <MediaPreview slot={primary} trace={trace} cascade={cascade} />
+        <figcaption>
+          From the repository&apos;s README
+          {asset && (
+            <>
+              {": "}
+              {assetHref ? (
+                <a className="mono" href={assetHref} target="_blank" rel="noreferrer">
+                  {repoRelative(asset)}
+                </a>
+              ) : (
+                <span className="mono">{repoRelative(asset)}</span>
+              )}
+            </>
+          )}
+          {primaryAssetUrl && (
+            <>
+              {" · "}
+              <a href={primaryAssetUrl} target="_blank" rel="noreferrer">
+                Open full size
+              </a>
+            </>
+          )}
+        </figcaption>
+      </figure>
+    );
+  }
+
   return (
     <section
       className={`wiki-media ${variant === "lead" ? "wiki-media-lead" : ""}`}
@@ -402,14 +448,9 @@ function MultimodalMedia({
       {primary && (
         <article className="wiki-media-feature">
           <div className="wiki-media-feature-preview">
-            <MediaPreview slot={primary} trace={trace} />
+            <MediaPreview slot={primary} trace={trace} cascade={cascade} />
           </div>
           <div className="wiki-media-feature-body">
-            <div className="wiki-media-eyebrow">
-              {primary.asset?.provider === "repository"
-                ? "Repository visual"
-                : `${mediaKindLabel(primary.kind)} · ${primary.placement}`}
-            </div>
             <h3>{primary.title}</h3>
             <p>{primary.purpose}</p>
             <MediaStatus slot={primary} />
@@ -434,7 +475,7 @@ function MultimodalMedia({
         <div className="wiki-media-grid">
           {secondary.map((slot) => (
             <article className="wiki-media-slot" key={slot.id}>
-              <MediaPreview slot={slot} trace={trace} />
+              <MediaPreview slot={slot} trace={trace} cascade={cascade} />
               <div className="wiki-media-body">
                 <div className="wiki-media-meta">
                   <span>{mediaKindLabel(slot.kind)}</span>
@@ -455,6 +496,8 @@ function MultimodalMedia({
 
 // Below this width the map would squeeze the reader, so the page stays a document.
 const WORKSPACE_MEDIA = "(min-width: 1200px)";
+const DRAWER_MEDIA = "(max-width: 820px)";
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const MAP_HIDDEN_KEY = "cm-wiki-map-hidden";
 const READER_WIDTH_KEY = "cm-wiki-reader-width";
 
@@ -472,6 +515,76 @@ function writeStored(key: string, value: string) {
   } catch {
     // A reader without storage still gets the setting for this visit.
   }
+}
+
+/** A main path whose steps name their top-level area: a step told on a
+ *  detail page takes the area that page sits under, as the map draws it. */
+/** How a page's sources were found, in words a reader knows. */
+const ROUTE_WORDS: Record<string, string> = {
+  bm25: "keyword search",
+  embedding: "meaning search",
+  vector: "meaning search",
+  outline: "the page outline",
+  repository: "the repository's README and manifests",
+  "entry path": "the traced call path",
+  graph: "the code graph",
+  regex: "pattern search",
+  trigram: "text search",
+};
+
+/** The architecture's primary path as a journey through the map's areas,
+ *  so the poster can mark it as it marks a traced call path. */
+function architectureJourney(page: WikiPage | null, pages: WikiPageRef[]): Journey | null {
+  const slot = page?.media_slots?.find(
+    (item) => item.render_contract?.adapter === "architecture" && item.render_contract.provenance === "architecture-plan",
+  );
+  const contract = slot?.render_contract;
+  if (!contract || contract.adapter !== "architecture" || contract.provenance !== "architecture-plan") return null;
+  const nodes = new Map(contract.data.nodes.map((node) => [node.id, node]));
+  const stages = contract.data.primary_path
+    .map((id) => nodes.get(id))
+    .filter((node) => node !== undefined)
+    .map((node, index) => ({
+      index: index + 1,
+      symbol: node.label,
+      text: node.detail,
+      evidence: node.evidence,
+      page: node.area ? topAreaOf(pages, node.area.id) ?? { id: node.area.id, title: node.area.title } : undefined,
+    }));
+  return stages.length >= 2 ? { title: slot?.title ?? "", stages } : null;
+}
+
+/** The top-level area a page belongs to, as the map colours it. */
+function topAreaOf(pages: WikiPageRef[], pageId: string): { id: string; title: string } | undefined {
+  for (const area of pages) {
+    const stack = [area];
+    while (stack.length) {
+      const item = stack.pop()!;
+      if (item.id === pageId) return { id: area.id, title: area.title };
+      stack.push(...item.children);
+    }
+  }
+  return undefined;
+}
+
+function journeyByArea(journey: Journey, pages: WikiPageRef[]): Journey {
+  const top = new Map<string, { id: string; title: string }>();
+  for (const area of pages) {
+    const visit = (list: WikiPageRef[]) => {
+      for (const item of list) {
+        top.set(item.id, { id: area.id, title: area.title });
+        visit(item.children);
+      }
+    };
+    top.set(area.id, { id: area.id, title: area.title });
+    visit(area.children);
+  }
+  return {
+    ...journey,
+    stages: journey.stages.map((stage) =>
+      stage.page && top.has(stage.page.id) ? { ...stage, page: top.get(stage.page.id)! } : stage,
+    ),
+  };
 }
 
 export default function WikiPageView({
@@ -533,6 +646,14 @@ export default function WikiPageView({
   const [pageError, setPageError] = useState<string | null>(null);
   const [tocLoading, setTocLoading] = useState(true);
   const [tocOpen, setTocOpen] = useState(false);
+  // At phone and tablet widths the page list is a drawer; closed, it is off
+  // screen and must not take keyboard focus.
+  const [drawerMode, setDrawerMode] = useState(
+    () => typeof window !== "undefined" && window.matchMedia(DRAWER_MEDIA).matches,
+  );
+  const tocRef = useRef<HTMLElement>(null);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const jumpTriggerRef = useRef<HTMLButtonElement>(null);
   // Commit window: empty when this repo has no prebuilt snapshots, in which
   // case the rail keeps its static "Last indexed" label.
   const [commits, setCommits] = useState<CommitRef[]>([]);
@@ -834,6 +955,9 @@ export default function WikiPageView({
   }, [headings]);
 
   function pick(id: string) {
+    // Chosen from the drawer, the new page's heading takes the focus the
+    // drawer had, once the page is on screen.
+    if (drawerMode && tocOpen) headingFocus.current = true;
     setActiveId(id);
     setWalkAt(null);
     setTocOpen(false);
@@ -874,6 +998,86 @@ export default function WikiPageView({
     setActiveHeading(id);
   }
 
+  useEffect(() => {
+    const query = window.matchMedia(DRAWER_MEDIA);
+    const update = () => setDrawerMode(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (tocRef.current) tocRef.current.inert = drawerMode && !tocOpen;
+  }, [drawerMode, tocOpen]);
+
+  // As a drawer, the page list takes focus on the current page when it opens,
+  // keeps Tab inside itself, closes on Esc, and hands focus back to its toggle.
+  const tocToggleRef = useRef<HTMLButtonElement>(null);
+  const headingFocus = useRef(false);
+  useEffect(() => {
+    if (!drawerMode || !tocOpen) return undefined;
+    const list = tocRef.current;
+    const current =
+      list?.querySelector<HTMLElement>('[aria-current="page"], .toc-link.active') ??
+      list?.querySelector<HTMLElement>("a[href], button");
+    current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTocOpen(false);
+        tocToggleRef.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab" || !list) return;
+      const focusable = [
+        ...list.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), select, [tabindex]:not([tabindex="-1"])'),
+      ].filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const inside = list.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || !inside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerMode, tocOpen]);
+
+  useEffect(() => {
+    if (!headingFocus.current || !page) return;
+    const heading = document.querySelector<HTMLElement>(".wiki-main h1");
+    if (!heading) return;
+    headingFocus.current = false;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }, [page]);
+
+  // Cmd/Ctrl+K anywhere, or "/" outside a text field, opens the jump palette.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+      // The palette takes over from the page-list drawer, so the two never
+      // trap focus against each other.
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        setTocOpen(false);
+        setJumpOpen((open) => !open);
+      } else if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setTocOpen(false);
+        setJumpOpen(true);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   // Esc closes the graph explorer modal.
   useEffect(() => {
     if (!graphOpen) return;
@@ -893,15 +1097,41 @@ export default function WikiPageView({
     return () => document.removeEventListener("keydown", onKey);
   }, [sourceCitation]);
 
+  // The source dialog takes focus when it opens and gives it back when it
+  // closes, so the keyboard never stays on the page behind it.
+  const sourceModalRef = useRef<HTMLDivElement>(null);
+  const sourceOpen = !!sourceCitation;
+  useEffect(() => {
+    if (!sourceOpen) return undefined;
+    const before = document.activeElement as HTMLElement | null;
+    sourceModalRef.current?.querySelector<HTMLElement>(".source-modal-close")?.focus();
+    return () => {
+      if (before && document.contains(before)) before.focus();
+    };
+  }, [sourceOpen]);
+
   // An address naming a walkthrough this repository does not have shows the page.
   const walk = walkAt ? walkthroughs?.walks.find((item) => item.id === walkAt.id) ?? null : null;
   const walking = !!walkAt && (walkthroughs === undefined || !!walk);
   // Decided before the page list loads, so the reader never jumps on first paint.
   const workspace = wideEnough && !mapHidden && !walking;
+  const areaPath = useMemo(() => new Set(areaMap?.colour_first ?? []), [areaMap]);
   const wikiGraph = useMemo(
     () => buildWikiGraph(pages, areaMap),
     [pages, areaMap],
   );
+  // Every page for the jump palette, each with its area's colour and name.
+  const jumpPages = useMemo(() => {
+    const found: JumpPage[] = [];
+    const visit = (list: WikiPageRef[], area?: string) => {
+      for (const item of list) {
+        found.push({ id: item.id, title: item.title, area, color: wikiGraph.colors.get(item.id) ?? NEUTRAL_COLOR });
+        visit(item.children, area ?? (item.id === "overview" ? undefined : item.title));
+      }
+    };
+    visit(pages);
+    return found;
+  }, [pages, wikiGraph]);
 
   useEffect(() => {
     const query = window.matchMedia(WORKSPACE_MEDIA);
@@ -1000,12 +1230,22 @@ export default function WikiPageView({
     !!areaMap &&
     areaMap.reason !== "outline_pending" &&
     areaMap.areas.filter((area) => area.symbols > 0).length >= 2;
-  const posterJourney = activeId === "overview" ? lifted.journey : null;
+  // The poster marks the Overview's path: its traced calls, or where there
+  // are none, the architecture's parts through the areas they sit in.
+  const posterJourney = activeId === "overview" ? lifted.journey ?? architectureJourney(page, pages) : null;
   // Beside the map the Overview is titled with the repository and carries the
   // index's counts, as the poster does when the map is hidden.
-  const overviewTitled = workspace && activeId === "overview";
+  // The Overview is headed by the repository's name at every width; its
+  // counts line runs beside the map, where the poster does not show them.
+  const overviewTitled = activeId === "overview";
+  const overviewWide = workspace && activeId === "overview";
   const overviewFacts =
-    overviewTitled && areaMap?.available ? repositoryFacts(areaMap, repo?.file_count) : null;
+    // Counted once the repository's own file count is in, so the line never
+    // changes under the reader.
+    // A map with areas but no references between them still has its counts.
+    overviewWide && areaMap && (areaMap.available || areaMap.areas.length > 0) && repo
+      ? repositoryFacts(areaMap, repo.file_count)
+      : null;
   const renderStageText = (markdown: string) => (
     <Markdown
       citations={page?.citations}
@@ -1025,6 +1265,18 @@ export default function WikiPageView({
         renderText: renderStageText,
       }
     : undefined;
+  // Without a traced path, the architecture's roles fall as the path would.
+  const cascade =
+    activeId === "overview" && page
+      ? {
+          colors: wikiGraph.colors,
+          areaOf: (pageId: string) => topAreaOf(pages, pageId),
+          citations: page.citations,
+          onPick: pick,
+          onSource: (index: number) => setSourceCitation(page.citations[index] ?? null),
+          renderText: renderStageText,
+        }
+      : undefined;
   // The main path figure replaces its own contract slot, and the semantic
   // architecture waits behind a disclosure so the page leads with real calls.
   const bridgeSlots = wikiMedia.bridge.filter(
@@ -1075,7 +1327,35 @@ export default function WikiPageView({
     <div className="wiki wiki-reading">
       <Header
         actions={
-          repo && canAsk ? (
+          <>
+          {(repo || !staticRuntime) && (
+            <button
+              ref={jumpTriggerRef}
+              type="button"
+              className="jump-trigger"
+              onClick={() => {
+                setTocOpen(false);
+                setJumpOpen(true);
+              }}
+              aria-label={`Search ${repo?.repo ?? repoId.replace("__", "/")}`}
+              aria-keyshortcuts="Meta+K Control+K /"
+              title={`Jump to a page, walkthrough or function (${IS_MAC ? "⌘K" : "Ctrl+K"})`}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <span className="jump-trigger-label">Search</span>
+              <kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
+            </button>
+          )}
+          {!repo && !staticRuntime && (
+            // Ask's place is held until the repository's record says it may.
+            <span className="icon-btn header-ask" aria-hidden="true" style={{ visibility: "hidden" }}>
+              <AskIcon />
+            </span>
+          )}
+          {repo && canAsk ? (
             <AppLink
               className="icon-btn header-ask"
               href={`/${encodeURIComponent(repoId)}/ask`}
@@ -1088,19 +1368,37 @@ export default function WikiPageView({
             >
               <AskIcon />
             </AppLink>
-          ) : null
+          ) : null}
+          </>
         }
         center={
           <nav className="breadcrumb" aria-label="Breadcrumb">
             <button
+              ref={tocToggleRef}
               className="toc-toggle"
               aria-label="Toggle section list"
+              aria-expanded={tocOpen}
               onClick={() => setTocOpen((o) => !o)}
             >
-              ☰
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
             </button>
             <span className="crumb-sep">/</span>
-            <span className="crumb-repo mono">{repo ? repo.repo : repoId}</span>
+            <span className="crumb-repo mono">{repo ? repo.repo : repoId.replace("__", "/")}</span>
+            {walking ? (
+              <>
+                <span className="crumb-sep">/</span>
+                <span className="crumb-page">{walk ? `Walkthrough: ${walk.tab}` : "Walkthrough"}</span>
+              </>
+            ) : (
+              page && (
+                <>
+                  <span className="crumb-sep">/</span>
+                  <span className="crumb-page">{page.title}</span>
+                </>
+              )
+            )}
             {(!staticRuntime || hasGraph) && (
               <button
                 className={`codegraph-launch ${hasGraph ? "" : "unavailable"}`}
@@ -1136,6 +1434,14 @@ export default function WikiPageView({
             {annotationsOn && (
               <NotesButton model={notes} open={notesOpen} onClick={() => setNotesOpen((o) => !o)} />
             )}
+            {!repo && !staticRuntime && (
+              // Notes' place is held until the repository's record arrives,
+              // so the header never moves under the reader.
+              <span className="cn-launch" aria-hidden="true" style={{ visibility: "hidden" }}>
+                <span className="cn-dot is-on" />
+                <span>Notes</span>
+              </span>
+            )}
             {annotationsOn && notes.local && !notes.needsSession && page && !walking && (
               <button
                 type="button"
@@ -1146,19 +1452,6 @@ export default function WikiPageView({
               >
                 {editing ? "Editing" : "Edit page"}
               </button>
-            )}
-            {walking ? (
-              <>
-                <span className="crumb-sep">/</span>
-                <span className="crumb-page">{walk ? `Walkthrough: ${walk.tab}` : "Walkthrough"}</span>
-              </>
-            ) : (
-              page && (
-                <>
-                  <span className="crumb-sep">/</span>
-                  <span className="crumb-page">{page.title}</span>
-                </>
-              )
             )}
           </nav>
         }
@@ -1172,9 +1465,26 @@ export default function WikiPageView({
             : undefined
         }
       >
-        {tocOpen && <div className="toc-scrim" onClick={() => setTocOpen(false)} aria-hidden />}
-        <aside className={`wiki-toc ${tocOpen ? "open" : ""}`} data-rail="left">
-          <div className="rail-title">{repo ? repo.repo : repoId}</div>
+        {tocOpen && (
+          <div
+            className="toc-scrim"
+            onClick={() => {
+              setTocOpen(false);
+              tocToggleRef.current?.focus();
+            }}
+            aria-hidden
+          />
+        )}
+        <aside
+          ref={tocRef}
+          className={`wiki-toc ${tocOpen ? "open" : ""}`}
+          data-rail="left"
+          // Open as a drawer, the page list is a modal dialog over the page.
+          {...(drawerMode && tocOpen
+            ? { role: "dialog", "aria-modal": true, "aria-label": "Pages in this Wiki" }
+            : {})}
+        >
+          <div className="rail-title">{repo ? repo.repo : repoId.replace("__", "/")}</div>
           {commits.length > 0 ? (
             <div className="rail-sub commit-picker">
               <label className="commit-picker-label" htmlFor="commit-select">
@@ -1196,8 +1506,11 @@ export default function WikiPageView({
               {commitCost && <div className="commit-evidence">{commitCost}</div>}
             </div>
           ) : (
-            repo?.commit_short && (
+            repo?.commit_short ? (
               <div className="rail-sub mono">Last indexed {repo.commit_short}</div>
+            ) : (
+              // Its room is kept until the record arrives, so the list never moves.
+              !repo && <div className="rail-sub mono" aria-hidden="true" style={{ visibility: "hidden" }}>Last indexed 0000000</div>
             )
           )}
           {error ? (
@@ -1224,7 +1537,8 @@ export default function WikiPageView({
                 pages={pages}
                 activeId={walking ? "" : activeId}
                 onPick={pick}
-                colors={workspace ? wikiGraph.colors : undefined}
+                colors={workspace || showPoster ? wikiGraph.colors : undefined}
+                promote={areaPath}
                 walks={walkthroughs?.walks.map((item) => ({ id: item.id, label: item.tab }))}
                 docs={repoDocs}
                 activeWalk={walking ? walkAt?.id : undefined}
@@ -1312,6 +1626,9 @@ export default function WikiPageView({
               onPick={pick}
               onOpenGraph={hasGraph ? () => openGraph() : undefined}
               titleAs="h1"
+              colors={wikiGraph.colors}
+              pathLabel={lifted.journey ? "Traced call path" : "The parts in order"}
+              roles={!lifted.journey}
             />
           )}
           <div className="wiki-content" ref={contentRef}>
@@ -1339,8 +1656,20 @@ export default function WikiPageView({
                       repoId={repoId}
                       onPageLink={pick}
                     >
-                      {overviewTitled ? titleOverviewLead(wikiMarkdown.lead, repo?.repo) : wikiMarkdown.lead}
+                      {overviewTitled
+                        ? titleOverviewLead(wikiMarkdown.lead, repo?.repo ?? repoId.replace("__", "/"))
+                        : wikiMarkdown.lead}
                     </Markdown>
+                  )}
+                  {!overviewFacts && overviewWide && !areaMapError && (!areaMap || (areaMap.available && !repo)) && (
+                    // The facts' line is kept while its counts arrive, so the
+                    // path below never moves.
+                    <dl className="wiki-repo-facts" aria-hidden="true" style={{ visibility: "hidden" }}>
+                      <div>
+                        <dt>files</dt>
+                        <dd>0</dd>
+                      </div>
+                    </dl>
                   )}
                   {overviewFacts && (
                     <dl className="wiki-repo-facts">
@@ -1352,7 +1681,10 @@ export default function WikiPageView({
                       ))}
                     </dl>
                   )}
-                  {activeId === "overview" && !showPoster && !workspace && (
+                  {/* A repository with no map to draw says nothing here; only a
+                      map still loading, failed or pending holds a line. */}
+                  {activeId === "overview" && !showPoster && !workspace &&
+                    (areaMap?.available || !areaMap || areaMapError || areaMap.reason === "outline_pending") && (
                     areaMap?.available ? (
                       <AreaMap map={areaMap} commit={repo?.commit_short} onPick={pick} />
                     ) : (
@@ -1379,20 +1711,17 @@ export default function WikiPageView({
                       repo={repo}
                       variant="lead"
                       trace={trace}
+                      cascade={cascade}
                     />
                   )}
                   {lifted.journey && (
                     <MainPath
-                      journey={lifted.journey}
+                      journey={journeyByArea(lifted.journey, pages)}
                       onPick={pick}
                       renderText={renderStageText}
-                    />
-                  )}
-                  {activeId === "overview" && walkthroughs && (
-                    <WalkthroughList
-                      set={walkthroughs}
                       colors={wikiGraph.colors}
-                      onOpen={(id) => openWalk(id)}
+                      citations={page.citations}
+                      onSource={(index) => setSourceCitation(page.citations[index] ?? null)}
                     />
                   )}
                   {figureSlots.length > 0 && (
@@ -1401,6 +1730,7 @@ export default function WikiPageView({
                       repo={repo}
                       variant="bridge"
                       trace={trace}
+                      cascade={cascade}
                     />
                   )}
                   {boundary?.available && (
@@ -1442,6 +1772,7 @@ export default function WikiPageView({
                         repo={repo}
                         variant="bridge"
                         trace={trace}
+                        cascade={cascade}
                       />
                     </details>
                   )}
@@ -1451,14 +1782,31 @@ export default function WikiPageView({
                 <CodeActivity overlay={codeActivity} pageId={activeId} />
               )}
               {/* A withheld page must not strand a reader above its detail pages. */}
-              {page && (
+              {page && activeId === "overview" && walkthroughs && (
+                <WalkthroughList
+                  set={walkthroughs}
+                  colors={wikiGraph.colors}
+                  onOpen={(id) => openWalk(id)}
+                  hrefFor={(id) => walkLocation(wikiRoute(repoId), id, 0)}
+                />
+              )}
+              {page && activeId === "overview" ? (
+                <ChapterCards
+                  hrefFor={(id) => `${wikiRoute(repoId)}?p=${encodeURIComponent(id)}`}
+                  links={readNext}
+                  pages={pages}
+                  areas={areaMap?.available ? areaMap.areas : undefined}
+                  colors={wikiGraph.colors}
+                  onPick={pick}
+                />
+              ) : page ? (
                 <ReadNext
-                  title={activeId === "overview" ? "Chapters" : "Read next"}
+                  title="Read next"
                   links={readNext}
                   colors={workspace ? wikiGraph.colors : undefined}
                   onPick={pick}
                 />
-              )}
+              ) : null}
               {page && (
                 <div
                   className={`page-provenance ${
@@ -1505,22 +1853,17 @@ export default function WikiPageView({
                     </span>
                   )}
                   {page.grounding && (
-                    // The reader gets counts they can check; the pipeline's
-                    // routes, review score, and visual audit stay in the
-                    // tooltip for whoever maintains the page.
+                    // The reader gets counts they can check, and how the
+                    // sources were found if they hover.
                     <span
                       className="provenance-detail"
-                      title={[
-                        evidenceRoutes.length > 0 && `Evidence routes: ${evidenceRoutes.join(" + ")}`,
-                        page.quality?.story_review &&
-                          `Reader review ${page.quality.story_review.score}/${page.quality.story_review.max_score}${
-                            page.quality.story_review.notes ? `: ${page.quality.story_review.notes}` : ""
-                          }`,
-                        (page.visual_quality?.grounded_visuals ?? 0) > 0 &&
-                          `${page.visual_quality?.grounded_visuals} source-grounded visual(s)`,
-                      ]
-                        .filter(Boolean)
-                        .join("\n")}
+                      // How the sources were found, for a reader who asks;
+                      // the pipeline's review notes stay out of the page.
+                      title={
+                        evidenceRoutes.length > 0
+                          ? `Sources found by: ${evidenceRoutes.map((route) => ROUTE_WORDS[route] ?? route).join(", ")}`
+                          : undefined
+                      }
                     >
                       {page.grounding.evidence_count} cited symbols
                       {page.grounding.relation_count > 0 &&
@@ -1768,8 +2111,28 @@ export default function WikiPageView({
           aria-label="Source definition"
         >
           <div
+            ref={sourceModalRef}
             className="source-modal"
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              // Keep Tab inside the source while it is open.
+              if (event.key !== "Tab") return;
+              const focusable = [
+                ...event.currentTarget.querySelectorAll<HTMLElement>(
+                  'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+                ),
+              ].filter((element) => element.offsetParent !== null);
+              if (!focusable.length) return;
+              const first = focusable[0];
+              const last = focusable[focusable.length - 1];
+              if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+              } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+              }
+            }}
           >
             <div className="source-modal-head">
               <div>
@@ -1815,11 +2178,45 @@ export default function WikiPageView({
         </div>
       )}
 
+      {jumpOpen && repo && (
+        <JumpPalette
+          repoId={repoId}
+          repoName={repo.repo}
+          pages={jumpPages}
+          walks={(walkthroughs?.walks ?? []).map((item) => ({
+            id: item.id,
+            title: item.tab || item.title,
+            also: item.title,
+          }))}
+          searchCode={hasGraph && !staticRuntime}
+          onClose={() => {
+            setJumpOpen(false);
+            // The source dialog, when one opens, takes focus from here and
+            // hands it back to the trigger when it closes.
+            jumpTriggerRef.current?.focus();
+          }}
+          onPage={pick}
+          onWalk={(id) => openWalk(id)}
+          onSymbol={(symbol) =>
+            setSourceCitation({
+              file: symbol.file,
+              start_line: symbol.line,
+              end_line: symbol.end_line ?? symbol.line,
+              node_name: symbol.name,
+              type: "definition",
+              score: null,
+              content: null,
+            })
+          }
+        />
+      )}
+
       {/* A walkthrough's narration sits where the Ask bar floats; the header keeps Ask. */}
       {repo && canAsk && !walking && (
         <AskBar
           repoId={repoId} repo={repo.repo} collapsible browserTrial={browserTrial}
           compact={showPoster}
+          docked={!drawerMode}
         />
       )}
       {staticRuntime && (

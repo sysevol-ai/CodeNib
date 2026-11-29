@@ -31,7 +31,7 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 from functools import partial
 from html import escape
 from pathlib import Path, PurePosixPath
-from time import perf_counter
+from time import monotonic, perf_counter
 from urllib.parse import quote, unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -44,6 +44,7 @@ from ..annotations.edits import apply_edit
 from ..log_utils import get_logger
 from ..repository_filters import repository_path_is_visible
 from ..repository_source_selection import RepositorySourceSelection
+from ..source_fingerprint import RepositoryChangedError
 from ..wiki import WikiBuilder
 from ..wiki.flowchart import drop_flow_duplicate_interactions, qualify_flow_caption
 from ..wiki.media_context import visual_document_contexts
@@ -63,11 +64,20 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
+from . import walk_narration, wiki_revise
 from .card_summary import card_summary
 from .config import load_config
 from .experience import router as experience_router
 from .index_status import build_repo_index_status
+from .journey_areas import (
+    journey_area_ids,
+    place_architecture_areas,
+    place_journey_areas,
+    sync_journey_title,
+    trim_path_tail,
+)
 from .native_authority import authorize_local_manifest_vector
+from .overview_lead import replace_unfit_lead
 from .ports import argparse_tcp_port
 from .prerender import (
     attr,
@@ -80,7 +90,11 @@ from .prerender import (
     standalone_document,
 )
 from .repo_registry import RepoRegistry
-from .repository_files import bound_source_slice, safe_repo_relative_path
+from .repository_files import (
+    bound_source_slice,
+    git_tree_paths,
+    safe_repo_relative_path,
+)
 from .request_limits import RequestBodyLimitMiddleware
 from .schemas import (
     ChatRequest,
@@ -94,8 +108,9 @@ from .schemas import (
 from .share import SITE_DESCRIPTION, SITE_TITLE, _repo_for, public_origin
 from .share import router as share_router
 from .source_definition import attach_definition
+from .symbol_search import symbol_index
 from .visitor_wikis import router as visitor_wiki_router
-from .walkthroughs import load_walkthroughs
+from .walkthroughs import load_walkthroughs, walkthrough_path
 from .worktree import WorktreeFollower
 
 _WIKI_MEDIA_TYPES = {
@@ -292,10 +307,46 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="CodeNib Code QA", lifespan=lifespan)
 
+_rebound_at: dict[str, float] = {}
+_REBIND_INTERVAL_SECONDS = 10.0
+
+
+@app.exception_handler(RepositoryChangedError)
+async def _rebind_changed_repository(request: Request, exc: RepositoryChangedError):
+    """Re-read a repository whose source binding no longer matches it.
+
+    A binding refuses every later read once it sees the repository differ
+    from what it pinned, so one stale binding used to fail Impact,
+    Walkthrough and citations until a restart. Publish a fresh generation
+    (at most every few seconds per repository) and ask the caller to retry.
+    """
+
+    match = re.match(r"^/api/repos/([^/]+)/", request.url.path)
+    repo_id = match.group(1) if match else ""
+    if repo_id:
+        now = monotonic()
+        if now - _rebound_at.get(repo_id, 0.0) >= _REBIND_INTERVAL_SECONDS:
+            _rebound_at[repo_id] = now
+            registry = getattr(app.state, "registry", None)
+            if registry is not None:
+                try:
+                    await asyncio.to_thread(registry.refresh, repo_id)
+                    logger.info("Re-read %s after its source changed: %s", repo_id, exc)
+                except Exception as refresh_error:  # noqa: BLE001 - still answer
+                    logger.warning("Could not re-read %s: %s", repo_id, refresh_error)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The repository changed; CodeNib re-read it. Try again."},
+        headers={"Retry-After": "2"},
+    )
+
+
 app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
 app.include_router(wiki_annotations.router)
+app.include_router(walk_narration.router)
+app.include_router(wiki_revise.router)
 
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(
@@ -604,6 +655,39 @@ def _wiki_visual_evidence_path(bundle) -> Path | None:
     if not root.is_dir():
         return None
     return root / ".codenib" / "multimodal-knowledge.json"
+
+
+def _optional_artifacts(repo_id: str, bundle) -> dict[str, bool]:
+    """Whether a repository's optional artifacts exist at all.
+
+    Walkthroughs, visual evidence and the code-activity overlay are built
+    separately, and each route answers 404 without one. Saying up front that
+    a file is absent lets the Wiki skip the request, which a browser would
+    otherwise report as an error. A present file is still validated by its
+    own route.
+    """
+
+    from ..threads.log_store import ThreadStore
+    from ..threads.wiki_overlay import OVERLAY_FILE
+
+    found = {"walkthroughs": False, "visual_evidence": False, "code_activity": False}
+    try:
+        path = walkthrough_path(load_config().data_dir, repo_id)
+        found["walkthroughs"] = bool(path and path.is_file())
+    except OSError:
+        pass
+    try:
+        evidence = _wiki_visual_evidence_path(bundle)
+        found["visual_evidence"] = bool(evidence and evidence.is_file())
+    except OSError:
+        pass
+    repo = getattr(getattr(bundle, "entry", None), "repo", None)
+    if repo:
+        try:
+            found["code_activity"] = (ThreadStore(repo).dir / OVERLAY_FILE).is_file()
+        except (OSError, ValueError):
+            pass
+    return found
 
 
 def _load_wiki_visual_evidence(bundle) -> dict | None:
@@ -1129,6 +1213,15 @@ async def list_repos() -> list[RepoInfo]:
         except Exception:  # noqa: BLE001 - a summary must not break the list
             info.summary = getattr(info, "summary", "")
         try:
+            artifacts = await asyncio.to_thread(
+                _optional_artifacts,
+                info.id,
+                bundle if bundle is not None else _bundle(info.id),
+            )
+            info.capabilities = {**info.capabilities, **artifacts}
+        except Exception:  # noqa: BLE001 - unknown means the Wiki still asks
+            pass
+        try:
             if bundle is None:
                 info.incremental = await asyncio.to_thread(
                     _window_stats_for,
@@ -1302,17 +1395,75 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
         return tree
 
 
+def _require_local_session(request: Request) -> None:
+    """Only the person at a local Wiki, with its session key, may continue."""
+
+    if wiki_annotations.hosted_enabled() or not wiki_annotations.enabled():
+        raise HTTPException(status_code=403, detail="Only a local Wiki can do this")
+    wiki_annotations._authorize(request)
+
+
+def _written_pages(builder) -> dict:
+    """Which pages a writing agent has finished, read from the cache only.
+
+    A page that is not written yet is written when it is first opened, which
+    can take minutes with a local coding agent; the window uses this to say so
+    and to show progress. Nothing here generates or refreshes a page.
+    """
+
+    cached_page_tree = getattr(builder, "cached_page_tree", None)
+    cached_page = getattr(builder, "cached_page", None)
+    if not callable(cached_page_tree) or not callable(cached_page):
+        return {"writing": False, "pages": [], "written": []}
+
+    def flatten(pages):
+        for page in pages or []:
+            yield page["id"]
+            yield from flatten(page.get("children"))
+
+    ids = list(flatten(cached_page_tree() or []))
+    written = []
+    for page_id in ids:
+        try:
+            if cached_page(page_id) is not None:
+                written.append(page_id)
+        except Exception:  # noqa: BLE001 - an unreadable entry is unwritten
+            continue
+    return {"writing": True, "pages": ids, "written": written}
+
+
+@app.get("/api/repos/{repo_id}/wiki-progress")
+async def wiki_progress(repo_id: str) -> dict:
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+        return await _run_pinned_thread(_written_pages, builder)
+
+
 @app.get("/api/repos/{repo_id}/wiki/{page_id}")
 async def wiki_page(
     repo_id: str,
     page_id: str,
+    request: Request = None,  # type: ignore[assignment] - FastAPI passes it
     materialize_media: bool = True,
+    retry: bool = False,
 ) -> dict:
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
         if is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
                 doc_page, Path(bundle.entry.repo_dir), page_id
+            )
+        elif retry and callable(getattr(builder, "cached_page", None)):
+            # Write a page whose writer failed again now, instead of after its
+            # cooldown. It spends the person's own agent, so only a local
+            # Wiki's session may ask.
+            if request is None:
+                raise HTTPException(
+                    status_code=403, detail="Only a local Wiki can do this"
+                )
+            _require_local_session(request)
+            page = await _run_pinned_thread(
+                partial(builder.page, page_id, retry_degraded_now=True)
             )
         else:
             page = await _run_pinned_thread(builder.page, page_id)
@@ -1340,6 +1491,29 @@ async def wiki_page(
                 "markdown": qualify_flow_caption(
                     drop_flow_duplicate_interactions(str(page["markdown"])),
                     (page.get("evidence") or {}).get("relations") or [],
+                ),
+            }
+        placing = None
+        if page_id == "overview" and page.get("markdown"):
+            # Each main-path step names the area its code lives in, as the map
+            # assigns files to areas, so the path reads in the map's colours
+            # from end to end.
+            places = await _run_pinned_thread(_symbol_pages, repo_id)
+            areas = await _run_pinned_thread(_outline_areas, repo_id, bundle)
+            placing = (places, areas)
+            # An opening on where to ask questions gives way to the project's
+            # own one-line purpose, as its card says it.
+            purpose = await _run_pinned_thread(_card_line, bundle)
+            page = {
+                **page,
+                "markdown": sync_journey_title(
+                    trim_path_tail(replace_unfit_lead(str(page["markdown"]), purpose))
+                ),
+            }
+            page = {
+                **page,
+                "markdown": place_journey_areas(
+                    str(page["markdown"]), page.get("citations") or [], places, areas
                 ),
             }
         if "story" not in page:
@@ -1380,6 +1554,14 @@ async def wiki_page(
                     "evidence_count": len(page.get("citations") or []),
                     "relation_count": 0,
                 },
+            }
+        if placing is not None and page.get("media_slots"):
+            # The architecture's roles fall in the map's colours too.
+            page = {
+                **page,
+                "media_slots": place_architecture_areas(
+                    page["media_slots"], page.get("citations") or [], *placing
+                ),
             }
         return redact_media_evidence_packs(page)
 
@@ -1738,13 +1920,86 @@ async def wiki_area_map(repo_id: str) -> dict:
         areas = await _run_pinned_thread(collect)
 
         # No prose or evidence generation is necessary for this projection.
-        return await _run_pinned_thread(
+        result = await _run_pinned_thread(
             _area_map,
             graph,
             areas,
             repo_dir=getattr(entry, "repo_dir", None),
             source_reader=getattr(bundle, "source_reader", None),
         )
+        # The areas the Overview's main path enters take the map's hues
+        # first, so no step of the path lands in a grey area.
+        first = await _run_pinned_thread(
+            _overview_path_areas, repo_id, builder, outline, areas
+        )
+        if first and isinstance(result, dict):
+            result = {**result, "colour_first": first}
+        return result
+
+
+def _card_line(bundle) -> str:
+    """The repository's one-line purpose, as its card shows it."""
+    try:
+        return bundle.card_summary(None, bundle._description()) or ""
+    except Exception:  # noqa: BLE001 - the lead is then only dropped
+        return ""
+
+
+def _overview_path_areas(
+    repo_id: str, builder, outline: dict, areas: list[dict]
+) -> list[str]:
+    """The top-level areas the cached Overview's main path enters, in order."""
+    cached_page = getattr(builder, "cached_page", None)
+    try:
+        page = cached_page("overview") if callable(cached_page) else None
+    except Exception:  # noqa: BLE001 - the map keeps its outline order
+        return []
+    if not page or not page.get("markdown"):
+        return []
+    top_of: dict[str, str] = {}
+
+    def walk(node: dict, top: str) -> None:
+        top_of[str(node.get("id"))] = top
+        for child in node.get("children") or []:
+            walk(child, top)
+
+    for top in outline.get("pages") or []:
+        if top.get("id") != "overview":
+            walk(top, str(top.get("id")))
+
+    # Each area's page titles, as the Overview's own placement reads them,
+    # so a part placed by a page's name enters the same area here.
+    def titles(node: dict):
+        yield str(node.get("title") or "")
+        for child in node.get("children") or []:
+            yield from titles(child)
+
+    tops = {str(top.get("id")): top for top in outline.get("pages") or []}
+    areas = [
+        {**area, "titles": [t for t in titles(tops.get(str(area.get("id")), {})) if t]}
+        for area in areas
+    ]
+    try:
+        places = _symbol_pages(repo_id)
+    except Exception:  # noqa: BLE001 - outline files alone still place steps
+        places = {}
+    placed = place_journey_areas(
+        str(page["markdown"]), page.get("citations") or [], places, areas
+    )
+    first = journey_area_ids(placed, top_of)
+    if first:
+        return first
+    # No traced path: the architecture's roles, in the order work passes.
+    for slot in place_architecture_areas(
+        page.get("media_slots") or [], page.get("citations") or [], places, areas
+    ):
+        data = (slot.get("render_contract") or {}).get("data") or {}
+        nodes = {node.get("id"): node for node in data.get("nodes") or []}
+        for node_id in data.get("primary_path") or []:
+            top = top_of.get(((nodes.get(node_id) or {}).get("area") or {}).get("id"))
+            if top and top not in first:
+                first.append(top)
+    return first
 
 
 _MAX_THREADS_OVERLAY_BYTES = 8 * 1024 * 1024
@@ -1783,6 +2038,93 @@ async def threads_overlay(repo_id: str) -> dict:
     if overlay is None:
         raise HTTPException(status_code=404, detail="No thread overlay for this repo")
     return overlay
+
+
+@app.get("/api/repos/{repo_id}/symbols")
+async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
+    """Functions, methods and classes whose name matches *q*.
+
+    For the Wiki's jump palette: each result is a definition the index
+    recorded, with its file and 1-based first line, so it opens in the source
+    view. A repository without a graph answers ``available: false``.
+    """
+    with _pinned_bundle(repo_id) as bundle:
+        graph = await _run_pinned_thread(bundle.code_graph)
+        if graph is None:
+            return {"available": False, "symbols": []}
+        index = await _run_pinned_thread(symbol_index, repo_id, graph)
+        found = await _run_pinned_thread(index.search, q[:200], limit)
+        if found:
+            places = await _run_pinned_thread(_symbol_pages, repo_id)
+            for item in found:
+                item["page"] = places.get(item["file"])
+    return {"available": True, "symbols": found}
+
+
+def _outline_areas(repo_id: str, bundle) -> list[dict]:
+    """The outline's top-level areas with the files each holds, as the map has them."""
+    try:
+        builder = _wiki(repo_id, bundle)
+        cached_outline = getattr(builder, "cached_outline", None)
+        outline = cached_outline() if callable(cached_outline) else None
+    except Exception:  # noqa: BLE001 - steps keep their written areas
+        return []
+    if not outline:
+        return []
+
+    def files(page):
+        yield from page.get("files") or []
+        for child in page.get("children") or []:
+            yield from files(child)
+
+    def titles(page):
+        yield str(page.get("title") or "")
+        for child in page.get("children") or []:
+            yield from titles(child)
+
+    return [
+        {
+            "id": top["id"],
+            "title": top.get("title") or top["id"],
+            "files": list(files(top)),
+            # Every page title in the area, so a part named after one of
+            # its pages finds the area.
+            "titles": [title for title in titles(top) if title],
+        }
+        for top in outline.get("pages") or []
+        if top.get("id") != "overview"
+    ]
+
+
+_SYMBOL_PAGES_TTL_S = 300.0
+_symbol_pages_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _symbol_pages(repo_id: str) -> dict:
+    """The first Wiki page, in outline order, that cites each file.
+
+    Outline order puts the top-level areas first, so a definition is shown in
+    the area the map draws it in. Kept for a few minutes: pages change only
+    when they are regenerated.
+    """
+    now = monotonic()
+    cached = _symbol_pages_cache.get(repo_id)
+    if cached and now - cached[0] < _SYMBOL_PAGES_TTL_S:
+        return cached[1]
+    places: dict[str, dict] = {}
+    try:
+        pages = _annotation_pages(repo_id)
+    except Exception:  # noqa: BLE001 - definitions still list without pages
+        pages = []
+    for page in pages:
+        if page.get("id") == "overview":
+            continue
+        for cite in page.get("citations") or []:
+            file = str(cite.get("file") or "")
+            if file and file not in places:
+                places[file] = {"id": page.get("id"), "title": page.get("title")}
+    _symbol_pages_cache[repo_id] = (now, places)
+    return places
 
 
 @app.get("/api/repos/{repo_id}/walkthroughs")
@@ -1846,6 +2188,53 @@ async def wiki_page_boundary(repo_id: str, page_id: str) -> dict:
             repo_dir=bundle.entry.repo_dir,
             source_reader=getattr(bundle, "source_reader", None),
         )
+
+
+def _files_with_pages(repo_id: str, bundle) -> dict:
+    """The repository's files, each with the Wiki pages that cite it.
+
+    The other half of the Wiki's mapping to code: a page cites lines of a
+    file, and a file lists the pages (and line ranges) that talk about it.
+    """
+
+    repo_dir = str(bundle.entry.repo_dir)
+    commit = str(getattr(bundle.entry, "base_commit", "") or "")
+    paths = git_tree_paths(repo_dir, commit) if commit else None
+    if paths is None:
+        root = Path(repo_dir)
+        paths = frozenset(
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file()
+        )
+    visible = sorted(p for p in paths if repository_path_is_visible(p))[:20000]
+    cited: dict[str, list] = {}
+    try:
+        pages = _annotation_pages(repo_id)
+    except Exception:  # noqa: BLE001 - files still list without pages
+        pages = []
+    for page in pages:
+        ranges: dict[str, list] = {}
+        for cite in page.get("citations") or []:
+            file = str(cite.get("file") or "")
+            if not file:
+                continue
+            start = int(cite.get("start_line") or 0)
+            end = int(cite.get("end_line") or start)
+            ranges.setdefault(file, []).append([start, end])
+        for file, spans in ranges.items():
+            cited.setdefault(file, []).append(
+                {"page": page.get("id"), "title": page.get("title"), "lines": spans}
+            )
+    return {
+        "files": [{"path": p, "cited_by": cited.get(p, [])} for p in visible],
+    }
+
+
+@app.get("/api/repos/{repo_id}/files")
+async def list_repository_files(repo_id: str) -> dict:
+    with _pinned_bundle(repo_id) as bundle:
+        return await _run_pinned_thread(_files_with_pages, repo_id, bundle)
 
 
 @app.get("/api/repos/{repo_id}/source")

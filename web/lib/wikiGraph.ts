@@ -3,16 +3,20 @@
 
 import type { WikiAreaLink, WikiAreaMap, WikiPageRef } from "@/lib/api";
 
-/** Fixed order, validated on the map's dark surface; never cycled. */
+/** Fixed order, validated on the map's dark surface; never cycled. Every
+ *  pair sits at least 23° apart in hue (orange and amber, which also differ
+ *  in lightness): green and coral sat beside teal, orange and pink, so lime
+ *  and magenta replaced them. Each passes 4.5:1 on the dark map and 3:1 on
+ *  white. */
 export const AREA_COLORS = [
   "#3987e5",
   "#d95926",
   "#199e70",
   "#c98500",
   "#d55181",
-  "#008300",
+  "#6f9a14",
   "#9085e9",
-  "#e66767",
+  "#b45ad6",
 ] as const;
 /** The Overview's dot in the page list, and every area past the eighth. */
 export const NEUTRAL_COLOR = "#80868b";
@@ -27,6 +31,9 @@ export interface WikiGraphNode {
   radius: number;
   x: number;
   y: number;
+  /** An area's size in the code index, when the map recorded it. */
+  symbols?: number;
+  files?: number;
 }
 
 export interface WikiGraphEdge {
@@ -51,12 +58,24 @@ const PAGE_RADIUS: Record<string, number> = { primary: 6.5, key: 6, more: 4.5, d
  * The index records references, so these include calls, field reads and type uses.
  * The Overview is not a node: the whole map already is the overview.
  */
-export function buildWikiGraph(pages: WikiPageRef[], map: WikiAreaMap | null): WikiGraph {
+export function buildWikiGraph(
+  pages: WikiPageRef[],
+  map: WikiAreaMap | null,
+  /** Groups that are not an area of their own ("Other"): grey, and they take no colour. */
+  neutral: ReadonlySet<string> = new Set(),
+): WikiGraph {
   const symbols = new Map((map?.available ? map.areas : []).map((area) => [area.id, area.symbols]));
+  const files = new Map((map?.available ? map.areas : []).map((area) => [area.id, area.files]));
   const mostSymbols = Math.max(1, ...symbols.values());
   const nodes: WikiGraphNode[] = [];
   const edges: WikiGraphEdge[] = [];
   const colors = new Map<string, string>();
+  // Eight hues for the areas: those the Overview's main path enters take
+  // theirs first, the rest in outline order. Hues still run in outline order,
+  // so a repository with eight areas or fewer keeps the colours it had.
+  const tops = pages.filter((page) => page.id !== "overview" && !neutral.has(page.id)).map((page) => page.id);
+  const onPath = new Set((map?.colour_first ?? []).filter((id) => tops.includes(id)));
+  const hued = new Set([...tops.filter((id) => onPath.has(id)), ...tops.filter((id) => !onPath.has(id))].slice(0, AREA_COLORS.length));
   let colorSlot = 0;
 
   const addChildren = (parent: WikiPageRef, areaId: string, color: string) => {
@@ -82,7 +101,7 @@ export function buildWikiGraph(pages: WikiPageRef[], map: WikiAreaMap | null): W
       colors.set(page.id, NEUTRAL_COLOR);
       continue;
     }
-    const color = AREA_COLORS[colorSlot++] ?? NEUTRAL_COLOR;
+    const color = hued.has(page.id) ? (AREA_COLORS[colorSlot++] ?? NEUTRAL_COLOR) : NEUTRAL_COLOR;
     colors.set(page.id, color);
     const share = Math.sqrt((symbols.get(page.id) ?? mostSymbols / 3) / mostSymbols);
     nodes.push({
@@ -94,6 +113,8 @@ export function buildWikiGraph(pages: WikiPageRef[], map: WikiAreaMap | null): W
       radius: 9 + 10 * share,
       x: 0,
       y: 0,
+      symbols: symbols.get(page.id),
+      files: files.get(page.id),
     });
     addChildren(page, page.id, color);
   }

@@ -78,8 +78,9 @@ export const TAG_W = 17;
 // Schematic routing: lane spacing in a channel and the bend radius.
 const LANE_GAP = 6;
 const BEND_R = 5;
-// Average advance of Geist at 14px/600, used to wrap titles without layout.
-const CHAR_W = 7.6;
+// Average advance of Geist at 14px/600, used to wrap titles without layout;
+// WebKit sets it a little wider than Chromium, so the estimate takes its.
+const CHAR_W = 7.9;
 
 /** Box width for `count` columns across `width`, keeping room for curves. */
 export function nodeWidth(width: number, count: number): number {
@@ -91,8 +92,66 @@ export function nodeWidth(width: number, count: number): number {
  * Word-wrap a box title. `firstMax` narrows the first line, which shares the
  * box's top row with the traced path's stop tags.
  */
-export function wrapTitle(title: string, max = 23, maxLines = MAX_LINES, firstMax = max): string[] {
-  const words = title.split(/\s+/).filter(Boolean);
+const SUFFIXES = ["tion", "sion", "ment", "ness", "ance", "ence", "able", "ible", "ical", "ture", "ing"];
+const VOWEL = /[aeiouy]/i;
+
+/** Where to hyphenate `word` so its first part is at most `limit` letters,
+ *  keeping three letters each side; 0 when there is no seam. */
+function hyphenAt(word: string, limit: number): number {
+  const lower = word.toLowerCase();
+  const fits = (p: number) => p >= 3 && p <= limit && word.length - p >= 3;
+  // The rightmost seam that fits, before a suffix or between a vowel and a
+  // consonant-vowel, so the line carries as much of the word as it can.
+  let best = 0;
+  for (const suffix of SUFFIXES) {
+    for (let p = lower.indexOf(suffix, 3); p > 0; p = lower.indexOf(suffix, p + 1)) {
+      // A doubled consonant before the suffix splits between its two
+      // letters: "Colormap-ping", not "Colormapp-ing".
+      const at = lower[p - 1] === lower[p - 2] && !VOWEL.test(lower[p - 1]) ? p - 1 : p;
+      if (fits(at)) best = Math.max(best, at);
+    }
+  }
+  for (let p = Math.min(limit, word.length - 3); p > best && p >= 3; p -= 1) {
+    const [a, b, c] = [lower[p - 1], lower[p], lower[p + 1] ?? ""];
+    if (VOWEL.test(a) && !VOWEL.test(b) && VOWEL.test(c)) {
+      best = p;
+      break;
+    }
+  }
+  if (best) return best;
+  for (let p = Math.min(limit, word.length - 3); p >= 3; p -= 1) {
+    if (!VOWEL.test(lower[p - 1]) && !VOWEL.test(lower[p])) return p;
+  }
+  return Math.min(limit, word.length - 3);
+}
+
+export function wrapTitle(
+  title: string,
+  max = 23,
+  maxLines = MAX_LINES,
+  firstMax = max,
+  hyphenate = false,
+): string[] {
+  // Only a word longer than a whole line breaks, with a hyphen, keeping at
+  // least three letters on each side, at a syllable seam: before a suffix
+  // ("Decora-tion", "Configura-tion"), else between a vowel and a
+  // consonant-vowel ("Internationali-zation"), else between two consonants
+  // ("Colormap-ping"). The part before the hyphen ends its line.
+  const words = title
+    .split(/\s+/)
+    .filter(Boolean)
+    .flatMap((word) => {
+      if (!hyphenate || word.length <= max || max < 7) return [word];
+      const parts: string[] = [];
+      let rest = word;
+      while (rest.length > max) {
+        const cut = hyphenAt(rest, max - 1);
+        if (cut < 3) break;
+        parts.push(`${rest.slice(0, cut)}-`);
+        rest = rest.slice(cut);
+      }
+      return [...parts, rest];
+    });
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
@@ -105,9 +164,21 @@ export function wrapTitle(title: string, max = 23, maxLines = MAX_LINES, firstMa
       lines.push(line);
       line = word;
     }
+    // A hyphenated part ends its line.
+    if (line.endsWith("-") && word.endsWith("-")) {
+      lines.push(line);
+      line = "";
+    }
   }
   if (line) lines.push(line);
-  const clip = (l: string, limit = max) => (l.length > limit ? `${l.slice(0, limit - 1).trimEnd()}…` : l);
+  // A line too long is cut at its last whole word, never inside one, unless
+  // the line is a single word.
+  const clip = (l: string, limit = max) => {
+    if (l.length <= limit) return l;
+    const cut = l.slice(0, limit - 1);
+    const space = cut.lastIndexOf(" ");
+    return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  };
   const fitted = lines.map((l, i) => (i === 0 ? clip(l, Math.max(firstMax, 1)) : clip(l)));
   if (lines.length <= maxLines) return fitted;
   const last = lines.slice(maxLines - 1).join(" ");
@@ -270,7 +341,8 @@ export function layoutPoster(
   const firstMax = (id: string) =>
     tags.get(id) ? Math.floor((NODE_W - 28 - (tags.get(id)! * TAG_W + 4)) / CHAR_W) : titleMax;
   const wrapped = new Map(
-    shown.map((area) => [area.id, wrapTitle(area.title, titleMax, MAX_LINES, firstMax(area.id))]),
+    // A box grows a line rather than cut its name.
+    shown.map((area) => [area.id, wrapTitle(area.title, titleMax, MAX_LINES + 2, firstMax(area.id), true)]),
   );
   const heightOf = (id: string) => nodeHeight(wrapped.get(id)!.length);
   const place = (id: string, x: number, y: number, column: number): PosterNode => {
@@ -575,15 +647,25 @@ export interface AtlasCell extends PosterArea {
   fontSize: number;
   /** Space above the title for inset journey tags. */
   titleOffset: number;
+  /** A tall, narrow cell names its area up its side, in one line. */
+  vertical?: boolean;
+  /** The cell's name needed the corner its share would take. */
+  noShare?: boolean;
 }
 
 export interface AtlasLayout {
   width: number;
   height: number;
   cells: AtlasCell[];
+  /** Areas too small to name inside the picture, listed under it. */
+  rest?: Array<PosterArea & { share: number }>;
 }
 
 const ATLAS_GAP = 6;
+/** A name's width per character, in ems: Geist's capitals and wide letters
+ *  run past half an em, so the estimate errs wide and a name that is
+ *  judged to fit does fit. */
+const CHAR_EM = 0.62;
 
 /**
  * Areas as a squarified treemap, sized by the symbols the index assigns them.
@@ -591,26 +673,99 @@ const ATLAS_GAP = 6;
  * them as a map: size is still a fact about the code, a lone curve is not a
  * picture of it.
  */
+/** The id of the cell that stands for the areas listed under the picture. */
+export const ATLAS_MORE = "__more";
+
 export function layoutAtlas(
   areas: PosterArea[],
   width: number,
   tags: Map<string, number> = new Map(),
+  /** Areas with a hue of their own; the rest wait under the picture, so
+   *  grey in the picture means only "listed below". */
+  hued?: ReadonlySet<string>,
 ): AtlasLayout {
-  const shown = areas.filter((area) => area.symbols > 0).sort(
+  const sorted = areas.filter((area) => area.symbols > 0).sort(
     (a, b) => b.symbols - a.symbols || a.id.localeCompare(b.id),
   );
+  const total = sorted.reduce((sum, area) => sum + area.symbols, 0) || 1;
+  // Every cell keeps its true size. While a name cannot fit its cell whole,
+  // the smallest area moves under the picture, but only an area under 5%
+  // that the traced path does not enter. Two or more moved areas share one
+  // cell sized by their combined symbols; a single one keeps its own cell,
+  // unnamed, and is named in the row under the picture.
+  // Small grey areas join them too; a large one stays drawn at its size.
+  const grey = hued && hued.size
+    ? sorted.filter((area) => !hued.has(area.id) && !tags.get(area.id) && area.symbols / total < 0.05)
+    : [];
+  const greyIds = new Set(grey.map((area) => area.id));
+  const movable = [...sorted]
+    .reverse()
+    .filter((area) => !greyIds.has(area.id) && !tags.get(area.id) && area.symbols / total < 0.05);
+  let folded = 0;
+  for (;;) {
+    const moved = [...grey, ...movable.slice(0, folded)];
+    const movedIds = new Set(moved.map((area) => area.id));
+    const drawn = sorted.filter((area) => !movedIds.has(area.id));
+    const list =
+      moved.length > 0
+        ? [
+            ...drawn,
+            {
+              id: ATLAS_MORE,
+              // One moved area keeps its own name if the cell can hold it.
+              title: moved.length === 1 ? moved[0].title : `${moved.length} more`,
+              symbols: moved.reduce((sum, area) => sum + area.symbols, 0),
+              files: moved.reduce((sum, area) => sum + area.files, 0),
+              moreCount: moved.length,
+              moreIds: moved.map((area) => area.id),
+            } as PosterArea & { moreCount: number; moreIds: string[] },
+          ]
+        : sorted;
+    const layout = packAtlas(list, sorted, width, tags);
+    const cut = layout.cells.some(
+      (cell) =>
+        cell.id !== ATLAS_MORE && (!cell.lines.length || cell.lines.some((line) => line.endsWith("…"))),
+    );
+    if (!cut || folded >= movable.length) {
+      // Areas the path enters with no symbols cannot be drawn by size; they
+      // are listed below with their stops.
+      const empty = areas
+        .filter((area) => area.symbols <= 0 && tags.get(area.id))
+        .map((area) => ({ ...area, share: 0 }));
+      // A single moved area named in its own cell is not listed again.
+      const more = layout.cells.find((cell) => cell.id === ATLAS_MORE);
+      const named = moved.length === 1 && more && !more.lines[0]?.startsWith("+");
+      const rest = [
+        ...(named ? [] : moved.map((area) => ({ ...area, share: area.symbols / total }))),
+        ...empty,
+      ].sort((a, b) => b.share - a.share);
+      return rest.length ? { ...layout, rest } : layout;
+    }
+    folded += 1;
+  }
+}
+
+function packAtlas(
+  shown: PosterArea[],
+  all: PosterArea[],
+  width: number,
+  tags: Map<string, number>,
+  /** Areas drawn at their size but named only in the rows under the picture. */
+  silent: Set<string> = new Set(),
+): AtlasLayout {
   // A handful of areas needs less room than a dozen; tall empty cells read
   // as a missing picture.
-  const few = shown.length <= 4 ? 180 + 24 * shown.length : Infinity;
+  const few = all.length <= 4 ? 180 + 24 * all.length : Infinity;
   const height = Math.round(
     width < VERTICAL_BELOW
-      ? Math.max(Math.min(320, few), Math.min(640, width * 1.15, few * 1.6))
+      ? Math.max(Math.min(320, few), Math.min(720, width * 1.45, few * 1.6))
       : Math.max(Math.min(280, few), Math.min(460, width * 0.42, few)),
   );
-  const total = shown.reduce((sum, area) => sum + area.symbols, 0) || 1;
+  const total = all.reduce((sum, area) => sum + area.symbols, 0) || 1;
+  const packed = shown.reduce((sum, area) => sum + area.symbols, 0) || 1;
   // Inset like the map's boxes so the cells line up with the heading above.
   const inner = { x: PAD_X - ATLAS_GAP / 2, w: width - (PAD_X - ATLAS_GAP / 2) * 2 };
-  const scale = (inner.w * height) / total;
+  const scale = (inner.w * height) / packed;
   const values = shown.map((area) => area.symbols * scale);
 
   const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
@@ -664,19 +819,105 @@ export function layoutAtlas(
       h: Math.max(0, r.h - ATLAS_GAP),
     };
     const narrow = cell.w < 120;
-    const fontSize = narrow
+    const largest = narrow
       ? 12
       : Math.round(Math.max(13, Math.min(22, Math.sqrt(cell.w * cell.h) / 16)));
-    const lineHeight = Math.round(fontSize * 1.25);
-    const titleOffset = tags.get(area.id) ? 18 : 0;
+    // A cell's step tags sit at its top right, on the title's own row: the
+    // first line is narrowed to clear them, so a tagged cell's name sits
+    // level with its neighbours'. A sideways name keeps clear of them below.
+    const tagged = tags.get(area.id) ?? 0;
+    const tagRoom = tagged ? tagged * TAG_W + 8 : 0;
+    const titleOffset = 0;
+    const sideOffset = tagged ? 18 : 0;
     const fits = cell.w >= 72 && cell.h >= 40 + titleOffset;
-    const maxLines = Math.max(1, Math.min(3, Math.floor((cell.h - 30 - titleOffset) / lineHeight)));
+    // The share sits in the bottom corner; the name keeps clear of it, and
+    // where a name needs that room, the share gives way (the rows and the
+    // box's own title still give it).
+    let shareRoom = cell.w >= 64 && cell.h >= 40 ? 18 : 0;
+    let noShare = false;
+    // The name steps down in size until every word of it fits whole.
+    let fontSize = largest;
+    let maxLines = 1;
+    for (let pass = 0; pass < 2; pass += 1) {
+      let fitted = false;
+      for (let size = largest; size >= 10; size -= 1) {
+        fontSize = size;
+        const lineCap = narrow ? 6 : 3;
+        // 10 px above the first line and room for the last line's descenders.
+        maxLines = Math.max(1, Math.min(lineCap, Math.floor((cell.h - 18 - titleOffset - shareRoom) / Math.round(size * 1.25))));
+        const lines = wrapTitle(
+          area.title,
+          Math.floor((cell.w - 20) / (size * CHAR_EM)),
+          maxLines,
+          Math.floor((cell.w - 20 - tagRoom) / (size * CHAR_EM)),
+        );
+        if (!lines.some((line) => line.endsWith("…"))) {
+          fitted = true;
+          break;
+        }
+      }
+      if (fitted || !shareRoom) break;
+      shareRoom = 0;
+      noShare = true;
+    }
+
+    // Too narrow for its name across, but tall: the name runs up its side.
+    const vertical = !fits && cell.w >= 28 && cell.h >= 80 + sideOffset;
+    const across = (hyphenate: boolean) =>
+      wrapTitle(
+        area.title,
+        Math.floor((cell.w - 20) / (fontSize * CHAR_EM)),
+        maxLines,
+        Math.floor((cell.w - 20 - tagRoom) / (fontSize * CHAR_EM)),
+        hyphenate,
+      );
+    // Whole words first; a word longer than the cell breaks with a hyphen
+    // before a name would lose its end.
+    const whole = fits ? across(false) : [];
+    // Up the side, in one line, or two side by side where the cell is wide
+    // enough for both.
+    const up = (size: number) =>
+      wrapTitle(
+        area.title,
+        Math.floor((cell.h - 24 - sideOffset) / (size * CHAR_EM)),
+        cell.w >= 2 * Math.round(size * 1.25) + 16 ? 2 : 1,
+      );
+    let sideways = vertical;
+    let lines: string[] = [];
+    if (silent.has(area.id)) {
+      lines = [];
+    } else if (area.id === ATLAS_MORE) {
+      // The cell for the areas listed below always says so, level at its
+      // top: its name or "3 more" where that fits, else "+3". Its share
+      // gives way first; it never turns on its side.
+      const count = (area as PosterArea & { moreCount?: number }).moreCount ?? 1;
+      lines = fits && !whole.some((line) => line.endsWith("…")) ? whole : [`+${count}`];
+      if (lines[0].startsWith("+")) fontSize = 12;
+      noShare = noShare || !fits;
+      sideways = false;
+    } else if (fits) {
+      const tall = cell.h >= 100 && cell.h >= 2.5 * cell.w && !up(fontSize).some((l) => l.endsWith("…"));
+      if (whole.some((line) => line.endsWith("…")) && tall) {
+        // A tall, narrow cell runs its name up the side before breaking a word.
+        lines = up(fontSize);
+        sideways = true;
+      } else {
+        lines = whole.some((line) => line.endsWith("…")) ? across(true) : whole;
+        // Too narrow across even hyphenated, but tall: the name runs up its side.
+        if (lines.some((line) => line.endsWith("…")) && cell.h >= 100 && !up(fontSize).some((l) => l.endsWith("…"))) {
+          lines = up(fontSize);
+          sideways = true;
+        }
+      }
+    } else if (vertical) {
+      lines = up(fontSize);
+    }
     return {
       ...area,
       ...cell,
-      lines: fits
-        ? wrapTitle(area.title, Math.floor((cell.w - 20) / (fontSize * 0.56)), maxLines)
-        : [],
+      lines,
+      vertical: sideways,
+      noShare,
       share: area.symbols / total,
       fontSize,
       titleOffset,

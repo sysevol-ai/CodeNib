@@ -43,7 +43,7 @@
   grid-area: title;
   margin: 0 0 12px;
   font-size: 44px;
-  font-weight: 650;
+  font-weight: 540;
   line-height: 1.04;
   letter-spacing: -0.035em;
   color: #fff;
@@ -51,7 +51,7 @@
 }
 .poster-owner {
   color: var(--p-dim);
-  font-weight: 500;
+  font-weight: 400;
 }
 .poster-lead {
   grid-area: lead;
@@ -258,7 +258,9 @@
   display: inline-flex;
   align-items: baseline;
 }
-.poster-steps li + li::before {
+/* The arrow ends a stop rather than starting the next, so a line that
+   wraps never begins with one. */
+.poster-steps li:not(:last-child)::after {
   content: "→";
   margin: 0 8px 0 6px;
   color: var(--p-dim);
@@ -314,37 +316,80 @@
 .poster-isolated-label {
   max-width: 80ch;
   color: var(--p-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
+/* The references between areas, as a ruled list of lines to select: no
+   chips, the count after each pair in figures. */
 .poster-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  gap: 0;
+  margin-top: 4px;
 }
 .poster-chip {
-  display: inline-flex;
+  display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 5px 10px;
-  border: 1px solid var(--p-line-strong);
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.03);
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--p-line);
+  border-radius: 0;
+  background: none;
   color: var(--p-text);
-  font-size: 12px;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
-  transition: border-color 0.2s ease;
 }
-.poster-chip span {
+/* The count; the name (with its stop numbers) reads in the row's own type. */
+.poster-chip > span:not(.poster-chip-name) {
+  flex: none;
   color: var(--p-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .poster-chip:hover {
-  border-color: var(--p-hover);
+  text-decoration: underline;
+  text-decoration-color: var(--p-line-strong);
+  text-underline-offset: 3px;
 }
-.poster-chip.is-now {
-  border-color: var(--p-trace);
+/* Lit by the trace: tinted in its area's hue, not bolder, so nothing
+   beside it moves while the drawing dims around it. */
+.poster-chip.is-now,
+.poster-rest button.is-now {
+  color: var(--p-text);
+}
+/* The tint is a rounded band a little wider than the row, under its text,
+   so the dot and the count sit inside it; it fades in with the drawing. */
+.poster-chip.is-area,
+.poster-rest button {
+  position: relative;
+  isolation: isolate;
+}
+.poster-chip.is-area::after,
+.poster-rest button::after {
+  content: "";
+  position: absolute;
+  inset: 1px -8px 0;
+  z-index: -1;
+  border-radius: 4px;
+  background: transparent;
+  transition: background-color 0.2s ease;
+  pointer-events: none;
+}
+.poster-chip.is-area.is-now::after,
+.poster-rest button.is-now::after {
+  background: color-mix(in srgb, var(--area, var(--p-trace)) 12%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .poster-chip.is-area::after,
+  .poster-rest button::after {
+    transition: none;
+  }
 }
 .poster-cell-share {
   fill: var(--p-dim);
@@ -544,7 +589,7 @@
     padding: 22px 18px 4px;
   }
   .poster-title {
-    font-size: 32px;
+    font-size: clamp(30px, 8cqi, 44px);
   }
   .poster-canvas {
     padding: 4px 8px 0;
@@ -604,4 +649,295 @@
 }
 .repo-poster.is-card .poster-brand {
   display: inline;
+}
+
+/* In a Wiki the main path below tells the steps; the poster keeps its
+   heading and Play, and its exported image keeps the numbered steps. */
+.wiki-main .repo-poster:not(.is-exporting) .poster-steps {
+  display: none;
+}
+
+/* In a Wiki the poster's heading is the main path's own, just below; it keeps
+   its label and Play here, and the exported image keeps the heading. */
+.wiki-main .repo-poster:not(.is-exporting) .poster-trace-title {
+  display: none;
+}
+/* Read on the page, the poster's text meets the reading column's floor. */
+.wiki-main .repo-poster:not(.is-exporting) :is(
+    .poster-play,
+    .poster-isolated-label,
+    .poster-chip,
+    .poster-cell-share,
+    .poster-foot,
+    .poster-link,
+    .poster-callout-meta,
+    .poster-callout-label,
+    .poster-code-head
+  ) {
+  font-size: 13px;
+}
+.wiki-main .repo-poster:not(.is-exporting) :is(.poster-chip > span, .poster-callout-example code, .poster-code pre) {
+  font-size: 13px;
+}
+.poster-link-arrow {
+  margin-left: 4px;
+  vertical-align: -1px;
+}
+
+/* In the Overview the poster keys the coloured path: each area in its map
+   colour, the traced path in the colour of the area each call enters, and
+   light blue left to links and actions. */
+.repo-poster.has-colours {
+  --p-trace: rgba(232, 234, 237, 0.62);
+  --p-trace-ink: #e8eaed;
+}
+.poster-node.has-area .poster-node-box {
+  fill: color-mix(in srgb, var(--area) 14%, var(--p-raised));
+  stroke: color-mix(in srgb, var(--area) 72%, transparent);
+}
+.poster-node.has-area.is-active .poster-node-box,
+.poster-node.has-area.is-lit .poster-node-box {
+  stroke: var(--area);
+  stroke-width: 1.5;
+}
+.poster-edge.is-traced.has-area .poster-edge-line {
+  stroke: var(--area);
+}
+.poster-node.has-area .poster-node-stages rect {
+  fill: color-mix(in srgb, var(--area) 30%, transparent);
+}
+.poster-node.has-area .poster-node-stages rect.is-now {
+  fill: var(--area);
+}
+.poster-node.has-area .poster-node-stages text,
+.poster-node.has-area .poster-node-stages rect.is-now + text {
+  fill: #fff;
+}
+/* On a light page the Overview's poster is light too: the same map on paper,
+   the areas still in their hues. The home hero and the link card stay dark. */
+[data-theme="light"] .repo-poster.has-colours {
+  --p-bg: #ffffff;
+  --p-raised: #f6f7f8;
+  --p-line: rgba(32, 33, 36, 0.1);
+  --p-line-strong: rgba(32, 33, 36, 0.22);
+  --p-hover: rgba(32, 33, 36, 0.6);
+  --p-text: #202124;
+  --p-soft: #3c4043;
+  --p-muted: #5f6368;
+  --p-dim: #80868b;
+  --p-trace: rgba(32, 33, 36, 0.55);
+  --p-trace-ink: #202124;
+  /* Links take the light theme's own blue (6.4:1 on white). */
+  --p-accent: #0b57d0;
+  border-color: #dadce0;
+  box-shadow: none;
+}
+/* Only the untraced references fade on paper; the traced path keeps its
+   area colours and a hovered line its highlight. */
+[data-theme="light"] .repo-poster.has-colours .poster-edge:not(.is-traced):not(.is-hot) .poster-edge-line {
+  stroke: rgba(32, 33, 36, 0.1);
+}
+[data-theme="light"] .repo-poster.has-colours .poster-arrow {
+  fill: rgba(32, 33, 36, 0.5);
+}
+[data-theme="light"] .poster-node.has-area .poster-node-box {
+  fill: color-mix(in srgb, var(--area) 10%, #ffffff);
+}
+[data-theme="light"] .repo-poster.has-colours .poster-title,
+[data-theme="light"] .repo-poster.has-colours .poster-brand b {
+  color: var(--p-text);
+}
+[data-theme="light"] .poster-node.has-area .poster-node-stages text {
+  fill: #202124;
+}
+[data-theme="light"] .poster-node.has-area .poster-node-stages rect.is-now + text {
+  fill: #fff;
+}
+/* Areas too small to name in the picture, listed under it as ruled rows,
+   each with its area's dot and its share. */
+.poster-rest {
+  /* On the treemap's own edges (its cells start 13 px inside the canvas). */
+  margin: 4px 13px 0;
+  padding: 0;
+  list-style: none;
+}
+.poster-rest button {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  border-top: 1px solid var(--p-line);
+  background: none;
+  color: var(--p-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.poster-rest button::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--area, var(--p-dim));
+  transform: translateY(-1px);
+}
+.poster-rest-name {
+  flex: 1;
+  min-width: 0;
+}
+.poster-rest-share {
+  color: var(--p-muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.poster-rest button:hover .poster-rest-name {
+  text-decoration: underline;
+  text-decoration-color: var(--p-line-strong);
+  text-underline-offset: 3px;
+}
+
+/* The cell standing for the smaller areas listed under the picture: no
+   area of its own, so no colour and no hover. */
+.poster-cell.is-more {
+  cursor: default;
+}
+.poster-cell.is-more .poster-node-box {
+  fill: transparent;
+  stroke: var(--p-line-strong);
+  stroke-dasharray: 3 3;
+}
+.poster-cell.is-more .poster-node-title {
+  fill: var(--p-muted);
+  font-weight: 500;
+}
+/* An area row (no recorded references) carries its area's dot, as the
+   rows under the picture do. */
+.poster-chip.is-area::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: -2px;
+  border-radius: 50%;
+  background: var(--area, var(--p-dim));
+  /* Level with the name's first line when the name wraps. */
+  align-self: flex-start;
+  margin-top: 0.45em;
+}
+.poster-chip.is-area {
+  justify-content: flex-start;
+}
+/* The count at the row's end; the stop numbers sit just after the name. */
+.poster-chip.is-area > span:last-child {
+  margin-left: auto;
+}
+/* A stop listed outside the drawing fills in its area's colour when the
+   trace reaches it, as a box's tag does. */
+.poster-row-stops .poster-step-no.is-now {
+  background: var(--area, var(--p-trace));
+  color: #fff;
+}
+/* A copy is made at rest: no fade or motion caught mid-way. */
+.repo-poster.is-exporting,
+.repo-poster.is-exporting * {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* The list under the map numbers each stop in its area's colour, as the
+   tags on the boxes do; a named part reads in words, not code. */
+.poster-step.has-area .poster-step-no {
+  background: color-mix(in srgb, var(--area) 30%, transparent);
+  color: var(--p-text);
+}
+.poster-step.has-area.is-now .poster-step-no {
+  background: var(--area);
+  color: #fff;
+}
+.poster-step-role {
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* The stop numbers of an area listed outside the drawing: just after the
+   name, on its last line, at the size of the boxes' tags. */
+.poster-row-stops {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+.poster-row-stops .poster-step-no {
+  font-size: 10px;
+  transform: none;
+  background: color-mix(in srgb, var(--area, var(--p-trace)) 30%, transparent);
+  color: var(--p-text);
+}
+
+/* A saved image lays the stops out as running text. The copy is drawn with
+   its own font metrics, and a flex box keeps the width measured on the
+   page, so an arrow stood off from a long name. Inline boxes have no fixed
+   width; a stop stays whole and a line may break after its arrow. */
+.repo-poster.is-exporting .poster-steps {
+  display: block;
+  line-height: 2;
+}
+.repo-poster.is-exporting .poster-steps li {
+  display: inline;
+  white-space: nowrap;
+}
+.repo-poster.is-exporting .poster-steps li:not(:last-child)::after {
+  content: "\2192  ";
+  white-space: normal;
+  margin-right: 4px;
+}
+.repo-poster.is-exporting .poster-step {
+  display: inline;
+}
+.repo-poster.is-exporting .poster-step .poster-step-no {
+  margin-right: 7px;
+}
+/* The copy draws each font size rounded down, less 0.1px (html-to-image),
+   so 12.5px text comes out at 11.9px inside boxes measured at 12.5px.
+   Saved, the stops and the title's code use whole sizes, which the copy
+   draws within 0.1px of the page. */
+.repo-poster.is-exporting .poster-step code,
+.repo-poster.is-exporting .poster-trace-title code {
+  font-size: 12px;
+}
+/* Inline, not an inline grid: WebKit breaks a line after an atomic box
+   even where breaking is off, parting a number from its name. */
+.repo-poster.is-exporting .poster-steps .poster-step-no {
+  display: inline;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+
+/* The copy a saved image is drawn from: laid out at the poster's width,
+   off screen, never seen or reached. */
+.poster-export-stage {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  pointer-events: none;
+}
+.poster-chip-name {
+  min-width: 0;
+}
+.poster-name-tail,
+.poster-brand-repo {
+  white-space: nowrap;
+}
+/* A stop no area holds is numbered in grey, as the reading column shows
+   it; blue means links. */
+.repo-poster.has-colours .poster-step:not(.has-area) .poster-step-no {
+  background: color-mix(in srgb, var(--p-dim) 30%, transparent);
+  color: var(--p-text);
+}
+.repo-poster.has-colours .poster-step.is-now:not(.has-area) .poster-step-no {
+  background: var(--p-dim);
 }
