@@ -8,7 +8,7 @@ import hashlib
 import json
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 def file_sha256(path: Path) -> str:
@@ -51,7 +51,31 @@ def verify_checkout(checkout: Path, commit: str) -> None:
         ],
         text=True,
     )
-    if modified.strip() or added.strip():
+    # Git-ignored files are hidden from both status calls but are still read
+    # by name or imported. Bytecode caches are the exception: grading itself
+    # writes them under harness/.
+    ignored = subprocess.check_output(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--",
+            "harness",
+            "pyproject.toml",
+            "quarantine_configs",
+        ],
+        text=True,
+    )
+    ignored_inputs = [
+        path
+        for path in ignored.splitlines()
+        if "__pycache__" not in PurePosixPath(path).parts
+    ]
+    if modified.strip() or added.strip() or ignored_inputs:
         raise ValueError("external evaluator code has local changes")
     if not (checkout / "harness/e2e/evaluator.py").is_file():
         raise ValueError("checkout has no SWE-Milestone evaluator")

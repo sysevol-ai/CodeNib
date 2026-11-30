@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from codenib.dataset.swe_milestone import load_swe_milestone_cases
-from codenib.eval.benchmarks.swe_milestone_harness import score_snapshot
+from codenib.eval.benchmarks.swe_milestone_harness import file_sha256, score_snapshot
 
 
 def source_packet(source: str, budget_bytes: int) -> dict:
@@ -45,8 +45,15 @@ def evaluator_identity(commit: str, settings: Mapping) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def summarize_result(result: Mapping, *, identity: str) -> dict:
-    """Retain coverage and infrastructure failures alongside pass counts."""
+def summarize_result(
+    result: Mapping, *, identity: str, classification_sha256: str
+) -> dict:
+    """Retain coverage and infrastructure failures alongside pass counts.
+
+    ``classification_sha256`` is the hash of the baseline classification the
+    result was graded against. It defines the required tests, so it is kept per
+    row rather than in the evaluator identity: each milestone has its own.
+    """
     summary = result["test_summary"]
     fields = (
         "fail_to_pass_required",
@@ -80,6 +87,7 @@ def summarize_result(result: Mapping, *, identity: str) -> dict:
         "evaluator_identity": identity,
         "milestone_id": result["milestone_id"],
         "evaluation_image": image if isinstance(image, str) and image else None,
+        "classification_sha256": classification_sha256 or None,
         "resolved": bool(result.get("resolved"))
         and not invalid
         and all_required_passed,
@@ -98,15 +106,22 @@ def validate_comparison(rows: Sequence[Mapping]) -> None:
         raise ValueError("every result needs an evaluator identity")
     if len({row["evaluator_identity"] for row in rows}) != 1:
         raise ValueError("cannot compare different evaluator versions or settings")
-    # Each milestone grades in its own image, so images must agree per milestone.
-    images: dict[str, set] = {}
-    for row in rows:
-        images.setdefault(row["milestone_id"], set()).add(row.get("evaluation_image"))
-    for milestone, seen in images.items():
-        if None in seen:
-            raise ValueError(f"{milestone}: a result does not record its image")
-        if len(seen) != 1:
-            raise ValueError(f"{milestone}: results were graded in different images")
+    # Each milestone has its own image and required tests, so both must agree
+    # per milestone.
+    for field, what in (
+        ("evaluation_image", "image"),
+        ("classification_sha256", "classification"),
+    ):
+        seen: dict[str, set] = {}
+        for row in rows:
+            seen.setdefault(row["milestone_id"], set()).add(row.get(field))
+        for milestone, values in seen.items():
+            if None in values:
+                raise ValueError(f"{milestone}: a result does not record its {what}")
+            if len(values) != 1:
+                raise ValueError(
+                    f"{milestone}: results were graded with different {what}s"
+                )
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -119,6 +134,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     summarize.add_argument("result", type=Path)
     summarize.add_argument("--evaluator-commit", required=True)
     summarize.add_argument("--settings", type=Path, required=True)
+    summarize.add_argument(
+        "--classification",
+        type=Path,
+        required=True,
+        help="Baseline classification the result was graded against",
+    )
     compare = commands.add_parser("compare", help="Check a cohort before tabulation")
     compare.add_argument("rows", type=Path, help="JSON array of summarized results")
     score = commands.add_parser(
@@ -148,7 +169,9 @@ def main(argv: Sequence[str] | None = None) -> None:
             args.evaluator_commit, json.loads(args.settings.read_text(encoding="utf-8"))
         )
         output = summarize_result(
-            json.loads(args.result.read_text(encoding="utf-8")), identity=identity
+            json.loads(args.result.read_text(encoding="utf-8")),
+            identity=identity,
+            classification_sha256=file_sha256(args.classification),
         )
     elif args.command == "score":
         receipt = score_snapshot(
@@ -172,6 +195,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 (args.output_dir / "evaluation_result.json").read_text(encoding="utf-8")
             ),
             identity=identity,
+            classification_sha256=receipt["input_sha256"]["classification"],
         )
         (args.output_dir / "summary.json").write_text(
             json.dumps(output, indent=2) + "\n", encoding="utf-8"

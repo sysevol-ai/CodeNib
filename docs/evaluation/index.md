@@ -228,12 +228,12 @@ Use the SWE-Milestone adapter to read local milestone specifications and inspect
 saved evaluation results, or grade a saved source snapshot through a pinned
 external harness. It preserves missing-test counts and rejects comparison cohorts
 with different evaluator commits or settings, or where one milestone was graded
-in different container images. Agent execution still belongs to the external
-harness.
+in different container images or against different test classifications. Agent
+execution still belongs to the external harness.
 
 ```bash
 python -m codenib.eval.benchmarks.swe_milestone_runner inspect WORKSPACE --milestone milestone_003_sub-01
-python -m codenib.eval.benchmarks.swe_milestone_runner summarize RESULT.json --evaluator-commit FULL_SHA --settings SETTINGS.json
+python -m codenib.eval.benchmarks.swe_milestone_runner summarize RESULT.json --evaluator-commit FULL_SHA --settings SETTINGS.json --classification CLASSIFICATION.json
 python -m codenib.eval.benchmarks.swe_milestone_runner compare SUMMARIZED_ROWS.json
 python -m codenib.eval.benchmarks.swe_milestone_runner score WORKSPACE --checkout HARNESS_CHECKOUT --evaluator-commit FULL_SHA --milestone milestone_003_sub-01 --snapshot SOURCE.tar --classification CLASSIFICATION.json --repo-config REPO_CONFIG.yaml --output-dir NEW_OUTPUT_DIRECTORY
 ```
@@ -244,10 +244,11 @@ authenticate the external harness or retrospectively prove how a result was
 produced. Use the same verified evaluator and settings for each condition.
 
 The `score` command verifies the external checkout revision and refuses any
-local change to tracked files, plus new files in the harness code and its
-per-repository quarantine settings. It records the invoked command and hashes of the source
-snapshot, classification and repo configuration, alongside the raw result and
-summary. Install the external harness dependencies in the same Python environment
+local change to tracked files, plus new or git-ignored files in the harness
+code and its per-repository quarantine settings (Python bytecode caches are
+allowed). It records the invoked command and hashes of the source snapshot,
+classification and repo configuration, alongside the raw result and summary.
+Install the external harness dependencies in the same Python environment
 and make Docker available before scoring. Results go in a new directory; existing
 artifacts are never overwritten. Partial build reports and legacy snapshots
 require explicit flags, so use the same choices across a comparison cohort.

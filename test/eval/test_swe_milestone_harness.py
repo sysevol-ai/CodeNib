@@ -133,6 +133,26 @@ def test_modified_quarantine_policy_is_rejected(harness):
         verify_checkout(checkout, commit)
 
 
+def test_git_ignored_quarantine_policy_is_rejected(harness):
+    # A locally ignored policy is invisible to git status but still read by name.
+    checkout, commit = harness
+    (checkout / ".git/info").mkdir(exist_ok=True)
+    (checkout / ".git/info/exclude").write_text("quarantine_configs/\n")
+    added = checkout / "quarantine_configs/navidrome.yaml"
+    added.parent.mkdir()
+    added.write_text("quarantine: []\n")
+    with pytest.raises(ValueError, match="local changes"):
+        verify_checkout(checkout, commit)
+
+
+def test_bytecode_cache_written_by_grading_is_allowed(harness):
+    checkout, commit = harness
+    cache = checkout / "harness/e2e/__pycache__/evaluator.cpython-312.pyc"
+    cache.parent.mkdir()
+    cache.write_bytes(b"cache")
+    verify_checkout(checkout, commit)
+
+
 def test_any_edited_tracked_file_is_rejected(harness):
     checkout, commit = harness
     (checkout / ".gitignore").write_text("*\n")
