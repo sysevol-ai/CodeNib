@@ -73,14 +73,16 @@ false positive; task events showing the agent reading `.codenib/` notes.
 
 ## Open
 
-- **Not built or run on a Mac.** The Tauri crate, tests included, passes
-  `cargo check --target aarch64-apple-darwin` on Linux (two build scripts that
-  compile C/Objective-C got a stub compiler; nothing is linked by a check), so
-  the macOS-only code paths and dependencies type-check. Building the app,
-  running its Rust tests on macOS and the bundle smoke test need the branch
-  pushed so the Desktop workflow runs; this session was not allowed to push.
-  The WebKit (WKWebView's engine) window check needs `libavif` and
-  GStreamer's codec parsers, which need sudo here.
+- **Built and tested on macOS; not yet clicked through by a person.** The
+  Desktop workflow on Apple silicon (run 46672985134, ad hoc signed, no
+  notarization secrets) passed: the Rust tests, bundling Python and this
+  CodeNib, building CodeNib.app and the disk image, the bundle and
+  notarization-readiness checks, and the app's own CodeNib on a repository.
+  Its first run (46671129290) caught a Mac-only bug, now fixed: macOS's
+  `cp -n` exits 1 when it skips a file, so carrying notes failed there. The
+  disk image is in that run's artifacts for a person to open; the window
+  itself has been checked in Chromium against real services, not in macOS's
+  WebKit view.
 - **herdr: run, except the remote attach.** With herdr 0.9.5 (release
   binary, checksum-verified, isolated home): the app's local line made a
   focused workspace labelled with the repository and branch, rooted at the
