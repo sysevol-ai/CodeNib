@@ -97,8 +97,10 @@ false positive; task events showing the agent reading `.codenib/` notes.
 
 ## Open
 
-- Clicking through by a person: every screen has been checked in WebKit on
-  macOS against the app's own CodeNib, and the real app has been opened
-  there, but no one has yet used it by hand.
-- `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
-  citation for any docs/code disagreement.
+- Nothing in the design. The person who set the goal accepted the automated
+  macOS checks (the built app opened on a repository, every screen in
+  WebKit against the app's own CodeNib) in place of a hand click-through.
+  Trying the disk image by hand is still welcome and its findings go in as
+  fixes.
+- Later, not part of this design: `wiki_doc_evidence` may be tried again if
+  a disagreement must cite both a `D#` and an `E#`.
