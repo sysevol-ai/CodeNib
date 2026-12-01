@@ -497,14 +497,23 @@ def _top_files(symbols: List[Symbol], limit: int) -> List[str]:
     ]
 
 
+def repository_area(path: str) -> str:
+    """The area a file belongs to in the outline's structure listing.
+
+    Its first two directories (``src/pkg``), or its first part for a file
+    one directory deep or at the root.
+    """
+
+    parts = path.split("/")
+    return "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+
+
 def _repository_structure(source_paths: Iterable[str], limit: int = 16) -> str:
     counts: Counter[str] = Counter()
     for relative in source_paths:
         if not isinstance(relative, str) or not relative:
             continue
-        parts = relative.split("/")
-        area = "/".join(parts[:2]) if len(parts) > 2 else parts[0]
-        counts[area] += 1
+        counts[repository_area(relative)] += 1
     if not counts:
         return "(none)"
     return "\n".join(
@@ -780,6 +789,21 @@ Return ONLY this JSON shape:
 """
 
 
+_OUTLINE_DOCS_PROMPT = """
+REPOSITORY DOCUMENTATION. The maintainers' own documents are shown in the wiki
+beside the pages you plan, in this order, and are the wiki's skeleton. Each
+is listed with the code areas its sections link to:
+{docs}
+
+Plan pages around the code the documents leave unexplained. Give an
+undocumented area the depth it needs. A documented area gets a page only when
+its code needs explaining beyond the document, and then the page explains
+that code rather than retelling the document. Never plan a page with the same
+subject as a document, such as an installation, usage or contributing page
+that a document already is.
+"""
+
+
 def _format_symbols(symbols: List[Symbol]) -> str:
     return "\n".join(f"- {s.name} — {s.file} — {s.type}" for s in symbols)
 
@@ -794,8 +818,13 @@ def generate_outline(
     *,
     llm: Any = None,
     concise: bool = False,
+    docs_context: str = "",
 ) -> Dict[str, Any]:
     """Produce a conceptual wiki page tree for *bundle* using *model*.
+
+    *docs_context* lists the repository's own documents and the code areas
+    they cover (``doc_grounding.doc_outline_context``); when given, the plan
+    concentrates on what they leave unexplained.
 
     Returns ``{"pages": [...]}``. On a model/parse failure returns
     ``{"pages": [], "raw": <text>, "error": <msg>}`` so callers can inspect.
@@ -810,6 +839,7 @@ def generate_outline(
             max_tokens=max_tokens,
             llm=llm,
             concise=concise,
+            docs_context=docs_context,
         )
     finally:
         current_wiki_page_context.reset(token)
@@ -822,6 +852,7 @@ def _generate_outline_inner(
     *,
     llm: Any = None,
     concise: bool = False,
+    docs_context: str = "",
 ) -> Dict[str, Any]:
     wb = WikiBuilder(bundle)
     symbols = list(wb._symbols())
@@ -870,6 +901,8 @@ def _generate_outline_inner(
         communities=_graph_communities(bundle),
         views=_view_summary(bundle),
     )
+    if docs_context.strip():
+        prompt += _OUTLINE_DOCS_PROMPT.format(docs=docs_context.strip())
     if concise:
         prompt += (
             "\nCONCISE READER SCOPE overrides the breadth/depth guidance above: "

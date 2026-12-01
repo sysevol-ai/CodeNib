@@ -252,6 +252,10 @@ class QAConfig:
     # Show the repository's README and docs/ Markdown as Wiki pages. On for a
     # local Wiki (`codenib wiki`), off for the hosted catalog.
     repo_docs: bool = False
+    # Give the outline model the repository's documents and the code areas
+    # they cover, so generated pages go where no document explains the code.
+    # Off by default until its effect on page quality is measured.
+    wiki_doc_outline: bool = False
     # A local Wiki follows its working tree: when files change it runs this
     # `codenib index` command and publishes a new generation. Empty: off.
     reindex_argv: List[str] = field(default_factory=list)
@@ -394,6 +398,9 @@ class QAConfig:
         )
 
 
+_TRUE_WORDS = ("1", "true", "yes", "on")
+
+
 def load_config(
     path: Optional[str] = None, *, source_paths: set[Path] | None = None
 ) -> QAConfig:
@@ -457,6 +464,7 @@ def load_config(
         max_tokens=data.get("max_tokens", defaults.max_tokens),
         wiki_agent=data.get("wiki_agent", defaults.wiki_agent),
         repo_docs=bool(data.get("repo_docs", defaults.repo_docs)),
+        wiki_doc_outline=bool(data.get("wiki_doc_outline", defaults.wiki_doc_outline)),
         reindex_argv=[str(part) for part in (data.get("reindex_argv") or [])],
         cors_origins=data.get(
             "cors_origins",
@@ -551,6 +559,9 @@ def load_config(
         cfg.edge_labels = _env_edge.strip().lower() in ("1", "true", "yes", "on")
     if os.environ.get("CODENIB_EDGE_MODEL"):
         cfg.edge_label_model = os.environ["CODENIB_EDGE_MODEL"]
+    _env_doc_outline = os.environ.get("CODENIB_WIKI_DOC_OUTLINE")
+    if _env_doc_outline is not None:
+        cfg.wiki_doc_outline = _env_doc_outline.strip().lower() in _TRUE_WORDS
 
     if os.environ.get("CODENIB_EMBEDDING_PROVIDER"):
         cfg.embedding_provider = os.environ["CODENIB_EMBEDDING_PROVIDER"]

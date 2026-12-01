@@ -1085,6 +1085,109 @@ def doc_health(grounding: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+#: A grounded document as the Wiki writer receives it: its ref (``id``,
+#: ``title``, ``path``, ``source``), its text and its grounding.
+GroundedDoc = tuple  # (Dict[str, Any], str, Dict[str, Any])
+
+
+def ground_repository_docs(
+    repo_dir: Path | str,
+    *,
+    files: Optional[Iterable[str]] = None,
+    symbols: Optional[SymbolLookup] = None,
+    programs: Optional[Mapping[str, str]] = None,
+) -> List[GroundedDoc]:
+    """Every document of a checkout, grounded; for callers without a web app.
+
+    The Wiki app grounds documents with its per-generation grounder instead;
+    this builds a grounder from the checkout's own files.
+    """
+
+    from .repo_docs import find_docs, mkdocs_site
+
+    root = Path(repo_dir)
+    nav, generated = mkdocs_site(root)
+    grounder = DocGrounder(
+        list(files) if files is not None else walk_files(root),
+        symbols=symbols,
+        read_file=read_repository_file(root),
+        file_exists=repository_file_exists(root),
+        programs=programs,
+        nav_paths=nav,
+        generated_docs=generated,
+        repo_dir=str(root),
+    )
+    read = read_repository_file(root)
+    found: List[GroundedDoc] = []
+    for doc in find_docs(root):
+        text = read(doc.path)
+        if text is None:
+            continue
+        found.append(
+            (doc.to_json(), text, grounder.ground(doc.path, text, doc_id=doc.id))
+        )
+    return found
+
+
+def doc_outline_context(
+    docs: Sequence[GroundedDoc],
+    source_paths: Iterable[str],
+    *,
+    max_docs: int = 30,
+    max_areas: int = 16,
+) -> str:
+    """The repository's documentation, as the outline planner reads it.
+
+    Each document is listed with the code areas its sections link to, in the
+    order the Wiki shows documents; then the areas no document links to,
+    largest first. Areas are those of the outline's structure listing.
+    Returns "" when the repository has no documents.
+    """
+
+    from .outline import repository_area
+
+    if not docs:
+        return ""
+    sizes: Dict[str, int] = {}
+    for path in source_paths:
+        if isinstance(path, str) and path:
+            area = repository_area(path)
+            sizes[area] = sizes.get(area, 0) + 1
+    documented: set[str] = set()
+    lines = []
+    for ref, _text, grounding in docs[:max_docs]:
+        reached: Dict[str, int] = {}
+        for section in grounding.get("sections") or ():
+            for link in section.get("links") or ():
+                file = str(link.get("file") or "")
+                if file and file != ref.get("path"):
+                    area = repository_area(file)
+                    reached[area] = reached.get(area, 0) + 1
+        documented.update(reached)
+        ranked = sorted(reached, key=lambda area: (-reached[area], area))[:4]
+        where = ", ".join(ranked) if ranked else "no code links"
+        lines.append(
+            f"- {ref.get('title') or ref.get('path')} ({ref.get('path')}): {where}"
+        )
+    undocumented = sorted(
+        (area for area in sizes if area not in documented),
+        key=lambda area: (-sizes[area], area),
+    )[:max_areas]
+    lines.append(
+        "Areas the documents link to: "
+        + (", ".join(sorted(documented)) if documented else "(none)")
+    )
+    lines.append(
+        "Areas no document links to: "
+        + (
+            ", ".join(f"{area} ({sizes[area]} files)" for area in undocumented)
+            if undocumented
+            else "(none)"
+        )
+    )
+    return "\n".join(lines)
+
+
 def walk_files(root: Path | str, *, limit: int = 50_000) -> List[str]:
     """Repository-relative files under *root*, skipping hidden and built trees."""
 
@@ -1152,10 +1255,13 @@ __all__ = [
     "DOC_LINK_TYPE",
     "DocGrounder",
     "DocSection",
+    "GroundedDoc",
     "KNOWN_EXTENSIONS",
     "SymbolLookup",
     "doc_health",
     "doc_link_citations",
+    "doc_outline_context",
+    "ground_repository_docs",
     "read_repository_file",
     "repository_file_exists",
     "split_sections",

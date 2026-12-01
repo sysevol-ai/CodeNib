@@ -42,8 +42,17 @@ def test_documents_only_on_a_local_wiki(client, monkeypatch, enabled):
     page = client.get("/api/repos/widget/wiki/doc--readme")
     if enabled:
         assert tree["docs"] == [
-            {"id": "doc--readme", "title": "Widget", "path": "README.md"}
+            {
+                "id": "doc--readme",
+                "title": "Widget",
+                "path": "README.md",
+                "source": "repository",
+                "area": None,
+                "pages": [],
+            }
         ]
+        assert tree["pages"][0]["docs"] == []
+        assert tree["coverage"]["undocumented_areas"] == []
         assert page.status_code == 200
         assert page.json()["generation"]["mode"] == "document"
         assert page.json()["markdown"].startswith("# Widget")

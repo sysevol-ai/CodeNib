@@ -26,16 +26,7 @@ import re
 import threading
 from contextlib import contextmanager, nullcontext
 from time import perf_counter, time
-from typing import (
-    Any,
-    Callable,
-    Collection,
-    Dict,
-    List,
-    Mapping,
-    Optional,
-    Sequence,
-)
+from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence
 
 from ..log_utils import get_logger
 from ..repository_summary import readme_summary
@@ -46,6 +37,7 @@ from .context_evidence import (
     find_test_references,
     history_evidence_blocks,
 )
+from .doc_grounding import doc_outline_context, ground_repository_docs
 from .evidence import (
     INTERACTION_LIST_LABEL,
     EvidenceItem,
@@ -68,17 +60,17 @@ from .evidence import (
 )
 from .fences import fence_marker as _fence_marker
 from .importance import (
-    is_detail_step,
-    is_side_road,
-    path_weight,
     TIER_DETAIL,
     TIER_PRIMARY,
     file_weights,
+    is_detail_step,
     is_peripheral_file,
+    is_side_road,
     main_path_start,
     own_entry_files,
     page_tiers,
     path_stops,
+    path_weight,
 )
 from .multimodal import MEDIA_PLAN_VERSION, plan_media_slots
 from .outline import (
@@ -4521,6 +4513,8 @@ class AgentWiki:
         progress: Optional[Callable[[str, str], None]] = None,
         concise: bool = False,
         focused: bool = False,
+        doc_outline: bool = False,
+        repo_docs: Optional[Callable[[], Sequence[Any]]] = None,
     ) -> None:
         self._bundle = bundle
         self._model = model
@@ -4539,6 +4533,14 @@ class AgentWiki:
         self._progress = progress or (lambda _stage, _page: None)
         self._concise = concise
         self._focused = focused
+        # The repository's own documents steer the outline toward the code
+        # they leave unexplained. Off by default: it changes what the outline
+        # model is asked, and its effect on page quality is not yet measured.
+        self._doc_outline = bool(doc_outline)
+        # ``repo_docs()`` returns ``(ref, text, grounding)`` per document; see
+        # ``doc_grounding.ground_repository_docs``, the default.
+        self._repo_docs_source = repo_docs
+        self._repo_docs_cache: Optional[List[Any]] = None
         if source_retriever is not None and not retrieval_identity:
             raise ValueError("An injected Wiki retriever needs a cache identity")
         self._wb = WikiBuilder(bundle)  # reuse source() + symbol/citation helpers
@@ -4651,6 +4653,7 @@ class AgentWiki:
             raw
             + ("/concise-v1" if self._concise else "")
             + ("/focused-v1" if self._focused else "")
+            + ("/doc-outline-v1" if self._doc_outline else "")
             + (
                 f"/retrieval={self._retrieval_identity}"
                 if self._retrieval_identity
@@ -4849,7 +4852,11 @@ class AgentWiki:
                 if cached and cached.get("pages") and not cached.get("error"):
                     self._outline = cached
                     return cached
-                options = {"concise": True} if self._concise or self._focused else {}
+                options: Dict[str, Any] = (
+                    {"concise": True} if self._concise or self._focused else {}
+                )
+                if self._doc_outline:
+                    options["docs_context"] = self._docs_outline_context()
                 data = generate_outline(
                     self._bundle, self._model, llm=self._client(), **options
                 )
@@ -4858,6 +4865,36 @@ class AgentWiki:
                 if data.get("pages") and not data.get("error"):
                     self._write_cache("outline", data)
                 return data
+
+    def _repo_docs(self) -> List[Any]:
+        """The repository's grounded documents, read once per instance."""
+
+        if self._repo_docs_cache is not None:
+            return self._repo_docs_cache
+        found: List[Any] = []
+        try:
+            if self._repo_docs_source is not None:
+                found = list(self._repo_docs_source() or ())
+            else:
+                repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "")
+                if repo_dir:
+                    source_reader = getattr(self._bundle, "source_reader", None)
+                    files = getattr(source_reader, "file_paths", None)
+                    found = ground_repository_docs(
+                        repo_dir, files=None if files is None else list(files)
+                    )
+        except Exception as exc:  # noqa: BLE001 - documents only steer the Wiki
+            logger.debug("repository documents unavailable: %s", exc)
+            found = []
+        self._repo_docs_cache = found
+        return found
+
+    def _docs_outline_context(self) -> str:
+        source_reader = getattr(self._bundle, "source_reader", None)
+        paths = getattr(source_reader, "file_paths", None)
+        if paths is None:
+            paths = {symbol.file for symbol in self._wb._symbols() if symbol.file}
+        return doc_outline_context(self._repo_docs(), paths)
 
     def _normalize(self, pages: List[Dict[str, Any]], seen: set, first: bool) -> None:
         """Ensure unique slug ids; force the first page id to 'overview'."""

@@ -623,6 +623,7 @@ def _wiki(repo_id: str, bundle=None):
             if store is None:
                 store = SQLiteWikiStore(Path(wiki_cache) / "wiki.sqlite3")
                 app.state.wiki_store = store
+            docs_on = bool(getattr(config, "repo_docs", False))
             return AgentWiki(
                 bundle,
                 config.wiki_generation_model,
@@ -632,6 +633,9 @@ def _wiki(repo_id: str, bundle=None):
                 api_key=config.wiki_generation_api_key,
                 story_review=os.environ.get("CODENIB_WIKI_STORY_REVIEW", "1").strip()
                 not in {"0", "false", "no", "off"},
+                doc_outline=docs_on
+                and bool(getattr(config, "wiki_doc_outline", False)),
+                repo_docs=partial(_grounded_docs, repo_id, bundle),
             )
         return WikiBuilder(bundle, narrator=getattr(app.state, "narrator", None))
 
@@ -1182,6 +1186,17 @@ def _doc_text(bundle, doc) -> str | None:
         return None
 
 
+def _grounded_docs(repo_id: str, bundle) -> list[tuple]:
+    """Every document as ``(ref, text, grounding)``, for the Wiki writer."""
+
+    found = []
+    for doc in find_docs(Path(bundle.entry.repo_dir)):
+        text = _doc_text(bundle, doc)
+        if text is not None:
+            found.append((doc.to_json(), text, _ground_doc(repo_id, bundle, doc, text)))
+    return found
+
+
 def _grounded_doc_page(repo_id: str, bundle, page_id: str) -> dict | None:
     return doc_page(
         Path(bundle.entry.repo_dir),
@@ -1215,6 +1230,83 @@ def _docs_health(repo_id: str, bundle) -> dict:
         "docs": reports,
         "broken": sum(len(report["broken"]) for report in reports),
     }
+
+
+def _coverage_pages(repo_id: str, bundle) -> list[dict]:
+    """Generated pages with what they cite: written pages by their citations,
+    pages not written yet by the files their outline entry names."""
+
+    pages = [
+        page for page in _annotation_pages(repo_id) if not is_doc_id(str(page["id"]))
+    ]
+    builder = _wiki(repo_id, bundle)
+    cached_outline = getattr(builder, "cached_outline", None)
+    outline = cached_outline() if callable(cached_outline) else None
+    planned: dict[str, list[str]] = {}
+
+    def walk(nodes) -> None:
+        for node in nodes or ():
+            files = [f for f in node.get("files") or () if isinstance(f, str)]
+            planned[str(node.get("id"))] = files
+            walk(node.get("children"))
+
+    walk((outline or {}).get("pages"))
+    known = set()
+    for page in pages:
+        known.add(str(page["id"]))
+        if not page.get("citations") and planned.get(str(page["id"])):
+            page["citations"] = [{"file": f} for f in planned[str(page["id"])]]
+    for page_id, files in planned.items():
+        if page_id not in known and files:
+            pages.append(
+                {
+                    "id": page_id,
+                    "title": page_id,
+                    "citations": [{"file": f} for f in files],
+                }
+            )
+    return pages
+
+
+_DOC_PLACEMENT_TTL_S = 30.0
+_doc_placement_cache: dict[str, tuple[float, object, str, dict]] = {}
+
+
+def _doc_placement(repo_id: str, bundle, docs: list, tree: list) -> dict:
+    """Where each document sits among the generated pages (see doc_coverage).
+
+    Kept for a few seconds per generation and tree: pages are written in the
+    background, and a newly written page may place a document.
+    """
+
+    from .doc_coverage import doc_coverage
+
+    shape = json.dumps(tree, sort_keys=True, default=str)
+    key = hashlib.sha256(
+        (shape + "\0" + "\0".join(doc.id for doc in docs)).encode()
+    ).hexdigest()
+    now = monotonic()
+    cached = _doc_placement_cache.get(repo_id)
+    if (
+        cached is not None
+        and cached[1] is bundle
+        and cached[2] == key
+        and now - cached[0] < _DOC_PLACEMENT_TTL_S
+    ):
+        return cached[3]
+    groundings = {}
+    for doc in docs:
+        text = _doc_text(bundle, doc)
+        if text is not None:
+            groundings[doc.id] = _ground_doc(repo_id, bundle, doc, text)
+    placement = doc_coverage(
+        [doc.to_json() for doc in docs],
+        groundings,
+        _coverage_pages(repo_id, bundle),
+        tree,
+    )
+    _doc_placement_cache[repo_id] = (now, bundle, key, placement)
+    return placement
 
 
 def _annotation_repo(repo_id: str) -> tuple:
@@ -1510,6 +1602,20 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
         if _repo_docs_enabled():
             docs = await _run_pinned_thread(find_docs, Path(bundle.entry.repo_dir))
             tree["docs"] = [doc.to_json() for doc in docs]
+            try:
+                placement = await _run_pinned_thread(
+                    _doc_placement, repo_id, bundle, docs, pages
+                )
+            except Exception as exc:  # noqa: BLE001 - the tree shows without it
+                logger.debug("document placement unavailable: %s", exc)
+                placement = None
+            if placement is not None:
+                from .doc_coverage import annotate_tree
+
+                for entry in tree["docs"]:
+                    entry.update(placement["docs"].get(entry["id"]) or {})
+                tree["pages"] = annotate_tree(pages, placement["pages"])
+                tree["coverage"] = placement["coverage"]
         return tree
 
 

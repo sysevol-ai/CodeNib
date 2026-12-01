@@ -40,9 +40,16 @@ class RepoDoc:
     id: str
     title: str
     path: str  # repository-relative, POSIX
+    #: Where the document lives: "repository" (the checkout).
+    source: str = "repository"
 
     def to_json(self) -> Dict[str, str]:
-        return {"id": self.id, "title": self.title, "path": self.path}
+        return {
+            "id": self.id,
+            "title": self.title,
+            "path": self.path,
+            "source": self.source,
+        }
 
 
 def doc_id(path: str) -> str:
