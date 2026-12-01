@@ -1127,19 +1127,31 @@ def _repository_file_list(bundle) -> frozenset[str]:
     return frozenset(paths) | frozenset(indexed)
 
 
-def _doc_grounder(repo_id: str, bundle) -> DocGrounder:
+def _doc_grounder(repo_id: str, bundle, *, load_symbols: bool = True) -> DocGrounder:
     """One grounder per bundle generation; it caches each document by content.
 
     A document's links resolve against this generation's file list and symbol
     index, so a new generation (an edit the working-tree follower indexed)
     grounds documents afresh while an unchanged generation reuses its work.
+    Without *load_symbols* the symbol graph is used only if something already
+    loaded it, so the page tree never waits for a first graph load; names
+    then stay unlinked until it is loaded.
     """
+
+    graph = None
+    try:
+        if load_symbols:
+            graph = bundle.code_graph()
+        else:
+            loaded = getattr(bundle, "loaded_code_graph", None)
+            graph = loaded() if callable(loaded) else None
+    except Exception:  # noqa: BLE001 - files and paths still resolve
+        graph = None
 
     def build() -> DocGrounder:
         repo_dir = str(bundle.entry.repo_dir)
         symbols = None
         try:
-            graph = bundle.code_graph()
             if graph is not None:
                 symbols = symbol_index(repo_id, graph)
         except Exception:  # noqa: BLE001 - files and paths still resolve
@@ -1166,13 +1178,16 @@ def _doc_grounder(repo_id: str, bundle) -> DocGrounder:
             repo_dir=repo_dir,
         )
 
+    fingerprint = "symbols" if graph is not None else "files"
     return _generation_memo(
-        "doc_groundings", repo_id, repo_id, bundle, "grounder", build
+        "doc_groundings", repo_id, repo_id, bundle, fingerprint, build
     )
 
 
-def _ground_doc(repo_id: str, bundle, doc, text: str) -> dict:
-    return _doc_grounder(repo_id, bundle).ground(
+def _ground_doc(
+    repo_id: str, bundle, doc, text: str, *, load_symbols: bool = True
+) -> dict:
+    return _doc_grounder(repo_id, bundle, load_symbols=load_symbols).ground(
         doc.path,
         text,
         doc_id=doc.id,
@@ -1333,8 +1348,11 @@ def _doc_placement(repo_id: str, bundle, docs: list, tree: list) -> dict:
     from .doc_coverage import doc_coverage
 
     shape = json.dumps(tree, sort_keys=True, default=str)
+    loaded = getattr(bundle, "loaded_code_graph", None)
+    # Names link once the symbol graph is in; place documents again then.
+    symbols = "symbols" if callable(loaded) and loaded() is not None else "files"
     key = hashlib.sha256(
-        (shape + "\0" + "\0".join(doc.id for doc in docs)).encode()
+        "\0".join([shape, symbols, *(doc.id for doc in docs)]).encode()
     ).hexdigest()
     now = monotonic()
     cached = _doc_placement_cache.get(repo_id)
@@ -1349,7 +1367,9 @@ def _doc_placement(repo_id: str, bundle, docs: list, tree: list) -> dict:
     for doc in docs:
         text = _doc_text(bundle, doc)
         if text is not None:
-            groundings[doc.id] = _ground_doc(repo_id, bundle, doc, text)
+            groundings[doc.id] = _ground_doc(
+                repo_id, bundle, doc, text, load_symbols=False
+            )
     placement = doc_coverage(
         [doc.to_json() for doc in docs],
         groundings,

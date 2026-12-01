@@ -8,7 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from codenib.wiki.repo_docs import (
+    RepoDoc,
     clean_markdown,
+    doc_id,
     doc_page,
     find_conventions,
     find_docs,
@@ -159,3 +161,16 @@ def test_agent_instructions_are_conventions_not_pages(tmp_path: Path) -> None:
         ("widget/graph/CLAUDE.md", "widget/graph"),
     ]
     assert found[2]["markdown"] == "# Graph rules\n" and not found[2]["truncated"]
+
+
+def test_folder_links_open_the_index_and_bare_names_a_document() -> None:
+    docs = {
+        path: RepoDoc(id=doc_id(path), title=path, path=path)
+        for path in ("docs/api.md", "docs/api/index.md", "docs/guide.rst")
+    }
+    text = "[folder](api/) [bare](guide) [page](api)"
+
+    assert clean_markdown(text, "docs/index.md", docs) == (
+        "[folder](?p=doc--docs-api-index) [bare](?p=doc--docs-guide) "
+        "[page](?p=doc--docs-api)"
+    )

@@ -493,8 +493,13 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
             if resolved is None:
                 return label
             if not resolved.lower().endswith(DOC_SUFFIXES):
+                # A folder link opens its index; a bare name (a Sphinx
+                # ``:doc:`` or a GitHub Wiki page) is a document first.
                 base = resolved.rstrip("/")
-                candidates = [base + suffix for suffix in DOC_SUFFIXES]
+                folder = target.split("#", 1)[0].split("?", 1)[0].endswith("/")
+                candidates = (
+                    [] if folder else [base + suffix for suffix in DOC_SUFFIXES]
+                )
                 for name in ("index", "README"):
                     candidates += [f"{base}/{name}{suffix}" for suffix in DOC_SUFFIXES]
                 resolved = next((c for c in candidates if c in docs_by_path), resolved)

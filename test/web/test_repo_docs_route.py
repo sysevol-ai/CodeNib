@@ -144,3 +144,17 @@ def test_a_configured_github_wiki_clone_adds_its_pages(
     ]
     assert page["generation"]["source"] == "github_wiki"
     assert [c["file"] for c in page["citations"]] == ["Home.md", "widget/core.py"]
+
+
+def test_the_page_tree_never_waits_for_a_first_graph_load(grounded_client, monkeypatch):
+    calls = []
+    bundle = web_app.app.state.registry.pin
+    with bundle("widget") as pinned:
+        pinned.code_graph = lambda: calls.append("load")
+        pinned.loaded_code_graph = lambda: None
+    web_app._doc_placement_cache.clear()
+
+    grounded_client.get("/api/repos/widget/wiki")
+    assert calls == []
+    grounded_client.get("/api/repos/widget/wiki/doc--readme")
+    assert calls == ["load"]
