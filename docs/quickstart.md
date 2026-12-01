@@ -125,9 +125,13 @@ prepare project-local dependencies such as `node_modules`; run those profiles
 from a clean checkout when that distinction matters. Press `Ctrl-C` once to
 stop both services.
 
-The repository's own README and the Markdown files under `docs/` appear as
-pages too, under **Repository docs**, in the order `mkdocs.yml` lists them when
-there is one. Without a model the other pages are built from the code index:
+The repository's own documents appear as pages too, under **Repository
+docs**: the README, the files under `docs/` in the order `mkdocs.yml` lists
+them, guides at the root such as `ARCHITECTURE.md` and `CONTRIBUTING.md`, and
+the READMEs of source packages, in Markdown, MDX or reStructuredText. Each
+section links to the code it names, and references to files that are gone are
+reported; see [Repository docs in the Wiki](web_demo.md#repository-docs-in-the-wiki).
+Without a model the other pages are built from the code index:
 lists of files and definitions. To have the pages written, add `--generate`. With Claude Code
 installed and signed in, it writes them on your Claude Code plan and needs no
 API key; the Overview comes first and the other pages follow in the background,
