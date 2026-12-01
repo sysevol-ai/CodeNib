@@ -87,6 +87,30 @@ pub fn parse_key(key: &str) -> Option<Location> {
     })
 }
 
+/// Whether two keys name the same checkout. On this Mac the paths are
+/// compared resolved: git lists `/private/var/...` for a folder saved as
+/// `/var/...`, since `/var` is a link there.
+pub fn same_checkout(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    match (parse_key(a), parse_key(b)) {
+        (Some(x), Some(y)) if x.host == Host::Local && y.host == Host::Local => {
+            match (
+                std::fs::canonicalize(&x.path),
+                std::fs::canonicalize(&y.path),
+            ) {
+                (Ok(p), Ok(q)) => p == q,
+                _ => false,
+            }
+        }
+        (Some(x), Some(y)) => {
+            x.host == y.host && x.path.trim_end_matches('/') == y.path.trim_end_matches('/')
+        }
+        _ => false,
+    }
+}
+
 pub fn key(host: &Host, path: &str) -> String {
     match host {
         Host::Local => path.to_owned(),
@@ -1074,6 +1098,25 @@ mod tests {
         assert!(parse_key("box:relative").is_none());
         assert!(!valid_alias("a b"));
         assert!(valid_alias("me@box.example"));
+    }
+
+    #[test]
+    fn a_linked_folder_is_the_same_checkout() {
+        let real = temp_dir("same-real");
+        let link = real.parent().unwrap().join(format!(
+            "{}-link",
+            real.file_name().unwrap().to_string_lossy()
+        ));
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (r, l) = (real.display().to_string(), link.display().to_string());
+        assert!(same_checkout(&l, &r));
+        assert!(same_checkout(&format!("{r}/"), &r));
+        assert!(!same_checkout(&r, "/elsewhere"));
+        assert!(same_checkout("box:/srv/x/", "box:/srv/x"));
+        assert!(!same_checkout("box:/srv/x", "other:/srv/x"));
+        let _ = std::fs::remove_file(&link);
+        let _ = std::fs::remove_dir_all(&real);
     }
 
     #[test]

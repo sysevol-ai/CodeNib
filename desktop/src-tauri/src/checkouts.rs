@@ -117,9 +117,15 @@ pub struct CheckoutView {
 pub fn list(config: &RepoConfig) -> Vec<CheckoutView> {
     let exec = exec();
     let mut clones = vec![config.path.clone()];
-    clones.extend(config.clones.iter().filter(|c| **c != config.path).cloned());
+    clones.extend(
+        config
+            .clones
+            .iter()
+            .filter(|c| !workbench::same_checkout(c, &config.path))
+            .cloned(),
+    );
     let mut views: Vec<CheckoutView> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: Vec<String> = Vec::new();
     for clone in clones {
         let Some(at) = workbench::parse_key(&clone) else {
             continue;
@@ -130,12 +136,17 @@ pub fn list(config: &RepoConfig) -> Vec<CheckoutView> {
                     if tree.bare || tree.prunable {
                         continue;
                     }
-                    let key = workbench::key(&at.host, &tree.path);
-                    if !seen.insert(key.clone()) {
+                    let listed = workbench::key(&at.host, &tree.path);
+                    if seen.iter().any(|k| workbench::same_checkout(k, &listed)) {
                         continue;
                     }
+                    seen.push(listed.clone());
+                    // The Wiki source keeps the key it was saved under, which
+                    // the window knows it by, though git may spell it resolved.
+                    let source = workbench::same_checkout(&listed, &config.path);
+                    let key = if source { config.path.clone() } else { listed };
                     let task = workbench::task_of(tree.branch.as_deref());
-                    let kind = if key == config.path {
+                    let kind = if source {
                         "source"
                     } else if task.is_some() {
                         "task"
@@ -266,12 +277,12 @@ pub async fn remove_worktree(
     force: bool,
 ) -> Result<(), String> {
     let config = find_repo(&app, &repo)?;
-    if checkout == config.path {
+    if workbench::same_checkout(&checkout, &config.path) {
         return Err("This is where the Wiki is built; choose another Wiki source first".to_owned());
     }
     let found = list(&config)
         .into_iter()
-        .find(|c| c.key == checkout)
+        .find(|c| workbench::same_checkout(&c.key, &checkout))
         .ok_or("That worktree is not part of this repository")?;
     let clone = location(&found.clone)?;
     let path = found.path.clone();

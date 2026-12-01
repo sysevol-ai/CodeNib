@@ -824,7 +824,7 @@ async fn add_repository(
         repos
             .iter()
             .find(|repo| {
-                repo.path != key
+                !workbench::same_checkout(&repo.path, &key)
                     && !id.starts_with("path:")
                     && repo.id.as_deref() == Some(id.as_str())
             })
@@ -835,7 +835,9 @@ async fn add_repository(
             let config = existing.clone();
             let probe = key.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                checkouts::list(&config).iter().any(|c| c.key == probe)
+                checkouts::list(&config)
+                    .iter()
+                    .any(|c| workbench::same_checkout(&c.key, &probe))
             })
             .await
             .unwrap_or(false)
@@ -890,7 +892,7 @@ async fn set_wiki_source(
     checkout: String,
 ) -> Result<RepoView, String> {
     let mut config = find_repo(&app, &repo)?;
-    if checkout == config.path {
+    if workbench::same_checkout(&checkout, &config.path) {
         return Ok(view(&app.state::<State>(), &config));
     }
     let probe = config.clone();
@@ -898,7 +900,7 @@ async fn set_wiki_source(
     let known = tauri::async_runtime::spawn_blocking(move || {
         checkouts::list(&probe)
             .iter()
-            .any(|c| c.key == wanted && c.error.is_none())
+            .any(|c| workbench::same_checkout(&c.key, &wanted) && c.error.is_none())
     })
     .await
     .unwrap_or(false);
