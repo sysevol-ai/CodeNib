@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import yaml
 
@@ -111,6 +111,35 @@ def _mkdocs_nav(root: Path) -> Dict[str, Optional[str]]:
 
     walk(data.get("nav"))
     return order
+
+
+#: mkdocs plugins that write pages at build time, so a link into the docs
+#: directory may name a page the checkout does not hold.
+_PAGE_WRITING_PLUGINS = {"api-autonav", "gen-files", "literate-nav"}
+
+
+def mkdocs_site(repo_dir: Path | str) -> tuple[set[str], Optional[str]]:
+    """The documents ``mkdocs.yml`` lists, and its docs directory when a plugin
+    writes pages into it (else None)."""
+
+    root = Path(repo_dir)
+    nav = set(_mkdocs_nav(root))
+    try:
+        data = yaml.load(
+            (root / "mkdocs.yml").read_text(encoding="utf-8"), Loader=_LenientLoader
+        )
+    except (OSError, yaml.YAMLError, UnicodeDecodeError):
+        return nav, None
+    if not isinstance(data, dict):
+        return nav, None
+    names = set()
+    for plugin in data.get("plugins") or []:
+        if isinstance(plugin, str):
+            names.add(plugin)
+        elif isinstance(plugin, dict):
+            names.update(str(key) for key in plugin)
+    docs_dir = str(data.get("docs_dir") or "docs").strip("/")
+    return nav, (docs_dir if names & _PAGE_WRITING_PLUGINS else None)
 
 
 class _LenientLoader(yaml.SafeLoader):
@@ -241,9 +270,20 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
 
 
 def doc_page(
-    repo_dir: Path | str, page_id: str, docs: Optional[Iterable[RepoDoc]] = None
+    repo_dir: Path | str,
+    page_id: str,
+    docs: Optional[Iterable[RepoDoc]] = None,
+    *,
+    grounding: Optional[Callable[[RepoDoc, str], Optional[Dict[str, Any]]]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """The page for one document, or None when there is no such document."""
+    """The page for one document, or None when there is no such document.
+
+    The page cites the document itself. With *grounding* (a function of the
+    document and its text, see ``doc_grounding.DocGrounder.ground``) it also
+    cites the code each section links to, as ``doc_link`` citations after
+    the document's own, and reports ``doc_health``: those links per section
+    and the references that certainly broke.
+    """
 
     root = Path(repo_dir)
     docs = list(docs) if docs is not None else find_docs(root)
@@ -258,21 +298,33 @@ def doc_page(
     if not markdown.startswith("# "):
         markdown = f"# {doc.title}\n\n{markdown}"
     lines = max(1, text.count("\n") + 1)
-    return {
+    citations: List[Dict[str, Any]] = [
+        {
+            "file": doc.path,
+            "start_line": 1,
+            "end_line": lines,
+            "node_name": doc.path,
+            "type": "document",
+            "score": None,
+            "content": None,
+        }
+    ]
+    health: Optional[Dict[str, Any]] = None
+    if grounding is not None:
+        from .doc_grounding import doc_health, doc_link_citations
+
+        try:
+            grounded = grounding(doc, text)
+        except Exception:  # noqa: BLE001 - the document still shows without links
+            grounded = None
+        if grounded:
+            citations.extend(doc_link_citations(grounded))
+            health = doc_health(grounded)
+    page: Dict[str, Any] = {
         "id": doc.id,
         "title": doc.title,
         "markdown": markdown,
-        "citations": [
-            {
-                "file": doc.path,
-                "start_line": 1,
-                "end_line": lines,
-                "node_name": doc.path,
-                "type": "document",
-                "score": None,
-                "content": None,
-            }
-        ],
+        "citations": citations,
         "diagram": "",
         "media_slots": [],
         "generation": {
@@ -282,3 +334,6 @@ def doc_page(
             "path": doc.path,
         },
     }
+    if health is not None:
+        page["doc_health"] = health
+    return page

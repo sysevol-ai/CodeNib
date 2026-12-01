@@ -46,6 +46,13 @@ from ..repository_filters import repository_path_is_visible
 from ..repository_source_selection import RepositorySourceSelection
 from ..source_fingerprint import RepositoryChangedError
 from ..wiki import WikiBuilder
+from ..wiki.doc_grounding import (
+    DocGrounder,
+    doc_health,
+    read_repository_file,
+    repository_file_exists,
+    walk_files,
+)
 from ..wiki.flowchart import drop_flow_duplicate_interactions, qualify_flow_caption
 from ..wiki.media_context import visual_document_contexts
 from ..wiki.media_evidence import build_media_evidence_pack
@@ -57,7 +64,7 @@ from ..wiki.media_generation import (
 )
 from ..wiki.media_storage import load_multimodal_knowledge_bundle
 from ..wiki.narrator import Narrator
-from ..wiki.repo_docs import doc_page, find_docs, is_doc_id
+from ..wiki.repo_docs import doc_page, find_docs, is_doc_id, mkdocs_site
 from ..wiki.repository_visuals import attach_repository_visual, discover_overview_visual
 from ..wiki.sqlite_store import SQLiteWikiStore
 from ..wiki.store import WikiGenerationBusyError
@@ -277,6 +284,7 @@ async def lifespan(app: FastAPI):
         app.state.commit_windows = {}
         app.state.wiki_media_pages = {}
         app.state.overview_visuals = {}
+        app.state.doc_groundings = {}
         # Shared LLM narrator for DeepWiki-style prose; cached on disk, fails soft
         # to templated text when no model/creds are available.
         app.state.narrator = _wiki_narrator(config)
@@ -527,6 +535,7 @@ _GENERATION_CACHES = (
     "commit_windows",
     "wiki_media_pages",
     "overview_visuals",
+    "doc_groundings",
 )
 _SINGLE_FLIGHT_GUARD = threading.Lock()
 _SINGLE_FLIGHT_LOCKS: dict[str, threading.Lock] = {}
@@ -1099,6 +1108,115 @@ def _repo_docs_enabled() -> bool:
     return bool(getattr(load_config(), "repo_docs", False))
 
 
+def _repository_file_list(bundle) -> frozenset[str]:
+    """Every file of the checkout: the indexed commit's tree and the index's own."""
+
+    repo_dir = str(bundle.entry.repo_dir)
+    commit = str(getattr(bundle.entry, "base_commit", "") or "")
+    paths = git_tree_paths(repo_dir, commit) if commit else None
+    if paths is None:
+        paths = frozenset(walk_files(repo_dir))
+    reader = getattr(bundle, "source_reader", None)
+    indexed = getattr(reader, "file_paths", None) or frozenset()
+    return frozenset(paths) | frozenset(indexed)
+
+
+def _doc_grounder(repo_id: str, bundle) -> DocGrounder:
+    """One grounder per bundle generation; it caches each document by content.
+
+    A document's links resolve against this generation's file list and symbol
+    index, so a new generation (an edit the working-tree follower indexed)
+    grounds documents afresh while an unchanged generation reuses its work.
+    """
+
+    def build() -> DocGrounder:
+        repo_dir = str(bundle.entry.repo_dir)
+        symbols = None
+        try:
+            graph = bundle.code_graph()
+            if graph is not None:
+                symbols = symbol_index(repo_id, graph)
+        except Exception:  # noqa: BLE001 - files and paths still resolve
+            symbols = None
+        try:
+            from .entrypoints import discover_entry_points
+
+            programs = {
+                str(entry.label): entry.path
+                for entry in discover_entry_points(repo_dir)
+                if entry.kind in {"binary", "script"}
+            }
+        except Exception:  # noqa: BLE001 - commands stay unresolved
+            programs = {}
+        nav, generated = mkdocs_site(repo_dir)
+        return DocGrounder(
+            _repository_file_list(bundle),
+            symbols=symbols,
+            read_file=read_repository_file(repo_dir),
+            file_exists=repository_file_exists(repo_dir),
+            programs=programs,
+            nav_paths=nav,
+            generated_docs=generated,
+            repo_dir=repo_dir,
+        )
+
+    return _generation_memo(
+        "doc_groundings", repo_id, repo_id, bundle, "grounder", build
+    )
+
+
+def _ground_doc(repo_id: str, bundle, doc, text: str) -> dict:
+    return _doc_grounder(repo_id, bundle).ground(
+        doc.path,
+        text,
+        doc_id=doc.id,
+        source=getattr(doc, "source", "repository"),
+    )
+
+
+def _doc_text(bundle, doc) -> str | None:
+    root = Path(str(getattr(doc, "root", "") or bundle.entry.repo_dir))
+    try:
+        return (root / doc.path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _grounded_doc_page(repo_id: str, bundle, page_id: str) -> dict | None:
+    return doc_page(
+        Path(bundle.entry.repo_dir),
+        page_id,
+        grounding=partial(_ground_doc, repo_id, bundle),
+    )
+
+
+def _docs_health(repo_id: str, bundle) -> dict:
+    """Every document's links to code and its certain breakage."""
+
+    docs = find_docs(Path(bundle.entry.repo_dir))
+    reports = []
+    for doc in docs:
+        text = _doc_text(bundle, doc)
+        if text is None:
+            continue
+        grounded = _ground_doc(repo_id, bundle, doc, text)
+        health = doc_health(grounded)
+        reports.append(
+            {
+                **doc.to_json(),
+                "hash": health["hash"],
+                "links": health["links"],
+                "broken": health["broken"],
+                "sections": health["sections"],
+            }
+        )
+    return {
+        "available": True,
+        "docs": reports,
+        "broken": sum(len(report["broken"]) for report in reports),
+    }
+
+
 def _annotation_repo(repo_id: str) -> tuple:
     with _pinned_bundle(repo_id) as bundle:
         entry = bundle.entry
@@ -1395,6 +1513,21 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
         return tree
 
 
+@app.get("/api/repos/{repo_id}/docs/health")
+async def docs_health(repo_id: str) -> dict:
+    """Which code each repository document links to, and what certainly broke.
+
+    Only hard breakage is listed: a path, a module member or a relative link
+    that names nothing in the repository. Each entry carries an ``anchor`` a
+    change annotation can sit on. A local Wiki only, like the documents.
+    """
+
+    if not _repo_docs_enabled():
+        raise HTTPException(status_code=404, detail="Repository docs are off")
+    with _pinned_bundle(repo_id) as bundle:
+        return await _run_pinned_thread(_docs_health, repo_id, bundle)
+
+
 def _require_local_session(request: Request) -> None:
     """Only the person at a local Wiki, with its session key, may continue."""
 
@@ -1451,7 +1584,7 @@ async def wiki_page(
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
         if is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
-                doc_page, Path(bundle.entry.repo_dir), page_id
+                _grounded_doc_page, repo_id, bundle, page_id
             )
         elif retry and callable(getattr(builder, "cached_page", None)):
             # Write a page whose writer failed again now, instead of after its

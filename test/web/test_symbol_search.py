@@ -144,3 +144,18 @@ def test_route_names_the_page_that_cites_each_file(client, monkeypatch):
     by_name = {item["name"]: item for item in found["symbols"]}
     assert by_name["Session.send()"]["page"] == {"id": "sessions", "title": "Sessions"}
     assert by_name["send()"]["page"] is None
+
+
+def test_definitions_match_a_whole_name_or_its_last_part_exactly():
+    index = SymbolIndex.from_graph(GRAPH)
+
+    assert [(d["name"], d["line"]) for d in index.definitions("Session.send")] == [
+        ("Session.send()", 752)
+    ]
+    assert {d["file"] for d in index.definitions("send()")} == {
+        "src/widget/core.py",
+        "tests/test_core.py",
+        "examples/demo.py",
+    }
+    assert [d["peripheral"] for d in index.definitions("Session")] == [False]
+    assert index.definitions("session") == [] and index.definitions("") == []
