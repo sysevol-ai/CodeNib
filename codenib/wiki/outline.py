@@ -22,7 +22,7 @@ import os
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, NamedTuple
 
 from ..log_utils import get_logger
 from ..types import is_symbol_node
@@ -73,6 +73,8 @@ _README_PATH_RE = re.compile(
     r"(?=$|[^A-Za-z0-9_.@+/-])",
     re.IGNORECASE,
 )
+# A path to a source file, as documents write one in prose or code.
+SOURCE_PATH_RE = _README_PATH_RE
 _SUPPORTING_SEGMENTS = {
     "benchmark",
     "benchmarks",
@@ -179,8 +181,13 @@ def _read_readme(
     return ""
 
 
-def _readme_path_resolver(source_paths: Iterable[str]):
-    """Return a function mapping a README path to one known source file."""
+def source_path_resolver(source_paths: Iterable[str]):
+    """Return a function mapping a path a document names to one known source file.
+
+    The path may be repository-relative, or a suffix of exactly one known
+    file (``pkg/cli.py`` for ``src/pkg/cli.py``), or a bare file name that
+    only one known file has. Anything else resolves to ``""``.
+    """
 
     known = {
         path
@@ -208,6 +215,10 @@ def _readme_path_resolver(source_paths: Iterable[str]):
         return ""
 
     return resolve
+
+
+# The README's name for the generic resolver, kept for its existing callers.
+_readme_path_resolver = source_path_resolver
 
 
 def _readme_entry_files(
@@ -238,6 +249,8 @@ _README_RUN_RE = re.compile(
 _README_LINK_RE = re.compile(
     r"\]\(\s*<?(?P<link>[^)\s>#?]+)" r"|(?P<url>https?://github\.com/[^\s)#?'\">]+)"
 )
+# The same, for any document that says how to run something.
+RUN_COMMAND_RE = _README_RUN_RE
 _GITHUB_BLOB_RE = re.compile(r"^https?://github\.com/[^/]+/[^/]+/blob/[^/]+/")
 # Enough to reach the usage section of a long README.
 README_DOOR_CHARS = 60_000
@@ -360,17 +373,53 @@ _README_CALL_NOISE = frozenset(
 )
 
 
-def readme_code_words(readme: str) -> set[str]:
-    """Identifiers in a README's code examples (``CodeAgent``, ``get``)."""
+class CodeFence(NamedTuple):
+    """One fenced block of a Markdown document."""
 
-    words: set[str] = set()
-    for fence in _README_FENCE_RE.finditer(readme):
-        words.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", fence.group("body")))
-    return words
+    language: str  # the info string's first word, lower case ("" when none)
+    body: str
+    line: int  # 0-based line of the body's first line in the document
 
 
-def readme_commands(readme: str, programs: Iterable[str]) -> set[str]:
-    """The subcommands a README runs its programs with.
+def markdown_fences(markdown: str) -> List[CodeFence]:
+    """The fenced blocks of a Markdown document, in order."""
+
+    fences: List[CodeFence] = []
+    for fence in _README_FENCE_RE.finditer(markdown):
+        language = re.split(r"[\s,{]", fence.group("lang").strip().lower() or " ")[0]
+        line = markdown.count("\n", 0, fence.start("body"))
+        fences.append(CodeFence(language, fence.group("body"), line))
+    return fences
+
+
+def is_code_fence(language: str) -> bool:
+    """Whether a fence holds code, rather than commands, output or settings."""
+
+    return language not in _README_NON_CODE_FENCES
+
+
+def code_calls(body: str) -> List[tuple[str, str, int]]:
+    """The calls a block of example code makes: ``(owner, name, offset)``.
+
+    The owner is what the call is made on (a module, type or variable) and is
+    "" for a bare call. A definition (``def run(``) is not a call, and nor is a
+    built-in such as ``print(``, unless the project's own module owns it
+    (``fmt::print(``). The offset is where the call starts in *body*.
+    """
+
+    found: List[tuple[str, str, int]] = []
+    for match in _README_CALL_RE.finditer(body):
+        owner, name = match.group("owner") or "", match.group("name")
+        if _README_DEFINES_RE.search(body[max(0, match.start() - 12) : match.start()]):
+            continue
+        if not owner and name in _README_CALL_NOISE:
+            continue
+        found.append((owner, name, match.start()))
+    return found
+
+
+def command_regex(programs: Iterable[str]) -> "re.Pattern[str] | None":
+    """How a document runs one of *programs*: group 1 is its subcommand.
 
     ``ruff check .`` and ``uvx ruff format`` give ``check`` and ``format``; a
     flag (``bat --style``) is not a subcommand.
@@ -378,40 +427,45 @@ def readme_commands(readme: str, programs: Iterable[str]) -> set[str]:
 
     names = {re.escape(name) for name in programs if name}
     if not names:
-        return set()
-    command = re.compile(
+        return None
+    return re.compile(
         r"(?:^|[\s/$>])(?:" + "|".join(sorted(names)) + r")\s+([a-z][a-z0-9_-]+)\b",
         re.MULTILINE,
     )
+
+
+def readme_code_words(readme: str) -> set[str]:
+    """Identifiers in a README's code examples (``CodeAgent``, ``get``)."""
+
+    words: set[str] = set()
+    for fence in markdown_fences(readme):
+        words.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", fence.body))
+    return words
+
+
+def readme_commands(readme: str, programs: Iterable[str]) -> set[str]:
+    """The subcommands a README runs its programs with (see ``command_regex``)."""
+
+    command = command_regex(programs)
+    if command is None:
+        return set()
     found: set[str] = set()
-    for fence in _README_FENCE_RE.finditer(readme):
-        found.update(match.group(1) for match in command.finditer(fence.group("body")))
+    for fence in markdown_fences(readme):
+        found.update(match.group(1) for match in command.finditer(fence.body))
     return found
 
 
 def readme_calls(readme: str, *, limit: int = 40) -> List[tuple[str, str]]:
     """The calls a README's code examples make: ``(owner, name)`` pairs.
 
-    The owner is what the call is made on (a module, type or variable) and is
-    "" for a bare call. A definition (``def run(``) is not a call, and nor is a
-    built-in such as ``print(``, unless the project's own module owns it
-    (``fmt::print(``).
+    Only fences that hold code count; see ``code_calls``.
     """
 
     found: List[tuple[str, str]] = []
-    for fence in _README_FENCE_RE.finditer(readme):
-        language = re.split(r"[\s,{]", fence.group("lang").strip().lower() or " ")[0]
-        if language in _README_NON_CODE_FENCES:
+    for fence in markdown_fences(readme):
+        if not is_code_fence(fence.language):
             continue
-        body = fence.group("body")
-        for match in _README_CALL_RE.finditer(body):
-            owner, name = match.group("owner") or "", match.group("name")
-            if _README_DEFINES_RE.search(
-                body[max(0, match.start() - 12) : match.start()]
-            ):
-                continue
-            if not owner and name in _README_CALL_NOISE:
-                continue
+        for owner, name, _offset in code_calls(fence.body):
             if (owner, name) not in found:
                 found.append((owner, name))
                 if len(found) >= limit:
