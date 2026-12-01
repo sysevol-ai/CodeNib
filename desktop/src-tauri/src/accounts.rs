@@ -247,7 +247,7 @@ pub fn install(agent: Agent, search: &str) -> Result<(), String> {
     run_in_terminal(&line)
 }
 
-fn run_in_terminal(line: &str) -> Result<(), String> {
+pub(crate) fn run_in_terminal(line: &str) -> Result<(), String> {
     let script = format!(
         "tell application \"Terminal\"\nactivate\ndo script {}\nend tell",
         applescript_quote(line)
