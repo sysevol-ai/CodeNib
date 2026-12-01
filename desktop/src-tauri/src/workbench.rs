@@ -651,6 +651,18 @@ pub fn remove_worktree(
     Ok(())
 }
 
+/// Copy the notes, tasks and page edits of one checkout's `.codenib/` into
+/// another's on the same host, never over a file already there: the Wiki
+/// moving to another checkout takes its notes along.
+pub fn carry_notes(exec: &Exec, host: &Host, from: &str, to: &str) -> Result<(), String> {
+    let script = format!(
+        "[ -d {f}/.codenib ] || exit 0; mkdir -p {t}/.codenib && cp -Rn {f}/.codenib/. {t}/.codenib/",
+        f = quote(from.trim_end_matches('/')),
+        t = quote(to.trim_end_matches('/')),
+    );
+    exec.output(host, None, "sh", &["-c", &script]).map(|_| ())
+}
+
 // ---- How a checkout differs from the Wiki ----------------------------------
 
 /// What a checkout changed relative to the commit the Wiki was built from.
@@ -1214,6 +1226,45 @@ mod tests {
         assert_eq!(worktrees(&exec, &here).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&tree);
+    }
+
+    #[test]
+    fn notes_follow_the_wiki_without_overwriting() {
+        let from = temp_dir("notes-from");
+        let to = temp_dir("notes-to");
+        std::fs::create_dir_all(from.join(".codenib/notes")).unwrap();
+        std::fs::create_dir_all(to.join(".codenib/notes")).unwrap();
+        std::fs::write(from.join(".codenib/notes/a.md"), "old a").unwrap();
+        std::fs::write(from.join(".codenib/notes/b.md"), "old b").unwrap();
+        std::fs::write(to.join(".codenib/notes/b.md"), "new b").unwrap();
+        let exec = exec();
+        carry_notes(
+            &exec,
+            &Host::Local,
+            &from.display().to_string(),
+            &to.display().to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(to.join(".codenib/notes/a.md")).unwrap(),
+            "old a"
+        );
+        assert_eq!(
+            std::fs::read_to_string(to.join(".codenib/notes/b.md")).unwrap(),
+            "new b"
+        );
+        // Nothing to carry is not an error.
+        let empty = temp_dir("notes-empty");
+        carry_notes(
+            &exec,
+            &Host::Local,
+            &empty.display().to_string(),
+            &to.display().to_string(),
+        )
+        .unwrap();
+        for dir in [from, to, empty] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

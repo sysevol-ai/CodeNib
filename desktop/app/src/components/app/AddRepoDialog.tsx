@@ -29,8 +29,36 @@ function unavailable(agent: AgentStatus | undefined): string | null {
   return null;
 }
 
-function WriterChoice({ value, onChange }: { value: Writer; onChange: (w: Writer) => void }) {
-  const { agents, setAccountsOpen } = useStore();
+/** The agents that would write pages: this Mac's, or a host's as probed. */
+function useWriterAgents(host: string | null): AgentStatus[] | null {
+  const { agents, hosts } = useStore();
+  if (!host) return agents;
+  const probed = hosts.find((h) => h.alias === host);
+  if (!probed?.probed) return null;
+  return probed.agents.map((a) => ({
+    id: a.id,
+    name: a.id === "codex" ? "Codex" : "Claude Code",
+    installed: a.installed,
+    signed_in: a.signed_in,
+    detail: a.detail,
+    path: null,
+    install: "",
+    docs: "",
+  }));
+}
+
+function WriterChoice({
+  value,
+  onChange,
+  host,
+}: {
+  value: Writer;
+  onChange: (w: Writer) => void;
+  /** The host the pages are written on, when not this Mac. */
+  host: string | null;
+}) {
+  const { setAccountsOpen } = useStore();
+  const agents = useWriterAgents(host);
   const options: { id: Writer; label: string; agent?: AgentStatus }[] = [
     { id: "none", label: "Off" },
     { id: "claude-code", label: "Claude Code", agent: agents?.find((a) => a.id === "claude-code") },
@@ -69,7 +97,7 @@ function WriterChoice({ value, onChange }: { value: Writer; onChange: (w: Writer
       </div>
       {problem && (
         <p className="add-warn" role="status">
-          {chosen?.label} is {problem.toLowerCase()} on this Mac.{" "}
+          {chosen?.label} is {problem.toLowerCase()} {host ? `on ${host}` : "on this Mac"}.{" "}
           <button type="button" className="sb-link" onClick={() => setAccountsOpen(true)}>
             Open Accounts
           </button>
@@ -226,7 +254,9 @@ function GitHubSide({
 }
 
 export function AddRepoDialog() {
-  const { adding, setAdding, addRepository, agents } = useStore();
+  const { adding, setAdding, addRepository } = useStore();
+  const writerHost = adding?.tab === "host" && adding.host ? adding.host : null;
+  const agents = useWriterAgents(writerHost);
   const [analysis, setAnalysis] = useState(true);
   const [writer, setWriter] = useState<Writer>("none");
   const [busy, setBusy] = useState(false);
@@ -406,7 +436,7 @@ export function AddRepoDialog() {
             <span className="add-sub">Index, symbol graph and map. A few minutes, no model.</span>
           </span>
         </label>
-        <WriterChoice value={writer} onChange={setWriter} />
+        <WriterChoice value={writer} onChange={setWriter} host={writerHost} />
         <DialogFooter>
           {busy && cloneLine && (
             <span className="add-progress mono" aria-live="polite">

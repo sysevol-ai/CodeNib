@@ -881,7 +881,8 @@ async fn add_repository(
 }
 
 /// Build the repository's Wiki on another of its checkouts. Notes, tasks and
-/// page edits live in each checkout's `.codenib/`; the old source keeps its.
+/// page edits live in each checkout's `.codenib/`; on the same machine they
+/// are copied along (never over the new checkout's own).
 #[tauri::command]
 async fn set_wiki_source(
     app: AppHandle,
@@ -905,6 +906,25 @@ async fn set_wiki_source(
         return Err(
             "That checkout is not part of this repository, or its host is offline".to_owned(),
         );
+    }
+    // The notes, tasks and page edits go with the Wiki when both checkouts
+    // are on one machine; across machines they stay where they are.
+    if let (Some(from), Some(to)) = (
+        workbench::parse_key(&config.path),
+        workbench::parse_key(&checkout),
+    ) {
+        if from.host == to.host {
+            let host = from.host.clone();
+            let (from, to) = (from.path, to.path);
+            let carried = tauri::async_runtime::spawn_blocking(move || {
+                workbench::carry_notes(&checkouts::exec(), &host, &from, &to)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if let Err(error) = carried {
+                return Err(format!("Could not bring the notes along: {error}"));
+            }
+        }
     }
     stop_backend(&app, &repo);
     let old = std::mem::replace(&mut config.path, checkout.clone());

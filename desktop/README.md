@@ -77,9 +77,11 @@ a clone lacks the Wiki's commit, the banner offers to fetch it.
 
 **New worktree** (the + beside *Checkouts*) makes one on a new or existing
 branch in `~/CodeNib/worktrees/<owner>/<repo>/<branch>`. Right-click a
-checkout to open it in Terminal, show it in Finder, remove a worktree (its
-branch stays), or build the Wiki there instead. Notes, tasks and page edits
-live in each checkout's `.codenib/`, so they stay with the old Wiki source.
+checkout to open it in Terminal or in [herdr](https://herdr.dev) (when it is
+installed there), show it in Finder, remove a worktree (its branch stays), or
+build the Wiki there instead. Notes, tasks and page edits live in the Wiki
+source's `.codenib/`; building the Wiki on another checkout of the same
+machine copies them along, never over that checkout's own.
 
 ## Hosts
 

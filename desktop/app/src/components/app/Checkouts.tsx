@@ -175,7 +175,11 @@ function CheckoutMenu({
               void backend
                 .setWikiSource(repo.path, c.key)
                 .then(async (r) => {
-                  toast(`The Wiki is now built on ${checkoutLabel(c)}. Notes in the old source's .codenib/ stay there.`);
+                  toast(
+                    c.alias === repo.alias
+                      ? `The Wiki is now built on ${checkoutLabel(c)}; its notes and tasks came along.`
+                      : `The Wiki is now built on ${checkoutLabel(c)}. Notes stay on the other machine, in its .codenib/.`,
+                  );
                   await refreshRepos();
                   go({ kind: "page", repo: r.path, page: "" });
                 })
