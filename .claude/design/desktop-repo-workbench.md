@@ -71,26 +71,24 @@ Bugs found by these runs and fixed: current Claude models refuse
 `temperature` (LiteLLMChat now drops it); the doc grounder's test-fixture
 false positive; task events showing the agent reading `.codenib/` notes.
 
+## Verified on macOS and with herdr
+
+- **macOS (Apple silicon, Desktop workflow):** run 46671129290 caught a
+  Mac-only bug (macOS `cp -n` exits 1 when it skips a file, so carrying notes
+  failed); run 46676049098, after the fix, passed every step: the Rust tests,
+  bundling Python and CodeNib, CodeNib.app and the disk image, the bundle and
+  notarization-readiness checks, the app's own CodeNib on a repository, and
+  the window in WebKit (the engine of the app's WKWebView) against that
+  CodeNib, light and dark, screenshots kept as `CodeNib-window-webkit`. Ad
+  hoc signed: the repository has no notarization secrets.
+- **herdr 0.9.5** (release binary, checksum-verified, isolated home): the
+  app's local line made a focused, labelled workspace at the worktree,
+  starting a server when none ran, and attached in a terminal; its remote
+  line made the workspace on an SSH host (pane rooted at the checkout) and
+  `herdr --remote` attached to it and stayed attached.
+
 ## Open
 
-- **Built and tested on macOS; not yet clicked through by a person.** The
-  Desktop workflow on Apple silicon (run 46672985134, ad hoc signed, no
-  notarization secrets) passed: the Rust tests, bundling Python and this
-  CodeNib, building CodeNib.app and the disk image, the bundle and
-  notarization-readiness checks, and the app's own CodeNib on a repository.
-  Its first run (46671129290) caught a Mac-only bug, now fixed: macOS's
-  `cp -n` exits 1 when it skips a file, so carrying notes failed there. The
-  disk image is in that run's artifacts for a person to open; the window
-  itself has been checked in Chromium against real services, not in macOS's
-  WebKit view.
-- **herdr: run, except the remote attach.** With herdr 0.9.5 (release
-  binary, checksum-verified, isolated home): the app's local line made a
-  focused workspace labelled with the repository and branch, rooted at the
-  worktree (no server running: it started one first), and attached in a
-  terminal; its remote line, over ssh to a test sshd, made the workspace on
-  the host and left herdr's server running there. `herdr --remote <alias>`
-  itself was not run end to end here, because the test host's alias lives in
-  a separate ssh config herdr's own ssh does not read; a real alias in
-  `~/.ssh/config` has no such gap.
+- A person opening the disk image and clicking through the app on a Mac.
 - `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
   citation for any docs/code disagreement.
