@@ -1813,3 +1813,100 @@ button.sb-service:hover {
   font-family: inherit;
   font-size: 13px;
 }
+
+/* ---- Repository docs and generated pages, joined ------------------------ */
+
+.doc-health {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--area-3);
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.doc-health h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.doc-health h2 svg {
+  width: 15px;
+  height: 15px;
+  color: var(--area-3);
+}
+
+.doc-health ul {
+  list-style: none !important;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.doc-health li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dh-what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dh-kind {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.dh-where {
+  color: var(--muted-ink);
+}
+
+.dh-reason {
+  display: block;
+  color: var(--muted-ink);
+}
+
+.related-docs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.related-docs > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cb-chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.cb-chip[data-doc="yes"] {
+  border-style: dashed;
+}
+
+.rail-promote {
+  margin-top: 8px;
+}

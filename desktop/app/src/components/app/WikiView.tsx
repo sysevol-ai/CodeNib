@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
 import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
+import { DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
 
 export type Kind = "ask" | "change" | "note" | "revise";
@@ -864,8 +865,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const degraded = page.generation?.mode === "degraded";
   const generated = page.generation?.mode && page.generation.mode !== "offline" && !degraded;
   const writerName = page.generation?.model?.startsWith("codex") ? "Codex" : "Claude Code";
+  const health = page.doc_health;
   const meta = isDoc
-    ? `Docs · from the repository`
+    ? `${page.generation?.source === "github_wiki" ? "GitHub Wiki" : "Docs · from the repository"}${
+        health?.checked ? ` · ${health.links} ${health.links === 1 ? "link" : "links"} to code` : ""
+      }`
     : `Analysis · ${d?.info?.repo ?? ""}${d?.info?.commit_short ? ` at ${d.info.commit_short}` : ""} · ${
         degraded
           ? page.generation?.reason === "model_unavailable"
@@ -1005,6 +1009,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         >
           <h1>{page.title}</h1>
           <p className="page-meta">{meta}</p>
+          {isDoc ? <DocHealthCallout repo={repo} page={page} /> : <RelatedDocs repo={repo} pageId={pageId} />}
           {degraded && (
             <RewritePage
               writer={writerName}
@@ -1073,6 +1078,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       </svg>
       <div className="notes" aria-label="Notes on this page">
         <RailActions who={who} onCompose={(kind) => setComposing({ block: 0, kind })} />
+        {!isDoc && pageId !== "overview" && (
+          <section className="rail-group rail-promote" aria-label="Into the repository">
+            <PromoteButton repo={repo} pageId={pageId} />
+          </section>
+        )}
         {threads.length === 0 && (
           <PageRail repo={repo} page={page} blocks={blocks} />
         )}

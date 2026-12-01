@@ -85,6 +85,9 @@ export interface OverlayPage {
   files: string[];
   lines: Record<string, [number, number][]>;
   by_file: string[];
+  /** A repository doc, reached through the code its sections link to. */
+  doc?: boolean;
+  sections?: string[];
 }
 
 /** The Wiki pages a checkout's changes reach. */

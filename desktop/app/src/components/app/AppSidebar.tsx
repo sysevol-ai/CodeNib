@@ -150,7 +150,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
                 {agentName(repo.writer)} is writing pages · {d!.progress!.written.length} of {d!.progress!.pages.length}
               </li>
             )}
-            {(d?.tree?.docs ?? []).map((doc) => (
+            {(d?.tree?.docs ?? []).filter((doc) => !doc.area || !pages.some((p) => p.id === doc.area)).map((doc) => (
               <SidebarMenuSubItem key={doc.id}>
                 <SidebarMenuSubButton
                   isActive={currentPage === doc.id}
@@ -161,7 +161,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
             ))}
-            {pages.map((p) => (
+            {pages.flatMap((p) => [
               <SidebarMenuSubItem key={p.id}>
                 <SidebarMenuSubButton
                   isActive={currentPage === p.id}
@@ -181,8 +181,23 @@ function RepoTree({ repo }: { repo: RepoView }) {
                   </span>
                   <span>{p.title}</span>
                 </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            ))}
+              </SidebarMenuSubItem>,
+              ...(d?.tree?.docs ?? [])
+                .filter((doc) => doc.area === p.id)
+                .map((doc) => (
+                  <SidebarMenuSubItem key={doc.id}>
+                    <SidebarMenuSubButton
+                      isActive={currentPage === doc.id}
+                      onClick={() => go({ kind: "page", repo: repo.path, page: doc.id, checkout: shownCheckout })}
+                      style={{ paddingLeft: 22 + p.depth * 14 }}
+                      title={`A repository doc about ${p.title}: ${doc.path}`}
+                    >
+                      <FileText />
+                      <span>{doc.title}</span>
+                    </SidebarMenuSubButton>
+                  </SidebarMenuSubItem>
+                )),
+            ])}
             {shownTasks.map((task) => (
               <SidebarMenuSubItem key={task.id}>
                 <SidebarMenuSubButton

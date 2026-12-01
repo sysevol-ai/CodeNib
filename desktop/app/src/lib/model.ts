@@ -4,18 +4,55 @@ export interface PageRef {
   id: string;
   title: string;
   children?: PageRef[];
+  /** Repository docs about this page's code. */
+  docs?: string[];
 }
 
+/** A document the repository's people wrote: the Wiki's skeleton. */
 export interface DocRef {
   id: string;
   title: string;
   path: string;
+  /** "repository", or "github_wiki" for the GitHub Wiki's pages. */
+  source?: string;
+  /** The top-level page whose code it is mostly about, if one. */
+  area?: string | null;
+  pages?: string[];
+  commit?: string;
+}
+
+/** Which areas of code the repository's own docs cover. */
+export interface Coverage {
+  areas: { id: string; title: string; docs: string[]; documented: boolean }[];
+  undocumented_areas: string[];
+  files: { cited: number; documented: number };
+  undocumented_files: string[];
 }
 
 export interface Tree {
   repo: string;
   pages: PageRef[];
   docs?: DocRef[];
+  coverage?: Coverage;
+}
+
+/** A reference in a doc that no longer holds: a missing file or member. */
+export interface DocBreak {
+  kind: "path" | "member" | "link";
+  text: string;
+  reason: string;
+  doc_line?: number;
+  section?: string;
+  /** A change request to fix it, and where to anchor it. */
+  request: string;
+  anchor: Anchor;
+}
+
+export interface DocHealth {
+  checked: boolean;
+  links: number;
+  broken: DocBreak[];
+  sections?: { id: string; title: string; links: number; broken: number }[];
 }
 
 export interface RepoInfo {
@@ -59,7 +96,9 @@ export interface Page {
   markdown: string;
   citations?: Citation[];
   evidence?: { items?: EvidenceItem[]; relations?: EvidenceRelation[] };
-  generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null };
+  generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null; source?: string };
+  /** A repository doc: its links to code, and what no longer holds. */
+  doc_health?: DocHealth;
 }
 
 export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";

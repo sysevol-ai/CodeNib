@@ -2,7 +2,7 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import { BookOpen, Bot, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
+import { BookOpen, Bot, FileText, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -309,10 +309,12 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
                 key={p.id}
                 type="button"
                 className="cb-chip"
+                data-doc={p.doc ? "yes" : undefined}
                 data-here={p.id === page ? "yes" : undefined}
                 onClick={() => goPage(p.id)}
-                title={p.files.join(", ")}
+                title={p.doc ? `A repository doc: ${p.files.join(", ")}` : p.files.join(", ")}
               >
+                {p.doc && <FileText />}
                 {p.title}
               </button>
             ))}
