@@ -26,9 +26,9 @@ FACT_CLAIM_ROLES = frozenset(
         "component",
     }
 )
-_CITATION_RE = re.compile(r"\[((?:E|R)\d+)\]")
+_CITATION_RE = re.compile(r"\[((?:E|R|D)\d+)\]")
 _CITATION_TAIL_RE = re.compile(
-    r"(?:\s*\[(?:E|R)\d+\])+\s*[.!?]?\s*$",
+    r"(?:\s*\[(?:E|R|D)\d+\])+\s*[.!?]?\s*$",
 )
 _CODE_RE = re.compile(r"`([^`\n]+)`")
 # Markdown permits a code span to use any run of backticks as long as the
@@ -1146,7 +1146,7 @@ def _quotes_cited_evidence(block: str, evidence: Sequence["EvidenceItem"]) -> bo
     """
 
     text = _CITATION_TAIL_RE.sub("", block).strip()
-    text = re.sub(r"\[(?:E|R)\d+\]", "", text).strip()
+    text = re.sub(r"\[(?:E|R|D)\d+\]", "", text).strip()
     if len(text) < 24:
         return False
     needle = " ".join(text.split()).casefold()

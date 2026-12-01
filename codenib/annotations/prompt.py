@@ -75,7 +75,7 @@ Standing notes come from the people who maintain this code. Never contradict \
 them; if a request conflicts with one, say so instead of doing it."""
 
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_EVIDENCE = re.compile(r"\]\(#evidence-E(\d+)\)")
+_EVIDENCE = re.compile(r"\]\(#evidence-([ED])(\d+)\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MAX_SECTION = 2500
 _MAX_BLOCK = 1500
@@ -130,13 +130,27 @@ def find_section(
 
 
 def cited_code(page: Dict[str, Any], markdown: str) -> List[Dict[str, Any]]:
-    """The citations a stretch of a page links to, in order, once each."""
+    """The citations a stretch of a page links to, in order, once each.
+
+    E# is the citation at that position. A D# (a section of the repository's
+    documentation) is found by its id in the page's evidence items, which
+    are in citation order.
+    """
 
     citations = page.get("citations") or []
+    items = (page.get("evidence") or {}).get("items") or []
+    positions = {
+        str(item.get("id")): index
+        for index, item in enumerate(items)
+        if isinstance(item, dict)
+    }
     found: List[Dict[str, Any]] = []
     seen = set()
     for match in _EVIDENCE.finditer(markdown):
-        index = int(match.group(1)) - 1
+        if match.group(1) == "E":
+            index = int(match.group(2)) - 1
+        else:
+            index = positions.get(f"D{match.group(2)}", -1)
         if 0 <= index < len(citations) and index not in seen:
             seen.add(index)
             found.append(citations[index])

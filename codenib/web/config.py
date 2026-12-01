@@ -256,6 +256,10 @@ class QAConfig:
     # they cover, so generated pages go where no document explains the code.
     # Off by default until its effect on page quality is measured.
     wiki_doc_outline: bool = False
+    # Give the page writer the document sections that explain a page's code,
+    # as D# evidence it may cite beside the code. Off by default until a
+    # blind comparison (scripts/wiki_doc_evidence_ab.py) shows it helps.
+    wiki_doc_evidence: bool = False
     # A local Wiki follows its working tree: when files change it runs this
     # `codenib index` command and publishes a new generation. Empty: off.
     reindex_argv: List[str] = field(default_factory=list)
@@ -465,6 +469,9 @@ def load_config(
         wiki_agent=data.get("wiki_agent", defaults.wiki_agent),
         repo_docs=bool(data.get("repo_docs", defaults.repo_docs)),
         wiki_doc_outline=bool(data.get("wiki_doc_outline", defaults.wiki_doc_outline)),
+        wiki_doc_evidence=bool(
+            data.get("wiki_doc_evidence", defaults.wiki_doc_evidence)
+        ),
         reindex_argv=[str(part) for part in (data.get("reindex_argv") or [])],
         cors_origins=data.get(
             "cors_origins",
@@ -562,6 +569,9 @@ def load_config(
     _env_doc_outline = os.environ.get("CODENIB_WIKI_DOC_OUTLINE")
     if _env_doc_outline is not None:
         cfg.wiki_doc_outline = _env_doc_outline.strip().lower() in _TRUE_WORDS
+    _env_doc_evidence = os.environ.get("CODENIB_WIKI_DOC_EVIDENCE")
+    if _env_doc_evidence is not None:
+        cfg.wiki_doc_evidence = _env_doc_evidence.strip().lower() in _TRUE_WORDS
 
     if os.environ.get("CODENIB_EMBEDDING_PROVIDER"):
         cfg.embedding_provider = os.environ["CODENIB_EMBEDDING_PROVIDER"]

@@ -138,6 +138,20 @@ _EXT_LANG = {
 _MAX_CONTEXT_CHARS = 14000
 # Test names and commit subjects ride along after the source budget is spent.
 _MAX_CONTEXT_EVIDENCE_CHARS = 2400
+# Repository-document sections a page may cite as D# evidence.
+_MAX_DOC_EVIDENCE_SECTIONS = 3
+_MAX_DOC_EVIDENCE_SECTION_CHARS = 1500
+_MAX_DOC_EVIDENCE_CHARS = 4500
+#: Evidence kind (and citation type) of a repository-document section.
+DOC_EVIDENCE_KIND = "document"
+_DOC_EVIDENCE_NOTE = """\
+Items labelled [D#] are sections of this repository's own documentation,
+written by its maintainers: they state intent, intended use and design
+rationale. The [E#] source evidence states what the code actually does.
+Cite a D# item for why something exists or how it is meant to be used, never
+as the only support for what the code does. When a D# section and the E#
+source disagree, say so in one sentence that cites both, such as "The
+documentation says X, but the code does Y [D1] [E2]"."""
 # A quoted body should carry an idea, not reproduce a file.
 _MAX_EXCERPT_LINES = 14
 _OUTLINE_PROMPT_VERSION = "13"
@@ -326,7 +340,7 @@ def _link_evidence_markers(markdown: str) -> str:
     """Turn plain evidence markers into links to the page evidence ledger."""
 
     return re.sub(
-        r"\[((?:E|R)\d+)\](?!\()",
+        r"\[((?:E|R|D)\d+)\](?!\()",
         lambda match: f"[{match.group(1)}](#evidence-{match.group(1)})",
         markdown,
     )
@@ -393,7 +407,7 @@ def _prune_uncited_blocks(markdown: str) -> str:
                 for line in stripped.splitlines()
                 if line.strip()
             )
-            or re.search(r"\[((?:E|R)\d+)\]", stripped)
+            or re.search(r"\[((?:E|R|D)\d+)\]", stripped)
             or len(re.sub(r"[`*_[\]()#>-]", "", stripped).strip()) < 40
         ):
             kept.append(stripped)
@@ -3161,7 +3175,7 @@ def _ensure_cited_intro(
 
     intro_body = markdown[: first_section.start()] if first_section else markdown
     intro_plain = re.sub(r"^#\s+.*$", "", intro_body, flags=re.MULTILINE)
-    intro_plain = re.sub(r"\[(?:E|R)\d+\](?:\([^)]*\))?", " ", intro_plain)
+    intro_plain = re.sub(r"\[(?:E|R|D)\d+\](?:\([^)]*\))?", " ", intro_plain)
     intro_plain = re.sub(r"[`*_[\]()#>-]", " ", intro_plain)
     if len(re.sub(r"\s+", " ", intro_plain).strip()) >= 40:
         return markdown
@@ -4514,6 +4528,7 @@ class AgentWiki:
         concise: bool = False,
         focused: bool = False,
         doc_outline: bool = False,
+        doc_evidence: bool = False,
         repo_docs: Optional[Callable[[], Sequence[Any]]] = None,
     ) -> None:
         self._bundle = bundle
@@ -4537,6 +4552,9 @@ class AgentWiki:
         # they leave unexplained. Off by default: it changes what the outline
         # model is asked, and its effect on page quality is not yet measured.
         self._doc_outline = bool(doc_outline)
+        # Sections of those documents that reach a page's cited code join its
+        # evidence as D# items. Off by default for the same reason.
+        self._doc_evidence = bool(doc_evidence)
         # ``repo_docs()`` returns ``(ref, text, grounding)`` per document; see
         # ``doc_grounding.ground_repository_docs``, the default.
         self._repo_docs_source = repo_docs
@@ -4654,6 +4672,7 @@ class AgentWiki:
             + ("/concise-v1" if self._concise else "")
             + ("/focused-v1" if self._focused else "")
             + ("/doc-outline-v1" if self._doc_outline else "")
+            + ("/doc-evidence-v1" if self._doc_evidence else "")
             + (
                 f"/retrieval={self._retrieval_identity}"
                 if self._retrieval_identity
@@ -5855,6 +5874,86 @@ class AgentWiki:
             total += block_size
         return items
 
+    def _document_evidence(
+        self,
+        evidence: Sequence[EvidenceItem],
+    ) -> List[EvidenceItem]:
+        """Sections of the repository's documents that explain this page's code.
+
+        A section qualifies when its links reach the files the page cites,
+        more when a linked definition lies inside a cited span. The strongest
+        few become D# items: human-written intent beside the E# code.
+        """
+
+        cited: Dict[str, List[tuple]] = {}
+        for item in evidence:
+            if item.id.startswith("E") and item.file:
+                cited.setdefault(item.file, []).append((item.start_line, item.end_line))
+        if not cited:
+            return []
+        ranked = []
+        for doc_order, entry in enumerate(self._repo_docs()):
+            try:
+                ref, text, grounding = entry
+            except (TypeError, ValueError):
+                continue
+            path = str(ref.get("path") or "")
+            if not path or path in cited:
+                continue  # already E# evidence, as the README is on the Overview
+            for section_order, section in enumerate(grounding.get("sections") or ()):
+                score = 0
+                for link in section.get("links") or ():
+                    spans = cited.get(str(link.get("file") or ""))
+                    if spans is None:
+                        continue
+                    score += 1
+                    start, end = link.get("start_line"), link.get("end_line")
+                    if link.get("kind") in {"symbol", "command"} and start:
+                        end = end or start
+                        if any(
+                            a is not None and b is not None and start <= b and a <= end
+                            for a, b in spans
+                        ):
+                            score += 2
+                if score >= 2:
+                    ranked.append(
+                        (-score, doc_order, section_order, ref, section, text)
+                    )
+        ranked.sort(key=lambda item: item[:3])
+        items: List[EvidenceItem] = []
+        total = 0
+        for _score, _doc, _section, ref, section, text in ranked:
+            if len(items) >= _MAX_DOC_EVIDENCE_SECTIONS:
+                break
+            lines = text.replace("\r\n", "\n").split("\n")
+            start, end = int(section["start_line"]), int(section["end_line"])
+            body = "\n".join(lines[start - 1 : end]).strip()
+            # The prompt fences evidence with backticks; keep a document's own
+            # fences from closing it.
+            body = re.sub(r"(?m)^(\s*)```", r"\1~~~", body)
+            body = _prepare_evidence_content(
+                str(ref.get("path") or ""), body, limit=_MAX_DOC_EVIDENCE_SECTION_CHARS
+            )
+            if not body:
+                continue
+            title = str(section.get("title") or ref.get("title") or ref["path"])
+            item = EvidenceItem(
+                id=f"D{len(items) + 1}",
+                file=str(ref["path"]),
+                start_line=start,
+                end_line=end,
+                symbol=f"{ref.get('title') or ref['path']} § {title}",
+                kind=DOC_EVIDENCE_KIND,
+                content=body,
+                routes=("repository documentation",),
+            )
+            size = len(item.prompt_block())
+            if total + size > _MAX_DOC_EVIDENCE_CHARS:
+                continue
+            items.append(item)
+            total += size
+        return items
+
     @staticmethod
     def _citation_payload(evidence: Sequence[EvidenceItem]) -> List[dict[str, Any]]:
         return [
@@ -6849,7 +6948,10 @@ class AgentWiki:
 
     @staticmethod
     def _evidence_context(evidence: List[EvidenceItem]) -> str:
-        return "\n\n".join(item.prompt_block() for item in evidence) or "(none)"
+        blocks = "\n\n".join(item.prompt_block() for item in evidence) or "(none)"
+        if any(item.kind == DOC_EVIDENCE_KIND for item in evidence):
+            return f"{_DOC_EVIDENCE_NOTE}\n\n{blocks}"
+        return blocks
 
     @staticmethod
     def _graph_endpoint(vertex: Any) -> dict[str, str]:
@@ -8116,6 +8218,9 @@ class AgentWiki:
             }
             plan_meta = {**meta, "entry_path": entry_path}
         evidence = [*evidence, *self._context_evidence(evidence)]
+        if self._doc_evidence:
+            # Last, so E# ids keep matching citation positions.
+            evidence = [*evidence, *self._document_evidence(evidence)]
         self._fact_plan_observations.latest = {}
         self._progress("planning_page", meta["id"])
         plan, plan_warnings = self._fact_plan(plan_meta, evidence, relations)
@@ -8667,6 +8772,17 @@ class AgentWiki:
                 "plan_warnings": plan_warnings,
                 "reason": generation_reason,
                 "metrics": generation_metrics,
+                **(
+                    {
+                        "documents": [
+                            item.id
+                            for item in evidence
+                            if item.kind == DOC_EVIDENCE_KIND
+                        ]
+                    }
+                    if self._doc_evidence
+                    else {}
+                ),
             },
             "grounding": report,
             "quality": quality,

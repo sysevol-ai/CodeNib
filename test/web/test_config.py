@@ -303,3 +303,15 @@ def test_document_outline_is_off_unless_turned_on(
 
     monkeypatch.setenv("CODENIB_WIKI_DOC_OUTLINE", "0")
     assert load_config(str(config_path)).wiki_doc_outline is False
+
+
+def test_document_evidence_is_off_unless_turned_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODENIB_WIKI_DOC_EVIDENCE", raising=False)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("repo_docs: true\n")
+    assert load_config(str(config_path)).wiki_doc_evidence is False
+
+    monkeypatch.setenv("CODENIB_WIKI_DOC_EVIDENCE", "yes")
+    assert load_config(str(config_path)).wiki_doc_evidence is True

@@ -29,7 +29,7 @@ OKF_VERSION = "0.2"
 OKF_EXPORT_MANIFEST = "codenib-okf.json"
 _PAGE_ID = re.compile(r"[A-Za-z0-9_.-]+")
 _LINK = re.compile(r"(?P<start>!?\[(?P<label>[^\]\n]*)\]\()(?P<url>[^\s)]+)(?P<end>\))")
-_CITATION = re.compile(r"\[(?P<id>[ER]\d+)\](?![\[(])")
+_CITATION = re.compile(r"\[(?P<id>[ERD]\d+)\](?![\[(])")
 _INLINE_CODE = re.compile(r"(?<!`)(?P<fence>`+)(?!`)[\s\S]*?(?<!`)(?P=fence)(?!`)")
 
 
@@ -86,7 +86,7 @@ def _rewrite_markdown(
             # Their live-reader anchors do not exist in a Markdown export.
             marker = match["label"]
             if (
-                re.fullmatch(r"[ER]\d+", marker)
+                re.fullmatch(r"[ERD]\d+", marker)
                 and match["start"] == f"[{marker}]("
                 and match["url"] == f"#evidence-{marker}"
             ):

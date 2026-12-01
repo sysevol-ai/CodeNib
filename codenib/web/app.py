@@ -635,6 +635,8 @@ def _wiki(repo_id: str, bundle=None):
                 not in {"0", "false", "no", "off"},
                 doc_outline=docs_on
                 and bool(getattr(config, "wiki_doc_outline", False)),
+                doc_evidence=docs_on
+                and bool(getattr(config, "wiki_doc_evidence", False)),
                 repo_docs=partial(_grounded_docs, repo_id, bundle),
             )
         return WikiBuilder(bundle, narrator=getattr(app.state, "narrator", None))
