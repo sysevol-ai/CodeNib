@@ -103,6 +103,55 @@ connection of its own. If that connection drops, the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
+## Tasks in their worktrees
+
+A change you request on a page runs in a worktree of its own, in
+`~/CodeNib/worktrees/<owner>/<repo>/<task>` on the machine where the Wiki
+runs, and stays there until you finish it. Choose it under *Checkouts* to see
+its pane: what the agent read, edited and ran, each with the Wiki pages that
+cite that file, and a box to send it a follow-up, which continues the same
+agent session in the same worktree. The pane is not a terminal; **Open in
+Terminal** is there when you want one.
+
+Finish a change from its pane or its review:
+
+- **Merge into** the Wiki source's branch: the worktree's changes are
+  committed on `codenib/task-<id>` and merged; the worktree is removed. If the
+  checkout has uncommitted changes or the merge conflicts, nothing changes and
+  the app says why.
+- **Push and open a pull request**: the branch is pushed and a pull request
+  opened with the GitHub CLI when it is installed (else GitHub's compare page
+  opens). The worktree stays.
+- **Review the change** to apply it hunk by hunk to the Wiki source's working
+  tree, as before.
+- **Discard** removes the worktree.
+
+Questions still run read-only in the Wiki source; they need no worktree.
+
+## The Inbox
+
+The Inbox gathers, from every repository and host, what waits for you: new
+answers, changes to review, better paragraphs the agent proposed, and, when a
+repository runs [`codenib threads`](../docs/threads.md), its GitHub threads.
+There, replies the always-on agent drafted can be copied, opened, sent to
+GitHub or discarded (nothing reaches GitHub until you send it), questions it
+has for you are listed, and issues and pull requests with new posts link to
+GitHub. Each task says on which host and branch it runs; a change still at
+work opens on its worktree.
+
+## Repository docs and the Wiki
+
+A repository's own docs are the Wiki's skeleton. The README and the docs under
+`docs/` (and `CONTRIBUTING.md`, `ARCHITECTURE.md`, package READMEs, `.rst` and
+`.mdx` files) are pages beside the generated ones, each listed under the area
+of code it is mostly about. A doc's references to files and names are linked
+to the code; one that no longer holds (a file that is gone, a name a module no
+longer defines) is listed at the top of the doc with **Fix with** your agent,
+which files the fix as a change. A generated page names the docs about its
+code, or says none covers its area yet, and **Make it a repository doc**
+asks the agent to write it into `docs/`, to review like any change. A
+checkout's banner also lists the docs whose linked code it changed.
+
 ## Accounts
 
 The app keeps no account of its own and never asks for a password. Accounts,
