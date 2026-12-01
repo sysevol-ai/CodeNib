@@ -864,6 +864,35 @@ fn expand_star(pattern: &Path) -> Vec<PathBuf> {
     found
 }
 
+// ---- herdr -------------------------------------------------------------------
+
+/// A Terminal line that opens a checkout in herdr (herdr.dev): a workspace
+/// rooted at it, labelled, focused. When no herdr server runs yet, one is
+/// started first; either way the line ends attached to herdr, and if the
+/// workspace could not be made herdr still opens.
+pub fn herdr_line(host: &Host, path: &str, label: &str) -> String {
+    let create = format!(
+        "herdr workspace create --cwd {} --label {} --focus",
+        quote(path),
+        quote(label)
+    );
+    match host {
+        Host::Local => format!(
+            "{create} >/dev/null 2>&1 || {{ (herdr server >/dev/null 2>&1 &); sleep 1; {create} >/dev/null 2>&1; }}; exec herdr"
+        ),
+        Host::Ssh(alias) => {
+            let remote = format!(
+                "{create} >/dev/null 2>&1 || {{ (nohup herdr server >/dev/null 2>&1 &); sleep 1; {create} >/dev/null 2>&1; }}; true"
+            );
+            format!(
+                "ssh {a} {r}; exec herdr --remote {a}",
+                a = quote(alias),
+                r = quote(&format!("exec \"$SHELL\" -lc {}", quote(&remote)))
+            )
+        }
+    }
+}
+
 // ---- CodeNib running on a host ----------------------------------------------
 
 /// The line `codenib wiki` prints with its API address (`--api-port 0`).
@@ -1345,6 +1374,19 @@ mod tests {
             assert!(answered, "the forwarded API did not answer");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opens_a_checkout_in_herdr_here_or_on_a_host() {
+        let here = herdr_line(&Host::Local, "/Users/me/it's", "feat/x");
+        assert!(here.starts_with(
+            "herdr workspace create --cwd '/Users/me/it'\\''s' --label 'feat/x' --focus"
+        ));
+        assert!(here.ends_with("exec herdr"));
+        let there = herdr_line(&Host::Ssh("box".into()), "/srv/x", "main");
+        assert!(there.starts_with("ssh 'box' "));
+        assert!(there.contains("herdr workspace create"));
+        assert!(there.ends_with("exec herdr --remote 'box'"));
     }
 
     #[test]

@@ -168,6 +168,8 @@ struct Setup {
     version: Option<String>,
     /// True when the app runs the CodeNib it ships inside itself.
     bundled: bool,
+    /// Where herdr is on this Mac, when it is installed.
+    herdr: Option<String>,
 }
 
 /// How to run CodeNib: the Python inside the app, or a `codenib` command.
@@ -321,6 +323,15 @@ fn is_executable(path: &Path) -> bool {
     path.metadata()
         .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
+}
+
+/// The first `program` on the path, as a string.
+fn find_program(search: &str, program: &str) -> Option<String> {
+    search
+        .split(':')
+        .map(|folder| Path::new(folder).join(program))
+        .find(|candidate| is_executable(candidate))
+        .map(|path| path.display().to_string())
 }
 
 /// The first `codenib` on the path.
@@ -725,6 +736,7 @@ async fn setup_status(app: AppHandle) -> Setup {
             codenib: None,
             version: None,
             bundled: false,
+            herdr: find_program(&search, "herdr"),
         };
     };
     let version = runner
@@ -741,6 +753,7 @@ async fn setup_status(app: AppHandle) -> Setup {
         codenib: Some(runner.program.display().to_string()),
         version,
         bundled: runner.bundled,
+        herdr: find_program(&search, "herdr"),
     }
 }
 
@@ -1303,6 +1316,7 @@ pub fn run() {
             checkouts::add_worktree,
             checkouts::remove_worktree,
             checkouts::open_terminal,
+            checkouts::open_in_herdr,
             checkouts::hosts,
             checkouts::probe_host,
             checkouts::add_host,

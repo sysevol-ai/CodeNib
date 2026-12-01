@@ -280,6 +280,19 @@ pub async fn remove_worktree(
     Ok(())
 }
 
+/// Open a checkout in herdr, in Terminal: a herdr workspace rooted at it,
+/// here or, through `herdr --remote`, on its host.
+#[tauri::command]
+pub fn open_in_herdr(checkout: String, label: String) -> Result<(), String> {
+    let at = location(&checkout)?;
+    let label: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+    accounts::run_in_terminal(&format!(
+        "export PATH={}; {}",
+        workbench::quote(&search_path()),
+        workbench::herdr_line(&at.host, &at.path, &label)
+    ))
+}
+
 /// Open Terminal in a checkout: here, or on its host over SSH.
 #[tauri::command]
 pub fn open_terminal(checkout: String) -> Result<(), String> {
@@ -325,6 +338,8 @@ pub struct HostView {
     pub version: Option<String>,
     pub git: bool,
     pub agents: Vec<HostAgent>,
+    /// herdr is installed there, so a checkout can open in it.
+    pub herdr: bool,
 }
 
 impl HostView {
@@ -339,6 +354,7 @@ impl HostView {
             version: None,
             git: false,
             agents: Vec::new(),
+            herdr: false,
         }
     }
 }
@@ -394,6 +410,7 @@ pub fn read_probe(
         return view;
     }
     view.git = section(out, "git").is_some_and(|s| !s.trim().is_empty());
+    view.herdr = section(out, "herdr").is_some_and(|s| !s.trim().is_empty());
     view.version = section(out, "codenib")
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -424,6 +441,7 @@ fn probe_script(program: &str) -> String {
     format!(
         "echo '#cn:hello'; \
 echo '#cn:git'; command -v git; \
+echo '#cn:herdr'; command -v herdr; \
 if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; fi; \
 if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>/dev/null; fi; \
 if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
@@ -771,9 +789,9 @@ mod tests {
 
     #[test]
     fn reads_what_a_host_has() {
-        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:end\n";
+        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:end\n";
         let view = read_probe("box", None, true, out, "");
-        assert!(view.reachable && view.git && view.probed);
+        assert!(view.reachable && view.git && view.probed && view.herdr);
         assert_eq!(view.version.as_deref(), Some("codenib 0.2.7"));
         assert_eq!(view.agents[0].id, "claude-code");
         assert!(view.agents[0].installed);

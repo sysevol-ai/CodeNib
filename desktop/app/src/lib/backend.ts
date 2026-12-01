@@ -117,12 +117,16 @@ export interface HostView {
   version: string | null;
   git: boolean;
   agents: HostAgent[];
+  /** herdr is installed there. */
+  herdr: boolean;
 }
 
 export interface Setup {
   codenib: string | null;
   version: string | null;
   bundled: boolean;
+  /** herdr (herdr.dev) on this Mac, if installed. */
+  herdr?: string | null;
 }
 
 export interface Progress {
@@ -227,6 +231,7 @@ export const backend = {
   removeWorktree: (repo: string, checkout: string, force: boolean) =>
     invoke<void>("remove_worktree", { repo, checkout, force }),
   openTerminal: (checkout: string) => invoke<void>("open_terminal", { checkout }),
+  openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
   hosts: () => invoke<HostView[]>("hosts"),
   probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),

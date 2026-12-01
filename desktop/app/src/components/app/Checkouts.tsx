@@ -144,7 +144,9 @@ function CheckoutMenu({
   refresh: () => void;
   children: React.ReactNode;
 }) {
-  const { go, refreshRepos } = useStore();
+  const { go, refreshRepos, setup, hosts } = useStore();
+  // herdr opens the checkout as a workspace, here or with --remote on its host.
+  const herdr = c.alias ? hosts.find((h) => h.alias === c.alias)?.herdr : !!setup?.herdr;
   const run = (work: Promise<unknown>, done?: string) =>
     work.then(() => done && toast(done)).catch((e) => toast.error(message(e)));
   return (
@@ -152,6 +154,18 @@ function CheckoutMenu({
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onSelect={() => void run(backend.openTerminal(c.key))}>Open in Terminal</ContextMenuItem>
+        {herdr && !c.error && (
+          <ContextMenuItem
+            onSelect={() =>
+              void run(
+                backend.openInHerdr(c.key, `${repo.name.split("/").pop()} · ${checkoutLabel(c)}`),
+                "Opening it in herdr, in Terminal",
+              )
+            }
+          >
+            Open in herdr
+          </ContextMenuItem>
+        )}
         {!c.alias && (
           <ContextMenuItem onSelect={() => void run(backend.showInFinder(c.path))}>Show in Finder</ContextMenuItem>
         )}
@@ -451,9 +465,12 @@ export function NewWorktreeDialog() {
 function hostState(h: HostView): { text: string; ok: boolean | null } {
   if (!h.probed) return { text: h.added ? "Not checked yet" : "In ~/.ssh/config", ok: null };
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
-  if (!h.version) return { text: "Reachable · CodeNib not installed", ok: false };
+  if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => (a.id === "codex" ? "Codex" : "Claude Code"));
-  return { text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}`, ok: true };
+  return {
+    text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${h.herdr ? " · herdr" : ""}`,
+    ok: true,
+  };
 }
 
 /** SSH hosts in the Accounts dialog: add, check, install CodeNib. */
