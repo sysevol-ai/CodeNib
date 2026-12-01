@@ -87,8 +87,18 @@ false positive; task events showing the agent reading `.codenib/` notes.
   line made the workspace on an SSH host (pane rooted at the checkout) and
   `herdr --remote` attached to it and stayed attached.
 
+- **The built app, opened on macOS** (`desktop/scripts/launch-check.sh`, a
+  Desktop workflow step): CodeNib.app reads a saved repository with a
+  worktree, starts its `codenib wiki` itself, and its window lists the
+  checkouts beside the Wiki; a screenshot of the real window is kept as
+  `CodeNib-app-launch`. Its first screenshot caught a second Mac-only bug,
+  now fixed: git spells a `/var/...` folder `/private/var/...`, so the Wiki
+  source was listed as a plain clone (checkouts are now compared resolved).
+
 ## Open
 
-- A person opening the disk image and clicking through the app on a Mac.
+- Clicking through by a person: every screen has been checked in WebKit on
+  macOS against the app's own CodeNib, and the real app has been opened
+  there, but no one has yet used it by hand.
 - `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
   citation for any docs/code disagreement.
