@@ -121,6 +121,8 @@ pub struct Exec {
     /// Folder for SSH control sockets.
     pub control_dir: PathBuf,
     pub timeout: Duration,
+    /// More `ssh` options, before every host (tests pass `-F <config>`).
+    pub ssh_options: Vec<String>,
 }
 
 impl Exec {
@@ -129,11 +131,69 @@ impl Exec {
             search,
             control_dir,
             timeout: Duration::from_secs(30),
+            ssh_options: Vec::new(),
         }
     }
 
     /// `ssh` with the options every connection uses, up to the alias.
     pub fn ssh(&self, alias: &str) -> Command {
+        self.prepare_control_dir();
+        let mut command = Command::new("ssh");
+        command
+            .env("PATH", &self.search)
+            .args(&self.ssh_options)
+            .args([
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ControlMaster=auto",
+                "-o",
+                &format!("ControlPath={}/%C", self.control_dir.display()),
+                "-o",
+                "ControlPersist=600",
+                "--",
+                alias,
+            ]);
+        command
+    }
+
+    /// `ssh -N -L` forwarding `local` on this Mac to `remote` on the host's
+    /// loopback, on a connection of its own (not the shared master, whose
+    /// lifetime is not this forward's).
+    pub fn tunnel(&self, alias: &str, local: u16, remote: u16) -> Command {
+        let mut command = Command::new("ssh");
+        command
+            .env("PATH", &self.search)
+            .args(&self.ssh_options)
+            .args([
+                "-N",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=10",
+                "-o",
+                "ServerAliveInterval=15",
+                "-o",
+                "ServerAliveCountMax=3",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ControlPath=none",
+                "-L",
+                &format!("127.0.0.1:{local}:127.0.0.1:{remote}"),
+                "--",
+                alias,
+            ]);
+        command
+    }
+
+    fn prepare_control_dir(&self) {
         let _ = std::fs::create_dir_all(&self.control_dir);
         #[cfg(unix)]
         {
@@ -141,24 +201,6 @@ impl Exec {
             let _ =
                 std::fs::set_permissions(&self.control_dir, std::fs::Permissions::from_mode(0o700));
         }
-        let mut command = Command::new("ssh");
-        command.env("PATH", &self.search).args([
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=10",
-            "-o",
-            "ServerAliveInterval=15",
-            "-o",
-            "ControlMaster=auto",
-            "-o",
-            &format!("ControlPath={}/%C", self.control_dir.display()),
-            "-o",
-            "ControlPersist=600",
-            "--",
-            alias,
-        ]);
-        command
     }
 
     /// A shell script run on the host in the person's login shell, so that
@@ -1189,6 +1231,133 @@ mod tests {
         let mut slow = Command::new("sh");
         slow.args(["-c", "sleep 5"]);
         assert!(finish(slow, Duration::from_millis(200)).is_err());
+    }
+
+    /// Over a real SSH server, when one is given:
+    /// `CODENIB_TEST_SSH_CONFIG=<ssh config> CODENIB_TEST_SSH_HOST=<alias>`,
+    /// and `CODENIB_TEST_REMOTE_CODENIB=<command>` to also start a Wiki there.
+    #[test]
+    fn works_over_ssh_when_a_test_host_is_given() {
+        let (Ok(config), Ok(alias)) = (
+            std::env::var("CODENIB_TEST_SSH_CONFIG"),
+            std::env::var("CODENIB_TEST_SSH_HOST"),
+        ) else {
+            return;
+        };
+        let mut exec = exec();
+        exec.ssh_options = vec!["-F".into(), config];
+        // Socket paths are short (104 bytes on macOS); temp dirs may not be.
+        exec.control_dir = PathBuf::from(format!("/tmp/cnctl-{}", std::process::id()));
+        let host = Host::Ssh(alias.clone());
+        let home = home(&exec, &host).unwrap();
+        assert!(home.starts_with('/'));
+
+        // git over ssh: worktrees and changes of a repository "on the host".
+        let dir = repo("ssh");
+        let there = Location {
+            host: host.clone(),
+            path: dir.display().to_string(),
+        };
+        assert!(identity(&exec, &there).starts_with("root:"));
+        let tree = format!("{}-wt", dir.display());
+        add_worktree(&exec, &there, &tree, "feat/ssh", None).unwrap();
+        assert_eq!(worktrees(&exec, &there).unwrap().len(), 2);
+        sh(Path::new(&tree), "printf 'a\\nB\\nc\\nd\\n' > x.py");
+        let base = exec
+            .git(&host, &there.path, &["rev-parse", "HEAD"])
+            .unwrap()
+            .trim()
+            .to_owned();
+        let found = changes(&exec, &host, &tree, &base).unwrap();
+        assert_eq!(found.files, vec!["x.py"]);
+        assert!(found.patch.contains("@@ -2 +2 @@"));
+        remove_worktree(&exec, &there, &tree, true).unwrap();
+
+        // A Wiki started there, found again, forwarded, and stopped.
+        if let Ok(program) = std::env::var("CODENIB_TEST_REMOTE_CODENIB") {
+            let path = there.path.clone();
+            let started = finish(
+                exec.remote_script(&alias, &start_script(&program, &path, &[])),
+                Duration::from_secs(60),
+            )
+            .unwrap();
+            assert!(started.ok, "{}", started.err);
+            assert_eq!(started.out.trim(), "started");
+            let again = finish(
+                exec.remote_script(&alias, &start_script(&program, &path, &[])),
+                Duration::from_secs(60),
+            )
+            .unwrap();
+            assert_eq!(again.out.trim(), "running");
+            let deadline = Instant::now() + Duration::from_secs(240);
+            let service = loop {
+                let ran = finish(
+                    exec.remote_script(&alias, &status_script(&path)),
+                    Duration::from_secs(30),
+                )
+                .unwrap();
+                let service = parse_status(&ran.out, "CodeNib Wiki is ready: ");
+                if service.ready.is_some() && service.api_port.is_some() {
+                    break service;
+                }
+                assert!(service.running, "stopped: {:?}", service.tail);
+                assert!(Instant::now() < deadline, "not ready: {:?}", service.tail);
+                thread::sleep(Duration::from_millis(1000));
+            };
+            let local = std::net::TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let mut tunnel = exec
+                .tunnel(&alias, local, service.api_port.unwrap())
+                .spawn()
+                .unwrap();
+            let up = Instant::now() + Duration::from_secs(20);
+            let mut answered = false;
+            while Instant::now() < up {
+                if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", local)) {
+                    use std::io::Write;
+                    let _ =
+                        stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
+                    let mut reply = String::new();
+                    let _ = stream.read_to_string(&mut reply);
+                    if reply.starts_with("HTTP/1") && reply.contains(" 200 ") {
+                        answered = true;
+                        break;
+                    }
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+            let _ = tunnel.kill();
+            let _ = tunnel.wait();
+            finish(
+                exec.remote_script(&alias, &stop_script(&path)),
+                Duration::from_secs(30),
+            )
+            .unwrap();
+            let after = finish(
+                exec.remote_script(&alias, &status_script(&path)),
+                Duration::from_secs(30),
+            )
+            .unwrap();
+            assert!(!parse_status(&after.out, "x").running);
+            assert!(answered, "the forwarded API did not answer");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tunnels_on_a_connection_of_their_own() {
+        let args: Vec<String> = exec()
+            .tunnel("box", 5000, 6000)
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&"ControlMaster=no".to_owned()));
+        assert!(!args.iter().any(|a| a == "ControlMaster=auto"));
+        assert!(args.contains(&"127.0.0.1:5000:127.0.0.1:6000".to_owned()));
+        assert_eq!(args.last().map(String::as_str), Some("box"));
     }
 
     #[test]

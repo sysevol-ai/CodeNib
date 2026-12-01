@@ -663,27 +663,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
             Ok(port) => port,
             Err(error) => return set_failed(&app, &key, error),
         };
-        let mut tunnel = exec.ssh(&alias);
-        // Options go before the `--` that ends them; rebuild the argument list.
-        let mut args: Vec<String> = tunnel
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        let at_dashes = args.iter().position(|a| a == "--").unwrap_or(args.len());
-        args.splice(
-            at_dashes..at_dashes,
-            [
-                "-N".to_owned(),
-                "-o".to_owned(),
-                "ExitOnForwardFailure=yes".to_owned(),
-                "-o".to_owned(),
-                "ControlMaster=no".to_owned(),
-                "-L".to_owned(),
-                format!("127.0.0.1:{local}:127.0.0.1:{api_port}"),
-            ],
-        );
-        tunnel = std::process::Command::new("ssh");
-        tunnel.args(&args).env("PATH", search_path());
+        let mut tunnel = exec.tunnel(&alias, local, api_port);
         let child = tunnel
             .stdin(Stdio::null())
             .stdout(Stdio::null())
