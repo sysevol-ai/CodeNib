@@ -661,8 +661,13 @@ async def get_task_events(
                 if event["kind"] in ("read", "edit") and event.get("path"):
                     event["pages"] = pages.get(event["path"], [])
         finished = task.status not in ("queued", "running")
+        # The agent reading CodeNib's own notes (the prompt names them) is
+        # not a step the person needs to see.
+        shown = [
+            e for e in events if not str(e.get("path") or "").startswith(".codenib/")
+        ]
         return {
-            "events": events,
+            "events": shown,
             "done": finished and len(events) < EVENTS_PAGE,
             "status": task.status,
         }

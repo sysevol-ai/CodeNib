@@ -166,6 +166,22 @@ def test_events_say_what_the_agent_did_and_which_pages_cite_it(
     assert missing.status_code == 404
 
 
+def test_events_leave_out_reads_of_codenibs_own_notes(
+    client: TestClient, repo: Path
+) -> None:
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    done = _run(client)
+    log = EventLog(TaskStore(repo).run_dir(done["id"]) / EVENTS_FILE)
+    log.append("read", path=".codenib/notes/01KAAAAAAAAAAAAAAAAAAAAAAA.md")
+
+    events = client.get(f"/api/repos/calc/tasks/{done['id']}/events").json()["events"]
+
+    assert all(not (e.get("path") or "").startswith(".codenib/") for e in events)
+    assert [e["kind"] for e in events] == ["read", "edit", "result"]
+
+
 def test_a_follow_up_message_continues_the_change(
     client: TestClient, repo: Path
 ) -> None:
