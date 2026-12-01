@@ -11,17 +11,32 @@ against a JSON schema.
 Claude Code runs in restricted mode: no shell, no web, no MCP servers, only
 the file tools. A question gets Read, Grep and Glob; a change adds Edit and
 Write, and runs in a worktree of its own.
+
+The agent's output streams (Claude Code ``--output-format stream-json``,
+Codex ``exec --json``): each record is turned into an event as it arrives
+(see ``events``) and the structured result is read from the final record.
+A change keeps its agent session, so the person can send follow-up messages
+that continue it (Claude Code ``--resume``, Codex ``exec resume``); a
+question saves no session.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
+import tempfile
+import threading
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+
+from .events import ClaudeStream, CodexStream, OnEvent, parse_lines
+
+log = logging.getLogger(__name__)
 
 READ_TOOLS = "Read,Grep,Glob"
 EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
@@ -35,9 +50,18 @@ class AgentRun:
     text: str = ""
     error: str = ""
     usage: Dict[str, Any] = field(default_factory=dict)
+    #: The agent session this run saved or continued; empty when none was saved.
+    session: str = ""
 
 
 class Agent(Protocol):
+    """What the runner needs from an agent.
+
+    The agents here also take ``session`` and ``on_event`` keywords (see
+    ``ClaudeCode.run``); the runner passes them only to an agent whose
+    ``run`` accepts them, so an agent without sessions still works.
+    """
+
     name: str
 
     def run(
@@ -92,6 +116,27 @@ def parse_claude_output(stdout: str) -> AgentRun:
     )
     if result is None:
         return AgentRun(None, error="the agent printed no result record")
+    return _from_result(result)
+
+
+def parse_claude_stream(stdout: str) -> AgentRun:
+    """Read ``--output-format stream-json``: the last ``result`` record.
+
+    With ``--json-schema`` the result record carries ``structured_output``,
+    as it does with ``--output-format json``. Output that is not one record
+    per line (a command printing one JSON document) is read as ``json``.
+    """
+
+    result = None
+    for record in parse_lines(stdout.splitlines()):
+        if record.get("type") == "result":
+            result = record
+    if result is None:
+        return parse_claude_output(stdout)
+    return _from_result(result)
+
+
+def _from_result(result: Dict[str, Any]) -> AgentRun:
     usage = result.get("usage") or {}
     tokens_in = sum(
         int(usage.get(key) or 0)
@@ -114,8 +159,23 @@ def parse_claude_output(stdout: str) -> AgentRun:
         structured = _last_json_object(text)
     error = ""
     if result.get("is_error") or result.get("subtype") not in (None, "success"):
-        error = text or str(result.get("subtype") or "the agent stopped with an error")
-    return AgentRun(structured, text=text, error=error, usage=summary)
+        # A resume of a session Claude Code no longer has, for one, ends with
+        # ``errors`` and no ``result`` text.
+        errors = result.get("errors")
+        listed = "; ".join(str(e) for e in errors) if isinstance(errors, list) else ""
+        error = (
+            text
+            or listed
+            or str(result.get("subtype") or "the agent stopped with an error")
+        )
+    session = result.get("session_id")
+    return AgentRun(
+        structured,
+        text=text,
+        error=error,
+        usage=summary,
+        session=session if isinstance(session, str) else "",
+    )
 
 
 def add_usage(total: Dict[str, Any], run: Dict[str, Any]) -> Dict[str, Any]:
@@ -127,15 +187,133 @@ def add_usage(total: Dict[str, Any], run: Dict[str, Any]) -> Dict[str, Any]:
     return merged
 
 
+def _stream(
+    argv: Sequence[str],
+    *,
+    prompt: str,
+    cwd: Path,
+    env: Dict[str, str],
+    timeout: float,
+    on_line: Callable[[str], None],
+) -> Tuple[Optional[int], str, str, str]:
+    """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
+
+    Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
+    installed) or ``"timeout"`` (killed after ``timeout`` seconds).
+    """
+
+    try:
+        process = subprocess.Popen(
+            list(argv),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            cwd=str(cwd),
+            env=env,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError:
+        return None, "", "", "missing"
+    timed_out = threading.Event()
+
+    def kill() -> None:
+        timed_out.set()
+        process.kill()
+
+    errors: List[str] = []
+
+    def drain() -> None:
+        assert process.stderr is not None
+        for line in process.stderr:
+            errors.append(line)
+
+    def feed() -> None:
+        assert process.stdin is not None
+        try:
+            process.stdin.write(prompt)
+            process.stdin.close()
+        except OSError:  # it exited before reading all of it
+            pass
+
+    timer = threading.Timer(timeout, kill)
+    timer.daemon = True
+    helpers = [
+        threading.Thread(target=drain, daemon=True),
+        threading.Thread(target=feed, daemon=True),
+    ]
+    timer.start()
+    for helper in helpers:
+        helper.start()
+    lines: List[str] = []
+    try:
+        assert process.stdout is not None
+        for line in process.stdout:
+            lines.append(line)
+            try:
+                on_line(line)
+            except Exception:  # noqa: BLE001 - following along must not stop it
+                log.exception("could not record an event of the agent")
+        process.wait()
+    finally:
+        timer.cancel()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        for helper in helpers:
+            helper.join(timeout=5)
+    return (
+        process.returncode,
+        "".join(lines),
+        "".join(errors),
+        "timeout" if timed_out.is_set() else "",
+    )
+
+
+def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    attempt = len(list(log_dir.glob("prompt-*.txt"))) + 1
+    (log_dir / f"prompt-{attempt}.txt").write_text(
+        f"# system\n{system}\n\n# prompt\n{prompt}", encoding="utf-8"
+    )
+    return attempt
+
+
+def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
+    """Claude Code's session flags, and the id a new session will have.
+
+    ``None``: save nothing. ``""``: start a saved session. An id: resume it.
+    """
+
+    if session is None:
+        return ["--no-session-persistence"], ""
+    if session:
+        return ["--resume", session], session
+    fresh = str(uuid.uuid4())
+    return ["--session-id", fresh], fresh
+
+
 class _ProcessAgent:
     name = "agent"
     label = "The agent"
     timeout: float = DEFAULT_TIMEOUT_SECONDS
+    #: Whether the command line takes Claude Code's session flags.
+    session_flags = True
 
-    def _argv(self, *, system: str, schema: Dict[str, Any], edit: bool) -> List[str]:
+    def _argv(
+        self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
+    ) -> List[str]:
         raise NotImplementedError
 
-    def _extra_env(self, *, system: str, schema: Dict[str, Any]) -> Dict[str, str]:
+    def _extra_env(
+        self,
+        *,
+        system: str,
+        schema: Optional[Dict[str, Any]],
+        session: str,
+        resume: bool,
+    ) -> Dict[str, str]:
         return {}
 
     def run(
@@ -144,55 +322,75 @@ class _ProcessAgent:
         *,
         cwd: Path,
         system: str,
-        schema: Dict[str, Any],
+        schema: Optional[Dict[str, Any]],
         edit: bool,
         log_dir: Path,
+        session: Optional[str] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> AgentRun:
-        log_dir.mkdir(parents=True, exist_ok=True)
+        """Run once; ``session`` as in ``_session_flags``, events to ``on_event``."""
+
+        attempt = _write_prompt(log_dir, system, prompt)
+        flags, session_id = _session_flags(session)
         argv = self._argv(system=system, schema=schema, edit=edit)
-        attempt = len(list(log_dir.glob("prompt-*.txt"))) + 1
-        (log_dir / f"prompt-{attempt}.txt").write_text(
-            f"# system\n{system}\n\n# prompt\n{prompt}", encoding="utf-8"
-        )
+        if self.session_flags:
+            argv += flags
         env = agent_env()
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
-        env.update(self._extra_env(system=system, schema=schema))
-        try:
-            completed = subprocess.run(
-                argv,
-                input=prompt,
-                cwd=str(cwd),
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-                check=False,
+        env.update(
+            self._extra_env(
+                system=system, schema=schema, session=session_id, resume=bool(session)
             )
-        except FileNotFoundError:
-            return AgentRun(None, error=f"{argv[0]} is not installed")
-        except subprocess.TimeoutExpired:
-            return AgentRun(
-                None, error=f"the agent ran longer than {int(self.timeout)} s"
-            )
-        (log_dir / f"output-{attempt}.json").write_text(
-            completed.stdout, encoding="utf-8"
         )
-        if completed.stderr:
-            (log_dir / f"stderr-{attempt}.txt").write_text(
-                completed.stderr, encoding="utf-8"
+        stream = ClaudeStream()
+        seen = [False]
+
+        def on_line(line: str) -> None:
+            for record in parse_lines([line]):
+                seen[0] = True
+                for event in stream(record):
+                    if on_event is not None:
+                        on_event(event)
+
+        code, stdout, stderr, failure = _stream(
+            argv,
+            prompt=prompt,
+            cwd=cwd,
+            env=env,
+            timeout=self.timeout,
+            on_line=on_line,
+        )
+        if failure == "missing":
+            return AgentRun(None, error=f"{argv[0]} is not installed")
+        (log_dir / f"output-{attempt}.jsonl").write_text(stdout, encoding="utf-8")
+        if stderr:
+            (log_dir / f"stderr-{attempt}.txt").write_text(stderr, encoding="utf-8")
+        # A session exists once the agent printed anything; a run that never
+        # started leaves none to resume.
+        kept = (stream.session or session_id) if session is not None and seen[0] else ""
+        if failure == "timeout":
+            return AgentRun(
+                None,
+                error=f"the agent ran longer than {int(self.timeout)} s",
+                session=kept,
             )
-        run = parse_claude_output(completed.stdout)
-        if completed.returncode != 0 and not run.error:
+        run = parse_claude_stream(stdout)
+        run.session = kept
+        if code != 0 and not run.error:
             run.error = (
-                completed.stderr.strip().splitlines()[-1]
-                if completed.stderr.strip()
-                else f"the agent exited with status {completed.returncode}"
+                stderr.strip().splitlines()[-1]
+                if stderr.strip()
+                else f"the agent exited with status {code}"
             )
         return run
 
 
 class ClaudeCode(_ProcessAgent):
-    """``claude -p`` in restricted mode, structured output, no saved session."""
+    """``claude -p`` in restricted mode, streaming, with structured output.
+
+    A question saves no session. A change starts a saved session whose id is
+    kept on the task, and a follow-up message resumes it.
+    """
 
     name = "claude-code"
     label = "Claude Code"
@@ -210,21 +408,21 @@ class ClaudeCode(_ProcessAgent):
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
 
-    def _argv(self, *, system: str, schema: Dict[str, Any], edit: bool) -> List[str]:
-        argv = [
-            self.executable,
-            "-p",
-            "--output-format",
-            "json",
-            "--json-schema",
-            json.dumps(schema, separators=(",", ":")),
+    def _argv(
+        self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
+    ) -> List[str]:
+        # stream-json needs --verbose with -p; the final ``result`` record
+        # still carries ``structured_output`` when --json-schema is given.
+        argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
+        if schema:
+            argv += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+        argv += [
             "--restricted",
             "--tools",
             EDIT_TOOLS if edit else READ_TOOLS,
             "--strict-mcp-config",
             "--permission-prompts",
             "none",
-            "--no-session-persistence",
             "--append-system-prompt",
             system,
         ]
@@ -240,10 +438,15 @@ class ClaudeCode(_ProcessAgent):
 class CommandAgent(_ProcessAgent):
     """Any command that reads the prompt on stdin and prints Claude's JSON.
 
-    Used by tests and by agents CodeNib has no adapter for yet. The schema
-    and the system prompt arrive as the environment variables
-    ``CODENIB_TASK_SCHEMA`` and ``CODENIB_TASK_SYSTEM``.
+    Used by tests and by agents CodeNib has no adapter for yet. It may print
+    one result record or Claude Code's ``stream-json`` lines. The schema and
+    the system prompt arrive as the environment variables
+    ``CODENIB_TASK_SCHEMA`` and ``CODENIB_TASK_SYSTEM``; a change's session as
+    ``CODENIB_TASK_SESSION``, with ``CODENIB_TASK_RESUME=1`` when the command
+    should continue it.
     """
+
+    session_flags = False
 
     def __init__(
         self,
@@ -257,22 +460,36 @@ class CommandAgent(_ProcessAgent):
         self.label = name
         self.timeout = timeout
 
-    def _argv(self, *, system: str, schema: Dict[str, Any], edit: bool) -> List[str]:
+    def _argv(
+        self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
+    ) -> List[str]:
         return list(self.command)
 
-    def _extra_env(self, *, system: str, schema: Dict[str, Any]) -> Dict[str, str]:
-        return {
-            "CODENIB_TASK_SCHEMA": json.dumps(schema),
+    def _extra_env(
+        self,
+        *,
+        system: str,
+        schema: Optional[Dict[str, Any]],
+        session: str,
+        resume: bool,
+    ) -> Dict[str, str]:
+        env = {
+            "CODENIB_TASK_SCHEMA": json.dumps(schema) if schema else "",
             "CODENIB_TASK_SYSTEM": system,
         }
+        if session:
+            env["CODENIB_TASK_SESSION"] = session
+            env["CODENIB_TASK_RESUME"] = "1" if resume else "0"
+        return env
 
 
 class Codex:
-    """``codex exec`` on the person's own Codex sign-in.
+    """``codex exec --json`` on the person's own Codex sign-in.
 
-    A question runs in Codex's read-only sandbox; a change runs with
-    workspace-write inside the task's own worktree. Structured output comes
-    from ``--output-schema``; no session is saved.
+    A question runs in Codex's read-only sandbox and saves no session
+    (``--ephemeral``); a change runs with workspace-write inside the task's
+    own worktree and keeps its session, which ``codex exec resume`` continues.
+    Structured output comes from ``--output-schema``.
     """
 
     name = "codex"
@@ -293,42 +510,129 @@ class Codex:
         *,
         cwd: Path,
         system: str,
-        schema: Dict[str, Any],
+        schema: Optional[Dict[str, Any]],
         edit: bool,
         log_dir: Path,
+        session: Optional[str] = None,
+        on_event: Optional[OnEvent] = None,
     ) -> AgentRun:
-        from ..llm.codex_cli import exec_codex
-
-        log_dir.mkdir(parents=True, exist_ok=True)
-        attempt = len(list(log_dir.glob("prompt-*.txt"))) + 1
-        (log_dir / f"prompt-{attempt}.txt").write_text(
-            f"# system\n{system}\n\n# prompt\n{prompt}", encoding="utf-8"
+        from ..llm.codex_cli import (
+            _failure,
+            _usage,
+            drop_nulls,
+            executable,
+            strict_schema,
         )
+
+        attempt = _write_prompt(log_dir, system, prompt)
+        command = executable()
+        sandbox = "workspace-write" if edit else "read-only"
         env = agent_env()
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
-        result = exec_codex(
-            f"{system}\n\n{prompt}",
-            cwd=cwd,
-            sandbox="workspace-write" if edit else "read-only",
-            model=self.model,
-            json_schema=schema,
-            timeout=self.timeout,
-            log_dir=log_dir,
-            env=env,
-        )
-        text = str(result.get("text") or "")
-        structured = result.get("structured")
-        if not isinstance(structured, dict):
+        stream = CodexStream()
+
+        def on_line(line: str) -> None:
+            for record in parse_lines([line]):
+                for event in stream(record):
+                    if on_event is not None:
+                        on_event(event)
+
+        with tempfile.TemporaryDirectory(prefix="codenib-codex-") as scratch:
+            last = Path(scratch) / "last-message.txt"
+            if session:
+                # ``exec resume`` has no --sandbox or --cd: the sandbox comes
+                # from config, and the session runs where it is started.
+                argv: List[str] = [
+                    command,
+                    "exec",
+                    "resume",
+                    "--json",
+                    "--skip-git-repo-check",
+                    "-c",
+                    'approval_policy="never"',
+                    "-c",
+                    "sandbox_mode=" + json.dumps(sandbox),
+                    "--output-last-message",
+                    str(last),
+                ]
+                text_in = prompt  # the session already holds the instructions
+            else:
+                argv = [command, "exec", "--json"]
+                if session is None:
+                    argv.append("--ephemeral")
+                argv += [
+                    "--skip-git-repo-check",
+                    "--color",
+                    "never",
+                    "--sandbox",
+                    sandbox,
+                    "-c",
+                    'approval_policy="never"',
+                    "--cd",
+                    str(cwd),
+                    "--output-last-message",
+                    str(last),
+                ]
+                text_in = f"{system}\n\n{prompt}"
+            if schema:
+                schema_file = Path(scratch) / "schema.json"
+                schema_file.write_text(
+                    json.dumps(strict_schema(schema)), encoding="utf-8"
+                )
+                argv += ["--output-schema", str(schema_file)]
+            if self.model:
+                argv += ["--model", self.model]
+            if session:
+                argv.append(session)
+            argv.append("-")
+            code, stdout, stderr, failure = _stream(
+                argv,
+                prompt=text_in,
+                cwd=cwd,
+                env=env,
+                timeout=self.timeout,
+                on_line=on_line,
+            )
+            text = last.read_text(encoding="utf-8").strip() if last.is_file() else ""
+        if failure == "missing":
+            return AgentRun(
+                None, error=f"{command} is not installed; install Codex and sign in"
+            )
+        (log_dir / f"codex-events-{attempt}.jsonl").write_text(stdout, encoding="utf-8")
+        if stderr:
+            (log_dir / f"stderr-{attempt}.txt").write_text(stderr, encoding="utf-8")
+        kept = (stream.session or session or "") if session is not None else ""
+        if failure == "timeout":
+            return AgentRun(
+                None,
+                error=f"Codex did not answer within {int(self.timeout)} s",
+                session=kept,
+            )
+        structured = None
+        if schema and text:
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                structured = drop_nulls(parsed)
+        if structured is None and schema:
             structured = _last_json_object(text)
-        usage = result.get("usage") or {}
+        error = ""
+        if code != 0:
+            error = _failure(stdout, stderr) or f"Codex exited with status {code}"
+        elif not text:
+            error = _failure(stdout, stderr) or "Codex returned no answer"
+        usage = _usage(stdout)
         return AgentRun(
             structured,
             text=text,
-            error=str(result.get("error") or ""),
+            error=error,
             usage={
                 "input_tokens": int(usage.get("input_tokens") or 0),
                 "output_tokens": int(usage.get("output_tokens") or 0),
             },
+            session=kept,
         )
 
 
@@ -416,4 +720,8 @@ def agent_for(name: str = "claude-code") -> Agent:
     if name != "claude-code":
         raise ValueError(f"no adapter for agent {name!r}")
     budget = os.environ.get("CODENIB_TASK_MAX_BUDGET_USD")
-    return ClaudeCode(model=model, max_budget_usd=float(budget) if budget else None)
+    return ClaudeCode(
+        os.environ.get("CODENIB_CLAUDE_EXECUTABLE") or "claude",
+        model=model,
+        max_budget_usd=float(budget) if budget else None,
+    )

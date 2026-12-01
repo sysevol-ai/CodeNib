@@ -4,7 +4,14 @@
 """A task: the annotations a person sent to their agent, and what came back.
 
 One JSON file per task under ``.codenib/tasks/``. The prompt, the agent's raw
-output and the diff are logs, kept in the user's state directory instead.
+output, its event log and the diff are logs, kept in the user's state
+directory instead.
+
+A change on the person's machine works in a git worktree of its own that
+stays until the change is finished: ``worktree`` is its folder, ``branch``
+its branch and ``base`` the commit it started from. Both are empty once
+removed. ``session`` is the agent's saved session, which a follow-up message
+continues. Tasks written before these fields existed load with them empty.
 """
 
 from __future__ import annotations
@@ -49,6 +56,16 @@ class Task:
     usage: Dict[str, Any] = field(default_factory=dict)
     #: What the run is doing now, for the person watching it.
     progress: str = ""
+    #: A local change's own worktree (absolute path); "" when it has none.
+    worktree: str = ""
+    #: The worktree's branch, ``codenib/task-<id>``; "" once deleted.
+    branch: str = ""
+    #: The commit the change started from.
+    base: str = ""
+    #: The agent session a follow-up message continues; "" when none was saved.
+    session: str = ""
+    #: The pull request (or GitHub compare page) the change was sent to.
+    pull_request: str = ""
 
     def to_json(self) -> Dict[str, Any]:
         return asdict(self)

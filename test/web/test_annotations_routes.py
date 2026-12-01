@@ -19,7 +19,8 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent("""
+AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -30,12 +31,14 @@ AGENT = textwrap.dedent("""
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """)
+    """
+)
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CODENIB_TASK_WORKTREES", str(tmp_path / "worktrees"))
     path = tmp_path / "repo"
     path.mkdir()
     git = ["git", "-C", str(path), "-c", "maintenance.auto=false"]

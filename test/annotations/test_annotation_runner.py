@@ -127,7 +127,8 @@ def test_change_runs_in_a_worktree_until_accepted(git_repo: Path, fake_agent) ->
     assert accepted.status == "done"
     assert "a + b" in (git_repo / "calc.py").read_text()
     assert store.get(change.id).status == "applied"
-    assert not (TaskStore(git_repo).run_dir(task.id) / "worktree").exists()
+    assert done.worktree and not Path(done.worktree).exists()
+    assert accepted.worktree == ""
     with pytest.raises(AnnotationError, match="not waiting"):
         accept(git_repo, task.id)
 

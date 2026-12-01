@@ -74,6 +74,24 @@ the code you rely on as path:start-end in the text and list it in files \
 Standing notes come from the people who maintain this code. Never contradict \
 them; if a request conflicts with one, say so instead of doing it."""
 
+_FOLLOW_UP = """\
+The person reviewing your change sent you a message about it. You are in the \
+same worktree, with your change so far. Do what they ask with the file tools: \
+keep the change as small as the request allows and never touch .codenib/. \
+This time no structured result is needed: end with two to five sentences of \
+Markdown saying what you changed, or why you changed nothing.
+
+Their message:
+
+{message}"""
+
+
+def follow_up_prompt(message: str) -> str:
+    """The prompt that continues a change's session with the person's message."""
+
+    return _FOLLOW_UP.format(message=message.strip())
+
+
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 _EVIDENCE = re.compile(r"\]\(#evidence-E(\d+)\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
