@@ -44,26 +44,39 @@ local port like any other.
 
 ## Verified
 
-- Python: wiki, web, annotations, threads and CLI tests on the merged tree.
+- Python: wiki, web, annotations, threads, llm and CLI tests on the merged
+  tree; the unit tier (its only failures also fail on main, from this
+  machine's umask and editable install).
 - Rust: `workbench.rs` tests with real git; the SSH test against a user-level
   sshd (git over ssh, starting CodeNib there, `/api/health` through the
   tunnel, stopping it); `cargo check --tests` of the Tauri crate on Linux with
-  stubbed GTK. The app itself was not run on a Mac in this round.
+  stubbed GTK.
 - Window: `tools/check.mjs` in Chromium, light and dark, against real
-  `codenib wiki` services on a fixture: checkouts and overlay, Map marks,
-  hosts, add on a host, a change task run by a stand-in streaming Claude Code
-  (pane, follow-up, merge), threads in the Inbox, doc breakage and related
-  docs.
+  `codenib wiki` services: checkouts and overlay, Map marks, hosts, add on a
+  host, task pane with follow-up and merge, threads in the Inbox, doc
+  breakage and related docs, the herdr menu item.
+- **Real agents:** on a fixture, Claude Code 2.1.333 (a question; a change,
+  a `--resume` follow-up, a merge) and Codex 0.172.0 (a change and an
+  `exec resume` follow-up): events streamed, structured results landed as
+  answers, sessions resumed with their context.
+- **Real repositories:** Flask (60 docs, 278 links) and Requests (17 docs,
+  86 links) through `codenib wiki --generate --model
+  anthropic/claude-sonnet-5-5`; doc breakage 0 after fixing a false positive
+  (`hello.create_app` resolved into a test fixture).
+- **Blind A/B** of document evidence and the docs-aware outline
+  (`docs/experiments/wiki_doc_evidence_ab_2026_12.md`): `wiki_doc_outline`
+  is now on for new local Wikis, `wiki_doc_evidence` stays off.
+
+Bugs found by these runs and fixed: current Claude models refuse
+`temperature` (LiteLLMChat now drops it); the doc grounder's test-fixture
+false positive; task events showing the agent reading `.codenib/` notes.
 
 ## Open
 
-- **No real model run** of stream-json with structured output, `--resume`
-  and `codex exec resume`; checked from the CLIs' help and binaries only.
-- **D# doc evidence and the doc-aware outline** are off by default
-  (`wiki_doc_evidence`, `wiki_doc_outline`) until the blind A/B
-  (`scripts/wiki_doc_evidence_ab.py`) is run.
-- **herdr interop** ("open this worktree in herdr") is not decided.
-- **Notes live in each checkout's `.codenib/`**, so switching the Wiki source
-  leaves them with the old one.
-- A writer for a host's Wiki is chosen from this Mac's agents, though it runs
-  with the host's.
+- **Not run on a Mac.** Pushing the branch so the Desktop workflow builds
+  and tests it on macOS needs the person's go-ahead (the session was not
+  allowed to push).
+- **herdr not run here.** The commands follow herdr's CLI reference (0.9.5);
+  downloading herdr to try them was not allowed in this session.
+- `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
+  citation for any docs/code disagreement.
