@@ -38,8 +38,8 @@ every page pack:
 - `history`: subjects of the commits that last changed a cited span
   (`git blame`), only on full clones.
 
-With `wiki_doc_evidence` on (off by default until a blind comparison says
-otherwise), a third kind joins them: `D#`, the sections of the repository's
+With `wiki_doc_evidence` on (off by default: a blind comparison on Flask and
+Requests showed no gain), a third kind joins them: `D#`, the sections of the repository's
 own documents whose code links reach the page's cited code. They are labelled
 as the maintainers' statement of intent, may support a reason but never a
 claim about behaviour on their own, and become citations of type `document`;

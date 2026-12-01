@@ -372,8 +372,8 @@ Environment overrides are:
 | `embedding_model` / `embedding_base_url` / `embedding_api_key` | `CODENIB_EMBEDDING_MODEL` / `CODENIB_EMBEDDING_BASE_URL` / `CODENIB_EMBEDDING_API_KEY` | Embedding model plus the endpoint and credential for the remote provider |
 | `edge_labels` | `CODENIB_EDGE_LABELS` | Opt-in LLM-written edge phrases in the graph view (off by default; each first-seen edge costs one small LLM call, then cached) |
 | `edge_label_model` | `CODENIB_EDGE_MODEL` | Optional cheaper model for the short edge-label calls |
-| `wiki_doc_outline` | `CODENIB_WIKI_DOC_OUTLINE` | Plan generated pages around the code the repository's documents leave unexplained (off by default) |
-| `wiki_doc_evidence` | `CODENIB_WIKI_DOC_EVIDENCE` | Let the page writer cite document sections as `D#` evidence (off by default) |
+| `wiki_doc_outline` | `CODENIB_WIKI_DOC_OUTLINE` | Plan the outline around the repository's own documents (on for a new local Wiki, off for one already written) |
+| `wiki_doc_evidence` | `CODENIB_WIKI_DOC_EVIDENCE` | Let the page writer cite document sections as `D#` evidence (off; a blind comparison showed no gain) |
 | `github_wiki` / `github_wiki_path` | — | Read the project's GitHub Wiki as documents: fetched in the background, or from a local clone (off by default) |
 
 The manifest's embedding route is authoritative when the service reopens a
@@ -882,13 +882,22 @@ them to agent prompts instead.
   `docs/<page>.md`, checked against the code; you review the diff like any
   other change.
 
-Two further uses of the documents are off by default, because their effect on
-page quality is not yet measured: `wiki_doc_outline` lets the outline plan
-pages around the code the documents leave unexplained, and `wiki_doc_evidence`
-gives the page writer the document sections about a page's code as `D#`
-evidence, asking it to say so when the documents and the code disagree.
-`scripts/wiki_doc_evidence_ab.py` writes the same pages with and without that
-evidence for a blind comparison.
+Two further uses of the documents were measured, on Flask and Requests with
+blind raters, before deciding their defaults:
+
+- **`wiki_doc_outline` is on for a new local Wiki.** The outline then follows
+  how the project's own documents are organised. On Requests it kept the
+  sessions and transport adapters that the code-only outline left out; on
+  Flask it added configuration. A Wiki already written keeps its code-only
+  outline, since switching would rewrite every page; the choice is recorded
+  once in the Wiki's `doc_outline.json`, and `CODENIB_WIKI_DOC_OUTLINE`
+  overrides it.
+- **`wiki_doc_evidence` stays off.** Giving the page writer the document
+  sections as `D#` evidence made no measurable difference in a blind
+  comparison of six page pairs (two preferred each way, two ties; 3 wrong
+  claims in 78 checked with documents, 5 in 90 without), and once the request
+  to point out disagreements produced a disagreement that does not exist.
+  `scripts/wiki_doc_evidence_ab.py` repeats the comparison.
 
 A project's GitHub Wiki can join the documents: set `github_wiki_path` to a
 local clone of `<repo>.wiki`, or set `github_wiki: true` to fetch it from

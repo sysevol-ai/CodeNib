@@ -70,6 +70,38 @@ def _repository_slug(repo_path: Path) -> str:
     return repo_path.name
 
 
+#: Records, once per local Wiki, whether its outline follows the repository's
+#: own docs (``wiki_doc_outline``).
+DOC_OUTLINE_CHOICE = "doc_outline.json"
+
+
+def _doc_outline_choice(data_dir: Path) -> bool:
+    """Whether this local Wiki's outline follows the repository's docs.
+
+    A Wiki made from now on does: on Flask and Requests the docs-aware
+    outline kept the areas the project's own docs are organised around
+    (Requests' sessions and transport adapters, Flask's configuration), which
+    the code-only outline left out. A Wiki already written keeps its
+    code-only outline, since switching would rewrite every page. The choice is
+    made once and kept; ``CODENIB_WIKI_DOC_OUTLINE`` still overrides it.
+    """
+
+    marker = data_dir / DOC_OUTLINE_CHOICE
+    try:
+        return bool(json.loads(marker.read_text(encoding="utf-8"))["on"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    on = not (data_dir / "wiki_cache").exists()
+    try:
+        marker.write_text(
+            json.dumps({"on": on, "why": "new Wiki" if on else "existing Wiki"}) + "\n",
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+    return on
+
+
 def prepare_local_wiki(
     repo_path: Path,
     manifest_path: Path,
@@ -160,12 +192,14 @@ def prepare_local_wiki(
     )
 
     mode = "hybrid" if manifest.index_is_current("vector") else "sparse"
+    doc_outline = _doc_outline_choice(data_dir)
     config_path = data_dir / "config.yaml"
     config = {
         "data_dir": str(data_dir),
         "mode": mode,
         "wiki_agent": agent_wiki,
         "repo_docs": True,
+        "wiki_doc_outline": doc_outline,
         "reindex_argv": list(reindex_argv),
         "cors_origins": [
             f"http://localhost:{frontend_port}",
