@@ -655,8 +655,15 @@ pub fn remove_worktree(
 /// another's on the same host, never over a file already there: the Wiki
 /// moving to another checkout takes its notes along.
 pub fn carry_notes(exec: &Exec, host: &Host, from: &str, to: &str) -> Result<(), String> {
+    // File by file rather than `cp -Rn`: macOS's cp exits 1 whenever -n
+    // skips a file, and skipping files already there is the point here.
     let script = format!(
-        "[ -d {f}/.codenib ] || exit 0; mkdir -p {t}/.codenib && cp -Rn {f}/.codenib/. {t}/.codenib/",
+        "f={f}/.codenib; t={t}/.codenib; [ -d \"$f\" ] || exit 0; \
+mkdir -p \"$t\" && cd \"$f\" || exit 1; \
+find . -type f | while IFS= read -r p; do \
+[ -e \"$t/$p\" ] && continue; \
+mkdir -p \"$t/$(dirname \"$p\")\" && cp -p \"$p\" \"$t/$p\" || exit 1; \
+done",
         f = quote(from.trim_end_matches('/')),
         t = quote(to.trim_end_matches('/')),
     );
@@ -1234,17 +1241,28 @@ mod tests {
         let to = temp_dir("notes-to");
         std::fs::create_dir_all(from.join(".codenib/notes")).unwrap();
         std::fs::create_dir_all(to.join(".codenib/notes")).unwrap();
+        std::fs::create_dir_all(from.join(".codenib/wiki/deep")).unwrap();
+        std::fs::write(from.join(".codenib/wiki/deep/page.md"), "edit").unwrap();
         std::fs::write(from.join(".codenib/notes/a.md"), "old a").unwrap();
         std::fs::write(from.join(".codenib/notes/b.md"), "old b").unwrap();
         std::fs::write(to.join(".codenib/notes/b.md"), "new b").unwrap();
         let exec = exec();
-        carry_notes(
-            &exec,
-            &Host::Local,
-            &from.display().to_string(),
-            &to.display().to_string(),
-        )
-        .unwrap();
+        let carry = || {
+            carry_notes(
+                &exec,
+                &Host::Local,
+                &from.display().to_string(),
+                &to.display().to_string(),
+            )
+        };
+        carry().unwrap();
+        // Again, with every file already there: nothing changes, no error
+        // (macOS's `cp -n` exits 1 here).
+        carry().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(to.join(".codenib/wiki/deep/page.md")).unwrap(),
+            "edit"
+        );
         assert_eq!(
             std::fs::read_to_string(to.join(".codenib/notes/a.md")).unwrap(),
             "old a"
