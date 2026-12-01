@@ -1188,11 +1188,59 @@ def _doc_text(bundle, doc) -> str | None:
         return None
 
 
+_github_wikis: dict[str, object] = {}
+_github_wikis_lock = threading.Lock()
+
+
+def _github_wiki(repo_id: str, bundle):
+    """The repository's GitHub Wiki source, when one is configured; else None.
+
+    ``github_wiki_path`` names a local clone to read as it is. Otherwise
+    ``github_wiki: true`` fetches ``<owner>/<repo>.wiki.git`` into the
+    service's data directory in the background.
+    """
+
+    from ..wiki.github_wiki import GithubWikiSource, wiki_remote
+
+    config = load_config()
+    local = str(getattr(config, "github_wiki_path", "") or "").strip()
+    enabled = bool(getattr(config, "github_wiki", False))
+    if not local and not enabled:
+        return None
+    with _github_wikis_lock:
+        found = _github_wikis.get(repo_id)
+        if found is None:
+            if local:
+                found = GithubWikiSource(clone=Path(local).expanduser())
+            else:
+                safe = re.sub(r"[^A-Za-z0-9_.-]", "_", repo_id)[:120] or "repo"
+                found = GithubWikiSource(
+                    clone=Path(os.path.abspath(config.data_dir)) / "github_wiki" / safe,
+                    url=wiki_remote(str(getattr(bundle.entry, "repo", "") or "")),
+                    fetch=True,
+                )
+            _github_wikis[repo_id] = found
+    return found
+
+
+def _doc_list(repo_id: str, bundle) -> list:
+    """The repository's documents, then its GitHub Wiki's pages if configured."""
+
+    docs = find_docs(Path(bundle.entry.repo_dir))
+    try:
+        source = _github_wiki(repo_id, bundle)
+        if source is not None:
+            docs = [*docs, *source.docs()]
+    except Exception as exc:  # noqa: BLE001 - an optional source never hides docs
+        logger.debug("GitHub Wiki pages unavailable: %s", exc)
+    return docs
+
+
 def _grounded_docs(repo_id: str, bundle) -> list[tuple]:
     """Every document as ``(ref, text, grounding)``, for the Wiki writer."""
 
     found = []
-    for doc in find_docs(Path(bundle.entry.repo_dir)):
+    for doc in _doc_list(repo_id, bundle):
         text = _doc_text(bundle, doc)
         if text is not None:
             found.append((doc.to_json(), text, _ground_doc(repo_id, bundle, doc, text)))
@@ -1203,6 +1251,7 @@ def _grounded_doc_page(repo_id: str, bundle, page_id: str) -> dict | None:
     return doc_page(
         Path(bundle.entry.repo_dir),
         page_id,
+        _doc_list(repo_id, bundle),
         grounding=partial(_ground_doc, repo_id, bundle),
     )
 
@@ -1210,7 +1259,7 @@ def _grounded_doc_page(repo_id: str, bundle, page_id: str) -> dict | None:
 def _docs_health(repo_id: str, bundle) -> dict:
     """Every document's links to code and its certain breakage."""
 
-    docs = find_docs(Path(bundle.entry.repo_dir))
+    docs = _doc_list(repo_id, bundle)
     reports = []
     for doc in docs:
         text = _doc_text(bundle, doc)
@@ -1320,7 +1369,9 @@ def _annotation_repo(repo_id: str) -> tuple:
 def _annotation_page(repo_id: str, page_id: str) -> dict | None:
     with _pinned_bundle(repo_id) as bundle:
         if is_doc_id(page_id) and _repo_docs_enabled():
-            return doc_page(Path(bundle.entry.repo_dir), page_id)
+            return doc_page(
+                Path(bundle.entry.repo_dir), page_id, _doc_list(repo_id, bundle)
+            )
         builder = _wiki(repo_id, bundle)
         cached = getattr(builder, "cached_page", None)
         return cached(page_id) if callable(cached) else builder.page(page_id)
@@ -1602,7 +1653,7 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
             pages = await _run_pinned_thread(builder.page_tree)
         tree = {"repo": bundle.entry.repo, "pages": pages}
         if _repo_docs_enabled():
-            docs = await _run_pinned_thread(find_docs, Path(bundle.entry.repo_dir))
+            docs = await _run_pinned_thread(_doc_list, repo_id, bundle)
             tree["docs"] = [doc.to_json() for doc in docs]
             try:
                 placement = await _run_pinned_thread(
@@ -1619,6 +1670,23 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
                 tree["pages"] = annotate_tree(pages, placement["pages"])
                 tree["coverage"] = placement["coverage"]
         return tree
+
+
+@app.get("/api/repos/{repo_id}/docs/conventions")
+async def docs_conventions(repo_id: str) -> dict:
+    """The repository's instructions for coding agents (AGENTS.md, CLAUDE.md).
+
+    They are not Wiki pages; an agent prompt includes them. Each carries the
+    directory it governs as ``scope`` ("" for the whole repository).
+    """
+
+    from ..wiki.repo_docs import find_conventions
+
+    if not _repo_docs_enabled():
+        raise HTTPException(status_code=404, detail="Repository docs are off")
+    with _pinned_bundle(repo_id) as bundle:
+        found = await _run_pinned_thread(find_conventions, Path(bundle.entry.repo_dir))
+    return {"conventions": found}
 
 
 @app.get("/api/repos/{repo_id}/docs/health")

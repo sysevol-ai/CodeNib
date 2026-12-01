@@ -7,7 +7,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from codenib.wiki.repo_docs import clean_markdown, doc_page, find_docs, is_doc_id
+from codenib.wiki.repo_docs import (
+    clean_markdown,
+    doc_page,
+    find_conventions,
+    find_docs,
+    is_doc_id,
+)
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -59,6 +65,7 @@ def test_pages_drop_html_and_images_and_link_documents(tmp_path: Path) -> None:
         "model": None,
         "repaired": False,
         "path": "README.md",
+        "source": "repository",
     }
     assert readme["citations"][0]["file"] == "README.md"
 
@@ -81,3 +88,74 @@ def test_code_fences_are_left_alone() -> None:
     assert (
         clean_markdown(text, "README.md", {}) == "```html\n<b>[x](y.md)</b>\n```\nbold"
     )
+
+
+def _write(root: Path, files: dict) -> Path:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+def test_guides_package_readmes_and_other_formats_follow_the_docs(
+    tmp_path: Path,
+) -> None:
+    root = _write(
+        tmp_path,
+        {
+            "README.md": "# Widget\n",
+            "CONTRIBUTING.md": "# Contributing\n",
+            "ARCHITECTURE.md": "# Architecture\n",
+            ".github/DESIGN.md": "# Design\n",
+            "docs/index.md": "# Home\n",
+            "docs/api.rst": "API\n===\n",
+            "docs/tour.mdx": "import X from 'x'\n\n# Tour\n",
+            "docs/AGENTS.md": "# Agents\n",
+            "widget/__init__.py": "",
+            "widget/README.md": "Widget internals.\n",
+            "widget/core/engine.py": "x = 1\n",
+            "widget/core/README.md": "# Engine\n",
+            "tests/README.md": "# How the tests run\n",
+            "notes/README.md": "# Not a package\n",
+            "node_modules/pkg/README.md": "# Vendored\n",
+        },
+    )
+
+    docs = find_docs(root)
+
+    assert [(d.id, d.title, d.path) for d in docs] == [
+        ("doc--readme", "Widget", "README.md"),
+        ("doc--architecture", "Architecture", "ARCHITECTURE.md"),
+        ("doc--github-design", "Design", ".github/DESIGN.md"),
+        ("doc--contributing", "Contributing", "CONTRIBUTING.md"),
+        ("doc--docs-index", "Home", "docs/index.md"),
+        ("doc--docs-api", "API", "docs/api.rst"),
+        ("doc--docs-tour", "Tour", "docs/tour.mdx"),
+        ("doc--widget-readme", "widget README", "widget/README.md"),
+        ("doc--widget-core-readme", "Engine", "widget/core/README.md"),
+    ]
+    api = doc_page(root, "doc--docs-api")
+    assert api["markdown"].startswith("# API")
+    assert "import X" not in doc_page(root, "doc--docs-tour")["markdown"]
+
+
+def test_agent_instructions_are_conventions_not_pages(tmp_path: Path) -> None:
+    root = _write(
+        tmp_path,
+        {
+            "AGENTS.md": "# Rules\n",
+            ".claude/CLAUDE.md": "# Claude rules\n",
+            "widget/graph/CLAUDE.md": "# Graph rules\n",
+            "docs/guide.md": "# Guide\n",
+        },
+    )
+
+    assert [d.path for d in find_docs(root)] == ["docs/guide.md"]
+    found = find_conventions(root)
+    assert [(c["path"], c["scope"]) for c in found] == [
+        ("AGENTS.md", ""),
+        (".claude/CLAUDE.md", ""),
+        ("widget/graph/CLAUDE.md", "widget/graph"),
+    ]
+    assert found[2]["markdown"] == "# Graph rules\n" and not found[2]["truncated"]

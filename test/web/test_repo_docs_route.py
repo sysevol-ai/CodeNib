@@ -108,3 +108,39 @@ def test_docs_health_lists_each_document(grounded_client, monkeypatch):
 
     monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
     assert grounded_client.get("/api/repos/widget/docs/health").status_code == 404
+
+
+def test_agent_conventions_are_served_apart_from_pages(grounded_client, tmp_path):
+    (tmp_path / "AGENTS.md").write_text("# Rules\n\nRun the tests.\n")
+
+    found = grounded_client.get("/api/repos/widget/docs/conventions").json()
+    tree = grounded_client.get("/api/repos/widget/wiki").json()
+
+    assert [(c["path"], c["scope"]) for c in found["conventions"]] == [
+        ("AGENTS.md", "")
+    ]
+    assert found["conventions"][0]["markdown"].startswith("# Rules")
+    assert "AGENTS.md" not in [doc["path"] for doc in tree["docs"]]
+
+
+def test_a_configured_github_wiki_clone_adds_its_pages(
+    grounded_client, monkeypatch, tmp_path
+):
+    clone = tmp_path / "wiki-clone"
+    clone.mkdir()
+    (clone / "Home.md").write_text("# Home\n\nSee `widget/core.py`.\n")
+    config = SimpleNamespace(
+        github_wiki=False, github_wiki_path=str(clone), data_dir=str(tmp_path)
+    )
+    monkeypatch.setattr(web_app, "load_config", lambda *args, **kwargs: config)
+    monkeypatch.setattr(web_app, "_github_wikis", {})
+
+    tree = grounded_client.get("/api/repos/widget/wiki").json()
+    page = grounded_client.get("/api/repos/widget/wiki/doc--wiki--home").json()
+
+    wiki = [doc for doc in tree["docs"] if doc["source"] == "github_wiki"]
+    assert [(doc["id"], doc["path"]) for doc in wiki] == [
+        ("doc--wiki--home", "Home.md")
+    ]
+    assert page["generation"]["source"] == "github_wiki"
+    assert [c["file"] for c in page["citations"]] == ["Home.md", "widget/core.py"]

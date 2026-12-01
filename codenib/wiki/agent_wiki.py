@@ -37,6 +37,7 @@ from .context_evidence import (
     find_test_references,
     history_evidence_blocks,
 )
+from .doc_formats import to_markdown
 from .doc_grounding import doc_outline_context, ground_repository_docs
 from .evidence import (
     INTERACTION_LIST_LABEL,
@@ -5925,7 +5926,7 @@ class AgentWiki:
         for _score, _doc, _section, ref, section, text in ranked:
             if len(items) >= _MAX_DOC_EVIDENCE_SECTIONS:
                 break
-            lines = text.replace("\r\n", "\n").split("\n")
+            lines = to_markdown(text, str(ref.get("path") or "")).split("\n")
             start, end = int(section["start_line"]), int(section["end_line"])
             body = "\n".join(lines[start - 1 : end]).strip()
             # The prompt fences evidence with backticks; keep a document's own

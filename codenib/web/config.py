@@ -260,6 +260,11 @@ class QAConfig:
     # as D# evidence it may cite beside the code. Off by default until a
     # blind comparison (scripts/wiki_doc_evidence_ab.py) shows it helps.
     wiki_doc_evidence: bool = False
+    # Read the project's GitHub Wiki as documents too: from a local clone of
+    # <repo>.wiki at github_wiki_path, or fetched from GitHub when github_wiki
+    # is on (a network call, so off by default).
+    github_wiki: bool = False
+    github_wiki_path: Optional[str] = None
     # A local Wiki follows its working tree: when files change it runs this
     # `codenib index` command and publishes a new generation. Empty: off.
     reindex_argv: List[str] = field(default_factory=list)
@@ -472,6 +477,8 @@ def load_config(
         wiki_doc_evidence=bool(
             data.get("wiki_doc_evidence", defaults.wiki_doc_evidence)
         ),
+        github_wiki=bool(data.get("github_wiki", defaults.github_wiki)),
+        github_wiki_path=data.get("github_wiki_path", defaults.github_wiki_path),
         reindex_argv=[str(part) for part in (data.get("reindex_argv") or [])],
         cors_origins=data.get(
             "cors_origins",

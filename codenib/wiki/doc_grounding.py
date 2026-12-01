@@ -48,6 +48,7 @@ from typing import (
 )
 from urllib.parse import unquote
 
+from .doc_formats import to_markdown
 from .outline import (
     RUN_COMMAND_RE,
     SOURCE_PATH_RE,
@@ -949,7 +950,11 @@ class DocGrounder:
             if cached is not None:
                 self._results.move_to_end(key)
                 return cached
-        result = self._ground(path, text, doc_id=doc_id, source=source)
+        # reStructuredText and MDX convert line for line, so lines still
+        # point into the file as checked in.
+        result = self._ground(
+            path, to_markdown(text, path), doc_id=doc_id, source=source
+        )
         result["hash"] = digest
         with self._lock:
             self._results[key] = result
@@ -1008,9 +1013,16 @@ class DocGrounder:
                             **({"page": doc_id} if doc_id else {}),
                             **({"section": section.title} if section.title else {}),
                             "quote": quote,
-                            "path": path,
-                            "start_line": mention.line + 1,
-                            "end_line": mention.line + 1,
+                            # Only a checked-in file can hold a line anchor.
+                            **(
+                                {
+                                    "path": path,
+                                    "start_line": mention.line + 1,
+                                    "end_line": mention.line + 1,
+                                }
+                                if source == "repository"
+                                else {}
+                            ),
                         },
                     }
                 )
