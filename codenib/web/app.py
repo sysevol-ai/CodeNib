@@ -64,6 +64,7 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
+from . import overlay as wiki_overlay
 from . import walk_narration, wiki_revise
 from .card_summary import card_summary
 from .config import load_config
@@ -345,6 +346,7 @@ app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
 app.include_router(wiki_annotations.router)
+app.include_router(wiki_overlay.router)
 app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 
