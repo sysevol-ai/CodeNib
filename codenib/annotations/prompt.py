@@ -79,6 +79,8 @@ _EVIDENCE = re.compile(r"\]\(#evidence-([ED])(\d+)\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MAX_SECTION = 2500
 _MAX_BLOCK = 1500
+#: A request about a whole page (``on.scope: page``) shows this much of it.
+_MAX_PAGE = 16000
 
 
 def _squash(text: str) -> str:
@@ -230,8 +232,13 @@ def build_prompt(
         lines = [f"## Annotation {annotation.id} ({annotation.kind})"]
         title = str((page or {}).get("title") or page_id or "")
         on_code = bool(annotation.on.get("path"))
+        whole_page = annotation.on.get("scope") == "page" and page is not None
         # An annotation on code is about that code, not a section of the page.
-        section = find_section(page, annotation) if page and not on_code else None
+        section = (
+            find_section(page, annotation)
+            if page and not on_code and not whole_page
+            else None
+        )
         where = f"Page {title!r}" if title else "The Wiki"
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
@@ -261,6 +268,16 @@ def build_prompt(
         block = annotation.on.get("block")
         if block and _squash(block) != _squash(quote or ""):
             lines.append("In this passage:\n" + _quote(_clip(block, _MAX_BLOCK)))
+        if whole_page:
+            markdown = str((page or {}).get("markdown") or "")
+            lines.append("The page reads:\n" + _quote(_clip(markdown, _MAX_PAGE)))
+            code = cited_code(page or {}, markdown)
+            if code:
+                lines.append(
+                    "Code the page cites:\n"
+                    + "\n".join(f"- {_cite(c)}" for c in code[:40])
+                )
+                cited_files.update(str(c.get("file") or "") for c in code)
         if section:
             lines.append(
                 "The section reads:\n"

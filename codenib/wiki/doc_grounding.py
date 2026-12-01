@@ -1009,6 +1009,11 @@ class DocGrounder:
                         **problem,
                         "doc_line": mention.line + 1,
                         "section": section.title,
+                        # Text for a change request on the anchor below.
+                        "request": (
+                            f"Fix the reference to `{problem['text']}` in this "
+                            f"section: {problem['reason']}."
+                        ),
                         "anchor": {
                             **({"page": doc_id} if doc_id else {}),
                             **({"section": section.title} if section.title else {}),

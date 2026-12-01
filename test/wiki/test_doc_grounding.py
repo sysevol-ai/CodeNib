@@ -199,6 +199,10 @@ def test_sections_link_files_symbols_and_commands(tmp_path: Path) -> None:
         ("member", "tests/test_core.py::TestRouter::test_gone"),
     }
     gone = next(b for b in broken["broken"] if b["kind"] == "path")
+    assert gone["request"] == (
+        "Fix the reference to `widget/old.py` in this section: "
+        "no file widget/old.py in the repository."
+    )
     assert gone["anchor"] == {
         "page": "doc--docs-guide",
         "section": "Broken",
