@@ -21,7 +21,8 @@ from codenib.web import app as web_app
 VISITOR_A = "a" * 43
 VISITOR_B = "b" * 43
 KEY = "sk-or-v1-" + "0" * 40
-AGENT = textwrap.dedent("""
+AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -33,7 +34,8 @@ AGENT = textwrap.dedent("""
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """)
+    """
+)
 
 
 class FakeSandbox(CommandAgent):
@@ -62,6 +64,7 @@ def _status(repo: Path) -> str:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CODENIB_TASK_WORKTREES", str(tmp_path / "worktrees"))
     monkeypatch.delenv(routes.TOKEN_ENV, raising=False)
     monkeypatch.setenv(routes.HOSTED_ENV, "1")
     path = tmp_path / "repo"
@@ -253,3 +256,33 @@ def test_the_local_session_wins_over_hosted_mode(
     assert not routes.hosted_enabled()
     response = _client(VISITOR_A).get("/api/repos/calc/annotations")
     assert response.status_code == 403  # a foreign host, no session
+
+
+def test_hosted_changes_keep_no_worktree_and_cannot_merge_push_or_continue(
+    repo: Path,
+) -> None:
+    a = _client(VISITOR_A)
+    change = _ask(a, "change", "Make add add.")
+    task = a.post(
+        "/api/repos/calc/tasks",
+        json={"annotations": [change["id"]]},
+        headers={"Authorization": f"Bearer {KEY}"},
+    ).json()
+    done = _wait(a, task["id"])
+    assert done["status"] == "needs_review", done["error"]
+    assert (done["worktree"], done["branch"], done["session"]) == ("", "", "")
+
+    base = f"/api/repos/calc/tasks/{done['id']}"
+    for mode in ("merge", "pull_request"):
+        refused = a.post(f"{base}/accept", json={"mode": mode})
+        assert refused.status_code == 409, refused.text
+    assert a.post(f"{base}/messages", json={"text": "And?"}).status_code == 409
+    assert a.delete(f"{base}/worktree").status_code == 409
+    assert a.get(f"{base}/events").json() == {
+        "events": [],
+        "done": True,
+        "status": "needs_review",
+    }
+    assert a.post(f"{base}/accept").json()["status"] == "done"
+    assert _status(repo) == ""
+    assert not (repo.parent / "worktrees").exists()

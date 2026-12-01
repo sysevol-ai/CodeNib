@@ -479,6 +479,64 @@ The `/commits` endpoint and the `commit` parameter are served from per-commit
 graph snapshots — see [Per-commit graph snapshots](#per-commit-graph-snapshots)
 below.
 
+### Local tasks over HTTP
+
+A Wiki that `codenib wiki` started on your machine also serves the routes a
+client such as the CodeNib app uses to run change tasks and show the threads
+inbox. Each request needs the session key in the `X-CodeNib-Session` header
+and a loopback `Host`, as the annotation routes do; without a local session
+they answer 404.
+
+A change task works in `~/CodeNib/worktrees/<owner>/<repo>/<task id>`
+(`CODENIB_TASK_WORKTREES` moves the root; `<owner>/<repo>` comes from a
+GitHub `origin`, else the checkout's folder name) on the branch
+`codenib/task-<id>`. The task's JSON records `worktree`, `branch` and `base`
+(the commit it started from), `session` (the agent's saved session) and
+`pull_request`; `worktree` and `branch` are empty once removed. Task files
+written before these fields existed load with them empty.
+
+| Route | Does |
+|---|---|
+| `GET /api/repos/{id}/tasks/{task}/events?after=N` | What the agent did after event `N`: `{"events": [...], "done": bool, "status"}`, at most 500 events a page |
+| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review |
+| `POST /api/repos/{id}/tasks/{task}/accept` | `{"mode", "hunks"}`: `mode` is `apply` (the default, as before), `merge` or `pull_request`; `hunks` goes only with `apply` |
+| `POST /api/repos/{id}/tasks/{task}/reject` | `{"hunks": [...], "keep_branch": false}`: discard hunks; once all are decided the worktree goes, and the branch unless kept |
+| `DELETE /api/repos/{id}/tasks/{task}/worktree?delete_branch=false` | Remove a parked task's worktree; its status stays |
+| `GET /api/repos/{id}/threads/inbox` | `{"available", "repo", "tickets": [...], "drafts": [...]}` from `codenib threads`; reading it moves no cursor and claims no lease |
+| `POST /api/repos/{id}/threads/drafts/{draft}/discard` | Drop a waiting reply or question |
+| `POST /api/repos/{id}/threads/drafts/{draft}/send` | Post a reply draft as a comment with your GitHub token (`GH_TOKEN`, else `gh auth token`) |
+
+An event is one line of the task's `events.jsonl`:
+
+```json
+{"seq": 4, "at": "2026-11-30T10:00:02Z", "kind": "edit", "path": "src/calc.py",
+ "pages": [{"id": "math", "title": "Math helpers"}]}
+```
+
+`kind` is `read` (a file, or a search with the query in `text`), `edit`,
+`run` (`command`), `text` (what the agent said on the way), `result` (the
+answer a run ended with), `error`, or `you` (a follow-up message). Paths are
+relative to the repository. `read` and `edit` events list the Wiki pages that
+cite their file. Poll with `after` set to the last `seq` you have until `done`
+is true.
+
+`accept` with `merge` commits everything in the worktree on the task's branch
+and runs `git merge --no-ff --no-edit` in your checkout. A checkout with
+uncommitted changes to tracked files, a detached `HEAD`, or a conflict
+answers 409 and changes nothing; on success the worktree and the merged
+branch are removed and the task records `diff.merged` and
+`diff.merged_into`. `pull_request` pushes the branch with
+`git push -u origin` and runs `gh pr create --fill --head <branch>` (with
+`--base` set to the checkout branch's upstream); without `gh`, `pull_request`
+is GitHub's compare page. The worktree stays, so a follow-up and a second
+`pull_request` update it. The hosted Wiki answers 409 to `merge`,
+`pull_request`, messages and worktree removal.
+
+A ticket is `{"id", "title", "thread", "url", "unread", "updated", "state",
+"kind"}` and a draft `{"id", "ticket", "thread", "url", "kind", "text",
+"created", "status", "reason"}`, both newest first. A repository without a
+thread store answers `{"available": false, "tickets": [], "drafts": []}`.
+
 ## 3. Launch the frontend
 
 ```bash
