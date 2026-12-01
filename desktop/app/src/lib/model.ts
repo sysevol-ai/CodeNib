@@ -140,9 +140,10 @@ export interface ThreadDraft {
   comment_url?: string;
 }
 
-/** Drafts still waiting for a maintainer. */
+/** Drafts still waiting for a maintainer: replies to send and questions to
+ *  answer (not those sent or discarded). */
 export function waitingDrafts(inbox: ThreadsInbox | undefined): ThreadDraft[] {
-  return (inbox?.drafts ?? []).filter((d) => !d.status || d.status === "draft");
+  return (inbox?.drafts ?? []).filter((d) => !d.status || d.status === "draft" || d.status === "question");
 }
 
 export interface ThreadsInbox {

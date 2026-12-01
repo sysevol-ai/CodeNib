@@ -1803,8 +1803,10 @@ button.sb-service:hover {
 
 .thread-actions {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
-  flex: none;
+  max-width: 45%;
 }
 
 .sb-sub .co-row > .co-name[data-task="yes"] {
