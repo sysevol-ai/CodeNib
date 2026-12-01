@@ -49,7 +49,8 @@ mkdir -p "$CONFIG"
 printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
 rm -rf "$LOGS"
 
-"$APP/Contents/MacOS/CodeNib" >"$OUT/app.log" 2>&1 &
+BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+"$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
 ready=""
