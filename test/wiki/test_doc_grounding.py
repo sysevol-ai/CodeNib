@@ -96,6 +96,8 @@ Placeholders and built files: `path/to/your_file.py`, `build/lib/widget/x.py`,
 `docs/_build/html/index.md`, `src/{name}.py`, `vendor/other/x.py`.
 A variable that shares a package's name: `widget.later()`.
 A module that makes its names at run time: `widget.dynamic.anything`.
+Another project's module that a nested file shares a name with:
+`python -m engine.launch_server`.
 Pages the site generator writes: [API](reference/widget.md), [nav](nav-only.md).
 Links that are not files: [site](https://example.com/x.py), [top](#elsewhere),
 [folder](../widget/), [root](/abs/x.py).
@@ -217,7 +219,13 @@ def test_sections_link_files_symbols_and_commands(tmp_path: Path) -> None:
 def test_only_certain_breakage_is_reported(tmp_path: Path) -> None:
     root = _write(
         tmp_path,
-        {**_SOURCE, "docs/elsewhere.md": _NOT_BROKEN, "docs/index.md": "# Home\n"},
+        {
+            **_SOURCE,
+            "widget/server/__init__.py": "",
+            "widget/server/engine.py": "def start():\n    pass\n",
+            "docs/elsewhere.md": _NOT_BROKEN,
+            "docs/index.md": "# Home\n",
+        },
     )
     grounder = _grounder(
         root, nav_paths={"docs/nav-only.md"}, generated_docs="docs/reference"

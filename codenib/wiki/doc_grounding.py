@@ -684,10 +684,17 @@ class DocGrounder:
             for prefix in ("", "src/", "lib/", "python/"):
                 if f"{prefix}{candidate}" in self._files.files:
                     return f"{prefix}{candidate}"
-        matches = self._files.suffix_matches(f"{stem}.py") + self._files.suffix_matches(
-            f"{stem}/__init__.py"
-        )
-        return matches[0] if len(matches) == 1 else None
+        # Elsewhere only where Python could import it under this name: the
+        # directory above the module's first part must not be a package
+        # itself, or ``sglang`` would resolve to ``pkg/server/sglang.py``.
+        importable = []
+        for candidate in (f"{stem}.py", f"{stem}/__init__.py"):
+            for match in self._files.suffix_matches(candidate):
+                base = match[: -len(candidate)].rstrip("/")
+                package = f"{base}/__init__.py" if base else "__init__.py"
+                if package not in self._files.files:
+                    importable.append(match)
+        return importable[0] if len(importable) == 1 else None
 
     # -- one mention ---------------------------------------------------------
 
