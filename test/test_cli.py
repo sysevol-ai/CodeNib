@@ -171,10 +171,9 @@ def test_mcp_artifact_repo_is_explicit() -> None:
 @pytest.mark.parametrize(
     ("flag", "value"),
     [
-        ("--port", "0"),
         ("--port", "-1"),
         ("--port", "65536"),
-        ("--api-port", "0"),
+        ("--api-port", "-1"),
         ("--api-port", "70000"),
     ],
 )
@@ -183,6 +182,15 @@ def test_wiki_parser_rejects_invalid_tcp_ports(flag: str, value: str) -> None:
         cli.build_parser().parse_args(["wiki", ".", flag, value])
 
     assert exc_info.value.code == 2
+
+
+def test_wiki_parser_takes_zero_for_any_free_port() -> None:
+    # The Mac app starts Wikis (also on SSH hosts) with 0 and reads the
+    # chosen API port from the "CodeNib API is ready" line.
+    args = cli.build_parser().parse_args(
+        ["wiki", ".", "--port", "0", "--api-port", "0"]
+    )
+    assert (args.port, args.api_port) == (0, 0)
 
 
 def test_wiki_rejects_colliding_ports_before_repository_work(

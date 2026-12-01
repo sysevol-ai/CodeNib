@@ -281,6 +281,11 @@ def launch_local_wiki(
             f"http://{_loopback_host(api_host)}:{api_port}/api/health",
             backend,
         )
+        # Apps that start the Wiki with ``--api-port 0`` read the port here.
+        print(
+            f"CodeNib API is ready: http://{_loopback_host(api_host)}:{api_port}",
+            flush=True,
+        )
 
         if prebuilt_frontend:
             frontend_process = subprocess.Popen(
