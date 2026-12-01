@@ -1641,3 +1641,13 @@ button.sb-service:hover {
   box-shadow: inset 3px 0 0 var(--area-5);
   padding-left: 8px;
 }
+
+.map-area.is-changed {
+  box-shadow: 0 0 0 2px var(--area-5);
+}
+
+.map-area.is-changed .map-area-meta::after {
+  content: " · changed here";
+  color: var(--area-5);
+  font-weight: 600;
+}

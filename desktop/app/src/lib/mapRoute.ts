@@ -15,6 +15,8 @@ export interface MapBox {
   hue: string;
   page: string;
   here: boolean;
+  /** The checkout shown changed code this box covers. */
+  changed?: boolean;
 }
 
 export interface MapColumn {
