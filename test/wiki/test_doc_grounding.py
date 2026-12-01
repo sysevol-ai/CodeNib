@@ -295,3 +295,21 @@ def test_a_document_page_cites_the_code_it_links_to(tmp_path: Path) -> None:
     assert {item["kind"] for item in health["broken"]} == {"path", "link", "member"}
     assert [s["title"] for s in health["sections"]] == ["Guide", "Usage", "Broken"]
     assert "doc_health" not in doc_page(root, "doc--docs-guide")
+
+
+def test_a_sample_module_in_tests_is_not_what_a_doc_names(tmp_path: Path) -> None:
+    # Flask's deploying docs say ``hello.create_app`` about the reader's own
+    # app; a test fixture named hello.py must not make it a broken reference.
+    doc = "# Deploy\n\nRun `gunicorn 'hello:create_app()'`, which calls `hello.create_app`.\n"
+    root = _write(
+        tmp_path,
+        {
+            **_SOURCE,
+            "tests/test_apps/helloworld/hello.py": "app = None\n",
+            "docs/deploy.md": doc,
+        },
+    )
+
+    grounded = _grounder(root).ground("docs/deploy.md", doc)
+
+    assert grounded["broken_count"] == 0, grounded["sections"]

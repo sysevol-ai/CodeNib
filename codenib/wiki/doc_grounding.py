@@ -497,6 +497,23 @@ def _section_of(sections: Sequence[DocSection], line: int) -> Optional[int]:
     return None
 
 
+#: Folders whose modules are samples, not what a doc's dotted name means.
+_PERIPHERAL_DIRS = frozenset(
+    {
+        "test",
+        "tests",
+        "testing",
+        "example",
+        "examples",
+        "docs",
+        "doc",
+        "samples",
+        "fixtures",
+        "benchmarks",
+    }
+)
+
+
 class DocGrounder:
     """Ground documents of one repository generation; results are cached.
 
@@ -691,6 +708,11 @@ class DocGrounder:
         for candidate in (f"{stem}.py", f"{stem}/__init__.py"):
             for match in self._files.suffix_matches(candidate):
                 base = match[: -len(candidate)].rstrip("/")
+                # Tests, examples and docs hold sample modules with generic
+                # names (``hello``, ``app``); a doc's ``hello.create_app`` is
+                # the reader's own module, not Flask's test fixture.
+                if _PERIPHERAL_DIRS.intersection(base.split("/")):
+                    continue
                 package = f"{base}/__init__.py" if base else "__init__.py"
                 if package not in self._files.files:
                     importable.append(match)
