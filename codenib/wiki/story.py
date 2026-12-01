@@ -52,7 +52,7 @@ def _unique_ids(values: Iterable[Any]) -> list[str]:
     result: list[str] = []
     for value in values:
         item = str(value or "").strip()
-        if re.fullmatch(r"(?:E|R)\d+", item) and item not in result:
+        if re.fullmatch(r"(?:E|R|D)\d+", item) and item not in result:
             result.append(item)
     return result
 

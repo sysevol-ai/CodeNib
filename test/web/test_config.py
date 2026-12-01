@@ -288,3 +288,30 @@ def test_config_profile_reports_missing_parent(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError, match="parent does not exist"):
         load_config(str(profile))
+
+
+def test_document_outline_is_off_unless_turned_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODENIB_WIKI_DOC_OUTLINE", raising=False)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("repo_docs: true\n")
+    assert load_config(str(config_path)).wiki_doc_outline is False
+
+    config_path.write_text("repo_docs: true\nwiki_doc_outline: true\n")
+    assert load_config(str(config_path)).wiki_doc_outline is True
+
+    monkeypatch.setenv("CODENIB_WIKI_DOC_OUTLINE", "0")
+    assert load_config(str(config_path)).wiki_doc_outline is False
+
+
+def test_document_evidence_is_off_unless_turned_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODENIB_WIKI_DOC_EVIDENCE", raising=False)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text("repo_docs: true\n")
+    assert load_config(str(config_path)).wiki_doc_evidence is False
+
+    monkeypatch.setenv("CODENIB_WIKI_DOC_EVIDENCE", "yes")
+    assert load_config(str(config_path)).wiki_doc_evidence is True

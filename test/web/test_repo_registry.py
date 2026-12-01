@@ -6808,3 +6808,16 @@ def test_registry_round_trip(tmp_path):
 
 def test_load_registry_missing_returns_empty(tmp_path):
     assert load_registry(str(tmp_path / "nope.json")) == []
+
+
+def test_loaded_code_graph_never_starts_a_load() -> None:
+    bundle = RepoBundle(entry=SimpleNamespace(), manifest=SimpleNamespace())
+    assert bundle.loaded_code_graph() is None
+
+    graph = object()
+    bundle._code_graph_loaded = True
+    bundle._code_graph = graph
+    assert bundle.loaded_code_graph() is graph
+
+    with bundle._code_graph_lock:  # a load is running
+        assert bundle.loaded_code_graph() is None

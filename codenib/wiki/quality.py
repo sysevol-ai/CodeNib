@@ -33,7 +33,7 @@ from .store import WikiStore
 from .story import story_quality_report
 from .visual_ir import page_visual_contract_report
 
-_EVIDENCE_MARKER = re.compile(r"\[((?:E|R)\d+)\](?:\([^)]*\))?")
+_EVIDENCE_MARKER = re.compile(r"\[((?:E|R|D)\d+)\](?:\([^)]*\))?")
 _CATALOG_SENTENCE = re.compile(
     r"^(?:the\s+)?(?:(?:class|function|method)\s+)?`[^`]+`"
     r"(?:\s+(?:class|function|method))?\s+"
@@ -191,7 +191,7 @@ def prose_terms(text: str) -> set[str]:
         "to",
         "with",
     }
-    plain = re.sub(r"\[((?:E|R)\d+)\](?:\([^)]*\))?", " ", text)
+    plain = re.sub(r"\[((?:E|R|D)\d+)\](?:\([^)]*\))?", " ", text)
     plain = re.sub(r"[`*_[\]()#>/-]", " ", plain.lower())
     return {
         token
@@ -1041,7 +1041,7 @@ def page_quality_report(
     first_section = re.search(r"^##\s+\S", without_fences, flags=re.MULTILINE)
     intro_body = without_fences[: first_section.start()] if first_section else ""
     intro_plain = re.sub(r"^#\s+.*$", "", intro_body, flags=re.MULTILINE)
-    intro_plain = re.sub(r"\[(?:E|R)\d+\](?:\([^)]*\))?", " ", intro_plain)
+    intro_plain = re.sub(r"\[(?:E|R|D)\d+\](?:\([^)]*\))?", " ", intro_plain)
     intro_plain = re.sub(r"[`*_[\]()#>-]", " ", intro_plain)
     intro_plain = re.sub(r"\s+", " ", intro_plain).strip()
     cited_intro = bool(evidence_report["intro_evidence"]) and len(intro_plain) >= 40
@@ -1074,7 +1074,7 @@ def page_quality_report(
                 else len(without_fences)
             )
             body = without_fences[match.end() : end]
-            plain = re.sub(r"\[(?:E|R)\d+\](?:\([^)]*\))?", " ", body)
+            plain = re.sub(r"\[(?:E|R|D)\d+\](?:\([^)]*\))?", " ", body)
             plain = re.sub(r"[`*_[\]()#>-]", " ", plain)
             plain = re.sub(r"\s+", " ", plain).strip()
             # Recorded relation rows are content a reader can follow, even with

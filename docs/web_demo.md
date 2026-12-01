@@ -372,6 +372,9 @@ Environment overrides are:
 | `embedding_model` / `embedding_base_url` / `embedding_api_key` | `CODENIB_EMBEDDING_MODEL` / `CODENIB_EMBEDDING_BASE_URL` / `CODENIB_EMBEDDING_API_KEY` | Embedding model plus the endpoint and credential for the remote provider |
 | `edge_labels` | `CODENIB_EDGE_LABELS` | Opt-in LLM-written edge phrases in the graph view (off by default; each first-seen edge costs one small LLM call, then cached) |
 | `edge_label_model` | `CODENIB_EDGE_MODEL` | Optional cheaper model for the short edge-label calls |
+| `wiki_doc_outline` | `CODENIB_WIKI_DOC_OUTLINE` | Plan generated pages around the code the repository's documents leave unexplained (off by default) |
+| `wiki_doc_evidence` | `CODENIB_WIKI_DOC_EVIDENCE` | Let the page writer cite document sections as `D#` evidence (off by default) |
+| `github_wiki` / `github_wiki_path` | — | Read the project's GitHub Wiki as documents: fetched in the background, or from a local clone (off by default) |
 
 The manifest's embedding route is authoritative when the service reopens a
 vector view. Runtime configuration may provide its credential, but cannot swap
@@ -453,6 +456,7 @@ The backend exposes (all under `/api`):
 | `GET /api/repos` | Repo list (each carries `capabilities`, e.g. `codemap`, plus `incremental` cost stats for repos with a commit window) |
 | `GET /api/repos/{id}/wiki` | Wiki page tree |
 | `GET /api/repos/{id}/wiki/{page}` | A wiki page (markdown + citations) |
+| `GET /api/repos/{id}/docs/health` | Repository documents' links to code and broken references ([details](#repository-docs-in-the-wiki)) |
 | `GET /api/repos/{id}/wiki/{page}/graph` | The page's subsystem graph (view over the symbol graph) |
 | `GET /api/repos/{id}/commits` | Commit window for the graph view, newest first (`available: false` without a prebuilt window) |
 | `GET /api/repos/{id}/codemap` | Dependency subgraph around a symbol (`symbol`, `direction`, `depth`, `max_nodes`, `commit`) |
@@ -843,6 +847,67 @@ pages after changing provider settings, run the bounded prewarmer with
 `--retry-degraded-now`; healthy pages remain cached. A deliberate prompt or
 index identity change selects new cache entries without deleting unrelated
 healthy content.
+
+### Repository docs in the Wiki
+
+A local Wiki treats the repository's own documents as the authority on what
+the code is for and how to use it, and the code as the authority on what it
+does. Generated pages fill in what the documents leave out; they are a cited
+view, never a replacement for a document.
+
+The Wiki reads the README, the files under `docs/` (in `mkdocs.yml` nav order
+when there is one), root guides such as `ARCHITECTURE.md`, `DESIGN.md` and
+`CONTRIBUTING.md`, and the READMEs of source packages, in Markdown, MDX or
+reStructuredText. `AGENTS.md` and `CLAUDE.md` are instructions for coding
+agents rather than reading material, so they are not pages; the service hands
+them to agent prompts instead.
+
+- **Each section links to its code.** A path, a qualified name, an import or a
+  call in an example, or a command of the repository's own programs becomes a
+  link from that section to the file or definition, found through the index
+  the Wiki already has. A document page lists these links among its sources.
+- **Only certain breakage is reported.** A path to a missing file in a
+  directory the repository has, a module member its file never mentions, or a
+  relative link to a missing file is flagged on its line, with an anchor a
+  change request can sit on. A name the index does not know is not flagged,
+  because it may belong to another project, and neither is code that merely
+  changed under a document: in an earlier test that signal did not predict
+  wrong statements.
+- **Documents sit beside the pages about the same code.** A document belongs
+  to the Wiki area whose pages cite most of the code it links to, each page
+  lists its related documents, and the page tree reports the areas and cited
+  files no document covers.
+- **A generated page can become a document.** Promoting a page creates an
+  ordinary change request asking your coding agent to write it into
+  `docs/<page>.md`, checked against the code; you review the diff like any
+  other change.
+
+Two further uses of the documents are off by default, because their effect on
+page quality is not yet measured: `wiki_doc_outline` lets the outline plan
+pages around the code the documents leave unexplained, and `wiki_doc_evidence`
+gives the page writer the document sections about a page's code as `D#`
+evidence, asking it to say so when the documents and the code disagree.
+`scripts/wiki_doc_evidence_ab.py` writes the same pages with and without that
+evidence for a blind comparison.
+
+A project's GitHub Wiki can join the documents: set `github_wiki_path` to a
+local clone of `<repo>.wiki`, or set `github_wiki: true` to fetch it from
+GitHub in the background (at most hourly, without credentials; a missing or
+private wiki is skipped). Its pages carry the source `github_wiki` and the
+commit they were read at.
+
+??? note "API reference"
+
+    | Endpoint | Returns |
+    |---|---|
+    | `GET /api/repos/{id}/wiki` | Adds `source`, `area` and `pages` to each entry of `docs`, `docs` (related document ids) to every page, and `coverage` (`areas`, `undocumented_areas`, `files`, `undocumented_files`) |
+    | `GET /api/repos/{id}/wiki/doc--<path>` | A document page: its own citation first, then `doc_link` citations (1-based lines of the linked code), and `doc_health` with per-section link counts and `broken` entries (`kind`, `text`, `reason`, `doc_line`, `request`, `anchor`) |
+    | `GET /api/repos/{id}/docs/health` | Every document's links and breakage |
+    | `GET /api/repos/{id}/docs/conventions` | `AGENTS.md` and `CLAUDE.md` files with their `scope` and text |
+    | `POST /api/repos/{id}/pages/{page}/promote` | Creates the change request (`path`, `send`, `agent` are optional) and its task |
+
+    All but `promote` answer only when repository docs are on (a local
+    Wiki); `promote` needs the local session like other annotation routes.
 
 ### No more Mermaid
 

@@ -93,10 +93,12 @@ def follow_up_prompt(message: str) -> str:
 
 
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_EVIDENCE = re.compile(r"\]\(#evidence-E(\d+)\)")
+_EVIDENCE = re.compile(r"\]\(#evidence-([ED])(\d+)\)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MAX_SECTION = 2500
 _MAX_BLOCK = 1500
+#: A request about a whole page (``on.scope: page``) shows this much of it.
+_MAX_PAGE = 16000
 
 
 def _squash(text: str) -> str:
@@ -148,13 +150,27 @@ def find_section(
 
 
 def cited_code(page: Dict[str, Any], markdown: str) -> List[Dict[str, Any]]:
-    """The citations a stretch of a page links to, in order, once each."""
+    """The citations a stretch of a page links to, in order, once each.
+
+    E# is the citation at that position. A D# (a section of the repository's
+    documentation) is found by its id in the page's evidence items, which
+    are in citation order.
+    """
 
     citations = page.get("citations") or []
+    items = (page.get("evidence") or {}).get("items") or []
+    positions = {
+        str(item.get("id")): index
+        for index, item in enumerate(items)
+        if isinstance(item, dict)
+    }
     found: List[Dict[str, Any]] = []
     seen = set()
     for match in _EVIDENCE.finditer(markdown):
-        index = int(match.group(1)) - 1
+        if match.group(1) == "E":
+            index = int(match.group(2)) - 1
+        else:
+            index = positions.get(f"D{match.group(2)}", -1)
         if 0 <= index < len(citations) and index not in seen:
             seen.add(index)
             found.append(citations[index])
@@ -234,8 +250,13 @@ def build_prompt(
         lines = [f"## Annotation {annotation.id} ({annotation.kind})"]
         title = str((page or {}).get("title") or page_id or "")
         on_code = bool(annotation.on.get("path"))
+        whole_page = annotation.on.get("scope") == "page" and page is not None
         # An annotation on code is about that code, not a section of the page.
-        section = find_section(page, annotation) if page and not on_code else None
+        section = (
+            find_section(page, annotation)
+            if page and not on_code and not whole_page
+            else None
+        )
         where = f"Page {title!r}" if title else "The Wiki"
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
@@ -265,6 +286,16 @@ def build_prompt(
         block = annotation.on.get("block")
         if block and _squash(block) != _squash(quote or ""):
             lines.append("In this passage:\n" + _quote(_clip(block, _MAX_BLOCK)))
+        if whole_page:
+            markdown = str((page or {}).get("markdown") or "")
+            lines.append("The page reads:\n" + _quote(_clip(markdown, _MAX_PAGE)))
+            code = cited_code(page or {}, markdown)
+            if code:
+                lines.append(
+                    "Code the page cites:\n"
+                    + "\n".join(f"- {_cite(c)}" for c in code[:40])
+                )
+                cited_files.update(str(c.get("file") or "") for c in code)
         if section:
             lines.append(
                 "The section reads:\n"

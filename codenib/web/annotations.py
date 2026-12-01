@@ -71,6 +71,7 @@ from ..annotations.runner import (
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
+from ..wiki.repo_docs import is_doc_id
 
 log = logging.getLogger(__name__)
 
@@ -780,6 +781,101 @@ async def decide_task(
         return (await asyncio.to_thread(decide)).to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# --- Generated pages become repository docs --------------------------------
+
+_PROMOTE = (
+    "Write this Wiki page into the repository's own documentation as `{path}`, "
+    "so it is kept and reviewed with the code. Start from the page as shown "
+    "and the code it cites. Check every statement against the code and leave "
+    "out what you cannot confirm. Write for a reader of the repository's "
+    "docs: no evidence markers, and name code as relative links to its files. "
+    "If the repository lists its documents in a navigation file such as "
+    "mkdocs.yml, add the new page there. Change nothing else."
+)
+_DOC_PATH = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}\.md\Z")
+
+
+class PromoteIn(BaseModel):
+    agent: str = "claude-code"
+    #: Where the document goes; ``docs/<page title>.md`` when left out.
+    path: Optional[str] = Field(default=None, max_length=200)
+    #: Send it to the agent now; else leave it as a draft change request.
+    send: bool = True
+
+
+def _promotion_path(repo: Path, page: Dict[str, Any], page_id: str) -> str:
+    title = str(page.get("title") or page_id)
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or page_id
+    candidate, number = f"docs/{slug}.md", 2
+    while (repo / candidate).exists():
+        candidate, number = f"docs/{slug}-{number}.md", number + 1
+    return candidate
+
+
+@router.post("/api/repos/{repo_id}/pages/{page_id}/promote")
+async def promote_page(
+    repo_id: str,
+    page_id: str,
+    request: Request,
+    body: Optional[PromoteIn] = None,
+) -> dict:
+    """Ask the coding agent to turn a generated page into a repository doc.
+
+    This is an ordinary change request on the page (``on.scope: page``, so
+    the agent gets the whole page and its citations), reviewed like any
+    other change. With ``send`` off it stays a draft the person can edit.
+    """
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    body = body or PromoteIn()
+    if is_doc_id(page_id):
+        raise HTTPException(status_code=400, detail="This page is already a document")
+    if body.path is not None and (
+        not _DOC_PATH.match(body.path) or ".." in Path(body.path).parts
+    ):
+        raise HTTPException(
+            status_code=400, detail="The document path must be a relative .md path"
+        )
+    if body.send and body.agent != "claude-code" and body.agent not in AGENTS:
+        if not os.environ.get("CODENIB_TASK_AGENT_COMMAND"):
+            raise HTTPException(
+                status_code=400, detail=f"No adapter for {body.agent!r} yet"
+            )
+    repo = space.repo
+    page = await asyncio.to_thread(_generated, repo_id, page_id)
+    if page is None:
+        raise HTTPException(status_code=404, detail=f"No page {page_id!r}")
+
+    def promote() -> dict:
+        target = body.path or _promotion_path(repo, page, page_id)
+        store = AnnotationStore(repo, space.state)
+        annotation = store.create(
+            kind="change",
+            text=_PROMOTE.format(path=target),
+            on={"page": page_id, "scope": "page"},
+        )
+        result: Dict[str, Any] = {"path": target, "task": None}
+        if body.send:
+            _recover(repo, space.state)
+            try:
+                task = dispatch(repo, [annotation.id], agent=body.agent)
+            except AnnotationError as exc:
+                # A task is already running: the request waits as a draft.
+                result["detail"] = str(exc)
+            else:
+                _start(space, task.id, agent_for(body.agent))
+                result["task"] = task.to_json()
+                annotation = store.get(annotation.id)
+        result["annotation"] = annotation.to_json()
+        return result
+
+    try:
+        return await asyncio.to_thread(promote)
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
 
 
 # --- People write the Wiki -------------------------------------------------

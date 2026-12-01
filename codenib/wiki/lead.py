@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-_CITATION = re.compile(r"\s*\[[ER]\d+\]\(#evidence-[ER]\d+\)")
+_CITATION = re.compile(r"\s*\[[ERD]\d+\]\(#evidence-[ERD]\d+\)")
 _MAX_CHARS = 220
 
 
