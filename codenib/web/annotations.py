@@ -18,6 +18,13 @@ their own on the server. Questions and changes run Claude Code in a container
 on the visitor's own OpenRouter or Anthropic key (``Authorization: Bearer``),
 sent with each task and never stored; a change is taken away as a patch.
 Page edits stay local-only for now.
+
+A local change works in a worktree of its own that stays until the person
+finishes it: accept it (apply the hunks, merge the branch, or open a pull
+request), reject it, or drop the worktree of a change they parked. While it
+waits they can send the agent follow-up messages, and the task's events say
+what the agent read, edited and ran. Merging, pushing, follow-ups and
+worktrees are local only.
 """
 
 from __future__ import annotations
@@ -48,24 +55,22 @@ from ..annotations.edits import (
     revert_page,
     save_page,
 )
+from ..annotations.events import EVENTS_FILE, EventLog
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.runner import (
     accept,
     dispatch,
+    drop_worktree,
+    follow_up,
     kept_patch,
     reject,
     review,
     run_task,
+    start_follow_up,
 )
-from ..annotations.sandbox import (
-    DEFAULT_BUDGET_USD,
-    SandboxedClaude,
-)
+from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
-from ..annotations.sandbox import (
-    check_key,
-    provider_of,
-)
+from ..annotations.sandbox import check_key, provider_of
 
 log = logging.getLogger(__name__)
 
@@ -438,13 +443,27 @@ def _pages_citing(
     return find
 
 
-def _start(space: Space, task_id: str, agent: Any) -> None:
+def _start(
+    space: Space, task_id: str, agent: Any, message: Optional[str] = None
+) -> None:
+    """Run the task, or continue it with ``message``, on a thread of its own."""
+
     assert _access is not None
     access = _access
     repo, repo_id = space.repo, space.repo_id
 
     def work() -> None:
         try:
+            if message is not None:
+                follow_up(
+                    repo,
+                    task_id,
+                    message,
+                    agent=agent,
+                    pages_citing=_pages_citing(repo_id),
+                    state=space.state,
+                )
+                return
             run_task(
                 repo,
                 task_id,
@@ -589,8 +608,135 @@ async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Respon
     )
 
 
+#: Events a page of ``GET .../events`` holds at most.
+EVENTS_PAGE = 500
+
+
+def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    """Each cited file -> the Wiki pages citing it: ``[{"id", "title"}]``."""
+
+    assert _access is not None
+    found: Dict[str, List[Dict[str, Any]]] = {}
+    for page in _access.pages(repo_id):
+        files = {c.get("file") for c in page.get("citations") or [] if c.get("file")}
+        for name in sorted(files):
+            found.setdefault(name, []).append(
+                {"id": page["id"], "title": page.get("title")}
+            )
+    return found
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/events")
+async def get_task_events(
+    repo_id: str, task_id: str, request: Request, after: int = 0
+) -> dict:
+    """What the agent did after event ``after``: files read and edited,
+    commands run, what it said, and the person's follow-up messages.
+
+    ``done`` is true once the task stopped running and every event is out.
+    A ``read`` or ``edit`` event lists the Wiki pages citing its file.
+    """
+
+    space = await _space(request, repo_id)
+
+    def read() -> dict:
+        _recover(space.repo, space.state)
+        tasks = TaskStore(space.repo, space.state)
+        # The status first: events written before it ended are then all read.
+        task = tasks.get(task_id)
+        log_path = tasks.run_dir(task.id) / EVENTS_FILE
+        events = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
+        if any(e.get("path") and e["kind"] in ("read", "edit") for e in events):
+            try:
+                pages = _file_pages(space.repo_id)
+            except Exception:  # noqa: BLE001 - the events matter more
+                log.exception("could not list the pages of %s", space.repo_id)
+                pages = {}
+            for event in events:
+                if event["kind"] in ("read", "edit") and event.get("path"):
+                    event["pages"] = pages.get(event["path"], [])
+        finished = task.status not in ("queued", "running")
+        return {
+            "events": events,
+            "done": finished and len(events) < EVENTS_PAGE,
+            "status": task.status,
+        }
+
+    try:
+        return await asyncio.to_thread(read)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/messages")
+async def send_task_message(
+    repo_id: str, task_id: str, body: MessageIn, request: Request
+) -> dict:
+    """Continue a change's agent session in its worktree with a message."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=409,
+            detail="Follow-up messages need the Wiki on your machine",
+        )
+
+    def begin() -> dict:
+        _recover(space.repo, space.state)
+        # 404 when there is no such task.
+        agent = agent_for(TaskStore(space.repo, space.state).get(task_id).agent)
+        # Counted as running before it is marked so, or a concurrent
+        # ``_recover`` would take it for one a restart cut off.
+        with _running_lock:
+            _running.add(task_id)
+        try:
+            task = start_follow_up(space.repo, task_id, body.text, state=space.state)
+        except AnnotationError as exc:
+            with _running_lock:
+                _running.discard(task_id)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        _start(space, task.id, agent, message=body.text)
+        return task.to_json()
+
+    try:
+        return await asyncio.to_thread(begin)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")
+async def drop_task_worktree(
+    repo_id: str, task_id: str, request: Request, delete_branch: bool = False
+) -> dict:
+    """Remove a parked task's worktree; its branch too with ``delete_branch``."""
+
+    space = await _space(request, repo_id)
+    try:
+        return (
+            await asyncio.to_thread(
+                drop_worktree,
+                space.repo,
+                task_id,
+                delete_branch=delete_branch,
+                state=space.state,
+                shared=space.hosted,
+            )
+        ).to_json()
+    except AnnotationError as exc:
+        status = 404 if str(exc).startswith("no task") else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
 class HunksIn(BaseModel):
     hunks: List[str] = Field(default_factory=list, max_length=500)
+    #: accept: ``apply`` (the default), ``merge`` or ``pull_request``.
+    mode: Optional[Literal["apply", "merge", "pull_request"]] = None
+    #: reject: keep the task's branch after its worktree is removed.
+    keep_branch: bool = False
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/{decision}")
@@ -601,17 +747,37 @@ async def decide_task(
     request: Request,
     body: Optional[HunksIn] = None,
 ) -> dict:
-    """Accept or discard the hunks named, or every undecided hunk."""
+    """Accept or discard the hunks named, or every undecided hunk.
+
+    ``accept`` takes ``mode``: ``apply`` (the default, so older clients keep
+    applying hunks to the working tree), ``merge`` or ``pull_request``, which
+    take the whole change. ``reject`` takes ``keep_branch``.
+    """
 
     space = await _space(request, repo_id)
-    action = accept if decision == "accept" else reject
     hunks = (body.hunks if body else None) or None
-    try:
-        return (
-            await asyncio.to_thread(
-                action, space.repo, task_id, hunks, space.state, space.hosted
+
+    def decide() -> Any:
+        if decision == "reject":
+            return reject(
+                space.repo,
+                task_id,
+                hunks,
+                space.state,
+                space.hosted,
+                keep_branch=bool(body and body.keep_branch),
             )
-        ).to_json()
+        return accept(
+            space.repo,
+            task_id,
+            hunks,
+            space.state,
+            space.hosted,
+            mode=(body.mode if body else None) or "apply",
+        )
+
+    try:
+        return (await asyncio.to_thread(decide)).to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
