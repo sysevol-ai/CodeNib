@@ -276,3 +276,43 @@ class TestCompletionWithRetry:
         chat = LiteLLMChat(model="gpt-4o")
         assert isinstance(chat.retry, RetryConfig)
         assert chat.retry.max_retries == 2
+
+
+# ---------------------------------------------------------------------------
+# Models that take no temperature
+# ---------------------------------------------------------------------------
+
+
+class TestModelsWithoutTemperature:
+    def test_a_refused_temperature_is_dropped_and_remembered(self):
+        model = "anthropic/claude-test-no-temperature"
+        calls = []
+
+        def fake(**kwargs):
+            calls.append(dict(kwargs))
+            if "temperature" in kwargs:
+                raise litellm.BadRequestError(
+                    message="`temperature` is deprecated for this model.",
+                    model=model,
+                    llm_provider="anthropic",
+                )
+            return _make_response("fine")
+
+        chat = LiteLLMChat(model=model, temperature=0.2)
+        with patch("codenib.llm.litellm_chat.litellm.completion", side_effect=fake):
+            assert chat.invoke([]) == "fine"
+            assert chat.invoke([]) == "fine"
+
+        # Asked once with it, once without, then never with it again.
+        assert ["temperature" in c for c in calls] == [True, False, False]
+
+    def test_other_bad_requests_still_fail_at_once(self):
+        def fake(**kwargs):
+            raise litellm.BadRequestError(
+                message="prompt is too long", model="m", llm_provider="anthropic"
+            )
+
+        chat = LiteLLMChat(model="anthropic/claude-other", temperature=0.2)
+        with patch("codenib.llm.litellm_chat.litellm.completion", side_effect=fake):
+            with pytest.raises(litellm.BadRequestError):
+                chat.invoke([])

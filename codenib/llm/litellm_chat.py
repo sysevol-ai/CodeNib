@@ -182,6 +182,21 @@ def _uses_json_object_for_structured_output(model: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+#: Models that answered a request carrying ``temperature`` with "deprecated"
+#: or "unsupported" (current Claude models do); later calls leave it out.
+_NO_TEMPERATURE: set = set()
+
+
+def _rejects_temperature(exc: BaseException) -> bool:
+    """The provider refused the request because it set ``temperature``."""
+
+    text = str(exc).lower()
+    return "temperature" in text and any(
+        word in text
+        for word in ("deprecated", "unsupported", "not supported", "does not support")
+    )
+
+
 def _is_anthropic(model: str) -> bool:
     m = (model or "").lower()
     return "claude" in m or "anthropic" in m
@@ -355,6 +370,8 @@ class LiteLLMChat:
 
         # Drop None values so litellm uses its defaults
         kwargs = {k: v for k, v in kwargs.items() if v is not None}
+        if self.model in _NO_TEMPERATURE:
+            kwargs.pop("temperature", None)
 
         start = time.monotonic()
         try:
@@ -405,6 +422,15 @@ class LiteLLMChat:
                     return litellm.completion(**kwargs)
             except Exception as exc:  # noqa: BLE001 -- classified below
                 last_exc = exc
+                if "temperature" in kwargs and _rejects_temperature(exc):
+                    # Newer models take no sampling temperature: ask again
+                    # without it, and never send it to this model again.
+                    logger.info(
+                        "%s takes no temperature; asking without it", kwargs["model"]
+                    )
+                    _NO_TEMPERATURE.add(kwargs["model"])
+                    kwargs = {k: v for k, v in kwargs.items() if k != "temperature"}
+                    return self._completion_with_retry(kwargs)
                 if attempt >= max_retries or not is_transient_error(exc):
                     raise
                 delay = self.retry.backoff(attempt)
