@@ -11,7 +11,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { message } from "@/lib/backend";
+import { backend, message } from "@/lib/backend";
 import { agentName, ago, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -42,7 +42,7 @@ function numbered(header: string, lines: string[]) {
 
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
 export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, refreshNotes, go, repos } = useStore();
+  const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts } = useStore();
   const d = data[repo];
   const [hunks, setHunks] = useState<Hunk[] | null>(null);
   const [error, setError] = useState("");
@@ -85,6 +85,27 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
       }
     },
     [base, busy, call, repo, repos, hunks, load, refreshNotes],
+  );
+
+  const worktree = checkouts[repo]?.find((c) => c.task && c.task === taskId.toUpperCase());
+  const source = checkouts[repo]?.find((c) => c.kind === "source");
+  // The whole change at once: merged on its branch, or pushed for review.
+  const finish = useCallback(
+    async (mode: "merge" | "pull_request") => {
+      if (!base || busy) return;
+      setBusy(true);
+      try {
+        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode });
+        if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
+        toast(mode === "merge" ? `Merged into ${source?.branch ?? "the Wiki source"}` : "Pushed the branch");
+        await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
+      } catch (e) {
+        toast.error(message(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [base, busy, call, repo, source, load, refreshNotes, refreshCheckouts],
   );
 
   const next = hunks?.find((h) => h.state === "open");
@@ -139,6 +160,21 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         {summary && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />
+          </div>
+        )}
+        {task?.worktree && task.status === "needs_review" && (hunks ?? []).length > 0 && open.length === (hunks ?? []).length && (
+          <div className="review-all">
+            {worktree && (
+              <Button variant="ghost" size="sm" onClick={() => go({ kind: "page", repo, page: "", checkout: worktree.key })}>
+                Open its worktree
+              </Button>
+            )}
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void finish("pull_request")}>
+              Push and open a pull request
+            </Button>
+            <Button size="sm" disabled={busy} onClick={() => void finish("merge")}>
+              Merge into {source?.branch ?? "the main checkout"}
+            </Button>
           </div>
         )}
         {open.length > 1 && (

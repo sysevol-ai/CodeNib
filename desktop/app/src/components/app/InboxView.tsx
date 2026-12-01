@@ -1,7 +1,21 @@
-import { Columns3, List } from "lucide-react";
+import { Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ago, flattenPages, taskNeed, taskTitle, type Annotation, type Need, type Task } from "@/lib/model";
-import { useStore, type RepoData } from "@/lib/store";
+import {
+  ago,
+  flattenPages,
+  taskNeed,
+  taskTitle,
+  threadNeeds,
+  waitingDrafts,
+  type Annotation,
+  type Need,
+  type Task,
+  type ThreadDraft,
+} from "@/lib/model";
+import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
@@ -15,6 +29,10 @@ const GROUPS: { key: Need; label: string }[] = [
 interface Row {
   repo: string;
   repoName: string;
+  /** Where it runs: the host and, for a change, its worktree's branch. */
+  where: string;
+  /** A change task's worktree, to watch it work. */
+  checkout?: string;
   task: Task;
   need: Need;
   title: string;
@@ -36,7 +54,13 @@ function what(task: Task, need: Need, annotations: Annotation[]): string {
   return "Answered";
 }
 
-function rowsOf(repo: string, repoName: string, d: RepoData | undefined): Row[] {
+function rowsOf(
+  repo: string,
+  repoName: string,
+  host: string,
+  d: RepoData | undefined,
+  worktrees: { key: string; task: string | null; branch: string | null; host: string }[],
+): Row[] {
   const annotations = d?.notes?.annotations ?? [];
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
@@ -45,9 +69,12 @@ function rowsOf(repo: string, repoName: string, d: RepoData | undefined): Row[] 
   return (d?.notes?.tasks ?? []).map((task) => {
     const need = taskNeed(task, annotations);
     const page = annotations.find((a) => task.inputs.includes(a.id))?.on.page ?? "";
+    const tree = worktrees.find((c) => c.task === task.id.toUpperCase());
     return {
       repo,
       repoName,
+      where: tree ? `${tree.host} · ${tree.branch ?? ""}` : host,
+      checkout: tree?.key,
       task,
       need,
       title: taskTitle(task, annotations),
@@ -60,20 +87,45 @@ function rowsOf(repo: string, repoName: string, d: RepoData | undefined): Row[] 
 }
 
 export function InboxView() {
-  const { repos, data, go } = useStore();
+  const { repos, data, go, checkouts, call, reload } = useStore();
   const rows = repos
-    .flatMap((r) => rowsOf(r.path, r.name, data[r.path]))
+    .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
     .sort((a, b) => b.revision.created - a.revision.created);
   const waiting = proposals.filter((p) => p.revision.status === "needs_review").length;
-  const count = (need: Need) => rows.filter((r) => r.need === need).length + (need === "needs" ? waiting : 0);
+  const threads = repos
+    .filter((r) => data[r.path]?.threads?.available)
+    .map((r) => ({ repo: r.path, repoName: r.name, inbox: data[r.path]!.threads! }));
+  const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
+  const count = (need: Need) =>
+    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
+  // A change still at work opens on its worktree, to watch it; one done
+  // opens its review.
   const open = (row: Row) =>
     row.task.status === "needs_review"
       ? go({ kind: "review", repo: row.repo, task: row.task.id })
-      : go({ kind: "page", repo: row.repo, page: row.page });
+      : row.checkout && (row.need === "working" || row.need === "failed")
+        ? go({ kind: "page", repo: row.repo, page: row.page, checkout: row.checkout })
+        : go({ kind: "page", repo: row.repo, page: row.page });
+  const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
+    const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
+    if (!path) return;
+    try {
+      const done = await call<ThreadDraft>(repo, "POST", path);
+      toast(action === "send" ? `Posted on #${draft.thread}` : "Discarded the draft", {
+        action:
+          action === "send" && done?.comment_url
+            ? { label: "Open", onClick: () => void backend.openExternal(done.comment_url!) }
+            : undefined,
+      });
+      await reload(repo);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
 
   const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => (
     <button type="button" className={dense ? "task-row is-dense" : "task-row"} onClick={() => open(row)}>
@@ -82,7 +134,7 @@ export function InboxView() {
         <span className="task-title">{row.title}</span>
         <span className="task-where">
           {row.repoName}
-          {row.pageTitle ? ` · ${row.pageTitle}` : ""} · This Mac
+          {row.pageTitle ? ` · ${row.pageTitle}` : ""} · {row.where}
         </span>
       </span>
       {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
@@ -103,7 +155,7 @@ export function InboxView() {
           <h1 className="inbox-title">
             Inbox.{" "}
             <span className="two-tone">
-              {rows.length === 0
+              {rows.length === 0 && threadsWaiting === 0
                 ? "Nothing yet."
                 : `${count("needs")} need you, ${count("working")} working.`}
             </span>
@@ -126,6 +178,81 @@ export function InboxView() {
         </p>
 
         <TabsContent value="list" className="inbox-list">
+          {threadsWaiting > 0 && (
+            <section className="inbox-group" aria-label="GitHub threads">
+              <h2 className="inbox-group-head">
+                GitHub threads <span className="inbox-n">{threadsWaiting}</span>
+              </h2>
+              {threads.flatMap(({ repo, repoName, inbox }) => [
+                ...waitingDrafts(inbox).map((draft) => (
+                  <div key={`${repo}:draft:${draft.id}`} className="task-row thread-draft">
+                    <StatusMark status="needs" />
+                    <span className="task-main">
+                      <span className="task-title">
+                        {draft.kind === "question" ? "A question for you on" : "A reply drafted on"} #{draft.thread}
+                      </span>
+                      <span className="task-where">
+                        {repoName} · {draft.kind === "question" ? "the agent needs an answer" : "not sent: nothing reaches GitHub until you send it"}
+                      </span>
+                      <span className="thread-text">{draft.text}</span>
+                    </span>
+                    <span className="thread-actions">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void navigator.clipboard
+                            .writeText(draft.text)
+                            .then(() => toast("Copied the draft"))
+                            .catch(() => toast.error("Could not copy"))
+                        }
+                      >
+                        <Copy />
+                        Copy
+                      </Button>
+                      {draft.url && (
+                        <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(draft.url)}>
+                          <ExternalLink />
+                          Open
+                        </Button>
+                      )}
+                      {draft.kind === "reply" && (
+                        <Button size="sm" onClick={() => void decideDraft(repo, draft, "send")}>
+                          Send to GitHub
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => void decideDraft(repo, draft, "discard")}>
+                        <Trash2 />
+                        Discard
+                      </Button>
+                    </span>
+                  </div>
+                )),
+                ...inbox.tickets
+                  .filter((t) => t.unread > 0)
+                  .map((ticket) => (
+                    <button
+                      key={`${repo}:ticket:${ticket.id}`}
+                      type="button"
+                      className="task-row"
+                      onClick={() => ticket.url && void backend.openExternal(ticket.url)}
+                    >
+                      <StatusMark status="needs" />
+                      <span className="task-main">
+                        <span className="task-title">{ticket.title || ticket.thread}</span>
+                        <span className="task-where">
+                          {repoName} · {ticket.kind === "pull_request" ? "pull request" : "issue"} #{ticket.thread}
+                        </span>
+                      </span>
+                      <span className="task-what is-needs">
+                        {ticket.unread} new {ticket.unread === 1 ? "post" : "posts"}
+                      </span>
+                      <span className="task-age">{ago(ticket.updated)}</span>
+                    </button>
+                  )),
+              ])}
+            </section>
+          )}
           {proposals.length > 0 && (
             <section className="inbox-group" aria-label="Wiki proposals">
               <h2 className="inbox-group-head">

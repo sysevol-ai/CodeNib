@@ -17,13 +17,21 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
-import { taskNeed, type Task } from "@/lib/model";
+import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { useStore, viewCheckout } from "@/lib/store";
 import { StatusMark } from "./StatusMark";
 
-/** "feat/x", or the short commit when detached. */
-export function checkoutLabel(c: CheckoutView): string {
+/** "feat/x", or the short commit when detached; a task worktree by its
+ *  task's words when the notes are at hand. */
+export function checkoutLabel(c: CheckoutView, notes?: { tasks: Task[]; annotations: Annotation[] }): string {
   if (c.error) return c.path.split("/").pop() || c.path;
+  if (c.task && notes) {
+    const task = notes.tasks.find((t) => t.id.toUpperCase() === c.task);
+    if (task) {
+      const title = taskTitle(task, notes.annotations);
+      return title.length > 48 ? `${title.slice(0, 46)}…` : title;
+    }
+  }
   return c.branch ?? `detached ${c.head.slice(0, 7)}`;
 }
 
@@ -102,7 +110,9 @@ export function CheckoutList({ repo }: { repo: RepoView }) {
                 title={c.error ?? `${c.host}: ${c.path}`}
               >
                 <KindIcon c={c} />
-                <span className="co-name">{checkoutLabel(c)}</span>
+                <span className="co-name" data-task={c.task ? "yes" : undefined}>
+                  {checkoutLabel(c, d?.notes)}
+                </span>
                 <span className="co-right">
                   {c.kind === "source" && <span className="co-tag">Wiki</span>}
                   {c.alias && <span className="co-host">{c.alias}</span>}
@@ -204,7 +214,7 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
   const c = checkouts[repo]?.find((x) => x.key === checkout);
   const state = overlays[checkout];
   const [fetching, setFetching] = useState(false);
-  const label = c ? checkoutLabel(c) : checkout;
+  const label = c ? (c.task ? "This task's worktree" : checkoutLabel(c)) : checkout;
   const where = c?.alias ? ` on ${c.alias}` : "";
   const goPage = (id: string) =>
     go({ kind: view.kind === "map" || view.kind === "impact" ? view.kind : "page", repo, page: id, checkout });

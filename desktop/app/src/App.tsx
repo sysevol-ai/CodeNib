@@ -3,6 +3,7 @@ import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
+import { TaskPane } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
@@ -56,7 +57,7 @@ function PageScreen({
   // Files is about the repository, so it stays reachable from a doc page too.
   const modes: Mode[] = isDoc ? ["page", "files"] : ["page", "map", "impact", "walkthrough", "files"];
   const other = checkouts[repo]?.find((c) => c.key === checkout);
-  const head = checkout ? [entry.name, other ? checkoutLabel(other) : "Checkout"] : [entry.name];
+  const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
     mode === "files" ? [...head, "Files", ...(file ? file.split("/") : [])] : label ? [...head, title, label] : [...head, title];
   return (
@@ -65,6 +66,7 @@ function PageScreen({
         <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
       </Toolbar>
       {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
+      {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
       {mode === "files" ? (
         <FilesView repo={repo} page={pageId} file={file} />
       ) : (

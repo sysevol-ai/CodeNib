@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAreas } from "@/lib/useAreas";
-import { agentName, flattenPages, taskNeed, taskTitle, type Task } from "@/lib/model";
+import { agentName, flattenPages, taskNeed, taskTitle, threadNeeds, type Task } from "@/lib/model";
 import { stillWriting, useStore } from "@/lib/store";
 import { CheckoutList } from "./Checkouts";
 import { NibMark } from "./NibMark";
@@ -212,7 +212,12 @@ export function AppSidebar() {
     const d = data[repo.path];
     const annotations = d?.notes?.annotations ?? [];
     const proposals = (d?.revisions ?? []).filter((r) => r.status === "needs_review").length;
-    return sum + proposals + (d?.notes?.tasks ?? []).filter((t) => taskNeed(t, annotations) === "needs").length;
+    return (
+      sum +
+      proposals +
+      threadNeeds(d?.threads) +
+      (d?.notes?.tasks ?? []).filter((t) => taskNeed(t, annotations) === "needs").length
+    );
   }, 0);
   const running = repos.filter((r) => r.status === "ready").length;
   const agent = agents?.find((a) => a.id === taskAgent);

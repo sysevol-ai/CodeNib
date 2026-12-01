@@ -101,6 +101,72 @@ export interface Task {
   results: string[];
   progress: string;
   diff?: { files?: string[]; stat?: string };
+  /** A change task's own worktree, while it has one. */
+  worktree?: string;
+  branch?: string;
+  base?: string;
+  /** The agent session the task continues in. */
+  session?: string;
+  /** Set once the change was pushed and a pull request opened. */
+  pull_request?: string;
+}
+
+/** A GitHub issue or pull request a ticket follows, with what is new. */
+export interface ThreadTicket {
+  id: number | string;
+  title: string;
+  /** The issue or pull request number. */
+  thread: number | string;
+  url: string;
+  unread: number;
+  updated: string;
+  state?: string;
+  kind?: string;
+}
+
+/** A reply or question the always-on agent drafted; nothing is sent
+ *  until a maintainer sends it. */
+export interface ThreadDraft {
+  id: string;
+  ticket: number | string;
+  thread: number | string;
+  url: string;
+  /** "reply" can be sent; "question" is for the maintainers. */
+  kind: string;
+  text: string;
+  created: string;
+  status?: string;
+  reason?: string;
+  comment_url?: string;
+}
+
+/** Drafts still waiting for a maintainer. */
+export function waitingDrafts(inbox: ThreadsInbox | undefined): ThreadDraft[] {
+  return (inbox?.drafts ?? []).filter((d) => !d.status || d.status === "draft");
+}
+
+export interface ThreadsInbox {
+  available: boolean;
+  tickets: ThreadTicket[];
+  drafts: ThreadDraft[];
+}
+
+/** What waits for the person in a repository's threads. */
+export function threadNeeds(inbox: ThreadsInbox | undefined): number {
+  if (!inbox?.available) return 0;
+  return waitingDrafts(inbox).length + inbox.tickets.filter((t) => t.unread > 0).length;
+}
+
+/** One step of a task: what the agent read, edited, ran or said. */
+export interface TaskEvent {
+  seq: number;
+  at: string;
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you";
+  path?: string;
+  command?: string;
+  text?: string;
+  /** Wiki pages citing the file read or edited. */
+  pages?: { id: string; title: string }[];
 }
 
 const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };

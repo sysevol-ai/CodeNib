@@ -18,7 +18,7 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import type { NotesState, RepoInfo, Revision, Tree } from "./model";
+import type { NotesState, RepoInfo, Revision, ThreadsInbox, Tree } from "./model";
 
 /** `checkout`: another checkout of the repository (a key), whose changes
  *  the Wiki shows; absent for the Wiki source itself. */
@@ -73,6 +73,9 @@ export interface RepoData {
   revisions?: Revision[];
   /** Which pages a writing agent has finished. */
   progress?: WikiProgress;
+  /** GitHub threads the repository's tickets follow, and drafted replies. */
+  threads?: ThreadsInbox;
+  threadsAt?: number;
   progressAt?: number;
   error?: string;
   loadedAt?: number;
@@ -259,6 +262,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const info = infos[0];
         if (!info) throw new Error("CodeNib found no repository in this folder");
         const base = `/api/repos/${encodeURIComponent(info.id)}`;
+        void backend
+          .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
+          .then((threads) => patchData(path, { threads, threadsAt: Date.now() }))
+          .catch(() => patchData(path, { threadsAt: Date.now() }));
         const [tree, notes, map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`),
           backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
@@ -451,6 +458,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (busy || age > 15000) {
           patchData(repo.path, { loadedAt: Date.now() });
           void refreshNotes(repo.path);
+        }
+        // Threads change on GitHub's schedule: a minute is fresh enough.
+        const threadsPath = repoPath(d, "/threads/inbox");
+        if (threadsPath && Date.now() - (d.threadsAt ?? 0) > 60000) {
+          patchData(repo.path, { threadsAt: Date.now() });
+          void backend
+            .api<ThreadsInbox>(repo.path, "GET", threadsPath)
+            .then((threads) => patchData(repo.path, { threads }))
+            .catch(() => undefined);
         }
         // While an agent writes pages, check every few seconds which are done.
         const progressPath = repoPath(d, "/wiki-progress");

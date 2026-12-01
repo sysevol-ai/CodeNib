@@ -1651,3 +1651,163 @@ button.sb-service:hover {
   color: var(--area-5);
   font-weight: 600;
 }
+
+/* ---- A task's pane: what the agent did, in its worktree ---------------- */
+
+.task-pane {
+  margin: 8px 24px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sheet);
+}
+
+.tp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+
+.tp-head > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tp-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tp-sub {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tp-body {
+  border-top: 1px solid var(--line-soft);
+  padding: 8px 12px 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.tp-events {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 200px;
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+}
+
+.tp-event {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.tp-icon svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--muted-ink);
+}
+
+.tp-event[data-kind="edit"] .tp-icon svg {
+  color: var(--area-2);
+}
+
+.tp-event[data-kind="error"] {
+  color: var(--danger);
+}
+
+.tp-event[data-kind="you"] .tp-text {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tp-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tp-verb {
+  color: var(--muted-ink);
+}
+
+.tp-pages {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.tp-empty {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.tp-compose {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.tp-compose textarea {
+  min-height: 40px;
+  font-size: 13px;
+}
+
+.tp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.tp-spacer {
+  flex: 1;
+}
+
+.thread-draft {
+  align-items: flex-start;
+  cursor: default;
+}
+
+.thread-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.thread-actions {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+
+.sb-sub .co-row > .co-name[data-task="yes"] {
+  font-family: inherit;
+  font-size: 13px;
+}
