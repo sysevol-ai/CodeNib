@@ -156,6 +156,26 @@ jobs:
       - name: Run the app's own CodeNib on a repository
         run: desktop/scripts/smoke-bundle.sh desktop/src-tauri/target/release/bundle/macos/CodeNib.app
 
+      # The app's window is a WKWebView; Playwright's WebKit on macOS is that
+      # engine. The window runs against the app's own CodeNib on a small
+      # repository with a changed worktree.
+      - name: Check the window in WebKit
+        run: |
+          npx --prefix web playwright install webkit
+          APP=desktop/src-tauri/target/release/bundle/macos/CodeNib.app
+          PLAYWRIGHT_FROM="$PWD/web/package.json" ENGINES=webkit \
+            desktop/app/tools/window-check.sh "$RUNNER_TEMP/window" \
+            "$APP/Contents/Resources/python/bin/python3.12" -m codenib
+
+      - name: Upload the window screenshots
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: CodeNib-window-webkit
+          path: ${{ runner.temp }}/window/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Notarize and staple the app and its disk image
         id: notarize
         if: env.DEVELOPER_ID == 'true'

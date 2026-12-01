@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Open the built window against a real `codenib wiki` on a small repository
+# with a changed worktree, and check the workbench's screens in a browser:
+# the checkouts, a worktree's changes on its pages and on the Map, a new
+# worktree, hosts, and adding a repository on a host. On macOS, with
+# ENGINES=webkit, this is the engine the app's own window uses.
+#
+#   desktop/app/tools/window-check.sh <out-dir> [codenib command...]
+#
+# The command defaults to `codenib`; CI passes the app's own Python
+# (`.../python3.12 -m codenib`). ENGINES and SCHEMES pass to check.mjs;
+# PLAYWRIGHT_FROM names a package.json whose node_modules has Playwright.
+set -euo pipefail
+
+OUT="$(mkdir -p "${1:?usage: window-check.sh <out-dir> [codenib command...]}" && cd "$1" && pwd)"
+shift
+if [[ $# -gt 0 ]]; then CODENIB=("$@"); else CODENIB=(codenib); fi
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="$(cd "$HERE/.." && pwd)"
+WORK="$(mktemp -d)"
+PIDS=()
+cleanup() {
+  for pid in "${PIDS[@]}"; do
+    kill -INT "$pid" 2>/dev/null || true
+  done
+  for pid in "${PIDS[@]}"; do
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    pkill -KILL -P "$pid" 2>/dev/null || true
+    kill -KILL "$pid" 2>/dev/null || true
+  done
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+git_() { git -c user.name=check -c user.email=check@example.invalid "$@"; }
+
+# A small shop with docs, and a worktree that changes one function.
+REPO="$WORK/shop"
+mkdir -p "$REPO/shop" "$REPO/docs" "$WORK/front"
+printf '<!doctype html><title>check</title>\n' > "$WORK/front/index.html"
+cat > "$REPO/shop/pricing.py" <<'PY'
+"""Prices and discounts."""
+
+PRICES = {"apple": 3, "pear": 4}
+
+
+def price_of(sku):
+    """The price of one item."""
+    return PRICES.get(sku, 0)
+
+
+def discount(total, code):
+    """A total after a discount code."""
+    if code == "HALF":
+        return total / 2
+    return total
+PY
+cat > "$REPO/shop/checkout.py" <<'PY'
+"""Paying for a cart."""
+
+from shop.pricing import discount, price_of
+
+
+def checkout(items, code=None):
+    """Charge the customer for the items."""
+    total = sum(price_of(sku) for sku in items)
+    if code:
+        total = discount(total, code)
+    return round(total, 2)
+PY
+touch "$REPO/shop/__init__.py"
+printf '# Shop\n\nPrices in `shop/pricing.py`, paying in `shop/checkout.py`.\n' > "$REPO/README.md"
+printf '# Pricing\n\nPrices live in `shop/pricing.py`; `discount()` takes a code.\n\n## Coupons\n\nCoupons come from `shop/coupons.py`.\n' > "$REPO/docs/pricing.md"
+git_ -C "$REPO" init -q -b main
+git_ -C "$REPO" add .
+git_ -C "$REPO" commit -qm init
+TREE="$WORK/shop-tax"
+git_ -C "$REPO" worktree add -q -b feat/tax "$TREE"
+python3 - "$TREE/shop/pricing.py" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+p.write_text(p.read_text().replace(
+    '        return total / 2\n',
+    '        return total / 2\n    if code == "TENOFF":\n        return total * 0.9\n'))
+PY
+git_ -C "$TREE" commit -qam "Add TENOFF"
+
+# The service, on any free ports; its log carries the API port and the key.
+LOG="$WORK/wiki.log"
+CODENIB_HOME="$WORK/state" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
+  "${CODENIB[@]}" wiki "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$LOG" && break
+  kill -0 "${PIDS[0]}" 2>/dev/null || { cat "$LOG"; echo "codenib wiki exited early" >&2; exit 1; }
+  sleep 1
+done
+API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$LOG" | grep -o '[0-9]*$' | head -1)"
+KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$LOG" | head -1 | cut -d= -f2)"
+[[ -n "$API" && -n "$KEY" ]] || { cat "$LOG"; echo "no API port or session key" >&2; exit 1; }
+
+# What the app process would answer for checkouts, changes and hosts.
+python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
+import json, subprocess, sys
+repo, tree, out = sys.argv[1:]
+git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout
+head = git("-C", repo, "rev-parse", "HEAD").strip()
+base = git("-C", tree, "merge-base", "HEAD", head).strip()
+patch = git("-C", tree, "diff", "-U0", "--no-renames", base, "--", ".")
+files = git("-C", tree, "diff", "--name-only", base).split()
+row = lambda key, branch, kind, **more: {"key": key, "host": more.get("host", "This Mac"), "alias": more.get("alias"),
+    "path": key.split(":", 1)[-1], "branch": branch, "head": head[:12], "kind": kind, "task": None,
+    "dirty": more.get("dirty", 0), "clone": more.get("clone", repo), "error": more.get("error")}
+checkouts = {repo: [
+    row(repo, "main", "source"),
+    row(tree, "feat/tax", "worktree", dirty=1),
+    row("build-box:/srv/shop", "main", "clone", host="build-box", alias="build-box", clone="build-box:/srv/shop"),
+]}
+changes = {
+    tree: {"need_fetch": False, "merge_base": base, "patch": patch, "truncated": False, "files": files, "moved": []},
+    "build-box:/srv/shop": {"need_fetch": True, "merge_base": "", "patch": "", "truncated": False, "files": [], "moved": []},
+}
+hosts = [{"alias": "build-box", "added": True, "codenib_command": None, "probed": True, "reachable": True,
+          "error": None, "version": "codenib 0.2.7", "git": True, "herdr": True,
+          "agents": [{"id": "claude-code", "installed": True, "signed_in": True, "detail": None}]}]
+with open(out, "w") as handle:
+    handle.write(f"window.__MOCK_CHECKOUTS__ = {json.dumps(checkouts)};\n")
+    handle.write(f"window.__MOCK_CHANGES__ = {json.dumps(changes)};\n")
+    handle.write(f"window.__MOCK_HOSTS__ = {json.dumps(hosts)};\n")
+PY
+
+PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+(cd "$APP_DIR" && exec python3 tools/preview.py "$PORT") >"$WORK/preview.log" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
+
+STEPS="$(python3 - "$REPO" "$TREE" <<'PY'
+import json, sys
+repo, tree = sys.argv[1:]
+print(json.dumps([
+    {"name": "1-source", "local": {"kind": "page", "repo": repo, "page": "overview"}, "reload": True,
+     "wait": ".article", "settle": 1500},
+    {"name": "2-worktree", "click": '.co-row[data-kind="worktree"]', "wait": ".checkout-banner .cb-chip", "settle": 1500},
+    {"name": "3-doc-page", "local": {"kind": "page", "repo": repo, "page": "doc--docs-pricing"}, "reload": True,
+     "wait": ".doc-health", "settle": 1000},
+    {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner.is-warn", "settle": 800},
+    {"name": "5-new-worktree", "click": ".co-add", "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
+    {"name": "6-close", "press": "Escape", "settle": 300},
+    {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800},
+    {"name": "8-close", "press": "Escape", "settle": 300},
+    {"name": "9-add-on-host", "click": "text=Add a folder", "wait": ".add-dialog", "settle": 400},
+    {"name": "10-host-tab", "click": ".segment >> text=On a host", "wait": "#host-alias", "settle": 600},
+]))
+PY
+)"
+REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"port\":$API,\"session\":\"$KEY\"}]"
+(cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
+  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT")
