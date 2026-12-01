@@ -17,12 +17,17 @@ sit in the margin beside the words they are about; proposed paragraphs and
 code changes wait in the Inbox until you accept or discard them. Each file
 lists the pages that cite it, as each page links to the code it cites.
 
+A repository is one entry however many checkouts it has. Its Wiki is built
+once, on one checkout (the Wiki source); every other checkout, whether a
+worktree, a task's worktree or another clone on this Mac or on a machine you
+reach over SSH, is listed under it and shows how it differs from the Wiki.
+
 For each repository the app runs `codenib wiki` in the background, started
-when you first open it and stopped when the app quits. Everything stays on
-your Mac: the services listen on `127.0.0.1`, the window reaches them only
-through the app (which holds their session keys), notes and tasks are files
-under `.codenib/` in the repository, and tasks run on your own agent's
-sign-in.
+when you first open it and stopped when the app quits (on a host it keeps
+running; see [Hosts](#hosts)). Everything stays on your own machines: the
+services listen on `127.0.0.1`, the window reaches them only through the app
+(which holds their session keys), notes and tasks are files under `.codenib/`
+in the checkout, and tasks run on your own agent's sign-in.
 
 The app carries its own CodeNib: a relocatable Python with this checkout's
 CodeNib installed, so a Mac needs nothing else. Questions and changes still
@@ -46,6 +51,57 @@ Terminal has App Management access (System Settings, then Privacy & Security,
 then App Management); without it macOS answers "Operation not permitted".
 Alternatively, clear the flag on the download before copying the app:
 `xattr -d com.apple.quarantine ~/Downloads/CodeNib*.dmg`.
+
+## Checkouts and worktrees
+
+Under each repository the sidebar lists its checkouts:
+
+- **Wiki source**: the checkout the Wiki is built on, marked *Wiki*.
+- **Worktrees**: every worktree `git worktree list` knows, including ones
+  you made in a terminal or another tool.
+- **Task worktrees**: a change you asked the agent for runs in a worktree of
+  its own, on the branch `codenib/task-<id>`, listed with the task's state.
+- **Clones**: other clones of the same repository, here or on a host.
+
+The app knows a repository by its origin address (`git@github.com:a/b.git`
+and `https://github.com/a/b` are the same repository), or, without one, by
+its first commit. Adding a folder that is another checkout of a repository
+already in CodeNib joins that repository instead of starting a second Wiki.
+
+Choose a checkout to read the Wiki as it applies to that checkout. A banner
+says which files it changed since it branched from the Wiki's commit and which
+pages explain that code; paragraphs and sources citing a changed line are
+marked, and so are the areas on the Map. A file the Wiki's branch also changed
+since then is matched by file, not by line, since its line numbers moved. When
+a clone lacks the Wiki's commit, the banner offers to fetch it.
+
+**New worktree** (the + beside *Checkouts*) makes one on a new or existing
+branch in `~/CodeNib/worktrees/<owner>/<repo>/<branch>`. Right-click a
+checkout to open it in Terminal, show it in Finder, remove a worktree (its
+branch stays), or build the Wiki there instead. Notes, tasks and page edits
+live in each checkout's `.codenib/`, so they stay with the old Wiki source.
+
+## Hosts
+
+A repository, or one of its clones, can live on a machine you reach over
+SSH. **Accounts**, then **Hosts**, lists the hosts in `~/.ssh/config`; add
+one and CodeNib checks what it has: git, CodeNib, and whether Claude Code or
+Codex is installed and signed in there. **Install CodeNib** opens Terminal on
+the install command for that host. If CodeNib runs there by another command,
+such as a virtual environment's, enter it instead.
+
+To add a repository on a host, choose **Add a repository**, then **On a
+host**, pick the host and enter the checkout's absolute path. The app uses
+your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
+asks for a password; one shared connection per host serves every command.
+
+A Wiki source on a host runs `codenib wiki --port 0 --api-port 0` there,
+detached from the SSH session, so it keeps working, and its tasks keep
+running, while this Mac sleeps. The app reads the service's address from its
+log (under `~/.codenib/app/` on the host) and forwards a local port to it on a
+connection of its own. If that connection drops, the repository says so and
+**Try again** reconnects to the running service. Removing the repository, or
+**Restart CodeNib for it**, stops the service on the host.
 
 ## Accounts
 
@@ -80,6 +136,10 @@ npm --prefix app ci    # the window's own frontend
 npm run tauri dev      # run the app
 npm run build          # build CodeNib.app and the disk image
 cargo test --manifest-path src-tauri/Cargo.toml
+# git, ssh and a Wiki on a host, against a real SSH server you name (and,
+# with CODENIB_TEST_REMOTE_CODENIB=<command>, starting CodeNib there):
+CODENIB_TEST_SSH_CONFIG=~/.ssh/config CODENIB_TEST_SSH_HOST=<alias> \
+  cargo test --manifest-path src-tauri/Cargo.toml works_over_ssh
 # against the real GitHub and the agents on this Mac, with your sign-ins:
 cargo test --manifest-path src-tauri/Cargo.toml --test live -- --ignored --nocapture
 scripts/smoke-bundle.sh src-tauri/target/release/bundle/macos/CodeNib.app
@@ -92,6 +152,8 @@ uses a `codenib` on your login shell's `PATH` instead.
 | --- | --- |
 | `app/` | The window: React, Tailwind and shadcn/ui in the Paper and Ink look |
 | `src-tauri/src/lib.rs` | Saved repositories, one `codenib wiki` per repository, and the `api` command that forwards the window's requests |
+| `src-tauri/src/workbench.rs` | Plain git and ssh: a repository's identity, its worktrees, how a checkout differs from the Wiki's commit, `~/.ssh/config` hosts, and the scripts that run CodeNib on a host. No Tauri, so its tests run anywhere |
+| `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
