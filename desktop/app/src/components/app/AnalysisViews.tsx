@@ -16,7 +16,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
 import { hueFor } from "@/lib/areas";
 import { agentName, flattenPages, type Source } from "@/lib/model";
-import { repoPath, useStore } from "@/lib/store";
+import { repoPath, useStore, viewCheckout } from "@/lib/store";
 import { useAreas } from "@/lib/useAreas";
 import { BOX_H, routeMap, type MapBox, type MapColumn, type MapLink } from "@/lib/mapRoute";
 import { cn } from "@/lib/utils";
@@ -204,10 +204,10 @@ function AreaMap({ columns, links, onOpen }: { columns: MapColumn[]; links: MapL
             key={box.id}
             type="button"
             data-map={box.id}
-            className={cn("map-area", box.here && "is-here")}
+            className={cn("map-area", box.here && "is-here", box.changed && "is-changed")}
             style={{ "--hue": box.hue, left: x, top: y, width: map.boxW, height: BOX_H } as CSSProperties}
             onClick={() => onOpen(box)}
-            title={box.title}
+            title={box.changed ? `${box.title}: this checkout changed code here` : box.title}
           >
             <span className="map-area-title">
               <span className="area-mark" aria-hidden="true" />
@@ -286,7 +286,12 @@ function PageCalls({ repo, pageId }: { repo: string; pageId: string }) {
 }
 
 export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
-  const { data, go, repos } = useStore();
+  const { data, go, repos, overlays, view: shown } = useStore();
+  const checkout = viewCheckout(shown);
+  const overlayState = checkout ? overlays[checkout] : undefined;
+  const changed = overlayState?.status === "ready" ? overlayState.overlay : null;
+  const changedPages = new Set((changed?.pages ?? []).map((p) => p.id));
+  const changedFiles = new Set(changed?.files ?? []);
   const d = data[repo];
   const name = repos.find((r) => r.path === repo)?.name ?? "";
   const outline = useFetch<{
@@ -312,6 +317,7 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
         hue: hueFor(a.id, outlineIds),
         page: a.id,
         here: a.id === pageId,
+        changed: changedPages.has(a.id),
       }));
       // Two areas a column keeps names readable.
       const columns: MapColumn[] = [];
@@ -341,6 +347,7 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
             hue: ofFile(f.file).hue,
             page: pageOf(f.file),
             here: false,
+            changed: changedFiles.has(f.file),
           }));
         return {
           head: { title: area.title, meta: `${area.files.length} files`, hue: ofFile(area.files[0]).hue },
@@ -365,7 +372,7 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
       })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outline.value, modules.value, derived, name, pageId, ofFile, outlineIds.join(","), modulePages.length]);
+  }, [outline.value, modules.value, derived, name, pageId, ofFile, outlineIds.join(","), modulePages.length, changed]);
 
   if (outline.loading || (!outline.value?.available && modules.loading)) return <Empty title="Map.">Reading the index…</Empty>;
   if (!view)
@@ -388,7 +395,7 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
       <AreaMap
         columns={view.columns}
         links={view.links}
-        onOpen={(box) => box.page && go({ kind: "page", repo, page: box.page })}
+        onOpen={(box) => box.page && go({ kind: "page", repo, page: box.page, checkout })}
       />
       <PageCalls repo={repo} pageId={pageId} />
     </div>

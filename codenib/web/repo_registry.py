@@ -745,6 +745,20 @@ class RepoBundle:
         with self._code_graph_lock:
             return self._load_code_graph()
 
+    def loaded_code_graph(self) -> Optional[CodeGraph]:
+        """The symbol graph if an earlier call loaded it; this never loads it.
+
+        For optional enrichment on a fast path, such as linking repository
+        documents while the page tree is served, which must not pay for the
+        first load. None while a load is still running.
+        """
+
+        if self._code_graph_lock.locked() or not getattr(
+            self, "_code_graph_loaded", False
+        ):
+            return None
+        return getattr(self, "_code_graph", None)
+
     def _load_code_graph(self) -> Optional[CodeGraph]:
         if self.source_reader is None and _manifest_requires_authenticated_source(
             self.manifest

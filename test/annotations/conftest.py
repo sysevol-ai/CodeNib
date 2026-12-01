@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-FAKE_AGENT = textwrap.dedent("""
+FAKE_AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
 
@@ -49,7 +50,8 @@ FAKE_AGENT = textwrap.dedent("""
                       "usage": {"input_tokens": 100, "cache_read_input_tokens": 50,
                                 "output_tokens": 20},
                       "total_cost_usd": 0.01, "num_turns": 3, "duration_ms": 1200}))
-    """)
+    """
+)
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -59,6 +61,15 @@ def _git(repo: Path, *args: str) -> str:
         capture_output=True,
         text=True,
     ).stdout
+
+
+@pytest.fixture(autouse=True)
+def _task_worktrees(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Change tasks put their worktrees here, never under the real home."""
+
+    root = tmp_path / "worktrees"
+    monkeypatch.setenv("CODENIB_TASK_WORKTREES", str(root))
+    return root
 
 
 @pytest.fixture

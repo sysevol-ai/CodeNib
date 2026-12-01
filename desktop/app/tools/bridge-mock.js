@@ -20,6 +20,10 @@
   const view = (r) => ({
     path: r.path,
     name: r.remote || r.name,
+    id: r.id || null,
+    host: r.path.startsWith("/") ? "This Mac" : r.path.split(":")[0],
+    alias: r.path.startsWith("/") ? null : r.path.split(":")[0],
+    clones: r.clones || [],
     analysis: r.analysis,
     generate: !!r.writer,
     writer: r.writer || null,
@@ -43,8 +47,43 @@
     },
     window.__MOCK_ACCOUNTS__ || {},
   );
+  // Checkouts and hosts: window.__MOCK_CHECKOUTS__ = { repoPath: [CheckoutView] },
+  // __MOCK_CHANGES__ = { checkoutKey: Changes }, __MOCK_HOSTS__ = [HostView].
+  const checkouts = window.__MOCK_CHECKOUTS__ || {};
+  const changes = window.__MOCK_CHANGES__ || {};
+  const hosts = window.__MOCK_HOSTS__ || [];
+  const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
   const commands = {
-    setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true }),
+    checkouts: ({ repo }) => checkouts[repo] || [sourceOf(repo)],
+    checkout_changes: ({ checkout }) =>
+      changes[checkout] || { need_fetch: false, merge_base: "", patch: "", truncated: false, files: [], moved: [] },
+    fetch_checkout: () => null,
+    add_worktree: ({ repo, branch }) => {
+      const key = `/Users/me/CodeNib/worktrees/${branch.replace(/\//g, "-")}`;
+      (checkouts[repo] = checkouts[repo] || [sourceOf(repo)]).push({ ...sourceOf(repo), key, path: key, branch, kind: "worktree" });
+      return key;
+    },
+    remove_worktree: ({ repo, checkout }) => {
+      checkouts[repo] = (checkouts[repo] || []).filter((c) => c.key !== checkout);
+      return null;
+    },
+    open_terminal: () => null,
+    set_wiki_source: ({ repo }) => view(repos.find((r) => r.path === repo)),
+    hosts: () => hosts.map((h) => ({ ...h, probed: false })),
+    probe_host: ({ alias }) => hosts.find((h) => h.alias === alias) || { alias, added: false, codenib_command: null, probed: true, reachable: false, error: "ssh: Could not resolve hostname", version: null, git: false, agents: [] },
+    add_host: ({ alias }) => {
+      const h = hosts.find((x) => x.alias === alias);
+      if (h) h.added = true;
+      return hosts;
+    },
+    remove_host: ({ alias }) => {
+      const h = hosts.find((x) => x.alias === alias);
+      if (h) h.added = false;
+      return hosts;
+    },
+    install_on_host: () => null,
+    setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true, herdr: window.__MOCK_HERDR__ ?? "/opt/homebrew/bin/herdr" }),
+    open_in_herdr: () => null,
     repositories: () => repos.map(view),
     pick_folder: () => window.__MOCK_PICK__ || null,
     start_repository: ({ path }) => view(repos.find((r) => r.path === path)),

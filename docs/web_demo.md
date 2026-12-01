@@ -372,6 +372,9 @@ Environment overrides are:
 | `embedding_model` / `embedding_base_url` / `embedding_api_key` | `CODENIB_EMBEDDING_MODEL` / `CODENIB_EMBEDDING_BASE_URL` / `CODENIB_EMBEDDING_API_KEY` | Embedding model plus the endpoint and credential for the remote provider |
 | `edge_labels` | `CODENIB_EDGE_LABELS` | Opt-in LLM-written edge phrases in the graph view (off by default; each first-seen edge costs one small LLM call, then cached) |
 | `edge_label_model` | `CODENIB_EDGE_MODEL` | Optional cheaper model for the short edge-label calls |
+| `wiki_doc_outline` | `CODENIB_WIKI_DOC_OUTLINE` | Plan the outline around the repository's own documents (on for a new local Wiki, off for one already written) |
+| `wiki_doc_evidence` | `CODENIB_WIKI_DOC_EVIDENCE` | Let the page writer cite document sections as `D#` evidence (off; a blind comparison showed no gain) |
+| `github_wiki` / `github_wiki_path` | — | Read the project's GitHub Wiki as documents: fetched in the background, or from a local clone (off by default) |
 
 The manifest's embedding route is authoritative when the service reopens a
 vector view. Runtime configuration may provide its credential, but cannot swap
@@ -453,6 +456,7 @@ The backend exposes (all under `/api`):
 | `GET /api/repos` | Repo list (each carries `capabilities`, e.g. `codemap`, plus `incremental` cost stats for repos with a commit window) |
 | `GET /api/repos/{id}/wiki` | Wiki page tree |
 | `GET /api/repos/{id}/wiki/{page}` | A wiki page (markdown + citations) |
+| `GET /api/repos/{id}/docs/health` | Repository documents' links to code and broken references ([details](#repository-docs-in-the-wiki)) |
 | `GET /api/repos/{id}/wiki/{page}/graph` | The page's subsystem graph (view over the symbol graph) |
 | `GET /api/repos/{id}/commits` | Commit window for the graph view, newest first (`available: false` without a prebuilt window) |
 | `GET /api/repos/{id}/codemap` | Dependency subgraph around a symbol (`symbol`, `direction`, `depth`, `max_nodes`, `commit`) |
@@ -478,6 +482,64 @@ rejected input so oversized prompts are not reflected back to clients.
 The `/commits` endpoint and the `commit` parameter are served from per-commit
 graph snapshots — see [Per-commit graph snapshots](#per-commit-graph-snapshots)
 below.
+
+### Local tasks over HTTP
+
+A Wiki that `codenib wiki` started on your machine also serves the routes a
+client such as the CodeNib app uses to run change tasks and show the threads
+inbox. Each request needs the session key in the `X-CodeNib-Session` header
+and a loopback `Host`, as the annotation routes do; without a local session
+they answer 404.
+
+A change task works in `~/CodeNib/worktrees/<owner>/<repo>/<task id>`
+(`CODENIB_TASK_WORKTREES` moves the root; `<owner>/<repo>` comes from a
+GitHub `origin`, else the checkout's folder name) on the branch
+`codenib/task-<id>`. The task's JSON records `worktree`, `branch` and `base`
+(the commit it started from), `session` (the agent's saved session) and
+`pull_request`; `worktree` and `branch` are empty once removed. Task files
+written before these fields existed load with them empty.
+
+| Route | Does |
+|---|---|
+| `GET /api/repos/{id}/tasks/{task}/events?after=N` | What the agent did after event `N`: `{"events": [...], "done": bool, "status"}`, at most 500 events a page |
+| `POST /api/repos/{id}/tasks/{task}/messages` | `{"text"}`: continue a change's session in its worktree; the task runs again, then waits for review |
+| `POST /api/repos/{id}/tasks/{task}/accept` | `{"mode", "hunks"}`: `mode` is `apply` (the default, as before), `merge` or `pull_request`; `hunks` goes only with `apply` |
+| `POST /api/repos/{id}/tasks/{task}/reject` | `{"hunks": [...], "keep_branch": false}`: discard hunks; once all are decided the worktree goes, and the branch unless kept |
+| `DELETE /api/repos/{id}/tasks/{task}/worktree?delete_branch=false` | Remove a parked task's worktree; its status stays |
+| `GET /api/repos/{id}/threads/inbox` | `{"available", "repo", "tickets": [...], "drafts": [...]}` from `codenib threads`; reading it moves no cursor and claims no lease |
+| `POST /api/repos/{id}/threads/drafts/{draft}/discard` | Drop a waiting reply or question |
+| `POST /api/repos/{id}/threads/drafts/{draft}/send` | Post a reply draft as a comment with your GitHub token (`GH_TOKEN`, else `gh auth token`) |
+
+An event is one line of the task's `events.jsonl`:
+
+```json
+{"seq": 4, "at": "2026-11-30T10:00:02Z", "kind": "edit", "path": "src/calc.py",
+ "pages": [{"id": "math", "title": "Math helpers"}]}
+```
+
+`kind` is `read` (a file, or a search with the query in `text`), `edit`,
+`run` (`command`), `text` (what the agent said on the way), `result` (the
+answer a run ended with), `error`, or `you` (a follow-up message). Paths are
+relative to the repository. `read` and `edit` events list the Wiki pages that
+cite their file. Poll with `after` set to the last `seq` you have until `done`
+is true.
+
+`accept` with `merge` commits everything in the worktree on the task's branch
+and runs `git merge --no-ff --no-edit` in your checkout. A checkout with
+uncommitted changes to tracked files, a detached `HEAD`, or a conflict
+answers 409 and changes nothing; on success the worktree and the merged
+branch are removed and the task records `diff.merged` and
+`diff.merged_into`. `pull_request` pushes the branch with
+`git push -u origin` and runs `gh pr create --fill --head <branch>` (with
+`--base` set to the checkout branch's upstream); without `gh`, `pull_request`
+is GitHub's compare page. The worktree stays, so a follow-up and a second
+`pull_request` update it. The hosted Wiki answers 409 to `merge`,
+`pull_request`, messages and worktree removal.
+
+A ticket is `{"id", "title", "thread", "url", "unread", "updated", "state",
+"kind"}` and a draft `{"id", "ticket", "thread", "url", "kind", "text",
+"created", "status", "reason"}`, both newest first. A repository without a
+thread store answers `{"available": false, "tickets": [], "drafts": []}`.
 
 ## 3. Launch the frontend
 
@@ -785,6 +847,76 @@ pages after changing provider settings, run the bounded prewarmer with
 `--retry-degraded-now`; healthy pages remain cached. A deliberate prompt or
 index identity change selects new cache entries without deleting unrelated
 healthy content.
+
+### Repository docs in the Wiki
+
+A local Wiki treats the repository's own documents as the authority on what
+the code is for and how to use it, and the code as the authority on what it
+does. Generated pages fill in what the documents leave out; they are a cited
+view, never a replacement for a document.
+
+The Wiki reads the README, the files under `docs/` (in `mkdocs.yml` nav order
+when there is one), root guides such as `ARCHITECTURE.md`, `DESIGN.md` and
+`CONTRIBUTING.md`, and the READMEs of source packages, in Markdown, MDX or
+reStructuredText. `AGENTS.md` and `CLAUDE.md` are instructions for coding
+agents rather than reading material, so they are not pages; the service hands
+them to agent prompts instead.
+
+- **Each section links to its code.** A path, a qualified name, an import or a
+  call in an example, or a command of the repository's own programs becomes a
+  link from that section to the file or definition, found through the index
+  the Wiki already has. A document page lists these links among its sources.
+- **Only certain breakage is reported.** A path to a missing file in a
+  directory the repository has, a module member its file never mentions, or a
+  relative link to a missing file is flagged on its line, with an anchor a
+  change request can sit on. A name the index does not know is not flagged,
+  because it may belong to another project, and neither is code that merely
+  changed under a document: in an earlier test that signal did not predict
+  wrong statements.
+- **Documents sit beside the pages about the same code.** A document belongs
+  to the Wiki area whose pages cite most of the code it links to, each page
+  lists its related documents, and the page tree reports the areas and cited
+  files no document covers.
+- **A generated page can become a document.** Promoting a page creates an
+  ordinary change request asking your coding agent to write it into
+  `docs/<page>.md`, checked against the code; you review the diff like any
+  other change.
+
+Two further uses of the documents were measured, on Flask and Requests with
+blind raters, before deciding their defaults:
+
+- **`wiki_doc_outline` is on for a new local Wiki.** The outline then follows
+  how the project's own documents are organised. On Requests it kept the
+  sessions and transport adapters that the code-only outline left out; on
+  Flask it added configuration. A Wiki already written keeps its code-only
+  outline, since switching would rewrite every page; the choice is recorded
+  once in the Wiki's `doc_outline.json`, and `CODENIB_WIKI_DOC_OUTLINE`
+  overrides it.
+- **`wiki_doc_evidence` stays off.** Giving the page writer the document
+  sections as `D#` evidence made no measurable difference in a blind
+  comparison of six page pairs (two preferred each way, two ties; 3 wrong
+  claims in 78 checked with documents, 5 in 90 without), and once the request
+  to point out disagreements produced a disagreement that does not exist.
+  `scripts/wiki_doc_evidence_ab.py` repeats the comparison.
+
+A project's GitHub Wiki can join the documents: set `github_wiki_path` to a
+local clone of `<repo>.wiki`, or set `github_wiki: true` to fetch it from
+GitHub in the background (at most hourly, without credentials; a missing or
+private wiki is skipped). Its pages carry the source `github_wiki` and the
+commit they were read at.
+
+??? note "API reference"
+
+    | Endpoint | Returns |
+    |---|---|
+    | `GET /api/repos/{id}/wiki` | Adds `source`, `area` and `pages` to each entry of `docs`, `docs` (related document ids) to every page, and `coverage` (`areas`, `undocumented_areas`, `files`, `undocumented_files`) |
+    | `GET /api/repos/{id}/wiki/doc--<path>` | A document page: its own citation first, then `doc_link` citations (1-based lines of the linked code), and `doc_health` with per-section link counts and `broken` entries (`kind`, `text`, `reason`, `doc_line`, `request`, `anchor`) |
+    | `GET /api/repos/{id}/docs/health` | Every document's links and breakage |
+    | `GET /api/repos/{id}/docs/conventions` | `AGENTS.md` and `CLAUDE.md` files with their `scope` and text |
+    | `POST /api/repos/{id}/pages/{page}/promote` | Creates the change request (`path`, `send`, `agent` are optional) and its task |
+
+    All but `promote` answer only when repository docs are on (a local
+    Wiki); `promote` needs the local session like other annotation routes.
 
 ### No more Mermaid
 

@@ -46,6 +46,14 @@ from ..repository_filters import repository_path_is_visible
 from ..repository_source_selection import RepositorySourceSelection
 from ..source_fingerprint import RepositoryChangedError
 from ..wiki import WikiBuilder
+from ..wiki.doc_grounding import (
+    DocGrounder,
+    doc_health,
+    doc_link_citations,
+    read_repository_file,
+    repository_file_exists,
+    walk_files,
+)
 from ..wiki.flowchart import drop_flow_duplicate_interactions, qualify_flow_caption
 from ..wiki.media_context import visual_document_contexts
 from ..wiki.media_evidence import build_media_evidence_pack
@@ -57,14 +65,15 @@ from ..wiki.media_generation import (
 )
 from ..wiki.media_storage import load_multimodal_knowledge_bundle
 from ..wiki.narrator import Narrator
-from ..wiki.repo_docs import doc_page, find_docs, is_doc_id
+from ..wiki.repo_docs import doc_page, find_docs, is_doc_id, mkdocs_site
 from ..wiki.repository_visuals import attach_repository_visual, discover_overview_visual
 from ..wiki.sqlite_store import SQLiteWikiStore
 from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import walk_narration, wiki_revise
+from . import overlay as wiki_overlay
+from . import threads_inbox, walk_narration, wiki_revise
 from .card_summary import card_summary
 from .config import load_config
 from .experience import router as experience_router
@@ -277,6 +286,7 @@ async def lifespan(app: FastAPI):
         app.state.commit_windows = {}
         app.state.wiki_media_pages = {}
         app.state.overview_visuals = {}
+        app.state.doc_groundings = {}
         # Shared LLM narrator for DeepWiki-style prose; cached on disk, fails soft
         # to templated text when no model/creds are available.
         app.state.narrator = _wiki_narrator(config)
@@ -345,6 +355,8 @@ app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
 app.include_router(wiki_annotations.router)
+app.include_router(wiki_overlay.router)
+app.include_router(threads_inbox.router)
 app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 
@@ -527,6 +539,7 @@ _GENERATION_CACHES = (
     "commit_windows",
     "wiki_media_pages",
     "overview_visuals",
+    "doc_groundings",
 )
 _SINGLE_FLIGHT_GUARD = threading.Lock()
 _SINGLE_FLIGHT_LOCKS: dict[str, threading.Lock] = {}
@@ -614,6 +627,7 @@ def _wiki(repo_id: str, bundle=None):
             if store is None:
                 store = SQLiteWikiStore(Path(wiki_cache) / "wiki.sqlite3")
                 app.state.wiki_store = store
+            docs_on = bool(getattr(config, "repo_docs", False))
             return AgentWiki(
                 bundle,
                 config.wiki_generation_model,
@@ -623,6 +637,11 @@ def _wiki(repo_id: str, bundle=None):
                 api_key=config.wiki_generation_api_key,
                 story_review=os.environ.get("CODENIB_WIKI_STORY_REVIEW", "1").strip()
                 not in {"0", "false", "no", "off"},
+                doc_outline=docs_on
+                and bool(getattr(config, "wiki_doc_outline", False)),
+                doc_evidence=docs_on
+                and bool(getattr(config, "wiki_doc_evidence", False)),
+                repo_docs=partial(_grounded_docs, repo_id, bundle),
             )
         return WikiBuilder(bundle, narrator=getattr(app.state, "narrator", None))
 
@@ -1099,6 +1118,272 @@ def _repo_docs_enabled() -> bool:
     return bool(getattr(load_config(), "repo_docs", False))
 
 
+def _repository_file_list(bundle) -> frozenset[str]:
+    """Every file of the checkout: the indexed commit's tree and the index's own."""
+
+    repo_dir = str(bundle.entry.repo_dir)
+    commit = str(getattr(bundle.entry, "base_commit", "") or "")
+    paths = git_tree_paths(repo_dir, commit) if commit else None
+    if paths is None:
+        paths = frozenset(walk_files(repo_dir))
+    reader = getattr(bundle, "source_reader", None)
+    indexed = getattr(reader, "file_paths", None) or frozenset()
+    return frozenset(paths) | frozenset(indexed)
+
+
+def _doc_grounder(repo_id: str, bundle, *, load_symbols: bool = True) -> DocGrounder:
+    """One grounder per bundle generation; it caches each document by content.
+
+    A document's links resolve against this generation's file list and symbol
+    index, so a new generation (an edit the working-tree follower indexed)
+    grounds documents afresh while an unchanged generation reuses its work.
+    Without *load_symbols* the symbol graph is used only if something already
+    loaded it, so the page tree never waits for a first graph load; names
+    then stay unlinked until it is loaded.
+    """
+
+    graph = None
+    try:
+        if load_symbols:
+            graph = bundle.code_graph()
+        else:
+            loaded = getattr(bundle, "loaded_code_graph", None)
+            graph = loaded() if callable(loaded) else None
+    except Exception:  # noqa: BLE001 - files and paths still resolve
+        graph = None
+
+    def build() -> DocGrounder:
+        repo_dir = str(bundle.entry.repo_dir)
+        symbols = None
+        try:
+            if graph is not None:
+                symbols = symbol_index(repo_id, graph)
+        except Exception:  # noqa: BLE001 - files and paths still resolve
+            symbols = None
+        try:
+            from .entrypoints import discover_entry_points
+
+            programs = {
+                str(entry.label): entry.path
+                for entry in discover_entry_points(repo_dir)
+                if entry.kind in {"binary", "script"}
+            }
+        except Exception:  # noqa: BLE001 - commands stay unresolved
+            programs = {}
+        nav, generated = mkdocs_site(repo_dir)
+        return DocGrounder(
+            _repository_file_list(bundle),
+            symbols=symbols,
+            read_file=read_repository_file(repo_dir),
+            file_exists=repository_file_exists(repo_dir),
+            programs=programs,
+            nav_paths=nav,
+            generated_docs=generated,
+            repo_dir=repo_dir,
+        )
+
+    fingerprint = "symbols" if graph is not None else "files"
+    return _generation_memo(
+        "doc_groundings", repo_id, repo_id, bundle, fingerprint, build
+    )
+
+
+def _ground_doc(
+    repo_id: str, bundle, doc, text: str, *, load_symbols: bool = True
+) -> dict:
+    return _doc_grounder(repo_id, bundle, load_symbols=load_symbols).ground(
+        doc.path,
+        text,
+        doc_id=doc.id,
+        source=getattr(doc, "source", "repository"),
+    )
+
+
+def _doc_text(bundle, doc) -> str | None:
+    root = Path(str(getattr(doc, "root", "") or bundle.entry.repo_dir))
+    try:
+        return (root / doc.path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+_github_wikis: dict[str, object] = {}
+_github_wikis_lock = threading.Lock()
+
+
+def _github_wiki(repo_id: str, bundle):
+    """The repository's GitHub Wiki source, when one is configured; else None.
+
+    ``github_wiki_path`` names a local clone to read as it is. Otherwise
+    ``github_wiki: true`` fetches ``<owner>/<repo>.wiki.git`` into the
+    service's data directory in the background.
+    """
+
+    from ..wiki.github_wiki import GithubWikiSource, wiki_remote
+
+    config = load_config()
+    local = str(getattr(config, "github_wiki_path", "") or "").strip()
+    enabled = bool(getattr(config, "github_wiki", False))
+    if not local and not enabled:
+        return None
+    with _github_wikis_lock:
+        found = _github_wikis.get(repo_id)
+        if found is None:
+            if local:
+                found = GithubWikiSource(clone=Path(local).expanduser())
+            else:
+                safe = re.sub(r"[^A-Za-z0-9_.-]", "_", repo_id)[:120] or "repo"
+                found = GithubWikiSource(
+                    clone=Path(os.path.abspath(config.data_dir)) / "github_wiki" / safe,
+                    url=wiki_remote(str(getattr(bundle.entry, "repo", "") or "")),
+                    fetch=True,
+                )
+            _github_wikis[repo_id] = found
+    return found
+
+
+def _doc_list(repo_id: str, bundle) -> list:
+    """The repository's documents, then its GitHub Wiki's pages if configured."""
+
+    docs = find_docs(Path(bundle.entry.repo_dir))
+    try:
+        source = _github_wiki(repo_id, bundle)
+        if source is not None:
+            docs = [*docs, *source.docs()]
+    except Exception as exc:  # noqa: BLE001 - an optional source never hides docs
+        logger.debug("GitHub Wiki pages unavailable: %s", exc)
+    return docs
+
+
+def _grounded_docs(repo_id: str, bundle) -> list[tuple]:
+    """Every document as ``(ref, text, grounding)``, for the Wiki writer."""
+
+    found = []
+    for doc in _doc_list(repo_id, bundle):
+        text = _doc_text(bundle, doc)
+        if text is not None:
+            found.append((doc.to_json(), text, _ground_doc(repo_id, bundle, doc, text)))
+    return found
+
+
+def _grounded_doc_page(repo_id: str, bundle, page_id: str) -> dict | None:
+    return doc_page(
+        Path(bundle.entry.repo_dir),
+        page_id,
+        _doc_list(repo_id, bundle),
+        grounding=partial(_ground_doc, repo_id, bundle),
+    )
+
+
+def _docs_health(repo_id: str, bundle) -> dict:
+    """Every document's links to code and its certain breakage."""
+
+    docs = _doc_list(repo_id, bundle)
+    reports = []
+    for doc in docs:
+        text = _doc_text(bundle, doc)
+        if text is None:
+            continue
+        grounded = _ground_doc(repo_id, bundle, doc, text)
+        health = doc_health(grounded)
+        reports.append(
+            {
+                **doc.to_json(),
+                "hash": health["hash"],
+                "links": health["links"],
+                "broken": health["broken"],
+                "sections": health["sections"],
+            }
+        )
+    return {
+        "available": True,
+        "docs": reports,
+        "broken": sum(len(report["broken"]) for report in reports),
+    }
+
+
+def _coverage_pages(repo_id: str, bundle) -> list[dict]:
+    """Generated pages with what they cite: written pages by their citations,
+    pages not written yet by the files their outline entry names."""
+
+    pages = [
+        page for page in _annotation_pages(repo_id) if not is_doc_id(str(page["id"]))
+    ]
+    builder = _wiki(repo_id, bundle)
+    cached_outline = getattr(builder, "cached_outline", None)
+    outline = cached_outline() if callable(cached_outline) else None
+    planned: dict[str, list[str]] = {}
+
+    def walk(nodes) -> None:
+        for node in nodes or ():
+            files = [f for f in node.get("files") or () if isinstance(f, str)]
+            planned[str(node.get("id"))] = files
+            walk(node.get("children"))
+
+    walk((outline or {}).get("pages"))
+    known = set()
+    for page in pages:
+        known.add(str(page["id"]))
+        if not page.get("citations") and planned.get(str(page["id"])):
+            page["citations"] = [{"file": f} for f in planned[str(page["id"])]]
+    for page_id, files in planned.items():
+        if page_id not in known and files:
+            pages.append(
+                {
+                    "id": page_id,
+                    "title": page_id,
+                    "citations": [{"file": f} for f in files],
+                }
+            )
+    return pages
+
+
+_DOC_PLACEMENT_TTL_S = 30.0
+_doc_placement_cache: dict[str, tuple[float, object, str, dict]] = {}
+
+
+def _doc_placement(repo_id: str, bundle, docs: list, tree: list) -> dict:
+    """Where each document sits among the generated pages (see doc_coverage).
+
+    Kept for a few seconds per generation and tree: pages are written in the
+    background, and a newly written page may place a document.
+    """
+
+    from .doc_coverage import doc_coverage
+
+    shape = json.dumps(tree, sort_keys=True, default=str)
+    loaded = getattr(bundle, "loaded_code_graph", None)
+    # Names link once the symbol graph is in; place documents again then.
+    symbols = "symbols" if callable(loaded) and loaded() is not None else "files"
+    key = hashlib.sha256(
+        "\0".join([shape, symbols, *(doc.id for doc in docs)]).encode()
+    ).hexdigest()
+    now = monotonic()
+    cached = _doc_placement_cache.get(repo_id)
+    if (
+        cached is not None
+        and cached[1] is bundle
+        and cached[2] == key
+        and now - cached[0] < _DOC_PLACEMENT_TTL_S
+    ):
+        return cached[3]
+    groundings = {}
+    for doc in docs:
+        text = _doc_text(bundle, doc)
+        if text is not None:
+            groundings[doc.id] = _ground_doc(
+                repo_id, bundle, doc, text, load_symbols=False
+            )
+    placement = doc_coverage(
+        [doc.to_json() for doc in docs],
+        groundings,
+        _coverage_pages(repo_id, bundle),
+        tree,
+    )
+    _doc_placement_cache[repo_id] = (now, bundle, key, placement)
+    return placement
+
+
 def _annotation_repo(repo_id: str) -> tuple:
     with _pinned_bundle(repo_id) as bundle:
         entry = bundle.entry
@@ -1108,7 +1393,9 @@ def _annotation_repo(repo_id: str) -> tuple:
 def _annotation_page(repo_id: str, page_id: str) -> dict | None:
     with _pinned_bundle(repo_id) as bundle:
         if is_doc_id(page_id) and _repo_docs_enabled():
-            return doc_page(Path(bundle.entry.repo_dir), page_id)
+            return doc_page(
+                Path(bundle.entry.repo_dir), page_id, _doc_list(repo_id, bundle)
+            )
         builder = _wiki(repo_id, bundle)
         cached = getattr(builder, "cached_page", None)
         return cached(page_id) if callable(cached) else builder.page(page_id)
@@ -1156,11 +1443,28 @@ def _annotation_pages(repo_id: str) -> list[dict]:
         return found
 
 
+def _annotation_doc_links(repo_id: str) -> list[dict]:
+    """Each repository doc with the code its sections link to."""
+
+    if not _repo_docs_enabled():
+        return []
+    with _pinned_bundle(repo_id) as bundle:
+        return [
+            {
+                "id": ref["id"],
+                "title": ref.get("title"),
+                "citations": doc_link_citations(grounding),
+            }
+            for ref, _text, grounding in _grounded_docs(repo_id, bundle)
+        ]
+
+
 wiki_annotations.configure(
     wiki_annotations.RepoAccess(
         repo=_annotation_repo,
         page=_annotation_page,
         pages=_annotation_pages,
+        doc_links=_annotation_doc_links,
         state_root=lambda: Path(os.path.abspath(load_config().data_dir)),
     )
 )
@@ -1390,9 +1694,55 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
             pages = await _run_pinned_thread(builder.page_tree)
         tree = {"repo": bundle.entry.repo, "pages": pages}
         if _repo_docs_enabled():
-            docs = await _run_pinned_thread(find_docs, Path(bundle.entry.repo_dir))
+            docs = await _run_pinned_thread(_doc_list, repo_id, bundle)
             tree["docs"] = [doc.to_json() for doc in docs]
+            try:
+                placement = await _run_pinned_thread(
+                    _doc_placement, repo_id, bundle, docs, pages
+                )
+            except Exception as exc:  # noqa: BLE001 - the tree shows without it
+                logger.debug("document placement unavailable: %s", exc)
+                placement = None
+            if placement is not None:
+                from .doc_coverage import annotate_tree
+
+                for entry in tree["docs"]:
+                    entry.update(placement["docs"].get(entry["id"]) or {})
+                tree["pages"] = annotate_tree(pages, placement["pages"])
+                tree["coverage"] = placement["coverage"]
         return tree
+
+
+@app.get("/api/repos/{repo_id}/docs/conventions")
+async def docs_conventions(repo_id: str) -> dict:
+    """The repository's instructions for coding agents (AGENTS.md, CLAUDE.md).
+
+    They are not Wiki pages; an agent prompt includes them. Each carries the
+    directory it governs as ``scope`` ("" for the whole repository).
+    """
+
+    from ..wiki.repo_docs import find_conventions
+
+    if not _repo_docs_enabled():
+        raise HTTPException(status_code=404, detail="Repository docs are off")
+    with _pinned_bundle(repo_id) as bundle:
+        found = await _run_pinned_thread(find_conventions, Path(bundle.entry.repo_dir))
+    return {"conventions": found}
+
+
+@app.get("/api/repos/{repo_id}/docs/health")
+async def docs_health(repo_id: str) -> dict:
+    """Which code each repository document links to, and what certainly broke.
+
+    Only hard breakage is listed: a path, a module member or a relative link
+    that names nothing in the repository. Each entry carries an ``anchor`` a
+    change annotation can sit on. A local Wiki only, like the documents.
+    """
+
+    if not _repo_docs_enabled():
+        raise HTTPException(status_code=404, detail="Repository docs are off")
+    with _pinned_bundle(repo_id) as bundle:
+        return await _run_pinned_thread(_docs_health, repo_id, bundle)
 
 
 def _require_local_session(request: Request) -> None:
@@ -1451,7 +1801,7 @@ async def wiki_page(
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
         if is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
-                doc_page, Path(bundle.entry.repo_dir), page_id
+                _grounded_doc_page, repo_id, bundle, page_id
             )
         elif retry and callable(getattr(builder, "cached_page", None)):
             # Write a page whose writer failed again now, instead of after its

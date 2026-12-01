@@ -1,0 +1,341 @@
+# SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""A change's agent streams events, keeps its session, and takes follow-ups."""
+
+from __future__ import annotations
+
+import json
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
+from codenib.annotations.agents import ClaudeCode, Codex
+from codenib.annotations.events import (
+    EVENTS_FILE,
+    EventLog,
+    command_event,
+    relative_path,
+)
+from codenib.annotations.runner import (
+    dispatch,
+    follow_up,
+    run_task,
+    start_follow_up,
+    task_patch,
+)
+
+PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
+
+# Claude Code's ``-p --output-format stream-json --verbose``, canned.
+FAKE_CLAUDE = textwrap.dedent(
+    """
+    import json, os, re, sys
+    from pathlib import Path
+    argv = sys.argv[1:]
+    prompt = sys.stdin.read()
+    log = Path(os.environ["FAKE_CLAUDE_LOG"])
+    calls = json.loads(log.read_text()) if log.exists() else []
+    calls.append({"argv": argv, "cwd": os.getcwd(), "prompt": prompt})
+    log.write_text(json.dumps(calls))
+    cwd = os.getcwd()
+    resume = "--resume" in argv
+    if resume:
+        session = argv[argv.index("--resume") + 1]
+    elif "--session-id" in argv:
+        session = argv[argv.index("--session-id") + 1]
+    else:
+        session = "not-saved"
+    def emit(record):
+        record["session_id"] = session
+        print(json.dumps(record), flush=True)
+    def say(*blocks):
+        emit({"type": "assistant", "message": {"content": list(blocks)}})
+    emit({"type": "system", "subtype": "init", "cwd": cwd})
+    say({"type": "text", "text": "Looking at add."},
+        {"type": "tool_use", "id": "1", "name": "Read",
+         "input": {"file_path": os.path.join(cwd, "calc.py")}},
+        {"type": "tool_use", "id": "2", "name": "Grep",
+         "input": {"pattern": "def add"}})
+    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+        path = Path("calc.py")
+        if resume:
+            path.write_text(path.read_text() + "# checked" + chr(10))
+        else:
+            path.write_text(path.read_text().replace("a - b", "a + b"))
+        say({"type": "tool_use", "id": "3", "name": "Edit",
+             "input": {"file_path": os.path.join(cwd, "calc.py")}})
+    ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+    structured = {"results": [{"annotation": i, "answer": "Made add add."}
+                              for i in ids]}
+    result = {"type": "result", "subtype": "success", "is_error": False,
+              "result": "Added a check." if resume else "",
+              "usage": {"input_tokens": 10, "output_tokens": 2},
+              "total_cost_usd": 0.01, "num_turns": 2, "duration_ms": 5}
+    if "--json-schema" in argv:
+        say({"type": "tool_use", "id": "4", "name": "StructuredOutput",
+             "input": structured})
+        result["structured_output"] = structured
+    emit(result)
+    """
+)
+
+# Codex's ``exec --json`` events, canned.
+FAKE_CODEX = textwrap.dedent(
+    """
+    import json, os, re, sys
+    from pathlib import Path
+    argv = sys.argv[1:]
+    prompt = sys.stdin.read()
+    log = Path(os.environ["FAKE_CODEX_LOG"])
+    calls = json.loads(log.read_text()) if log.exists() else []
+    calls.append({"argv": argv, "cwd": os.getcwd(), "prompt": prompt})
+    log.write_text(json.dumps(calls))
+    def emit(record):
+        print(json.dumps(record), flush=True)
+    resume = argv[:2] == ["exec", "resume"]
+    emit({"type": "thread.started", "thread_id": "th-1"})
+    emit({"type": "item.started", "item": {"id": "c1", "type": "command_execution",
+          "command": "bash -lc 'sed -n 1,40p calc.py'", "status": "in_progress"}})
+    emit({"type": "item.completed", "item": {"id": "c1",
+          "type": "command_execution", "command": "bash -lc 'sed -n 1,40p calc.py'",
+          "exit_code": 0}})
+    emit({"type": "item.completed", "item": {"id": "c2",
+          "type": "command_execution", "command": "bash -lc 'pytest -q | tail'"}})
+    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+        path = Path("calc.py")
+        path.write_text(path.read_text().replace("a - b", "a + b"))
+        emit({"type": "item.completed", "item": {"id": "f1", "type": "file_change",
+              "changes": [{"path": os.path.join(os.getcwd(), "calc.py"),
+                           "kind": "update"}]}})
+    ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+    results = [{"annotation": i, "answer": "Made add add.", "files": None}
+               for i in ids]
+    final = json.dumps({"results": results}) if "--output-schema" in argv else "Done."
+    emit({"type": "item.completed", "item": {"id": "m1", "type": "agent_message",
+          "text": "I changed add."}})
+    emit({"type": "item.completed", "item": {"id": "m2", "type": "agent_message",
+          "text": final}})
+    emit({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}})
+    out = Path(argv[argv.index("--output-last-message") + 1])
+    out.write_text(final)
+    """
+)
+
+
+def _launcher(tmp_path: Path, name: str, source: str) -> Path:
+    script = tmp_path / f"{name}.py"
+    script.write_text(source)
+    launcher = tmp_path / "bin" / name
+    launcher.parent.mkdir(exist_ok=True)
+    launcher.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n')
+    launcher.chmod(0o755)
+    return launcher
+
+
+@pytest.fixture
+def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    log = tmp_path / "claude.json"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    agent = ClaudeCode(str(_launcher(tmp_path, "claude", FAKE_CLAUDE)))
+    agent.calls = lambda: json.loads(log.read_text())  # type: ignore[attr-defined]
+    return agent
+
+
+@pytest.fixture
+def codex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    log = tmp_path / "codex.json"
+    monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
+    monkeypatch.setenv(
+        "CODENIB_CODEX_EXECUTABLE", str(_launcher(tmp_path, "codex", FAKE_CODEX))
+    )
+    agent = Codex()
+    agent.calls = lambda: json.loads(log.read_text())  # type: ignore[attr-defined]
+    return agent
+
+
+def _change(repo: Path, agent, kind: str = "change"):
+    store = AnnotationStore(repo)
+    annotation = store.create(kind=kind, text="Make add add.", on={"page": "math"})
+    task = dispatch(repo, [annotation.id])
+    done = run_task(repo, task.id, agent=agent, page_lookup=lambda _: PAGE)
+    return done, annotation
+
+
+def _events(repo: Path, task_id: str):
+    return EventLog(TaskStore(repo).run_dir(task_id) / EVENTS_FILE).read()
+
+
+def test_claude_streams_events_and_keeps_its_session(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+
+    assert done.status == "needs_review", done.error
+    (call,) = claude.calls()
+    argv = call["argv"]
+    assert argv[:4] == ["-p", "--output-format", "stream-json", "--verbose"]
+    assert "--json-schema" in argv and "--restricted" in argv
+    assert "--no-session-persistence" not in argv
+    assert done.session == argv[argv.index("--session-id") + 1]
+    assert call["cwd"] == done.worktree
+    events = _events(git_repo, done.id)
+    assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
+    assert [(e["kind"], e.get("path"), e.get("text")) for e in events] == [
+        ("text", None, "Looking at add."),
+        ("read", "calc.py", None),
+        ("read", None, "grep def add"),
+        ("edit", "calc.py", None),
+        ("result", None, "Made add add."),
+    ]
+    assert all(e["at"].endswith("Z") for e in events)
+
+
+def test_a_question_streams_too_but_saves_no_session(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude, kind="question")
+
+    assert done.status == "done" and done.session == "" and done.worktree == ""
+    argv = claude.calls()[0]["argv"]
+    assert "--no-session-persistence" in argv and "--session-id" not in argv
+    assert [e["kind"] for e in _events(git_repo, done.id)] == [
+        "text",
+        "read",
+        "read",
+        "result",
+    ]
+
+
+def test_a_follow_up_resumes_the_session_in_the_worktree(
+    git_repo: Path, claude
+) -> None:
+    done, change = _change(git_repo, claude)
+    seen = []
+
+    running = start_follow_up(git_repo, done.id, "Also note that it was checked.")
+    assert running.status == "running"
+    again = follow_up(
+        git_repo,
+        done.id,
+        "Also note that it was checked.",
+        agent=claude,
+        pages_citing=lambda ranges: seen.append(ranges) or [],
+    )
+
+    assert again.status == "needs_review", again.error
+    call = claude.calls()[-1]
+    argv = call["argv"]
+    assert argv[argv.index("--resume") + 1] == done.session
+    assert "--json-schema" not in argv and "--session-id" not in argv
+    assert call["cwd"] == done.worktree
+    assert "Also note that it was checked." in call["prompt"]
+    patch = task_patch(git_repo, done.id)
+    assert "+    return a + b" in patch and "+# checked" in patch
+    assert again.diff["files"] == [{"path": "calc.py", "added": 2, "deleted": 1}]
+    assert seen and "calc.py" in seen[0]
+    assert again.usage["cost_usd"] == 0.02
+    kinds = [e["kind"] for e in _events(git_repo, done.id)]
+    assert kinds[5:] == ["you", "text", "read", "read", "edit", "result"]
+    assert _events(git_repo, done.id)[-1]["text"] == "Added a check."
+    assert AnnotationStore(git_repo).get(change.id).status == "needs_review"
+
+
+def test_follow_ups_are_refused_when_they_cannot_continue(
+    git_repo: Path, claude
+) -> None:
+    question, _ = _change(git_repo, claude, kind="question")
+    with pytest.raises(AnnotationError, match="only a change"):
+        start_follow_up(git_repo, question.id, "and?")
+    done, _ = _change(git_repo, claude)
+    with pytest.raises(AnnotationError, match="hosted|machine"):
+        start_follow_up(git_repo, done.id, "and?", shared=True)
+    start_follow_up(git_repo, done.id, "and?")
+    with pytest.raises(AnnotationError, match="still working"):
+        start_follow_up(git_repo, done.id, "and?")
+    TaskStore(git_repo).update(done.id, status="needs_review", session="")
+    with pytest.raises(AnnotationError, match="no saved agent session"):
+        start_follow_up(git_repo, done.id, "and?")
+
+
+def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> None:
+    done, _ = _change(git_repo, codex)
+
+    assert done.status == "needs_review", done.error
+    first = codex.calls()[0]["argv"]
+    assert first[:2] == ["exec", "--json"] and "--ephemeral" not in first
+    assert first[first.index("--sandbox") + 1] == "workspace-write"
+    assert done.session == "th-1"
+    assert [
+        (e["kind"], e.get("path"), e.get("command"), e.get("text"))
+        for e in _events(git_repo, done.id)
+    ] == [
+        ("read", "calc.py", "sed -n 1,40p calc.py", None),
+        ("run", None, "pytest -q | tail", None),
+        ("edit", "calc.py", None, None),
+        ("text", None, None, "I changed add."),
+        ("result", None, None, "Made add add."),
+    ]
+
+    start_follow_up(git_repo, done.id, "Keep it.")
+    follow_up(git_repo, done.id, "Keep it.", agent=codex)
+
+    resumed = codex.calls()[-1]
+    argv = resumed["argv"]
+    assert argv[:3] == ["exec", "resume", "--json"]
+    assert 'sandbox_mode="workspace-write"' in argv
+    assert argv[-2:] == ["th-1", "-"]
+    assert "--output-schema" not in argv
+    assert resumed["cwd"] == done.worktree
+    assert resumed["prompt"].startswith("The person reviewing your change")
+    # The last words are the result; they are not repeated as text.
+    assert [(e["kind"], e.get("text")) for e in _events(git_repo, done.id)][-3:] == [
+        ("edit", None),
+        ("text", "I changed add."),
+        ("result", "Done."),
+    ]
+
+
+def test_codex_questions_stay_ephemeral(git_repo: Path, codex) -> None:
+    done, _ = _change(git_repo, codex, kind="question")
+
+    argv = codex.calls()[0]["argv"]
+    assert "--ephemeral" in argv
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert done.session == ""
+
+
+def test_event_helpers(tmp_path: Path) -> None:
+    root = tmp_path / "wt"
+    assert relative_path(f"{root}/src/a.py", [root]) == "src/a.py"
+    assert relative_path(f"/private{root}/a.py", [root]) == "a.py"
+    assert relative_path("./b.py", [root]) == "b.py"
+    assert relative_path("/etc/hosts", [root]) == "/etc/hosts"
+    assert command_event("bash -lc 'cat src/a.py'") == {
+        "kind": "read",
+        "path": "src/a.py",
+        "command": "cat src/a.py",
+    }
+    assert command_event("bash -lc 'head -n 20 a.py'")["path"] == "a.py"
+    assert command_event("bash -lc 'cat a.py | wc -l'")["kind"] == "run"
+    assert command_event(["rg", "-n", "x"]) == {"kind": "run", "command": "rg -n x"}
+    log = EventLog(tmp_path / "events.jsonl")
+    first = log.append("you", text="hi")
+    second = log.append("edit", path="a.py")
+    assert (first["seq"], second["seq"]) == (1, 2)
+    assert EventLog(tmp_path / "events.jsonl").append("text", text="x")["seq"] == 3
+    assert [e["seq"] for e in log.read(after=1)] == [2, 3]
+    with pytest.raises(ValueError):
+        log.append("nope")
+
+
+def test_a_session_claude_code_no_longer_has_is_reported() -> None:
+    from codenib.annotations.agents import parse_claude_stream
+
+    run = parse_claude_stream(
+        '{"type":"system","subtype":"init","session_id":"s"}\n'
+        '{"type":"result","subtype":"error_during_execution","is_error":true,'
+        '"session_id":"s","errors":["No conversation found with session ID: s"]}\n'
+    )
+
+    assert run.error == "No conversation found with session ID: s"
+    assert run.structured is None and run.session == "s"

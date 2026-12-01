@@ -1,33 +1,108 @@
 # SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 #
 # SPDX-License-Identifier: Apache-2.0
-"""The repository's own Markdown documents as Wiki pages.
+"""The repository's own documents as Wiki pages.
 
-A local Wiki shows the README and the files under ``docs/`` (or ``doc/``,
-``documentation/``) beside the pages it builds or writes: they are what the
-people behind the code wrote for readers, and they are there from the first
-second, before any page is generated. Each document is one page, read from
-the checkout, cleaned of what a Wiki page cannot show (raw HTML, relative
-images), with links between documents turned into page links.
+A local Wiki shows the README, the files under ``docs/`` (or ``doc/``,
+``documentation/``), the well-known guides at the root (``CONTRIBUTING``,
+``ARCHITECTURE``, ``DESIGN``) and the READMEs of source packages beside the
+pages it builds or writes: they are what the people behind the code wrote for
+readers, and they are there from the first second, before any page is
+generated. Markdown, MDX and reStructuredText are read. Each document is one
+page, read from the checkout, cleaned of what a Wiki page cannot show (raw
+HTML, relative images), with links between documents turned into page links.
+
+``AGENTS.md`` and ``CLAUDE.md`` are instructions for coding agents, not pages
+for readers: ``find_conventions`` returns them for agent prompts instead.
 
 Page ids are ``doc--<path>``, so they never collide with generated pages.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import yaml
 
+from .doc_formats import to_markdown, wiki_links_to_markdown
+
 PREFIX = "doc--"
 DOC_DIRS = ("docs", "doc", "documentation")
-README_NAMES = ("README.md", "readme.md", "Readme.md", "README.markdown")
+README_NAMES = (
+    "README.md",
+    "readme.md",
+    "Readme.md",
+    "README.markdown",
+    "README.mdx",
+    "README.rst",
+    "readme.rst",
+)
+DOC_SUFFIXES = (".md", ".markdown", ".mdx", ".rst")
+#: Guides a repository keeps at its root (or in ``.github/``), in this order.
+WELL_KNOWN = (
+    "ARCHITECTURE",
+    "DESIGN",
+    "CONTRIBUTING",
+    "HACKING",
+    "DEVELOPMENT",
+    "DEVELOPING",
+    "INTERNALS",
+)
+#: Instructions for coding agents: conventions, not pages.
+CONVENTION_NAMES = ("AGENTS.md", "CLAUDE.md")
 MAX_DOCS = 60
+MAX_CONVENTIONS = 20
 MAX_BYTES = 300_000
-_SKIP_PARTS = {"node_modules", "vendor", "third_party", "site", "_build", "build"}
+_SKIP_PARTS = {
+    "node_modules",
+    "vendor",
+    "third_party",
+    "site",
+    "_build",
+    "build",
+    "dist",
+    "generated",
+    "_autosummary",
+    "_static",
+    "_templates",
+}
+# Directories whose READMEs describe fixtures or tests, not the code.
+_NOT_PACKAGES = {"test", "tests", "testdata", "testing", "fixtures", "__snapshots__"}
+_PACKAGE_MARKERS = {
+    "__init__.py",
+    "package.json",
+    "Cargo.toml",
+    "go.mod",
+    "pyproject.toml",
+    "setup.py",
+}
+_SOURCE_SUFFIXES = {
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cs",
+    ".go",
+    ".h",
+    ".hpp",
+    ".java",
+    ".js",
+    ".jsx",
+    ".kt",
+    ".php",
+    ".py",
+    ".rb",
+    ".rs",
+    ".scala",
+    ".swift",
+    ".ts",
+    ".tsx",
+}
+_PACKAGE_DEPTH = 4
+_MAX_WALKED_DIRS = 5000
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 _LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
@@ -40,13 +115,28 @@ class RepoDoc:
     id: str
     title: str
     path: str  # repository-relative, POSIX
+    #: Where the document lives: "repository" (the checkout) or
+    #: "github_wiki" (the project's GitHub Wiki, see ``github_wiki``).
+    source: str = "repository"
+    #: The directory ``path`` is relative to when it is not the checkout.
+    root: str = ""
+    #: The commit of that other source, when it has one.
+    revision: str = ""
 
     def to_json(self) -> Dict[str, str]:
-        return {"id": self.id, "title": self.title, "path": self.path}
+        found = {
+            "id": self.id,
+            "title": self.title,
+            "path": self.path,
+            "source": self.source,
+        }
+        if self.revision:
+            found["commit"] = self.revision
+        return found
 
 
 def doc_id(path: str) -> str:
-    stem = re.sub(r"\.(md|markdown)$", "", path, flags=re.IGNORECASE)
+    stem = re.sub(r"\.(md|markdown|mdx|rst)$", "", path, flags=re.IGNORECASE)
     slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
     return PREFIX + (slug or "readme")
 
@@ -60,7 +150,8 @@ def _visible(path: Path, root: Path) -> bool:
     return not any(part.startswith(".") or part in _SKIP_PARTS for part in parts)
 
 
-def _title(path: Path, text: str) -> str:
+def _title(path: Path, text: str, *, root: Optional[Path] = None) -> str:
+    text = to_markdown(text, path.name)
     fenced = False
     for line in text.splitlines()[:80]:
         if _FENCE.match(line):
@@ -72,6 +163,8 @@ def _title(path: Path, text: str) -> str:
             if title:
                 return title[:120]
     if path.name.lower().startswith("readme"):
+        if root is not None and path.parent != root:
+            return f"{path.parent.name} README"
         return "README"
     name = path.stem if path.stem.lower() != "index" else path.parent.name or "Home"
     return re.sub(r"[-_]+", " ", name).strip().capitalize() or path.name
@@ -113,6 +206,35 @@ def _mkdocs_nav(root: Path) -> Dict[str, Optional[str]]:
     return order
 
 
+#: mkdocs plugins that write pages at build time, so a link into the docs
+#: directory may name a page the checkout does not hold.
+_PAGE_WRITING_PLUGINS = {"api-autonav", "gen-files", "literate-nav"}
+
+
+def mkdocs_site(repo_dir: Path | str) -> tuple[set[str], Optional[str]]:
+    """The documents ``mkdocs.yml`` lists, and its docs directory when a plugin
+    writes pages into it (else None)."""
+
+    root = Path(repo_dir)
+    nav = set(_mkdocs_nav(root))
+    try:
+        data = yaml.load(
+            (root / "mkdocs.yml").read_text(encoding="utf-8"), Loader=_LenientLoader
+        )
+    except (OSError, yaml.YAMLError, UnicodeDecodeError):
+        return nav, None
+    if not isinstance(data, dict):
+        return nav, None
+    names = set()
+    for plugin in data.get("plugins") or []:
+        if isinstance(plugin, str):
+            names.add(plugin)
+        elif isinstance(plugin, dict):
+            names.update(str(key) for key in plugin)
+    docs_dir = str(data.get("docs_dir") or "docs").strip("/")
+    return nav, (docs_dir if names & _PAGE_WRITING_PLUGINS else None)
+
+
 class _LenientLoader(yaml.SafeLoader):
     """Safe loading that ignores mkdocs' Python tags (``!!python/name:...``)."""
 
@@ -120,8 +242,104 @@ class _LenientLoader(yaml.SafeLoader):
 _LenientLoader.add_multi_constructor("", lambda loader, suffix, node: None)
 
 
+_CONVENTIONS = {name.lower() for name in CONVENTION_NAMES}
+
+
+def _is_convention(path: Path) -> bool:
+    return path.name.lower() in _CONVENTIONS
+
+
+def _document_file(path: Path, root: Path) -> bool:
+    try:
+        return (
+            path.is_file()
+            and path.suffix.lower() in DOC_SUFFIXES
+            and not _is_convention(path)
+            and _visible(path, root)
+            and path.stat().st_size <= MAX_BYTES
+        )
+    except OSError:
+        return False
+
+
+def _well_known(root: Path) -> List[Path]:
+    """Root guides such as ARCHITECTURE.md, in ``WELL_KNOWN`` order."""
+
+    listings = []
+    for directory in (root, root / ".github"):
+        try:
+            listings.append(
+                {entry.name.upper(): entry for entry in directory.iterdir()}
+            )
+        except OSError:
+            continue
+    found: List[Path] = []
+    for stem in WELL_KNOWN:
+        for names in listings:
+            entry = next(
+                (
+                    names[f"{stem}{suffix.upper()}"]
+                    for suffix in DOC_SUFFIXES
+                    if f"{stem}{suffix.upper()}" in names
+                ),
+                None,
+            )
+            if (
+                entry is not None
+                and entry.is_file()
+                and entry.stat().st_size <= MAX_BYTES
+            ):
+                found.append(entry)
+                break
+    return found
+
+
+def _walk_dirs(root: Path, *, skip_docs: bool):
+    """Directories below *root* a person keeps documents in, depth-bounded."""
+
+    visited = 0
+    for current, dirs, files in os.walk(root):
+        relative = Path(current).relative_to(root)
+        depth = len(relative.parts)
+        dirs[:] = sorted(
+            d
+            for d in dirs
+            if not d.startswith(".")
+            and d not in _SKIP_PARTS
+            and not (skip_docs and depth == 0 and d in DOC_DIRS)
+        )
+        if depth >= _PACKAGE_DEPTH:
+            dirs[:] = []
+        visited += 1
+        if visited > _MAX_WALKED_DIRS:
+            return
+        yield Path(current), relative, files
+
+
+def _package_readmes(root: Path) -> List[Path]:
+    """READMEs of source packages: a directory with code or a package manifest."""
+
+    found: List[Path] = []
+    for current, relative, files in _walk_dirs(root, skip_docs=True):
+        if not relative.parts or any(
+            part.lower() in _NOT_PACKAGES for part in relative.parts
+        ):
+            continue
+        names = set(files)
+        is_package = bool(names & _PACKAGE_MARKERS) or any(
+            Path(name).suffix.lower() in _SOURCE_SUFFIXES for name in names
+        )
+        if not is_package:
+            continue
+        readme = next((name for name in README_NAMES if name in names), None)
+        if readme is not None and _document_file(current / readme, root):
+            found.append(current / readme)
+    return found
+
+
 def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
-    """The README first, then the documents in nav order, else by path."""
+    """The README first, then the docs in nav order, the root guides, the
+    other docs by path, and last the source packages' READMEs."""
 
     root = Path(repo_dir)
     found: List[Path] = []
@@ -133,15 +351,16 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
         if not directory.is_dir():
             continue
         for path in sorted(directory.rglob("*")):
-            if (
-                path.is_file()
-                and path.suffix.lower() in (".md", ".markdown")
-                and _visible(path, root)
-                and path.stat().st_size <= MAX_BYTES
-            ):
+            if _document_file(path, root):
                 found.append(path)
+    guides = _well_known(root)
+    found.extend(path for path in guides if path not in found)
+    packages = _package_readmes(root)
+    found.extend(path for path in packages if path not in found)
     nav = _mkdocs_nav(root)
     order = {path: index for index, path in enumerate(nav)}
+    guide_order = {path: index for index, path in enumerate(guides)}
+    package_set = set(packages)
 
     def rank(path: Path) -> tuple:
         rel = path.relative_to(root).as_posix()
@@ -149,14 +368,20 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
             return (0, 0, "")
         if rel in order:
             return (1, order[rel], rel)
+        if path in guide_order:
+            return (2, guide_order[path], rel)
+        if path in package_set:
+            return (4, 0, rel)
         is_index = (
             path.stem.lower() in ("index", "readme") and path.parent.name in DOC_DIRS
         )
-        return (2, 0 if is_index else 1, rel)
+        return (3, 0 if is_index else 1, rel)
 
     docs: List[RepoDoc] = []
     seen = set()
-    for path in sorted(found, key=rank)[:limit]:
+    for path in sorted(found, key=rank):
+        if len(docs) >= limit:
+            break
         rel = path.relative_to(root).as_posix()
         page_id = doc_id(rel)
         if page_id in seen:
@@ -166,9 +391,53 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        title = nav.get(rel) or _title(path, text)
+        title = nav.get(rel) or _title(path, text, root=root)
         docs.append(RepoDoc(id=page_id, title=title[:120], path=rel))
     return docs
+
+
+def find_conventions(
+    repo_dir: Path | str, *, limit: int = MAX_CONVENTIONS
+) -> List[Dict[str, Any]]:
+    """``AGENTS.md`` and ``CLAUDE.md`` files: how agents must work here.
+
+    The root ones first (and ``.claude/CLAUDE.md``), then the ones a
+    directory keeps for itself, with that directory as their ``scope``.
+    """
+
+    root = Path(repo_dir)
+    paths: List[Path] = []
+    for candidate in (
+        *(root / name for name in CONVENTION_NAMES),
+        root / ".claude" / "CLAUDE.md",
+    ):
+        if candidate.is_file():
+            paths.append(candidate)
+    for current, relative, files in _walk_dirs(root, skip_docs=False):
+        if not relative.parts:
+            continue
+        for name in sorted(files):
+            if name.lower() in _CONVENTIONS:
+                paths.append(current / name)
+    found: List[Dict[str, Any]] = []
+    for path in paths[:limit]:
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        rel = path.relative_to(root).as_posix()
+        scope = str(PurePosixPath(rel).parent)
+        found.append(
+            {
+                "path": rel,
+                "title": path.name,
+                "scope": "" if scope in (".", ".claude") else scope,
+                "markdown": raw[:MAX_BYTES].decode("utf-8", errors="replace"),
+                "bytes": len(raw),
+                "truncated": len(raw) > MAX_BYTES,
+            }
+        )
+    return found
 
 
 def _resolve(base: str, target: str) -> Optional[str]:
@@ -223,12 +492,17 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
             resolved = _resolve(path, target)
             if resolved is None:
                 return label
-            if not resolved.lower().endswith((".md", ".markdown")):
-                for suffix in ("index.md", "README.md"):
-                    candidate = f"{resolved.rstrip('/')}/{suffix}"
-                    if candidate in docs_by_path:
-                        resolved = candidate
-                        break
+            if not resolved.lower().endswith(DOC_SUFFIXES):
+                # A folder link opens its index; a bare name (a Sphinx
+                # ``:doc:`` or a GitHub Wiki page) is a document first.
+                base = resolved.rstrip("/")
+                folder = target.split("#", 1)[0].split("?", 1)[0].endswith("/")
+                candidates = (
+                    [] if folder else [base + suffix for suffix in DOC_SUFFIXES]
+                )
+                for name in ("index", "README"):
+                    candidates += [f"{base}/{name}{suffix}" for suffix in DOC_SUFFIXES]
+                resolved = next((c for c in candidates if c in docs_by_path), resolved)
             doc = docs_by_path.get(resolved)
             return f"[{label}](?p={doc.id})" if doc else label
 
@@ -241,38 +515,68 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
 
 
 def doc_page(
-    repo_dir: Path | str, page_id: str, docs: Optional[Iterable[RepoDoc]] = None
+    repo_dir: Path | str,
+    page_id: str,
+    docs: Optional[Iterable[RepoDoc]] = None,
+    *,
+    grounding: Optional[Callable[[RepoDoc, str], Optional[Dict[str, Any]]]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """The page for one document, or None when there is no such document."""
+    """The page for one document, or None when there is no such document.
+
+    The page cites the document itself. With *grounding* (a function of the
+    document and its text, see ``doc_grounding.DocGrounder.ground``) it also
+    cites the code each section links to, as ``doc_link`` citations after
+    the document's own, and reports ``doc_health``: those links per section
+    and the references that certainly broke.
+    """
 
     root = Path(repo_dir)
     docs = list(docs) if docs is not None else find_docs(root)
     doc = next((d for d in docs if d.id == page_id), None)
     if doc is None:
         return None
+    base = Path(doc.root) if doc.root else root
     try:
-        text = (root / doc.path).read_text(encoding="utf-8", errors="replace")
+        text = (base / doc.path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    markdown = clean_markdown(text, doc.path, {d.path: d for d in docs})
+    same_source = {d.path: d for d in docs if d.source == doc.source}
+    readable = to_markdown(text, doc.path)
+    if doc.source == "github_wiki":
+        readable = wiki_links_to_markdown(readable)
+    markdown = clean_markdown(readable, doc.path, same_source)
     if not markdown.startswith("# "):
         markdown = f"# {doc.title}\n\n{markdown}"
     lines = max(1, text.count("\n") + 1)
-    return {
+    citations: List[Dict[str, Any]] = [
+        {
+            "file": doc.path,
+            "start_line": 1,
+            "end_line": lines,
+            "node_name": doc.path,
+            "type": "document",
+            "score": None,
+            "content": None,
+            # Not a file of the checkout: the source view cannot open it.
+            **({"source": doc.source} if doc.source != "repository" else {}),
+        }
+    ]
+    health: Optional[Dict[str, Any]] = None
+    if grounding is not None:
+        from .doc_grounding import doc_health, doc_link_citations
+
+        try:
+            grounded = grounding(doc, text)
+        except Exception:  # noqa: BLE001 - the document still shows without links
+            grounded = None
+        if grounded:
+            citations.extend(doc_link_citations(grounded))
+            health = doc_health(grounded)
+    page: Dict[str, Any] = {
         "id": doc.id,
         "title": doc.title,
         "markdown": markdown,
-        "citations": [
-            {
-                "file": doc.path,
-                "start_line": 1,
-                "end_line": lines,
-                "node_name": doc.path,
-                "type": "document",
-                "score": None,
-                "content": None,
-            }
-        ],
+        "citations": citations,
         "diagram": "",
         "media_slots": [],
         "generation": {
@@ -280,5 +584,10 @@ def doc_page(
             "model": None,
             "repaired": False,
             "path": doc.path,
+            "source": doc.source,
+            **({"commit": doc.revision} if doc.revision else {}),
         },
     }
+    if health is not None:
+        page["doc_health"] = health
+    return page

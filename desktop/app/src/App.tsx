@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
+import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
+import { TaskPane } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
@@ -19,8 +21,20 @@ import { useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
 import { StoreProvider, useStore } from "@/lib/store";
 
-function PageScreen({ repo, page, mode, file }: { repo: string; page: string; mode: Mode; file?: string }) {
-  const { repos, data, setPalette, go } = useStore();
+function PageScreen({
+  repo,
+  page,
+  mode,
+  file,
+  checkout,
+}: {
+  repo: string;
+  page: string;
+  mode: Mode;
+  file?: string;
+  checkout?: string;
+}) {
+  const { repos, data, setPalette, go, checkouts } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   if (!entry) return <Welcome />;
@@ -42,13 +56,17 @@ function PageScreen({ repo, page, mode, file }: { repo: string; page: string; mo
   const isDoc = pageId.startsWith("doc--");
   // Files is about the repository, so it stays reachable from a doc page too.
   const modes: Mode[] = isDoc ? ["page", "files"] : ["page", "map", "impact", "walkthrough", "files"];
+  const other = checkouts[repo]?.find((c) => c.key === checkout);
+  const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
-    mode === "files" ? [entry.name, "Files", ...(file ? file.split("/") : [])] : label ? [entry.name, title, label] : [entry.name, title];
+    mode === "files" ? [...head, "Files", ...(file ? file.split("/") : [])] : label ? [...head, title, label] : [...head, title];
   return (
     <>
       <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
-        <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId })} />
+        <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
       </Toolbar>
+      {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
+      {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
       {mode === "files" ? (
         <FilesView repo={repo} page={pageId} file={file} />
       ) : (
@@ -131,6 +149,7 @@ function Shell() {
               page={view.page}
               mode={view.kind}
               file={view.kind === "files" ? view.file : undefined}
+              checkout={view.checkout}
             />
           )}
           {view.kind === "inbox" && (
@@ -170,6 +189,7 @@ export default function App() {
         <Shell />
         <CommandPalette />
         <AddRepoDialog />
+        <NewWorktreeDialog />
         <AccountsDialog />
         <Toaster position="bottom-right" />
       </TooltipProvider>

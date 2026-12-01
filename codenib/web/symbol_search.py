@@ -59,6 +59,8 @@ class SymbolIndex:
 
     def __init__(self, entries: list[_Entry]):
         self._entries = entries
+        self._by_name: dict[str, list[_Entry]] | None = None
+        self._by_name_lock = threading.Lock()
 
     @classmethod
     def from_graph(cls, graph: Any) -> "SymbolIndex":
@@ -103,6 +105,40 @@ class SymbolIndex:
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    def definitions(self, name: str) -> list[dict]:
+        """Definitions named exactly *name*, case and all.
+
+        *name* is a whole label (``Session.send``) or its last part
+        (``send``); a trailing ``()`` is ignored. For resolving the names a
+        document mentions, where a near match would be a wrong link.
+        """
+
+        wanted = re.sub(r"\(\)$", "", (name or "").strip())
+        if not wanted:
+            return []
+        if self._by_name is None:
+            with self._by_name_lock:
+                if self._by_name is None:
+                    by_name: dict[str, list[_Entry]] = {}
+                    for entry in self._entries:
+                        full = re.sub(r"\(\)$", "", entry.label)
+                        leaf = re.split(r"\.|::", full)[-1]
+                        by_name.setdefault(full, []).append(entry)
+                        if leaf != full:
+                            by_name.setdefault(leaf, []).append(entry)
+                    self._by_name = by_name
+        return [
+            {
+                "name": entry.label,
+                "kind": entry.kind,
+                "file": entry.file,
+                "line": entry.line,
+                "end_line": entry.end_line,
+                "peripheral": entry.penalty >= 2,
+            }
+            for entry in self._by_name.get(wanted, ())
+        ]
 
     def search(self, query: str, limit: int = 20) -> list[dict]:
         needle = _key(query)

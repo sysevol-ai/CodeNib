@@ -75,6 +75,8 @@ for (const name of engines) {
   for (const scheme of schemes) {
     const context = await browser.newContext({ viewport: { width: 1320, height: 860 }, colorScheme: scheme });
     await context.addInitScript(`window.__MOCK_REPOS__ = ${JSON.stringify(repos)}; window.__MOCK_PICK__ = "/Users/me/code/new-repo";`);
+    // MOCK_EXTRA: a script that sets more mock data (checkouts, changes, hosts).
+    if (process.env.MOCK_EXTRA) await context.addInitScript(readFileSync(process.env.MOCK_EXTRA, "utf8"));
     await context.addInitScript(mock);
     const page = await context.newPage();
     const errors = [];
@@ -88,6 +90,7 @@ for (const name of engines) {
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
+      if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
       if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });

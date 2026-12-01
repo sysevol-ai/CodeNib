@@ -1,0 +1,837 @@
+//! The window's view of repositories as repositories: every checkout of one
+//! (worktrees, task worktrees, clones on SSH hosts), the hosts themselves, and
+//! the Wiki service of a repository whose Wiki source is on a host.
+//!
+//! A Wiki source on a host runs `codenib wiki` there, detached from the SSH
+//! session so it keeps working while this Mac sleeps. The app reads the
+//! service's address and session key from its log over SSH and forwards a
+//! local port to the service's API through one `ssh -N -L` per repository.
+//! The window still only calls `api`, which neither knows nor cares.
+
+use std::path::PathBuf;
+use std::process::{Child, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::workbench::{self, Exec, Host, Location};
+use crate::{
+    accounts, announce, find_repo, free_port, search_path, session_key, RepoConfig, State, Status,
+};
+
+/// How long a host's Wiki may take to answer its first time: indexing a
+/// large repository from scratch.
+const REMOTE_START: Duration = Duration::from_secs(45 * 60);
+
+/// A host the person added, as it is saved between launches.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HostConfig {
+    pub alias: String,
+    /// The command that runs CodeNib on the host, when not `codenib`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codenib: Option<String>,
+}
+
+pub fn exec() -> Exec {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned());
+    // Short on purpose: macOS limits socket paths to 104 bytes.
+    Exec::new(search_path(), PathBuf::from(home).join(".codenib/ssh"))
+}
+
+fn hosts_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|folder| folder.join("hosts.json"))
+}
+
+pub fn load_hosts(app: &AppHandle) -> Vec<HostConfig> {
+    hosts_file(app)
+        .and_then(|file| std::fs::read(file).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_hosts(app: &AppHandle, hosts: &[HostConfig]) {
+    if let Some(file) = hosts_file(app) {
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        if let Ok(bytes) = serde_json::to_vec_pretty(hosts) {
+            let _ = std::fs::write(file, bytes);
+        }
+    }
+}
+
+fn codenib_program(app: &AppHandle, alias: &str) -> String {
+    app.state::<State>()
+        .hosts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|h| h.alias == alias)
+        .and_then(|h| h.codenib.clone())
+        .filter(|program| !program.trim().is_empty())
+        .unwrap_or_else(|| "codenib".to_owned())
+}
+
+pub fn location(key: &str) -> Result<Location, String> {
+    workbench::parse_key(key)
+        .ok_or_else(|| format!("{key} is not a folder on this Mac or on a host"))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---- Checkouts ----------------------------------------------------------------
+
+/// One checkout of a repository, as the sidebar lists it.
+#[derive(Clone, Serialize)]
+pub struct CheckoutView {
+    pub key: String,
+    /// "This Mac" or the host's alias.
+    pub host: String,
+    pub alias: Option<String>,
+    pub path: String,
+    pub branch: Option<String>,
+    pub head: String,
+    /// "source" (the Wiki is built here), "worktree", "task" or "clone".
+    pub kind: &'static str,
+    /// The task a task worktree belongs to.
+    pub task: Option<String>,
+    /// Files with uncommitted changes.
+    pub dirty: usize,
+    /// The clone this checkout is a worktree of.
+    pub clone: String,
+    /// Why this clone could not be read (its host is offline, say).
+    pub error: Option<String>,
+}
+
+pub fn list(config: &RepoConfig) -> Vec<CheckoutView> {
+    let exec = exec();
+    let mut clones = vec![config.path.clone()];
+    clones.extend(
+        config
+            .clones
+            .iter()
+            .filter(|c| !workbench::same_checkout(c, &config.path))
+            .cloned(),
+    );
+    let mut views: Vec<CheckoutView> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for clone in clones {
+        let Some(at) = workbench::parse_key(&clone) else {
+            continue;
+        };
+        match workbench::worktrees(&exec, &at) {
+            Ok(trees) => {
+                for (index, tree) in trees.iter().enumerate() {
+                    if tree.bare || tree.prunable {
+                        continue;
+                    }
+                    let listed = workbench::key(&at.host, &tree.path);
+                    if seen.iter().any(|k| workbench::same_checkout(k, &listed)) {
+                        continue;
+                    }
+                    seen.push(listed.clone());
+                    // The Wiki source keeps the key it was saved under, which
+                    // the window knows it by, though git may spell it resolved.
+                    let source = workbench::same_checkout(&listed, &config.path);
+                    let key = if source { config.path.clone() } else { listed };
+                    let task = workbench::task_of(tree.branch.as_deref());
+                    let kind = if source {
+                        "source"
+                    } else if task.is_some() {
+                        "task"
+                    } else if index == 0 {
+                        "clone"
+                    } else {
+                        "worktree"
+                    };
+                    views.push(CheckoutView {
+                        dirty: workbench::dirty_count(&exec, &at.host, &tree.path).unwrap_or(0),
+                        key,
+                        host: at.host.label(),
+                        alias: at.host.alias().map(str::to_owned),
+                        path: tree.path.clone(),
+                        branch: tree.branch.clone(),
+                        head: tree.head.chars().take(12).collect(),
+                        kind,
+                        task,
+                        clone: clone.clone(),
+                        error: None,
+                    });
+                }
+            }
+            Err(error) => views.push(CheckoutView {
+                key: clone.clone(),
+                host: at.host.label(),
+                alias: at.host.alias().map(str::to_owned),
+                path: at.path.clone(),
+                branch: None,
+                head: String::new(),
+                kind: if clone == config.path {
+                    "source"
+                } else {
+                    "clone"
+                },
+                task: None,
+                dirty: 0,
+                clone: clone.clone(),
+                error: Some(error),
+            }),
+        }
+    }
+    // The Wiki source first, then by host, then the clone's own checkout,
+    // worktrees, task worktrees.
+    let rank = |v: &CheckoutView| match v.kind {
+        "source" => 0,
+        "clone" => 1,
+        "worktree" => 2,
+        _ => 3,
+    };
+    views.sort_by(|a, b| {
+        (rank(a) != 0)
+            .cmp(&(rank(b) != 0))
+            .then_with(|| a.alias.cmp(&b.alias))
+            .then_with(|| a.clone.cmp(&b.clone))
+            .then_with(|| rank(a).cmp(&rank(b)))
+            .then_with(|| a.branch.cmp(&b.branch))
+    });
+    views
+}
+
+/// Every checkout of the repository whose Wiki source is `repo`.
+#[tauri::command]
+pub async fn checkouts(app: AppHandle, repo: String) -> Result<Vec<CheckoutView>, String> {
+    let config = find_repo(&app, &repo)?;
+    blocking(move || Ok(list(&config))).await
+}
+
+/// How a checkout differs from the commit the Wiki was built from.
+#[tauri::command]
+pub async fn checkout_changes(
+    checkout: String,
+    base: String,
+) -> Result<workbench::Changes, String> {
+    let at = location(&checkout)?;
+    blocking(move || workbench::changes(&exec(), &at.host, &at.path, &base)).await
+}
+
+/// Fetch a checkout's remote, so the Wiki's commit is known there.
+#[tauri::command]
+pub async fn fetch_checkout(checkout: String) -> Result<(), String> {
+    let at = location(&checkout)?;
+    blocking(move || {
+        let mut exec = exec();
+        exec.timeout = Duration::from_secs(180);
+        exec.git(&at.host, &at.path, &["fetch", "--quiet", "--all"])
+            .map(|_| ())
+    })
+    .await
+}
+
+/// A new worktree of the repository on a new or existing branch; its key.
+#[tauri::command]
+pub async fn add_worktree(
+    app: AppHandle,
+    repo: String,
+    clone: Option<String>,
+    branch: String,
+    base: Option<String>,
+) -> Result<String, String> {
+    let config = find_repo(&app, &repo)?;
+    let clone = clone.unwrap_or_else(|| config.path.clone());
+    if clone != config.path && !config.clones.contains(&clone) {
+        return Err(format!("{clone} is not a clone of this repository"));
+    }
+    let name = config.remote.clone().unwrap_or_else(|| {
+        crate::repo_name(&location(&config.path).map(|l| l.path).unwrap_or_default())
+    });
+    let at = location(&clone)?;
+    let key = blocking(move || {
+        let exec = exec();
+        let home = workbench::home(&exec, &at.host)?;
+        let destination = workbench::worktree_destination(&home, &name, &branch);
+        workbench::add_worktree(&exec, &at, &destination, &branch, base.as_deref())?;
+        Ok(workbench::key(&at.host, &destination))
+    })
+    .await?;
+    let _ = app.emit("codenib://checkouts", &repo);
+    Ok(key)
+}
+
+/// Remove a worktree; its branch stays.
+#[tauri::command]
+pub async fn remove_worktree(
+    app: AppHandle,
+    repo: String,
+    checkout: String,
+    force: bool,
+) -> Result<(), String> {
+    let config = find_repo(&app, &repo)?;
+    if workbench::same_checkout(&checkout, &config.path) {
+        return Err("This is where the Wiki is built; choose another Wiki source first".to_owned());
+    }
+    let found = list(&config)
+        .into_iter()
+        .find(|c| workbench::same_checkout(&c.key, &checkout))
+        .ok_or("That worktree is not part of this repository")?;
+    let clone = location(&found.clone)?;
+    let path = found.path.clone();
+    blocking(move || workbench::remove_worktree(&exec(), &clone, &path, force)).await?;
+    let _ = app.emit("codenib://checkouts", &repo);
+    Ok(())
+}
+
+/// Open a checkout in herdr, in Terminal: a herdr workspace rooted at it,
+/// here or, through `herdr --remote`, on its host.
+#[tauri::command]
+pub fn open_in_herdr(checkout: String, label: String) -> Result<(), String> {
+    let at = location(&checkout)?;
+    let label: String = label.chars().filter(|c| !c.is_control()).take(80).collect();
+    accounts::run_in_terminal(&format!(
+        "export PATH={}; {}",
+        workbench::quote(&search_path()),
+        workbench::herdr_line(&at.host, &at.path, &label)
+    ))
+}
+
+/// Open Terminal in a checkout: here, or on its host over SSH.
+#[tauri::command]
+pub fn open_terminal(checkout: String) -> Result<(), String> {
+    let at = location(&checkout)?;
+    match &at.host {
+        Host::Local => std::process::Command::new("open")
+            .args(["-a", "Terminal", &at.path])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        Host::Ssh(alias) => accounts::run_in_terminal(&format!(
+            "ssh -t {} {}",
+            workbench::quote(alias),
+            workbench::quote(&format!(
+                "cd {} && exec \"$SHELL\" -l",
+                workbench::quote(&at.path)
+            ))
+        )),
+    }
+}
+
+// ---- Hosts --------------------------------------------------------------------
+
+#[derive(Clone, Serialize)]
+pub struct HostAgent {
+    pub id: &'static str,
+    pub installed: bool,
+    pub signed_in: bool,
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct HostView {
+    pub alias: String,
+    /// Added to CodeNib (else only named in ~/.ssh/config).
+    pub added: bool,
+    pub codenib_command: Option<String>,
+    /// Set once probed.
+    pub probed: bool,
+    pub reachable: bool,
+    pub error: Option<String>,
+    /// What `codenib --version` printed there.
+    pub version: Option<String>,
+    pub git: bool,
+    pub agents: Vec<HostAgent>,
+    /// herdr is installed there, so a checkout can open in it.
+    pub herdr: bool,
+}
+
+impl HostView {
+    fn new(alias: &str, config: Option<&HostConfig>) -> Self {
+        HostView {
+            alias: alias.to_owned(),
+            added: config.is_some(),
+            codenib_command: config.and_then(|c| c.codenib.clone()),
+            probed: false,
+            reachable: false,
+            error: None,
+            version: None,
+            git: false,
+            agents: Vec::new(),
+            herdr: false,
+        }
+    }
+}
+
+/// The hosts added to CodeNib, then the others `~/.ssh/config` names.
+#[tauri::command]
+pub fn hosts(app: AppHandle) -> Vec<HostView> {
+    let saved = app
+        .state::<State>()
+        .hosts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let mut views: Vec<HostView> = saved
+        .iter()
+        .map(|h| HostView::new(&h.alias, Some(h)))
+        .collect();
+    if let Ok(home) = std::env::var("HOME") {
+        for alias in workbench::ssh_hosts(std::path::Path::new(&home)) {
+            if !views.iter().any(|v| v.alias == alias) {
+                views.push(HostView::new(&alias, None));
+            }
+        }
+    }
+    views
+}
+
+/// Split the probe's output into its marked sections.
+fn section<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let start = format!("#cn:{name}\n");
+    let at = text.find(&start)? + start.len();
+    let rest = &text[at..];
+    Some(rest.find("#cn:").map_or(rest, |end| &rest[..end]))
+}
+
+pub fn read_probe(
+    alias: &str,
+    config: Option<&HostConfig>,
+    ok: bool,
+    out: &str,
+    err: &str,
+) -> HostView {
+    let mut view = HostView::new(alias, config);
+    view.probed = true;
+    view.reachable = out.contains("#cn:hello");
+    if !view.reachable {
+        view.error = err
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!ok).then(|| "The host did not answer".to_owned()));
+        return view;
+    }
+    view.git = section(out, "git").is_some_and(|s| !s.trim().is_empty());
+    view.herdr = section(out, "herdr").is_some_and(|s| !s.trim().is_empty());
+    view.version = section(out, "codenib")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.lines().last().unwrap_or(s).trim().to_owned());
+    let claude = section(out, "claude");
+    let (signed_in, detail) = claude.map(accounts::claude_detail).unwrap_or((false, None));
+    view.agents.push(HostAgent {
+        id: "claude-code",
+        installed: claude.is_some(),
+        signed_in,
+        detail,
+    });
+    let codex = section(out, "codex");
+    let codex_ok = section(out, "codex-ok").is_some();
+    let (signed_in, detail) = codex
+        .map(|text| accounts::codex_detail(codex_ok, text, text))
+        .unwrap_or((false, None));
+    view.agents.push(HostAgent {
+        id: "codex",
+        installed: codex.is_some(),
+        signed_in,
+        detail,
+    });
+    view
+}
+
+fn probe_script(program: &str) -> String {
+    format!(
+        "echo '#cn:hello'; \
+echo '#cn:git'; command -v git; \
+echo '#cn:herdr'; command -v herdr; \
+if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; fi; \
+if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>/dev/null; fi; \
+if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
+echo '#cn:end'",
+        p = program
+    )
+}
+
+/// Connect to a host and see what it has: git, CodeNib, the agents.
+#[tauri::command]
+pub async fn probe_host(app: AppHandle, alias: String) -> Result<HostView, String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    let config = app
+        .state::<State>()
+        .hosts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|h| h.alias == alias)
+        .cloned();
+    let program = codenib_program(&app, &alias);
+    blocking(move || {
+        let exec = exec();
+        let ran = workbench::finish(
+            exec.remote_script(&alias, &probe_script(&program)),
+            Duration::from_secs(40),
+        )?;
+        Ok(read_probe(
+            &alias,
+            config.as_ref(),
+            ran.ok,
+            &ran.out,
+            &ran.err,
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn add_host(
+    app: AppHandle,
+    alias: String,
+    codenib: Option<String>,
+) -> Result<Vec<HostView>, String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    {
+        let state = app.state::<State>();
+        let mut hosts = state.hosts.lock().map_err(|_| "app state is unavailable")?;
+        hosts.retain(|h| h.alias != alias);
+        hosts.push(HostConfig {
+            alias,
+            codenib: codenib.filter(|c| !c.trim().is_empty()),
+        });
+        save_hosts(&app, &hosts);
+    }
+    Ok(hosts(app))
+}
+
+#[tauri::command]
+pub fn remove_host(app: AppHandle, alias: String) -> Result<Vec<HostView>, String> {
+    let used = app
+        .state::<State>()
+        .repos
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|r| {
+            std::iter::once(&r.path).chain(r.clones.iter()).any(|k| {
+                workbench::parse_key(k).is_some_and(|l| l.host.alias() == Some(alias.as_str()))
+            })
+        });
+    if used {
+        return Err(format!(
+            "Repositories on {alias} are still in CodeNib; remove them first"
+        ));
+    }
+    {
+        let state = app.state::<State>();
+        let mut hosts = state.hosts.lock().map_err(|_| "app state is unavailable")?;
+        hosts.retain(|h| h.alias != alias);
+        save_hosts(&app, &hosts);
+    }
+    Ok(hosts(app))
+}
+
+/// Open Terminal on the command that installs CodeNib on a host.
+#[tauri::command]
+pub fn install_on_host(alias: String) -> Result<(), String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    let install = "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade codenib; \
+elif command -v pipx >/dev/null 2>&1; then pipx install --force codenib; \
+else python3 -m pip install --user --upgrade codenib; fi";
+    accounts::run_in_terminal(&format!(
+        "ssh -t {} {}",
+        workbench::quote(&alias),
+        workbench::quote(install)
+    ))
+}
+
+// ---- A Wiki whose source is on a host --------------------------------------------
+
+fn set_failed(app: &AppHandle, key: &str, error: String) {
+    {
+        let state = app.state::<State>();
+        let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(backend) = backends.get_mut(key) {
+            backend.status = Status::Failed;
+            backend.error = error;
+            if let Some(mut tunnel) = backend.tunnel.take() {
+                let _ = tunnel.kill();
+                let _ = tunnel.wait();
+            }
+        }
+    }
+    announce(app, key);
+}
+
+/// The service is still the one this start began, not one stopped since.
+fn current(app: &AppHandle, key: &str, generation: u64) -> bool {
+    app.state::<State>()
+        .backends
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(key)
+        .is_some_and(|b| b.generation == generation && b.status == Status::Starting)
+}
+
+/// Start (or find running) the Wiki on the host, then forward a local port
+/// to its API. Runs on its own thread; the status events tell the window.
+pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
+    let app = app.clone();
+    let config = config.clone();
+    thread::spawn(move || {
+        let key = config.path.clone();
+        let Some(at) = workbench::parse_key(&key) else {
+            return;
+        };
+        let Host::Ssh(alias) = at.host.clone() else {
+            return;
+        };
+        let exec = exec();
+        let mut extra = Vec::new();
+        if config.analysis {
+            extra.extend(["--preset".to_owned(), "graph".to_owned()]);
+        }
+        if let Some(writer) = config.writer() {
+            extra.extend(["--writer".to_owned(), writer.to_owned()]);
+        }
+        let program = codenib_program(&app, &alias);
+        let started = workbench::finish(
+            exec.remote_script(&alias, &workbench::start_script(&program, &at.path, &extra)),
+            Duration::from_secs(60),
+        );
+        match started {
+            Ok(ran) if ran.ok => {}
+            Ok(ran) => {
+                let why = ran
+                    .err
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                return set_failed(
+                    &app,
+                    &key,
+                    if why.is_empty() {
+                        format!("CodeNib did not start on {alias} (exit {})", ran.out.trim())
+                    } else {
+                        format!("CodeNib did not start on {alias}: {why}")
+                    },
+                );
+            }
+            Err(error) => {
+                return set_failed(&app, &key, format!("{alias} did not answer: {error}"))
+            }
+        }
+        let deadline = Instant::now() + REMOTE_START;
+        let mut last_line = String::new();
+        let (ready, api_port) = loop {
+            if !current(&app, &key, generation) {
+                return;
+            }
+            if Instant::now() > deadline {
+                return set_failed(
+                    &app,
+                    &key,
+                    format!("CodeNib on {alias} took too long to open this repository"),
+                );
+            }
+            let status = workbench::finish(
+                exec.remote_script(&alias, &workbench::status_script(&at.path)),
+                Duration::from_secs(30),
+            )
+            .map(|ran| workbench::parse_status(&ran.out, crate::READY));
+            match status {
+                Ok(service) => {
+                    if let (Some(ready), Some(port)) = (service.ready.clone(), service.api_port) {
+                        if service.running {
+                            break (ready, port);
+                        }
+                    }
+                    if let Some(line) = service.tail.last() {
+                        if *line != last_line {
+                            last_line = line.clone();
+                            crate::progress(&app, &key, line);
+                        }
+                    }
+                    if !service.running {
+                        let tail: Vec<String> =
+                            service.tail.iter().rev().take(4).rev().cloned().collect();
+                        return set_failed(
+                            &app,
+                            &key,
+                            format!("CodeNib stopped on {alias}: {}", tail.join(" · ")),
+                        );
+                    }
+                }
+                Err(error) => crate::progress(&app, &key, &format!("Waiting for {alias}: {error}")),
+            }
+            thread::sleep(Duration::from_millis(1500));
+        };
+        let Some(session) = session_key(&ready).map(str::to_owned) else {
+            return set_failed(
+                &app,
+                &key,
+                format!("CodeNib on {alias} gave no session key"),
+            );
+        };
+        let local = match free_port() {
+            Ok(port) => port,
+            Err(error) => return set_failed(&app, &key, error),
+        };
+        let mut tunnel = exec.tunnel(&alias, local, api_port);
+        let child = tunnel
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn();
+        let child: Child = match child {
+            Ok(child) => child,
+            Err(error) => {
+                return set_failed(&app, &key, format!("could not reach {alias}: {error}"))
+            }
+        };
+        // The forward is up once the local port answers.
+        let up = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < up && std::net::TcpStream::connect(("127.0.0.1", local)).is_err() {
+            thread::sleep(Duration::from_millis(150));
+        }
+        {
+            let state = app.state::<State>();
+            let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
+            match backends.get_mut(&key) {
+                Some(backend)
+                    if backend.generation == generation && backend.status == Status::Starting =>
+                {
+                    backend.api_port = local;
+                    backend.session = session;
+                    backend.tunnel = Some(child);
+                    backend.status = Status::Ready;
+                }
+                _ => {
+                    let mut child = child;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return;
+                }
+            }
+        }
+        announce(&app, &key);
+        watch_tunnel(app, key, alias, generation);
+    });
+}
+
+/// Say when the connection to the host drops; the window offers to reconnect.
+fn watch_tunnel(app: AppHandle, key: String, alias: String, generation: u64) {
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        let ended = {
+            let state = app.state::<State>();
+            let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(backend) = backends.get_mut(&key) else {
+                return;
+            };
+            if backend.generation != generation {
+                return;
+            }
+            let Some(tunnel) = backend.tunnel.as_mut() else {
+                return;
+            };
+            match tunnel.try_wait() {
+                Ok(Some(_)) => {
+                    let mut why = String::new();
+                    if let Some(mut err) = tunnel.stderr.take() {
+                        use std::io::Read;
+                        let _ = err.read_to_string(&mut why);
+                    }
+                    backend.tunnel = None;
+                    backend.status = Status::Failed;
+                    let why = why
+                        .lines()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    backend.error = if why.is_empty() {
+                        format!("The connection to {alias} dropped. CodeNib keeps running there; reconnect to carry on.")
+                    } else {
+                        format!("The connection to {alias} dropped ({why}). CodeNib keeps running there; reconnect to carry on.")
+                    };
+                    true
+                }
+                _ => false,
+            }
+        };
+        if ended {
+            announce(&app, &key);
+            return;
+        }
+    }
+}
+
+/// Stop the Wiki service on its host (it otherwise keeps running there).
+pub fn stop_remote_service(key: &str) {
+    let Some(at) = workbench::parse_key(key) else {
+        return;
+    };
+    let Host::Ssh(alias) = at.host else { return };
+    let _ = workbench::finish(
+        exec().remote_script(&alias, &workbench::stop_script(&at.path)),
+        Duration::from_secs(30),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_a_host_has() {
+        let out = "#cn:hello\n#cn:git\n/usr/bin/git\n#cn:herdr\n/home/me/.local/bin/herdr\n#cn:codenib\ncodenib 0.2.7\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"subscriptionType\": \"max\"}\n#cn:codex\nNot logged in\n#cn:end\n";
+        let view = read_probe("box", None, true, out, "");
+        assert!(view.reachable && view.git && view.probed && view.herdr);
+        assert_eq!(view.version.as_deref(), Some("codenib 0.2.7"));
+        assert_eq!(view.agents[0].id, "claude-code");
+        assert!(view.agents[0].installed);
+        assert_eq!(view.agents[1].id, "codex");
+        assert!(view.agents[1].installed);
+        assert!(!view.agents[1].signed_in);
+    }
+
+    #[test]
+    fn says_why_a_host_did_not_answer() {
+        let view = read_probe(
+            "box",
+            None,
+            false,
+            "",
+            "ssh: Could not resolve hostname box\n",
+        );
+        assert!(!view.reachable);
+        assert_eq!(
+            view.error.as_deref(),
+            Some("ssh: Could not resolve hostname box")
+        );
+        assert!(view.agents.is_empty());
+    }
+
+    #[test]
+    fn probes_with_the_configured_program() {
+        let script = probe_script("/opt/codenib/bin/codenib");
+        assert!(script.contains("command -v /opt/codenib/bin/codenib"));
+        assert!(script.contains("#cn:end"));
+    }
+}

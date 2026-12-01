@@ -125,9 +125,13 @@ prepare project-local dependencies such as `node_modules`; run those profiles
 from a clean checkout when that distinction matters. Press `Ctrl-C` once to
 stop both services.
 
-The repository's own README and the Markdown files under `docs/` appear as
-pages too, under **Repository docs**, in the order `mkdocs.yml` lists them when
-there is one. Without a model the other pages are built from the code index:
+The repository's own documents appear as pages too, under **Repository
+docs**: the README, the files under `docs/` in the order `mkdocs.yml` lists
+them, guides at the root such as `ARCHITECTURE.md` and `CONTRIBUTING.md`, and
+the READMEs of source packages, in Markdown, MDX or reStructuredText. Each
+section links to the code it names, and references to files that are gone are
+reported; see [Repository docs in the Wiki](web_demo.md#repository-docs-in-the-wiki).
+Without a model the other pages are built from the code index:
 lists of files and definitions. To have the pages written, add `--generate`. With Claude Code
 installed and signed in, it writes them on your Claude Code plan and needs no
 API key; the Overview comes first and the other pages follow in the background,
@@ -169,10 +173,11 @@ start your agent.
    drafts you select to Claude Code as one task.
 3. A question comes back as an answer under it, with its code references
    linked to the source. Reply to ask a follow-up.
-4. A change request runs in a separate git worktree, so your working tree
-   stays as it was. Review the diff in Notes hunk by hunk: apply or discard
-   each one (or press `a` or `x` on it), or the rest at once. Other pages that
-   cite the changed lines get a short note about the change.
+4. A change request runs in a git worktree of its own, a folder you can open
+   while it waits: `~/CodeNib/worktrees/<owner>/<repo>/<task>`. Your working
+   tree stays as it was. Review the diff in Notes hunk by hunk: apply or
+   discard each one (or press `a` or `x` on it), or the rest at once. Other
+   pages that cite the changed lines get a short note about the change.
 5. A note is a standing fact, such as "this path must stay lock-free". It is
    never sent on its own: every later task on the same page includes it, and
    the agent is told not to contradict it.
@@ -184,6 +189,39 @@ start your agent.
    **Show the generated page** drops your edit. Editing a repository document,
    such as the README, saves the file itself.
 
+### Finish a change
+
+A change stays in its folder, on the branch `codenib/task-<id>`, until you
+finish it. While the agent works, the task lists what it reads, edits and
+runs, with the Wiki pages that cite each file. When it is done, the change
+waits for you, and you can:
+
+- **Apply** it into your working tree, hunk by hunk. Once every hunk is
+  decided, the folder is removed.
+- **Merge** it. Everything in the folder, your own edits included, is
+  committed on the task's branch, which is merged into the branch your
+  checkout is on. If your checkout has uncommitted changes or the merge
+  conflicts, nothing is changed and you are told why. The folder and the
+  merged branch are then removed.
+- **Open a pull request.** The branch is pushed to `origin` and `gh pr
+  create` opens the pull request; without `gh` you get GitHub's page for
+  opening one. The folder stays, so later changes can update it.
+- **Discard** it. The folder is removed, and the branch too unless you keep
+  it.
+- **Leave it.** The folder stays until you remove it, and the branch stays
+  after that unless you remove it too.
+
+Until then you can send the agent more messages about the change. It goes on
+with the same session in the same folder, and the change comes back for
+review. A question gets no folder: it is answered read-only from your
+checkout.
+
+The Wiki in the browser applies and discards hunks. The other ways to finish,
+the follow-up messages and the list of what the agent did are there for the
+CodeNib app and other clients of the Wiki's local API; see
+[Local tasks over HTTP](web_demo.md#local-tasks-over-http). The hosted Wiki
+keeps none of this: there a change is taken away as a patch.
+
 Annotations follow what they sit on. When code moves, its annotations move
 with it; when it is edited, they follow the closest match and say the code
 changed; when it is deleted, they keep their last place and say the code is
@@ -191,8 +229,10 @@ gone. Words on a page that a refresh rewrote are shown on the closest
 passage.
 
 The agent gets file tools only: it reads and searches the code, and edits it
-for a change. It has no shell or network tools. Claude Code must be installed
-and signed in; CodeNib never asks for an API key.
+for a change. It has no shell or network tools. Claude Code (or Codex) must be
+installed and signed in; CodeNib never asks for an API key. A change keeps the
+agent's session so that follow-up messages can continue it; a question saves
+no session.
 
 Annotations and tasks are plain files in the repository. Commit them to share
 them with your team, or add `.codenib/` to `.gitignore` to keep them local.
@@ -200,13 +240,14 @@ them with your team, or add `.codenib/` to `.gitignore` to keep them local.
 | Path | Holds |
 | --- | --- |
 | `.codenib/notes/<id>.md` | One annotation or answer, in the same format as [change guard](guard.md) notes |
-| `.codenib/tasks/<id>.json` | One task: its annotations, status, changed files and token use |
+| `.codenib/tasks/<id>.json` | One task: its annotations, status, changed files, token use, and for a change its worktree folder, branch, base commit and agent session |
 | `.codenib/wiki/<page>.md` | A page you edited, or one an answer was added to |
 
-Prompts, the agent's output and its worktrees stay outside the repository,
-under `~/.codenib/repositories/`. Set `CODENIB_TASK_MODEL` to pick the Claude
-model for tasks, and `CODENIB_TASK_MAX_BUDGET_USD` to cap what one task may
-spend.
+Prompts, the agent's output and the log of what it did stay outside the
+repository, under `~/.codenib/repositories/`. A change's worktree is under
+`~/CodeNib/worktrees/`; set `CODENIB_TASK_WORKTREES` to put worktrees
+elsewhere. Set `CODENIB_TASK_MODEL` to pick the Claude model for tasks, and
+`CODENIB_TASK_MAX_BUDGET_USD` to cap what one task may spend.
 
 ## Reuse An Existing Index
 

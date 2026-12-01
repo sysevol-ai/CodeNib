@@ -18,6 +18,13 @@ their own on the server. Questions and changes run Claude Code in a container
 on the visitor's own OpenRouter or Anthropic key (``Authorization: Bearer``),
 sent with each task and never stored; a change is taken away as a patch.
 Page edits stay local-only for now.
+
+A local change works in a worktree of its own that stays until the person
+finishes it: accept it (apply the hunks, merge the branch, or open a pull
+request), reject it, or drop the worktree of a change they parked. While it
+waits they can send the agent follow-up messages, and the task's events say
+what the agent read, edited and ran. Merging, pushing, follow-ups and
+worktrees are local only.
 """
 
 from __future__ import annotations
@@ -48,24 +55,23 @@ from ..annotations.edits import (
     revert_page,
     save_page,
 )
+from ..annotations.events import EVENTS_FILE, EventLog
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.runner import (
     accept,
     dispatch,
+    drop_worktree,
+    follow_up,
     kept_patch,
     reject,
     review,
     run_task,
+    start_follow_up,
 )
-from ..annotations.sandbox import (
-    DEFAULT_BUDGET_USD,
-    SandboxedClaude,
-)
+from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
-from ..annotations.sandbox import (
-    check_key,
-    provider_of,
-)
+from ..annotations.sandbox import check_key, provider_of
+from ..wiki.repo_docs import is_doc_id
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +104,10 @@ class RepoAccess:
     pages: Callable[[str], List[Dict[str, Any]]]
     #: Where hosted visitors' folders live (the server's data dir).
     state_root: Optional[Callable[[], Path]] = None
+    #: repo id -> [{"id", "title", "citations"}] for every repository doc,
+    #: citing the code its sections link to (each citation has "section").
+    #: Only the overlay of another checkout reads these.
+    doc_links: Optional[Callable[[str], List[Dict[str, Any]]]] = None
 
 
 @dataclass(frozen=True)
@@ -438,13 +448,27 @@ def _pages_citing(
     return find
 
 
-def _start(space: Space, task_id: str, agent: Any) -> None:
+def _start(
+    space: Space, task_id: str, agent: Any, message: Optional[str] = None
+) -> None:
+    """Run the task, or continue it with ``message``, on a thread of its own."""
+
     assert _access is not None
     access = _access
     repo, repo_id = space.repo, space.repo_id
 
     def work() -> None:
         try:
+            if message is not None:
+                follow_up(
+                    repo,
+                    task_id,
+                    message,
+                    agent=agent,
+                    pages_citing=_pages_citing(repo_id),
+                    state=space.state,
+                )
+                return
             run_task(
                 repo,
                 task_id,
@@ -589,8 +613,140 @@ async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Respon
     )
 
 
+#: Events a page of ``GET .../events`` holds at most.
+EVENTS_PAGE = 500
+
+
+def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    """Each cited file -> the Wiki pages citing it: ``[{"id", "title"}]``."""
+
+    assert _access is not None
+    found: Dict[str, List[Dict[str, Any]]] = {}
+    for page in _access.pages(repo_id):
+        files = {c.get("file") for c in page.get("citations") or [] if c.get("file")}
+        for name in sorted(files):
+            found.setdefault(name, []).append(
+                {"id": page["id"], "title": page.get("title")}
+            )
+    return found
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/events")
+async def get_task_events(
+    repo_id: str, task_id: str, request: Request, after: int = 0
+) -> dict:
+    """What the agent did after event ``after``: files read and edited,
+    commands run, what it said, and the person's follow-up messages.
+
+    ``done`` is true once the task stopped running and every event is out.
+    A ``read`` or ``edit`` event lists the Wiki pages citing its file.
+    """
+
+    space = await _space(request, repo_id)
+
+    def read() -> dict:
+        _recover(space.repo, space.state)
+        tasks = TaskStore(space.repo, space.state)
+        # The status first: events written before it ended are then all read.
+        task = tasks.get(task_id)
+        log_path = tasks.run_dir(task.id) / EVENTS_FILE
+        events = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
+        if any(e.get("path") and e["kind"] in ("read", "edit") for e in events):
+            try:
+                pages = _file_pages(space.repo_id)
+            except Exception:  # noqa: BLE001 - the events matter more
+                log.exception("could not list the pages of %s", space.repo_id)
+                pages = {}
+            for event in events:
+                if event["kind"] in ("read", "edit") and event.get("path"):
+                    event["pages"] = pages.get(event["path"], [])
+        finished = task.status not in ("queued", "running")
+        # The agent reading CodeNib's own notes (the prompt names them) is
+        # not a step the person needs to see.
+        shown = [
+            e for e in events if not str(e.get("path") or "").startswith(".codenib/")
+        ]
+        return {
+            "events": shown,
+            "done": finished and len(events) < EVENTS_PAGE,
+            "status": task.status,
+        }
+
+    try:
+        return await asyncio.to_thread(read)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class MessageIn(BaseModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/messages")
+async def send_task_message(
+    repo_id: str, task_id: str, body: MessageIn, request: Request
+) -> dict:
+    """Continue a change's agent session in its worktree with a message."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=409,
+            detail="Follow-up messages need the Wiki on your machine",
+        )
+
+    def begin() -> dict:
+        _recover(space.repo, space.state)
+        # 404 when there is no such task.
+        agent = agent_for(TaskStore(space.repo, space.state).get(task_id).agent)
+        # Counted as running before it is marked so, or a concurrent
+        # ``_recover`` would take it for one a restart cut off.
+        with _running_lock:
+            _running.add(task_id)
+        try:
+            task = start_follow_up(space.repo, task_id, body.text, state=space.state)
+        except AnnotationError as exc:
+            with _running_lock:
+                _running.discard(task_id)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        _start(space, task.id, agent, message=body.text)
+        return task.to_json()
+
+    try:
+        return await asyncio.to_thread(begin)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")
+async def drop_task_worktree(
+    repo_id: str, task_id: str, request: Request, delete_branch: bool = False
+) -> dict:
+    """Remove a parked task's worktree; its branch too with ``delete_branch``."""
+
+    space = await _space(request, repo_id)
+    try:
+        return (
+            await asyncio.to_thread(
+                drop_worktree,
+                space.repo,
+                task_id,
+                delete_branch=delete_branch,
+                state=space.state,
+                shared=space.hosted,
+            )
+        ).to_json()
+    except AnnotationError as exc:
+        status = 404 if str(exc).startswith("no task") else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
 class HunksIn(BaseModel):
     hunks: List[str] = Field(default_factory=list, max_length=500)
+    #: accept: ``apply`` (the default), ``merge`` or ``pull_request``.
+    mode: Optional[Literal["apply", "merge", "pull_request"]] = None
+    #: reject: keep the task's branch after its worktree is removed.
+    keep_branch: bool = False
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/{decision}")
@@ -601,19 +757,134 @@ async def decide_task(
     request: Request,
     body: Optional[HunksIn] = None,
 ) -> dict:
-    """Accept or discard the hunks named, or every undecided hunk."""
+    """Accept or discard the hunks named, or every undecided hunk.
+
+    ``accept`` takes ``mode``: ``apply`` (the default, so older clients keep
+    applying hunks to the working tree), ``merge`` or ``pull_request``, which
+    take the whole change. ``reject`` takes ``keep_branch``.
+    """
 
     space = await _space(request, repo_id)
-    action = accept if decision == "accept" else reject
     hunks = (body.hunks if body else None) or None
-    try:
-        return (
-            await asyncio.to_thread(
-                action, space.repo, task_id, hunks, space.state, space.hosted
+
+    def decide() -> Any:
+        if decision == "reject":
+            return reject(
+                space.repo,
+                task_id,
+                hunks,
+                space.state,
+                space.hosted,
+                keep_branch=bool(body and body.keep_branch),
             )
-        ).to_json()
+        return accept(
+            space.repo,
+            task_id,
+            hunks,
+            space.state,
+            space.hosted,
+            mode=(body.mode if body else None) or "apply",
+        )
+
+    try:
+        return (await asyncio.to_thread(decide)).to_json()
     except AnnotationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# --- Generated pages become repository docs --------------------------------
+
+_PROMOTE = (
+    "Write this Wiki page into the repository's own documentation as `{path}`, "
+    "so it is kept and reviewed with the code. Start from the page as shown "
+    "and the code it cites. Check every statement against the code and leave "
+    "out what you cannot confirm. Write for a reader of the repository's "
+    "docs: no evidence markers, and name code as relative links to its files. "
+    "If the repository lists its documents in a navigation file such as "
+    "mkdocs.yml, add the new page there. Change nothing else."
+)
+_DOC_PATH = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}\.md\Z")
+
+
+class PromoteIn(BaseModel):
+    agent: str = "claude-code"
+    #: Where the document goes; ``docs/<page title>.md`` when left out.
+    path: Optional[str] = Field(default=None, max_length=200)
+    #: Send it to the agent now; else leave it as a draft change request.
+    send: bool = True
+
+
+def _promotion_path(repo: Path, page: Dict[str, Any], page_id: str) -> str:
+    title = str(page.get("title") or page_id)
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or page_id
+    candidate, number = f"docs/{slug}.md", 2
+    while (repo / candidate).exists():
+        candidate, number = f"docs/{slug}-{number}.md", number + 1
+    return candidate
+
+
+@router.post("/api/repos/{repo_id}/pages/{page_id}/promote")
+async def promote_page(
+    repo_id: str,
+    page_id: str,
+    request: Request,
+    body: Optional[PromoteIn] = None,
+) -> dict:
+    """Ask the coding agent to turn a generated page into a repository doc.
+
+    This is an ordinary change request on the page (``on.scope: page``, so
+    the agent gets the whole page and its citations), reviewed like any
+    other change. With ``send`` off it stays a draft the person can edit.
+    """
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    body = body or PromoteIn()
+    if is_doc_id(page_id):
+        raise HTTPException(status_code=400, detail="This page is already a document")
+    if body.path is not None and (
+        not _DOC_PATH.match(body.path) or ".." in Path(body.path).parts
+    ):
+        raise HTTPException(
+            status_code=400, detail="The document path must be a relative .md path"
+        )
+    if body.send and body.agent != "claude-code" and body.agent not in AGENTS:
+        if not os.environ.get("CODENIB_TASK_AGENT_COMMAND"):
+            raise HTTPException(
+                status_code=400, detail=f"No adapter for {body.agent!r} yet"
+            )
+    repo = space.repo
+    page = await asyncio.to_thread(_generated, repo_id, page_id)
+    if page is None:
+        raise HTTPException(status_code=404, detail=f"No page {page_id!r}")
+
+    def promote() -> dict:
+        target = body.path or _promotion_path(repo, page, page_id)
+        store = AnnotationStore(repo, space.state)
+        annotation = store.create(
+            kind="change",
+            text=_PROMOTE.format(path=target),
+            on={"page": page_id, "scope": "page"},
+        )
+        result: Dict[str, Any] = {"path": target, "task": None}
+        if body.send:
+            _recover(repo, space.state)
+            try:
+                task = dispatch(repo, [annotation.id], agent=body.agent)
+            except AnnotationError as exc:
+                # A task is already running: the request waits as a draft.
+                result["detail"] = str(exc)
+            else:
+                _start(space, task.id, agent_for(body.agent))
+                result["task"] = task.to_json()
+                annotation = store.get(annotation.id)
+        result["annotation"] = annotation.to_json()
+        return result
+
+    try:
+        return await asyncio.to_thread(promote)
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
 
 
 # --- People write the Wiki -------------------------------------------------

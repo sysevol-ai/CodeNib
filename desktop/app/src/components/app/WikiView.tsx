@@ -12,10 +12,12 @@ import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type AgentStatus, type WriterId } from "@/lib/backend";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
-import { repoPath, stillWriting, useStore } from "@/lib/store";
+import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
 import { SourceMark } from "./SourceMark";
+import { useChangedRanges } from "./Checkouts";
+import { DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
 
 export type Kind = "ask" | "change" | "note" | "revise";
@@ -695,7 +697,9 @@ function PageWait({ repo, pageId }: { repo: string; pageId: string }) {
 }
 
 export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: string; onReview: (task: string) => void }) {
-  const { data, call, go, palette, setPalette, taskAgent, refreshNotes } = useStore();
+  const { data, call, go, palette, setPalette, taskAgent, refreshNotes, view } = useStore();
+  const checkout = viewCheckout(view);
+  const changed = useChangedRanges(repo);
   const who = agentName(taskAgent);
   const d = data[repo];
   const [page, setPage] = useState<Page | null>(null);
@@ -712,7 +716,29 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const noteRefs = useRef<Record<string, HTMLElement | null>>({});
   const [layout, setLayout] = useState<Layout | null>(null);
   // Stable, so the page's Markdown keeps its links (and open citations).
-  const onPage = useCallback((next: string) => go({ kind: "page", repo, page: next }), [go, repo]);
+  const onPage = useCallback(
+    (next: string) => go({ kind: "page", repo, page: next, checkout }),
+    [go, repo, checkout],
+  );
+  // With another checkout shown: which paragraphs explain code it changed.
+  const changedIn = useCallback(
+    (text: string): string | null => {
+      if (!changed || !page) return null;
+      const items = new Map((page.evidence?.items ?? []).map((item) => [item.id, item]));
+      for (const m of text.matchAll(/\(#evidence-([ER]\d+)\)/g)) {
+        const item = items.get(m[1]);
+        const spans = item ? changed[item.file] : undefined;
+        if (!item || !spans) continue;
+        const hit = spans.find(([a, b]) => item.start_line <= b && a <= item.end_line);
+        if (hit) {
+          const whole = hit[1] - hit[0] > 100000;
+          return whole ? item.file : `${item.file}:${Math.max(hit[0], item.start_line)}–${Math.min(hit[1], item.end_line)}`;
+        }
+      }
+      return null;
+    },
+    [changed, page],
+  );
 
   useEffect(() => {
     const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
@@ -839,8 +865,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const degraded = page.generation?.mode === "degraded";
   const generated = page.generation?.mode && page.generation.mode !== "offline" && !degraded;
   const writerName = page.generation?.model?.startsWith("codex") ? "Codex" : "Claude Code";
+  const health = page.doc_health;
   const meta = isDoc
-    ? `Docs · from the repository`
+    ? `${page.generation?.source === "github_wiki" ? "GitHub Wiki" : "Docs · from the repository"}${
+        health?.checked ? ` · ${health.links} ${health.links === 1 ? "link" : "links"} to code` : ""
+      }`
     : `Analysis · ${d?.info?.repo ?? ""}${d?.info?.commit_short ? ` at ${d.info.commit_short}` : ""} · ${
         degraded
           ? page.generation?.reason === "model_unavailable"
@@ -980,6 +1009,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         >
           <h1>{page.title}</h1>
           <p className="page-meta">{meta}</p>
+          {isDoc ? <DocHealthCallout repo={repo} page={page} /> : <RelatedDocs repo={repo} pageId={pageId} />}
           {degraded && (
             <RewritePage
               writer={writerName}
@@ -996,15 +1026,21 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
           if (block.heading) section = block.title;
           const index = i + 1;
           const sectionTitle = section;
+          const touched = changedIn(block.text);
           return (
             <Block
               key={index}
               index={index}
               label={block.title || `block ${index}`}
-              className={cn(block.text.startsWith("```") && "block-code")}
+              className={cn(block.text.startsWith("```") && "block-code", touched && "is-changed")}
               onCompose={(kind) => setComposing(kind ? { block: index, kind } : null)}
               composing={composerFor(index, block.text.replace(/^#+\s*/, ""), sectionTitle)}
             >
+              {touched && (
+                <span className="changed-mark" title="This checkout changed the code this paragraph cites">
+                  This checkout changed {touched}
+                </span>
+              )}
               <Markdown text={block.text} onPage={onPage} repo={repo} evidence={page.evidence} />
             </Block>
           );
@@ -1014,7 +1050,18 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             <h2>Sources</h2>
             <ul>
               {(page.citations ?? []).slice(0, 24).map((c, i) => (
-                <li key={`${c.file}:${c.start_line}:${i}`}>
+                <li
+                  key={`${c.file}:${c.start_line}:${i}`}
+                  className={cn(
+                    changed?.[c.file]?.some(([a, b]) => c.start_line <= b && a <= (c.end_line || c.start_line)) &&
+                      "is-changed",
+                  )}
+                  title={
+                    changed?.[c.file]?.some(([a, b]) => c.start_line <= b && a <= (c.end_line || c.start_line))
+                      ? "This checkout changed this code"
+                      : undefined
+                  }
+                >
                   <span className="sources-name">{c.node_name || c.file.split("/").pop()}</span>
                   <SourceMark repo={repo} file={c.file} start={c.start_line} end={c.end_line} label={`${c.file}:${c.start_line}`} />
                 </li>
@@ -1031,6 +1078,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       </svg>
       <div className="notes" aria-label="Notes on this page">
         <RailActions who={who} onCompose={(kind) => setComposing({ block: 0, kind })} />
+        {!isDoc && pageId !== "overview" && (
+          <section className="rail-group rail-promote" aria-label="Into the repository">
+            <PromoteButton repo={repo} pageId={pageId} />
+          </section>
+        )}
         {threads.length === 0 && (
           <PageRail repo={repo} page={page} blocks={blocks} />
         )}

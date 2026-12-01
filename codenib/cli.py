@@ -32,7 +32,7 @@ from .repository_source_selection import (
     DEFAULT_REPOSITORY_SOURCE_SELECTION,
     RepositorySourceSelection,
 )
-from .web.ports import argparse_tcp_port, validate_local_wiki_ports
+from .web.ports import argparse_tcp_port_or_any, validate_local_wiki_ports
 
 _PRESET_VIEWS = {
     "fast": ("bm25",),
@@ -2011,6 +2011,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
         args.port, args.api_port = validate_local_wiki_ports(
             frontend_port=args.port,
             api_port=args.api_port,
+            allow_any=True,
         )
     except ValueError as exc:
         raise CLIError(str(exc)) from exc
@@ -4089,9 +4090,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     wiki_parser.add_argument("--host", default="127.0.0.1")
-    wiki_parser.add_argument("--port", type=argparse_tcp_port, default=3000)
+    wiki_parser.add_argument(
+        "--port",
+        type=argparse_tcp_port_or_any,
+        default=3000,
+        help="port for the Wiki in the browser; 0 picks a free one",
+    )
     wiki_parser.add_argument("--api-host", default="127.0.0.1")
-    wiki_parser.add_argument("--api-port", type=argparse_tcp_port, default=8000)
+    wiki_parser.add_argument(
+        "--api-port",
+        type=argparse_tcp_port_or_any,
+        default=8000,
+        help=(
+            "port for the Wiki's API; 0 picks a free one and prints it as "
+            "'CodeNib API is ready: <address>'"
+        ),
+    )
     wiki_parser.add_argument(
         "--frontend-dir",
         help="path to a prebuilt CodeNib frontend or web source checkout",

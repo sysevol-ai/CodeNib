@@ -38,6 +38,13 @@ every page pack:
 - `history`: subjects of the commits that last changed a cited span
   (`git blame`), only on full clones.
 
+With `wiki_doc_evidence` on (off by default: a blind comparison on Flask and
+Requests showed no gain), a third kind joins them: `D#`, the sections of the repository's
+own documents whose code links reach the page's cited code. They are labelled
+as the maintainers' statement of intent, may support a reason but never a
+claim about behaviour on their own, and become citations of type `document`;
+the writer is asked to say so when a document and the code disagree.
+
 The plan prompt asks for one `rationale` claim per section whenever a
 docstring, comment, test name, or commit subject states a reason. The
 promotional-language filter (`evidence._PROMOTIONAL_RE`) now bans only

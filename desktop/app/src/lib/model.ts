@@ -4,18 +4,55 @@ export interface PageRef {
   id: string;
   title: string;
   children?: PageRef[];
+  /** Repository docs about this page's code. */
+  docs?: string[];
 }
 
+/** A document the repository's people wrote: the Wiki's skeleton. */
 export interface DocRef {
   id: string;
   title: string;
   path: string;
+  /** "repository", or "github_wiki" for the GitHub Wiki's pages. */
+  source?: string;
+  /** The top-level page whose code it is mostly about, if one. */
+  area?: string | null;
+  pages?: string[];
+  commit?: string;
+}
+
+/** Which areas of code the repository's own docs cover. */
+export interface Coverage {
+  areas: { id: string; title: string; docs: string[]; documented: boolean }[];
+  undocumented_areas: string[];
+  files: { cited: number; documented: number };
+  undocumented_files: string[];
 }
 
 export interface Tree {
   repo: string;
   pages: PageRef[];
   docs?: DocRef[];
+  coverage?: Coverage;
+}
+
+/** A reference in a doc that no longer holds: a missing file or member. */
+export interface DocBreak {
+  kind: "path" | "member" | "link";
+  text: string;
+  reason: string;
+  doc_line?: number;
+  section?: string;
+  /** A change request to fix it, and where to anchor it. */
+  request: string;
+  anchor: Anchor;
+}
+
+export interface DocHealth {
+  checked: boolean;
+  links: number;
+  broken: DocBreak[];
+  sections?: { id: string; title: string; links: number; broken: number }[];
 }
 
 export interface RepoInfo {
@@ -23,6 +60,8 @@ export interface RepoInfo {
   name: string;
   repo: string;
   commit_short?: string;
+  /** The commit the Wiki was built from. */
+  base_commit?: string;
   description?: string;
   file_count?: number;
 }
@@ -57,7 +96,9 @@ export interface Page {
   markdown: string;
   citations?: Citation[];
   evidence?: { items?: EvidenceItem[]; relations?: EvidenceRelation[] };
-  generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null };
+  generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null; source?: string };
+  /** A repository doc: its links to code, and what no longer holds. */
+  doc_health?: DocHealth;
 }
 
 export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";
@@ -99,6 +140,73 @@ export interface Task {
   results: string[];
   progress: string;
   diff?: { files?: string[]; stat?: string };
+  /** A change task's own worktree, while it has one. */
+  worktree?: string;
+  branch?: string;
+  base?: string;
+  /** The agent session the task continues in. */
+  session?: string;
+  /** Set once the change was pushed and a pull request opened. */
+  pull_request?: string;
+}
+
+/** A GitHub issue or pull request a ticket follows, with what is new. */
+export interface ThreadTicket {
+  id: number | string;
+  title: string;
+  /** The issue or pull request number. */
+  thread: number | string;
+  url: string;
+  unread: number;
+  updated: string;
+  state?: string;
+  kind?: string;
+}
+
+/** A reply or question the always-on agent drafted; nothing is sent
+ *  until a maintainer sends it. */
+export interface ThreadDraft {
+  id: string;
+  ticket: number | string;
+  thread: number | string;
+  url: string;
+  /** "reply" can be sent; "question" is for the maintainers. */
+  kind: string;
+  text: string;
+  created: string;
+  status?: string;
+  reason?: string;
+  comment_url?: string;
+}
+
+/** Drafts still waiting for a maintainer: replies to send and questions to
+ *  answer (not those sent or discarded). */
+export function waitingDrafts(inbox: ThreadsInbox | undefined): ThreadDraft[] {
+  return (inbox?.drafts ?? []).filter((d) => !d.status || d.status === "draft" || d.status === "question");
+}
+
+export interface ThreadsInbox {
+  available: boolean;
+  tickets: ThreadTicket[];
+  drafts: ThreadDraft[];
+}
+
+/** What waits for the person in a repository's threads. */
+export function threadNeeds(inbox: ThreadsInbox | undefined): number {
+  if (!inbox?.available) return 0;
+  return waitingDrafts(inbox).length + inbox.tickets.filter((t) => t.unread > 0).length;
+}
+
+/** One step of a task: what the agent read, edited, ran or said. */
+export interface TaskEvent {
+  seq: number;
+  at: string;
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you";
+  path?: string;
+  command?: string;
+  text?: string;
+  /** Wiki pages citing the file read or edited. */
+  pages?: { id: string; title: string }[];
 }
 
 const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };

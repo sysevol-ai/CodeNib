@@ -11,8 +11,9 @@ Everything is a plain file in the repository:
   (front matter, then the text) with more keys;
 - ``.codenib/tasks/<id>.json``: one dispatched task and what came of it.
 
-Run logs and the agent's worktrees live in the user's state directory, outside
-the repository.
+Run logs and the agent's event logs live in the user's state directory,
+outside the repository. A change's worktree is a folder of its own under
+``~/CodeNib/worktrees`` (see ``runner.task_worktree``).
 """
 
 from .model import (

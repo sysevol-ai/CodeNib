@@ -97,6 +97,7 @@ _ON_TEXT_KEYS = {
     "commit": 64,  # the commit a code annotation was made at, to follow renames
     "before": 600,  # the lines above annotated code, to tell repeated code apart
     "after": 600,  # the lines below it
+    "scope": 20,  # "page": the annotation is about the whole page
 }
 MAX_TEXT = 20_000
 

@@ -8,24 +8,41 @@ import {
   listen,
   message,
   type AgentStatus,
+  type CheckoutView,
   type GitHubStatus,
+  type HostView,
+  type Overlay,
   type Progress,
   type RepoView,
   type Setup,
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import type { NotesState, RepoInfo, Revision, Tree } from "./model";
+import type { NotesState, RepoInfo, Revision, ThreadsInbox, Tree } from "./model";
 
+/** `checkout`: another checkout of the repository (a key), whose changes
+ *  the Wiki shows; absent for the Wiki source itself. */
 export type View =
   | { kind: "home" }
   | { kind: "inbox" }
-  | { kind: "page"; repo: string; page: string }
+  | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
   /** The repository's files, as a mode of the page the person came from. */
-  | { kind: "files"; repo: string; page: string; file?: string }
-  | { kind: "map" | "impact" | "walkthrough"; repo: string; page: string };
+  | { kind: "files"; repo: string; page: string; file?: string; checkout?: string }
+  | { kind: "map" | "impact" | "walkthrough"; repo: string; page: string; checkout?: string };
+
+/** How a checkout differs from the Wiki, as far as it is known. */
+export type OverlayState =
+  | { status: "loading" }
+  | { status: "ready"; overlay: Overlay; files: number; truncated: boolean; at: number }
+  | { status: "need_fetch"; base: string }
+  | { status: "error"; error: string };
+
+/** The checkout a view shows: another checkout, else none (the source). */
+export function viewCheckout(view: View): string | undefined {
+  return "checkout" in view ? view.checkout : undefined;
+}
 
 export interface RepoFile {
   path: string;
@@ -56,6 +73,9 @@ export interface RepoData {
   revisions?: Revision[];
   /** Which pages a writing agent has finished. */
   progress?: WikiProgress;
+  /** GitHub threads the repository's tickets follow, and drafted replies. */
+  threads?: ThreadsInbox;
+  threadsAt?: number;
   progressAt?: number;
   error?: string;
   loadedAt?: number;
@@ -63,6 +83,19 @@ export interface RepoData {
 
 interface Store {
   setup: Setup | null;
+  /** Every checkout of each repository, by the repository's path. */
+  checkouts: Record<string, CheckoutView[]>;
+  refreshCheckouts: (repo: string) => Promise<void>;
+  /** How each checkout differs from its repository's Wiki, by checkout key. */
+  overlays: Record<string, OverlayState>;
+  loadOverlay: (repo: string, checkout: string) => Promise<void>;
+  hosts: HostView[];
+  refreshHosts: () => Promise<void>;
+  probeHost: (alias: string) => Promise<void>;
+  /** The new-worktree dialog, when it is open: for which repository. */
+  newWorktree: { repo: string; clone?: string } | null;
+  setNewWorktree: (open: { repo: string; clone?: string } | null) => void;
+  refreshRepos: () => Promise<RepoView[]>;
   repos: RepoView[];
   data: Record<string, RepoData>;
   lines: Record<string, string[]>;
@@ -97,7 +130,11 @@ interface Store {
   setPalette: (palette: { open: boolean; ask?: string }) => void;
 }
 
-export type Adding = { tab: "folder"; folder: string | null } | { tab: "github"; input: string };
+export type Adding =
+  | { tab: "folder"; folder: string | null }
+  | { tab: "github"; input: string }
+  /** A checkout on an SSH host: `host` is its alias. */
+  | { tab: "host"; host: string; path: string };
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -130,6 +167,12 @@ export function repoPath(data: RepoData | undefined, rest: string): string | nul
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [checkouts, setCheckouts] = useState<Record<string, CheckoutView[]>>({});
+  const [overlays, setOverlays] = useState<Record<string, OverlayState>>({});
+  const [hosts, setHosts] = useState<HostView[]>([]);
+  const [newWorktree, setNewWorktree] = useState<{ repo: string; clone?: string } | null>(null);
+  const overlaysRef = useRef(overlays);
+  overlaysRef.current = overlays;
   const [repos, setRepos] = useState<RepoView[]>([]);
   const [data, setData] = useState<Record<string, RepoData>>({});
   const [lines, setLines] = useState<Record<string, string[]>>({});
@@ -201,6 +244,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [patchData],
   );
 
+  const refreshCheckouts = useCallback(async (repo: string) => {
+    try {
+      const list = await backend.checkouts(repo);
+      setCheckouts((all) => ({ ...all, [repo]: list }));
+    } catch {
+      // A repository that cannot be read keeps its last list.
+    }
+  }, []);
+
   const reload = useCallback(
     async (path: string) => {
       if (loading.current.has(path)) return;
@@ -210,6 +262,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const info = infos[0];
         if (!info) throw new Error("CodeNib found no repository in this folder");
         const base = `/api/repos/${encodeURIComponent(info.id)}`;
+        void backend
+          .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
+          .then((threads) => patchData(path, { threads, threadsAt: Date.now() }))
+          .catch(() => patchData(path, { threadsAt: Date.now() }));
         const [tree, notes, map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`),
           backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
@@ -225,6 +281,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(() => null);
           if (modules?.available) fileAreas = deriveFileAreas(modules.nodes, modules.edges);
         }
+        void refreshCheckouts(path);
         patchData(path, {
           info,
           tree,
@@ -242,7 +299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loading.current.delete(path);
       }
     },
-    [patchData],
+    [patchData, refreshCheckouts],
   );
 
   const loadFiles = useCallback(
@@ -258,6 +315,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [patchData],
   );
+
+  const loadOverlay = useCallback(async (repo: string, checkout: string) => {
+    const d = dataRef.current[repo];
+    const base = d?.info?.base_commit || d?.info?.commit_short || "";
+    const path = repoPath(d, "/overlay");
+    if (!base || !path) return;
+    if (!overlaysRef.current[checkout]) setOverlays((all) => ({ ...all, [checkout]: { status: "loading" } }));
+    try {
+      const changes = await backend.checkoutChanges(checkout, base);
+      if (changes.need_fetch) {
+        setOverlays((all) => ({ ...all, [checkout]: { status: "need_fetch", base } }));
+        return;
+      }
+      const overlay = await backend.api<Overlay>(repo, "POST", path, {
+        patch: changes.patch,
+        files: changes.files,
+        moved: changes.moved,
+      });
+      setOverlays((all) => ({
+        ...all,
+        [checkout]: { status: "ready", overlay, files: changes.files.length, truncated: changes.truncated, at: Date.now() },
+      }));
+    } catch (error) {
+      setOverlays((all) => ({ ...all, [checkout]: { status: "error", error: message(error) } }));
+    }
+  }, []);
+
+  const refreshHosts = useCallback(async () => {
+    try {
+      const list = await backend.hosts();
+      // Keep what earlier probes learned.
+      setHosts((old) => list.map((h) => old.find((o) => o.alias === h.alias && o.probed) ? { ...old.find((o) => o.alias === h.alias)!, added: h.added, codenib_command: h.codenib_command } : h));
+    } catch {
+      setHosts([]);
+    }
+  }, []);
+
+  const probeHost = useCallback(async (alias: string) => {
+    try {
+      const probed = await backend.probeHost(alias);
+      setHosts((all) => (all.some((h) => h.alias === alias) ? all.map((h) => (h.alias === alias ? probed : h)) : [...all, probed]));
+    } catch (error) {
+      toast.error(message(error));
+    }
+  }, []);
 
   const refreshRepos = useCallback(async () => {
     const list = await backend.repositories();
@@ -289,6 +391,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRepos((all) => all.map((r) => (r.path === repo.path ? repo : r)));
       if (repo.status === "ready") void reload(repo.path);
     }).then((u) => (stop ? u() : unlisten.push(u)));
+    void listen<string>("codenib://checkouts", (repo) => {
+      void refreshCheckouts(repo);
+    }).then((u) => (stop ? u() : unlisten.push(u)));
     void listen<Progress>("codenib://progress", ({ repo, line }) => {
       setLines((all) => ({ ...all, [repo]: [...(all[repo] ?? []), line].slice(-LINES) }));
     }).then((u) => (stop ? u() : unlisten.push(u)));
@@ -296,7 +401,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       stop = true;
       unlisten.forEach((u) => u());
     };
-  }, [reload]);
+  }, [reload, refreshCheckouts]);
+
+  // Worktrees come and go outside the app: check again when the window
+  // comes back, and keep the shown checkout's changes fresh.
+  useEffect(() => {
+    void refreshHosts();
+    const onFocus = () => {
+      for (const repo of repos) if (repo.status === "ready") void refreshCheckouts(repo.path);
+      const shown = viewCheckout(view);
+      if (shown && "repo" in view) void loadOverlay(view.repo, shown);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [repos, view, refreshCheckouts, loadOverlay, refreshHosts]);
+
+  useEffect(() => {
+    const shown = viewCheckout(view);
+    if (!shown || !("repo" in view)) return;
+    const repo = view.repo;
+    if (!dataRef.current[repo]?.info) return;
+    const state = overlaysRef.current[shown];
+    if (!state || state.status !== "ready" || Date.now() - state.at > 15000) void loadOverlay(repo, shown);
+    const timer = window.setInterval(() => void loadOverlay(repo, shown), 20000);
+    return () => window.clearInterval(timer);
+    // data: once the repository's info arrives the overlay can load.
+  }, [view, loadOverlay, data]);
 
   // First load: what is installed, which repositories, and open the one shown.
   useEffect(() => {
@@ -328,6 +458,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (busy || age > 15000) {
           patchData(repo.path, { loadedAt: Date.now() });
           void refreshNotes(repo.path);
+        }
+        // Threads change on GitHub's schedule: a minute is fresh enough.
+        const threadsPath = repoPath(d, "/threads/inbox");
+        if (threadsPath && Date.now() - (d.threadsAt ?? 0) > 60000) {
+          patchData(repo.path, { threadsAt: Date.now() });
+          void backend
+            .api<ThreadsInbox>(repo.path, "GET", threadsPath)
+            .then((threads) => patchData(repo.path, { threads }))
+            .catch(() => undefined);
         }
         // While an agent writes pages, check every few seconds which are done.
         const progressPath = repoPath(d, "/wiki-progress");
@@ -375,6 +514,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const addRepository = useCallback(
     async (path: string, analysis: boolean, writer: WriterId | null) => {
       const added = await backend.add(path, analysis, writer);
+      if (added.path !== path) {
+        // Another checkout of a repository already here: one Wiki, so it
+        // joins that repository and opens on its changes.
+        setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
+        void refreshCheckouts(added.path);
+        toast(`${added.name} is already in CodeNib. This checkout joins it and shows how it differs from its Wiki.`);
+        go({ kind: "page", repo: added.path, page: "", checkout: path });
+        return;
+      }
       setRepos((all) => [...all.filter((r) => r.path !== path), added]);
       setLines((all) => ({ ...all, [path]: [] }));
       setData((all) => {
@@ -384,7 +532,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
       go({ kind: "page", repo: path, page: "" });
     },
-    [go],
+    [go, refreshCheckouts],
   );
 
   const removeRepository = useCallback(
@@ -406,6 +554,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const store = useMemo<Store>(
     () => ({
       setup,
+      checkouts,
+      refreshCheckouts,
+      overlays,
+      loadOverlay,
+      hosts,
+      refreshHosts,
+      probeHost,
+      newWorktree,
+      setNewWorktree,
+      refreshRepos,
       repos,
       data,
       lines,
@@ -436,6 +594,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       setup,
+      checkouts,
+      refreshCheckouts,
+      overlays,
+      loadOverlay,
+      hosts,
+      refreshHosts,
+      probeHost,
+      newWorktree,
+      refreshRepos,
       repos,
       data,
       lines,

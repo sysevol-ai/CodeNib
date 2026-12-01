@@ -29,8 +29,16 @@ export type RepoStatus = "stopped" | "starting" | "ready" | "failed";
 export type WriterId = "claude-code" | "codex";
 
 export interface RepoView {
+  /** The Wiki source: a folder on this Mac, or `alias:/path` on a host. */
   path: string;
   name: string;
+  /** The repository's identity (normalised origin, else first commit). */
+  id: string | null;
+  /** "This Mac" or the host's alias, for the Wiki source. */
+  host: string;
+  alias: string | null;
+  /** Other clones of the repository, here or on hosts. */
+  clones: string[];
   analysis: boolean;
   generate: boolean;
   /** The agent that writes the pages, if one does. */
@@ -42,10 +50,83 @@ export interface RepoView {
   line: string;
 }
 
+export type CheckoutKind = "source" | "worktree" | "task" | "clone";
+
+/** One checkout of a repository: its Wiki source, a worktree, a task's
+ *  worktree, or another clone (on this Mac or a host). */
+export interface CheckoutView {
+  key: string;
+  host: string;
+  alias: string | null;
+  path: string;
+  branch: string | null;
+  head: string;
+  kind: CheckoutKind;
+  task: string | null;
+  dirty: number;
+  clone: string;
+  /** Why the clone could not be read, such as its host being offline. */
+  error: string | null;
+}
+
+/** What a checkout changed since it met the Wiki's commit. */
+export interface Changes {
+  need_fetch: boolean;
+  merge_base: string;
+  patch: string;
+  truncated: boolean;
+  files: string[];
+  moved: string[];
+}
+
+export interface OverlayPage {
+  id: string;
+  title: string;
+  files: string[];
+  lines: Record<string, [number, number][]>;
+  by_file: string[];
+  /** A repository doc, reached through the code its sections link to. */
+  doc?: boolean;
+  sections?: string[];
+}
+
+/** The Wiki pages a checkout's changes reach. */
+export interface Overlay {
+  files: string[];
+  ranges: Record<string, [number, number][]>;
+  by_file: string[];
+  pages: OverlayPage[];
+  unplaced: string[];
+}
+
+export interface HostAgent {
+  id: WriterId;
+  installed: boolean;
+  signed_in: boolean;
+  detail: string | null;
+}
+
+/** An SSH host: added to CodeNib, or only named in ~/.ssh/config. */
+export interface HostView {
+  alias: string;
+  added: boolean;
+  codenib_command: string | null;
+  probed: boolean;
+  reachable: boolean;
+  error: string | null;
+  version: string | null;
+  git: boolean;
+  agents: HostAgent[];
+  /** herdr is installed there. */
+  herdr: boolean;
+}
+
 export interface Setup {
   codenib: string | null;
   version: string | null;
   bundled: boolean;
+  /** herdr (herdr.dev) on this Mac, if installed. */
+  herdr?: string | null;
 }
 
 export interface Progress {
@@ -142,7 +223,31 @@ export const backend = {
   githubRepositories: () => invoke<GitHubRepository[]>("github_repositories"),
   githubLookup: (input: string) => invoke<GitHubLookup>("github_lookup", { input }),
   cloneRepository: (input: string) => invoke<string>("clone_repository", { input }),
+  checkouts: (repo: string) => invoke<CheckoutView[]>("checkouts", { repo }),
+  checkoutChanges: (checkout: string, base: string) => invoke<Changes>("checkout_changes", { checkout, base }),
+  fetchCheckout: (checkout: string) => invoke<void>("fetch_checkout", { checkout }),
+  addWorktree: (repo: string, clone: string | null, branch: string, base: string | null) =>
+    invoke<string>("add_worktree", { repo, clone, branch, base }),
+  removeWorktree: (repo: string, checkout: string, force: boolean) =>
+    invoke<void>("remove_worktree", { repo, checkout, force }),
+  openTerminal: (checkout: string) => invoke<void>("open_terminal", { checkout }),
+  openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
+  setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
+  hosts: () => invoke<HostView[]>("hosts"),
+  probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),
+  addHost: (alias: string, codenib: string | null) => invoke<HostView[]>("add_host", { alias, codenib }),
+  removeHost: (alias: string) => invoke<HostView[]>("remove_host", { alias }),
+  installOnHost: (alias: string) => invoke<void>("install_on_host", { alias }),
 };
+
+/** `alias:/path` names a folder on a host; a plain path one on this Mac. */
+export function hostOf(key: string): string | null {
+  return key.startsWith("/") ? null : (key.split(":", 1)[0] ?? null);
+}
+
+export function pathOf(key: string): string {
+  return key.startsWith("/") ? key : key.slice(key.indexOf(":") + 1);
+}
 
 /** An error message without the transport's prefix. */
 export function message(error: unknown): string {

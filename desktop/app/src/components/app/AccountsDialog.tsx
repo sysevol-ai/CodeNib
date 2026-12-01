@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { HostsSection } from "./Checkouts";
 
 const SOURCE: Record<string, string> = {
   codenib: "saved in your keychain by CodeNib",
@@ -277,6 +278,7 @@ export function AccountsDialog() {
           <AgentRow key={agent.id} agent={agent} />
         ))}
         {agents === null && <p className="add-sub">Checking Claude Code and Codex…</p>}
+        <HostsSection />
         <div className="acct-foot">
           <Button variant="ghost" size="sm" onClick={() => void recheck()} disabled={checking}>
             <RotateCw className={checking ? "status-spin" : undefined} />

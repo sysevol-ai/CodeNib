@@ -1,0 +1,299 @@
+# SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""Task worktrees over HTTP: events, follow-ups, finishing, dropping."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codenib.web import annotations as routes
+from codenib.web import app as web_app
+
+TOKEN = "test-session-token"
+# Claude Code's stream-json, canned: reads calc.py, edits it, answers.
+CLAUDE = textwrap.dedent(
+    """
+    import json, os, re, sys
+    from pathlib import Path
+    argv = sys.argv[1:]
+    prompt = sys.stdin.read()
+    resume = "--resume" in argv
+    flag = "--resume" if resume else "--session-id"
+    session = argv[argv.index(flag) + 1] if flag in argv else "none"
+    def emit(record):
+        record["session_id"] = session
+        print(json.dumps(record), flush=True)
+    here = os.getcwd()
+    emit({"type": "system", "subtype": "init"})
+    emit({"type": "assistant", "message": {"content": [{"type": "tool_use",
+          "name": "Read", "input": {"file_path": here + "/calc.py"}}]}})
+    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+        path = Path("calc.py")
+        if resume:
+            path.write_text(path.read_text() + "# " + prompt.splitlines()[-1] + chr(10))
+        else:
+            path.write_text(path.read_text().replace("a - b", "a + b"))
+        emit({"type": "assistant", "message": {"content": [{"type": "tool_use",
+              "name": "Edit", "input": {"file_path": here + "/calc.py"}}]}})
+    ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+    emit({"type": "result", "subtype": "success", "result": "Did it.",
+          "structured_output": {"results": [{"annotation": i, "answer": "Done."}
+                                            for i in ids]},
+          "usage": {"input_tokens": 1, "output_tokens": 1}})
+    """
+)
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "maintenance.auto=false", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CODENIB_TASK_WORKTREES", str(tmp_path / "worktrees"))
+    monkeypatch.delenv("CODENIB_TASK_AGENT_COMMAND", raising=False)
+    path = tmp_path / "repo"
+    path.mkdir()
+    _git(path, "init", "-q", "-b", "main")
+    (path / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (path / "README.md").write_text("# calc\n")
+    _git(path, "add", ".")
+    _git(path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    script = tmp_path / "claude.py"
+    script.write_text(CLAUDE)
+    launcher = tmp_path / "claude"
+    launcher.write_text(f'#!/bin/sh\nexec {sys.executable} {script} "$@"\n')
+    launcher.chmod(0o755)
+    monkeypatch.setenv("CODENIB_CLAUDE_EXECUTABLE", str(launcher))
+    pages = [
+        {
+            "id": "math",
+            "title": "Math",
+            "citations": [{"file": "calc.py", "start_line": 1, "end_line": 2}],
+        },
+        {
+            "id": "readme",
+            "title": "Readme",
+            "citations": [{"file": "README.md", "start_line": 1, "end_line": 1}],
+        },
+    ]
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (path, "t/calc"),
+            page=lambda repo_id, page_id: {
+                "id": page_id,
+                "title": "Math",
+                "markdown": "# Math\n",
+                "citations": [],
+            },
+            pages=lambda repo_id: pages,
+        ),
+    )
+    monkeypatch.setenv(routes.TOKEN_ENV, TOKEN)
+    return path
+
+
+@pytest.fixture
+def client(repo: Path) -> TestClient:
+    return TestClient(
+        web_app.app,
+        base_url="http://127.0.0.1:8000",
+        headers={"X-CodeNib-Session": TOKEN},
+    )
+
+
+def _wait(client: TestClient, task_id: str) -> dict:
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        task = client.get(f"/api/repos/calc/tasks/{task_id}").json()
+        if task["status"] not in ("queued", "running"):
+            return task
+        time.sleep(0.05)
+    raise AssertionError("the task did not finish")
+
+
+def _run(client: TestClient, kind: str = "change") -> dict:
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": kind, "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+    )
+    assert task.status_code == 200, task.text
+    return _wait(client, task.json()["id"])
+
+
+def test_events_say_what_the_agent_did_and_which_pages_cite_it(
+    client: TestClient,
+) -> None:
+    done = _run(client)
+    assert done["status"] == "needs_review", done["error"]
+    assert Path(done["worktree"]).is_dir() and done["session"]
+
+    listed = client.get(f"/api/repos/calc/tasks/{done['id']}/events").json()
+
+    assert listed["done"] is True and listed["status"] == "needs_review"
+    events = listed["events"]
+    assert [(e["kind"], e.get("path")) for e in events] == [
+        ("read", "calc.py"),
+        ("edit", "calc.py"),
+        ("result", None),
+    ]
+    assert events[0]["pages"] == [{"id": "math", "title": "Math"}]
+    assert "pages" not in events[2]
+    later = client.get(
+        f"/api/repos/calc/tasks/{done['id']}/events", params={"after": 2}
+    ).json()
+    assert [e["seq"] for e in later["events"]] == [3]
+    missing = client.get("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/events")
+    assert missing.status_code == 404
+
+
+def test_events_leave_out_reads_of_codenibs_own_notes(
+    client: TestClient, repo: Path
+) -> None:
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    done = _run(client)
+    log = EventLog(TaskStore(repo).run_dir(done["id"]) / EVENTS_FILE)
+    log.append("read", path=".codenib/notes/01KAAAAAAAAAAAAAAAAAAAAAAA.md")
+
+    events = client.get(f"/api/repos/calc/tasks/{done['id']}/events").json()["events"]
+
+    assert all(not (e.get("path") or "").startswith(".codenib/") for e in events)
+    assert [e["kind"] for e in events] == ["read", "edit", "result"]
+
+
+def test_a_follow_up_message_continues_the_change(
+    client: TestClient, repo: Path
+) -> None:
+    done = _run(client)
+
+    sent = client.post(
+        f"/api/repos/calc/tasks/{done['id']}/messages", json={"text": "Note it."}
+    )
+
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["status"] == "running"
+    again = _wait(client, done["id"])
+    assert again["status"] == "needs_review", again["error"]
+    patch = client.get(f"/api/repos/calc/tasks/{done['id']}/diff").json()["patch"]
+    assert "+# Note it." in patch and "+    return a + b" in patch
+    kinds = [
+        (e["kind"], e.get("text"))
+        for e in client.get(f"/api/repos/calc/tasks/{done['id']}/events").json()[
+            "events"
+        ]
+    ]
+    assert kinds[3:] == [
+        ("you", "Note it."),
+        ("read", None),
+        ("edit", None),
+        ("result", "Did it."),
+    ]
+    assert "a - b" in (repo / "calc.py").read_text()
+
+
+def test_follow_ups_go_only_where_they_can(client: TestClient) -> None:
+    question = _run(client, kind="question")
+    refused = client.post(
+        f"/api/repos/calc/tasks/{question['id']}/messages", json={"text": "And?"}
+    )
+    assert refused.status_code == 409
+    assert "only a change" in refused.json()["detail"]
+    missing = client.post(
+        "/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/messages",
+        json={"text": "And?"},
+    )
+    assert missing.status_code == 404
+    empty = client.post(
+        f"/api/repos/calc/tasks/{question['id']}/messages", json={"text": ""}
+    )
+    assert empty.status_code == 422
+
+
+def test_accept_can_merge_the_branch(client: TestClient, repo: Path) -> None:
+    done = _run(client)
+    (repo / "README.md").write_text("# dirty\n")
+
+    dirty = client.post(
+        f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
+    )
+
+    assert dirty.status_code == 409
+    assert "uncommitted changes" in dirty.json()["detail"]
+    _git(repo, "checkout", "--", "README.md")
+    merged = client.post(
+        f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
+    )
+    assert merged.status_code == 200, merged.text
+    body = merged.json()
+    assert body["status"] == "done" and body["worktree"] == "" and body["branch"] == ""
+    assert body["diff"]["merged_into"] == "main"
+    assert "a + b" in (repo / "calc.py").read_text()
+    assert not Path(done["worktree"]).exists()
+    bad = client.post(
+        f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "rebase"}
+    )
+    assert bad.status_code == 422
+
+
+def test_the_default_accept_still_applies_hunks(client: TestClient, repo: Path) -> None:
+    done = _run(client)
+
+    applied = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
+
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["worktree"] == ""
+    assert "a + b" in (repo / "calc.py").read_text()
+    assert len(_git(repo, "rev-list", "HEAD").split()) == 1  # applied, not merged
+
+
+def test_reject_can_keep_the_branch(client: TestClient, repo: Path) -> None:
+    done = _run(client)
+
+    rejected = client.post(
+        f"/api/repos/calc/tasks/{done['id']}/reject", json={"keep_branch": True}
+    )
+
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "rejected"
+    assert not Path(done["worktree"]).exists()
+    assert done["branch"] in _git(repo, "branch")
+
+
+def test_a_parked_worktree_can_be_dropped(client: TestClient, repo: Path) -> None:
+    done = _run(client)
+
+    dropped = client.delete(
+        f"/api/repos/calc/tasks/{done['id']}/worktree",
+        params={"delete_branch": "true"},
+    )
+
+    assert dropped.status_code == 200, dropped.text
+    assert dropped.json()["worktree"] == "" and dropped.json()["branch"] == ""
+    assert dropped.json()["status"] == "needs_review"
+    assert not Path(done["worktree"]).exists()
+    assert done["branch"] not in _git(repo, "branch")
+    again = client.delete(f"/api/repos/calc/tasks/{done['id']}/worktree")
+    assert again.status_code == 409
+    gone = client.delete("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/worktree")
+    assert gone.status_code == 404

@@ -9,7 +9,9 @@
 //! machine; tasks run on the person's own Claude Code.
 
 mod accounts;
+mod checkouts;
 mod github;
+mod workbench;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
@@ -18,7 +20,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,9 +41,20 @@ const API_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const TAIL: usize = 12;
 
 /// A repository the person added, as it is saved between launches.
+///
+/// `path` is its Wiki source: the checkout the Wiki is built on, a folder on
+/// this Mac or `alias:/path` on an SSH host. Its other checkouts are the
+/// worktrees git lists for it and for each of `clones`.
 #[derive(Clone, Serialize, Deserialize)]
 struct RepoConfig {
     path: String,
+    /// The repository's identity: its normalised origin, else its first
+    /// commit (see `workbench::identity`). Filled in when first known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    /// Other clones of the same repository (keys), here or on hosts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    clones: Vec<String>,
     /// Build the symbol graph and map (`--preset graph`).
     #[serde(default = "yes")]
     analysis: bool,
@@ -85,6 +98,10 @@ enum Status {
 struct Backend {
     status: Status,
     child: Option<Child>,
+    /// For a Wiki on a host: the `ssh -L` that forwards `api_port` to it.
+    tunnel: Option<Child>,
+    /// Which start this is, so a stopped start's thread lets go.
+    generation: u64,
     api_port: u16,
     session: String,
     error: String,
@@ -96,6 +113,8 @@ impl Backend {
         Backend {
             status: Status::Stopped,
             child: None,
+            tunnel: None,
+            generation: 0,
             api_port: 0,
             session: String::new(),
             error: String::new(),
@@ -107,7 +126,9 @@ impl Backend {
 #[derive(Default)]
 struct State {
     repos: Mutex<Vec<RepoConfig>>,
+    hosts: Mutex<Vec<checkouts::HostConfig>>,
     backends: Mutex<HashMap<String, Backend>>,
+    generation: AtomicU64,
     github: github::Session,
     /// Set to stop a device sign-in that is waiting for the person.
     device_cancel: AtomicBool,
@@ -118,6 +139,11 @@ struct State {
 struct RepoView {
     path: String,
     name: String,
+    id: Option<String>,
+    /// "This Mac" or the host's alias, for the Wiki source.
+    host: String,
+    alias: Option<String>,
+    clones: Vec<String>,
     analysis: bool,
     generate: bool,
     writer: Option<String>,
@@ -142,6 +168,8 @@ struct Setup {
     version: Option<String>,
     /// True when the app runs the CodeNib it ships inside itself.
     bundled: bool,
+    /// Where herdr is on this Mac, when it is installed.
+    herdr: Option<String>,
 }
 
 /// How to run CodeNib: the Python inside the app, or a `codenib` command.
@@ -297,6 +325,15 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// The first `program` on the path, as a string.
+fn find_program(search: &str, program: &str) -> Option<String> {
+    search
+        .split(':')
+        .map(|folder| Path::new(folder).join(program))
+        .find(|candidate| is_executable(candidate))
+        .map(|path| path.display().to_string())
+}
+
 /// The first `codenib` on the path.
 fn find_codenib(search: &str) -> Option<PathBuf> {
     search
@@ -365,12 +402,19 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
     let backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
     let backend = backends.get(&config.path);
     let writer = config.writer().map(str::to_owned);
+    let host = workbench::parse_key(&config.path)
+        .map(|l| l.host)
+        .unwrap_or(workbench::Host::Local);
     RepoView {
         path: config.path.clone(),
         name: config
             .remote
             .clone()
             .unwrap_or_else(|| repo_name(&config.path)),
+        id: config.id.clone(),
+        host: host.label(),
+        alias: host.alias().map(str::to_owned),
+        clones: config.clones.clone(),
         analysis: config.analysis,
         generate: writer.is_some(),
         writer,
@@ -381,6 +425,17 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
             .and_then(|b| b.lines.last().cloned())
             .unwrap_or_default(),
     }
+}
+
+/// A progress line for the window while a service starts.
+fn progress(app: &AppHandle, path: &str, line: &str) {
+    let _ = app.emit(
+        "codenib://progress",
+        Progress {
+            repo: path.to_owned(),
+            line: line.to_owned(),
+        },
+    );
 }
 
 fn announce(app: &AppHandle, path: &str) {
@@ -410,6 +465,23 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
                 return Ok(());
             }
         }
+    }
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    if workbench::parse_key(&config.path).is_some_and(|l| l.host != workbench::Host::Local) {
+        {
+            let mut backends = state
+                .backends
+                .lock()
+                .map_err(|_| "app state is unavailable")?;
+            let mut backend = Backend::stopped();
+            backend.status = Status::Starting;
+            backend.generation = generation;
+            backends.insert(config.path.clone(), backend);
+        }
+        begin_log(&config.path, "codenib wiki (on an SSH host)");
+        announce(app, &config.path);
+        checkouts::start_remote(app, config, generation);
+        return Ok(());
     }
     let repo = PathBuf::from(&config.path);
     if !repo.is_dir() {
@@ -448,6 +520,7 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
             .map_err(|_| "app state is unavailable")?;
         let mut backend = Backend::stopped();
         backend.status = Status::Starting;
+        backend.generation = generation;
         backend.child = Some(child);
         backend.api_port = api_port;
         backends.insert(config.path.clone(), backend);
@@ -620,17 +693,28 @@ fn supervise(app: AppHandle, path: String) {
     });
 }
 
+/// Stop the service behind a repository. A Wiki on a host only loses its
+/// connection here; it keeps running there (see `checkouts`).
 fn stop_backend(app: &AppHandle, path: &str) {
-    let child = {
+    let (child, tunnel) = {
         let state = app.state::<State>();
         let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-        backends
-            .remove(path)
-            .and_then(|mut backend| backend.child.take())
+        match backends.remove(path) {
+            Some(mut backend) => (backend.child.take(), backend.tunnel.take()),
+            None => (None, None),
+        }
     };
     if let Some(child) = child {
         stop(child);
     }
+    if let Some(mut tunnel) = tunnel {
+        let _ = tunnel.kill();
+        let _ = tunnel.wait();
+    }
+}
+
+fn is_remote(path: &str) -> bool {
+    workbench::parse_key(path).is_some_and(|l| l.host != workbench::Host::Local)
 }
 
 fn find_repo(app: &AppHandle, path: &str) -> Result<RepoConfig, String> {
@@ -652,6 +736,7 @@ async fn setup_status(app: AppHandle) -> Setup {
             codenib: None,
             version: None,
             bundled: false,
+            herdr: find_program(&search, "herdr"),
         };
     };
     let version = runner
@@ -668,6 +753,7 @@ async fn setup_status(app: AppHandle) -> Setup {
         codenib: Some(runner.program.display().to_string()),
         version,
         bundled: runner.bundled,
+        herdr: find_program(&search, "herdr"),
     }
 }
 
@@ -692,6 +778,9 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|path| path.display().to_string())
 }
 
+/// Add a repository by one of its checkouts: a folder on this Mac or
+/// `alias:/path` on a host. A checkout of a repository already in CodeNib
+/// joins that repository (one Wiki per repository) instead of adding another.
 #[tauri::command]
 async fn add_repository(
     app: AppHandle,
@@ -699,7 +788,8 @@ async fn add_repository(
     analysis: bool,
     writer: Option<String>,
 ) -> Result<RepoView, String> {
-    if !Path::new(&path).is_dir() {
+    let at = checkouts::location(&path)?;
+    if at.host == workbench::Host::Local && !Path::new(&at.path).is_dir() {
         return Err(format!("{path} is not a folder"));
     }
     let writer = match writer.as_deref() {
@@ -711,9 +801,63 @@ async fn add_repository(
                 .to_owned(),
         ),
     };
-    let remote = github::origin_slug(Path::new(&path), &search_path());
+    let key = at.key();
+    let probe = at.clone();
+    let id = tauri::async_runtime::spawn_blocking(move || {
+        let exec = checkouts::exec();
+        if probe.host != workbench::Host::Local {
+            // A host's folder must be a checkout that answers.
+            workbench::toplevel(&exec, &probe)
+                .map_err(|error| format!("{} on {}: {error}", probe.path, probe.host.label()))?;
+        }
+        Ok::<_, String>(workbench::identity(&exec, &probe))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let remote = match &at.host {
+        workbench::Host::Local => github::origin_slug(Path::new(&at.path), &search_path()),
+        workbench::Host::Ssh(_) => workbench::github_slug(&id),
+    };
+    let existing = {
+        let state = app.state::<State>();
+        let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        repos
+            .iter()
+            .find(|repo| {
+                !workbench::same_checkout(&repo.path, &key)
+                    && !id.starts_with("path:")
+                    && repo.id.as_deref() == Some(id.as_str())
+            })
+            .cloned()
+    };
+    if let Some(mut existing) = existing {
+        let listed = {
+            let config = existing.clone();
+            let probe = key.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                checkouts::list(&config)
+                    .iter()
+                    .any(|c| workbench::same_checkout(&c.key, &probe))
+            })
+            .await
+            .unwrap_or(false)
+        };
+        if !listed && !existing.clones.contains(&key) {
+            existing.clones.push(key);
+            let state = app.state::<State>();
+            let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+            if let Some(saved) = repos.iter_mut().find(|r| r.path == existing.path) {
+                *saved = existing.clone();
+            }
+            save_repos(&app, &repos);
+        }
+        let _ = app.emit("codenib://checkouts", &existing.path);
+        return Ok(view(&app.state::<State>(), &existing));
+    }
     let config = RepoConfig {
-        path: path.clone(),
+        path: key.clone(),
+        id: Some(id),
+        clones: Vec::new(),
         analysis,
         generate: false,
         writer,
@@ -722,12 +866,81 @@ async fn add_repository(
     {
         let state = app.state::<State>();
         let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
-        repos.retain(|repo| repo.path != path);
+        repos.retain(|repo| repo.path != key);
         repos.push(config.clone());
         save_repos(&app, &repos);
     }
     // New options take effect on a fresh start.
-    stop_backend(&app, &path);
+    stop_backend(&app, &key);
+    if is_remote(&key) {
+        let stopping = key.clone();
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || checkouts::stop_remote_service(&stopping))
+                .await;
+    }
+    start_backend(&app, &config)?;
+    Ok(view(&app.state::<State>(), &config))
+}
+
+/// Build the repository's Wiki on another of its checkouts. Notes, tasks and
+/// page edits live in each checkout's `.codenib/`; on the same machine they
+/// are copied along (never over the new checkout's own).
+#[tauri::command]
+async fn set_wiki_source(
+    app: AppHandle,
+    repo: String,
+    checkout: String,
+) -> Result<RepoView, String> {
+    let mut config = find_repo(&app, &repo)?;
+    if workbench::same_checkout(&checkout, &config.path) {
+        return Ok(view(&app.state::<State>(), &config));
+    }
+    let probe = config.clone();
+    let wanted = checkout.clone();
+    let known = tauri::async_runtime::spawn_blocking(move || {
+        checkouts::list(&probe)
+            .iter()
+            .any(|c| workbench::same_checkout(&c.key, &wanted) && c.error.is_none())
+    })
+    .await
+    .unwrap_or(false);
+    if !known {
+        return Err(
+            "That checkout is not part of this repository, or its host is offline".to_owned(),
+        );
+    }
+    // The notes, tasks and page edits go with the Wiki when both checkouts
+    // are on one machine; across machines they stay where they are.
+    if let (Some(from), Some(to)) = (
+        workbench::parse_key(&config.path),
+        workbench::parse_key(&checkout),
+    ) {
+        if from.host == to.host {
+            let host = from.host.clone();
+            let (from, to) = (from.path, to.path);
+            let carried = tauri::async_runtime::spawn_blocking(move || {
+                workbench::carry_notes(&checkouts::exec(), &host, &from, &to)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            if let Err(error) = carried {
+                return Err(format!("Could not bring the notes along: {error}"));
+            }
+        }
+    }
+    stop_backend(&app, &repo);
+    let old = std::mem::replace(&mut config.path, checkout.clone());
+    config.clones.retain(|c| *c != checkout);
+    if !config.clones.contains(&old) {
+        config.clones.push(old.clone());
+    }
+    {
+        let state = app.state::<State>();
+        let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        repos.retain(|r| r.path != old && r.path != checkout);
+        repos.push(config.clone());
+        save_repos(&app, &repos);
+    }
     start_backend(&app, &config)?;
     Ok(view(&app.state::<State>(), &config))
 }
@@ -735,6 +948,12 @@ async fn add_repository(
 #[tauri::command]
 async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
     stop_backend(&app, &path);
+    if is_remote(&path) {
+        let stopping = path.clone();
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || checkouts::stop_remote_service(&stopping))
+                .await;
+    }
     let state = app.state::<State>();
     let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
     repos.retain(|repo| repo.path != path);
@@ -742,6 +961,7 @@ async fn remove_repository(app: AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Open a repository's service, or reconnect to a host's after a drop.
 #[tauri::command]
 async fn start_repository(app: AppHandle, path: String) -> Result<RepoView, String> {
     let config = find_repo(&app, &path)?;
@@ -753,6 +973,12 @@ async fn start_repository(app: AppHandle, path: String) -> Result<RepoView, Stri
 async fn restart_repository(app: AppHandle, path: String) -> Result<RepoView, String> {
     let config = find_repo(&app, &path)?;
     stop_backend(&app, &path);
+    if is_remote(&path) {
+        let stopping = path.clone();
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || checkouts::stop_remote_service(&stopping))
+                .await;
+    }
     start_backend(&app, &config)?;
     Ok(view(&app.state::<State>(), &config))
 }
@@ -1028,6 +1254,42 @@ fn show_in_finder(path: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Learn the identity of repositories saved before identities were kept.
+fn fill_identities(app: AppHandle) {
+    thread::spawn(move || {
+        let missing: Vec<String> = app
+            .state::<State>()
+            .repos
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|r| r.id.is_none())
+            .map(|r| r.path.clone())
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let exec = checkouts::exec();
+        let found: Vec<(String, String)> = missing
+            .into_iter()
+            .filter_map(|key| {
+                let at = workbench::parse_key(&key)?;
+                let id = workbench::identity(&exec, &at);
+                // A host that is offline now gives no identity; try next launch.
+                (!id.starts_with("path:") || at.host == workbench::Host::Local).then_some((key, id))
+            })
+            .collect();
+        let state = app.state::<State>();
+        let mut repos = state.repos.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, id) in found {
+            if let Some(repo) = repos.iter_mut().find(|r| r.path == key) {
+                repo.id = Some(id);
+            }
+        }
+        save_repos(&app, &repos);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1039,6 +1301,11 @@ pub fn run() {
                 .repos
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = repos;
+            *app.state::<State>()
+                .hosts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
+            fill_identities(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1063,23 +1330,44 @@ pub fn run() {
             github_device_cancel,
             github_repositories,
             github_lookup,
-            clone_repository
+            clone_repository,
+            set_wiki_source,
+            checkouts::checkouts,
+            checkouts::checkout_changes,
+            checkouts::fetch_checkout,
+            checkouts::add_worktree,
+            checkouts::remove_worktree,
+            checkouts::open_terminal,
+            checkouts::open_in_herdr,
+            checkouts::hosts,
+            checkouts::probe_host,
+            checkouts::add_host,
+            checkouts::remove_host,
+            checkouts::install_on_host
         ])
         .build(tauri::generate_context!())
         .expect("CodeNib could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                let children: Vec<Child> = app
+                // Wikis on hosts keep running there; only their tunnels close.
+                let (children, tunnels): (Vec<Child>, Vec<Child>) = app
                     .state::<State>()
                     .backends
                     .lock()
                     .map(|mut backends| {
-                        backends
-                            .drain()
-                            .filter_map(|(_, mut backend)| backend.child.take())
-                            .collect()
+                        let mut children = Vec::new();
+                        let mut tunnels = Vec::new();
+                        for (_, mut backend) in backends.drain() {
+                            children.extend(backend.child.take());
+                            tunnels.extend(backend.tunnel.take());
+                        }
+                        (children, tunnels)
                     })
                     .unwrap_or_default();
+                for mut tunnel in tunnels {
+                    let _ = tunnel.kill();
+                    let _ = tunnel.wait();
+                }
                 for child in children {
                     stop(child);
                 }

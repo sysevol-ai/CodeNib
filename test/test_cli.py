@@ -171,10 +171,9 @@ def test_mcp_artifact_repo_is_explicit() -> None:
 @pytest.mark.parametrize(
     ("flag", "value"),
     [
-        ("--port", "0"),
         ("--port", "-1"),
         ("--port", "65536"),
-        ("--api-port", "0"),
+        ("--api-port", "-1"),
         ("--api-port", "70000"),
     ],
 )
@@ -183,6 +182,15 @@ def test_wiki_parser_rejects_invalid_tcp_ports(flag: str, value: str) -> None:
         cli.build_parser().parse_args(["wiki", ".", flag, value])
 
     assert exc_info.value.code == 2
+
+
+def test_wiki_parser_takes_zero_for_any_free_port() -> None:
+    # The Mac app starts Wikis (also on SSH hosts) with 0 and reads the
+    # chosen API port from the "CodeNib API is ready" line.
+    args = cli.build_parser().parse_args(
+        ["wiki", ".", "--port", "0", "--api-port", "0"]
+    )
+    assert (args.port, args.api_port) == (0, 0)
 
 
 def test_wiki_rejects_colliding_ports_before_repository_work(
@@ -1484,6 +1492,27 @@ def test_prepare_local_wiki_writes_single_repo_registry(
     assert local.config_path.is_file()
     assert (local.data_dir / "qa_registry.json").is_file()
     assert local.repo_id == tmp_path.name.lower()
+    # A new Wiki's outline follows the repository's docs, and keeps doing so.
+    import yaml as _yaml
+
+    assert _yaml.safe_load(local.config_path.read_text())["wiki_doc_outline"] is True
+    again = prepare_local_wiki(tmp_path, manifest_path, frontend_port=3000)
+    assert _yaml.safe_load(again.config_path.read_text())["wiki_doc_outline"] is True
+
+
+def test_an_existing_wiki_keeps_its_code_only_outline(tmp_path: Path) -> None:
+    from codenib.web.local import DOC_OUTLINE_CHOICE, _doc_outline_choice
+
+    written = tmp_path / "written"
+    (written / "wiki_cache").mkdir(parents=True)
+    assert _doc_outline_choice(written) is False
+    assert json.loads((written / DOC_OUTLINE_CHOICE).read_text())["on"] is False
+    # Decided once: a cache made later does not change it, nor the reverse.
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    assert _doc_outline_choice(fresh) is True
+    (fresh / "wiki_cache").mkdir()
+    assert _doc_outline_choice(fresh) is True
 
 
 def test_prepare_local_wiki_capture_return_cancellation_closes_source(

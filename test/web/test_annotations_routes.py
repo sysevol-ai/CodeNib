@@ -19,7 +19,8 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent("""
+AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -30,12 +31,14 @@ AGENT = textwrap.dedent("""
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """)
+    """
+)
 
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CODENIB_TASK_WORKTREES", str(tmp_path / "worktrees"))
     path = tmp_path / "repo"
     path.mkdir()
     git = ["git", "-C", str(path), "-c", "maintenance.auto=false"]
@@ -311,3 +314,29 @@ def test_an_annotation_on_code_is_anchored_to_the_working_tree(
     listed = client.get("/api/repos/calc/annotations").json()["annotations"]
     (mine,) = [a for a in listed if a["id"] == created["id"]]
     assert (mine["anchor_state"], mine["on"]["start_line"]) == ("moved", 2)
+
+
+def test_a_generated_page_is_promoted_to_a_repository_doc(
+    client: TestClient, repo: Path
+) -> None:
+    draft = client.post("/api/repos/calc/pages/math/promote", json={"send": False})
+    assert draft.status_code == 200, draft.text
+    draft = draft.json()
+    assert draft["path"] == "docs/math.md" and draft["task"] is None
+    annotation = draft["annotation"]
+    assert annotation["kind"] == "change" and annotation["status"] == "draft"
+    assert annotation["on"] == {"page": "math", "scope": "page"}
+    assert "`docs/math.md`" in annotation["text"]
+
+    (repo / "docs").mkdir()
+    (repo / "docs" / "math.md").write_text("# Taken\n")
+    sent = client.post("/api/repos/calc/pages/math/promote").json()
+    assert sent["path"] == "docs/math-2.md"
+    assert sent["task"]["kind"] == "change"
+    assert sent["annotation"]["status"] == "dispatched"
+    assert _wait(client, sent["task"]["id"])["status"] not in ("queued", "running")
+
+    assert client.post("/api/repos/calc/pages/doc--readme/promote").status_code == 400
+    assert client.post("/api/repos/calc/pages/nope/promote").status_code == 404
+    bad = client.post("/api/repos/calc/pages/math/promote", json={"path": "../x.md"})
+    assert bad.status_code == 400

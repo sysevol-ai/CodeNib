@@ -1,4 +1,4 @@
-import { FolderOpen, Github, LoaderCircle, Lock, Search } from "lucide-react";
+import { FolderOpen, Github, LoaderCircle, Lock, Search, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   type WriterId,
 } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { HostSide } from "./Checkouts";
 
 type Writer = WriterId | "none";
 
@@ -28,8 +29,36 @@ function unavailable(agent: AgentStatus | undefined): string | null {
   return null;
 }
 
-function WriterChoice({ value, onChange }: { value: Writer; onChange: (w: Writer) => void }) {
-  const { agents, setAccountsOpen } = useStore();
+/** The agents that would write pages: this Mac's, or a host's as probed. */
+function useWriterAgents(host: string | null): AgentStatus[] | null {
+  const { agents, hosts } = useStore();
+  if (!host) return agents;
+  const probed = hosts.find((h) => h.alias === host);
+  if (!probed?.probed) return null;
+  return probed.agents.map((a) => ({
+    id: a.id,
+    name: a.id === "codex" ? "Codex" : "Claude Code",
+    installed: a.installed,
+    signed_in: a.signed_in,
+    detail: a.detail,
+    path: null,
+    install: "",
+    docs: "",
+  }));
+}
+
+function WriterChoice({
+  value,
+  onChange,
+  host,
+}: {
+  value: Writer;
+  onChange: (w: Writer) => void;
+  /** The host the pages are written on, when not this Mac. */
+  host: string | null;
+}) {
+  const { setAccountsOpen } = useStore();
+  const agents = useWriterAgents(host);
   const options: { id: Writer; label: string; agent?: AgentStatus }[] = [
     { id: "none", label: "Off" },
     { id: "claude-code", label: "Claude Code", agent: agents?.find((a) => a.id === "claude-code") },
@@ -68,7 +97,7 @@ function WriterChoice({ value, onChange }: { value: Writer; onChange: (w: Writer
       </div>
       {problem && (
         <p className="add-warn" role="status">
-          {chosen?.label} is {problem.toLowerCase()} on this Mac.{" "}
+          {chosen?.label} is {problem.toLowerCase()} {host ? `on ${host}` : "on this Mac"}.{" "}
           <button type="button" className="sb-link" onClick={() => setAccountsOpen(true)}>
             Open Accounts
           </button>
@@ -225,7 +254,9 @@ function GitHubSide({
 }
 
 export function AddRepoDialog() {
-  const { adding, setAdding, addRepository, agents } = useStore();
+  const { adding, setAdding, addRepository } = useStore();
+  const writerHost = adding?.tab === "host" && adding.host ? adding.host : null;
+  const agents = useWriterAgents(writerHost);
   const [analysis, setAnalysis] = useState(true);
   const [writer, setWriter] = useState<Writer>("none");
   const [busy, setBusy] = useState(false);
@@ -265,13 +296,20 @@ export function AddRepoDialog() {
   // A writer that is not installed or signed in would stop the repository
   // from opening; the choice explains why and links to Accounts.
   const writerReady = !writerId || !unavailable(agents?.find((a) => a.id === writerId));
-  const canAdd = writerReady && (tab === "folder" ? !!(adding?.tab === "folder" && adding.folder) : !!picked);
+  const canAdd =
+    writerReady &&
+    (tab === "folder"
+      ? !!(adding?.tab === "folder" && adding.folder)
+      : tab === "host"
+        ? !!(adding?.tab === "host" && adding.host && adding.path.startsWith("/"))
+        : !!picked);
 
   const add = async () => {
     if (!adding || busy) return;
     setBusy(true);
     try {
-      let folder: string | null = adding.tab === "folder" ? adding.folder : null;
+      let folder: string | null =
+        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path}` : null;
       if (adding.tab === "github") {
         if (!picked) return;
         setCloneLine(picked.present ? "Using the copy on this Mac" : "Cloning…");
@@ -296,7 +334,9 @@ export function AddRepoDialog() {
           <DialogDescription>
             {tab === "folder"
               ? "CodeNib reads it on this Mac. The code stays where it is."
-              : "CodeNib clones it to ~/CodeNib on this Mac, then reads it there."}
+              : tab === "host"
+                ? "CodeNib runs next to the code on the host, over your own ssh. The code stays there."
+                : "CodeNib clones it to ~/CodeNib on this Mac, then reads it there."}
           </DialogDescription>
         </DialogHeader>
         <div className="segmented add-tabs" role="tablist" aria-label="Where the repository is">
@@ -324,6 +364,24 @@ export function AddRepoDialog() {
             <Github />
             GitHub
           </button>
+          <button
+            type="button"
+            role="tab"
+            className="segment"
+            aria-selected={tab === "host"}
+            data-active={tab === "host" ? "yes" : "no"}
+            onClick={() =>
+              setAdding({
+                tab: "host",
+                host: adding?.tab === "host" ? adding.host : "",
+                path: adding?.tab === "host" ? adding.path : "",
+              })
+            }
+            disabled={busy}
+          >
+            <Server />
+            On a host
+          </button>
         </div>
         {adding?.tab === "folder" && (
           <div className="add-field">
@@ -347,6 +405,15 @@ export function AddRepoDialog() {
             </div>
           </div>
         )}
+        {adding?.tab === "host" && (
+          <HostSide
+            host={adding.host}
+            setHost={(host) => setAdding({ tab: "host", host, path: adding.path })}
+            path={adding.path}
+            setPath={(path) => setAdding({ tab: "host", host: adding.host, path })}
+            disabled={busy}
+          />
+        )}
         {adding?.tab === "github" && (
           <GitHubSide
             input={adding.input}
@@ -369,7 +436,7 @@ export function AddRepoDialog() {
             <span className="add-sub">Index, symbol graph and map. A few minutes, no model.</span>
           </span>
         </label>
-        <WriterChoice value={writer} onChange={setWriter} />
+        <WriterChoice value={writer} onChange={setWriter} host={writerHost} />
         <DialogFooter>
           {busy && cloneLine && (
             <span className="add-progress mono" aria-live="polite">
@@ -380,7 +447,15 @@ export function AddRepoDialog() {
             Cancel
           </Button>
           <Button onClick={() => void add()} disabled={busy || !canAdd}>
-            {busy ? (tab === "github" ? "Cloning…" : "Adding…") : tab === "github" ? "Clone and open" : "Add repository"}
+            {busy
+              ? tab === "github"
+                ? "Cloning…"
+                : tab === "host"
+                  ? "Connecting…"
+                  : "Adding…"
+              : tab === "github"
+                ? "Clone and open"
+                : "Add repository"}
           </Button>
         </DialogFooter>
       </DialogContent>
