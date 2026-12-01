@@ -104,6 +104,10 @@ class RepoAccess:
     pages: Callable[[str], List[Dict[str, Any]]]
     #: Where hosted visitors' folders live (the server's data dir).
     state_root: Optional[Callable[[], Path]] = None
+    #: repo id -> [{"id", "title", "citations"}] for every repository doc,
+    #: citing the code its sections link to (each citation has "section").
+    #: Only the overlay of another checkout reads these.
+    doc_links: Optional[Callable[[str], List[Dict[str, Any]]]] = None
 
 
 @dataclass(frozen=True)

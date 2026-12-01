@@ -112,3 +112,43 @@ def test_the_route_needs_the_session_and_answers_with_pages(
     assert response.status_code == 200, response.text
     assert [p["id"] for p in response.json()["pages"]] == ["math"]
     assert response.json()["pages"][0]["lines"] == {"calc.py": [[2, 2]]}
+
+
+def test_docs_are_reached_through_the_code_their_sections_link(
+    tmp_path: Path,
+) -> None:
+    docs = [
+        {
+            "id": "doc--docs-pricing",
+            "title": "Pricing",
+            "citations": [
+                {
+                    "file": "calc.py",
+                    "start_line": 2,
+                    "end_line": 2,
+                    "type": "doc_link",
+                    "section": "discounts",
+                },
+                {
+                    "file": "calc.py",
+                    "start_line": 30,
+                    "end_line": 31,
+                    "type": "doc_link",
+                    "section": "taxes",
+                },
+            ],
+        }
+    ]
+    pages = [
+        *PAGES,
+        {
+            "id": "doc--docs-pricing",
+            "title": "Pricing",
+            "citations": [{"file": "docs/pricing.md", "start_line": 1, "end_line": 99}],
+        },
+    ]
+    found = overlay(pages, _patch(tmp_path), ["calc.py"], [], docs)
+    doc = next(p for p in found["pages"] if p["id"] == "doc--docs-pricing")
+    assert doc["doc"] is True
+    assert doc["sections"] == ["discounts"]
+    assert next(p for p in found["pages"] if p["id"] == "math")["doc"] is False

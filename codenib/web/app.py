@@ -49,6 +49,7 @@ from ..wiki import WikiBuilder
 from ..wiki.doc_grounding import (
     DocGrounder,
     doc_health,
+    doc_link_citations,
     read_repository_file,
     repository_file_exists,
     walk_files,
@@ -1442,11 +1443,28 @@ def _annotation_pages(repo_id: str) -> list[dict]:
         return found
 
 
+def _annotation_doc_links(repo_id: str) -> list[dict]:
+    """Each repository doc with the code its sections link to."""
+
+    if not _repo_docs_enabled():
+        return []
+    with _pinned_bundle(repo_id) as bundle:
+        return [
+            {
+                "id": ref["id"],
+                "title": ref.get("title"),
+                "citations": doc_link_citations(grounding),
+            }
+            for ref, _text, grounding in _grounded_docs(repo_id, bundle)
+        ]
+
+
 wiki_annotations.configure(
     wiki_annotations.RepoAccess(
         repo=_annotation_repo,
         page=_annotation_page,
         pages=_annotation_pages,
+        doc_links=_annotation_doc_links,
         state_root=lambda: Path(os.path.abspath(load_config().data_dir)),
     )
 )

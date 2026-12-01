@@ -41,13 +41,32 @@ class OverlayIn(BaseModel):
     moved: List[str] = Field(default_factory=list, max_length=20_000)
 
 
+def _with_doc_links(
+    pages: List[Dict[str, Any]], docs: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Pages, each repository doc also citing the code its sections link to."""
+
+    links = {doc["id"]: doc.get("citations") or [] for doc in docs}
+    merged = []
+    for page in pages:
+        extra = links.pop(page["id"], [])
+        merged.append({**page, "citations": [*(page.get("citations") or []), *extra]})
+    for doc in docs:
+        if doc["id"] in links:
+            merged.append({**doc, "citations": links[doc["id"]]})
+    return merged
+
+
 def overlay(
     pages: List[Dict[str, Any]],
     patch: str,
     files: List[str],
     moved: List[str],
+    docs: List[Dict[str, Any]] = (),
 ) -> Dict[str, Any]:
-    """Pages whose citations reach what the checkout changed."""
+    """Pages (and repository docs) whose citations reach what changed."""
+
+    pages = _with_doc_links(pages, list(docs))
 
     ranges: Dict[str, List[Tuple[int, int]]] = changed_ranges(patch) if patch else {}
     by_file = set(moved)
@@ -62,6 +81,7 @@ def overlay(
     reached = set()
     for page in pages:
         hits: Dict[str, List[Tuple[int, int]]] = {}
+        sections = set()
         for citation in page.get("citations") or []:
             name = citation.get("file") or ""
             spans = ranges.get(name)
@@ -74,6 +94,8 @@ def overlay(
             for a, b in spans:
                 if start <= b and a <= end:
                     hits.setdefault(name, []).append((max(a, start), min(b, end)))
+                    if citation.get("section"):
+                        sections.add(citation["section"])
         if hits:
             reached.update(hits)
             found.append(
@@ -83,6 +105,8 @@ def overlay(
                     "files": sorted(hits),
                     "lines": {name: sorted(set(spans)) for name, spans in hits.items()},
                     "by_file": sorted(name for name in hits if name in by_file),
+                    "doc": str(page["id"]).startswith("doc--"),
+                    "sections": sorted(sections),
                 }
             )
     found.sort(key=lambda p: (-sum(len(v) for v in p["lines"].values()), p["title"]))
@@ -104,4 +128,12 @@ async def checkout_overlay(repo_id: str, body: OverlayIn, request: Request) -> d
     access = wiki_annotations._access
     assert access is not None
     pages = await asyncio.to_thread(access.pages, repo_id)
-    return await asyncio.to_thread(overlay, pages, body.patch, body.files, body.moved)
+    docs: List[Dict[str, Any]] = []
+    if access.doc_links is not None:
+        try:
+            docs = await asyncio.to_thread(access.doc_links, repo_id)
+        except Exception:  # noqa: BLE001 - docs only widen the answer
+            docs = []
+    return await asyncio.to_thread(
+        overlay, pages, body.patch, body.files, body.moved, docs
+    )
