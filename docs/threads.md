@@ -209,6 +209,14 @@ it comes back. `discard ID` drops one, and the agent is told on its next run.
 `answer ID TEXT` answers a question, and the next pass wakes the agent with
 your answer.
 
+**In the Wiki's inbox.** A Wiki that `codenib wiki` runs on your machine
+shows the same things next to its own tasks: the tickets with what they have
+not read, newest first, and the replies and questions waiting in the outbox.
+Looking there marks nothing read and claims no ticket, so a scheduled pass
+still gets the news. You can discard a draft there, or send a reply draft,
+which posts it as `send ID` does. See
+[Local tasks over HTTP](web_demo.md#local-tasks-over-http) for the routes.
+
 **What it costs.** On CodeNib's own repository, the first pass opened tickets
 for the four pull requests updated in the last three days and ran the agent
 on each, with Claude Sonnet 5.5: four runs, $0.20 in all, 6 to 13 seconds each. It
