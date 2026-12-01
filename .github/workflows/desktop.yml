@@ -176,6 +176,20 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # The built app itself, opened on a repository it remembers: it starts
+      # that repository's CodeNib and lists its checkouts, as for a person.
+      - name: Open the app on a repository
+        run: desktop/scripts/launch-check.sh desktop/src-tauri/target/release/bundle/macos/CodeNib.app "$RUNNER_TEMP/launch"
+
+      - name: Upload the app's screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: CodeNib-app-launch
+          path: ${{ runner.temp }}/launch
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Notarize and staple the app and its disk image
         id: notarize
         if: env.DEVELOPER_ID == 'true'
