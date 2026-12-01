@@ -23,6 +23,8 @@ export interface RepoInfo {
   name: string;
   repo: string;
   commit_short?: string;
+  /** The commit the Wiki was built from. */
+  base_commit?: string;
   description?: string;
   file_count?: number;
 }

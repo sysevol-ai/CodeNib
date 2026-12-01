@@ -29,6 +29,7 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { useAreas } from "@/lib/useAreas";
 import { agentName, flattenPages, taskNeed, taskTitle, type Task } from "@/lib/model";
 import { stillWriting, useStore } from "@/lib/store";
+import { CheckoutList } from "./Checkouts";
 import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
 
@@ -73,8 +74,9 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
 }
 
 function RepoTree({ repo }: { repo: RepoView }) {
-  const { data, view, go, open, lines, restart } = useStore();
+  const { data, view, go, open, lines, restart, checkouts } = useStore();
   const d = data[repo.path];
+  const withWorktree = new Set((checkouts[repo.path] ?? []).map((c) => c.task).filter(Boolean));
   const isHere = "repo" in view && view.repo === repo.path;
   const [expanded, setExpanded] = useState(isHere);
   const tasks = d?.notes?.tasks ?? [];
@@ -83,7 +85,13 @@ function RepoTree({ repo }: { repo: RepoView }) {
   const pages = flattenPages(d?.tree?.pages ?? []);
   const { ofPage } = useAreas(repo.path);
   const currentPage = view.kind === "page" && isHere ? view.page : null;
-  const shownTasks = [...tasks].sort((a, b) => (a.created < b.created ? 1 : -1)).slice(0, 6);
+  // Pages keep showing the checkout chosen above them.
+  const shownCheckout = isHere && "checkout" in view ? view.checkout : undefined;
+  // A task with its own worktree is listed with the checkouts.
+  const shownTasks = [...tasks]
+    .filter((t) => !withWorktree.has(t.id.toUpperCase()))
+    .sort((a, b) => (a.created < b.created ? 1 : -1))
+    .slice(0, 6);
 
   const toggle = (next: boolean) => {
     setExpanded(next);
@@ -102,6 +110,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
           <SidebarMenuButton className="sb-repo" isActive={isHere && !expanded}>
             <ChevronRight className="sb-chev" data-open={expanded ? "yes" : "no"} />
             <span className="sb-repo-name">{repo.name}</span>
+            {repo.alias && <span className="co-host">{repo.alias}</span>}
             <span className="sb-right">{repoMark(repo, tasks, needs)}</span>
           </SidebarMenuButton>
         </CollapsibleTrigger>
@@ -130,6 +139,12 @@ function RepoTree({ repo }: { repo: RepoView }) {
               </li>
             )}
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
+            {repo.status === "ready" && <CheckoutList repo={repo} />}
+            {repo.status === "ready" && (d?.tree?.docs?.length || pages.length) ? (
+              <li className="co-head">
+                <span>Wiki</span>
+              </li>
+            ) : null}
             {stillWriting(d?.progress) && (
               <li className="sb-note" aria-live="polite">
                 {agentName(repo.writer)} is writing pages · {d!.progress!.written.length} of {d!.progress!.pages.length}
@@ -139,7 +154,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
               <SidebarMenuSubItem key={doc.id}>
                 <SidebarMenuSubButton
                   isActive={currentPage === doc.id}
-                  onClick={() => go({ kind: "page", repo: repo.path, page: doc.id })}
+                  onClick={() => go({ kind: "page", repo: repo.path, page: doc.id, checkout: shownCheckout })}
                 >
                   <FileText />
                   <span>{doc.path === "README.md" ? "README" : doc.title}</span>
@@ -150,7 +165,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
               <SidebarMenuSubItem key={p.id}>
                 <SidebarMenuSubButton
                   isActive={currentPage === p.id}
-                  onClick={() => go({ kind: "page", repo: repo.path, page: p.id })}
+                  onClick={() => go({ kind: "page", repo: repo.path, page: p.id, checkout: shownCheckout })}
                   style={{ paddingLeft: 8 + p.depth * 14 }}
                   data-unwritten={
                     stillWriting(d?.progress) && !d!.progress!.written.includes(p.id) ? "yes" : undefined
@@ -258,7 +273,7 @@ export function AppSidebar() {
 
       <SidebarContent className="sb-content">
         <SidebarGroup>
-          <SidebarGroupLabel className="sb-label">This Mac</SidebarGroupLabel>
+          <SidebarGroupLabel className="sb-label">Repositories</SidebarGroupLabel>
           <SidebarMenu>
             {repos.map((repo) => (
               <RepoTree key={repo.path} repo={repo} />

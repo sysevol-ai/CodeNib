@@ -1,4 +1,4 @@
-import { FolderOpen, Github, LoaderCircle, Lock, Search } from "lucide-react";
+import { FolderOpen, Github, LoaderCircle, Lock, Search, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   type WriterId,
 } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { HostSide } from "./Checkouts";
 
 type Writer = WriterId | "none";
 
@@ -265,13 +266,20 @@ export function AddRepoDialog() {
   // A writer that is not installed or signed in would stop the repository
   // from opening; the choice explains why and links to Accounts.
   const writerReady = !writerId || !unavailable(agents?.find((a) => a.id === writerId));
-  const canAdd = writerReady && (tab === "folder" ? !!(adding?.tab === "folder" && adding.folder) : !!picked);
+  const canAdd =
+    writerReady &&
+    (tab === "folder"
+      ? !!(adding?.tab === "folder" && adding.folder)
+      : tab === "host"
+        ? !!(adding?.tab === "host" && adding.host && adding.path.startsWith("/"))
+        : !!picked);
 
   const add = async () => {
     if (!adding || busy) return;
     setBusy(true);
     try {
-      let folder: string | null = adding.tab === "folder" ? adding.folder : null;
+      let folder: string | null =
+        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path}` : null;
       if (adding.tab === "github") {
         if (!picked) return;
         setCloneLine(picked.present ? "Using the copy on this Mac" : "Cloning…");
@@ -296,7 +304,9 @@ export function AddRepoDialog() {
           <DialogDescription>
             {tab === "folder"
               ? "CodeNib reads it on this Mac. The code stays where it is."
-              : "CodeNib clones it to ~/CodeNib on this Mac, then reads it there."}
+              : tab === "host"
+                ? "CodeNib runs next to the code on the host, over your own ssh. The code stays there."
+                : "CodeNib clones it to ~/CodeNib on this Mac, then reads it there."}
           </DialogDescription>
         </DialogHeader>
         <div className="segmented add-tabs" role="tablist" aria-label="Where the repository is">
@@ -324,6 +334,24 @@ export function AddRepoDialog() {
             <Github />
             GitHub
           </button>
+          <button
+            type="button"
+            role="tab"
+            className="segment"
+            aria-selected={tab === "host"}
+            data-active={tab === "host" ? "yes" : "no"}
+            onClick={() =>
+              setAdding({
+                tab: "host",
+                host: adding?.tab === "host" ? adding.host : "",
+                path: adding?.tab === "host" ? adding.path : "",
+              })
+            }
+            disabled={busy}
+          >
+            <Server />
+            On a host
+          </button>
         </div>
         {adding?.tab === "folder" && (
           <div className="add-field">
@@ -346,6 +374,15 @@ export function AddRepoDialog() {
               </Button>
             </div>
           </div>
+        )}
+        {adding?.tab === "host" && (
+          <HostSide
+            host={adding.host}
+            setHost={(host) => setAdding({ tab: "host", host, path: adding.path })}
+            path={adding.path}
+            setPath={(path) => setAdding({ tab: "host", host: adding.host, path })}
+            disabled={busy}
+          />
         )}
         {adding?.tab === "github" && (
           <GitHubSide
@@ -380,7 +417,15 @@ export function AddRepoDialog() {
             Cancel
           </Button>
           <Button onClick={() => void add()} disabled={busy || !canAdd}>
-            {busy ? (tab === "github" ? "Cloning…" : "Adding…") : tab === "github" ? "Clone and open" : "Add repository"}
+            {busy
+              ? tab === "github"
+                ? "Cloning…"
+                : tab === "host"
+                  ? "Connecting…"
+                  : "Adding…"
+              : tab === "github"
+                ? "Clone and open"
+                : "Add repository"}
           </Button>
         </DialogFooter>
       </DialogContent>
