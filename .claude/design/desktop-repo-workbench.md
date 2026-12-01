@@ -73,10 +73,20 @@ false positive; task events showing the agent reading `.codenib/` notes.
 
 ## Open
 
-- **Not run on a Mac.** Pushing the branch so the Desktop workflow builds
-  and tests it on macOS needs the person's go-ahead (the session was not
-  allowed to push).
-- **herdr not run here.** The commands follow herdr's CLI reference (0.9.5);
-  downloading herdr to try them was not allowed in this session.
+- **Not built or run on a Mac.** The Tauri crate, tests included, passes
+  `cargo check --target aarch64-apple-darwin` on Linux (two build scripts that
+  compile C/Objective-C got a stub compiler; nothing is linked by a check), so
+  the macOS-only code paths and dependencies type-check. Building the app,
+  running its Rust tests on macOS and the bundle smoke test need the branch
+  pushed so the Desktop workflow runs; this session was not allowed to push.
+  The WebKit (WKWebView's engine) window check needs `libavif` and
+  GStreamer's codec parsers, which need sudo here.
+- **herdr not executed.** The commands were checked against herdr v0.9.5's
+  source: `workspace create --cwd --label --focus` (`src/cli/workspace.rs`,
+  `workspace_create`), `herdr server` running the headless server in the
+  foreground and `--remote` allowed only with the default launch
+  (`src/main.rs`); a CLI call with no server running reports an error, which
+  is why the app starts `herdr server` first. Downloading herdr to run it was
+  not allowed in this session.
 - `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
   citation for any docs/code disagreement.
