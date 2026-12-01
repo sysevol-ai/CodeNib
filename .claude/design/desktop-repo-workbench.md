@@ -81,12 +81,14 @@ false positive; task events showing the agent reading `.codenib/` notes.
   pushed so the Desktop workflow runs; this session was not allowed to push.
   The WebKit (WKWebView's engine) window check needs `libavif` and
   GStreamer's codec parsers, which need sudo here.
-- **herdr not executed.** The commands were checked against herdr v0.9.5's
-  source: `workspace create --cwd --label --focus` (`src/cli/workspace.rs`,
-  `workspace_create`), `herdr server` running the headless server in the
-  foreground and `--remote` allowed only with the default launch
-  (`src/main.rs`); a CLI call with no server running reports an error, which
-  is why the app starts `herdr server` first. Downloading herdr to run it was
-  not allowed in this session.
+- **herdr: run, except the remote attach.** With herdr 0.9.5 (release
+  binary, checksum-verified, isolated home): the app's local line made a
+  focused workspace labelled with the repository and branch, rooted at the
+  worktree (no server running: it started one first), and attached in a
+  terminal; its remote line, over ssh to a test sshd, made the workspace on
+  the host and left herdr's server running there. `herdr --remote <alias>`
+  itself was not run end to end here, because the test host's alias lives in
+  a separate ssh config herdr's own ssh does not read; a real alias in
+  `~/.ssh/config` has no such gap.
 - `wiki_doc_evidence`: before trying again, require both a `D#` and an `E#`
   citation for any docs/code disagreement.
