@@ -77,7 +77,7 @@ def test_a_change_on_a_design_records_its_choices_and_tests_itself(
     assert "## Building from a design" in prompt
     assert "docs/design/resolver.md is a design" in prompt
     assert "write each choice into the design document itself" in prompt
-    assert "Write tests for what you build, run them" in prompt
+    assert "CodeNib runs the" in prompt and "Write tests for what you build" in prompt
     # A question on a design, and a change on an ordinary doc, are as before.
     assert "Building from a design" not in build_prompt(
         [asked], store, lambda page_id: design
