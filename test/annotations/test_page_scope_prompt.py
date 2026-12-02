@@ -47,3 +47,43 @@ def test_document_markers_resolve_by_evidence_id() -> None:
     found = cited_code(PAGE, "See [D1](#evidence-D1) and [E2](#evidence-E2).")
 
     assert [c["file"] for c in found] == ["docs/guide.md", "calc.py"]
+
+
+def _doc(path: str) -> dict:
+    return {
+        "id": "doc--" + path.replace("/", "-"),
+        "title": "Resolver",
+        "markdown": "# Resolver\n\nIt lives in `linkrot/resolver.py`.\n",
+        "citations": [],
+        "generation": {"mode": "document", "path": path},
+    }
+
+
+def test_a_change_on_a_design_records_its_choices_and_tests_itself(
+    tmp_path: Path,
+) -> None:
+    store = AnnotationStore(tmp_path)
+    design = _doc("docs/design/resolver.md")
+    build = store.create(
+        kind="change",
+        text="Build `linkrot/resolver.py` as the Resolver section describes.",
+        on={"page": design["id"], "section": "Resolver"},
+    )
+    asked = store.create(kind="question", text="Why?", on={"page": design["id"]})
+
+    prompt = build_prompt([build], store, lambda page_id: design)
+
+    assert "(the design document docs/design/resolver.md)" in prompt
+    assert "## Building from a design" in prompt
+    assert "docs/design/resolver.md is a design" in prompt
+    assert "write each choice into the design document itself" in prompt
+    assert "Write tests for what you build, run them" in prompt
+    # A question on a design, and a change on an ordinary doc, are as before.
+    assert "Building from a design" not in build_prompt(
+        [asked], store, lambda page_id: design
+    )
+    guide = _doc("docs/guide.md")
+    plain = store.create(kind="change", text="Fix it.", on={"page": guide["id"]})
+    assert "Building from a design" not in build_prompt(
+        [plain], store, lambda page_id: guide
+    )
