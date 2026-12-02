@@ -2280,6 +2280,21 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
+/* A design's unbuilt parts: work to do, not breakage. */
+.doc-health.design-plan {
+  border-left-color: var(--area-2);
+}
+
+.doc-health.design-plan h2 svg {
+  color: var(--area-2);
+}
+
+.design-plan-all {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
 .related-docs {
   display: flex;
   flex-wrap: wrap;

@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
 import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
-import { DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
+import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
 
 export type Kind = "ask" | "change" | "note" | "revise";
@@ -1014,7 +1014,14 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         >
           <h1>{page.title}</h1>
           <p className="page-meta">{meta}</p>
-          {isDoc ? <DocHealthCallout repo={repo} page={page} /> : <RelatedDocs repo={repo} pageId={pageId} />}
+          {isDoc ? (
+            <>
+              <DesignPlanCallout repo={repo} page={page} />
+              <DocHealthCallout repo={repo} page={page} />
+            </>
+          ) : (
+            <RelatedDocs repo={repo} pageId={pageId} />
+          )}
           {degraded && (
             <RewritePage
               writer={writerName}

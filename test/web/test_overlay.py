@@ -152,3 +152,52 @@ def test_docs_are_reached_through_the_code_their_sections_link(
     assert doc["doc"] is True
     assert doc["sections"] == ["discounts"]
     assert next(p for p in found["pages"] if p["id"] == "math")["doc"] is False
+
+
+def test_a_change_that_writes_a_planned_file_reaches_its_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    design = {
+        "id": "doc--docs-design-scanner",
+        "title": "Scanner",
+        "citations": [
+            {"file": "docs/design/scanner.md", "start_line": 1, "end_line": 10**9}
+        ],
+        "plans": ["linkrot/model.py", "linkrot/scanner.py"],
+    }
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (Path("."), "t/linkrot"),
+            page=lambda repo_id, page_id: None,
+            pages=lambda repo_id: [*PAGES, design],
+        ),
+    )
+
+    found = routes._pages_citing("linkrot")(
+        {"linkrot/scanner.py": [(1, 272)], "tests/test_scanner.py": [(1, 185)]}
+    )
+
+    assert found == [
+        {
+            "id": "doc--docs-design-scanner",
+            "title": "Scanner",
+            "files": ["linkrot/scanner.py"],
+            "builds": ["linkrot/scanner.py"],
+        }
+    ]
+
+
+def test_a_checkout_that_adds_a_planned_file_reaches_its_design() -> None:
+    design = {
+        "id": "doc--docs-design-scanner",
+        "title": "Scanner",
+        "citations": [],
+        "plans": ["linkrot/scanner.py"],
+    }
+    found = overlay([*PAGES, design], "", ["linkrot/scanner.py", "new.py"], [])
+
+    assert [p["id"] for p in found["pages"]] == ["doc--docs-design-scanner"]
+    assert found["pages"][0]["builds"] == ["linkrot/scanner.py"]
+    assert found["unplaced"] == ["new.py"]

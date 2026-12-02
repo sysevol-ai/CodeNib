@@ -50,6 +50,7 @@ from ..wiki.doc_grounding import (
     DocGrounder,
     doc_health,
     doc_link_citations,
+    is_design_doc,
     read_repository_file,
     repository_file_exists,
     walk_files,
@@ -1293,6 +1294,8 @@ def _docs_health(repo_id: str, bundle) -> dict:
                 "hash": health["hash"],
                 "links": health["links"],
                 "broken": health["broken"],
+                "design": health["design"],
+                "planned": health["planned"],
                 "sections": health["sections"],
             }
         )
@@ -1300,6 +1303,7 @@ def _docs_health(repo_id: str, bundle) -> dict:
         "available": True,
         "docs": reports,
         "broken": sum(len(report["broken"]) for report in reports),
+        "planned": sum(len(report["planned"]) for report in reports),
     }
 
 
@@ -1430,7 +1434,8 @@ def _annotation_pages(repo_id: str) -> list[dict]:
                 {"id": ref["id"], "title": ref.get("title"), "citations": cited}
             )
         if _repo_docs_enabled():
-            # A document cites itself whole, so a change to it reaches its page.
+            # A document cites itself whole, so a change to it reaches its page;
+            # a design also reaches the change that builds what it plans.
             for doc in find_docs(Path(bundle.entry.repo_dir)):
                 found.append(
                     {
@@ -1439,6 +1444,7 @@ def _annotation_pages(repo_id: str) -> list[dict]:
                         "citations": [
                             {"file": doc.path, "start_line": 1, "end_line": 10**9}
                         ],
+                        "plans": _doc_plans(repo_id, bundle, doc),
                     }
                 )
         _share_pages_with_checkouts(Path(bundle.entry.repo_dir), found)
@@ -1465,6 +1471,18 @@ def _share_pages_with_checkouts(repo_dir: Path, pages: list[dict]) -> None:
         WorkStore(common).save_pages(pages, commit=head, repo=str(repo_dir))
     except Exception:  # noqa: BLE001 - sharing is a convenience, never a failure
         logger.debug("could not share Wiki pages with checkouts", exc_info=True)
+
+
+def _doc_plans(repo_id: str, bundle, doc) -> list[str]:
+    """The files a design document names that the repository lacks."""
+
+    if not is_design_doc(doc.path):
+        return []
+    text = _doc_text(bundle, doc)
+    if text is None:
+        return []
+    planned = doc_health(_ground_doc(repo_id, bundle, doc, text))["planned"]
+    return sorted({item["file"] for item in planned if item.get("file")})
 
 
 def _annotation_doc_links(repo_id: str) -> list[dict]:
