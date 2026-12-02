@@ -88,6 +88,8 @@ export interface OverlayPage {
   /** A repository doc, reached through the code its sections link to. */
   doc?: boolean;
   sections?: string[];
+  /** Files a design plans that these changes wrote. */
+  builds?: string[];
 }
 
 /** The Wiki pages a checkout's changes reach. */

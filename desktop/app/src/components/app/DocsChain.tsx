@@ -3,7 +3,7 @@
 // generated page names the docs about its code, or that none covers it, and
 // can become a doc itself. Docs are the skeleton; generated pages fill gaps.
 
-import { FileText, FileWarning, FilePlus2 } from "lucide-react";
+import { FileText, FileWarning, FilePlus2, Hammer } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,67 @@ const KIND_WORDS: Record<DocBreak["kind"], string> = {
   member: "No such name",
   link: "Broken link",
 };
+
+/** On a design doc: the code it describes that is not built yet, each
+ *  offered as a change for the agent to build as the section says. */
+export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) {
+  const { taskAgent } = useStore();
+  const annotate = useAnnotate(repo);
+  const [sent, setSent] = useState<Set<string>>(new Set());
+  const planned = page.doc_health?.planned ?? [];
+  if (!page.doc_health?.design || !planned.length) return null;
+  const keyOf = (b: DocBreak) => `${b.text}:${b.doc_line ?? ""}`;
+  const build = async (items: DocBreak[]) => {
+    try {
+      // One change for several: the agent builds them together, as one design.
+      const request =
+        items.length === 1
+          ? items[0].request
+          : `Build what this design describes and the repository lacks:\n${items.map((b) => `- \`${b.text}\` (${b.section ?? "this page"})`).join("\n")}`;
+      await annotate("change", request, items.length === 1 ? items[0].anchor : { page: items[0].anchor.page });
+      setSent((all) => {
+        const next = new Set(all);
+        items.forEach((b) => next.add(keyOf(b)));
+        return next;
+      });
+      toast(`Sent to ${agentName(taskAgent)}. It builds in a worktree of its own; the change waits in the Inbox.`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const waiting = planned.filter((b) => !sent.has(keyOf(b)));
+  return (
+    <section className="doc-health design-plan" aria-label="Not built yet">
+      <h2>
+        <Hammer />
+        {planned.length === 1 ? "One part of this design is" : `${planned.length} parts of this design are`} not built yet
+      </h2>
+      <ul>
+        {planned.map((b) => {
+          const key = keyOf(b);
+          return (
+            <li key={key}>
+              <span className="dh-what">
+                <code>{b.text}</code>
+                {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
+              </span>
+              <Button size="sm" variant="outline" disabled={sent.has(key)} onClick={() => void build([b])}>
+                {sent.has(key) ? "Sent" : `Build with ${agentName(taskAgent)}`}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {waiting.length > 1 && (
+        <div className="design-plan-all">
+          <Button size="sm" onClick={() => void build(waiting)}>
+            Build all {waiting.length} with {agentName(taskAgent)}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** On a repository doc: references to code that no longer exist. */
 export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {

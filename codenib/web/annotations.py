@@ -423,6 +423,9 @@ def _pages_citing(
         found = []
         for page in _access.pages(repo_id):
             hits = set()
+            # A design's planned file the change wrote: the page it builds.
+            builds = sorted(set(page.get("plans") or ()) & set(changed))
+            hits.update(builds)
             for citation in page.get("citations") or []:
                 if citation.get("type") in _WHOLE_FILE_TYPES:
                     continue
@@ -441,6 +444,7 @@ def _pages_citing(
                         "id": page["id"],
                         "title": page.get("title"),
                         "files": sorted(hits),
+                        **({"builds": builds} if builds else {}),
                     }
                 )
         return found

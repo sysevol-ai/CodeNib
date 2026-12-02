@@ -132,6 +132,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   }
 
   const open = hunks?.filter((h) => h.state === "open") ?? [];
+  // Design pages whose planned files this change wrote.
+  const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length);
   const files = new Set((hunks ?? []).map((h) => h.path));
   return (
     <section className="review review-page" aria-label="Review the change">
@@ -157,6 +159,26 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
             </>
           )}
         </p>
+        {designs.length > 0 && (
+          <p className="review-sub review-builds">
+            Builds what {designs.length === 1 ? "the design" : "the designs"}{" "}
+            {designs.map((p, index) => (
+              <span key={p.id}>
+                {index > 0 && (index === designs.length - 1 ? " and " : ", ")}
+                <button type="button" className="sb-link" onClick={() => go({ kind: "page", repo, page: p.id })}>
+                  {p.title || p.id}
+                </button>
+              </span>
+            ))}{" "}
+            {designs.length === 1 ? "plans" : "plan"}: {[...new Set(designs.flatMap((p) => p.builds ?? []))].map((f, index) => (
+              <span key={f}>
+                {index > 0 && ", "}
+                <code>{f}</code>
+              </span>
+            ))}
+            .
+          </p>
+        )}
         {summary && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />

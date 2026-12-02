@@ -40,6 +40,8 @@ export interface Tree {
 export interface DocBreak {
   kind: "path" | "member" | "link";
   text: string;
+  /** The file it names, for a missing path or member. */
+  file?: string;
   reason: string;
   doc_line?: number;
   section?: string;
@@ -52,7 +54,11 @@ export interface DocHealth {
   checked: boolean;
   links: number;
   broken: DocBreak[];
-  sections?: { id: string; title: string; links: number; broken: number }[];
+  /** A design doc: what it names may not be built yet. */
+  design?: boolean;
+  /** In a design doc, code it names that does not exist yet. */
+  planned?: DocBreak[];
+  sections?: { id: string; title: string; links: number; broken: number; planned?: number }[];
 }
 
 export interface RepoInfo {
@@ -139,7 +145,12 @@ export interface Task {
   error: string;
   results: string[];
   progress: string;
-  diff?: { files?: string[]; stat?: string };
+  diff?: {
+    files?: string[];
+    stat?: string;
+    /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
+    pages?: { id: string; title?: string; files?: string[]; builds?: string[] }[];
+  };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
   branch?: string;

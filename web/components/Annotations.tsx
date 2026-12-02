@@ -1031,6 +1031,22 @@ function ThreadCard({
                       onDecide={(decision, ids) => void decideHunks(task.id, decision, ids)}
                     />
                   ))}
+                {task.diff.pages?.some((p) => p.builds?.length) && (
+                  <p className="cn-meta">
+                    Builds{" "}
+                    {task.diff.pages
+                      .filter((p) => p.builds?.length)
+                      .map((p, index) => (
+                        <span key={p.id}>
+                          {index > 0 && ", "}
+                          <code>{p.builds?.join(", ")}</code> from{" "}
+                          <button type="button" className="cn-link" onClick={(e) => { e.stopPropagation(); onPage(p.id); }}>
+                            {p.title || p.id}
+                          </button>
+                        </span>
+                      ))}
+                  </p>
+                )}
                 {task.diff.pages && task.diff.pages.length > 1 && (
                   <p className="cn-meta">
                     Also on{" "}
