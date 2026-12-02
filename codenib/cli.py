@@ -525,12 +525,13 @@ def _selected_languages(
     explicit: Iterable[str],
     *,
     source_selection: RepositorySourceSelection = (DEFAULT_REPOSITORY_SOURCE_SELECTION),
+    allow_none: bool = False,
 ) -> list[str]:
     languages = normalize_languages(explicit)
     if languages:
         return languages
     languages = detect_languages(repo_path, source_selection=source_selection)
-    if not languages:
+    if not languages and not allow_none:
         raise CLIError(
             "no supported source language was detected; pass --language explicitly"
         )
@@ -769,15 +770,18 @@ def _run_index(
 ) -> int:
     repo_path = resolve_repo_path(args.repo)
     resolved_selection = _resolve_repository_source_selection(repo_path, args)
-    languages = _selected_languages(
-        repo_path,
-        args.language,
-        source_selection=resolved_selection.selection,
-    )
     views = (
         list(selected_views)
         if selected_views is not None
         else _selected_views_for_args(args)
+    )
+    # A keyword index over no code is valid: the Wiki of a repository that
+    # has only its design docs so far reindexes this way.
+    languages = _selected_languages(
+        repo_path,
+        args.language,
+        source_selection=resolved_selection.selection,
+        allow_none=views == ["bm25"],
     )
     embedding_route = None
     if "vector" in views:
@@ -2024,16 +2028,27 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "--exclude-dir and --clear-exclude-dirs require indexing; "
             "remove --no-index"
         )
+    # A repository with no code yet (only its README and design docs) still
+    # gets a Wiki: its docs are the pages, and code can follow them.
     languages = _selected_languages(
         repo_path,
         args.language,
         source_selection=resolved_selection.selection,
+        allow_none=True,
     )
     if args.no_index and args.preset == "auto" and not _split_values(args.view):
         views = list(_PRESET_VIEWS["fast"])
         print("Auto preset: reuse manifest capabilities")
     else:
         views = _selected_views_for_args(args)
+    if not languages:
+        # Nothing to build a symbol graph or embeddings from; keyword search
+        # over the docs is all an index can hold.
+        views = ["bm25"]
+        print(
+            "No source code found yet: the Wiki opens on the repository's "
+            "docs. Code you add later is indexed when the Wiki restarts."
+        )
     # Views the auto preset chose on its own are extras: if one cannot be
     # built here, the Wiki still opens without it. The Wiki's Map and Impact
     # read the symbol graph, so it is built by default when the graph extra

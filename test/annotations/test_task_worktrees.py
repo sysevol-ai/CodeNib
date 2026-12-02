@@ -34,10 +34,10 @@ def lookup(page_id: str):
     return PAGE if page_id == "math" else None
 
 
-def git(repo: Path, *args: str) -> str:
+def git(repo: Path, *args: str, check: bool = True) -> str:
     return subprocess.run(
         ["git", "-C", str(repo), "-c", "maintenance.auto=false", *args],
-        check=True,
+        check=check,
         capture_output=True,
         text=True,
     ).stdout
@@ -308,3 +308,62 @@ def test_task_files_from_before_worktrees_still_load(git_repo: Path) -> None:
 
     assert (task.worktree, task.branch, task.base, task.session) == ("", "", "", "")
     assert task.pull_request == "" and task_patch(git_repo, task_id) == ""
+
+
+@pytest.fixture
+def unborn_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A design written before its code: files on disk, no commit yet."""
+
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (repo / "docs").mkdir()
+    (repo / "docs" / "design.md").write_text("# Design\n\nadd adds.\n")
+    return repo
+
+
+def test_a_change_runs_in_a_repository_with_no_commits(
+    unborn_repo: Path, fake_agent
+) -> None:
+    done, _ = _change(unborn_repo, fake_agent)
+
+    folder = Path(done.worktree)
+    # The worktree starts from the files as they are, design included.
+    assert (folder / "docs" / "design.md").read_text().startswith("# Design")
+    assert "a + b" in (folder / "calc.py").read_text()
+    # The person's checkout is untouched: still no commit, nothing staged.
+    assert git(unborn_repo, "rev-parse", "-q", "--verify", "HEAD", check=False) == ""
+    assert git(unborn_repo, "diff", "--cached", "--name-only") == ""
+    assert "a - b" in (unborn_repo / "calc.py").read_text()
+    assert "calc.py" in done.diff["files"][0]["path"]
+
+    merged = accept(unborn_repo, done.id, mode="merge")
+
+    assert merged.status == "done" and merged.diff["merged_into"] == "main"
+    log = git(unborn_repo, "log", "--format=%s", "main").splitlines()
+    assert log == ["Make add add.", f"Files as they were before CodeNib task {done.id}"]
+    assert "a + b" in (unborn_repo / "calc.py").read_text()
+    assert (unborn_repo / "docs" / "design.md").read_text().startswith("# Design")
+    assert (
+        git(unborn_repo, "status", "--porcelain", "--", ".", ":(exclude).codenib") == ""
+    )
+    assert not folder.exists()
+
+
+def test_merge_into_no_commits_refuses_files_changed_since(
+    unborn_repo: Path, fake_agent
+) -> None:
+    done, _ = _change(unborn_repo, fake_agent)
+    (unborn_repo / "docs" / "design.md").write_text("# Design\n\nedited\n")
+
+    with pytest.raises(FinishConflict, match="changed since this change started"):
+        accept(unborn_repo, done.id, mode="merge")
+
+    assert git(unborn_repo, "rev-parse", "-q", "--verify", "HEAD", check=False) == ""
+    assert (unborn_repo / "docs" / "design.md").read_text().endswith("edited\n")
+    # Hunk by hunk still applies it to the files on disk.
+    applied = accept(unborn_repo, done.id)
+    assert applied.status == "done"
+    assert "a + b" in (unborn_repo / "calc.py").read_text()
