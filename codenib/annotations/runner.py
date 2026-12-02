@@ -39,6 +39,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -74,6 +75,52 @@ _PULL_URL = re.compile(r"https?://[^\s'\"]+/pull/\d+")
 _IDENTITY = ("-c", "user.name=CodeNib", "-c", "user.email=codenib@localhost")
 _NETWORK_TIMEOUT_SECONDS = 180
 _QUIET = {"GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true", "GH_PROMPT_DISABLED": "1"}
+
+
+def _unborn(repo: Path) -> bool:
+    """True for a repository whose branch has no commits yet."""
+
+    return _git_run(repo, "rev-parse", "-q", "--verify", "HEAD").returncode != 0
+
+
+def _snapshot_tree(repo: Path) -> str:
+    """The tree of the checkout's files as they are now, tracked or not
+    (ignored files and ``.codenib/`` left out), without touching its index."""
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, **_QUIET, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+        def run(*args: str) -> str:
+            done = subprocess.run(
+                ["git", "-C", str(repo), *args],
+                capture_output=True,
+                text=True,
+                check=False,
+                stdin=subprocess.DEVNULL,
+                env=env,
+            )
+            if done.returncode != 0:
+                raise AnnotationError(done.stderr.strip() or f"git {args[0]} failed")
+            return done.stdout
+
+        run("add", "-A", "--", ".", _EXCLUDE)
+        return run("write-tree").strip()
+
+
+def _task_base(repo: Path, task_id: str) -> str:
+    """The commit a change starts from: HEAD, or, in a repository with no
+    commits yet (a design written before its code), a commit of its files as
+    they are, which no branch points to and which leaves HEAD and the index
+    alone."""
+
+    if not _unborn(repo):
+        return _git(repo, "rev-parse", "HEAD").strip()
+    identity: Tuple[str, ...] = ()
+    if not _git(repo, "config", "--get", "user.email", check=False).strip():
+        identity = _IDENTITY
+    tree = _snapshot_tree(repo)
+    message = f"Files as they were before CodeNib task {task_id}"
+    return _git(repo, *identity, "commit-tree", "-m", message, tree).strip()
 
 
 class FinishConflict(AnnotationError):
@@ -625,7 +672,7 @@ def run_task(
         inputs = [store.get(i) for i in task.inputs]
         cwd = repo
         if edit:
-            base = _git(repo, "rev-parse", "HEAD").strip()
+            base = _task_base(repo, task.id)
             _make_workspace(repo, worktree, base, task.id, shared)
             made = True
             cwd = worktree
@@ -1131,6 +1178,9 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             raise FinishConflict(
                 "A merge is already in progress in your checkout; finish or abort it"
             )
+        worktree = own_worktree(repo, task)
+        if _unborn(repo):
+            return _merge_into_empty(repo, task, target, worktree, every, state)
         dirty = _git(
             repo, "status", "--porcelain", "--untracked-files=no", "--", ".", _EXCLUDE
         ).splitlines()
@@ -1140,7 +1190,6 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
                 f"Your checkout has uncommitted changes ({names}); commit or stash "
                 "them first, or apply the change hunk by hunk"
             )
-        worktree = own_worktree(repo, task)
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
         identity: Tuple[str, ...] = ()
@@ -1182,6 +1231,53 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             },
             **changes,
         )
+
+
+def _merge_into_empty(
+    repo: Path,
+    task: Task,
+    target: str,
+    worktree: Optional[Path],
+    every: List[str],
+    state: Optional[Path],
+) -> Task:
+    """Finish a change in a repository with no commits yet. Git cannot merge
+    into an empty branch over untracked files, so when the files are still
+    exactly those the change started from, the branch is pointed at the
+    change, whose first commit records them, and its files are written."""
+
+    tasks = TaskStore(repo, state)
+    branch = branch_name(task.id)
+    base = str(task.diff.get("base") or task.base or "")
+    started = _git(repo, "rev-parse", f"{base}^{{tree}}", check=False).strip()
+    if not started or _snapshot_tree(repo) != started:
+        raise FinishConflict(
+            "Your files changed since this change started, and the repository "
+            "has no commits to merge into; commit your files first, or apply "
+            "the change hunk by hunk"
+        )
+    if worktree is not None and worktree.is_dir():
+        _commit_all(worktree, _title(repo, task, state))
+    commit = _git(repo, "rev-parse", branch).strip()
+    _git(repo, "update-ref", f"refs/heads/{target}", commit, "")
+    # The files on disk are the change's base; write its result over them.
+    _git(repo, "reset", "-q", "--hard", commit)
+    changes = _close_change(repo, task, "applied", state)
+    if _git_run(repo, "branch", "-D", branch).returncode == 0:
+        changes["branch"] = ""
+    return tasks.update(
+        task.id,
+        status="done",
+        finished=utc_now(),
+        diff={
+            **task.diff,
+            "accepted": every,
+            "rejected": [],
+            "merged": commit,
+            "merged_into": target,
+        },
+        **changes,
+    )
 
 
 def compare_url(remote: str, branch: str, base: str = "") -> str:
