@@ -12,7 +12,7 @@ result per annotation, checked against ``RESULT_SCHEMA``.
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .model import Annotation, AnnotationStore
 
@@ -222,6 +222,37 @@ def standing_notes(
     return notes
 
 
+#: For a change asked on a design document: the code follows the design, the
+#: design records what building it decided, and the change proves itself.
+DESIGN_CHANGE = """\
+## Building from a design
+
+{designs} {verb} a design: the code follows it, and the design is where the \
+project records what the code should be. For each change asked on one:
+
+- Build what the design describes. Where it is silent and you had to choose \
+(a format, an edge case, a name, a limit), choose, and write each choice into \
+the design document itself, in the section it belongs to and in the design's \
+own voice, so the design stays true to the code. Change no other text of it. \
+If the design is wrong or cannot be built as written, do not quietly depart \
+from it: build the closest thing it allows and say what is wrong in the answer.
+- Write tests for what you build, run them, and say in the answer how many \
+pass. If you cannot run them, say why.
+- In the answer, list the choices you wrote into the design."""
+
+
+def design_path(page: Optional[Mapping[str, Any]]) -> str:
+    """The repository path of a design document page, or ""."""
+
+    generation = (page or {}).get("generation") or {}
+    path = str(generation.get("path") or "")
+    if generation.get("mode") != "document" or not path:
+        return ""
+    from ..wiki.doc_grounding import is_design_doc
+
+    return path if is_design_doc(path) else ""
+
+
 def build_prompt(
     annotations: Sequence[Annotation],
     store: AnnotationStore,
@@ -239,6 +270,7 @@ def build_prompt(
     )
     pages_seen: Dict[str, Optional[Dict[str, Any]]] = {}
     cited_files: set = set()
+    designs: List[str] = []
     for annotation in annotations:
         page_id = annotation.page
         if page_id and page_id not in pages_seen:
@@ -257,7 +289,12 @@ def build_prompt(
             if page and not on_code and not whole_page
             else None
         )
+        design = design_path(page) if annotation.kind == "change" else ""
+        if design and design not in designs:
+            designs.append(design)
         where = f"Page {title!r}" if title else "The Wiki"
+        if design:
+            where += f" (the design document {design})"
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
             where += f", section {heading!r}"
@@ -325,6 +362,13 @@ def build_prompt(
         )
         lines.append(f"{ask}:\n{annotation.text.strip()}")
         parts.append("\n\n".join(lines))
+    if designs:
+        named = ", ".join(designs)
+        parts.append(
+            DESIGN_CHANGE.format(
+                designs=named, verb="is" if len(designs) == 1 else "are"
+            )
+        )
     notes = standing_notes(store, pages_seen, cited_files)
     if notes:
         parts.append("## Standing notes\n" + "\n".join(notes))
