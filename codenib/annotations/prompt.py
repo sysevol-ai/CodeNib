@@ -236,8 +236,9 @@ the design document itself, in the section it belongs to and in the design's \
 own voice, so the design stays true to the code. Change no other text of it. \
 If the design is wrong or cannot be built as written, do not quietly depart \
 from it: build the closest thing it allows and say what is wrong in the answer.
-- Write tests for what you build, run them, and say in the answer how many \
-pass. If you cannot run them, say why.
+- Write tests for what you build. You cannot run them; CodeNib runs the \
+repository's tests in your worktree when you finish and shows the result \
+beside your change, so make them right by reading the code they test.
 - In the answer, list the choices you wrote into the design."""
 
 

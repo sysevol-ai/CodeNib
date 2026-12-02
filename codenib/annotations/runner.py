@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .agents import Agent, AgentRun, add_usage
+from .checks import run_checks
 from .events import EVENTS_FILE, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
@@ -731,6 +732,8 @@ def run_task(
             pending = [a for a in inputs if a.id not in results]
             if not pending:
                 break
+        if keep and _has_changes(worktree, base):
+            _checks(tasks, task.id, worktree, repo)
         tasks.update(task.id, usage=usage, progress="Writing results back")
 
         diff: Dict[str, Any] = {}
@@ -905,6 +908,19 @@ def start_follow_up(
         return tasks.update(task.id, status="running", progress="Starting", error="")
 
 
+def _checks(tasks: TaskStore, task_id: str, worktree: Path, repo: Path) -> None:
+    """Run the change's tests in its worktree and keep the result on the task;
+    a failure to run them is recorded, never raised."""
+
+    tasks.update(task_id, progress="Running the tests")
+    try:
+        found = run_checks(worktree, repo, tasks.run_dir(task_id))
+    except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
+        log.exception("could not run the tests of task %s", task_id)
+        found = {"command": "", "status": "error", "summary": str(exc)}
+    tasks.update(task_id, checks=found)
+
+
 def follow_up(
     repo: Path,
     task_id: str,
@@ -948,6 +964,8 @@ def follow_up(
             log_dir=run_dir,
         )
         _record_end(emit, run)
+        if _has_changes(worktree, base):
+            _checks(tasks, task.id, worktree, repo)
         tasks.update(task.id, progress="Looking at the change")
         found = _diff(worktree, base)
         diff: Dict[str, Any] = {}
