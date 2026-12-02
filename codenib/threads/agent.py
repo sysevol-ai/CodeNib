@@ -215,6 +215,12 @@ class AgentHome:
     def put_state(self, number: int, state: dict) -> None:
         _write_json(self.dir / "tickets" / f"{int(number)}.json", state)
 
+    def update_state(self, number: int, **updates) -> dict:
+        state = self.state(number)
+        state.update(updates)
+        self.put_state(number, state)
+        return state
+
     # Follow-ups the agent set for itself: one per thread at most.
     @contextmanager
     def _timer_lock(self) -> Iterator[None]:
@@ -648,9 +654,7 @@ def watch(
             is None
         ):
             continue
-        state = home.state(number)
-        state.update(opened_by_agent=True, briefed=False, closed="")
-        home.put_state(number, state)
+        home.update_state(number, opened_by_agent=True, briefed=False, closed="")
         opened.append(number)
     _write_json(state_path, {"since": resume_from})
     return opened
@@ -766,7 +770,7 @@ def write_pull_diff(client, home: AgentHome, number: int) -> str:
     """
 
     header = home.store.header(number)
-    if client is None or header is None or not header.is_pr:
+    if header is None or not header.is_pr:
         return ""
     path = home.dir / "diffs" / f"{int(number)}.diff"
     state = home.state(number)
@@ -774,6 +778,8 @@ def write_pull_diff(client, home: AgentHome, number: int) -> str:
     if not (
         path.exists() and header.head_sha and state.get("diff_sha") == header.head_sha
     ):
+        if client is None:
+            return ""
         files = client.pages(f"repos/{home.store.repo}/pulls/{number}/files")
         if not files:
             return ""
@@ -802,8 +808,7 @@ def write_pull_diff(client, home: AgentHome, number: int) -> str:
         removed = sum(int(item.get("deletions") or 0) for item in files)
         noun = "file" if len(files) == 1 else "files"
         summary = f"{len(files)} {noun}, +{added} −{removed}"
-        state.update(diff_sha=header.head_sha, diff_summary=summary)
-        home.put_state(number, state)
+        home.update_state(number, diff_sha=header.head_sha, diff_summary=summary)
     at = f" at {header.head_sha[:8]}" if header.head_sha else ""
     return (
         f"The full diff{at} is in {path} ({summary}). Read the parts you need "
@@ -839,9 +844,8 @@ def run_ticket(
     book, store = home.book, home.store
     number = ticket.number
     moment = now()
-    state = home.state(number)
     timer = home.due_timer(number, moment)
-    briefed = bool(state.get("briefed"))
+    briefed = bool(home.state(number).get("briefed"))
     sent = home.outbox.sent_addresses(store.repo, number)
     unread = unread_events(book, ticket)
     why = _why(home, ticket, moment)
@@ -874,6 +878,8 @@ def run_ticket(
 
     bundle = load_bundle(store, number, subscribed=ticket.threads)
     if bundle is None:
+        if delivery is not None:
+            release_claim(book, number, delivery.id)
         return TicketRun(number, why, "failed", error="the thread is not in the store")
     if not briefed or not bundle.head():
         packet = build_packet(
@@ -929,10 +935,13 @@ def run_ticket(
         # Nothing is acknowledged, and the news goes back for the next claim.
         if delivery is not None:
             release_claim(book, number, delivery.id)
-        state["failures"] = int(state.get("failures") or 0) + 1
-        state["failed_mark"] = _mark(home, ticket)
-        state["last_error"] = result.error
-        home.put_state(number, state)
+        failures = int(home.state(number).get("failures") or 0) + 1
+        home.update_state(
+            number,
+            failures=failures,
+            failed_mark=_mark(home, ticket),
+            last_error=result.error,
+        )
         record.error = result.error
         home.log_run({**log, **asdict(record)})
         return record
@@ -964,7 +973,8 @@ def run_ticket(
             # The lease ran out and another worker took the news; what this
             # run filed stays, and the news is worked again.
             log["ack_error"] = str(exc)
-    state.update(
+    home.update_state(
+        number,
         briefed=True,
         failures=0,
         failed_mark="",
@@ -972,7 +982,6 @@ def run_ticket(
         last_run=_iso(moment),
         last_outcome=decision["action"],
     )
-    home.put_state(number, state)
     record.outcome = decision["action"]
     home.log_run({**log, **asdict(record), "reason": decision["reason"]})
     return record
@@ -1094,8 +1103,7 @@ def _close_finished(home: AgentHome, now: Callable[[], datetime]) -> list[int]:
         ):
             continue
         home.book.remove(ticket.number)
-        state["closed"] = _iso(moment)
-        home.put_state(ticket.number, state)
+        home.update_state(ticket.number, closed=_iso(moment))
         closed.append(ticket.number)
     return closed
 
