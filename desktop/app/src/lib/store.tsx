@@ -434,9 +434,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void refreshRepos().then((list) => {
       const shown = savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
-      const target = first ?? list[0];
-      // Nothing saved, or the saved repository is gone: show the first one.
-      if (!first && list[0] && shown.kind !== "inbox") setView({ kind: "page", repo: list[0].path, page: "" });
+      // Only the repository the person last had open starts by itself (the
+      // Inbox, which spans them, still needs one); otherwise the app waits at
+      // home, so launching it never indexes or writes a Wiki unasked.
+      const target = first ?? (shown.kind === "inbox" ? list[0] : undefined);
+      if (!first && "repo" in shown) setView({ kind: "home" });
       if (target) {
         if (target.status === "ready") void reload(target.path);
         else void backend.start(target.path).then((r) => setRepos((all) => all.map((x) => (x.path === r.path ? r : x))));
