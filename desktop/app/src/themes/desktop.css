@@ -1576,6 +1576,47 @@ button.sb-service:hover {
   font-size: 13px;
 }
 
+.picker-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: default;
+}
+
+.picker-trigger:disabled {
+  opacity: 0.5;
+}
+
+.picker-trigger[data-empty="yes"] .picker-value {
+  color: var(--muted-foreground);
+}
+
+.picker-value,
+.picker-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-chevron {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  opacity: 0.6;
+}
+
+.picker-menu {
+  width: var(--radix-popover-trigger-width);
+  padding: 0;
+}
+
+.picker-check[data-on="no"] {
+  visibility: hidden;
+}
+
 .add-sub[data-ok="no"] {
   color: var(--danger);
 }

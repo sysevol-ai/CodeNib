@@ -65,12 +65,19 @@ SIGN=(codesign --force --options runtime --sign "$IDENTITY")
 if [[ "$IDENTITY" != "-" ]]; then
   SIGN+=(--timestamp)
 fi
+# The interpreters load extension modules signed apart from them, which the
+# runtime's library validation refuses unless they carry this exception.
+ENTITLEMENTS="$DESKTOP/src-tauri/python-entitlements.plist"
 find "$TARGET" -type f \( -perm -u+x -o -name "*.so" -o -name "*.dylib" \) -print0 |
   while IFS= read -r -d '' file; do
-    if file -b "$file" | grep -q "Mach-O"; then
-      "${SIGN[@]}" "$file"
-    fi
+    kind="$(file -b "$file")"
+    case "$kind" in
+      *"Mach-O"*executable*) "${SIGN[@]}" --entitlements "$ENTITLEMENTS" "$file" ;;
+      *"Mach-O"*) "${SIGN[@]}" "$file" ;;
+    esac
   done
 
 PYTHONDONTWRITEBYTECODE=1 "$PY" -m codenib --version
+# Load a signed extension module, as `codenib wiki` does first thing.
+PYTHONDONTWRITEBYTECODE=1 "$PY" -c "import tree_sitter"
 du -sh "$TARGET"

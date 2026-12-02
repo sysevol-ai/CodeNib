@@ -19,6 +19,7 @@ import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sideba
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { useStore, viewCheckout } from "@/lib/store";
+import { Picker } from "./Picker";
 import { StatusMark } from "./StatusMark";
 
 /** "feat/x", or the short commit when detached; a task worktree by its
@@ -443,13 +444,14 @@ export function NewWorktreeDialog() {
           {clones.length > 1 && (
             <label className="add-field" htmlFor="wt-clone">
               <span className="add-label">In the clone</span>
-              <select id="wt-clone" className="add-select" value={clone} onChange={(e) => setClone(e.target.value)} disabled={busy}>
-                {clones.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.host} · {c.path}
-                  </option>
-                ))}
-              </select>
+              <Picker
+                id="wt-clone"
+                value={clone}
+                onChange={setClone}
+                options={clones.map((c) => ({ value: c.key, label: `${c.host} · ${c.path}` }))}
+                placeholder="Choose a clone"
+                disabled={busy}
+              />
             </label>
           )}
           <DialogFooter>
@@ -627,14 +629,16 @@ export function HostSide({
     <>
       <label className="add-field" htmlFor="host-alias">
         <span className="add-label">Host</span>
-        <select id="host-alias" className="add-select" value={host} onChange={(e) => setHost(e.target.value)} disabled={disabled}>
-          <option value="">Choose a host from ~/.ssh/config</option>
-          {hosts.map((h) => (
-            <option key={h.alias} value={h.alias}>
-              {h.alias}
-            </option>
-          ))}
-        </select>
+        <Picker
+          id="host-alias"
+          value={host}
+          onChange={setHost}
+          options={hosts.map((h) => ({ value: h.alias, label: h.alias }))}
+          placeholder="Choose a host from ~/.ssh/config"
+          search="Find a host"
+          empty="No host by that name in ~/.ssh/config."
+          disabled={disabled}
+        />
         {state && (
           <span className="add-sub" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"}>
             {chosen && !chosen.probed ? "Connecting…" : state.text}
