@@ -324,6 +324,9 @@ body {
 /* ---------- add a repository ---------- */
 .add-dialog {
   max-width: 520px;
+  /* A dialog taller than the window scrolls inside it, never past its edges. */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 
 .add-field {

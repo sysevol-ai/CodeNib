@@ -488,6 +488,7 @@ export function HostsSection() {
     void refreshHosts();
   }, [refreshHosts]);
   const added = hosts.filter((h) => h.added);
+  const others = hosts.filter((h) => !h.added);
   useEffect(() => {
     for (const h of added) if (!h.probed) void probeHost(h.alias);
     // Probe each added host once, when the list first shows it.
@@ -514,7 +515,7 @@ export function HostsSection() {
       <div className="acct-body">
         {hosts.length === 0 && <p className="add-sub">No hosts in ~/.ssh/config.</p>}
         <ul className="host-list">
-          {hosts.map((h) => {
+          {added.map((h) => {
             const state = hostState(h);
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
@@ -524,21 +525,6 @@ export function HostsSection() {
                   {state.text}
                 </span>
                 <span className="host-actions">
-                  {!h.added && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void backend
-                          .addHost(h.alias, null)
-                          .then(() => refreshHosts())
-                          .then(() => check(h.alias))
-                          .catch((e) => toast.error(message(e)))
-                      }
-                    >
-                      Add
-                    </Button>
-                  )}
                   {h.added && (
                     <Button size="sm" variant="ghost" disabled={checking === h.alias} onClick={() => void check(h.alias)}>
                       {checking === h.alias ? "Checking…" : "Check"}
@@ -597,6 +583,22 @@ export function HostsSection() {
             );
           })}
         </ul>
+        {others.length > 0 && (
+          <Picker
+            value=""
+            onChange={(alias) =>
+              void backend
+                .addHost(alias, null)
+                .then(() => refreshHosts())
+                .then(() => check(alias))
+                .catch((e) => toast.error(message(e)))
+            }
+            options={others.map((h) => ({ value: h.alias, label: h.alias }))}
+            placeholder={`Add a host from ~/.ssh/config (${others.length})`}
+            search="Find a host"
+            empty="No host by that name in ~/.ssh/config."
+          />
+        )}
       </div>
     </section>
   );
