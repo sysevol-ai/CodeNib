@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Open a built CodeNib.app the way a person would, on a repository it
-# remembers: the app reads its saved repositories, starts that repository's
+# remembers: the app reads its saved repositories (a throwaway set, made here;
+# the person's own settings and logs are never read or changed), starts that repository's
 # `codenib wiki` itself, and its window lists the repository's checkouts (a
 # worktree included) beside the Wiki. Waits for the service the app started
 # to say it is ready, then saves a screenshot of the screen and the app's
@@ -15,9 +16,11 @@ set -euo pipefail
 
 APP="$(cd "${1:?usage: launch-check.sh path/to/CodeNib.app <out-dir>}" && pwd)"
 OUT="$(mkdir -p "${2:?usage: launch-check.sh path/to/CodeNib.app <out-dir>}" && cd "$2" && pwd)"
-CONFIG="$HOME/Library/Application Support/ai.codenib.desktop"
-LOGS="$HOME/Library/Logs/CodeNib"
 WORK="$(mktemp -d)"
+# The app's settings and logs for this run only (see CODENIB_CONFIG_DIR and
+# CODENIB_LOG_DIR in src-tauri/src/lib.rs).
+CONFIG="$WORK/config"
+LOGS="$WORK/logs"
 PID=""
 cleanup() {
   if [[ -n "$PID" ]]; then
@@ -45,12 +48,12 @@ git_ -C "$REPO" commit -qm init
 git_ -C "$REPO" worktree add -q -b feat/receipts "$WORK/launch-check-shop-receipts"
 
 # The repository the app remembers, as Add a folder would have saved it.
-mkdir -p "$CONFIG"
+mkdir -p "$CONFIG" "$LOGS"
 printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
-rm -rf "$LOGS"
 
 BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
-"$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
+CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" \
+  "$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
 ready=""

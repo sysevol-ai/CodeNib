@@ -41,10 +41,7 @@ pub fn exec() -> Exec {
 }
 
 fn hosts_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|folder| folder.join("hosts.json"))
+    crate::config_dir(app).map(|folder| folder.join("hosts.json"))
 }
 
 pub fn load_hosts(app: &AppHandle) -> Vec<HostConfig> {

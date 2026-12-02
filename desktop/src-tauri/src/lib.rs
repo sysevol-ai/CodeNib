@@ -373,11 +373,26 @@ fn repo_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_owned())
 }
 
+/// Set to a folder to keep the app's saved settings there instead of the
+/// person's own, as a test of the app does.
+const CONFIG_DIR_ENV: &str = "CODENIB_CONFIG_DIR";
+/// Set to a folder to write the services' logs there instead of
+/// ~/Library/Logs/CodeNib.
+const LOG_DIR_ENV: &str = "CODENIB_LOG_DIR";
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where the app keeps its saved repositories and hosts.
+pub(crate) fn config_dir(app: &AppHandle) -> Option<PathBuf> {
+    env_dir(CONFIG_DIR_ENV).or_else(|| app.path().app_config_dir().ok())
+}
+
 fn config_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|folder| folder.join("repositories.json"))
+    config_dir(app).map(|folder| folder.join("repositories.json"))
 }
 
 fn load_repos(app: &AppHandle) -> Vec<RepoConfig> {
@@ -533,10 +548,14 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
 }
 
 /// Where a repository's service output is kept:
-/// ~/Library/Logs/CodeNib/<folder>-<hash>.log, one file per repository.
+/// ~/Library/Logs/CodeNib/<folder>-<hash>.log, one file per repository
+/// (or in `CODENIB_LOG_DIR` when that is set).
 fn log_file(path: &str) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
-    let home = std::env::var("HOME").ok()?;
+    let folder = match env_dir(LOG_DIR_ENV) {
+        Some(folder) => folder,
+        None => Path::new(&std::env::var("HOME").ok()?).join("Library/Logs/CodeNib"),
+    };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     path.hash(&mut hasher);
     let name: String = repo_name(path)
@@ -549,11 +568,7 @@ fn log_file(path: &str) -> Option<PathBuf> {
             }
         })
         .collect();
-    Some(
-        Path::new(&home)
-            .join("Library/Logs/CodeNib")
-            .join(format!("{name}-{:08x}.log", hasher.finish() as u32)),
-    )
+    Some(folder.join(format!("{name}-{:08x}.log", hasher.finish() as u32)))
 }
 
 /// A line as it goes into the log: never with the session key in it.
