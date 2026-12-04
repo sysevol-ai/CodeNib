@@ -379,6 +379,9 @@ const CONFIG_DIR_ENV: &str = "CODENIB_CONFIG_DIR";
 /// Set to a folder to write the services' logs there instead of
 /// ~/Library/Logs/CodeNib.
 const LOG_DIR_ENV: &str = "CODENIB_LOG_DIR";
+/// Set to a saved repository's path to open it at launch, as a test of the
+/// app does; otherwise only the repository last open starts by itself.
+const OPEN_REPO_ENV: &str = "CODENIB_OPEN_REPO";
 
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -770,6 +773,14 @@ async fn setup_status(app: AppHandle) -> Setup {
         bundled: runner.bundled,
         herdr: find_program(&search, "herdr"),
     }
+}
+
+/// The repository to open at launch in place of the one last open, if any.
+#[tauri::command]
+fn launch_repository() -> Option<String> {
+    std::env::var(OPEN_REPO_ENV)
+        .ok()
+        .filter(|path| !path.is_empty())
 }
 
 #[tauri::command]
@@ -1325,6 +1336,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             setup_status,
+            launch_repository,
             repositories,
             pick_folder,
             add_repository,

@@ -204,6 +204,7 @@ async function callApi<T>(repo: string, method: string, path: string, body?: unk
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
+  launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
   add: (path: string, analysis: boolean, writer: WriterId | null) =>
     invoke<RepoView>("add_repository", { path, analysis, writer }),

@@ -85,6 +85,7 @@
     setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true, herdr: window.__MOCK_HERDR__ ?? "/opt/homebrew/bin/herdr" }),
     open_in_herdr: () => null,
     repositories: () => repos.map(view),
+    launch_repository: () => window.__MOCK_OPEN_REPO__ ?? null,
     pick_folder: () => window.__MOCK_PICK__ || null,
     start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
