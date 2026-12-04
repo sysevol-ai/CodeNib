@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The bundled Python loads extension modules (tree-sitter, numpy, ...)
+       signed separately from it. Signed ad hoc, as local and pull-request
+       builds are, none of them has a Team ID, and the hardened runtime's
+       library validation refuses to load them ("mapping process and mapped
+       file (non-platform) have different Team IDs"), so `codenib wiki`
+       exits before it starts. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>
