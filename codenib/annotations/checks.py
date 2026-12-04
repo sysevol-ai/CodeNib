@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -33,7 +34,9 @@ TIMEOUT_SECONDS = 300.0
 #: How much of the end of the output is kept for the review.
 OUTPUT_TAIL = 4000
 _SKIP_DIRS = {".git", ".codenib", "node_modules", ".venv", "venv", "target"}
-_PYTEST_SUMMARY = re.compile(r"^=*\s*(\d+ (passed|failed|error|errors|skipped).*?)\s*=*$")
+_PYTEST_SUMMARY = re.compile(
+    r"^=*\s*(\d+ (passed|failed|error|errors|skipped).*?)\s*=*$"
+)
 
 
 def _has_python_tests(root: Path, depth: int = 4) -> bool:
@@ -56,14 +59,40 @@ def _has_python_tests(root: Path, depth: int = 4) -> bool:
     return False
 
 
+def _bundled_bin() -> Optional[Path]:
+    """The bin folder of the Python inside CodeNib.app, when this runs there.
+
+    The Mac app puts it first on PATH so CodeNib finds its own tools, but it
+    is CodeNib's runtime, not the person's: it has no pytest and none of the
+    project's packages, so a project's tests never run on it."""
+
+    executable = Path(sys.executable).resolve()
+    if any(part.endswith(".app") for part in executable.parts) and (
+        "Contents" in executable.parts
+    ):
+        return executable.parent
+    return None
+
+
 def _python(repo: Path) -> str:
-    """The checkout's own interpreter when it has a virtual environment."""
+    """The checkout's own interpreter when it has a virtual environment,
+    otherwise the first Python on PATH that is not CodeNib.app's own."""
 
     for folder in (".venv", "venv"):
         candidate = repo / folder / "bin" / "python"
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
-    return shutil.which("python3") or shutil.which("python") or "python3"
+    bundled = _bundled_bin()
+    search = os.pathsep.join(
+        folder
+        for folder in os.environ.get("PATH", "").split(os.pathsep)
+        if not (bundled and folder and Path(folder).resolve() == bundled)
+    )
+    return (
+        shutil.which("python3", path=search)
+        or shutil.which("python", path=search)
+        or "python3"
+    )
 
 
 def detect(
@@ -90,7 +119,7 @@ def detect(
     return None
 
 
-def _summary(label: str, output: str, code: int) -> str:
+def _summary(label: str, output: str, code: int, program: str = "") -> str:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     if label == "pytest":
         for line in reversed(lines):
@@ -98,7 +127,8 @@ def _summary(label: str, output: str, code: int) -> str:
             if match:
                 return match.group(1)
         if "No module named pytest" in output:
-            return "pytest is not installed for this Python"
+            where = f" ({program})" if program else ""
+            return f"pytest is not installed for this Python{where}"
     if label == "cargo test":
         results = [line for line in lines if line.startswith("test result:")]
         if results:
@@ -160,11 +190,13 @@ def run_checks(
             "seconds": round(time.monotonic() - started, 1),
         }
     output = done.stdout or ""
-    summary = _summary(label, output, done.returncode)
+    summary = _summary(label, output, done.returncode, argv[0])
     if done.returncode == 0:
         status = "passed"
-    elif label == "pytest" and done.returncode in (2, 3, 4) or (
-        "not installed" in summary
+    elif (
+        label == "pytest"
+        and done.returncode in (2, 3, 4)
+        or ("not installed" in summary)
     ):
         status = "error"  # interrupted, internal error, usage, or no pytest
     elif label == "pytest" and done.returncode == 5:
