@@ -434,8 +434,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // First load: what is installed, which repositories, and open the one shown.
   useEffect(() => {
     void backend.setup().then(setSetup).catch(() => setSetup(null));
-    void refreshRepos().then((list) => {
-      const shown = savedView();
+    void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
+      // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
+      const asked = launch ? list.find((r) => r.path === launch) : undefined;
+      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
+      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at

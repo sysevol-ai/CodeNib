@@ -52,7 +52,8 @@ mkdir -p "$CONFIG" "$LOGS"
 printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
 
 BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
-CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" \
+# The app opens only the repository last open by itself; name this one.
+CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" \
   "$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
