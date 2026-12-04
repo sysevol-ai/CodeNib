@@ -1,7 +1,7 @@
 {
   "name": "codenib",
-  "version": "0.1.6",
-  "description": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, and a Wiki whose every claim links to the exact lines.",
+  "version": "0.1.7",
+  "description": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, a Wiki whose every claim links to the exact lines, and word of what agents in your other worktrees are changing.",
   "author": {
     "name": "CodeNib Contributors",
     "url": "https://codenib.ai"
@@ -16,9 +16,12 @@
     "repository-context",
     "wiki",
     "github-issues",
-    "pull-requests"
+    "pull-requests",
+    "multi-agent",
+    "worktrees"
   ],
   "skills": "./skills/",
+  "hooks": "./hooks/codex-hooks.json",
   "mcpServers": {
     "codenib": {
       "command": "sh",
@@ -35,7 +38,10 @@
     "longDescription": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, and a Wiki whose every claim links to the exact lines.",
     "developerName": "CodeNib Contributors",
     "category": "Developer Tools",
-    "capabilities": ["Interactive", "Read"],
+    "capabilities": [
+      "Interactive",
+      "Read"
+    ],
     "websiteURL": "https://codenib.ai",
     "defaultPrompt": [
       "Use CodeNib to explain how this repository handles a request, citing files and lines",

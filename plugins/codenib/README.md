@@ -49,6 +49,7 @@ your path and uses `uvx`; without uv, it tells you to upgrade.
 | `/codenib:thread` | Reads a GitHub issue or pull request in one step: discussion, review comments, failing checks, linked threads and the code they point at (preview, CodeNib 0.2.6) |
 | `/codenib:setup` | Installs CodeNib and the language providers, and builds the search index and code graph |
 | `/codenib:wiki` | Opens the repository's Wiki locally, where you can annotate pages and send questions and change requests to your Claude Code, or sets up publishing it on GitHub Pages |
+| Parallel-agent hooks | When agents work in several worktrees of one repository, tells each one what the others are changing: at session start, and when its edits, by tool or shell command, meet another worktree's or will stop `git merge` (CodeNib 0.2.8) |
 
 The agent uses `explain`, `impact` and `thread` on its own when a question
 fits; `setup` and `wiki` run only when you ask. In Codex the skills are named
@@ -68,6 +69,21 @@ found the files to change about as often (0.80 against 0.83, a gap too small
 to tell from chance at that size). See
 [Thread context](https://docs.codenib.ai/threads/) for the method and the
 commands for following many threads at once.
+
+## Agents in several worktrees
+
+Start an agent in each worktree of a repository and each one learns what the
+others are changing, without calling anything: when its session starts, which
+other worktrees have changes and what each is working on; when it edits a
+function another worktree also changes, or lines that will stop `git merge`,
+which one and the command that shows that change, whether it edited with a
+tool or a shell command; and, once work is merged, that its own copy of that
+code is out of date. A Claude Code session hears about a Codex session in another worktree
+and the other way round. The hooks run `codenib work`, which reads git and
+calls no model, and stay silent when an agent is alone. Codex runs them after
+you trust them in `/hooks`. See
+[Parallel agents](https://docs.codenib.ai/work/) for what agents are told and
+the `codenib work` commands.
 
 ## What happens when it starts
 
@@ -96,7 +112,7 @@ tools only; a change runs in a separate git worktree and reaches your working
 tree only when you apply it. Notes and tasks are saved under `.codenib/` in the
 repository. `/codenib:thread` reads the
 issue or pull request from GitHub with your `GH_TOKEN` or signed-in `gh`, and
-keeps what it read under `~/.codenib/threads`. What people wrote in the thread
+keeps what it read under `~/.codenib/threads`. The parallel-agent hooks keep what each worktree is working on, including the first prompt of each session, in the repository's `.git/codenib/work/`, where only agents in its other worktrees read it. What people wrote in the thread
 reaches the agent, as it would if the agent read GitHub itself. The plugin has
 no hooks.
 

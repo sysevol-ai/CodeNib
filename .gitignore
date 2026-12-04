@@ -49,6 +49,7 @@ web/*.tsbuildinfo
 !plugins/*/.claude-plugin/plugin.json
 !plugins/*/.codex-plugin/plugin.json
 !plugins/*/.mcp.json
+!plugins/*/hooks/*.json
 !plugins/dsh/package.json
 !web/package.json
 !web/tsconfig.json

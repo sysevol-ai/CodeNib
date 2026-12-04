@@ -262,3 +262,100 @@ def test_the_documented_grok_install_uses_a_command_grok_has():
         text = (ROOT / page).read_text(encoding="utf-8")
         assert "--plugin-dir" not in text, page
         assert 'grok plugin install "sysevol-ai/CodeNib#plugins/codenib"' in text, page
+
+
+WORK_HOOK = PLUGIN / "scripts" / "work-hook.sh"
+
+
+def _hook_commands(event_map: dict) -> dict:
+    found = {}
+    for event, groups in event_map.items():
+        for group in groups:
+            for handler in group["hooks"]:
+                assert handler["type"] == "command"
+                assert 0 < handler["timeout"] <= 60
+                found[event] = (group.get("matcher", ""), handler["command"])
+    return found
+
+
+def test_claude_code_hooks_hand_each_event_to_the_work_hook():
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    commands = _hook_commands(manifest["hooks"])
+    script = "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh"
+    assert commands == {
+        "SessionStart": ("", f"{script} session-start claude"),
+        "UserPromptSubmit": ("", f"{script} prompt claude"),
+        "PreToolUse": ("Edit|Write|MultiEdit", f"{script} pre-edit claude"),
+        # Agents edit with shell commands as often as with edit tools.
+        "PostToolUse": (
+            "Bash|Edit|Write|MultiEdit|NotebookEdit",
+            f"{script} post-tool claude",
+        ),
+        "Stop": ("", f"{script} stop claude"),
+    }
+    assert WORK_HOOK.stat().st_mode & stat.S_IXUSR
+    assert subprocess.run(["bash", "-n", str(WORK_HOOK)]).returncode == 0
+    # A hooks/hooks.json would be loaded by both hosts; each has its own file.
+    assert not (PLUGIN / "hooks" / "hooks.json").exists()
+
+
+def test_codex_hooks_use_its_patch_tool_and_plugin_root():
+    manifest = json.loads((PLUGIN / ".codex-plugin" / "plugin.json").read_text())
+    assert manifest["hooks"] == "./hooks/codex-hooks.json"
+    data = json.loads((PLUGIN / "hooks" / "codex-hooks.json").read_text())
+    commands = _hook_commands(data["hooks"])
+    script = '"${PLUGIN_ROOT:-$CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh"'
+    assert commands["PreToolUse"] == ("apply_patch", f"{script} pre-edit codex")
+    assert commands["PostToolUse"] == ("Bash|apply_patch", f"{script} post-tool codex")
+    assert {event: cmd for event, (_, cmd) in commands.items()} == {
+        "SessionStart": f"{script} session-start codex",
+        "UserPromptSubmit": f"{script} prompt codex",
+        "PreToolUse": f"{script} pre-edit codex",
+        "PostToolUse": f"{script} post-tool codex",
+        "Stop": f"{script} stop codex",
+    }
+
+
+def _run_work_hook(tools: Path, stdin: str) -> subprocess.CompletedProcess:
+    env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tools)}
+    return subprocess.run(
+        [str(WORK_HOOK), "pre-edit", "claude"],
+        env=env,
+        input=stdin,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_work_hook_passes_the_event_and_payload_to_codenib(tmp_path):
+    tools, log = tmp_path / "tools", tmp_path / "calls.log"
+    tools.mkdir()
+    fake = tools / "codenib"
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$* $(cat)" >> {shlex.quote(str(log))}\n'
+        "echo '{\"hookSpecificOutput\": {}}'\n"
+    )
+    fake.chmod(0o755)
+    result = _run_work_hook(tools, '{"session_id": "s"}')
+    assert result.returncode == 0
+    assert result.stdout.strip() == '{"hookSpecificOutput": {}}'
+    assert (
+        log.read_text().strip()
+        == 'work hook pre-edit --agent claude {"session_id": "s"}'
+    )
+
+
+def test_work_hook_is_silent_without_a_codenib_that_knows_work(tmp_path):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    old = tools / "codenib"
+    old.write_text(
+        "#!/usr/bin/env bash\necho \"usage: invalid choice: 'work'\" >&2\nexit 2\n"
+    )
+    old.chmod(0o755)
+    result = _run_work_hook(tools, "{}")
+    assert result.returncode == 0 and result.stdout == ""
+    old.unlink()
+    result = _run_work_hook(tools, "{}")
+    assert result.returncode == 0 and result.stdout == ""
