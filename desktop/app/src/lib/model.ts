@@ -70,6 +70,7 @@ export interface RepoInfo {
   base_commit?: string;
   description?: string;
   file_count?: number;
+  capabilities?: { symbol_navigation?: boolean };
 }
 
 export interface Citation {

@@ -42,7 +42,7 @@ function numbered(header: string, lines: string[]) {
 
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
 export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts } = useStore();
+  const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts, restart } = useStore();
   const d = data[repo];
   const [hunks, setHunks] = useState<Hunk[] | null>(null);
   const [error, setError] = useState("");
@@ -99,13 +99,20 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
         toast(mode === "merge" ? `Merged into ${source?.branch ?? "the Wiki source"}` : "Pushed the branch");
         await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
+        // A Wiki opened on a design before its code indexes only the docs; once
+        // a merge brings code, start it again so Map and Impact can draw it.
+        const code = (hunks ?? []).some((h) => !/\.(md|mdx|markdown|rst|txt)$/i.test(h.path));
+        if (mode === "merge" && code && !d?.info?.capabilities?.symbol_navigation) {
+          toast("Code arrived: indexing it for Map and Impact");
+          await restart(repo);
+        }
       } catch (e) {
         toast.error(message(e));
       } finally {
         setBusy(false);
       }
     },
-    [base, busy, call, repo, source, load, refreshNotes, refreshCheckouts],
+    [base, busy, call, repo, source, load, refreshNotes, refreshCheckouts, d, hunks, restart],
   );
 
   const next = hunks?.find((h) => h.state === "open");
