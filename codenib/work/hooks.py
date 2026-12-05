@@ -22,6 +22,10 @@ them where they already are. Claude Code and Codex take the same hook output,
 - **Stop**: look at the checkout again, so committed work is seen before it
   is merged and its worktree removed.
 
+The same hooks carry the repository's memory (``codenib.memory``): past
+sessions and commits about the code a task names or a tool touches. Set
+``CODENIB_MEMORY=0`` to leave it out.
+
 A hook never fails the agent's turn: any error is logged and the hook exits 0.
 """
 
@@ -112,7 +116,42 @@ def _brief_once(board: Board, session: str, *, update: bool) -> str:
     return text
 
 
+def _memory(event: str, payload: dict[str, Any]) -> tuple[str, str]:
+    """The memory part of a hook; never lets a memory failure cost the work part."""
+
+    if os.environ.get("CODENIB_MEMORY", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return "", "memory off"
+    try:
+        from ..memory import hooks as memory_hooks
+
+        handler = {
+            "session-start": memory_hooks.session_start,
+            "prompt": memory_hooks.prompt,
+            "post-tool": memory_hooks.post_tool,
+        }.get(event)
+        return handler(payload) if handler else ("", "")
+    except Exception as exc:  # noqa: BLE001 - logged by run_hook's caller
+        return "", f"memory error {exc!r}"
+
+
+def _joined(*parts: tuple[str, str]) -> tuple[str, str]:
+    text = "\n\n".join(t for t, _ in parts if t)
+    reason = "; ".join(r for _, r in parts if r)
+    return text, reason
+
+
 def session_start(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    return _joined(
+        _work_session_start(agent, payload), _memory("session-start", payload)
+    )
+
+
+def _work_session_start(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     board = load_board(str(payload.get("cwd") or os.getcwd()))
     if board is None:
         return "", "skipped: not a git repository"
@@ -123,6 +162,10 @@ def session_start(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
 
 
 def prompt(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    return _joined(_work_prompt(agent, payload), _memory("prompt", payload))
+
+
+def _work_prompt(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     board = load_board(str(payload.get("cwd") or os.getcwd()))
     if board is None or board.here is None:
         return "", "skipped: not a git repository"
@@ -287,6 +330,10 @@ def pre_edit(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
 
 
 def post_tool(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    return _joined(_work_post_tool(agent, payload), _memory("post-tool", payload))
+
+
+def _work_post_tool(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     tool = str(payload.get("tool_name") or "")
     if tool not in CHANGING_TOOLS:
         return "", f"skipped: {tool or 'no tool'}"

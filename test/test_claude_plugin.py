@@ -286,9 +286,10 @@ def test_claude_code_hooks_hand_each_event_to_the_work_hook():
         "SessionStart": ("", f"{script} session-start claude"),
         "UserPromptSubmit": ("", f"{script} prompt claude"),
         "PreToolUse": ("Edit|Write|MultiEdit", f"{script} pre-edit claude"),
-        # Agents edit with shell commands as often as with edit tools.
+        # Agents edit with shell commands as often as with edit tools; reads and
+        # searches are where repository memory about the opened code is handed over.
         "PostToolUse": (
-            "Bash|Edit|Write|MultiEdit|NotebookEdit",
+            "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob",
             f"{script} post-tool claude",
         ),
         "Stop": ("", f"{script} stop claude"),
