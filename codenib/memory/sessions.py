@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from .symbols import FILE_MENTION
+
 MAX_SESSIONS = 2000
 MAX_TURN_CHARS = 6000
 _ROLE_LINE = re.compile(
@@ -30,6 +32,7 @@ _ROLE_LINE = re.compile(
     re.I,
 )
 _USER_ROLES = {"developer", "user", "human"}
+_PATH_KEYS = ("file_path", "path", "notebook_path")
 
 
 @dataclass
@@ -87,19 +90,26 @@ def _blocks(content: Any) -> Iterable[dict]:
                 yield {"type": "text", "text": block}
 
 
-def _tool_files(block: dict) -> list[str]:
-    tool_input = block.get("input") or {}
+def tool_paths(tool_input: Any, *, shell: bool = True) -> list[str]:
+    """The paths a tool call names, as written.
+
+    Its path arguments, and with ``shell`` the file names in its ``command``
+    (a string, or a list of arguments as Codex writes it).
+    """
+
     if not isinstance(tool_input, dict):
         return []
-    files = []
-    for key in ("file_path", "path", "notebook_path"):
-        value = tool_input.get(key)
-        if isinstance(value, str) and value:
-            files.append(value)
-    command = tool_input.get("command")
+    paths = [
+        value
+        for value in map(tool_input.get, _PATH_KEYS)
+        if isinstance(value, str) and value
+    ]
+    command = tool_input.get("command") if shell else None
+    if isinstance(command, list):
+        command = " ".join(str(part) for part in command)
     if isinstance(command, str):
-        files.extend(re.findall(r"[\w./-]+\.[A-Za-z0-9]{1,5}\b", command)[:12])
-    return files
+        paths.extend(FILE_MENTION.findall(command)[:12])
+    return paths
 
 
 def read_jsonl(path: Path) -> Optional[Session]:
@@ -129,15 +139,13 @@ def read_jsonl(path: Path) -> Optional[Session]:
             role = record.get("role") or ""
             content = record.get("text", record.get("content"))
         role = "user" if str(role).lower() in _USER_ROLES else "assistant"
-        if role not in ("user", "assistant"):
-            continue
         texts, files = [], []
         for block in _blocks(content):
             kind = block.get("type")
             if kind == "text" and block.get("text"):
                 texts.append(str(block["text"]))
             elif kind == "tool_use":
-                files.extend(_tool_files(block))
+                files.extend(tool_paths(block.get("input")))
         text = "\n".join(texts).strip()
         if not text and not files:
             continue
@@ -198,6 +206,8 @@ def _mtime(path: Path) -> str:
 
 
 def session_files(directory: Path) -> list[Path]:
+    """The transcripts under ``directory``, by path, at most ``MAX_SESSIONS``."""
+
     if not directory.is_dir():
         return []
     found = [
@@ -238,4 +248,5 @@ __all__ = [
     "read_jsonl",
     "read_markdown",
     "session_files",
+    "tool_paths",
 ]
