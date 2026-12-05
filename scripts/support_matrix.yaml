@@ -337,6 +337,36 @@ benchmarks:
       - codenib/eval/benchmarks/deepswe/reports.py
       - codenib/eval/benchmarks/deepswe/results.py
 
+  - id: sdebench
+    name: sdebench
+    column: sdebench
+    url: https://github.com/hindsightai/hindsight-datasets/tree/main/sdebench
+    layer: L3
+    origin: External
+    task: >-
+      Fix a reported bug the way an earlier decision requires; the decision is
+      in a past conversation or commit, among 140 decoy conversations
+    ground_truth: Each task's hidden tests
+    granularity: Corrections fed back until the hidden tests pass (at most five), and solved or not
+    languages: Python
+    size: 61 tasks on a modified boltons; the published result uses 49 held out from tuning
+    pins: >-
+      hindsight-datasets `aa51777`; agent-memory-benchmark `8e44b88` with the
+      CodeNib arm patch in `scripts/sdebench/`
+    scorer: The benchmark's harness; CodeNib compares its result files task by task
+    setup: The benchmark harness, Docker, and an offline CodeNib bundle in the agent container
+    entry:
+      - module: codenib.eval.benchmarks.sdebench.results
+        run: true
+      - path: scripts/sdebench/run_batch.py
+    level: Measured
+    results: evaluation/sdebench.md
+    page: evaluation/sdebench.md
+    modules:
+      - codenib/eval/benchmarks/sdebench/__init__.py
+      - codenib/eval/benchmarks/sdebench/corpus.py
+      - codenib/eval/benchmarks/sdebench/results.py
+
 methods:
   - id: bm25
     name: BM25
@@ -545,6 +575,21 @@ methods:
           runs the same `AgentRunner` with its own prompt, budgets, and model,
           plus the `bm25_search` skill, and does not reproduce these numbers.
         link: evaluation/contextbench-results.md#historical-post-run-24-task-results
+
+  - id: repository_memory
+    name: Repository memory
+    paradigm: C
+    role: CodeNib
+    views: past sessions and commits about the code, pushed by hooks
+    model: none; the agent is Claude Code
+    surfaces: Claude Code plugin hooks, CLI
+    cells:
+      sdebench:
+        level: Measured
+        note: >-
+          0.07 corrections per task against 1.24 for Claude Code without it,
+          on 49 held-out tasks run three times each.
+        link: evaluation/sdebench.md#results
 
   - id: mcp_clients
     name: Claude Code or Codex over MCP

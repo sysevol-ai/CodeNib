@@ -81,6 +81,7 @@ collection, joins, or custom runs rather than as scored benchmarks.
 | [ContextBench Pass@1](#l3-resolution) | L3 Resolution | The same tasks; a solver writes a patch, and native tests judge it | C, C++, Go, Java, JavaScript, Python, Rust, TypeScript | `scripts/benchmark_context_solver.py`, `scripts/contextbench_verified.py` | [Measured](contextbench-results.md); 388/500 resolved with a research route; leaderboard review pending |
 | [SWE-Milestone](#l3-resolution) | L3 Resolution | Inspect specifications and grade saved source snapshots with an external harness | Set by the external workspace | `python -m codenib.eval.benchmarks.swe_milestone_runner` | Tested; adapter tested and one saved Navidrome submission graded; agent execution pending |
 | [DeepSWE](#l3-resolution) | L3 Resolution | Solve the task in a container; an external harness runs the solver | Set by the external harness | `codenib.eval.benchmarks.deepswe`, `python -m scripts.guardian.deepswe.results` | Tested; artifact analysis only; no published result |
+| [sdebench](sdebench.md) | L3 Resolution | Fix a reported bug the way an earlier decision requires; the decision is in a past conversation or commit, among 140 decoy conversations | Python | `python -m codenib.eval.benchmarks.sdebench.results`, `scripts/sdebench/run_batch.py` | [Measured](sdebench.md) |
 <!-- END CODENIB_SUPPORT_MATRIX:benchmarks -->
 
 ## Method × benchmark matrix
@@ -156,18 +157,20 @@ repositories.
 Only methods with at least one L2 or L3 harness appear here.
 
 <!-- BEGIN CODENIB_SUPPORT_MATRIX:grid:L2+L3 -->
-| Method | ContextBench (L2) | ContextBench Pass@1 (L3) |
-| --- | --- | --- |
-| A · BM25 | Runnable<sup>1</sup> | — |
-| A · Dense | Runnable | — |
-| A · Graph expansion | Runnable | — |
-| C · CodeNib agent | [Measured](contextbench-results.md#historical-post-run-24-task-results)<sup>2</sup> | — |
-| C · Claude Agent SDK with CodeNib source tools | [Measured](contextbench-results.md)<sup>3</sup> | [Measured](contextbench-results.md)<sup>4</sup> |
+| Method | ContextBench (L2) | ContextBench Pass@1 (L3) | sdebench (L3) |
+| --- | --- | --- | --- |
+| A · BM25 | Runnable<sup>1</sup> | — | — |
+| A · Dense | Runnable | — | — |
+| A · Graph expansion | Runnable | — | — |
+| C · CodeNib agent | [Measured](contextbench-results.md#historical-post-run-24-task-results)<sup>2</sup> | — | — |
+| C · Repository memory | — | — | [Measured](sdebench.md#results)<sup>3</sup> |
+| C · Claude Agent SDK with CodeNib source tools | [Measured](contextbench-results.md)<sup>4</sup> | [Measured](contextbench-results.md)<sup>5</sup> | — |
 
 1. **BM25 × ContextBench.** Through the research harness `scripts/benchmark_graph_decisions.py`, which also runs dense and graph-expansion arms. Its published 100-task arms rerank with a different decision model, not Jev.
 2. **CodeNib agent × ContextBench.** Historical 24-task development subset, with source tools only (`read`, `grep`, `glob`) and no index view. `codenib-contextbench` runs the same `AgentRunner` with its own prompt, budgets, and model, plus the `bm25_search` skill, and does not reproduce these numbers.
-3. **Claude Agent SDK with CodeNib source tools × ContextBench.** All 500 canonical tasks, for a native Opus control and for the complementary Haiku search-pair research arm. The population was already exposed during development.
-4. **Claude Agent SDK with CodeNib source tools × ContextBench Pass@1.** 388/500 resolved when the search-pair arm's context feeds an Opus mini SWE-agent repair loop. A leaderboard submission awaits maintainer review.
+3. **Repository memory × sdebench.** 0.07 corrections per task against 1.24 for Claude Code without it, on 49 held-out tasks run three times each.
+4. **Claude Agent SDK with CodeNib source tools × ContextBench.** All 500 canonical tasks, for a native Opus control and for the complementary Haiku search-pair research arm. The population was already exposed during development.
+5. **Claude Agent SDK with CodeNib source tools × ContextBench Pass@1.** 388/500 resolved when the search-pair arm's context feeds an Opus mini SWE-agent repair loop. A leaderboard submission awaits maintainer review.
 <!-- END CODENIB_SUPPORT_MATRIX:grid:L2+L3 -->
 
 ### Research arms

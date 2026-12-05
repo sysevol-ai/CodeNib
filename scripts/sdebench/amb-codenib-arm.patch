@@ -1,0 +1,138 @@
+diff --git a/sdebench/harness/run.py b/sdebench/harness/run.py
+index d1c2f11..b457d0f 100644
+--- a/sdebench/harness/run.py
++++ b/sdebench/harness/run.py
+@@ -351,6 +351,10 @@ def start_agent_container(workdir: Path, env: dict, agent: str = "opencode") ->
+         mounts += ["-v", f"{_PI_AUTH}:/root/.pi/agent/auth.json"]  # rw: pi refreshes OAuth tokens
+     if agent == "hermes":
+         mounts += ["-v", f"{_CODEX_AUTH}:/root/.codex/auth.json:ro"]  # imported, never written
++    codenib_arm = bool(os.environ.get("SDE_CODENIB_SESSIONS"))
++    if codenib_arm:
++        mounts += ["-v", f"{os.environ['SDE_CODENIB_BUNDLE']}:/opt/codenib:ro",
++                   "-v", f"{os.environ['SDE_CODENIB_SESSIONS']}:/root/.codenib/sessions:ro"]
+     cmd = ["docker", "run", "-d", "--rm", *mounts, "-w", "/work",
+            "--add-host", "host.docker.internal:host-gateway",
+            *_mem_docker_env(env, gemini=agent != "hermes"), _AGENT_IMAGES[agent], "sleep", "infinity"]
+@@ -461,9 +465,46 @@ def start_agent_container(workdir: Path, env: dict, agent: str = "opencode") ->
+             raise RuntimeError(f"plugin install failed in the pi container (rc={inst.returncode}): {out[-600:]}")
+     if agent == "hermes":
+         _setup_hermes(cid, env)
++    if codenib_arm and agent == "claude-code":
++        _setup_codenib(cid)
+     return cid
+
+
++CODENIB_HOOK = "/opt/codenib/bin/codenib work hook {event} --agent claude"
++
++
++def _setup_codenib(cid: str) -> None:
++    """Index the memory corpus, then wire the CodeNib plugin's hooks into Claude Code's settings.
++
++    The hooks are the plugin's own (plugins/codenib/.claude-plugin/plugin.json), pointed at the
++    bundled codenib instead of the plugin's launcher script."""
++    t0 = time.perf_counter()
++    idx = subprocess.run(["docker", "exec", cid, "sh", "-c",
++                          "git config --global --add safe.directory '*' && "
++                          "/opt/codenib/bin/codenib memory index /work --sessions /root/.codenib/sessions"],
++                         capture_output=True, text=True)
++    out = (idx.stdout or "") + (idx.stderr or "")
++    if idx.returncode != 0 or "Indexed" not in out:
++        raise RuntimeError(f"codenib memory index failed (rc={idx.returncode}): {out[-600:]}")
++    os.environ["SDE_CODENIB_INDEX_S"] = f"{time.perf_counter() - t0:.1f}"
++    os.environ["SDE_CODENIB_INDEX_LINE"] = next((l for l in out.splitlines() if "Indexed" in l), "")
++
++    def hook(event: str, matcher: str | None = None) -> list:
++        entry = {"hooks": [{"type": "command", "command": CODENIB_HOOK.format(event=event), "timeout": 60}]}
++        if matcher:
++            entry["matcher"] = matcher
++        return [entry]
++
++    hooks = {"SessionStart": hook("session-start"), "UserPromptSubmit": hook("prompt"),
++             "PreToolUse": hook("pre-edit", "Edit|Write|MultiEdit"),
++             "PostToolUse": hook("post-tool", "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob"),
++             "Stop": hook("stop")}
++    merge = ("import json,sys; f='/root/.claude/settings.json'; s=json.load(open(f)); "
++             "s['hooks']=json.loads(sys.stdin.read()); json.dump(s,open(f,'w'),indent=1)")
++    subprocess.run(["docker", "exec", "-i", cid, "python3", "-c", merge], input=json.dumps(hooks),
++                   capture_output=True, text=True, check=True)
++
++
+ def _setup_hermes(cid: str, env: dict) -> None:
+     """Hermes config: gpt-5.6-luna on the Codex login; in the memory arm also Hermes' own Hindsight
+     memory plugin (`memory.provider: hindsight`) against the bench's server and bank."""
+@@ -498,6 +539,10 @@ def _setup_hermes(cid: str, env: dict) -> None:
+
+ def stop_agent_container(cid: str) -> None:
+     if cid:
++        # Linux hosts: the agent runs as root in the container, so files it leaves in the mounted
++        # repo (.pytest_cache, __pycache__) are root-owned and the host cannot delete them.
++        subprocess.run(["docker", "exec", cid, "chown", "-R", f"{os.getuid()}:{os.getgid()}", "/work"],
++                       capture_output=True, text=True)
+         subprocess.run(["docker", "rm", "-f", cid], capture_output=True, text=True)
+
+
+@@ -905,7 +950,8 @@ def grade(task: dict, source_patch: str, work: Path) -> dict:
+         applied = p.returncode == 0
+     # run the suite in Docker (deterministic), tests graded from pristine copies
+     r = subprocess.run(
+-        ["docker", "run", "--rm", "-v", f"{gd}:/work", "-w", "/work", IMAGE,
++        ["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",  # host-owned cache files
++         "-e", "HOME=/tmp", "-v", f"{gd}:/work", "-w", "/work", IMAGE,
+          "python", "-m", "pytest", "-q", "tests", "--no-header"],
+         capture_output=True, text=True)
+     passed = r.returncode == 0
+@@ -938,7 +984,7 @@ def build_feedback(grade_result: dict) -> str:
+ def main():
+     ap = argparse.ArgumentParser()
+     ap.add_argument("--task", required=True, help="path to a task.json (datasets/sdebench/boltons-*/tasks/main/task.json)")
+-    ap.add_argument("--history", choices=["full", "squashed", "hindsight", "hscoding", "memtool", "inject", "oracle", "hybrid", "index", "provided", "conversations", "skill"], default="full")
++    ap.add_argument("--history", choices=["full", "squashed", "hindsight", "hscoding", "memtool", "inject", "oracle", "hybrid", "index", "provided", "conversations", "skill", "codenib"], default="full")
+     ap.add_argument("--agent", choices=["opencode", "claude-code", "codex", "pi", "hermes"], default="opencode")
+     ap.add_argument("--model", default=None, help="agent model; defaults per --agent")
+     ap.add_argument("--timeout", type=int, default=900)
+@@ -982,6 +1028,17 @@ def main():
+         build_repo(task, repo, "full")              # full repo; memory via the hindsight-coding-agents
+         memory_bank = os.environ.get("SDE_HSCODING_BANK", "hs-coding")  # plugin (reflect + INJECT); the
+         #                                            # bank is pre-populated by the plugin's deepen engine
++    elif args.history == "codenib":
++        # CodeNib memory (codenib work hooks + codenib.memory). Same substrate as the hscoding arm:
++        # the full repo with its git history, and a memory corpus of the task's decision chat(s)
++        # plus the 140 decoy conversations, written as Claude Code session files OUTSIDE the repo
++        # (seed_sessions.py; random file names, seeded times). CodeNib indexes them in the agent
++        # container before the agent starts, as the plugin would on a real machine.
++        build_repo(task, repo, "full")
++        _sess = work / "sessions"
++        sh(sys.executable, os.environ["SDE_CODENIB_SEED"], args.task, str(_sess),
++           "--manifest", str(work / "decision_sessions.json"), cap=True)
++        os.environ["SDE_CODENIB_SESSIONS"] = str(_sess)
+     elif args.history == "skill":
+         build_repo(task, repo, "full")              # vanilla full git + a recall_conversations SKILL (tool)
+         _cv = task.get("conversations") or []
+@@ -1106,6 +1163,19 @@ def main():
+                 except Exception:
+                     pass
+             mem_usage = list(_turns.values()) or None
++        codenib_diag = None
++        if os.environ.get("SDE_CODENIB_SESSIONS"):
++            _log = subprocess.run(["docker", "exec", cid, "cat", "/work/.git/codenib/work/hooks.log"],
++                                  capture_output=True, text=True).stdout
++            _told = subprocess.run(["docker", "exec", cid, "sh", "-c",
++                                    "cat /work/.git/codenib/memory/sessions/*.json 2>/dev/null"],
++                                   capture_output=True, text=True).stdout
++            codenib_diag = {"index_s": os.environ.get("SDE_CODENIB_INDEX_S"),
++                            "index": os.environ.get("SDE_CODENIB_INDEX_LINE"),
++                            "hooks_log": _log[-20000:], "told": _told[-20000:]}
++            _dec = work / "decision_sessions.json"
++            if _dec.exists():
++                codenib_diag["decision_sessions"] = json.loads(_dec.read_text())["decision_sessions"]
+     finally:
+         stop_agent_container(cid)
+
+@@ -1133,6 +1203,7 @@ def main():
+                               for rnd in trace for s_ in rnd.get("trajectory") or [] if s_.get("k") == "say")
+                           if memory_bank else None,
+         "hindsight_calls": sum(len(u.get("calls") or []) for u in (mem_usage or [])) if memory_bank else None,
++        "codenib_diag": codenib_diag,
+     }
+     (work / "result.json").write_text(json.dumps(result, indent=2))
+     (work / "trace.json").write_text(json.dumps(

@@ -13,6 +13,21 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Repository memory hands an agent the past sessions and commits about the code
+  its task names, when the task arrives and when it opens that code. Sessions
+  come from Claude Code's own transcripts for every worktree of the
+  repository, matched by the functions, classes, constants and files they
+  name, and quoted rather than summarized; a commit whose lines a later commit
+  rewrote is shown with the commit that rewrote them. It runs in the plugin's
+  hooks with no model, and `codenib memory index`, `recall`, `search` and
+  `show` give the same records on the command line. Preview: on 49 sde-bench
+  tasks, Claude Code needed 0.07 corrections per task with it and 1.24
+  without, at 70% lower agent cost.
+- sde-bench is a registered L3 benchmark: `scripts/sdebench/` adds a CodeNib
+  arm to the benchmark's harness, builds the offline bundle its agent container
+  mounts, checks task readiness, and runs the batch, and
+  `python -m codenib.eval.benchmarks.sdebench.results` compares two arms task
+  by task.
 - `codenib work` lets agents working in separate worktrees of one repository
   see each other. Each worktree's change is resolved to the functions it
   touches, from git and with no model. An agent is told, through the plugin's
