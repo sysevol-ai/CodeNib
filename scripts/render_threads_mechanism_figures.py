@@ -104,6 +104,7 @@ def agent(fig: Figure, cx: float, cy: float, letter: str) -> None:
 # posts' lengths in tokens, oldest first.
 BUDGET_TOKENS = 3000
 FIXED_TOKENS = 150  # the status, coverage and cursor lines
+FIRST_LINE_TOKENS = 50  # an opening post's title and first sentence
 THREADS = [
     (
         "#812, the thread the agent works on",
@@ -120,22 +121,39 @@ def left_for_linked() -> int:
 
 
 def kept_posts() -> list[set[int]]:
-    """Which posts the context keeps, by the rule in ``codenib.threads.serve``.
+    """Which posts the context keeps whole, by the rule in
+    ``codenib.threads.serve``; see ``first_lines`` for the rest.
 
-    The agent's own thread is kept whole. Linked threads share what is left,
+    The agent's own thread is kept whole. Each linked thread's opening post
+    first keeps its title and first line. Linked threads share what is left,
     newest post first across the threads, and a post that does not fit is
-    passed over.
+    passed over; a whole opening post that fits takes its first line's place.
     """
+    return _fill()[0]
+
+
+def first_lines() -> set[int]:
+    """Threads whose opening post is down to its title and first line."""
+    return _fill()[1]
+
+
+def _fill() -> tuple[list[set[int]], set[int]]:
     kept = [set(range(len(THREADS[0][2])))] + [set() for _ in THREADS[1:]]
-    left = left_for_linked()
+    linked = range(1, len(THREADS))
+    first = set(linked)
+    left = left_for_linked() - FIRST_LINE_TOKENS * len(first)
     depth = max(len(posts) for *_, posts in THREADS[1:])
     for back in range(depth):
-        for index, (*_, posts) in enumerate(THREADS[1:], start=1):
+        for index in linked:
+            posts = THREADS[index][2]
             at = len(posts) - 1 - back
-            if at >= 0 and posts[at] <= left:
+            room = left + (FIRST_LINE_TOKENS if at == 0 else 0)
+            if at >= 0 and posts[at] <= room:
                 kept[index].add(at)
-                left -= posts[at]
-    return kept
+                left = room - posts[at]
+                if at == 0:
+                    first.discard(index)
+    return kept, first
 
 
 def phone() -> bool:
@@ -160,11 +178,15 @@ def _posts(fig: Figure, x: float, y: float, packed: bool) -> None:
     right -= fig.measure("oldest", "dim") + 12
     _age_mark(fig, right, y - 53, False)
     longest = max(size for *_, posts in THREADS for size in posts)
-    for (name, short, posts), kept in zip(THREADS, kept_posts(), strict=True):
+    lines = first_lines()
+    for index, ((name, short, posts), kept) in enumerate(
+        zip(THREADS, kept_posts(), strict=True)
+    ):
         fig.text(x, y + 16, short if phone() else name, "label")
         total = sum(posts)
         if packed:
             got = sum(posts[i] for i in kept)
+            got += FIRST_LINE_TOKENS if index in lines else 0
             whole = len(kept) == len(posts)
             status = f"all {total:,} kept" if whole else f"{got:,} of {total:,} kept"
             fig.text(x + INNER, y + 16, status, "kept" if whole else "desc", "end")
@@ -179,7 +201,16 @@ def _posts(fig: Figure, x: float, y: float, packed: bool) -> None:
         _age_mark(fig, x + 5, last + 7, True)
         for i, size in enumerate(posts):
             width = (INNER - 200) * size / longest
-            if packed and i not in kept:
+            if packed and i == 0 and index in lines:
+                # The opening post keeps its title and first line.
+                part = (INNER - 200) * FIRST_LINE_TOKENS / longest
+                dashed(fig, x + 22, y, width, 14)
+                fig.rect(x + 22, y, part, 14, rx=3, fill=TEAL)
+                share = f"{FIRST_LINE_TOKENS} of {size:,}"
+                fig.text(x + width + 34, y + 12, share, "num")
+                after = x + width + 34 + fig.measure(share, "num") + 8
+                fig.text(after, y + 12, "first line", "dim")
+            elif packed and i not in kept:
                 dashed(fig, x + 22, y, width, 14)
                 fig.text(x + width + 34, y + 12, f"{size:,}  left out", "dim")
             else:
@@ -199,9 +230,10 @@ BUDGET = {
         "the agent works on, 2,100 tokens in five posts; a linked issue #790, "
         "1,570 in four; a linked pull request #801, 1,120 in three. Right: "
         "the context keeps all 2,100 tokens of #812. Status lines take 150, "
-        "which leaves 750 for the linked threads. Newest posts are taken "
-        "first: 250 and 300 from #790 and 190 from #801 fit, and the four "
-        "older posts are left out."
+        "which leaves 750 for the linked threads. The opening post of #790 "
+        "and of #801 each keeps its title and first line, 50 tokens. Newest "
+        "posts then take the rest: 250 from #790 and 190 from #801 fit, and "
+        "the other posts are left out."
     ),
     "panels": [
         (
@@ -222,9 +254,10 @@ BUDGET = {
     "band": [
         (
             "3,000, less 150 for the status lines and 2,100 for #812, leaves "
-            f"{left_for_linked():,} for the linked threads. Newest posts are "
-            "taken first, and one that does not fit is passed over: 250, 190 "
-            "and 300 fit, the next ones do not.",
+            f"{left_for_linked():,} for the linked threads. Each opening post, "
+            "where the bug report or the plan is, keeps its title and first "
+            "line. Newest posts take the rest, and one that does not fit is "
+            "passed over: 250 and 190 fit, the next ones do not.",
             "desc",
         ),
         (
