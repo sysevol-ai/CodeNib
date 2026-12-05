@@ -171,6 +171,7 @@ nav:
       - Change guard: guard.md
       - Thread context: threads.md
       - Parallel agents: work.md
+      - Repository memory: memory.md
       - Agent-ready CodeGraph: codegraph.md
       - Compare repository tools: comparison.md
       - Web UI: web_demo.md
@@ -221,6 +222,7 @@ nav:
           - SWE-QA: evaluation/swe_qa.md
           - ContextBench: evaluation/contextbench.md
           - SWE-QA-Pro: evaluation/swe_qa_pro.md
+          - sdebench: evaluation/sdebench.md
       - Reproduced Agents: agent_integrations.md
       - Results:
           - Model-planned grep and Jev: evaluation/grep_jev.md

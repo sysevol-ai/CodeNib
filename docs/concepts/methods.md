@@ -69,6 +69,7 @@ breaks this down per benchmark.
 | Model-planned grep → Jev | B · CodeNib | none; reads the checkout | planner LLM and Jev | CLI, MCP | [Measured](../evaluation/grep_jev.md) · Base (L1) |
 | Agentless v1.5.0 | B · Reproduced | `symbol_graph` | chat LLM, three stages | Python | [Pinned](../agent_integrations.md#agentless) · upstream prompts |
 | CodeNib agent | C · CodeNib | per enabled skill | chat LLM | Python | [Measured](../evaluation/contextbench-results.md#historical-post-run-24-task-results) · ContextBench (L2) |
+| Repository memory | C · CodeNib | past sessions and commits about the code, pushed by hooks | none; the agent is Claude Code | Claude Code plugin hooks, CLI | [Measured](../evaluation/sdebench.md#results) · sdebench (L3) |
 | Claude Code or Codex over MCP | C · Client | `bm25`, `symbol_graph` | the client's own | MCP | Tested · test suite |
 | Claude Agent SDK with CodeNib source tools | C · Client | none; CodeNib's confined `read`, `grep`, `glob` | the SDK's Claude model | research scripts only | [Measured](../evaluation/contextbench-results.md) · ContextBench Pass@1 (L3) |
 | LocAgent | C · Reproduced | `bm25`, `symbol_graph` | chat LLM | Python | [Pinned](../agent_integrations.md#locagent-on-swe-bench-lite) · SWE-bench Lite |
