@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -615,6 +616,9 @@ async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Respon
 
 #: Events a page of ``GET .../events`` holds at most.
 EVENTS_PAGE = 500
+#: And about how many bytes of JSON: one event's text may be 20 kB, and the
+#: desktop app's proxy refuses a reply over 10 MB, which froze the log.
+EVENTS_BYTES = 1_000_000
 
 
 def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
@@ -638,8 +642,11 @@ async def get_task_events(
     """What the agent did after event ``after``: files read and edited,
     commands run, what it said, and the person's follow-up messages.
 
-    ``done`` is true once the task stopped running and every event is out.
-    A ``read`` or ``edit`` event lists the Wiki pages citing its file.
+    ``next`` is the ``after`` to ask with next; it moves past events that are
+    left out, so a reader never asks for the same ones twice. ``more`` is
+    true when this page stopped short and the next one can be asked for at
+    once. ``done`` is true once the task stopped running and every event is
+    out. A ``read`` or ``edit`` event lists the Wiki pages citing its file.
     """
 
     space = await _space(request, repo_id)
@@ -650,7 +657,15 @@ async def get_task_events(
         # The status first: events written before it ended are then all read.
         task = tasks.get(task_id)
         log_path = tasks.run_dir(task.id) / EVENTS_FILE
-        events = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
+        raw = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
+        events: List[Dict[str, Any]] = []
+        size = 0
+        for event in raw:
+            size += len(json.dumps(event, ensure_ascii=False))
+            if events and size > EVENTS_BYTES:
+                break
+            events.append(event)
+        more = len(events) < len(raw) or len(raw) >= EVENTS_PAGE
         if any(e.get("path") and e["kind"] in ("read", "edit") for e in events):
             try:
                 pages = _file_pages(space.repo_id)
@@ -668,7 +683,9 @@ async def get_task_events(
         ]
         return {
             "events": shown,
-            "done": finished and len(events) < EVENTS_PAGE,
+            "next": events[-1]["seq"] if events else max(after, 0),
+            "more": more,
+            "done": finished and not more,
             "status": task.status,
         }
 
