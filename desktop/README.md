@@ -86,8 +86,9 @@ machine copies them along, never over that checkout's own.
 ## Hosts
 
 A repository, or one of its clones, can live on a machine you reach over
-SSH. **Accounts**, then **Hosts**, lists the hosts in `~/.ssh/config`; add
-one and CodeNib checks what it has: git, CodeNib, and whether Claude Code or
+SSH. **Accounts**, then **Hosts**, lists the hosts you added. Add another
+from the list of hosts in `~/.ssh/config`, which filters as you type, and
+CodeNib checks what it has: git, CodeNib, and whether Claude Code or
 Codex is installed and signed in there. **Install CodeNib** opens Terminal on
 the install command for that host. If CodeNib runs there by another command,
 such as a virtual environment's, enter it instead.
