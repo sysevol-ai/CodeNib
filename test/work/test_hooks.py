@@ -353,9 +353,13 @@ def test_a_merge_in_progress_of_another_branch_is_not_a_meeting(capsys, busy):
     git(busy.a, "commit", "-qam", "send returns the response")
     edit(busy.b / "pkg" / "session.py", SEND, "        return adapter.send(request, 5)")
     git(busy.b, "commit", "-qam", "send with a timeout")
+    # The same identity the git helper passes: without one, as on CI, `git merge`
+    # refuses to start and no merge is in progress.
     merge = subprocess.run(
-        ["git", "-C", str(busy.b), "merge", "--no-edit", "feat-a"],
+        ["git", "-C", str(busy.b), "-c", "user.name=t", "-c", "user.email=t@t"]
+        + ["merge", "--no-edit", "feat-a"],
         capture_output=True,
     )
     assert merge.returncode != 0  # stopped on the conflict, being resolved
+    assert git(busy.b, "rev-parse", "-q", "--verify", "MERGE_HEAD")
     assert _hook(capsys, "post-tool", _bash_payload(busy.b)) == ""
