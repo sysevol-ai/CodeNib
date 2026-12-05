@@ -10,8 +10,10 @@ import argparse
 import time
 from pathlib import Path
 
+from . import DEFAULT_COMMITS
 
-class MemoryError_(SystemExit):
+
+class MemoryCommandError(SystemExit):
     def __init__(self, message: str):
         super().__init__(f"codenib memory: {message}")
 
@@ -21,7 +23,7 @@ def _index(path: str, *, refresh: bool):
 
     index = ensure_index(Path(path).expanduser(), refresh=refresh)
     if index is None:
-        raise MemoryError_(
+        raise MemoryCommandError(
             f"no memory index for {path}: run `codenib memory index` inside a git repository"
         )
     return index
@@ -33,7 +35,7 @@ def _run_index(args: argparse.Namespace) -> int:
 
     root = toplevel(Path(args.path).expanduser())
     if root is None:
-        raise MemoryError_(f"{args.path} is not inside a git repository")
+        raise MemoryCommandError(f"{args.path} is not inside a git repository")
     previous = None if args.rebuild else load_index(root)
     extra = list(args.sessions or ())
     if not extra and previous is not None:
@@ -73,7 +75,7 @@ def _run_show(args: argparse.Namespace) -> int:
     index = _index(args.path, refresh=False)
     text = show(index, args.id)
     if text is None:
-        raise MemoryError_(f"no record {args.id}")
+        raise MemoryCommandError(f"no record {args.id}")
     print(text)
     return 0
 
@@ -109,7 +111,7 @@ def add_memory_parser(subparsers, formatter) -> None:
         help="another directory of session transcripts (.jsonl or .md); remembered",
     )
     index.add_argument(
-        "--commits", type=int, default=200, help="recent commits to read"
+        "--commits", type=int, default=DEFAULT_COMMITS, help="recent commits to read"
     )
     index.add_argument(
         "--rebuild", action="store_true", help="ignore the previous index"

@@ -37,6 +37,9 @@ _IDENT = re.compile(
     r"`([^`\n]{1,120})`|([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(\(\))?"
 )
 _PATH = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.[A-Za-z0-9]{1,5})(?![\w/])")
+#: A file name anywhere in free text or a shell command, looser than ``_PATH``.
+FILE_MENTION = re.compile(r"[\w./-]+\.[A-Za-z0-9]{1,5}\b")
+_TEST_PATH = re.compile(r"(^|/)(tests?|spec)(/|_)|_test\.|\.test\.")
 _PY_IMPORT = re.compile(
     r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[\w \t,]+)"
     r"|import[ \t]+([\w., \t]+))",
@@ -67,6 +70,12 @@ class Anchors:
         return cls(set(data.get("files") or ()), set(data.get("symbols") or ()))
 
 
+def is_test_path(path: str) -> bool:
+    """A test file: under ``tests/`` or ``spec/``, or named ``test_*`` or ``*_test.*``."""
+
+    return bool(_TEST_PATH.search(path))
+
+
 def bare(node: str) -> str:
     """The bare name of a node.
 
@@ -81,11 +90,15 @@ def bare(node: str) -> str:
 
 
 def qualified(node: str) -> str:
+    """``Retrier.run`` for ``retryx/retry.py:Retrier.run()``."""
+
     name = node.rpartition(":")[2]
     return name[:-2] if name.endswith("()") else name
 
 
 def node_file(node: str) -> str:
+    """``retryx/retry.py`` for ``retryx/retry.py:Retrier.run()``."""
+
     return node.rpartition(":")[0]
 
 
@@ -160,11 +173,7 @@ def _module_names(path: str) -> list[str]:
     parts = list(pure.with_suffix("").parts)
     if parts and parts[-1] == "__init__":
         parts = parts[:-1]
-    names = []
-    for start in range(len(parts)):
-        if parts[start:]:
-            names.append(".".join(parts[start:]))
-    return names
+    return [".".join(parts[start:]) for start in range(len(parts))]
 
 
 class SymbolTable:
@@ -214,6 +223,7 @@ class SymbolTable:
         """A tracked file a written path names, by its unique tail."""
 
         raw = raw.strip().lstrip("./")
+        # an absolute path under the checkout, which lstrip left without its "/"
         if raw.startswith(str(self.root).lstrip("/") + "/"):
             raw = raw[len(str(self.root).lstrip("/")) + 1 :]
         if raw in self.files:
@@ -318,7 +328,7 @@ class SymbolTable:
                     found.symbols |= self._resolve_export(files, name)
             for part in (plain or "").split(","):
                 name = part.split()[0] if part.split() else ""
-                found.files |= self.modules.get(name, set())
+                found.files |= self.modules.get(name, set())  # import a.b as c
         found.files |= {node_file(node) for node in found.symbols}
         return found
 
@@ -341,8 +351,10 @@ class SymbolTable:
 __all__ = [
     "Anchors",
     "SymbolTable",
+    "FILE_MENTION",
     "bare",
     "innermost",
+    "is_test_path",
     "node_file",
     "qualified",
     "source_spans",
