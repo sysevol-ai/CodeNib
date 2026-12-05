@@ -1440,7 +1440,30 @@ def _annotation_pages(repo_id: str) -> list[dict]:
                         ],
                     }
                 )
+        _share_pages_with_checkouts(Path(bundle.entry.repo_dir), found)
         return found
+
+
+def _share_pages_with_checkouts(repo_dir: Path, pages: list[dict]) -> None:
+    """Let agents in other worktrees map their changes to this Wiki's pages.
+
+    ``codenib work`` reads the citations from the repository's git common
+    directory, so its hooks never have to start the Wiki to name a page.
+    """
+
+    if wiki_annotations.hosted_enabled() or not pages:
+        return
+    try:
+        from ..work.git import common_dir, git
+        from ..work.store import WorkStore
+
+        common = common_dir(repo_dir)
+        if common is None:
+            return
+        head = (git(repo_dir, "rev-parse", "HEAD") or "").strip()
+        WorkStore(common).save_pages(pages, commit=head, repo=str(repo_dir))
+    except Exception:  # noqa: BLE001 - sharing is a convenience, never a failure
+        logger.debug("could not share Wiki pages with checkouts", exc_info=True)
 
 
 def _annotation_doc_links(repo_id: str) -> list[dict]:

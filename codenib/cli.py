@@ -4708,6 +4708,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_threads_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
 
+    from .work.cli import add_work_parser
+
+    add_work_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
+
     toolchain_parser = subparsers.add_parser(
         "toolchain",
         help="inspect or install repository language providers",

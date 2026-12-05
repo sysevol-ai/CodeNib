@@ -13,6 +13,19 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- `codenib work` lets agents working in separate worktrees of one repository
+  see each other. Each worktree's change is resolved to the functions it
+  touches, from git and with no model. An agent is told, through the plugin's
+  hooks for Claude Code and Codex, which other worktrees have changes and what
+  each is working on when its session starts, and when its edits meet another
+  worktree's: the same function, or lines where `git merge` will stop. The
+  check runs before edit tools and after shell commands, since agents edit
+  with both. It also says when work merged since changed the code being
+  edited. Merged work leaves a note on the Wiki pages it reaches. `codenib work status`,
+  `check`, `note`, `log` and an MCP server (`codenib work mcp`) give the same
+  picture to people and to hosts without hooks. Preview: on 103 DeepSWE tasks
+  done by teams of parallel agents, it cut tasks with merge conflicts from 26
+  to 17, but did not change how many were solved.
 - `codenib threads agent` keeps an agent on a repository. Each pass, run from
   cron or with `--every`, polls the threads it follows, opens tickets for
   changed pull requests or issues (`--watch`), and runs Claude Code only where

@@ -1,8 +1,8 @@
 {
   "name": "codenib",
   "displayName": "CodeNib",
-  "version": "0.1.6",
-  "description": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, and a Wiki whose every claim links to the exact lines.",
+  "version": "0.1.7",
+  "description": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, a Wiki whose every claim links to the exact lines, and word of what agents in your other worktrees are changing.",
   "author": {
     "name": "CodeNib Contributors",
     "url": "https://codenib.ai"
@@ -10,5 +10,74 @@
   "homepage": "https://docs.codenib.ai/codegraph/",
   "repository": "https://github.com/sysevol-ai/CodeNib",
   "license": "Apache-2.0",
-  "keywords": ["code-search", "code-graph", "mcp", "repository-context", "wiki", "github-issues", "pull-requests"]
+  "keywords": [
+    "code-search",
+    "code-graph",
+    "mcp",
+    "repository-context",
+    "wiki",
+    "github-issues",
+    "pull-requests",
+    "multi-agent",
+    "worktrees"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh session-start claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh prompt claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh pre-edit claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh post-tool claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh stop claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
 }
