@@ -1,0 +1,197 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 CodeNib Contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telling a Coding Agent What Was Already Decided — CodeNib</title>
+  <meta name="description" content="On 49 held-out sde-bench tasks, Claude Code needed 0.07 corrections per task with CodeNib's repository memory and 1.24 without, at 70% lower cost. A plain retrieval push of the same records reached 0.16.">
+  <meta name="author" content="CodeNib Team">
+  <meta property="og:title" content="Telling a Coding Agent What Was Already Decided">
+  <meta property="og:description" content="On 49 held-out sde-bench tasks, Claude Code needed 0.07 corrections per task with CodeNib's repository memory and 1.24 without, at 70% lower cost. A plain retrieval push of the same records reached 0.16.">
+  <meta property="og:image" content="https://codenib.ai/assets/blogs/memory-sdebench.png">
+  <meta property="og:image:width" content="1264">
+  <meta property="og:image:height" content="290">
+  <meta property="og:image:alt" content="Corrections and cost per task on 49 held-out sde-bench tasks. Claude Code alone needed 1.24 corrections per task at $0.43; with a plain retrieval push of the same records, 0.16 at $0.17; with CodeNib repository memory, 0.07 at $0.13. Pasting the decision conversation itself into the prompt needed 0.05 on the 22 single-conversation tasks, against 0.06 for memory.">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://codenib.ai/blogs/telling-an-agent-what-was-decided/">
+  <meta property="article:published_time" content="2026-12-05T20:00:00Z">
+  <meta property="article:modified_time" content="2026-12-05T20:00:00Z">
+  <meta property="article:section" content="Coding agents">
+  <meta property="article:tag" content="Agent memory">
+  <meta property="article:tag" content="Benchmarks">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Telling a Coding Agent What Was Already Decided">
+  <meta name="twitter:description" content="On 49 held-out sde-bench tasks, Claude Code needed 0.07 corrections per task with CodeNib's repository memory and 1.24 without, at 70% lower cost. A plain retrieval push of the same records reached 0.16.">
+  <meta name="twitter:image" content="https://codenib.ai/assets/blogs/memory-sdebench.png">
+  <meta name="twitter:image:alt" content="Corrections and cost per task on 49 held-out sde-bench tasks. Claude Code alone needed 1.24 corrections per task at $0.43; with a plain retrieval push of the same records, 0.16 at $0.17; with CodeNib repository memory, 0.07 at $0.13. Pasting the decision conversation itself into the prompt needed 0.05 on the 22 single-conversation tasks, against 0.06 for memory.">
+  <link rel="canonical" href="https://codenib.ai/blogs/telling-an-agent-what-was-decided/">
+  <link rel="icon" href="/assets/codenib-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/blogs.css">
+  <link rel="stylesheet" href="/assets/blogs/contextbench-results.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Telling a Coding Agent What Was Already Decided",
+    "description": "On 49 held-out sde-bench tasks, Claude Code needed 0.07 corrections per task with CodeNib's repository memory and 1.24 without, at 70% lower cost. A plain retrieval push of the same records reached 0.16.",
+    "image": "https://codenib.ai/assets/blogs/memory-sdebench.png",
+    "datePublished": "2026-12-05T20:00:00Z",
+    "dateModified": "2026-12-05T20:00:00Z",
+    "inLanguage": "en",
+    "mainEntityOfPage": "https://codenib.ai/blogs/telling-an-agent-what-was-decided/",
+    "author": { "@type": "Organization", "name": "CodeNib Team", "url": "https://codenib.ai/" },
+    "publisher": {
+      "@type": "Organization", "name": "CodeNib", "url": "https://codenib.ai/",
+      "logo": { "@type": "ImageObject", "url": "https://codenib.ai/assets/codenib-icon.svg" }
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-logo-dark.svg" alt="CodeNib"></a>
+      <a class="nav-link" href="/blogs/" aria-current="page">Blog</a>
+      <a class="nav-link nav-docs" href="https://docs.codenib.ai/">Docs</a>
+      <a class="nav-link" href="https://demo.codenib.ai/">Demo</a>
+      <a class="nav-link nav-github" href="https://github.com/sysevol-ai/CodeNib" aria-label="Source on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <article aria-labelledby="article-title">
+      <header class="article-head wrap">
+        <a class="back" href="/blogs/"><span aria-hidden="true">←</span> All posts</a>
+        <div class="post-meta">
+          <span class="tag">Coding agents</span>
+          <time datetime="2026-12-05">December 5, 2026</time>
+          <span>9 min read</span>
+        </div>
+        <h1 id="article-title">Telling a Coding Agent What Was Already Decided</h1>
+        <p class="deck">On sde-bench, every bug has an obvious fix and a right one, and the right one was settled earlier in a chat or a commit. With CodeNib's repository memory, Claude Code needed 0.07 corrections per task instead of 1.24, and cost 70% less. A plain retrieval push got most of the way there; this post is also about where it fell short.</p>
+      </header>
+
+      <div class="article-body article-lead">
+        <p>A bug report says the CDN bill doubled because every ad click gets its own cache entry. The fix looks obvious: drop the tracking parameters from the cache key. Three weeks earlier, a developer and an agent had settled that one of those parameters, <code>utm_content</code>, has to stay, because it picks which A/B variant a page renders. Drop it and visitors start seeing the other cohort's page. That rule is nowhere in the code. It is in a chat.</p>
+        <p>A coding agent that starts fresh writes the obvious fix, and a reviewer sends it back. <a href="https://github.com/hindsightai/hindsight-datasets/tree/main/sdebench">sde-bench</a> is a benchmark built from 61 bugs like this one, and it counts how often the agent has to be sent back. We ran Claude Code on it with and without CodeNib's repository memory. Over 49 tasks it had not been tuned on, run three times each, it needed <strong>0.07</strong> corrections per task with memory and <strong>1.24</strong> without, and cost <strong>70%</strong> less.</p>
+      </div>
+
+      <figure class="hero-figure responsive-figure phone-drawn">
+        <picture>
+          <source media="(max-width: 900px)" srcset="/assets/blogs/memory-sdebench-narrow.svg" width="464" height="640">
+          <img src="/assets/blogs/memory-sdebench.svg" width="1264" height="290" alt="Corrections and cost per task on 49 held-out sde-bench tasks. Claude Code alone needed 1.24 corrections per task at $0.43; with a plain retrieval push of the same records, 0.16 at $0.17; with CodeNib repository memory, 0.07 at $0.13. Pasting the decision conversation itself into the prompt needed 0.05 on the 22 single-conversation tasks, against 0.06 for memory.">
+        </picture>
+        <figcaption>Figure 1. Claude Code on the 49 sde-bench tasks CodeNib was not tuned on. The retrieval push hands the agent the same records, found with an embedding model and appended to the bug report.</figcaption>
+        <a class="diagram-open" href="/assets/blogs/memory-sdebench.svg">Open the full-size figure <span aria-hidden="true">↗</span></a>
+      </figure>
+
+      <div class="article-body before-figure">
+        <h2 id="benchmark">A benchmark of decisions the code does not show</h2>
+        <p>Each sde-bench task plants a bug in the <code>boltons</code> Python library and reports it the way a user would. The obvious fix fails the task's hidden tests; the right one follows a rule the team settled earlier: a measured retry budget, an acronym style, an audit requirement. The rule lives in one of three places:</p>
+        <ul>
+          <li><strong>A past conversation</strong> between a developer and an agent (27 tasks).</li>
+          <li><strong>A conversation and a later one that amends it</strong> (6 tasks).</li>
+          <li><strong>A commit</strong> whose fix a later "simplify" commit undid (28 tasks).</li>
+        </ul>
+        <p>The decision is hidden among 140 unrelated developer conversations and the repository's own history. When the hidden tests fail, their output goes back to the agent as a correction, up to five times. Almost every agent fixes almost every task in the end, so the score is how many corrections it took. Each one stands for a reviewer reading a change and sending it back.</p>
+        <p>In the run without memory, the agent has the repository with its full git history, and the decision conversations as files in a folder it is not told about. That is the baseline the benchmark ships. With memory, the same conversations and the 140 decoys are ordinary Claude Code session files, the kind a team accumulates without trying.</p>
+
+        <h2 id="memory">Memory keyed on code</h2>
+        <p>CodeNib's repository memory reads the transcripts Claude Code already keeps for a repository, and its git history, and indexes each record by the code it names: <code>cache_key</code>, <code>Retrier.run</code>, <code>MAX_ATTEMPTS</code>, a file path. On sde-bench's 141 sessions and 200 commits that takes about six seconds, and no model is called.</p>
+        <p>Records are pushed by Claude Code hooks, at two moments. When the task arrives, the code its prompt names, and the code its failing test imports, picks out the sessions and commits about that code, and they are added to the agent's context word for word. When the agent later opens another file, records about that file follow the tool result. Each record is told once per session.</p>
+        <p>Two details matter on this benchmark. An amendment often names no code ("the budget we settled last week"), so a session that shares far more of a matched session's distinctive words than any other session is shown with it, marked as the later decision. And for each commit, <code>git blame</code> tells whether later commits rewrote the lines it wrote, so a decision a refactor quietly undid arrives with the commit that undid it.</p>
+
+        <h2 id="results">Results</h2>
+        <p>We fixed the protocol before running the 49 held-out tasks: two arms, three runs each in shuffled order, corrections per task as the measure, a paired bootstrap interval over tasks as the decision rule. The other 12 tasks were used to tune CodeNib and are not counted. Both arms ran claude-code 2.1.337 with Claude Sonnet 5 in the benchmark's own harness.</p>
+        <div class="data-table compact" role="region" tabindex="0" aria-label="Corrections, solve rate, cost and time per task, with and without memory">
+          <table>
+            <caption class="sr-only">Claude Code on 49 held-out sde-bench tasks, three runs each, with and without CodeNib's repository memory</caption>
+            <thead><tr><th scope="col">Claude Code, 49 tasks × 3 runs</th><th scope="col">Corrections per task</th><th scope="col">Solved</th><th scope="col">Cost per task</th><th scope="col">Time per task</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Without memory</th><td>1.24</td><td>98.0%</td><td>$0.43</td><td>93 s</td></tr>
+              <tr><th scope="row">With CodeNib memory</th><td><strong>0.07</strong></td><td>100%</td><td>$0.13</td><td>41 s</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Task by task, memory needed fewer corrections on 46 tasks and more on none; the paired difference is −1.18 corrections per task, with a 95% interval of −1.36 to −1.01. The gain held wherever the decision lived: from 1.29 to 0.06 on conversation tasks, from 1.58 to 0.25 on amended ones, and from 1.14 to 0.04 on history tasks.</p>
+        <p>It was also cheaper, which surprised us more. A memory system adds text to every prompt, so we expected to pay something. Instead the agent took 11.5 turns on average instead of 18.4. With the decision in front of it, it stopped searching for one, and it did not have to be sent back. On the cache-key task, the agent without memory dropped <code>utm_content</code> in all three runs and needed one or two corrections each time; with memory it kept it every time.</p>
+
+        <h2 id="retrieval">Is it the retrieval?</h2>
+        <p>A fair question is whether any memory would do as well. On this benchmark, finding the decision is not hard. Run offline with the agent's first prompt as the query, plain BM25 and an embedding model (Qwen3-Embedding-0.6B) each rank a decision conversation first on all 26 conversation tasks. What could still differ is what reaches the agent, and in what shape.</p>
+        <p>So we ran two more arms on the same tasks, twice each, after the main run. The first is the push most people would build first. The same records are split into chunks of conversation turns and embedded; the six chunks nearest the prompt are appended to the bug report, with the two commits the benchmark's own ranker scores highest. That comes to about 10,000 characters per task. CodeNib's first push was about 1,300 at the median. The second arm is an oracle: the task's decision conversation pasted into the prompt, with no decoys.</p>
+        <div class="data-table compact" role="region" tabindex="0" aria-label="Corrections and cost per task for each way of handing over the decision">
+          <table>
+            <caption class="sr-only">Corrections and agent cost per task without memory, with a plain retrieval push, with CodeNib memory, and with the decision pasted into the prompt</caption>
+            <thead><tr><th scope="col">Claude Code</th><th scope="col">Tasks</th><th scope="col">Corrections per task</th><th scope="col">Cost per task</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Without memory</th><td>49</td><td>1.24</td><td>$0.43</td></tr>
+              <tr><th scope="row">Plain retrieval push</th><td>49</td><td>0.16</td><td>$0.17</td></tr>
+              <tr><th scope="row">CodeNib memory</th><td>49</td><td><strong>0.07</strong></td><td><strong>$0.13</strong></td></tr>
+              <tr><th scope="row">Oracle: the decision pasted in<small>conversation tasks only</small></th><td>22</td><td>0.05</td><td>$0.14</td></tr>
+              <tr><th scope="row">CodeNib memory, same tasks</th><td>22</td><td>0.06</td><td>$0.12</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Most of the gain comes from putting the decision in front of the agent when the task starts. The plain push already brings corrections down from 1.24 to 0.16. CodeNib needed about 0.1 fewer per task than the push, but the 95% interval runs from −0.23 to +0.02, so on corrections we cannot claim it beats a plain push. It was cheaper: $0.04 less per task, 24%, with an interval of $0.01 to $0.09. On the 22 single-conversation tasks it did as well as the oracle, 0.06 against 0.05 (difference +0.02, interval −0.05 to +0.08).</p>
+        <p>Where the push fell short, the record was found but arrived incomplete. On the cache-key task, its chunks carried the <code>utm_content</code> rule, and the agent kept the parameter. They cut off a later turn of the same 16-turn conversation: sort by name only, and keep a repeated parameter's values in their original order. Both runs failed that test once. CodeNib pushes a matched conversation whole. On three history tasks, the benchmark's ranker, which scores commits by the words they share with the bug report, did not put the decision commit in its top two. CodeNib found it through the functions the commit wrote, and the agent needed no correction on those tasks, against one or two with the push.</p>
+        <p>The push also needs an embedding model to run, while CodeNib builds its index from files already on the machine. One caution: these two arms ran some hours after the main ones, so a change in the service model between runs cannot be ruled out.</p>
+
+        <h2 id="hindsight">Published runs with Hindsight</h2>
+        <p>sde-bench comes from the team behind the <a href="https://github.com/hindsightai/hindsight">Hindsight</a> memory system, who published five runs each of Claude Code without memory and with the Hindsight plugin, using the same model and the same memory corpus per task. On our 49 tasks:</p>
+        <div class="data-table compact" role="region" tabindex="0" aria-label="Published runs and ours, corrections per task by where the decision lives">
+          <table>
+            <caption class="sr-only">Corrections per task on the same 49 tasks, by where the decision lives, for the published runs and for ours</caption>
+            <thead><tr><th scope="col">Corrections per task</th><th scope="col">Conversation</th><th scope="col">Amended</th><th scope="col">History</th><th scope="col">All</th><th scope="col">Agent cost</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Published, without memory</th><td>1.41</td><td>1.15</td><td>0.27</td><td>0.85</td><td>$0.45</td></tr>
+              <tr><th scope="row">Published, with Hindsight</th><td>0.52</td><td>0.55</td><td>0.08</td><td>0.31</td><td>$0.33</td></tr>
+              <tr><th scope="row">Ours, without memory</th><td>1.29</td><td>1.58</td><td>1.14</td><td>1.24</td><td>$0.43</td></tr>
+              <tr><th scope="row">Ours, with CodeNib</th><td>0.06</td><td>0.25</td><td>0.04</td><td>0.07</td><td>$0.13</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>These are different runs, made at a different time with a different claude-code version, so read the table as a reference rather than a head-to-head result. The version shows on history tasks. In the published runs, the agent without memory read the git history in 90% of runs and needed 0.27 corrections; ours read it in 30% and needed 1.14. That gap is our baseline's, not CodeNib's, and it makes our history-task gain look larger than it would against the published agent. On conversation tasks the two baselines agree, 1.41 and 1.29. Hindsight's cost counts the agent only; its own model calls to store and recall memories come on top. CodeNib makes none.</p>
+
+        <h2 id="misses">Where it still went wrong</h2>
+        <p>Ten of the 147 runs with memory needed one correction, on four tasks. On <code>listmerge</code> and on <code>parseflag-history</code>, three runs each, the agent was told the rule and applied half of it: it fixed nested dictionaries and left lists replacing each other, or dropped the extra truthy values and kept case-insensitive matching. One run of <code>seqledger</code> needed a correction too.</p>
+        <p>The fourth, <code>slalog-amended</code>, was CodeNib's miss, in all three runs. Neither the decision nor its amendment names any code, so only their words could match them, and the rule that pairs an amendment with its decision read the amendment as a rival instead. We changed the rule after the result was in: replaying recall with the change finds both conversations on that task and changes nothing on the other 48. We did not run the agent again, so the 0.07 above stands as measured.</p>
+
+        <h2 id="limits">What this does not show</h2>
+        <ul>
+          <li><strong>One repository, one language, synthetic decisions.</strong> Every task is a Python bug planted in <code>boltons</code>, with conversations written for the benchmark. Real decisions are messier and more often half-recorded.</li>
+          <li><strong>The decisions name code.</strong> Indexing by code names is the design, and sde-bench's conversations usually name the function at stake. A decision recorded only in prose falls back to word matching, which is where the one miss came from.</li>
+          <li><strong>We tuned on the same benchmark.</strong> The 12 tuning tasks are excluded from the numbers, but they come from the same generator as the other 49.</li>
+          <li><strong>The sessions are on one machine.</strong> CodeNib reads Claude Code's transcripts from the checkout's own machine. A decision made in a teammate's session is not found unless its transcript is added.</li>
+        </ul>
+
+        <h2 id="try">Try it</h2>
+        <p>Repository memory ships with the CodeNib plugin for Claude Code: with the plugin installed, the index is built when a session starts and the hooks do the rest. The same records are on the command line:</p>
+        <pre><code>codenib memory index                       # sessions and commits for this checkout
+codenib memory recall "Retrier gives up too late"   # what the agent would be told
+codenib memory show s:SESSION_ID            # one record, whole</code></pre>
+        <p>The <a href="https://docs.codenib.ai/memory/">repository memory guide</a> explains what is matched and how to turn it off, and the <a href="https://docs.codenib.ai/evaluation/sdebench/">sde-bench page</a> has the per-source results and the scripts to run the benchmark yourself.</p>
+        <p class="scope-note">Runs used claude-code 2.1.337 with Claude Sonnet 5 in the benchmark's own harness (hindsight-datasets <code>aa51777</code>, agent-memory-benchmark <code>8e44b88</code> with a patch that adds the CodeNib arm and lets grading run on Linux hosts), on December 4 and 5, 2026. The protocol, including which 12 tasks were for tuning, was fixed before the held-out run; the retrieval-push and oracle arms were added under a second protocol fixed before they ran. Costs are as Claude Code reported them. Two runs with memory ended without a result for infrastructure reasons and were retried once, as the protocol allows. The harness's oracle arm cannot take the four tasks that have two conversations, so it covers 22. The per-task results and the scripts to reproduce them are on the <a href="https://docs.codenib.ai/evaluation/sdebench/">sde-bench page</a>.</p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <a class="footer-brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-icon.svg" alt=""><span>codenib.ai</span></a>
+      <a href="/blogs/">Blog</a>
+      <a href="https://docs.codenib.ai/">Docs</a>
+      <a href="https://demo.codenib.ai/">Demo</a>
+      <a href="https://github.com/sysevol-ai/CodeNib">GitHub</a>
+      <span>© 2026 CodeNib</span>
+    </div>
+  </footer>
+</body>
+</html>
