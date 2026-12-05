@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
@@ -180,6 +181,60 @@ def test_events_leave_out_reads_of_codenibs_own_notes(
 
     assert all(not (e.get("path") or "").startswith(".codenib/") for e in events)
     assert [e["kind"] for e in events] == ["read", "edit", "result"]
+
+
+def test_the_cursor_moves_past_left_out_events(client: TestClient, repo: Path) -> None:
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    done = _run(client)
+    log = EventLog(TaskStore(repo).run_dir(done["id"]) / EVENTS_FILE)
+    hidden = log.append("read", path=".codenib/notes/01KAAAAAAAAAAAAAAAAAAAAAAA.md")
+
+    listed = client.get(f"/api/repos/calc/tasks/{done['id']}/events").json()
+
+    assert listed["next"] == hidden["seq"] and listed["more"] is False
+    again = client.get(
+        f"/api/repos/calc/tasks/{done['id']}/events",
+        params={"after": listed["next"]},
+    ).json()
+    assert again == {
+        "events": [],
+        "next": hidden["seq"],
+        "more": False,
+        "done": True,
+        "status": "needs_review",
+    }
+
+
+def test_a_long_log_comes_whole_in_pages(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    done = _run(client)
+    log = EventLog(TaskStore(repo).run_dir(done["id"]) / EVENTS_FILE)
+    for n in range(40):
+        log.append("text", text=f"step {n} " + "x" * 500)
+    monkeypatch.setattr(routes, "EVENTS_PAGE", 7)
+    monkeypatch.setattr(routes, "EVENTS_BYTES", 2_000)
+
+    seen, after, pages = [], 0, 0
+    while True:
+        page = client.get(
+            f"/api/repos/calc/tasks/{done['id']}/events", params={"after": after}
+        ).json()
+        pages += 1
+        assert len(json.dumps(page["events"])) < 2_000 + 1_000
+        seen += [e["seq"] for e in page["events"]]
+        after = page["next"]
+        if not page["more"]:
+            break
+        assert page["done"] is False
+
+    assert seen == list(range(1, 44)) and page["done"] is True
+    assert pages > 43 // 7
 
 
 def test_a_follow_up_message_continues_the_change(

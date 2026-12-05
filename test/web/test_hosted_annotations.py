@@ -280,6 +280,8 @@ def test_hosted_changes_keep_no_worktree_and_cannot_merge_push_or_continue(
     assert a.delete(f"{base}/worktree").status_code == 409
     assert a.get(f"{base}/events").json() == {
         "events": [],
+        "next": 0,
+        "more": False,
         "done": True,
         "status": "needs_review",
     }
