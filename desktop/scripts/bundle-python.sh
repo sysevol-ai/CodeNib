@@ -62,12 +62,34 @@ find "$TARGET" -name "__pycache__" -type d -prune -exec rm -rf {} +
 # hoc, with the same runtime, so a local build behaves as a release does.
 IDENTITY="${CODENIB_SIGN_IDENTITY:--}"
 SIGN=(codesign --force --options runtime --sign "$IDENTITY")
+EXECUTABLE_SIGN=("${SIGN[@]}")
 if [[ "$IDENTITY" != "-" ]]; then
   SIGN+=(--timestamp)
+  EXECUTABLE_SIGN+=(--timestamp)
+else
+  # The hardened runtime lets a process load only libraries signed by its own
+  # team. An ad hoc signature names no team, so macOS refused Python's own
+  # extension modules ("different Team IDs") and CodeNib stopped at
+  # `import tree_sitter`. Python in an ad hoc build may load them anyway; a
+  # Developer ID build signs everything with one team and needs no exception.
+  cat >"$WORK/adhoc.entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+  EXECUTABLE_SIGN+=(--entitlements "$WORK/adhoc.entitlements")
 fi
 find "$TARGET" -type f \( -perm -u+x -o -name "*.so" -o -name "*.dylib" \) -print0 |
   while IFS= read -r -d '' file; do
-    if file -b "$file" | grep -q "Mach-O"; then
+    kind="$(file -b "$file")"
+    if [[ "$kind" == *"Mach-O"*"executable"* ]]; then
+      "${EXECUTABLE_SIGN[@]}" "$file"
+    elif [[ "$kind" == *"Mach-O"* ]]; then
       "${SIGN[@]}" "$file"
     fi
   done
