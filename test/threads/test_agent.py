@@ -386,6 +386,111 @@ def test_watch_starts_tickets_for_new_pulls_and_closes_them_once_done(github, tm
     assert report.closed == [9] and home.book.all() == []
 
 
+def test_pull_diff_cache_survives_run_ticket_and_updates_on_new_head(github, tmp_path):
+    from codenib.threads.agent import write_pull_diff
+    from codenib.threads.github_source import connect
+
+    github.open_threads = [
+        {"number": 9, "updated_at": "2026-03-01T11:00:00Z", "pull_request": {}},
+    ]
+    store = ThreadStore(REPO, tmp_path / "store")
+    home = AgentHome(TicketBook(store))
+    agent = Agent(
+        None,
+        _decide("nothing"),
+        _decide("nothing"),
+        _decide("nothing"),
+    )
+    client = connect()
+    report = run_pass(
+        home,
+        agent,
+        checkout=tmp_path,
+        client=client,
+        rule=WatchRule("pulls"),
+        now=Clock(),
+    )
+    assert [r.outcome for r in report.runs] == ["failed"]
+    assert home.state(9)["diff_sha"] == "head111"
+    assert home.state(9)["diff_summary"] == "1 file, +3 −1"
+
+    def files_calls():
+        return sum(
+            1 for path, _ in github.requests if path == f"/repos/{REPO}/pulls/9/files"
+        )
+
+    assert files_calls() == 2  # watch sync + initial write_pull_diff
+
+    # Retry hits poll()'s initial full refetch (+1) but write_pull_diff reuses the cache.
+    report = run_pass(home, agent, checkout=tmp_path, client=client, now=Clock())
+    assert [r.outcome for r in report.runs] == ["nothing"]
+    assert files_calls() == 3
+    assert home.state(9)["diff_sha"] == "head111"
+
+    store.append(
+        9,
+        [
+            ThreadEvent(
+                event_address(REPO, 9, "comment", 70),
+                9,
+                "comment",
+                "bo",
+                "2026-01-05T00:00:00Z",
+                False,
+                "ping",
+            )
+        ],
+    )
+    run_pass(home, agent, checkout=tmp_path, client=client, now=Clock())
+    assert files_calls() == 3
+    assert "The full diff at head111 is in" in agent.prompts[-1]
+
+    # Offline wakes reuse the cached diff for the current head commit, and refuse
+    # stale diffs once head_sha moves forward.
+    store.append(
+        9,
+        [
+            ThreadEvent(
+                event_address(REPO, 9, "comment", 71),
+                9,
+                "comment",
+                "bo",
+                "2026-01-06T00:00:00Z",
+                False,
+                "offline",
+            )
+        ],
+    )
+    run_pass(home, agent, checkout=tmp_path, client=None, now=Clock())
+    assert "The full diff at head111 is in" in agent.prompts[-1]
+
+    hdr = store.header(9)
+    hdr.head_sha = "head222"
+    store.write_header(hdr)
+    assert write_pull_diff(None, home, 9) == ""
+    assert "The full diff at head222" in write_pull_diff(client, home, 9)
+    assert home.state(9)["diff_sha"] == "head222"
+    assert files_calls() == 4
+
+
+def test_missing_bundle_releases_inbox_claim(home, tmp_path, monkeypatch):
+    from codenib.threads.agent import run_ticket
+    from codenib.threads.tickets import live_claim
+
+    ticket = home.book.get(7)
+    monkeypatch.setattr("codenib.threads.agent.load_bundle", lambda *a, **kw: None)
+    run = run_ticket(
+        home,
+        ticket,
+        Agent(),
+        checkout=tmp_path,
+        worker="w1",
+        lease_seconds=600,
+    )
+    assert run.outcome == "failed"
+    assert live_claim(home.book.get(7)) == {}
+
+
 @pytest.fixture()
 def clone(tmp_path):
     path = tmp_path / "clone"
