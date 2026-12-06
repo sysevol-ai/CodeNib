@@ -38,7 +38,7 @@ from .sessions import (
 )
 from .symbols import Anchors, SymbolTable, bare, is_test_path
 
-INDEX_VERSION = 1
+INDEX_VERSION = 2  # 2: Codex sessions, cwd, subagent ids
 _STOP = set(
     "a an and are as at be but by can do for from has have i if in into is it its "
     "just let me my no not of on or our so that the their them then there these "
@@ -86,6 +86,8 @@ class SessionEntry:
     turn_anchors: list[Anchors] = field(default_factory=list)
     #: The folder the agent ran in, when its transcript says.
     cwd: str = ""
+    #: For a subagent's transcript, the session that started the subagent.
+    parent: str = ""
 
     @property
     def key(self) -> str:
@@ -105,6 +107,7 @@ class SessionEntry:
             "anchors": self.anchors.to_json(),
             "turn_anchors": [a.to_json() for a in self.turn_anchors],
             **({"cwd": self.cwd} if self.cwd else {}),
+            **({"parent": self.parent} if self.parent else {}),
         }
 
     @classmethod
@@ -118,6 +121,7 @@ class SessionEntry:
             Anchors.from_json(data.get("anchors")),
             [Anchors.from_json(a) for a in data.get("turn_anchors") or ()],
             data.get("cwd", ""),
+            data.get("parent", ""),
         )
 
 
@@ -512,6 +516,7 @@ def _anchor_session(table: SymbolTable, session: Session) -> SessionEntry:
         total,
         turn_anchors,
         session.cwd,
+        session.parent,
     )
 
 

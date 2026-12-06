@@ -19,6 +19,7 @@ from typing import Iterable, Optional
 
 from .history import CommitMemory
 from .index import Hit, MemoryIndex, SessionEntry, query_words, tokens
+from .sessions import Turn
 from .symbols import FILE_MENTION, Anchors, is_test_path, node_file, qualified
 
 #: Claude Code shows up to 10,000 characters of hook context.
@@ -118,6 +119,14 @@ def _date(stamp: str) -> str:
     return stamp[:10] if stamp else "date unknown"
 
 
+def _who(entry: SessionEntry, turn: Turn) -> str:
+    """Who said a turn: in a subagent's session, the lead agent spoke, not a person."""
+
+    if turn.role != "user":
+        return "Assistant"
+    return "Lead agent" if entry.parent else "Developer"
+
+
 def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int) -> str:
     """The session's turns that bear on the query, in order, within ``budget``."""
 
@@ -134,7 +143,7 @@ def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int)
             found.files & {node_file(f) for f in focus}
         )
         score += 0.2 * len(words & query)
-        if turn.role == "user":
+        if turn.role == "user" and not entry.parent:
             score += 1.5  # what the people decided is said in their turns
         if i == len(turns) - 1:
             score += 1.0  # the outcome
@@ -155,7 +164,7 @@ def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int)
         if skipped:
             lines.append(_not_shown(skipped))
             skipped = 0
-        who = "Developer" if turn.role == "user" else "Assistant"
+        who = _who(entry, turn)
         text = (
             turn.text
             if len(turn.text) <= _TURN_CHARS
@@ -286,8 +295,7 @@ def show(index: MemoryIndex, key: str) -> Optional[str]:
     if isinstance(entry, SessionEntry):
         lines = [f"# Session {entry.id}, {_date(entry.started)} ({entry.source})"]
         for turn in entry.turns:
-            who = "Developer" if turn.role == "user" else "Assistant"
-            lines.append(f"\n{who}: {turn.text}")
+            lines.append(f"\n{_who(entry, turn)}: {turn.text}")
         return "\n".join(lines)
     if isinstance(entry, CommitMemory):
         lines = [
