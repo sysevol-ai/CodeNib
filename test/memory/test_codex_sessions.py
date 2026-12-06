@@ -245,3 +245,153 @@ def test_a_codex_decision_is_recalled_and_a_new_codex_session_makes_the_index_st
     )
     assert is_stale(index)
     git(repo, "status")  # the repository itself is untouched
+
+
+def test_a_subagent_transcript_is_its_own_session_under_its_parent(tmp_path):
+    folder = tmp_path / "projects" / "-work-shop" / "parent-id" / "subagents"
+    folder.mkdir(parents=True)
+    path = folder / "agent-a1.jsonl"
+    rows = [
+        {
+            "type": "user",
+            "isSidechain": True,
+            "agentId": "a1",
+            "sessionId": "parent-id",
+            "timestamp": "2026-10-01T00:00:00Z",
+            "message": {"role": "user", "content": "Find where discount() is called."},
+        },
+        {
+            "type": "assistant",
+            "isSidechain": True,
+            "agentId": "a1",
+            "sessionId": "parent-id",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Only shop/checkout.py."}],
+            },
+        },
+    ]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    session = read_jsonl(path)
+    assert (session.id, session.parent) == ("parent-id.a1", "parent-id")
+
+
+def test_claude_codes_own_project_notes_are_not_sessions(tmp_path):
+    from codenib.memory.sessions import session_files
+
+    project = tmp_path / "projects" / "-work-shop"
+    (project / "memory").mkdir(parents=True)
+    (project / "memory" / "MEMORY.md").write_text("User: prefers short answers\n")
+    (project / "s1.jsonl").write_text("{}\n")
+    added = tmp_path / "transcripts"
+    (added / "memory").mkdir(parents=True)
+    (added / "memory" / "decision.md").write_text("**Developer:** Keep it.\n")
+
+    assert session_files(project) == [project / "s1.jsonl"]
+    # A folder added by hand is read whole, whatever its folders are called.
+    assert session_files(added) == [added / "memory" / "decision.md"]
+
+
+def test_a_session_is_never_told_its_own_subagents(memory_repo):
+    from codenib.memory.hooks import _own
+    from codenib.memory.sessions import claude_project_dir
+
+    repo = memory_repo.repo
+    folder = claude_project_dir(repo) / "lead" / "subagents"
+    folder.mkdir(parents=True)
+    rows = [
+        {
+            "type": "user",
+            "isSidechain": True,
+            "agentId": "x9",
+            "sessionId": "lead",
+            "timestamp": "2026-10-01T00:00:00Z",
+            "message": {"role": "user", "content": "Read retryx/retry.py: Retrier.run"},
+        },
+    ]
+    (folder / "agent-x9.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    index = build_index(repo)
+    assert "s:lead.x9" in {entry.key for entry in index.sessions}
+    assert _own("lead", index) == {"s:lead", "s:lead.x9"}
+    assert _own("other", index) == {"s:other"}
+
+
+def test_a_codex_subagent_keeps_its_own_work_not_its_parents_history(codex_home):
+    start = "2026-10-06T09:00:00Z"
+    folder = codex_home / "sessions" / "2026" / "10" / "06"
+    folder.mkdir(parents=True)
+    path = folder / "rollout-2026-10-06T09-00-00-child.jsonl"
+    rows = [
+        {
+            "type": "session_meta",
+            "payload": {
+                "id": "child",
+                "forked_from_id": "lead",
+                "parent_thread_id": "lead",
+                "thread_source": "subagent",
+                "agent_path": "/root/audit",
+                "timestamp": start,
+                "cwd": "/work/shop",
+            },
+        },
+        # The parent's metadata and history, repeated.
+        {
+            "type": "session_meta",
+            "payload": {"id": "lead", "timestamp": "2026-10-05T00:00:00Z"},
+        },
+        {"type": "response_item", "payload": user("Audit the pricing module.")},
+        {"type": "response_item", "payload": assistant("Starting an auditor.")},
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "agent_message",
+                "author": "/root",
+                "recipient": "/root/audit",
+                "content": [
+                    {"type": "input_text", "text": "Message Type: NEW_TASK\n"},
+                    {"type": "encrypted_content", "encrypted_content": "gAAA"},
+                ],
+            },
+        },
+        {
+            "type": "response_item",
+            "payload": {
+                "type": "function_call",
+                "name": "exec_command",
+                "arguments": json.dumps({"cmd": "cat shop/pricing.py"}),
+            },
+        },
+        {"type": "response_item", "payload": assistant("discount() halves on HALF.")},
+    ]
+    path.write_text("".join(json.dumps({"timestamp": start, **r}) + "\n" for r in rows))
+
+    session = read_codex(path)
+
+    assert (session.id, session.parent, session.started) == ("child", "lead", start)
+    assert [(t.role, t.text) for t in session.turns] == [
+        ("assistant", "discount() halves on HALF.")
+    ]
+    assert session.turns[0].files == ["shop/pricing.py"]
+
+
+def test_a_subagents_request_is_quoted_as_the_lead_agents(memory_repo):
+    from codenib.memory.recall import show
+    from codenib.memory.sessions import claude_project_dir
+
+    repo = memory_repo.repo
+    folder = claude_project_dir(repo) / "lead" / "subagents"
+    folder.mkdir(parents=True)
+    rows = [
+        {
+            "type": "user",
+            "isSidechain": True,
+            "agentId": "x9",
+            "sessionId": "lead",
+            "timestamp": "2026-10-01T00:00:00Z",
+            "message": {"role": "user", "content": "Read retryx/retry.py: Retrier.run"},
+        },
+    ]
+    (folder / "agent-x9.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    index = build_index(repo)
+    assert "Lead agent: Read retryx/retry.py" in show(index, "s:lead.x9")
+    assert "Developer:" not in show(index, "s:lead.x9")

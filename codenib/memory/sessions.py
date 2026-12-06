@@ -67,6 +67,8 @@ class Session:
     title: str = ""
     #: The folder the agent ran in, when the transcript says.
     cwd: str = ""
+    #: For a subagent's transcript, the session that started the subagent.
+    parent: str = ""
 
     @property
     def text(self) -> str:
@@ -120,7 +122,7 @@ def read_jsonl(path: Path) -> Optional[Session]:
     """A Claude Code session file, or JSON lines of ``{"role", "text"}`` turns."""
 
     turns: list[Turn] = []
-    started = cwd = ""
+    started = cwd = agent = ""
     session_id = path.stem
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -133,6 +135,8 @@ def read_jsonl(path: Path) -> Optional[Session]:
             continue
         if not isinstance(record, dict):
             continue
+        if record.get("isSidechain") and record.get("agentId"):
+            agent = agent or str(record["agentId"])
         if record.get("isMeta") or record.get("type") in ("summary", "system"):
             continue
         message = record.get("message")
@@ -166,7 +170,14 @@ def read_jsonl(path: Path) -> Optional[Session]:
             turns.append(Turn(role, text[:MAX_TURN_CHARS], files))
     if not turns:
         return None
-    return Session(session_id, str(path), started or _mtime(path), turns, cwd=cwd)
+    parent = ""
+    if agent:
+        # A subagent's transcript carries its parent's session id; the person
+        # spoke to the parent, and the subagent's "user" is the parent agent.
+        parent, session_id = session_id, f"{session_id}.{agent}"
+    return Session(
+        session_id, str(path), started or _mtime(path), turns, cwd=cwd, parent=parent
+    )
 
 
 def read_markdown(path: Path) -> Optional[Session]:
@@ -277,11 +288,20 @@ def _codex_tool_paths(payload: dict) -> list[str]:
 
 
 def read_codex(path: Path) -> Optional[Session]:
-    """A Codex session (``rollout-*.jsonl``): its messages and the files its tools named."""
+    """A Codex session (``rollout-*.jsonl``): its messages and the files its tools named.
+
+    The file's first ``session_meta`` is its own. A subagent's rollout then
+    repeats its parent's metadata and history, up to the task the lead agent
+    addressed to it (whose text Codex stores encrypted); only what follows is
+    the subagent's, and its "user" messages are not the person's, so they are
+    left out.
+    """
 
     turns: list[Turn] = []
-    started = cwd = ""
+    started = cwd = parent = agent_path = ""
     session_id = path.stem
+    meta = False
+    own = True  # False while reading the parent's history in a subagent's file
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
@@ -297,17 +317,36 @@ def read_codex(path: Path) -> Optional[Session]:
         if not isinstance(payload, dict):
             continue
         if record.get("type") == "session_meta":
+            if meta:
+                continue  # the parent's, repeated in a subagent's file
+            meta = True
             session_id = str(payload.get("id") or session_id)
             started = str(payload.get("timestamp") or record.get("timestamp") or "")
             cwd = str(payload.get("cwd") or "")
+            if payload.get("thread_source") == "subagent" or payload.get(
+                "parent_thread_id"
+            ):
+                parent = str(
+                    payload.get("parent_thread_id")
+                    or payload.get("forked_from_id")
+                    or ""
+                )
+                agent_path = str(payload.get("agent_path") or "")
+                own = not payload.get("forked_from_id")
             continue
         if record.get("type") != "response_item":
             continue
         kind = payload.get("type")
         files: list[str] = []
+        if kind == "agent_message":
+            if parent and payload.get("recipient") in (agent_path, None, ""):
+                own = True  # the lead agent's task: the subagent's own work starts
+            continue
+        if not own:
+            continue
         if kind == "message":
             role = payload.get("role")
-            if role not in ("user", "assistant"):
+            if role not in ("user", "assistant") or (parent and role == "user"):
                 continue
             text = "\n".join(
                 str(block.get("text") or "")
@@ -330,9 +369,14 @@ def read_codex(path: Path) -> Optional[Session]:
         else:
             turns.append(Turn(role, text[:MAX_TURN_CHARS], files))
     turns = [t for t in turns if t.text or t.role == "assistant"]
-    if not any(t.role == "user" and t.text for t in turns):
+    if parent:
+        if not any(t.text or t.files for t in turns):
+            return None
+    elif not any(t.role == "user" and t.text for t in turns):
         return None
-    return Session(session_id, str(path), started or _mtime(path), turns, cwd=cwd)
+    return Session(
+        session_id, str(path), started or _mtime(path), turns, cwd=cwd, parent=parent
+    )
 
 
 def codex_sessions(
@@ -385,10 +429,15 @@ def session_files(directory: Path) -> list[Path]:
 
     if not directory.is_dir():
         return []
+    # Claude Code keeps its own notes for a project in `memory/` beside the
+    # sessions; they are not transcripts.
+    claude = directory.parent.name == "projects"
     found = [
         p
         for p in directory.rglob("*")
-        if p.is_file() and p.suffix in (".jsonl", ".md", ".markdown")
+        if p.is_file()
+        and p.suffix in (".jsonl", ".md", ".markdown")
+        and not (claude and p.relative_to(directory).parts[0] == "memory")
     ]
     return sorted(found)[:MAX_SESSIONS]
 

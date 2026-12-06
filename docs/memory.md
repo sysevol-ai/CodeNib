@@ -84,7 +84,11 @@ task describes the problem in different words.
   each session records), and any directory of transcripts you add. What
   people and the agent said is kept word for word; tool output, and the
   context Codex adds to a request on its own, are dropped, but the files a
-  tool opened or patched are kept.
+  tool opened or patched are kept. A subagent's transcript (Claude Code or
+  Codex) is a session of its own, linked to the session that started it and
+  never told back to it; its requests are quoted as the lead agent's, and the
+  parent history Codex copies into it is left out. Claude Code's own project
+  notes (`memory/`) are not read as sessions.
 - **Anchors.** Each session is tied to the code it names, resolved against
   the current tree: a qualified name like `Retrier.run`, a file path, or a bare
   name specific enough not to be an ordinary word (`MAX_ATTEMPTS`,

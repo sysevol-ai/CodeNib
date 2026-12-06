@@ -103,10 +103,15 @@ def ensure_index(cwd: Path | str, *, refresh: bool = True) -> Optional[MemoryInd
         return load_index(root)
 
 
-def _own(session: str) -> set[str]:
-    """A session's own record, which is never recalled to it."""
+def _own(session: str, index: Optional[MemoryIndex] = None) -> set[str]:
+    """A session's own records, its subagents' included, never recalled to it."""
 
-    return {f"s:{session}"} if session else set()
+    if not session:
+        return set()
+    own = {f"s:{session}"}
+    if index is not None:
+        own |= {entry.key for entry in index.sessions if entry.parent == session}
+    return own
 
 
 def session_start(payload: dict[str, Any]) -> tuple[str, str]:
@@ -127,7 +132,7 @@ def prompt(payload: dict[str, Any]) -> tuple[str, str]:
     if state.get("prompted"):
         return "", "memory: not the first prompt"
     text = str(payload.get("prompt") or "")
-    told = set(state.get("told") or ()) | _own(session)
+    told = set(state.get("told") or ()) | _own(session, index)
     anchors = task_anchors(index, text)
     found = recall(index, text, anchors, told=told)
     block = render(index, found, about=text)
@@ -173,7 +178,7 @@ def post_tool(payload: dict[str, Any]) -> tuple[str, str]:
         return "", "memory: no files"
     session = str(payload.get("session_id") or "")
     state = _told(index.root, session)
-    told = set(state.get("told") or ()) | _own(session)
+    told = set(state.get("told") or ()) | _own(session, index)
     anchors = file_anchors(index, files)
     focus = set(state.get("focus") or ()) & anchors.symbols
     if focus:
