@@ -7,6 +7,7 @@ import type { Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
+import { FileHistory } from "./History";
 
 const PAGE = 1000;
 
@@ -65,6 +66,7 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
       ) : (
         d?.files && <p className="view-sub">No Wiki page cites this file yet.</p>
       )}
+      <FileHistory repo={repo} file={file} />
       <div className="code-card file-code">
         {source ? (
           <CodeLines

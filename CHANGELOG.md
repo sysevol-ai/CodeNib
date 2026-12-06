@@ -23,6 +23,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   `show` give the same records on the command line. Preview: on 49 sde-bench
   tasks, Claude Code needed 0.07 corrections per task with it and 1.24
   without, at 70% lower agent cost.
+- The Mac app shows why code is the way it is: a file's *History* lists the
+  past agent sessions that discussed it, with the exchanges that name it
+  quoted, and the recent commits that changed it, marking lines later commits
+  rewrote; a worktree's banner lists the agent sessions that ran in it, with
+  the changed files each named. The records come from repository memory on the
+  machine the Wiki runs on, through local-only routes of `codenib wiki`.
 - sde-bench is a registered L3 benchmark: `scripts/sdebench/` adds a CodeNib
   arm to the benchmark's harness, builds the offline bundle its agent container
   mounts, checks task readiness, and runs the batch, and

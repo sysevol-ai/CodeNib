@@ -292,3 +292,73 @@ export function ago(iso: string): string {
   const days = Math.round(hours / 24);
   return days === 1 ? "Yesterday" : `${days} days`;
 }
+
+/** One exchange of a past agent session that names the code in question. */
+export interface MemoryExcerpt {
+  role: "user" | "assistant";
+  text: string;
+  turn: number;
+}
+
+/** A past agent session from repository memory. */
+export interface MemorySession {
+  key: string;
+  id: string;
+  started: string;
+  /** "Claude Code", or "Transcript" for a transcript added by hand. */
+  agent: string;
+  /** Its first request, on one line. */
+  title: string;
+  /** The agent's last words in it. */
+  outcome: string;
+  turns: number;
+  /** The checkout it ran in, when it is one of the repository's worktrees. */
+  checkout: string | null;
+  /** It ran in the Wiki source itself. */
+  in_source: boolean;
+  files: string[];
+  excerpts?: MemoryExcerpt[];
+  /** Of the files a checkout changed, those the session named. */
+  touched?: string[];
+}
+
+/** Lines a commit wrote in a function that later commits rewrote. */
+export interface MemoryRewrite {
+  symbol: string;
+  kept: number;
+  added: number;
+  by: { sha: string; subject: string }[];
+}
+
+export interface MemoryCommit {
+  key: string;
+  sha: string;
+  date: string;
+  author: string;
+  subject: string;
+  body: string;
+  /** Functions and types it wrote lines in. */
+  wrote: string[];
+  rewritten: MemoryRewrite[];
+}
+
+/** What repository memory holds about a file or a checkout. */
+export interface MemoryAnswer {
+  status: "ready" | "building" | "failed" | "off";
+  refreshing: boolean;
+  error: string;
+  built?: string;
+  sessions?: MemorySession[];
+  more_sessions?: number;
+  commits?: MemoryCommit[];
+  more_commits?: number;
+  /** How many recent commits the index covers. */
+  window?: number;
+  /** The checkout is one of the repository's worktrees on this machine. */
+  known?: boolean;
+}
+
+/** One session whole, or one commit. */
+export type MemoryRecord =
+  | ({ kind: "session"; conversation: { role: "user" | "assistant"; text: string }[] } & MemorySession)
+  | ({ kind: "commit"; files: string[] } & MemoryCommit);

@@ -19,6 +19,7 @@ import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sideba
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { useStore, viewCheckout } from "@/lib/store";
+import { CheckoutSessions } from "./History";
 import { Picker } from "./Picker";
 import { StatusMark } from "./StatusMark";
 
@@ -297,10 +298,13 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
   if (files === 0)
     return (
       <div className="checkout-banner" role="status">
-        <span>
-          <strong>{label}</strong>
-          {where} has no changes against the Wiki.
-        </span>
+        <div className="cb-main">
+          <span>
+            <strong>{label}</strong>
+            {where} has no changes against the Wiki.
+          </span>
+          <CheckoutSessions repo={repo} checkout={checkout} files={[]} />
+        </div>
         {actions}
       </div>
     );
@@ -354,6 +358,7 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
             </ul>
           </details>
         )}
+        <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
       </div>
       {actions}
     </div>
