@@ -142,9 +142,10 @@ same problem described differently. Without it, search matches words alone.
 The first search embeds every thread, which takes a few minutes on a GPU and
 longer on a CPU; later searches embed only what changed.
 
-Matching by meaning finds more of the earlier reports, most of all when the
-query is a whole issue. On 126 issues that maintainers closed as duplicates
-in ruff, pydantic and caddy:
+Matching by meaning finds more of the earlier reports when the query is a
+whole issue. With a title alone, the difference is small enough to be chance.
+On 126 issues that maintainers closed as duplicates in ruff, pydantic and
+caddy:
 
 | Query | Original in the top 10: words only | Words and meaning |
 |---|---|---|
@@ -163,10 +164,13 @@ repositories.
     in #N"), collected in December 2026. Each query searched only issues
     created before it. Word matching is BM25 over the title and opening post;
     meaning uses Qwen3-Embedding-0.6B; the two rankings are merged by
-    reciprocal rank fusion, as `search` does. For the code comparison, each
-    issue since 2024 whose fix changed one to six source files (246 in
-    caddy, 1,559 in ruff, 555 in pydantic) was matched against issues whose
-    fix had merged before it was opened. The fixes of those earlier issues
+    reciprocal rank fusion, as `search` does. As 95% bootstrap intervals,
+    adding meaning gains 16 to 31 points from a whole issue and −1 to +13
+    points from a title alone. Meaning alone, without words, found 59% of
+    the originals from a whole issue. For the code comparison, each issue
+    since 2024 whose fix changed one to six source files (246 in caddy,
+    1,559 in ruff, 555 in pydantic) was matched against issues whose fix had
+    merged before it was opened. The fixes of those earlier issues
     named 55%, 35% and 51% of its fix's files in their top five, and BM25
     over the source files at a commit before the issue named 63%, 48% and
     37%.
