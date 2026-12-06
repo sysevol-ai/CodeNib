@@ -197,6 +197,30 @@ at the bottom of the sidebar, shows what it found.
 GitHub's device sign-in, which needs no token pasted, appears only in a build
 made with `CODENIB_GITHUB_CLIENT_ID` set to a GitHub OAuth app's client ID.
 
+### Usage log
+
+Accounts also has a usage log, off until you turn it on. It counts, per day on
+your Mac's calendar, how often you opened each kind of view (Home, Inbox, a
+Wiki page, Files, Map, Impact, Walkthrough, a review, and whether the page or
+file was another checkout's), sent a note, a question, a change or a
+follow-up, accepted or discarded a change, read a past session or commit
+whole, and added a repository; and when the window opened or came back after
+half an hour away. It is `usage.json` in the app's settings folder
+(`~/Library/Application Support/ai.codenib.desktop/`):
+
+```json
+{
+  "enabled": true,
+  "since": "2026-12-08",
+  "days": { "2026-12-08": { "app.open": 1, "view.page": 14, "view.files": 3, "task.question": 1 } }
+}
+```
+
+The app process accepts only the event names in `src-tauri/src/usage.rs`, so
+the file cannot hold repository names, paths, code or text, and CodeNib never
+sends it anywhere. **Show in Finder** reveals the file, to share it yourself,
+for example in a CodeNib study; **Delete the log** removes it and turns it off.
+
 ## Develop
 
 On a Mac with Rust, Node.js 22 and Xcode's command-line tools:

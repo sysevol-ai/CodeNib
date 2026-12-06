@@ -29,6 +29,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   rewrote; a worktree's banner lists the agent sessions that ran in it, with
   the changed files each named. The records come from repository memory on the
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
+- The Mac app has an opt-in usage log (Accounts, then Usage log): per-day
+  counts of the kinds of views opened and actions taken, limited to a fixed
+  list of event names, kept in the app's settings folder and never sent
+  anywhere. Show in Finder reveals it for the person to share.
 - sde-bench is a registered L3 benchmark: `scripts/sdebench/` adds a CodeNib
   arm to the benchmark's harness, builds the offline bundle its agent container
   mounts, checks task readiness, and runs the batch, and

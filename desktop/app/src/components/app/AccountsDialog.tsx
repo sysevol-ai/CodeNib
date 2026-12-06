@@ -1,11 +1,13 @@
-import { Check, Copy, ExternalLink, Github, KeyRound, LoaderCircle, RotateCw, TerminalSquare } from "lucide-react";
+import { BarChart3, Check, Copy, ExternalLink, Github, KeyRound, LoaderCircle, RotateCw, TerminalSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus } from "@/lib/backend";
+import { Switch } from "@/components/ui/switch";
+import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus, type UsageStatus } from "@/lib/backend";
 import { useStore } from "@/lib/store";
+import { today, usageEnabled } from "@/lib/usage";
 import { HostsSection } from "./Checkouts";
 
 const SOURCE: Record<string, string> = {
@@ -251,6 +253,51 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
   );
 }
 
+/** The opt-in usage log: off until turned on; the person shares it themselves. */
+function UsageRow({ open }: { open: boolean }) {
+  const [status, setStatus] = useState<UsageStatus | null>(null);
+  useEffect(() => {
+    if (open) void backend.usageStatus().then(setStatus, () => setStatus(null));
+  }, [open]);
+  if (!status) return null;
+  const apply = (next: Promise<UsageStatus>) =>
+    next
+      .then((s) => {
+        setStatus(s);
+        usageEnabled(s.enabled);
+      })
+      .catch((error) => toast.error(message(error)));
+  const days = status.days === 1 ? "1 day" : `${status.days} days`;
+  return (
+    <Row
+      icon={<BarChart3 />}
+      name="Usage log"
+      state={status.enabled ? `On since ${status.since ?? "today"} · ${days} recorded` : "Off"}
+      ok={null}
+    >
+      <label className="acct-radio">
+        <Switch checked={status.enabled} onCheckedChange={(on) => void apply(backend.usageSet(on, today()))} />
+        Keep a usage log on this Mac
+      </label>
+      <p className="add-sub">
+        It counts, per day, which views you open (Wiki, Files, Map, Inbox, a worktree) and the notes, questions and changes
+        you send. It holds no repository names, paths, code or text, and CodeNib never sends it anywhere: if you take
+        part in a CodeNib study, you share the file yourself.
+      </p>
+      {(status.enabled || status.days > 0) && (
+        <div className="acct-actions">
+          <Button variant="outline" size="sm" onClick={() => void backend.usageReveal().catch((e) => toast.error(message(e)))}>
+            Show in Finder
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void apply(backend.usageClear())}>
+            Delete the log
+          </Button>
+        </div>
+      )}
+    </Row>
+  );
+}
+
 export function AccountsDialog() {
   const { accountsOpen, setAccountsOpen, agents, refreshAccounts } = useStore();
   const [checking, setChecking] = useState(false);
@@ -279,6 +326,7 @@ export function AccountsDialog() {
         ))}
         {agents === null && <p className="add-sub">Checking Claude Code and Codex…</p>}
         <HostsSection />
+        <UsageRow open={accountsOpen} />
         <div className="acct-foot">
           <Button variant="ghost" size="sm" onClick={() => void recheck()} disabled={checking}>
             <RotateCw className={checking ? "status-spin" : undefined} />
