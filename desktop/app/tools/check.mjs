@@ -95,6 +95,8 @@ for (const name of engines) {
       if (step.press) await page.keyboard.press(step.press);
       if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
       await page.waitForTimeout(step.settle ?? 500);
+      // expect: a script that must be true in the page, e.g. about the mock's state.
+      if (step.expect && !(await page.evaluate(step.expect))) problems.push(`${label}: expected ${step.expect}`);
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
     }

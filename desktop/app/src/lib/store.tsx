@@ -19,6 +19,7 @@ import {
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import type { NotesState, RepoInfo, Revision, ThreadsInbox, Tree } from "./model";
+import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
 /** `checkout`: another checkout of the repository (a key), whose changes
  *  the Wiki shows; absent for the Wiki source itself. */
@@ -207,6 +208,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const go = useCallback((next: View) => {
     setView(next);
+    track(viewEvent(next));
     try {
       localStorage.setItem(LAST, JSON.stringify(next));
     } catch {
@@ -214,11 +216,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const call = useCallback(
-    <T,>(path: string, method: string, apiPath: string, body?: unknown) =>
-      backend.api<T>(path, method, apiPath, body),
-    [],
-  );
+  const call = useCallback(<T,>(path: string, method: string, apiPath: string, body?: unknown) => {
+    const event = apiEvent(method, apiPath, body);
+    const answer = backend.api<T>(path, method, apiPath, body);
+    if (event) void answer.then(() => track(event), () => undefined);
+    return answer;
+  }, []);
 
   const patchData = useCallback((path: string, patch: Partial<RepoData>) => {
     setData((all) => ({ ...all, [path]: { ...all[path], ...patch } }));
@@ -502,6 +505,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ]);
   }, []);
 
+  // The opt-in usage log: an opening, and a return after half an hour away.
+  useEffect(() => {
+    let away = 0;
+    void backend
+      .usageStatus()
+      .then((status) => {
+        usageEnabled(status.enabled);
+        track("app.open");
+      })
+      .catch(() => undefined);
+    const leave = () => {
+      away = away || Date.now();
+    };
+    const back = () => {
+      if (document.visibilityState === "hidden") return;
+      if (away && Date.now() - away > 30 * 60 * 1000) track("app.active");
+      away = 0;
+    };
+    const onVisibility = () => (document.visibilityState === "hidden" ? leave() : back());
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
   // Sign-ins change outside the app (in Terminal, on github.com): check on
   // start and whenever the window comes back to the front.
   useEffect(() => {
@@ -524,6 +556,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return;
       }
       setRepos((all) => [...all.filter((r) => r.path !== path), added]);
+      track("repo.add");
       setLines((all) => ({ ...all, [path]: [] }));
       setData((all) => {
         const next = { ...all };

@@ -216,6 +216,14 @@ async function callApi<T>(repo: string, method: string, path: string, body?: unk
   }
 }
 
+/** The opt-in usage log: counts per day of fixed event names, kept on this Mac. */
+export interface UsageStatus {
+  enabled: boolean;
+  path: string | null;
+  since: string | null;
+  days: number;
+}
+
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
@@ -256,6 +264,11 @@ export const backend = {
   addHost: (alias: string, codenib: string | null) => invoke<HostView[]>("add_host", { alias, codenib }),
   removeHost: (alias: string) => invoke<HostView[]>("remove_host", { alias }),
   installOnHost: (alias: string) => invoke<void>("install_on_host", { alias }),
+  usageStatus: () => invoke<UsageStatus>("usage_status"),
+  usageSet: (enabled: boolean, day: string) => invoke<UsageStatus>("usage_set", { enabled, day }),
+  usageRecord: (day: string, event: string) => invoke<void>("usage_record", { day, event }),
+  usageClear: () => invoke<UsageStatus>("usage_clear"),
+  usageReveal: () => invoke<void>("usage_reveal"),
 };
 
 /** `alias:/path` names a folder on a host; a plain path one on this Mac. */
