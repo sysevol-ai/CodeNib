@@ -11,7 +11,8 @@ ones: why a constant has the value it has, which rule a teammate settled, which
 "cleanup" commit quietly undid a fix. CodeNib's repository memory finds the
 past agent sessions and commits about the code a task touches and hands them to
 the agent at the moment it needs them. It works from files already on your
-machine, Claude Code's own session transcripts and git, and calls no model.
+machine, Claude Code's and Codex's own session transcripts and git, and calls
+no model.
 
 !!! note "Preview: what it changes, measured"
     On [sde-bench](evaluation/sdebench.md), where each bug fix depends on a decision recorded in an
@@ -77,10 +78,17 @@ transcript.
 Matching is by code, not by wording, so a decision is found even when the new
 task describes the problem in different words.
 
-- **Sessions.** CodeNib reads the Claude Code transcripts for the checkout
-  (`~/.claude/projects/<checkout path>/`), plus any directory of transcripts
-  you add. What people and the agent said is kept word for word; tool output is
-  dropped, since it repeats the code, but the files a tool opened are kept.
+- **Sessions.** CodeNib reads the Claude Code transcripts for each checkout
+  (`~/.claude/projects/<checkout path>/`), the Codex sessions that ran in a
+  checkout or a folder inside one (`~/.codex/sessions/`, matched by the folder
+  each session records), and any directory of transcripts you add. What
+  people and the agent said is kept word for word; tool output, and the
+  context Codex adds to a request on its own, are dropped, but the files a
+  tool opened or patched are kept. A subagent's transcript (Claude Code or
+  Codex) is a session of its own, linked to the session that started it and
+  never told back to it; its requests are quoted as the lead agent's, and the
+  parent history Codex copies into it is left out. Claude Code's own project
+  notes (`memory/`) are not read as sessions.
 - **Anchors.** Each session is tied to the code it names, resolved against
   the current tree: a qualified name like `Retrier.run`, a file path, or a bare
   name specific enough not to be an ordinary word (`MAX_ATTEMPTS`,
@@ -139,9 +147,9 @@ a feature worktree is found from the main checkout too.
     here), and memory brought it to 0.09.
 
 ??? note "Limits"
-    - Sessions are read from Claude Code's transcript store and from directories
-      you add. Codex transcripts are not read yet; Codex still gets the prompt
-      hook.
+    - Sessions are read from Claude Code's and Codex's transcript stores
+      (`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move them) and from directories you
+      add. Archived Codex sessions are left out.
     - Python constants are anchored at module level; other languages anchor on
       the functions, methods and types the CodeNib chunkers find.
     - Up to 200 recent commits and 2,000 sessions are indexed.

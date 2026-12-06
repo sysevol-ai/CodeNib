@@ -24,8 +24,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..work.git import toplevel
+from . import DEFAULT_COMMITS
 from .index import MemoryIndex, build_index, index_dir, is_stale, load_index, save_index
 from .recall import file_anchors, recall, render, task_anchors
+from .sessions import tool_paths
 from .symbols import Anchors
 
 #: Tools whose input names files an agent is looking at or changing.
@@ -37,6 +39,8 @@ _LOCK_TIMEOUT = 120
 
 
 def _state_path(root: Path, session: str) -> Optional[Path]:
+    """Where a session's state is kept: whether it was prompted, what it was told."""
+
     target = index_dir(root)
     if target is None or not session:
         return None
@@ -82,23 +86,32 @@ def ensure_index(cwd: Path | str, *, refresh: bool = True) -> Optional[MemoryInd
 
         lock = FileLock(str(target / "build.lock"), timeout=_LOCK_TIMEOUT)
         with lock:
-            index = load_index(root)
+            index = load_index(root)  # another hook may have just built it
             if index is not None and not is_stale(index):
                 return index
-            extra = (index.sources.get("extra") if index else None) or []
-            commits = index.sources.get("commits") if index else None
-            kwargs: dict[str, Any] = {"extra_sessions": extra, "previous": index}
-            if commits is not None:
-                kwargs["commits"] = commits
-            index = build_index(root, **kwargs)
+            sources = index.sources if index is not None else {}
+            commits = sources.get("commits")
+            index = build_index(
+                root,
+                extra_sessions=sources.get("extra") or [],
+                commits=DEFAULT_COMMITS if commits is None else commits,
+                previous=index,
+            )
             save_index(index)
             return index
     except Timeout:
         return load_index(root)
 
 
-def _own(index: MemoryIndex, session: str) -> set[str]:
-    return {f"s:{session}"} if session else set()
+def _own(session: str, index: Optional[MemoryIndex] = None) -> set[str]:
+    """A session's own records, its subagents' included, never recalled to it."""
+
+    if not session:
+        return set()
+    own = {f"s:{session}"}
+    if index is not None:
+        own |= {entry.key for entry in index.sessions if entry.parent == session}
+    return own
 
 
 def session_start(payload: dict[str, Any]) -> tuple[str, str]:
@@ -110,6 +123,7 @@ def session_start(payload: dict[str, Any]) -> tuple[str, str]:
 
 def prompt(payload: dict[str, Any]) -> tuple[str, str]:
     cwd = str(payload.get("cwd") or os.getcwd())
+    # SessionStart refreshed it; build it here only if it was never built
     index = ensure_index(cwd, refresh=False) or ensure_index(cwd)
     if index is None:
         return "", "memory: no index"
@@ -118,7 +132,7 @@ def prompt(payload: dict[str, Any]) -> tuple[str, str]:
     if state.get("prompted"):
         return "", "memory: not the first prompt"
     text = str(payload.get("prompt") or "")
-    told = set(state.get("told") or ()) | _own(index, session)
+    told = set(state.get("told") or ()) | _own(session, index)
     anchors = task_anchors(index, text)
     found = recall(index, text, anchors, told=told)
     block = render(index, found, about=text)
@@ -132,20 +146,11 @@ def prompt(payload: dict[str, Any]) -> tuple[str, str]:
 
 
 def _tool_files(index: MemoryIndex, tool: str, tool_input: dict) -> list[str]:
-    raw: list[str] = []
-    for key in ("file_path", "path", "notebook_path"):
-        value = tool_input.get(key)
-        if isinstance(value, str):
-            raw.append(value)
-    if tool in SHELL_TOOLS:
-        command = tool_input.get("command")
-        if isinstance(command, list):
-            command = " ".join(str(c) for c in command)
-        if isinstance(command, str):
-            raw.extend(re.findall(r"[\w./-]+\.[A-Za-z0-9]{1,5}\b", command))
+    """The tracked files a tool call names, relative to the checkout, at most 8."""
+
     table = index.table()
     found: list[str] = []
-    for item in raw:
+    for item in tool_paths(tool_input, shell=tool in SHELL_TOOLS):
         path = Path(item)
         if path.is_absolute():
             try:
@@ -173,7 +178,7 @@ def post_tool(payload: dict[str, Any]) -> tuple[str, str]:
         return "", "memory: no files"
     session = str(payload.get("session_id") or "")
     state = _told(index.root, session)
-    told = set(state.get("told") or ()) | _own(index, session)
+    told = set(state.get("told") or ()) | _own(session, index)
     anchors = file_anchors(index, files)
     focus = set(state.get("focus") or ()) & anchors.symbols
     if focus:

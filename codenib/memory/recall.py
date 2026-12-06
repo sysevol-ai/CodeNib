@@ -14,13 +14,13 @@ word for word, never summarized, so nothing is added that nobody said.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
 from .history import CommitMemory
-from .index import Hit, MemoryIndex, SessionEntry, tokens
-from .symbols import Anchors, bare, node_file, qualified
+from .index import Hit, MemoryIndex, SessionEntry, query_words, tokens
+from .sessions import Turn
+from .symbols import FILE_MENTION, Anchors, is_test_path, node_file, qualified
 
 #: Claude Code shows up to 10,000 characters of hook context.
 BUDGET = 9_000
@@ -31,6 +31,8 @@ _CLOSE = "</codenib_memory>"
 
 @dataclass
 class Recall:
+    """What to tell an agent: sessions found, their follow-ups, and commits."""
+
     anchors: Anchors
     sessions: list[Hit] = field(default_factory=list)
     related: list[SessionEntry] = field(default_factory=list)
@@ -38,6 +40,8 @@ class Recall:
 
     @property
     def keys(self) -> list[str]:
+        """The ids of every record, to remember they were told."""
+
         return (
             [h.key for h in self.sessions]
             + [s.key for s in self.related]
@@ -58,9 +62,9 @@ def task_anchors(index: MemoryIndex, text: str) -> Anchors:
     table = index.table()
     found = table.find(text)
     for path in list(found.files):
-        if re.search(r"(^|/)(tests?|spec)(/|_)|_test\.|\.test\.", path):
+        if is_test_path(path):
             found.update(table.imported_by(path))
-    for raw in re.findall(r"[\w./-]+\.[A-Za-z0-9]{1,5}\b", text):
+    for raw in FILE_MENTION.findall(text):
         rel = raw.lstrip("./")
         if rel not in table.files and (index.root / rel).is_file():
             found.update(table.imported_by(rel))  # a file the index has not seen yet
@@ -68,12 +72,14 @@ def task_anchors(index: MemoryIndex, text: str) -> Anchors:
 
 
 def file_anchors(index: MemoryIndex, paths: Iterable[str]) -> Anchors:
+    """The code in ``paths``; for a test file, the code it imports."""
+
     table = index.table()
     found = Anchors()
     for path in paths:
         if path not in table.files:
             continue
-        if re.search(r"(^|/)(tests?|spec)(/|_)|_test\.|\.test\.", path):
+        if is_test_path(path):
             found.update(table.imported_by(path))
         else:
             found.files.add(path)
@@ -84,23 +90,24 @@ def file_anchors(index: MemoryIndex, paths: Iterable[str]) -> Anchors:
 def recall(
     index: MemoryIndex, text: str, anchors: Anchors, *, told: Iterable[str] = ()
 ) -> Recall:
+    """The records about ``anchors`` (or ``text``) not among the ``told`` ids."""
+
     told = set(told)
-    result = Recall(anchors)
     sessions = [h for h in index.recall_sessions(text, anchors) if h.key not in told]
-    result.sessions = sessions
-    result.related = [
-        s for s in index.related_sessions(sessions, anchors) if s.key not in told
-    ]
-    result.commits = [
-        h for h in index.recall_commits(text, anchors) if h.key not in told
-    ]
-    return result
+    return Recall(
+        anchors,
+        sessions,
+        [s for s in index.related_sessions(sessions) if s.key not in told],
+        [h for h in index.recall_commits(text, anchors) if h.key not in told],
+    )
 
 
 # -- writing it down -----------------------------------------------------------
 
 
 def _names(symbols: Iterable[str], limit: int = 6) -> str:
+    """``path: A, B; path2: C``, for at most four files."""
+
     by_file: dict[str, list[str]] = {}
     for node in sorted(symbols):
         by_file.setdefault(node_file(node), []).append(qualified(node))
@@ -110,6 +117,14 @@ def _names(symbols: Iterable[str], limit: int = 6) -> str:
 
 def _date(stamp: str) -> str:
     return stamp[:10] if stamp else "date unknown"
+
+
+def _who(entry: SessionEntry, turn: Turn) -> str:
+    """Who said a turn: in a subagent's session, the lead agent spoke, not a person."""
+
+    if turn.role != "user":
+        return "Assistant"
+    return "Lead agent" if entry.parent else "Developer"
 
 
 def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int) -> str:
@@ -128,7 +143,7 @@ def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int)
             found.files & {node_file(f) for f in focus}
         )
         score += 0.2 * len(words & query)
-        if turn.role == "user":
+        if turn.role == "user" and not entry.parent:
             score += 1.5  # what the people decided is said in their turns
         if i == len(turns) - 1:
             score += 1.0  # the outcome
@@ -147,9 +162,9 @@ def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int)
             skipped += 1
             continue
         if skipped:
-            lines.append(f"[… {skipped} turn{'s' if skipped > 1 else ''} not shown]")
+            lines.append(_not_shown(skipped))
             skipped = 0
-        who = "Developer" if turn.role == "user" else "Assistant"
+        who = _who(entry, turn)
         text = (
             turn.text
             if len(turn.text) <= _TURN_CHARS
@@ -157,11 +172,17 @@ def _excerpt(entry: SessionEntry, query: set[str], focus: set[str], budget: int)
         )
         lines.append(f"{who}: {text}")
     if skipped:
-        lines.append(f"[… {skipped} turn{'s' if skipped > 1 else ''} not shown]")
+        lines.append(_not_shown(skipped))
     return "\n".join(lines)
 
 
+def _not_shown(turns: int) -> str:
+    return f"[… {turns} turn{'s' if turns > 1 else ''} not shown]"
+
+
 def _commit_lines(index: MemoryIndex, hit: Hit, body_chars: int = 1500) -> list[str]:
+    """A commit's subject and message, and what later rewrote the code it wrote."""
+
     commit: CommitMemory = hit.entry  # type: ignore[assignment]
     head = f"- {commit.sha[:10]} {_date(commit.date)} {commit.subject}"
     lines = [head]
@@ -250,34 +271,31 @@ def search(index: MemoryIndex, text: str, k: int = 8) -> list[tuple[str, float, 
     """``(id, score, one line)`` for sessions and commits that match ``text``."""
 
     anchors = task_anchors(index, text)
+    query = query_words(text, anchors)
     out: list[tuple[str, float, str]] = []
-    from rank_bm25 import BM25Okapi  # noqa: F401 - imported by the index on demand
-
-    query = tokens(text) + [w for s in anchors.symbols for w in tokens(bare(s))]
-    if index.sessions:
-        scores = index._session_bm25().get_scores(query)  # noqa: SLF001
-        for entry, score in zip(index.sessions, scores, strict=True):
-            shared = len(anchors.symbols & entry.anchors.symbols)
-            first = next((t.text for t in entry.turns if t.role == "user"), "")
-            line = f"session {_date(entry.started)}: {first[:100]}"
-            out.append((entry.key, float(score) + 5 * shared, line.replace("\n", " ")))
-    if index.commits:
-        scores = index._commits_bm25().get_scores(query)  # noqa: SLF001
-        for commit, score in zip(index.commits, scores, strict=True):
-            shared = len(anchors.symbols & set(commit.symbols))
-            line = f"commit {commit.sha[:10]} {_date(commit.date)}: {commit.subject}"
-            out.append((f"c:{commit.sha[:12]}", float(score) + 5 * shared, line))
+    scores = index.lexical_scores(query)
+    for entry, score in zip(index.sessions, scores, strict=True):
+        shared = len(anchors.symbols & entry.anchors.symbols)
+        first = next((t.text for t in entry.turns if t.role == "user"), "")
+        line = f"session {_date(entry.started)}: {first[:100]}"
+        out.append((entry.key, score + 5 * shared, line.replace("\n", " ")))
+    scores = index.lexical_scores(query, commits=True)
+    for commit, score in zip(index.commits, scores, strict=True):
+        shared = len(anchors.symbols & set(commit.symbols))
+        line = f"commit {commit.sha[:10]} {_date(commit.date)}: {commit.subject}"
+        out.append((f"c:{commit.sha[:12]}", score + 5 * shared, line))
     out.sort(key=lambda row: -row[1])
     return [row for row in out[:k] if row[1] > 0]
 
 
 def show(index: MemoryIndex, key: str) -> Optional[str]:
+    """One record whole: a session's every turn, or a commit and the code it wrote."""
+
     entry = index.entry(key)
     if isinstance(entry, SessionEntry):
         lines = [f"# Session {entry.id}, {_date(entry.started)} ({entry.source})"]
         for turn in entry.turns:
-            who = "Developer" if turn.role == "user" else "Assistant"
-            lines.append(f"\n{who}: {turn.text}")
+            lines.append(f"\n{_who(entry, turn)}: {turn.text}")
         return "\n".join(lines)
     if isinstance(entry, CommitMemory):
         lines = [

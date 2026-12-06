@@ -33,6 +33,17 @@ All notable user-facing changes are recorded here. CodeNib follows
   counts of the kinds of views opened and actions taken, limited to a fixed
   list of event names, kept in the app's settings folder and never sent
   anywhere. Show in Finder reveals it for the person to share.
+- Repository memory reads Codex sessions too: those that ran in one of the
+  repository's checkouts, or a folder inside one, from `~/.codex/sessions/`,
+  with the context Codex adds to a request left out and the files its tools
+  read or patched kept as anchors. Each session also keeps the folder it ran
+  in.
+- Repository memory no longer reads Claude Code's own project notes
+  (`~/.claude/projects/<checkout>/memory/`) as sessions, and gives each
+  subagent transcript (Claude Code or Codex) its own record, linked to its
+  parent session, instead of a second record under the parent's id. A
+  subagent's requests are quoted as the lead agent's, not the developer's.
+  Indexes built before are rebuilt once.
 - sde-bench is a registered L3 benchmark: `scripts/sdebench/` adds a CodeNib
   arm to the benchmark's harness, builds the offline bundle its agent container
   mounts, checks task readiness, and runs the batch, and

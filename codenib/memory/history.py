@@ -20,9 +20,9 @@ from typing import Optional
 
 from ..threads.touched import language_for_path, parse_unified_diff
 from ..work.git import git
-from .symbols import innermost, source_spans
+from . import DEFAULT_COMMITS
+from .symbols import innermost, node_file, source_spans
 
-DEFAULT_COMMITS = 200
 _MAX_DIFF = 400_000
 _SEP, _END = "\x1f", "\x1e"
 
@@ -166,7 +166,7 @@ def _mark_replaced(root: Path, commits: list[CommitMemory]) -> None:
         for node, added in commit.symbols.items():
             if not added:
                 continue
-            path = node.rpartition(":")[0]
+            path = node_file(node)
             if path not in head_spans:
                 source = _show(root, "HEAD", path)
                 head_spans[path] = source_spans(path, source) if source else ()
