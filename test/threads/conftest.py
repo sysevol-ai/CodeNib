@@ -27,6 +27,9 @@ class FakeGitHub:
         # What a listing of open threads returns, and comments posted to it.
         self.open_threads: list[dict] = []
         self.posted: list[tuple[str, dict, str | None]] = []
+        # Every thread, as the issue listing a catalog sync reads describes it.
+        self.listing: list[dict] | None = None
+        self.listed_since: list[str | None] = []
 
     def routes(self, path: str, query: dict, base: str):
         user = {"login": "ann", "type": "User"}
@@ -97,6 +100,14 @@ class FakeGitHub:
                      "updated_at": "2026-01-04T00:00:00Z", "draft": False},
                     {"number": 11, "title": "Bump deps", "user": bot,
                      "updated_at": "2026-01-05T00:00:00Z"}]  # fmt: skip
+        if (
+            path == f"{prefix}/issues"
+            and query.get("state") == ["all"]
+            and self.listing is not None
+        ):
+            since = (query.get("since") or [None])[0]
+            self.listed_since.append(since)
+            return [i for i in self.listing if not since or i["updated_at"] >= since]
         if path == f"{prefix}/issues" and query.get("state") == ["open"]:
             return self.open_threads
         if path == f"{prefix}/issues" and "since" in query:

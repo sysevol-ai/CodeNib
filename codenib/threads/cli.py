@@ -117,9 +117,24 @@ def _sync_open_pulls(args, store, limit: int, quiet: bool) -> None:
         print(f"indexed {len(pulls)} open pull requests", file=sys.stderr)
 
 
+def _sync_catalog(args, store, quiet: bool) -> None:
+    from .catalog import sync_catalog
+
+    try:
+        written = sync_catalog(
+            _client(args),
+            store,
+            on_progress=None if quiet else (lambda m: print(f"  {m}", file=sys.stderr)),
+        )
+    except RuntimeError as exc:
+        raise _error(str(exc)) from exc
+    if not quiet:
+        print(f"catalog: {written} threads added or changed", file=sys.stderr)
+
+
 def _run_sync(args: argparse.Namespace) -> int:
-    if not args.numbers and not args.open_pulls:
-        raise _error("name a thread number, or pass --open-pulls")
+    if not args.numbers and not args.open_pulls and not args.catalog:
+        raise _error("name a thread number, or pass --open-pulls or --catalog")
     store = _store(args, _checkout(args.checkout))
     _sync(
         args,
@@ -130,6 +145,77 @@ def _run_sync(args: argparse.Namespace) -> int:
     )
     if args.open_pulls:
         _sync_open_pulls(args, store, args.open_pulls, args.quiet)
+    if args.catalog:
+        _sync_catalog(args, store, args.quiet)
+    return 0
+
+
+def _run_search(args: argparse.Namespace) -> int:
+    from .catalog import Catalog
+    from .search import ThreadSearch, attach_fix_files, load_embedder, render_hits
+
+    query = " ".join(args.words).strip()
+    if bool(query) == (args.like is not None):
+        raise _error("give words to search for, or --like N, not both")
+    store = _store(args, _checkout(args.checkout, required=False))
+    catalog = Catalog(store)
+    if not args.offline and (args.sync or not catalog.exists()):
+        _sync_catalog(args, store, args.json)
+    if not catalog.exists():
+        raise _error(
+            f"no catalog for {store.repo} yet: run `codenib threads sync --catalog`"
+        )
+
+    def progress(message: str) -> None:
+        if not args.json:
+            print(f"  {message}", file=sys.stderr)
+
+    embedder = None
+    if not args.words_only:
+        embedder = load_embedder(args.embed_model)
+        if embedder is None:
+            progress(
+                "matching by words only: install `codenib[semantic]` "
+                "to match by meaning too"
+            )
+    search = ThreadSearch(catalog, embedder)
+    try:
+        hits = search.search(
+            query,
+            like=args.like,
+            kind=args.kind,
+            state=args.state,
+            before=args.before,
+            limit=args.limit,
+            on_progress=progress,
+        )
+    except KeyError:
+        raise _error(f"#{args.like} is not in the catalog of {store.repo}") from None
+    if not attach_fix_files(catalog, hits, None if args.offline else _client(args)):
+        progress(
+            "GitHub could not be reached: fixing pull requests shown without files"
+        )
+    if args.json:
+        payload = []
+        for hit in hits:
+            item = hit.to_json()
+            item["fixed_by"] = [
+                {
+                    "number": pull.number,
+                    "merged_at": pull.merged_at,
+                    "files": catalog.pull_files(pull.number),
+                }
+                for pull in hit.fixed_by
+            ]
+            payload.append(item)
+        print(json.dumps(payload, indent=2))
+        return 0
+    if args.like is not None:
+        target = search.entry(args.like)
+        heading = f"Threads like #{args.like} in {store.repo}: {target.title}"
+    else:
+        heading = f"Threads matching {query!r} in {store.repo}"
+    print(render_hits(catalog, hits, heading=heading))
     return 0
 
 
@@ -432,7 +518,12 @@ def _run_mcp(args: argparse.Namespace) -> int:
     root = Path(args.store).expanduser() if args.store else None
     try:
         server = build_server(
-            _repo_name(args, checkout), root, checkout, api_url=args.api_url
+            _repo_name(args, checkout),
+            root,
+            checkout,
+            api_url=args.api_url,
+            words_only=args.words_only,
+            embed_model=args.embed_model,
         )
     except ImportError as exc:
         raise _error(
@@ -550,6 +641,12 @@ def add_threads_parser(subparsers, formatter) -> None:
         help="also index what the N most recently updated open pull requests change",
     )
     sync.add_argument(
+        "--catalog",
+        action="store_true",
+        help="also list every issue and pull request (title, opening post, state) "
+        "for `threads search`; a later run fetches only what changed",
+    )
+    sync.add_argument(
         "--refresh-linked",
         action="store_true",
         help="also refetch linked threads already stored",
@@ -651,11 +748,58 @@ def add_threads_parser(subparsers, formatter) -> None:
     _common(closing)
     closing.set_defaults(handler=_run_close)
 
+    searching = commands.add_parser(
+        "search",
+        help="find issues or pull requests by words and meaning, with the "
+        "pull requests that fixed them",
+        formatter_class=formatter,
+    )
+    searching.add_argument("words", nargs="*", help="what to search for")
+    searching.add_argument(
+        "--like", type=int, metavar="N", help="find threads that read like thread N"
+    )
+    searching.add_argument(
+        "--kind", choices=("issue", "pr", "all"), default="issue", help="thread kind"
+    )
+    searching.add_argument(
+        "--state",
+        choices=("open", "closed", "all"),
+        default="all",
+        help="closed includes merged",
+    )
+    searching.add_argument(
+        "--before", metavar="TIME", help="only threads created before an ISO time"
+    )
+    searching.add_argument("--limit", type=int, default=10)
+    searching.add_argument(
+        "--words-only",
+        action="store_true",
+        help="match by words alone, without the embedding model",
+    )
+    searching.add_argument(
+        "--embed-model",
+        help="sentence-transformers model for matching by meaning "
+        "(default: Qwen/Qwen3-Embedding-0.6B)",
+    )
+    searching.add_argument(
+        "--sync", action="store_true", help="refresh the catalog before searching"
+    )
+    searching.add_argument("--offline", action="store_true", help="never call GitHub")
+    searching.add_argument("--json", action="store_true")
+    _common(searching)
+    searching.set_defaults(handler=_run_search)
+
     mcp = commands.add_parser(
         "mcp",
         help="serve thread context and tickets over the Model Context Protocol",
         formatter_class=formatter,
     )
+    mcp.add_argument(
+        "--words-only",
+        action="store_true",
+        help="thread_search matches by words alone, without the embedding model",
+    )
+    mcp.add_argument("--embed-model", help="embedding model for thread_search")
     _common(mcp)
     mcp.set_defaults(handler=_run_mcp)
 
