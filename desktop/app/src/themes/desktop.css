@@ -1839,6 +1839,73 @@ button.sb-service:hover {
   opacity: 0.6;
 }
 
+/* The folder field on a host: the folders that complete what was typed. */
+.folder-field {
+  position: relative;
+}
+
+.folder-list {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 232px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--sheet);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+.folder-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: default;
+}
+
+.folder-item[aria-selected="true"] {
+  background: var(--hover);
+}
+
+.folder-item svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-foreground);
+}
+
+.folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-git {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--input);
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.folder-more {
+  padding: 5px 8px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
 .picker-menu {
   width: var(--radix-popover-trigger-width);
   padding: 0;

@@ -107,6 +107,23 @@ export interface HostAgent {
 }
 
 /** An SSH host: added to CodeNib, or only named in ~/.ssh/config. */
+/** A folder on a host that completes what was typed in a folder field. */
+export interface HostFolder {
+  path: string;
+  /** A git checkout: the folder has `.git` in it. */
+  git: boolean;
+}
+
+export interface HostFolders {
+  /** The home folder on the host. */
+  home: string;
+  /** The folder whose subfolders are listed, ending in `/`. */
+  base: string;
+  folders: HostFolder[];
+  /** More folders matched than are listed. */
+  more: boolean;
+}
+
 export interface HostView {
   alias: string;
   added: boolean;
@@ -243,6 +260,7 @@ export const backend = {
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
   hosts: () => invoke<HostView[]>("hosts"),
   probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),
+  hostFolders: (alias: string, typed: string) => invoke<HostFolders>("host_folders", { alias, typed }),
   addHost: (alias: string, codenib: string | null) => invoke<HostView[]>("add_host", { alias, codenib }),
   removeHost: (alias: string) => invoke<HostView[]>("remove_host", { alias }),
   installOnHost: (alias: string) => invoke<void>("install_on_host", { alias }),

@@ -461,6 +461,18 @@ echo '#cn:end'",
     )
 }
 
+/// The folders on a host that complete what was typed in a folder field.
+#[tauri::command]
+pub async fn host_folders(alias: String, typed: String) -> Result<workbench::Folders, String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    if typed.len() > 4096 || typed.contains(['\0', '\n', '\r']) {
+        return Err("That is not a folder path.".to_owned());
+    }
+    blocking(move || workbench::host_folders(&exec(), &alias, &typed)).await
+}
+
 /// Connect to a host and see what it has: git, CodeNib, the agents.
 #[tauri::command]
 pub async fn probe_host(app: AppHandle, alias: String) -> Result<HostView, String> {

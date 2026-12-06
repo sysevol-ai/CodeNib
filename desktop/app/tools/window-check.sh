@@ -161,6 +161,11 @@ with open(out, "w") as handle:
     handle.write(f"window.__MOCK_CHECKOUTS__ = {json.dumps(checkouts)};\n")
     handle.write(f"window.__MOCK_CHANGES__ = {json.dumps(changes)};\n")
     handle.write(f"window.__MOCK_HOSTS__ = {json.dumps(hosts)};\n")
+    home = "/home/dev"
+    folders = {"home": home, "git": [f"{home}/code/shop", f"{home}/code/receipts"],
+               "folders": [f"{home}/{p}" for p in ("code", "code/shop", "code/receipts", "code/notes",
+                                                    "Downloads", ".config", "srv")]}
+    handle.write(f"window.__MOCK_FOLDERS__ = {json.dumps(folders)};\n")
 PY
 
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -194,6 +199,13 @@ print(json.dumps([
      "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.page')))"},
     {"name": "9-add-on-host", "click": "text=Add a folder", "wait": ".add-dialog", "settle": 400},
     {"name": "10-host-tab", "click": ".segment >> text=On a host", "wait": "#host-alias", "settle": 600},
+    {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
+    {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path[placeholder='/home/dev/code/repository']",
+     "settle": 400},
+    {"name": "10d-folders", "click": "#host-path", "wait": ".folder-list >> text=code", "settle": 300},
+    {"name": "10e-into-code", "click": ".folder-item >> text=code", "wait": ".folder-item >> text=receipts",
+     "settle": 400},
+    {"name": "10f-checkout", "click": ".folder-item >> text=shop", "wait": ".add-sub[data-ok='yes']", "settle": 400},
     {"name": "11-close", "press": "Escape", "settle": 300},
     {"name": "12-file-history", "local": {"kind": "files", "repo": repo, "page": "overview", "file": "shop/pricing.py"},
      "reload": True, "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 800},

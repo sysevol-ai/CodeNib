@@ -74,6 +74,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Mac app's folder field for a repository on a host lists the host's
+  folders as you type, starting at your home folder there, and marks git
+  checkouts; it was a bare text box with an example path. Text fields no
+  longer offer macOS AutoFill, correction or capitals.
 - A Wiki or repository card for a project whose README is in Chinese or
   Japanese now opens with the README's first paragraph. Words were counted
   by spaces, so those paragraphs looked too short and a later line that

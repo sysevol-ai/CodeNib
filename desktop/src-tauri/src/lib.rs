@@ -1385,6 +1385,7 @@ pub fn run() {
             checkouts::open_in_herdr,
             checkouts::hosts,
             checkouts::probe_host,
+            checkouts::host_folders,
             checkouts::add_host,
             checkouts::remove_host,
             checkouts::install_on_host,
