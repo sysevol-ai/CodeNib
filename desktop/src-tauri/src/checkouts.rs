@@ -557,9 +557,12 @@ pub fn install_on_host(alias: String) -> Result<(), String> {
     if !workbench::valid_alias(&alias) {
         return Err(format!("{alias} is not a host name"));
     }
-    let install = "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade codenib; \
-elif command -v pipx >/dev/null 2>&1; then pipx install --force codenib; \
-else python3 -m pip install --user --upgrade codenib; fi";
+    // With the graph extra, as this app bundles it: a repository added with
+    // analysis on starts `codenib wiki --preset graph`, which needs igraph.
+    let install =
+        "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
+elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
+else python3 -m pip install --user --upgrade 'codenib[graph]'; fi";
     accounts::run_in_terminal(&format!(
         "ssh -t {} {}",
         workbench::quote(&alias),
@@ -842,5 +845,70 @@ mod tests {
         let script = probe_script("/opt/codenib/bin/codenib");
         assert!(script.contains("command -v /opt/codenib/bin/codenib"));
         assert!(script.contains("#cn:end"));
+    }
+
+    /// The steps `start_remote` takes, against a real host: start the Wiki
+    /// there, read its address and session key from the log, forward a port
+    /// and call the API. `CODENIB_LIVE_HOST=box CODENIB_LIVE_PATH=/home/me/x
+    /// cargo test --lib -- --ignored opens_a_wiki_on_a_real_host --nocapture`
+    #[test]
+    #[ignore]
+    fn opens_a_wiki_on_a_real_host() {
+        let (Ok(alias), Ok(path)) = (
+            std::env::var("CODENIB_LIVE_HOST"),
+            std::env::var("CODENIB_LIVE_PATH"),
+        ) else {
+            panic!("set CODENIB_LIVE_HOST and CODENIB_LIVE_PATH");
+        };
+        let exec = exec();
+        let extra = ["--preset", "graph", "--writer", "codex"].map(str::to_owned);
+        let started = workbench::finish(
+            exec.remote_script(&alias, &workbench::start_script("codenib", &path, &extra)),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        println!(
+            "start: ok={} out={:?} err={:?}",
+            started.ok, started.out, started.err
+        );
+        assert!(started.ok);
+        let deadline = Instant::now() + Duration::from_secs(20 * 60);
+        let (ready, api_port) = loop {
+            assert!(Instant::now() < deadline, "the Wiki took too long");
+            let ran = workbench::finish(
+                exec.remote_script(&alias, &workbench::status_script(&path)),
+                Duration::from_secs(30),
+            )
+            .unwrap();
+            let service = workbench::parse_status(&ran.out, crate::READY);
+            if let (Some(ready), Some(port), true) =
+                (service.ready.clone(), service.api_port, service.running)
+            {
+                break (ready, port);
+            }
+            assert!(service.running, "stopped: {:?}", service.tail);
+            thread::sleep(Duration::from_secs(2));
+        };
+        let session = session_key(&ready).expect("a session key").to_owned();
+        let local = free_port().unwrap();
+        let mut tunnel = exec
+            .tunnel(&alias, local, api_port)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let up = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < up && std::net::TcpStream::connect(("127.0.0.1", local)).is_err() {
+            thread::sleep(Duration::from_millis(150));
+        }
+        let answer = ureq::get(&format!("http://127.0.0.1:{local}/api/repos"))
+            .set("X-CodeNib-Session", &session)
+            .call()
+            .map(|r| r.into_string().unwrap_or_default());
+        let _ = tunnel.kill();
+        let _ = tunnel.wait();
+        let answer = answer.unwrap();
+        println!("api/repos: {}", &answer[..answer.len().min(300)]);
+        assert!(answer.contains("\"id\""));
     }
 }
