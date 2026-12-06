@@ -2,8 +2,20 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import { BookOpen, Bot, FileText, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  BookOpen,
+  Bot,
+  FileText,
+  Folder,
+  FolderGit2,
+  GitBranch,
+  LoaderCircle,
+  Plus,
+  RefreshCw,
+  Server,
+  TerminalSquare,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +28,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
-import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
+import { backend, message, type CheckoutView, type HostFolder, type HostFolders, type HostView, type RepoView } from "@/lib/backend";
 import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { useStore, viewCheckout } from "@/lib/store";
 import { Picker } from "./Picker";
@@ -647,20 +659,165 @@ export function HostSide({
           </span>
         )}
       </label>
-      <label className="add-field" htmlFor="host-path">
-        <span className="add-label">Folder on the host</span>
+      <HostFolderField
+        host={host}
+        reachable={!!chosen?.probed && chosen.reachable}
+        path={path}
+        setPath={setPath}
+        disabled={disabled}
+      />
+    </>
+  );
+}
+
+/** The last part of a path. */
+function folderName(path: string): string {
+  return path.split("/").filter(Boolean).pop() ?? path;
+}
+
+/**
+ * A folder on a host: type a path, or pick from the host's folders that
+ * complete it. It starts at the host's home folder; git checkouts are marked.
+ */
+function HostFolderField({
+  host,
+  reachable,
+  path,
+  setPath,
+  disabled,
+}: {
+  host: string;
+  reachable: boolean;
+  path: string;
+  setPath: (path: string) => void;
+  disabled: boolean;
+}) {
+  const [found, setFound] = useState<HostFolders | null>(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  // The host whose home folder was put in the field, once per host.
+  const started = useRef("");
+  // The parent passes a new setter on every render; asking again for each would never stop.
+  const write = useRef(setPath);
+  write.current = setPath;
+  useEffect(() => {
+    if (!host || !reachable) {
+      setFound(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(
+      () => {
+        backend
+          .hostFolders(host, path)
+          .then((folders) => {
+            if (!live) return;
+            setFound(folders);
+            setError("");
+            setActive(0);
+            if (!path && folders.home && started.current !== host) {
+              started.current = host;
+              write.current(`${folders.home}/`);
+            }
+          })
+          .catch((e) => live && setError(message(e)));
+      },
+      path ? 150 : 0,
+    );
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [host, reachable, path]);
+
+  const folders = found?.folders ?? [];
+  const shown = open && folders.length > 0;
+  const typed = path.replace(/\/+$/, "");
+  const exact = folders.find((f) => f.path === typed);
+  const choose = (folder: HostFolder) => {
+    // A checkout is the answer; another folder is a step on the way.
+    setPath(folder.git ? folder.path : `${folder.path}/`);
+    setOpen(!folder.git);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setOpen(true);
+      if (folders.length) {
+        const step = e.key === "ArrowDown" ? 1 : folders.length - 1;
+        setActive((i) => (i + step) % folders.length);
+      }
+    } else if ((e.key === "Enter" || e.key === "Tab") && shown && folders[active]) {
+      if (e.key === "Tab" && folders[active].path === typed) return;
+      e.preventDefault();
+      choose(folders[active]);
+    }
+  };
+
+  let note = "An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps.";
+  let ok: "yes" | "no" | undefined;
+  if (error) {
+    note = `Could not list the folders on ${host}: ${error}`;
+    ok = "no";
+  } else if (exact?.git) {
+    note = "A git checkout.";
+    ok = "yes";
+  } else if (exact) {
+    note = "This folder is not a git checkout. Pick one marked git, or a folder inside it.";
+    ok = "no";
+  }
+  return (
+    <div className="add-field">
+      <label className="add-label" htmlFor="host-path">
+        Folder on the host
+      </label>
+      <div className="folder-field">
         <Input
           id="host-path"
           className="mono"
-          placeholder="/home/me/code/repository"
+          placeholder={found?.home ? `${found.home}/code/repository` : "/home/me/code/repository"}
           value={path}
-          onChange={(e) => setPath(e.target.value.trim())}
+          onChange={(e) => {
+            setPath(e.target.value.trim());
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKeyDown}
           disabled={disabled}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={shown}
+          aria-controls="host-path-folders"
+          aria-activedescendant={shown ? `host-folder-${active}` : undefined}
         />
-        <span className="add-sub">
-          An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps.
-        </span>
-      </label>
-    </>
+        {shown && (
+          <ul className="folder-list" id="host-path-folders" role="listbox" aria-label="Folders">
+            {folders.map((folder, i) => (
+              <li
+                key={folder.path}
+                id={`host-folder-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className="folder-item"
+                // Keep the focus in the field.
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => choose(folder)}
+              >
+                {folder.git ? <FolderGit2 aria-hidden /> : <Folder aria-hidden />}
+                <span className="folder-name mono">{folderName(folder.path)}</span>
+                {folder.git && <span className="folder-git">git</span>}
+              </li>
+            ))}
+            {found?.more && <li className="folder-more">More folders: type more of the name.</li>}
+          </ul>
+        )}
+      </div>
+      <span className="add-sub" data-ok={ok}>
+        {note}
+      </span>
+    </div>
   );
 }
