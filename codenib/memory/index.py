@@ -28,7 +28,14 @@ from typing import Iterable, Optional, Union
 from ..work.git import common_dir, git, toplevel, worktrees
 from . import DEFAULT_COMMITS
 from .history import CommitMemory, read_history
-from .sessions import Session, Turn, claude_project_dir, read_session, session_files
+from .sessions import (
+    Session,
+    Turn,
+    claude_project_dir,
+    codex_sessions,
+    read_session,
+    session_files,
+)
 from .symbols import Anchors, SymbolTable, bare, is_test_path
 
 INDEX_VERSION = 1
@@ -77,6 +84,8 @@ class SessionEntry:
     turns: list[Turn]
     anchors: Anchors
     turn_anchors: list[Anchors] = field(default_factory=list)
+    #: The folder the agent ran in, when its transcript says.
+    cwd: str = ""
 
     @property
     def key(self) -> str:
@@ -95,6 +104,7 @@ class SessionEntry:
             "turns": [t.to_json() for t in self.turns],
             "anchors": self.anchors.to_json(),
             "turn_anchors": [a.to_json() for a in self.turn_anchors],
+            **({"cwd": self.cwd} if self.cwd else {}),
         }
 
     @classmethod
@@ -107,6 +117,7 @@ class SessionEntry:
             [Turn.from_json(t) for t in data.get("turns") or ()],
             Anchors.from_json(data.get("anchors")),
             [Anchors.from_json(a) for a in data.get("turn_anchors") or ()],
+            data.get("cwd", ""),
         )
 
 
@@ -446,18 +457,28 @@ def session_dirs(root: Path, extra: Iterable[Path | str] = ()) -> list[Path]:
     return list({str(d): d for d in dirs}.values())
 
 
+def _stamps(paths: Iterable[Path]) -> list[list]:
+    found = []
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        found.append([str(path), stat.st_size, int(stat.st_mtime)])
+    return found
+
+
 def _fingerprint(dirs: list[Path]) -> list[list]:
     """``[path, size, mtime]`` of every session file under ``dirs``."""
 
-    found = []
-    for directory in dirs:
-        for path in session_files(directory):
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            found.append([str(path), stat.st_size, int(stat.st_mtime)])
-    return found
+    return _stamps(path for directory in dirs for path in session_files(directory))
+
+
+def checkout_roots(root: Path) -> list[Path]:
+    """The repository's checkouts: ``root`` and every worktree of it."""
+
+    roots = [root, *(Path(w.path) for w in worktrees(root) if not w.bare)]
+    return list({str(r): r for r in roots}.values())
 
 
 #: What CodeNib itself told an agent, which its transcript then repeats.
@@ -490,6 +511,7 @@ def _anchor_session(table: SymbolTable, session: Session) -> SessionEntry:
         session.turns,
         total,
         turn_anchors,
+        session.cwd,
     )
 
 
@@ -510,7 +532,10 @@ def build_index(
     root = Path(toplevel(root) or root)
     dirs = session_dirs(root, extra_sessions)
     head = (git(root, "rev-parse", "HEAD") or "").strip()
-    files = _fingerprint(dirs)
+    codex, codex_state = codex_sessions(
+        checkout_roots(root), previous.sources.get("codex") if previous else None
+    )
+    files = _fingerprint(dirs) + _stamps(codex)
     same = previous is not None and previous.root == root and previous.head == head
     table = previous.table() if same and previous.spans else SymbolTable.build(root)
     known: dict[str, SessionEntry] = {}
@@ -545,6 +570,7 @@ def build_index(
             "extra": [str(p) for p in extra_sessions],
             "commits": commits,
             "files": files,
+            "codex": codex_state,
         },
     )
 
@@ -591,7 +617,9 @@ def is_stale(index: MemoryIndex) -> bool:
     if head and head != index.head:
         return True
     dirs = [Path(d) for d in index.sources.get("dirs") or ()]
-    return _fingerprint(dirs) != index.sources.get("files")
+    state = index.sources.get("codex") or {}
+    codex, _state = codex_sessions(state.get("roots") or [index.root], state)
+    return _fingerprint(dirs) + _stamps(codex) != index.sources.get("files")
 
 
 __all__ = [
