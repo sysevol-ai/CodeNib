@@ -34,14 +34,14 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Protocol
 
 from .events import FAILED_CONCLUSIONS
 from .in_flight import read_index
-from .mailbox import LOCAL_POSITION, Mailbox
+from .mailbox import LOCAL_POSITION, Mailbox, close_mail
 from .outbox import AGENT_MARK, Message, Outbox
 from .serve import (
     DEFAULT_BUDGET,
@@ -897,6 +897,11 @@ def run_ticket(
             checkout=cwd,
             open_pulls=read_index(store),
         )
+        if delivery is not None and delivery.mail:
+            # The full briefing is built from the threads alone; local
+            # messages claimed with it would otherwise be acked unseen.
+            text = delivery.mail + "\n" + packet.text
+            packet = replace(packet, text=text, tokens=count_tokens(text))
     elif delivery is not None:
         packet = delivery.packet
     else:
@@ -1111,6 +1116,7 @@ def _close_finished(home: AgentHome, now: Callable[[], datetime]) -> list[int]:
         ):
             continue
         home.book.remove(ticket.number)
+        close_mail(home.book, ticket.number, now)
         home.update_state(ticket.number, closed=_iso(moment))
         closed.append(ticket.number)
     return closed

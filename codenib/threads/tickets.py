@@ -32,7 +32,7 @@ from typing import Callable, Iterator
 from .anchor import CodeAnchor, is_source_path
 from .in_flight import match_in_flight
 from .log_store import ThreadStore
-from .mailbox import LOCAL_POSITION, Mailbox, render_local
+from .mailbox import LOCAL_POSITION, Mailbox, fit_local
 from .serve import (
     DEFAULT_BUDGET,
     DEFAULT_CODE_BUDGET,
@@ -299,6 +299,9 @@ class Delivery:
     worker: str
     expires: str
     packet: Packet
+    # The local messages the packet carries, as rendered at its head; "" if
+    # none. A caller that shows the agent other context keeps these.
+    mail: str = ""
 
     def to_json(self) -> dict:
         return {
@@ -346,39 +349,44 @@ def _read(
     code_budget: int,
     checkout: Path | None,
     rev: str,
-) -> tuple[Packet, dict] | None:
-    """The ticket's news and the read state that marking it read would set.
+) -> tuple[Packet, dict, str] | None:
+    """The ticket's news, the read state marking it read would set, and its mail.
 
     News is what its threads gained and the local messages sent to it; local
     messages come first, since another ticket addressed them to this one.
+    They share ``budget`` with the thread news: mail takes at most half when
+    both are new, and messages that do not fit stay unread for the next read.
+    The third value is the rendered mail, "" when there is none.
     """
 
     # Positions are taken before the logs are read. An event appended while
     # the news is built is then delivered again later, never skipped.
     before = _positions(book.store, ticket.threads)
     mailbox = Mailbox(book.store)
-    mail_end = mailbox.length(ticket.number)
-    mail = mailbox.events_from(
-        ticket.number, ticket.positions.get(LOCAL_POSITION, 0), mail_end
-    )
-    mail_state = {LOCAL_POSITION: mail_end} if mail else {}
+    start = ticket.positions.get(LOCAL_POSITION, 0)
+    mail = mailbox.events_from(ticket.number, start)
     bundle = load_bundle(book.store, ticket.number, subscribed=ticket.threads)
     news = _news(book, ticket, bundle) if bundle else None
+    mail_text, taken = "", 0
+    if mail:
+        share = budget if news is None else budget // 2
+        mail_text, taken = fit_local(ticket.number, mail, share)
+    mail_state = {LOCAL_POSITION: start + taken} if taken else {}
     if bundle is None or news is None:
         if not mail:
             return None
-        text = render_local(ticket.number, mail)
-        packet = Packet(text, count_tokens(text), ticket.cursor, [], {})
+        packet = Packet(mail_text, count_tokens(mail_text), ticket.cursor, [], {})
         state = {
             "threads": list(ticket.threads),
             "positions": mail_state,
             "cursor": ticket.cursor,
             "anchors": [],
         }
-        return packet, state
+        return packet, state, mail_text
+    spent = count_tokens(mail_text) if mail_text else 0
     packet = build_packet(
         bundle,
-        budget=budget,
+        budget=max(budget - spent, budget // 2),
         code_budget=code_budget,
         checkout=checkout,
         rev=rev,
@@ -392,12 +400,12 @@ def _read(
         "cursor": packet.head,
         "anchors": _anchor_pairs(packet),
     }
-    if mail:
-        text = render_local(ticket.number, mail) + "\n" + packet.text
+    if mail_text:
+        text = mail_text + "\n" + packet.text
         packet = Packet(
             text, count_tokens(text), packet.head, packet.anchors, packet.omitted
         )
-    return packet, state
+    return packet, state, mail_text
 
 
 def _commit(ticket: Ticket, state: dict) -> None:
@@ -455,7 +463,7 @@ def read_inbox(
         )
         if read is None:
             return None
-        packet, state = read
+        packet, state, _ = read
         _commit(current, state)
         current.lease = {}
         book.put(current)
@@ -509,12 +517,13 @@ def claim_inbox(
                 ticket.lease = {}
                 book.put(ticket)
             return None
-        packet, state = read
+        packet, state, mail_text = read
         delivery = Delivery(
             id=secrets.token_hex(8),
             worker=worker,
             expires=_iso(moment + timedelta(seconds=lease_seconds)),
             packet=packet,
+            mail=mail_text,
         )
         ticket.lease = {
             "id": delivery.id,

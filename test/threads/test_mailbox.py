@@ -327,3 +327,112 @@ def test_mcp_tools_send_hold_and_release(book):
     assert "Now review." in call("thread_events", {"ids": [address]})
     claimed = call("ticket_claim", {"number": 2, "worker": "w"})
     assert "Now review." in claimed and "Take the tests." not in claimed
+
+
+# ------------------------------------------------- races, budget, agent ---
+
+
+def test_a_ticket_finishing_while_a_hand_off_is_sent_cannot_strand_it(book):
+    """The sender sees ticket 1 at work; it reports done before the hold."""
+
+    real_get = book.get
+    finished = []
+
+    def get(number):
+        if number == 1 and not finished:
+            finished.append(True)
+            ticket = real_get(number)
+            mark_done(book, 1)  # another worker, in between
+            return ticket
+        return real_get(number)
+
+    book.get = get
+    sent = send_message(book, 2, "Review my branch.", sender=1, when_done=1)
+    book.get = real_get
+    assert finished and sent.status == "delivered"
+    assert Mailbox(book.store).waiting() == []
+    assert "Review my branch." in read_inbox(book, book.get(2)).text
+
+
+def test_local_mail_fits_the_inbox_budget_and_the_rest_waits(book):
+    for index in range(12):
+        send_message(book, 2, f"Note {index}: " + "detail " * 60, sender=1)
+    first = read_inbox(book, book.get(2), budget=400)
+    assert first.tokens <= 400
+    assert "Note 0:" in first.text and "Note 11:" not in first.text
+    assert "more wait for the next inbox read" in first.text
+    delivered = first.text.count("[local:2/msg/")
+    assert pending(book, book.get(2)) == 12 - delivered
+
+    # Each later read carries on where the last stopped; nothing is skipped.
+    seen = delivered
+    while (packet := read_inbox(book, book.get(2), budget=400)) is not None:
+        seen += packet.text.count("[local:2/msg/")
+    assert seen == 12
+
+    # One message larger than the budget is shortened, never left blocking.
+    sent = send_message(book, 2, "huge " * 3000, sender=1)
+    packet = read_inbox(book, book.get(2), budget=300)
+    assert packet.tokens <= 400
+    assert f"read it all with `codenib threads events {sent.address}`" in packet.text
+    assert read_inbox(book, book.get(2)) is None
+
+
+def test_mail_and_thread_news_share_the_budget(book):
+    send_message(book, 2, "word " * 2000, sender=1)
+    book.store.append(2, [_event(2, "comment", 21, "2026-02-01T00:00:00Z", "Ping")])
+    packet = read_inbox(book, book.get(2), budget=600)
+    assert "Ping" in packet.text and "cut for budget" in packet.text
+    assert packet.text.index("# Local messages") < packet.text.index("Ping")
+
+
+def _agent_home(tmp_path):
+    from codenib.threads.agent import AgentHome
+
+    store = ThreadStore(REPO, tmp_path / "agent-store")
+    for number in (7, 8):
+        _thread(store, number, f"Work item {number}")
+    book = TicketBook(store)
+    for number in (7, 8):
+        open_ticket(book, number)
+    return AgentHome(book)
+
+
+def test_the_agents_first_briefing_keeps_claimed_local_mail(tmp_path):
+    from codenib.threads.agent import RunResult, check_decision, run_pass
+
+    home = _agent_home(tmp_path)
+    send_message(home.book, 7, "Triage this before the release.", sender=8)
+    prompts = []
+
+    def agent(system, prompt, cwd, read_dirs=()):
+        prompts.append(prompt)
+        decision = {"action": "nothing", "body": "", "notes": "", "reason": "ok",
+                    "follow_up_hours": 0, "follow_up_note": ""}  # fmt: skip
+        return RunResult(check_decision(decision), "", 1.0)
+
+    agent.timeout = 60
+    run_pass(home, agent, checkout=tmp_path, now=lambda: T0)
+    first = next(p for p in prompts if "Work item 7" in p)
+    assert "you have not read this thread before" in first
+    assert "Triage this before the release." in first
+    assert pending(home.book, home.book.get(7)) == 0
+
+
+def test_the_agent_closing_a_finished_ticket_closes_its_mail(tmp_path):
+    from codenib.threads.agent import _close_finished
+
+    home = _agent_home(tmp_path)
+    book = home.book
+    send_message(book, 8, "Start once #7 is merged.", sender=7, when_done=7)
+    send_message(book, 7, "Never read.", sender=8, when_done=8)
+    book.store.append(7, [_event(7, "closed", 70, "2026-02-01T00:00:00Z")])
+    read_inbox(book, book.get(7))
+    home.update_state(7, opened_by_agent=True, briefed=True)
+
+    assert _close_finished(home, lambda: T0) == [7]
+    assert "Start once #7 is merged." in read_inbox(book, book.get(8)).text
+    assert [e["status"] for e in Mailbox(book.store).held()] == [
+        "delivered",
+        "dropped",
+    ]

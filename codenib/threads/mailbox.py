@@ -211,19 +211,27 @@ class Mailbox:
         sender: int | None,
         when_done: int,
         now: Callable[[], datetime] = _utcnow,
-    ) -> dict:
-        """Keep a message aside until ticket ``when_done`` reports done."""
+    ) -> dict | ThreadEvent:
+        """Keep a message aside until ticket ``when_done`` reports done.
 
-        entry = {
-            "id": secrets.token_hex(6),
-            "to": int(to),
-            "from": int(sender) if sender else None,
-            "when_done": int(when_done),
-            "text": body,
-            "created": _iso(now()),
-            "status": "held",
-        }
+        Returns the held entry, or the delivered message when that ticket is
+        done already. Both are decided under one lock, so a ticket that
+        reports done at the same moment cannot leave the message held.
+        """
+
         with self.locked():
+            if self.done_at(when_done):
+                meta = {"when_done": int(when_done)}
+                return self._deliver(to, "message", body, sender, "", meta, now)
+            entry = {
+                "id": secrets.token_hex(6),
+                "to": int(to),
+                "from": int(sender) if sender else None,
+                "when_done": int(when_done),
+                "text": body,
+                "created": _iso(now()),
+                "status": "held",
+            }
             self._write_json("held.json", [*self.held(), entry])
         return entry
 
@@ -341,15 +349,13 @@ def send_message(
         raise KeyError(to)
     mailbox = Mailbox(book.store)
     if when_done:
-        if mailbox.done_at(when_done):
-            pass  # already done: deliver now
-        elif book.get(when_done) is None:
+        if book.get(when_done) is None and not mailbox.done_at(when_done):
             raise KeyError(when_done)
-        else:
-            entry = mailbox.hold(to, text, sender=sender, when_done=when_done, now=now)
-            return Sent("held", held_id=entry["id"], when_done=int(when_done))
-    meta = {"when_done": int(when_done)} if when_done else None
-    event = mailbox.deliver(to, "message", text, sender=sender, meta=meta, now=now)
+        held = mailbox.hold(to, text, sender=sender, when_done=when_done, now=now)
+        if isinstance(held, ThreadEvent):
+            return Sent("delivered", address=held.address)
+        return Sent("held", held_id=held["id"], when_done=int(when_done))
+    event = mailbox.deliver(to, "message", text, sender=sender, now=now)
     return Sent("delivered", address=event.address if event else "")
 
 
@@ -387,8 +393,15 @@ def _describe(event: ThreadEvent) -> str:
     return f"message {who}"
 
 
-def render_local(number: int, events: list[ThreadEvent]) -> str:
-    """The local messages of a delivery, as the head of the inbox text."""
+def render_local(
+    number: int, events: list[ThreadEvent], *, waiting: int = 0, cut: int = 0
+) -> str:
+    """The local messages of a delivery, as the head of the inbox text.
+
+    ``waiting`` messages did not fit and stay unread for the next read.
+    ``cut`` shortens each body to that many characters (0 keeps it whole);
+    a shortened message says how to read all of it.
+    """
 
     noun = "message" if len(events) == 1 else "messages"
     out = [
@@ -396,15 +409,54 @@ def render_local(number: int, events: list[ThreadEvent]) -> str:
         f"{len(events)} new {noun} from other tickets on this machine. They were "
         "not posted on GitHub.",
     ]
+    if waiting:
+        out.append(
+            f"{waiting} more wait for the next inbox read: they did not fit "
+            "the budget."
+        )
     for event in events:
         out.append(f"\n[{event.address}] {event.at} {_describe(event)}")
-        out.append(event.body.rstrip())
+        body = event.body.rstrip()
+        if cut and len(body) > cut:
+            body = (
+                body[:cut].rstrip() + f"\n[... cut for budget; read it all with "
+                f"`codenib threads events {event.address}`]"
+            )
+        out.append(body)
         sender = event.meta.get("from")
         if sender and event.kind == "message":
             out.append(
                 f'(reply: codenib threads send --to {sender} --from {number} "...")'
             )
     return "\n".join(out).strip() + "\n"
+
+
+def fit_local(number: int, events: list[ThreadEvent], budget: int) -> tuple[str, int]:
+    """The local messages that fit ``budget`` tokens, oldest first.
+
+    Returns the text and how many messages it holds; the rest stay unread.
+    At least one message is always delivered, so a long one cannot block the
+    mailbox: it is shortened instead, with a pointer to its full text.
+    """
+
+    from .serve import count_tokens
+
+    taken = 0
+    text = ""
+    for count in range(1, len(events) + 1):
+        trial = render_local(number, events[:count], waiting=len(events) - count)
+        if count_tokens(trial) > budget:
+            break
+        taken, text = count, trial
+    if taken:
+        return text, taken
+    first = events[:1]
+    cut = max(200, len(first[0].body))
+    while True:
+        text = render_local(number, first, waiting=len(events) - 1, cut=cut)
+        if count_tokens(text) <= budget or cut <= 200:
+            return text, 1
+        cut = max(200, cut * 2 // 3)
 
 
 # ------------------------------------------------------------- code changes ---
@@ -551,6 +603,7 @@ __all__ = [
     "Mailbox",
     "Sent",
     "close_mail",
+    "fit_local",
     "is_local_address",
     "local_address",
     "mark_done",
