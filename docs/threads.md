@@ -121,6 +121,60 @@ Run it again to refresh. In `astral-sh/ruff`, 30 of the 59 most recently
 updated open pull requests changed a symbol that another of them also changed
 (November 2026).
 
+### Find earlier reports of the same problem
+
+A new issue is often a problem someone reported before, in other words, and
+the pull request that fixed it then shows where and how. `codenib threads
+search` finds those earlier issues, with the merged pull requests that closed
+them and the files those changed.
+
+```bash
+codenib threads sync --catalog              # list every issue and pull request once
+codenib threads search --like 812           # issues that read like #812
+codenib threads search "websocket dropped on config reload" --state closed
+```
+
+The catalog keeps the title, opening post and state of every thread, read
+from GitHub's issue listing a hundred threads per request; running the sync
+again fetches only what changed. Search matches by words and, with
+`codenib[semantic]` installed, by meaning: a local embedding model finds the
+same problem described differently. Without it, search matches words alone.
+The first search embeds every thread, which takes a few minutes on a GPU and
+longer on a CPU; later searches embed only what changed.
+
+Matching by meaning finds more of the earlier reports when the query is a
+whole issue. With a title alone, the difference is small enough to be chance.
+On 126 issues that maintainers closed as duplicates in ruff, pydantic and
+caddy:
+
+| Query | Original in the top 10: words only | Words and meaning |
+|---|---|---|
+| The whole new issue (`--like`) | 44% | 67% |
+| Its title alone | 46% | 52% |
+
+The original came first in at most a quarter of these searches, so read a
+result before calling it a duplicate. Search is for how a problem was handled
+before, not for finding the code to change: searching the code itself with the
+issue's words found more of the files its fix changed in two of these three
+repositories.
+
+??? note "How this was measured"
+    Duplicate pairs come from GitHub's "marked as duplicate" events and from
+    maintainer comments that name the original ("duplicate of #N", "tracked
+    in #N"), collected in December 2026. Each query searched only issues
+    created before it. Word matching is BM25 over the title and opening post;
+    meaning uses Qwen3-Embedding-0.6B; the two rankings are merged by
+    reciprocal rank fusion, as `search` does. As 95% bootstrap intervals,
+    adding meaning gains 16 to 31 points from a whole issue and −1 to +13
+    points from a title alone. Meaning alone, without words, found 59% of
+    the originals from a whole issue. For the code comparison, each issue
+    since 2024 whose fix changed one to six source files (246 in caddy,
+    1,559 in ruff, 555 in pydantic) was matched against issues whose fix had
+    merged before it was opened. The fixes of those earlier issues
+    named 55%, 35% and 51% of its fix's files in their top five, and BM25
+    over the source files at a commit before the issue named 63%, 48% and
+    37%.
+
 ### When an agent comes back
 
 Each context ends with a cursor, the id of the newest event it saw. Pass it
@@ -302,6 +356,7 @@ adding it does not change which code tools the agent sees.
 | `ticket_ack` | Marks a claimed delivery read |
 | `tickets_board` | All tickets, unread counts, claims and shared code |
 | `thread_events` | Raw events by id, including a failed check's log |
+| `thread_search` | Earlier issues that match some words or read like a thread, with their fixes |
 
 Writing the context into a file before the agent starts does not depend on the
 agent choosing to call a tool, so prefer it for the first context and use the
@@ -467,6 +522,9 @@ with the same tools and instructions, and nothing was posted.
 |---|---|
 | `codenib threads sync N...` | Fetch threads and the threads they link to |
 | `codenib threads sync --open-pulls [N]` | Index what open pull requests change |
+| `codenib threads sync --catalog` | List every issue and pull request for search; later runs fetch only changes |
+| `codenib threads search WORDS...` | Find issues by words and meaning, with the pull requests that fixed them |
+| `codenib threads search --like N` | Find issues that read like thread N |
 | `codenib threads show N` | Print the context |
 | `codenib threads context N` | Write the context to a file |
 | `codenib threads open N` | Start a ticket and write its first context |
@@ -519,12 +577,25 @@ with the same tools and instructions, and nothing was posted.
 | `--every` | Keep running, one pass every this many minutes | one pass |
 | `--offline` | Never call GitHub; work from the store | |
 
+| `search` option | Meaning | Default |
+|---|---|---|
+| `--like N` | Match thread N instead of words | |
+| `--kind` | `issue`, `pr` or `all` | `issue` |
+| `--state` | `open`, `closed` (closed or merged) or `all` | `all` |
+| `--before TIME` | Only threads created before an ISO time | |
+| `--limit` | Results to show | 10 |
+| `--words-only` | Match by words alone, without the embedding model | |
+| `--embed-model` | `sentence-transformers` model for matching by meaning | `Qwen/Qwen3-Embedding-0.6B` |
+| `--sync` | Refresh the catalog first; a first search always fetches it | |
+| `--offline` | Never call GitHub; fixes are shown without files not fetched before | |
+
 `inbox` exits with status 0 when it printed news or found nothing new (it
 then prints nothing on standard output), 3 when another worker holds the
 ticket's claim, and 2 on an error. `agent run` exits with 0 when every run
 worked, 1 when one failed, 3 when another pass was running, and 2 on an error.
 
-Thread logs are stored as files under `~/.codenib/threads/<owner>/<repo>/`.
+Thread logs are stored as files under `~/.codenib/threads/<owner>/<repo>/`,
+with the catalog (`catalog.jsonl`) and its embeddings (`search/`) beside them.
 Nothing is written into your checkout. A log is append-only: syncing twice
 changes nothing, and an edited comment is kept beside the original.
 
