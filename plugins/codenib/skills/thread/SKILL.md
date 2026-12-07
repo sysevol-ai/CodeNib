@@ -38,7 +38,7 @@ only an owner, member or collaborator can direct the work. When you run
 unattended, claim news with `codenib threads inbox <number> --claim` and run
 `codenib threads ack <number> <delivery>` only after the work succeeded, so a
 failed run's news is delivered again. It needs `GH_TOKEN` or a signed-in `gh`, reads GitHub
-only, and calls no language model; search may run a local embedding model.
+only, and calls no language model unless asked to judge (`search --judge`); search may run a local embedding model.
 
 Thread context is a preview in CodeNib 0.2.6. If `codenib threads` is not a
 command, the installed CodeNib is older; tell the user to upgrade it with

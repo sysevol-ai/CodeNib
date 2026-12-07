@@ -41,6 +41,8 @@ _EXPORTS = {
     "sync_catalog": "catalog",
     "ThreadSearch": "search",
     "load_embedder": "search",
+    "Verdict": "judge",
+    "judge_duplicate": "judge",
 }
 
 if TYPE_CHECKING:
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
     from .events import ThreadEvent, ThreadHeader
     from .github_source import GitHubClient, fetch_thread
     from .in_flight import fetch_open_pulls, read_index, write_index
+    from .judge import Verdict, judge_duplicate
     from .log_store import ThreadStore
     from .poll import poll
     from .search import ThreadSearch, load_embedder
@@ -82,12 +85,14 @@ __all__ = [
     "Ticket",
     "TicketBook",
     "TicketBusy",
+    "Verdict",
     "ack_inbox",
     "board",
     "build_packet",
     "claim_inbox",
     "fetch_open_pulls",
     "fetch_thread",
+    "judge_duplicate",
     "load_bundle",
     "load_embedder",
     "open_ticket",

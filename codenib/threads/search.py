@@ -377,8 +377,12 @@ def render_hits(
     *,
     heading: str,
     max_files: int = 6,
+    judged: bool = False,
 ) -> str:
-    """Search results as Markdown for a person or an agent."""
+    """Search results as Markdown for a person or an agent.
+
+    ``judged`` says a model's verdict stands above the results, in the heading.
+    """
 
     if not hits:
         return f"{heading}\n\nNo matching threads."
@@ -403,7 +407,8 @@ def render_hits(
         "",
         "Matched by wording"
         + (" and meaning" if any(h.meaning_rank for h in hits) else "")
-        + ", not judged: read a thread before relying on it.",
+        + ("; the verdict above is a model's" if judged else ", not judged")
+        + ": read a thread before relying on it.",
     ]
     return "\n".join(lines)
 

@@ -8,6 +8,7 @@
     benchmark_threads_search.py fetch OWNER/REPO --data D
     benchmark_threads_search.py duplicates --data D OWNER/REPO...
     benchmark_threads_search.py fixes --data D --clones C OWNER/REPO...
+    benchmark_threads_search.py judge --data D --model M [--answers A] OWNER/REPO...
 
 ``fetch`` reads every issue with the merged pull requests that close it and
 the files they changed, and, for each issue closed as a duplicate, the marks
@@ -24,6 +25,17 @@ the fixes of earlier issues changed (only fixes merged before the issue was
 opened), by how alike those issues read, and compares that with BM25 over the
 source files at a commit before the issue. ``--clones`` holds bare clones
 named ``<repo>.git``.
+
+``judge`` asks a model (``codenib threads search --like N --judge``) about
+each issue closed as a duplicate of an earlier one, and about as many issues
+closed as completed that nobody marked as a duplicate, sampled with a fixed
+seed in the order the repositories are given. It reads the top ten earlier
+issues by words and meaning. It reports how often the judge names the
+original (or another issue closed as a duplicate of the same one), how often
+search alone put it first, and, for claims at each confidence, how many are
+right and how many fall on the unmarked issues. ``--answers`` keeps each
+verdict, so an interrupted run resumes and a finished one is scored again
+for free.
 
 All searches go through :class:`codenib.threads.search.ThreadSearch`.
 """
@@ -44,6 +56,12 @@ from pathlib import Path
 
 from codenib.threads.catalog import Catalog, CatalogEntry
 from codenib.threads.extract import clean_body
+from codenib.threads.judge import (
+    CANDIDATES,
+    jev_question,
+    judge_duplicate,
+    render_prompt,
+)
 from codenib.threads.log_store import ThreadStore
 from codenib.threads.search import ThreadSearch, load_embedder, tokens
 from codenib.threads.touched import language_for_path
@@ -418,6 +436,156 @@ def fixes(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------------ judge ---
+
+
+def judge_queries(data: Path, repos: list[str], embed_model: str | None) -> list:
+    """Duplicates with a named original, then as many unmarked completed issues."""
+
+    embedder = load_embedder(embed_model)
+    if embedder is None:
+        raise SystemExit(
+            "the judge reads search by words and meaning: install sentence-transformers"
+        )
+    rng = random.Random(20261207)
+    queries = []
+    for repo in repos:
+        catalog = catalog_for(data, repo, load_nodes(data, repo))
+        entries = catalog.entries()
+        search = ThreadSearch(catalog, embedder)
+        marks = json.loads((data / f"{name_of(repo)}.dups.json").read_text())
+        originals = {}
+        for mark in marks.values():
+            target = original(mark)
+            if target in entries and mark["number"] in entries:
+                originals[mark["number"]] = target
+        pairs = [
+            (n, t)
+            for n, t in originals.items()
+            if entries[t].created_at < entries[n].created_at
+        ]
+        marked = set(originals) | set(originals.values())
+        pool = [
+            e.number
+            for e in entries.values()
+            if e.state_reason == "completed"
+            and e.created_at >= "2024-01-01"
+            and e.number not in marked
+            and len(e.text) > 80
+        ]
+        rng.shuffle(pool)
+        for number, target in pairs + [(n, None) for n in pool[: len(pairs)]]:
+            hits = search.search(
+                like=number, before=entries[number].created_at, limit=CANDIDATES
+            )
+            siblings = {
+                n
+                for n, t in originals.items()
+                if target and t == target and n != number
+            }
+            if target in originals:
+                siblings.add(originals[target])
+            queries.append(
+                {
+                    "repo": repo,
+                    "issue": entries[number],
+                    "original": target,
+                    "also_right": siblings,
+                    "candidates": [hit.entry for hit in hits],
+                }
+            )
+        print(f"{repo}: {len(pairs)} duplicates, as many unmarked", file=sys.stderr)
+    return queries
+
+
+def _verdict(query: dict, model: str, answers: Path | None) -> dict:
+    """The judge's verdict on one query, read from ``answers`` when kept there."""
+
+    import hashlib
+
+    if model.removeprefix("openrouter/").lstrip("~").startswith("typesafe/jev"):
+        state, _ = jev_question(query["repo"], query["issue"], query["candidates"])
+        asked = json.dumps(state, sort_keys=True)
+    else:
+        asked = render_prompt(query["repo"], query["issue"], query["candidates"])
+    digest = hashlib.sha256(asked.encode()).hexdigest()[:16]
+    path = None
+    if answers is not None:
+        slug = re.sub(r"[^\w.-]+", "_", model)
+        path = answers / slug / f"{name_of(query['repo'])}-{query['issue'].number}.json"
+        if path.exists():
+            kept = json.loads(path.read_text())
+            if kept.get("asked") == digest:
+                return kept["verdict"]
+    verdict = judge_duplicate(
+        query["repo"], query["issue"], query["candidates"], model=model
+    ).to_json()
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"asked": digest, "verdict": verdict}))
+    return verdict
+
+
+def judge(args: argparse.Namespace) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    queries = judge_queries(Path(args.data), args.repos, args.embed_model)
+    answers = Path(args.answers) if args.answers else None
+    with ThreadPoolExecutor(args.workers) as pool:
+        verdicts = list(pool.map(lambda q: _verdict(q, args.model, answers), queries))
+    rows = []
+    for query, verdict in zip(queries, verdicts, strict=True):
+        target, pick = query["original"], verdict["original"]
+        ranked = [entry.number for entry in query["candidates"]]
+        rows.append(
+            {
+                "marked": target is not None,
+                "pick": pick,
+                "confidence": verdict["confidence"],
+                "right": target is not None
+                and pick is not None
+                and (pick == target or pick in query["also_right"]),
+                "in_top": target in ranked,
+                "first": ranked[:1] == [target] if target else False,
+                "cost": verdict.get("cost_usd"),
+            }
+        )
+    dups = [r for r in rows if r["marked"]]
+    unmarked = [r for r in rows if not r["marked"]]
+    spent = [r["cost"] for r in rows if r["cost"] is not None]
+
+    def share(part: int, whole: int) -> str:
+        return f"{part}/{whole} = {part / whole:.0%}" if whole else "-"
+
+    print(f"judge {args.model}: {len(dups)} duplicates, {len(unmarked)} unmarked")
+    if spent:
+        print(f"  reported cost ${sum(spent):.2f} for {len(spent)} verdicts")
+    in_top = sum(r["in_top"] for r in dups)
+    print(f"  original in search's top {CANDIDATES}: {share(in_top, len(dups))}")
+    print(
+        f"  search put it first:     {share(sum(r['first'] for r in dups), len(dups))}"
+    )
+    print(
+        f"  judge names it:          {share(sum(r['right'] for r in dups), len(dups))}"
+    )
+    for levels in (("high",), ("high", "medium"), ("high", "medium", "low")):
+        claims = [
+            r for r in rows if r["pick"] is not None and r["confidence"] in levels
+        ]
+        print(
+            f"  claims at {'/'.join(levels):18s} {len(claims):3d}: right "
+            f"{share(sum(r['right'] for r in claims), len(claims))}, on unmarked "
+            f"issues {share(sum(not r['marked'] for r in claims), len(unmarked))}"
+        )
+    diffs = [float(r["right"]) - float(r["first"]) for r in dups]
+    low, high = bootstrap(diffs)
+    print(
+        f"  judge minus search's first: {sum(diffs) / len(diffs):+.3f} "
+        f"[{low:+.3f}, {high:+.3f}]"
+    )
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -435,6 +603,14 @@ def main() -> int:
         if name == "fixes":
             command.add_argument("--clones", required=True)
             command.add_argument("--since", default="2024-01-01")
+    judging = commands.add_parser("judge")
+    judging.add_argument("repos", nargs="+")
+    judging.add_argument("--data", required=True)
+    judging.add_argument("--model", required=True)
+    judging.add_argument("--answers", help="directory that keeps each verdict")
+    judging.add_argument("--workers", type=int, default=8)
+    judging.add_argument("--embed-model")
+    judging.set_defaults(handler=judge)
     args = parser.parse_args()
     return args.handler(args)
 
