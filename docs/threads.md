@@ -168,12 +168,12 @@ repositories.
     adding meaning gains 16 to 31 points from a whole issue and −1 to +13
     points from a title alone. Meaning alone, without words, found 59% of
     the originals from a whole issue. For the code comparison, each issue
-    since 2024 whose fix changed one to six source files (246 in caddy,
-    1,559 in ruff, 555 in pydantic) was matched against issues whose fix had
-    merged before it was opened. The fixes of those earlier issues
-    named 55%, 35% and 51% of its fix's files in their top five, and BM25
-    over the source files at a commit before the issue named 63%, 48% and
-    37%.
+    since 2024 whose fix, a pull request of the same repository, changed one
+    to six source files (242 in caddy, 1,555 in ruff, 483 in pydantic) was
+    matched against issues whose fix had merged before it was opened. The
+    fixes of those earlier issues named 56%, 35% and 61% of its fix's files
+    in their top five, and BM25 over the source files at a commit before the
+    issue named 64%, 48% and 42%.
 
 ### When an agent comes back
 
