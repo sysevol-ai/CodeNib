@@ -1365,6 +1365,30 @@ button.sb-service:hover {
   height: 13px;
 }
 
+/* Threads asked from a file's code: in the flow above it, not in a margin. */
+.file-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.note.file-note {
+  position: static;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.note.file-note.is-needs {
+  box-shadow: inset 3px 0 0 var(--nib-line);
+}
+
+.file-note-where {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+  margin-bottom: 4px;
+}
+
 /* ---- History: the sessions and commits behind a file ------------------ */
 
 .hist {

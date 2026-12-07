@@ -257,23 +257,70 @@ export interface Source {
 /** A task as the person sees it: what it is waiting for. */
 export type Need = "needs" | "working" | "done" | "failed";
 
+/** The question or change a task is about: its first input, in the task's
+ *  own order, so its title and its place come from the same annotation. */
+export function taskInput(task: Task, annotations: Annotation[]): Annotation | undefined {
+  for (const id of task.inputs) {
+    const found = annotations.find((a) => a.id === id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** The question a follow-up replies to, all the way up: the thread's root. */
+export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation {
+  const seen = new Set<string>();
+  let at = a;
+  while (at.reply_to && !seen.has(at.id)) {
+    seen.add(at.id);
+    const up = annotations.find((b) => b.id === at.reply_to);
+    if (!up) break;
+    at = up;
+  }
+  return at;
+}
+
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
   if (task.status === "done" && task.kind === "question") {
     // A new answer waits for the person until they resolve the question.
+    // Resolving marks the thread's first question only, so a follow-up's
+    // answer is read once its thread is resolved too.
     const asked = annotations.filter((a) => task.inputs.includes(a.id));
-    if (asked.some((a) => a.status === "answered")) return "needs";
+    if (asked.some((a) => a.status === "answered" && threadRoot(a, annotations).status !== "resolved")) return "needs";
   }
   return "done";
 }
 
 /** The words a task is about: its first input's text. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
-  const first = annotations.find((a) => task.inputs.includes(a.id));
+  const first = taskInput(task, annotations);
   const text = first?.text ?? (task.kind === "change" ? "A change" : "A question");
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
+}
+
+/** Where a task's thread is shown: on a Wiki page, or, for one asked from a
+ *  file's code, on that file in Files. */
+export type TaskPlace = { kind: "page"; page: string } | { kind: "file"; file: string; line?: number };
+
+export function taskPlace(task: Task, annotations: Annotation[]): TaskPlace {
+  const on = taskInput(task, annotations)?.on;
+  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line };
+  return { kind: "page", page: on?.page ?? "" };
+}
+
+/** The threads asked from one file's code, as Files shows them. */
+export function fileThreadRoots(annotations: Annotation[], file: string): Annotation[] {
+  return annotations.filter(
+    (a) =>
+      !a.reply_to &&
+      !a.on.page &&
+      a.on.path === file &&
+      ["question", "change", "note"].includes(a.kind) &&
+      a.status !== "resolved",
+  );
 }
 
 export function flattenPages(pages: PageRef[], depth = 0): (PageRef & { depth: number })[] {

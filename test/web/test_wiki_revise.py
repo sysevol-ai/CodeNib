@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -167,6 +168,91 @@ def test_finds_the_paragraph_through_markup() -> None:
         == "The adapter is chosen by prefix and does the work. [E1](#evidence-E1)"
     )
     assert wiki_revise.paragraph_with(MARKDOWN, "missing words") is None
+
+
+README = (
+    "# Agents\n\n"
+    "## Layout\n\n"
+    "```text\n"
+    "agent/\n"
+    "  errors.py       typed errors\n"
+    "\n"
+    "  ext/\n"
+    "    agents/       subagents, swarms, handoffs, teams\n"
+    "```\n\n"
+    "Each layer imports only from the layers before it, and "
+    "[test_layers.py](tests/test_layers.py) checks this.\n\n"
+    "- Run `uv run pytest`.\n"
+    "- Tests need *no* key.\n"
+)
+
+
+def _window_plain(block: str) -> str:
+    """The quote the window sends for a whole block (WikiView's plain())."""
+
+    text = re.sub(r"(?m)^```.*$", "", block)
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"(?m)^#+\s*", "", text)
+    text = re.sub(r"(?m)^\s*([-*+]|\d+\.)\s+", "", text)
+    text = re.sub(r"[`*_|>]", "", text)
+    return re.sub(r"\s+", " ", text).strip()[:300]
+
+
+@pytest.mark.parametrize(
+    "quote, starts",
+    [
+        # Words selected in a fenced code block, with or without line breaks.
+        ("subagents, swarms, handoffs, teams", "```text\nagent/"),
+        ("typed errors ext/ agents/", "```text\nagent/"),
+        ("typed errorsext/", "```text\nagent/"),
+        # A selection keeps the underscore the page's Markdown has in a link.
+        ("and test_layers.py checks this", "Each layer"),
+        # The window's own quote of a whole block drops list markers.
+        (_window_plain(README.split("\n\n")[-1]), "- Run"),
+        (_window_plain("```text\nagent/\n  errors.py       typed errors"), "```text"),
+    ],
+)
+def test_finds_the_block_a_reader_quoted(quote: str, starts: str) -> None:
+    found = wiki_revise.paragraph_with(README, quote)
+    assert found is not None and found.startswith(starts)
+    # Accepting replaces exactly this text in the page.
+    assert found in README
+    if found.startswith("```"):
+        assert found.endswith("```") and "\n\n" in found
+
+
+def test_word_breaks_pick_the_quoted_paragraph_first() -> None:
+    markdown = "Use async functions for I/O.\n\nA sync function blocks the caller.\n"
+    assert (
+        wiki_revise.paragraph_with(markdown, "A sync function")
+        == "A sync function blocks the caller."
+    )
+
+
+def test_a_code_block_proposal_asks_for_a_code_block(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prompts: list = []
+
+    def complete(agent: str, prompt: str) -> dict:
+        prompts.append(prompt)
+        return {"replacement": "```text\nmulti_agents/\n```", "summary": "Renamed"}
+
+    monkeypatch.setattr(wiki_revise, "_complete", complete)
+    monkeypatch.setattr(wiki_revise, "_save", lambda repo, proposal: None)
+    original = wiki_revise.paragraph_with(README, "swarms, handoffs")
+    wiki_revise._work(
+        tmp_path,
+        {"title": "README", "markdown": README},
+        {
+            "page": "doc--readme",
+            "original": original,
+            "quote": "swarms",
+            "comment": "?",
+            "agent": "claude-code",
+        },
+    )
+    assert "fences included" in prompts[0]
 
 
 def test_a_paragraph_without_citations_gets_the_pages_code(repo: Path) -> None:

@@ -7,12 +7,14 @@ import {
   ago,
   flattenPages,
   taskNeed,
+  taskPlace,
   taskTitle,
   threadNeeds,
   waitingDrafts,
   type Annotation,
   type Need,
   type Task,
+  type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
@@ -36,8 +38,10 @@ interface Row {
   task: Task;
   need: Need;
   title: string;
-  page: string;
-  pageTitle: string;
+  /** Where its thread is shown, and so where a click opens. */
+  place: TaskPlace;
+  /** That place in words: a page's title, or a file's path. */
+  placeTitle: string;
   what: string;
   age: string;
 }
@@ -68,7 +72,7 @@ function rowsOf(
   ]);
   return (d?.notes?.tasks ?? []).map((task) => {
     const need = taskNeed(task, annotations);
-    const page = annotations.find((a) => task.inputs.includes(a.id))?.on.page ?? "";
+    const place = taskPlace(task, annotations);
     const tree = worktrees.find((c) => c.task === task.id.toUpperCase());
     return {
       repo,
@@ -78,8 +82,8 @@ function rowsOf(
       task,
       need,
       title: taskTitle(task, annotations),
-      page,
-      pageTitle: titles.get(page) ?? page,
+      place,
+      placeTitle: place.kind === "file" ? place.file : (titles.get(place.page) ?? place.page),
       what: what(task, need, annotations),
       age: ago(task.finished || task.created),
     };
@@ -103,13 +107,16 @@ export function InboxView() {
   const count = (need: Need) =>
     rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
   // A change still at work opens on its worktree, to watch it; one done
-  // opens its review.
-  const open = (row: Row) =>
-    row.task.status === "needs_review"
-      ? go({ kind: "review", repo: row.repo, task: row.task.id })
-      : row.checkout && (row.need === "working" || row.need === "failed")
-        ? go({ kind: "page", repo: row.repo, page: row.page, checkout: row.checkout })
-        : go({ kind: "page", repo: row.repo, page: row.page });
+  // opens its review. Anything else opens where its thread is: the page it
+  // was asked on, or the file it was asked from.
+  const open = (row: Row) => {
+    if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
+    const checkout = row.checkout && (row.need === "working" || row.need === "failed") ? row.checkout : undefined;
+    const at = { repo: row.repo, ...(checkout ? { checkout } : {}) };
+    return row.place.kind === "file"
+      ? go({ kind: "files", ...at, page: "", file: row.place.file })
+      : go({ kind: "page", ...at, page: row.place.page });
+  };
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
     if (!path) return;
@@ -134,7 +141,7 @@ export function InboxView() {
         <span className="task-title">{row.title}</span>
         <span className="task-where">
           {row.repoName}
-          {row.pageTitle ? ` · ${row.pageTitle}` : ""} · {row.where}
+          {row.placeTitle ? ` · ${row.placeTitle}` : ""} · {row.where}
         </span>
       </span>
       {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}

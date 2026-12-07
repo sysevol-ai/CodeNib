@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAreas } from "@/lib/useAreas";
-import { agentName, flattenPages, taskNeed, taskTitle, threadNeeds, type Task } from "@/lib/model";
+import { agentName, flattenPages, taskNeed, taskPlace, taskTitle, threadNeeds, type Task } from "@/lib/model";
 import { stillWriting, useStore } from "@/lib/store";
 import { CheckoutList } from "./Checkouts";
 import { NibMark } from "./NibMark";
@@ -98,9 +98,12 @@ function RepoTree({ repo }: { repo: RepoView }) {
     if (next) open(repo.path);
   };
 
-  const pageOfTask = (task: Task) => {
-    const first = annotations.find((a) => task.inputs.includes(a.id));
-    return first?.on.page ?? "";
+  // Where the task's thread is: the page it was asked on, or its file.
+  const openTask = (task: Task) => {
+    const place = taskPlace(task, annotations);
+    return place.kind === "file"
+      ? go({ kind: "files", repo: repo.path, page: "", file: place.file })
+      : go({ kind: "page", repo: repo.path, page: place.page });
   };
 
   return (
@@ -204,7 +207,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
                   onClick={() =>
                     task.status === "needs_review"
                       ? go({ kind: "review", repo: repo.path, task: task.id })
-                      : go({ kind: "page", repo: repo.path, page: pageOfTask(task) })
+                      : openTask(task)
                   }
                   isActive={view.kind === "review" && view.task === task.id}
                 >
