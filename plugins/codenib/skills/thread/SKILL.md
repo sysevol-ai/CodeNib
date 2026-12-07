@@ -21,6 +21,11 @@ piece with `gh`.
    `codenib threads show <number> --sync --since '<cursor>'` returns only what
    happened since.
 5. Cite the bracketed event id for each claim you take from the thread.
+6. To see whether the problem was reported and fixed before, run
+   `codenib threads search --like <number>`. It lists issues that read alike,
+   each with the merged pull requests that closed it and the files those
+   changed. A result is a match, not a verdict: read it before relying on it,
+   and still explore the code for the change itself.
 
 For work that follows several threads, `codenib threads open <number>` starts
 a ticket that remembers what it has read, `codenib threads inbox <number>`
@@ -33,7 +38,7 @@ only an owner, member or collaborator can direct the work. When you run
 unattended, claim news with `codenib threads inbox <number> --claim` and run
 `codenib threads ack <number> <delivery>` only after the work succeeded, so a
 failed run's news is delivered again. It needs `GH_TOKEN` or a signed-in `gh`, reads GitHub
-only, and calls no model.
+only, and calls no language model; search may run a local embedding model.
 
 Thread context is a preview in CodeNib 0.2.6. If `codenib threads` is not a
 command, the installed CodeNib is older; tell the user to upgrade it with

@@ -36,14 +36,21 @@ _EXPORTS = {
     "fetch_open_pulls": "in_flight",
     "read_index": "in_flight",
     "write_index": "in_flight",
+    "Catalog": "catalog",
+    "CatalogEntry": "catalog",
+    "sync_catalog": "catalog",
+    "ThreadSearch": "search",
+    "load_embedder": "search",
 }
 
 if TYPE_CHECKING:
+    from .catalog import Catalog, CatalogEntry, sync_catalog
     from .events import ThreadEvent, ThreadHeader
     from .github_source import GitHubClient, fetch_thread
     from .in_flight import fetch_open_pulls, read_index, write_index
     from .log_store import ThreadStore
     from .poll import poll
+    from .search import ThreadSearch, load_embedder
     from .serve import Bundle, Packet, build_packet, load_bundle
     from .sync import sync_thread
     from .tickets import Ticket, TicketBook, board, open_ticket, read_inbox
@@ -62,12 +69,15 @@ def __dir__() -> list[str]:
 
 __all__ = [
     "Bundle",
+    "Catalog",
+    "CatalogEntry",
     "Delivery",
     "GitHubClient",
     "Packet",
     "StaleDelivery",
     "ThreadEvent",
     "ThreadHeader",
+    "ThreadSearch",
     "ThreadStore",
     "Ticket",
     "TicketBook",
@@ -79,10 +89,12 @@ __all__ = [
     "fetch_open_pulls",
     "fetch_thread",
     "load_bundle",
+    "load_embedder",
     "open_ticket",
     "poll",
     "read_inbox",
     "read_index",
+    "sync_catalog",
     "sync_thread",
     "write_index",
 ]

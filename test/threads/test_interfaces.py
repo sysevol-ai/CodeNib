@@ -53,7 +53,7 @@ def test_mcp_tools_serve_context_then_only_news(root):
         assert names == [
             "thread_context", "ticket_open", "ticket_inbox", "ticket_claim",
             "ticket_ack", "ticket_send", "ticket_done", "tickets_board",
-            "thread_events",
+            "thread_events", "thread_search",
         ]  # fmt: skip
         context = _text(await server.call_tool("thread_context", {"number": 7}))
         assert "# Thread context: acme/widget#7" in context and "It crashes." in context

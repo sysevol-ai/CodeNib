@@ -181,6 +181,18 @@ def test_as_of_hides_later_events_and_threads(store):
     assert "Any update" not in build_packet(bundle).text
 
 
+def test_as_of_hides_a_pull_request_opened_later_with_earlier_commits(store):
+    # The fix's commit is dated before the pull request that carries it opens.
+    store.write_header(ThreadHeader(REPO, 9, True, "Handle empty config", "open", "ann",
+                                    "2026-01-03T00:00:00Z", links={"7": "closes"}))  # fmt: skip
+    store.append(9, [_event(9, "commit", "c1", "2026-01-02T06:00:00Z", sha="c1")])
+    cut = "2026-01-02T12:00:00Z"
+    assert [v.number for v in load_bundle(store, 7, at=cut).views] == [7]
+    assert load_bundle(store, 9, at=cut) is None
+    opened = load_bundle(store, 7, at="2026-01-03T00:00:00Z")
+    assert [v.number for v in opened.views] == [7, 9]
+
+
 class _FakeClient:
     def __init__(self):
         self.calls = []
