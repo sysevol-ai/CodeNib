@@ -33,9 +33,15 @@ seed in the order the repositories are given. It reads the top ten earlier
 issues by words and meaning. It reports how often the judge names the
 original (or another issue closed as a duplicate of the same one), how often
 search alone put it first, and, for claims at each confidence, how many are
-right and how many fall on the unmarked issues. ``--answers`` keeps each
-verdict, so an interrupted run resumes and a finished one is scored again
-for free.
+right and how many fall on the unmarked issues. When the verdicts carry a
+probability (Jev), it also counts the claims at or above each probability
+from 0.30 to 0.95. ``--answers`` keeps each verdict, so an interrupted run
+resumes and a finished one is scored again for free; ``--kept-only`` scores
+the kept verdicts and exits if one is missing, without calling the judge
+(search still runs, so the digests check the candidates).
+Kept Jev verdicts are graded by the current ``JEV_BANDS``. ``--versus M``
+compares, issue by issue, with the verdicts of judge M kept there, and never
+calls M.
 
 All searches go through :class:`codenib.threads.search.ThreadSearch`.
 """
@@ -58,6 +64,8 @@ from codenib.threads.catalog import Catalog, CatalogEntry
 from codenib.threads.extract import clean_body
 from codenib.threads.judge import (
     CANDIDATES,
+    is_jev,
+    jev_confidence,
     jev_question,
     judge_duplicate,
     render_prompt,
@@ -498,14 +506,35 @@ def judge_queries(data: Path, repos: list[str], embed_model: str | None) -> list
     return queries
 
 
-def _verdict(query: dict, model: str, answers: Path | None) -> dict:
-    """The judge's verdict on one query, read from ``answers`` when kept there."""
+def _verdict(
+    query: dict, model: str, answers: Path | None, *, ask: bool = True
+) -> dict | None:
+    """The judge's verdict on one query, read from ``answers`` when kept there.
+
+    With ``ask`` false, a verdict that was not kept is None instead of a call.
+    """
 
     import hashlib
 
-    if model.removeprefix("openrouter/").lstrip("~").startswith("typesafe/jev"):
-        state, _ = jev_question(query["repo"], query["issue"], query["candidates"])
-        asked = json.dumps(state, sort_keys=True)
+    if is_jev(model):
+        # Everything sent is part of what was asked: the question's wording and
+        # the order of the earlier issues, which sorting the keys would lose.
+        # With no earlier issues nothing is sent, and the judge answers none.
+        state, questions = None, {}
+        if query["candidates"]:
+            state, questions = jev_question(
+                query["repo"], query["issue"], query["candidates"]
+            )
+        asked = json.dumps(
+            {
+                "state": state,
+                "order": [entry.number for entry in query["candidates"]],
+                "questions": {
+                    name: question.model_dump() for name, question in questions.items()
+                },
+            },
+            sort_keys=True,
+        )
     else:
         asked = render_prompt(query["repo"], query["issue"], query["candidates"])
     digest = hashlib.sha256(asked.encode()).hexdigest()[:16]
@@ -517,6 +546,8 @@ def _verdict(query: dict, model: str, answers: Path | None) -> dict:
             kept = json.loads(path.read_text())
             if kept.get("asked") == digest:
                 return kept["verdict"]
+    if not ask:
+        return None
     verdict = judge_duplicate(
         query["repo"], query["issue"], query["candidates"], model=model
     ).to_json()
@@ -526,22 +557,33 @@ def _verdict(query: dict, model: str, answers: Path | None) -> dict:
     return verdict
 
 
-def judge(args: argparse.Namespace) -> int:
-    from concurrent.futures import ThreadPoolExecutor
+def _kept(queries: list, model: str, answers: Path | None) -> list[dict]:
+    """Every verdict of ``model`` kept in ``answers``; exits rather than ask."""
 
-    queries = judge_queries(Path(args.data), args.repos, args.embed_model)
-    answers = Path(args.answers) if args.answers else None
-    with ThreadPoolExecutor(args.workers) as pool:
-        verdicts = list(pool.map(lambda q: _verdict(q, args.model, answers), queries))
+    kept = [_verdict(q, model, answers, ask=False) for q in queries]
+    missing = sum(v is None for v in kept)
+    if answers is None or missing:
+        raise SystemExit(f"{missing} of {len(queries)} verdicts of {model} not kept")
+    return kept
+
+
+def _rows(queries: list, verdicts: list) -> list[dict]:
     rows = []
     for query, verdict in zip(queries, verdicts, strict=True):
         target, pick = query["original"], verdict["original"]
         ranked = [entry.number for entry in query["candidates"]]
+        probability = verdict.get("probability")
         rows.append(
             {
                 "marked": target is not None,
                 "pick": pick,
-                "confidence": verdict["confidence"],
+                # A kept Jev verdict is graded again by the current JEV_BANDS.
+                "confidence": (
+                    verdict["confidence"]
+                    if probability is None
+                    else jev_confidence(probability)
+                ),
+                "probability": probability,
                 "right": target is not None
                 and pick is not None
                 and (pick == target or pick in query["also_right"]),
@@ -550,6 +592,26 @@ def judge(args: argparse.Namespace) -> int:
                 "cost": verdict.get("cost_usd"),
             }
         )
+    return rows
+
+
+def judge(args: argparse.Namespace) -> int:
+    from concurrent.futures import ThreadPoolExecutor
+
+    queries = judge_queries(Path(args.data), args.repos, args.embed_model)
+    answers = Path(args.answers) if args.answers else None
+    # Comparing with another judge reads only its kept verdicts.
+    versus = (
+        _rows(queries, _kept(queries, args.versus, answers)) if args.versus else None
+    )
+    if args.kept_only:
+        verdicts = _kept(queries, args.model, answers)
+    else:
+        with ThreadPoolExecutor(args.workers) as pool:
+            verdicts = list(
+                pool.map(lambda q: _verdict(q, args.model, answers), queries)
+            )
+    rows = _rows(queries, verdicts)
     dups = [r for r in rows if r["marked"]]
     unmarked = [r for r in rows if not r["marked"]]
     spent = [r["cost"] for r in rows if r["cost"] is not None]
@@ -583,6 +645,35 @@ def judge(args: argparse.Namespace) -> int:
         f"  judge minus search's first: {sum(diffs) / len(diffs):+.3f} "
         f"[{low:+.3f}, {high:+.3f}]"
     )
+    claims = [r for r in rows if r["pick"] is not None]
+    if any(r["probability"] is not None for r in rows):
+        print("  claims by the probability of the pick:")
+        print("    at least  claims  right            of duplicates  on unmarked")
+        for step in range(6, 20):
+            floor = step / 20
+            over = [r for r in claims if r["probability"] >= floor]
+            right = sum(r["right"] for r in over)
+            print(
+                f"    {floor:8.2f}  {len(over):6d}  {share(right, len(over)):15s}  "
+                f"{right / len(dups):12.0%}  "
+                f"{share(sum(not r['marked'] for r in over), len(unmarked))}"
+            )
+    if versus is not None:
+        print(f"  versus {args.versus} on the same {len(dups)} duplicates:")
+        other = [r for r in versus if r["marked"]]
+        for label, hit in (
+            ("names it", lambda r: r["right"]),
+            ("right at high", lambda r: r["right"] and r["confidence"] == "high"),
+        ):
+            paired = [
+                float(hit(a)) - float(hit(b)) for a, b in zip(dups, other, strict=True)
+            ]
+            low, high = bootstrap(paired)
+            print(
+                f"    {label:14s} {sum(map(hit, dups)):3d} vs "
+                f"{sum(map(hit, other)):3d}: {sum(paired) / len(paired):+.3f} "
+                f"[{low:+.3f}, {high:+.3f}]"
+            )
     return 0
 
 
@@ -608,6 +699,14 @@ def main() -> int:
     judging.add_argument("--data", required=True)
     judging.add_argument("--model", required=True)
     judging.add_argument("--answers", help="directory that keeps each verdict")
+    judging.add_argument(
+        "--versus", help="another judge whose kept verdicts to compare, per issue"
+    )
+    judging.add_argument(
+        "--kept-only",
+        action="store_true",
+        help="score only kept verdicts and exit if one is missing; call no judge",
+    )
     judging.add_argument("--workers", type=int, default=8)
     judging.add_argument("--embed-model")
     judging.set_defaults(handler=judge)

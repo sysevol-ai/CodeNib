@@ -188,6 +188,12 @@ def judge_duplicate(
 JEV_BANDS = (("high", 0.8), ("medium", 0.5))
 
 
+def jev_confidence(probability: float) -> str:
+    """The confidence level ``JEV_BANDS`` gives Jev's probability for its pick."""
+
+    return next((name for name, floor in JEV_BANDS if probability >= floor), "low")
+
+
 def jev_question(
     repo: str, issue: CatalogEntry, candidates: list[CatalogEntry]
 ) -> tuple[dict, dict]:
@@ -250,14 +256,11 @@ def _judge_jev(
     choice = getattr(answer, "choice", "none")
     probability = float(getattr(answer, "probabilities", {}).get(choice, 0.0))
     original = None if choice == "none" else int(choice.removeprefix("issue_"))
-    confidence = next(
-        (name for name, floor in JEV_BANDS if probability >= floor), "low"
-    )
     return Verdict(
         model=model,
         original=original,
-        confidence=confidence,
-        probability=round(probability, 3),
+        confidence=jev_confidence(probability),
+        probability=probability,
         cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
     )
 
@@ -287,6 +290,7 @@ __all__ = [
     "Verdict",
     "is_jev",
     "judge_duplicate",
+    "jev_confidence",
     "jev_question",
     "parse_answer",
     "render_prompt",
