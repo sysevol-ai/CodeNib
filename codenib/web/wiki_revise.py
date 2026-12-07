@@ -74,18 +74,20 @@ _FENCE = re.compile(r"\A\s*(```|~~~)")
 _HEADING = re.compile(r"\A\s*#{1,6}\s")
 
 
-def _words(text: str) -> str:
-    """Text as compared with a reader's quote: markup and whitespace dropped.
+def _words(text: str, spaced: bool = True) -> str:
+    """Text as compared with a reader's quote: markup dropped, lower case.
 
     The quote is either words selected in the rendered page or the window's
-    own plain text of a block, which drops list markers and ``` ` * _ | > ```
-    and may join a code block's lines without a space. Both sides lose the
-    same characters, so either kind of quote is found in its block.
+    own plain text of a block, which drops list markers and ``` ` * _ | > ```.
+    Both sides lose the same characters, so either kind of quote is found in
+    its block. ``spaced`` keeps word breaks as one space; without it all
+    whitespace goes, for a selection across code rows that joined its lines.
     """
 
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"(?m)^\s*([-*+]|\d+\.)\s+", "", text)
-    return re.sub(r"[\s`*_|>#~]+", "", text).lower()
+    text = re.sub(r"[`*_|>#~]+", "", text)
+    return re.sub(r"\s+", " " if spaced else "", text).strip().lower()
 
 
 def _blocks(markdown: str) -> List[str]:
@@ -130,12 +132,16 @@ def paragraph_with(markdown: str, quote: str) -> Optional[str]:
     """The block (a paragraph, a heading or a fenced code block) holding the
     quote, exactly as the page's Markdown has it."""
 
-    want = _words(quote)
-    if not want:
-        return None
-    for block in _blocks(markdown):
-        if want in _words(block):
-            return block
+    blocks = _blocks(markdown)
+    # Word breaks first, so "A sync" is not found in an earlier "async"; then
+    # without them, for a selection that joined a code block's lines.
+    for spaced in (True, False):
+        want = _words(quote, spaced)
+        if not want:
+            return None
+        for block in blocks:
+            if want in _words(block, spaced):
+                return block
     return None
 
 

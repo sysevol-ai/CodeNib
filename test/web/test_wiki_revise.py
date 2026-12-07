@@ -221,6 +221,14 @@ def test_finds_the_block_a_reader_quoted(quote: str, starts: str) -> None:
         assert found.endswith("```") and "\n\n" in found
 
 
+def test_word_breaks_pick_the_quoted_paragraph_first() -> None:
+    markdown = "Use async functions for I/O.\n\nA sync function blocks the caller.\n"
+    assert (
+        wiki_revise.paragraph_with(markdown, "A sync function")
+        == "A sync function blocks the caller."
+    )
+
+
 def test_a_code_block_proposal_asks_for_a_code_block(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
