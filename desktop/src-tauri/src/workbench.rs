@@ -593,6 +593,108 @@ pub fn home(exec: &Exec, host: &Host) -> Result<String, String> {
     }
 }
 
+// ---- Folders on a host, for the folder field ---------------------------------
+
+/// A folder that completes what was typed.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Folder {
+    pub path: String,
+    /// A git checkout: a folder with `.git` in it.
+    pub git: bool,
+}
+
+/// What the folder field shows under what was typed.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Folders {
+    /// The home folder on the host.
+    pub home: String,
+    /// The folder whose subfolders are listed, ending in `/`.
+    pub base: String,
+    pub folders: Vec<Folder>,
+    /// More folders matched than are listed.
+    pub more: bool,
+}
+
+const FOLDERS_MARK: &str = "@@codenib-folders";
+/// The most folders listed for one prefix.
+pub const MAX_FOLDERS: usize = 200;
+
+/// A POSIX shell script that lists the folders completing `typed`: the
+/// subfolders of its parent whose names start with its last part. Empty or
+/// `~` means the home folder; a relative path is taken from home. Hidden
+/// folders are listed only once a `.` is typed.
+pub fn folders_script(typed: &str) -> String {
+    format!(
+        r#"t={typed}
+case "$t" in
+  ''|'~') t="$HOME/" ;;
+  '~/'*) t="$HOME/${{t#??}}" ;;
+  /*) ;;
+  *) t="$HOME/$t" ;;
+esac
+dir="${{t%/*}}/"
+part="${{t##*/}}"
+printf '%s
+' '{mark}'
+printf 'home	%s
+' "$HOME"
+printf 'base	%s
+' "$dir"
+n=0
+for d in "$dir$part"*/; do
+  [ -d "$d" ] || continue
+  case "$d" in */./|*/../) continue ;; esac
+  n=$((n + 1))
+  if [ "$n" -gt {max} ]; then printf 'more
+'; break; fi
+  d="${{d%/}}"
+  if [ -e "$d/.git" ]; then printf 'git	%s
+' "$d"; else printf 'dir	%s
+' "$d"; fi
+done
+"#,
+        typed = quote(typed),
+        mark = FOLDERS_MARK,
+        max = MAX_FOLDERS,
+    )
+}
+
+/// What [`folders_script`] printed; None when it did not run.
+pub fn parse_folders(out: &str) -> Option<Folders> {
+    let mut lines = out.lines().skip_while(|line| *line != FOLDERS_MARK);
+    lines.next()?;
+    let mut found = Folders::default();
+    for line in lines {
+        match line.split_once('\t') {
+            Some(("home", home)) => found.home = home.to_owned(),
+            Some(("base", base)) => found.base = base.to_owned(),
+            Some(("git", path)) => found.folders.push(Folder {
+                path: path.to_owned(),
+                git: true,
+            }),
+            Some(("dir", path)) => found.folders.push(Folder {
+                path: path.to_owned(),
+                git: false,
+            }),
+            _ if line == "more" => found.more = true,
+            _ => {}
+        }
+    }
+    Some(found)
+}
+
+/// The folders on a host that complete `typed`. Runs `sh` directly rather
+/// than the login shell: zsh stops at a glob that matches nothing, and a
+/// profile may print.
+pub fn host_folders(exec: &Exec, alias: &str, typed: &str) -> Result<Folders, String> {
+    let mut command = exec.ssh(alias);
+    command.arg(format!("sh -c {}", quote(&folders_script(typed))));
+    let ran = finish(command, exec.timeout)?;
+    parse_folders(&ran.out).ok_or_else(|| {
+        first_line(&ran.err).unwrap_or_else(|| "could not list the host's folders".to_owned())
+    })
+}
+
 /// Where a new worktree goes: `~/CodeNib/worktrees/<owner>/<repo>/<branch>`.
 pub fn worktree_destination(home: &str, repo_name: &str, branch: &str) -> String {
     let repo: Vec<String> = repo_name
@@ -1035,6 +1137,90 @@ pub fn parse_status(text: &str, ready_marker: &str) -> RemoteService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As over ssh: the login shell (`LOGIN_SHELL`, else sh) parses the
+    /// command line once before sh runs the script.
+    fn list(home: &Path, typed: &str) -> Folders {
+        let login = std::env::var("LOGIN_SHELL").unwrap_or_else(|_| "sh".to_owned());
+        let out = Command::new(login)
+            .arg("-c")
+            .arg(format!("sh -c {}", quote(&folders_script(typed))))
+            .env("HOME", home)
+            .output()
+            .unwrap();
+        parse_folders(&String::from_utf8_lossy(&out.stdout)).unwrap()
+    }
+
+    fn names(found: &Folders) -> Vec<(String, bool)> {
+        found
+            .folders
+            .iter()
+            .map(|f| {
+                let name = f.path.rsplit('/').next().unwrap_or_default().to_owned();
+                (name, f.git)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn folders_complete_what_was_typed_from_home() {
+        let home = temp_dir("folders");
+        std::fs::create_dir_all(home.join("code/shop/.git")).unwrap();
+        std::fs::create_dir_all(home.join("code/notes")).unwrap();
+        std::fs::create_dir_all(home.join(".config")).unwrap();
+        std::fs::create_dir_all(home.join("it's here")).unwrap();
+        std::fs::write(home.join("code.txt"), "").unwrap();
+        let h = home.to_string_lossy().into_owned();
+
+        let start = list(&home, "");
+        assert_eq!(start.home, h);
+        assert_eq!(start.base, format!("{h}/"));
+        // Not the file, and not hidden folders until a dot is typed.
+        assert_eq!(
+            names(&start),
+            [("code".to_owned(), false), ("it's here".to_owned(), false)]
+        );
+        assert_eq!(names(&list(&home, "~/co")), [("code".to_owned(), false)]);
+        assert_eq!(names(&list(&home, "co")), [("code".to_owned(), false)]);
+        assert_eq!(names(&list(&home, "~/.")), [(".config".to_owned(), false)]);
+        let inside = list(&home, &format!("{h}/code/"));
+        assert_eq!(inside.base, format!("{h}/code/"));
+        assert_eq!(
+            names(&inside),
+            [("notes".to_owned(), false), ("shop".to_owned(), true)]
+        );
+        assert_eq!(inside.folders[1].path, format!("{h}/code/shop"));
+        assert_eq!(
+            names(&list(&home, &format!("{h}/code/s"))),
+            [("shop".to_owned(), true)]
+        );
+        // Typed text is a literal prefix, never a pattern or a command.
+        assert_eq!(
+            names(&list(&home, "it's")),
+            [("it's here".to_owned(), false)]
+        );
+        assert!(list(&home, "*").folders.is_empty());
+        assert!(list(&home, "$(touch pwned)").folders.is_empty());
+        assert!(!home.join("pwned").exists());
+        assert!(list(&home, "/no/such/folder/").folders.is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn folders_skip_what_a_login_shell_printed_first() {
+        let out = "Welcome!\n@@codenib-folders\nhome\t/home/me\nbase\t/home/me/\ngit\t/home/me/shop\nmore\n";
+        let found = parse_folders(out).unwrap();
+        assert_eq!(found.home, "/home/me");
+        assert_eq!(
+            found.folders,
+            [Folder {
+                path: "/home/me/shop".to_owned(),
+                git: true
+            }]
+        );
+        assert!(found.more);
+        assert!(parse_folders("Permission denied (publickey).").is_none());
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

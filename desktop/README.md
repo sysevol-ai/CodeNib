@@ -94,7 +94,9 @@ the install command for that host. If CodeNib runs there by another command,
 such as a virtual environment's, enter it instead.
 
 To add a repository on a host, choose **Add a repository**, then **On a
-host**, pick the host and enter the checkout's absolute path. The app uses
+host**, pick the host, then the checkout's folder: the field starts at your
+home folder on the host and lists the folders that complete what you type,
+with git checkouts marked; arrow keys and Return pick one. The app uses
 your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
 asks for a password; one shared connection per host serves every command.
 
