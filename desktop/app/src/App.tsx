@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
@@ -23,6 +23,20 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
 import { StoreProvider, useStore } from "@/lib/store";
+
+/** The page's scroll. A new page starts at its top; the worktree's pane
+ *  above it stays mounted, so its draft and open steps survive the move. */
+function PageScroll({ at, children }: { at: string; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    root.current?.querySelector("[data-slot=scroll-area-viewport]")?.scrollTo(0, 0);
+  }, [at]);
+  return (
+    <ScrollArea ref={root} className="main-scroll">
+      {children}
+    </ScrollArea>
+  );
+}
 
 function PageScreen({
   repo,
@@ -65,6 +79,14 @@ function PageScreen({
   const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
     showFile ? [...head, ...file!.split("/")] : label ? [...head, title, label] : [...head, title];
+  // A worktree's banner and task scroll with the page, so reading the page
+  // moves them out of the way instead of leaving it a strip below them.
+  const worktree = checkout ? (
+    <>
+      <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />
+      {other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
+    </>
+  ) : null;
   return (
     <>
       <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
@@ -72,14 +94,15 @@ function PageScreen({
           <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
         )}
       </Toolbar>
-      {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
-      {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
       {showFile ? (
-        <ScrollArea className="main-scroll" key={`file:${file}`}>
-          <FileView repo={repo} file={file!} />
-        </ScrollArea>
+        <PageScroll at={`file:${file}`}>
+          {worktree}
+          <FileView key={`file:${file}`} repo={repo} file={file!} />
+        </PageScroll>
       ) : (
-      <ScrollArea className="main-scroll" key={`${mode}:${pageId}`}>
+      <PageScroll at={`${mode}:${pageId}`}>
+        {worktree}
+        <Fragment key={`${mode}:${pageId}`}>
         {(mode === "page" || mode === "files") && (
           <WikiView
             key={`${repo}:${pageId}`}
@@ -91,7 +114,8 @@ function PageScreen({
         {mode === "map" && <MapView repo={repo} pageId={pageId} />}
         {mode === "impact" && <ImpactView repo={repo} pageId={pageId} />}
         {mode === "walkthrough" && <WalkthroughView repo={repo} pageId={pageId} />}
-      </ScrollArea>
+        </Fragment>
+      </PageScroll>
       )}
     </>
   );

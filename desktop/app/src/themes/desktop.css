@@ -1998,8 +1998,8 @@ button.sb-service:hover {
   list-style: none;
   /* Tall enough to read a run, not a ten-line peephole. */
   max-height: min(60vh, 560px);
+  /* At its top or bottom the wheel moves on to the page. */
   overflow: auto;
-  overscroll-behavior: contain;
   display: grid;
   align-content: start;
   gap: 3px;
