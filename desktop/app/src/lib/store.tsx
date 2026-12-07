@@ -285,8 +285,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
         if ("error" in listed) {
-          // Its questions and answers still reach the Inbox meanwhile.
-          if (notes) patchData(path, { notes });
+          // Its questions and answers still reach the Inbox meanwhile. While
+          // it is only busy, keep its info too: reviews and the notes poll
+          // need the repository's id. (Without info, open() reloads it.)
+          if (isBusy(listed.error)) patchData(path, notes ? { info, notes } : { info });
+          else if (notes) patchData(path, { notes });
           throw listed.error;
         }
         const { tree } = listed;
