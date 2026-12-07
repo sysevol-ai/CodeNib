@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
+import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { TaskPane } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
@@ -15,6 +16,7 @@ import { ModeSwitch, Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSystemMode } from "@/lib/look";
@@ -134,10 +136,13 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [palette.open, setPalette, chooseFolder, openFromGitHub, setAccountsOpen]);
 
+  const sidebar = useSidebarWidth();
+
   return (
     <div className="app-window">
-      <SidebarProvider className="window-body" style={{ "--sidebar-width": "272px" } as React.CSSProperties}>
+      <SidebarProvider className="window-body" style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}>
         <AppSidebar />
+        <SidebarResizer {...sidebar} />
         <main className="window-main">
           {(view.kind === "page" ||
             view.kind === "map" ||

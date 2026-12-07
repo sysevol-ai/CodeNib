@@ -99,6 +99,47 @@
   border-right-color: var(--line);
 }
 
+/* The sidebar's edge is a handle. It takes no room: a thin strip centred on
+   the sidebar's own border, which shows the accent only while it is used. */
+.sidebar-resizer {
+  position: relative;
+  z-index: 20;
+  flex: none;
+  width: 9px;
+  margin: 0 -4px 0 -5px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--nib-line);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sidebar-resizer:hover::after {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+
+.sidebar-resizer:focus-visible::after,
+.is-resizing .sidebar-resizer::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+/* While dragging, the whole window keeps the resize cursor and no text gets
+   selected under the pointer. */
+.is-resizing,
+.is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 .sb-head {
   padding: 12px 10px 6px;
   gap: 4px;
