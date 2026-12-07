@@ -3,10 +3,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { message } from "@/lib/backend";
-import type { Source } from "@/lib/model";
+import { fileThreadRoots, taskNeed, type Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
+import { NoteThread, threadsOf } from "./WikiView";
 
 const PAGE = 1000;
 
@@ -38,6 +39,10 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   }, [repo, file, upTo, d?.info?.id]);
 
   const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? [];
+  // Questions and changes asked from this file's code live here, as a page's
+  // live beside it: the Inbox opens them on this file.
+  const annotations = d?.notes?.annotations ?? [];
+  const threads = threadsOf(fileThreadRoots(annotations, file), annotations, d?.notes?.tasks ?? []);
   const marked = useMemo(() => {
     const lines = new Set<number>();
     for (const page of citedBy)
@@ -64,6 +69,26 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
         </div>
       ) : (
         d?.files && <p className="view-sub">No Wiki page cites this file yet.</p>
+      )}
+      {threads.length > 0 && (
+        <section className="file-threads" aria-label="Asked about this file">
+          {threads.map((thread) => {
+            const { start_line: from, end_line: to } = thread.root.on;
+            const lines = from ? (to && to !== from ? `Lines ${from}–${to}` : `Line ${from}`) : "This file";
+            return (
+              <aside
+                key={thread.root.id}
+                className={cn(
+                  "note file-note",
+                  thread.task && taskNeed(thread.task, annotations) === "needs" && "is-needs",
+                )}
+              >
+                <div className="file-note-where mono">{lines}</div>
+                <NoteThread repo={repo} thread={thread} onReview={(task) => go({ kind: "review", repo, task })} />
+              </aside>
+            );
+          })}
+        </section>
       )}
       <div className="code-card file-code">
         {source ? (

@@ -238,21 +238,26 @@ function Block({
   );
 }
 
-interface Thread {
+export interface Thread {
   root: Annotation;
   replies: Annotation[];
   task?: Task;
 }
 
 function threadsFor(annotations: Annotation[], tasks: Task[], page: string): Thread[] {
+  const roots = annotations.filter(
+    (a) => !a.reply_to && a.on.page === page && ["question", "change", "note"].includes(a.kind) && a.status !== "resolved",
+  );
+  return threadsOf(roots, annotations, tasks);
+}
+
+/** Each root with its replies, oldest first, and the latest task on them. */
+export function threadsOf(roots: Annotation[], annotations: Annotation[], tasks: Task[]): Thread[] {
   const children = new Map<string, Annotation[]>();
   for (const a of annotations) {
     if (!a.reply_to) continue;
     children.set(a.reply_to, [...(children.get(a.reply_to) ?? []), a]);
   }
-  const roots = annotations.filter(
-    (a) => !a.reply_to && a.on.page === page && ["question", "change", "note"].includes(a.kind) && a.status !== "resolved",
-  );
   return roots.map((root) => {
     const replies: Annotation[] = [];
     const queue = [...(children.get(root.id) ?? [])];
@@ -277,7 +282,7 @@ function whoLine(a: Annotation): string {
   return `You left a note · ${when}`;
 }
 
-function NoteThread({ repo, thread, onReview }: { repo: string; thread: Thread; onReview: (task: string) => void }) {
+export function NoteThread({ repo, thread, onReview }: { repo: string; thread: Thread; onReview: (task: string) => void }) {
   const { data, call, refreshNotes, taskAgent } = useStore();
   const annotate = useAnnotate(repo);
   const doer = agentName(thread.task?.agent ?? taskAgent);
