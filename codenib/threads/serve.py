@@ -135,6 +135,10 @@ def load_bundle(
         return None
 
     def view(hdr: ThreadHeader, relation: str) -> ThreadView | None:
+        # A thread opened after ``at`` did not exist yet, even when it holds
+        # earlier-dated events: a pull request's commits predate its opening.
+        if at and hdr.created_at and hdr.created_at > at:
+            return None
         events = store.events(hdr.number)
         if at:
             events = [e for e in events if e.at <= at]

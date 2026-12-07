@@ -62,6 +62,7 @@ query($owner:String!, $name:String!, $cursor:String) {
         labels(first:10){ nodes { name } }
         closedByPullRequestsReferences(first:5, includeClosedPrs:false) {
           nodes { number createdAt mergedAt merged
+            repository { nameWithOwner }
             files(first:100){ totalCount nodes { path } } }
         }
       }
@@ -246,9 +247,19 @@ def duplicates(args: argparse.Namespace) -> int:
 # ------------------------------------------------------------------ fixes ---
 
 
-def fix_of(node: dict) -> dict | None:
+def fix_of(node: dict, repo: str) -> dict | None:
+    """The earliest merged pull request of this repository that closed the issue.
+
+    GitHub also lists pull requests of other repositories that closed it
+    (pydantic-core for pydantic); their files are not in this repository.
+    """
+
     pulls = [
-        p for p in node["closedByPullRequestsReferences"]["nodes"] if p and p["merged"]
+        p
+        for p in node["closedByPullRequestsReferences"]["nodes"]
+        if p
+        and p["merged"]
+        and p["repository"]["nameWithOwner"].lower() == repo.lower()
     ]
     return min(pulls, key=lambda p: p["createdAt"]) if pulls else None
 
@@ -339,7 +350,7 @@ def fixes(args: argparse.Namespace) -> int:
         ready: dict[int, float] = {}
         queries = []
         for node in nodes:
-            pull = fix_of(node)
+            pull = fix_of(node, repo)
             if not pull or pull["files"]["totalCount"] > 100:
                 continue
             files = sorted(
