@@ -41,6 +41,7 @@ from typing import Callable, Iterator, Protocol
 
 from .events import FAILED_CONCLUSIONS
 from .in_flight import read_index
+from .mailbox import LOCAL_POSITION, Mailbox
 from .outbox import AGENT_MARK, Message, Outbox
 from .serve import (
     DEFAULT_BUDGET,
@@ -712,6 +713,10 @@ WAKE_KINDS = frozenset(
         "reopened",
         "ready_for_review",
         "cross_reference",
+        # Local, from another ticket: a hand-off, or a change to code this
+        # ticket follows.
+        "message",
+        "code_change",
     }
 )
 
@@ -742,6 +747,9 @@ def _mark(home: AgentHome, ticket: Ticket) -> str:
     """What the agent would be shown; a failed run is retried when it changes."""
 
     logs = {str(n): home.store.log_length(n) for n in ticket.threads}
+    mail = Mailbox(home.store).length(ticket.number)
+    if mail:
+        logs[LOCAL_POSITION] = mail
     timer = home.timers().get(str(ticket.number), {}).get("due", "")
     return json.dumps([logs, timer], sort_keys=True)
 

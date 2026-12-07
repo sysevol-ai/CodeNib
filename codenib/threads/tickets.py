@@ -32,6 +32,7 @@ from typing import Callable, Iterator
 from .anchor import CodeAnchor, is_source_path
 from .in_flight import match_in_flight
 from .log_store import ThreadStore
+from .mailbox import LOCAL_POSITION, Mailbox, render_local
 from .serve import (
     DEFAULT_BUDGET,
     DEFAULT_CODE_BUDGET,
@@ -39,6 +40,7 @@ from .serve import (
     Packet,
     ThreadView,
     build_packet,
+    count_tokens,
     load_bundle,
 )
 
@@ -226,29 +228,38 @@ def _open_ticket(
         open_pulls=open_pulls,
     )
     root = bundle.root
+    positions = _positions(book.store, [view.number for view in bundle.views])
+    # Starting over rereads the threads, not local mail: a message is a
+    # request made once, and it was delivered.
+    if existing and LOCAL_POSITION in existing.positions:
+        positions[LOCAL_POSITION] = existing.positions[LOCAL_POSITION]
     ticket = Ticket(
         number=number,
         threads=[view.number for view in bundle.views],
         cursor=packet.head,
         directory=directory or (existing.directory if existing else ""),
         opened_at=root.events[-1].at if root.events else "",
-        positions=_positions(book.store, [view.number for view in bundle.views]),
+        positions=positions,
         anchors=_anchor_pairs(packet),
     )
     book.put(ticket)
+    Mailbox(book.store).reopen(number)
     return ticket, packet
 
 
 def unread_events(book: TicketBook, ticket: Ticket) -> list:
-    """The events of the ticket's threads it has not read, oldest first."""
+    """The events of the ticket's threads, and its local messages, not yet read.
+
+    Oldest first.
+    """
 
     bundle = load_bundle(book.store, ticket.number, subscribed=ticket.threads)
     news = _news(book, ticket, bundle) if bundle else None
-    if news is None:
-        return []
-    return sorted(
-        (e for view in news.views for e in view.events), key=lambda e: (e.at, e.address)
+    events = [e for view in news.views for e in view.events] if news else []
+    events += Mailbox(book.store).events_from(
+        ticket.number, ticket.positions.get(LOCAL_POSITION, 0)
     )
+    return sorted(events, key=lambda e: (e.at, e.address))
 
 
 def pending(book: TicketBook, ticket: Ticket) -> int:
@@ -336,15 +347,35 @@ def _read(
     checkout: Path | None,
     rev: str,
 ) -> tuple[Packet, dict] | None:
-    """The ticket's news and the read state that marking it read would set."""
+    """The ticket's news and the read state that marking it read would set.
+
+    News is what its threads gained and the local messages sent to it; local
+    messages come first, since another ticket addressed them to this one.
+    """
 
     # Positions are taken before the logs are read. An event appended while
     # the news is built is then delivered again later, never skipped.
     before = _positions(book.store, ticket.threads)
+    mailbox = Mailbox(book.store)
+    mail_end = mailbox.length(ticket.number)
+    mail = mailbox.events_from(
+        ticket.number, ticket.positions.get(LOCAL_POSITION, 0), mail_end
+    )
+    mail_state = {LOCAL_POSITION: mail_end} if mail else {}
     bundle = load_bundle(book.store, ticket.number, subscribed=ticket.threads)
     news = _news(book, ticket, bundle) if bundle else None
     if bundle is None or news is None:
-        return None
+        if not mail:
+            return None
+        text = render_local(ticket.number, mail)
+        packet = Packet(text, count_tokens(text), ticket.cursor, [], {})
+        state = {
+            "threads": list(ticket.threads),
+            "positions": mail_state,
+            "cursor": ticket.cursor,
+            "anchors": [],
+        }
+        return packet, state
     packet = build_packet(
         bundle,
         budget=budget,
@@ -357,10 +388,15 @@ def _read(
     joined = [n for n in threads if str(n) not in before]
     state = {
         "threads": threads,
-        "positions": {**before, **_positions(book.store, joined)},
+        "positions": {**before, **_positions(book.store, joined), **mail_state},
         "cursor": packet.head,
         "anchors": _anchor_pairs(packet),
     }
+    if mail:
+        text = render_local(ticket.number, mail) + "\n" + packet.text
+        packet = Packet(
+            text, count_tokens(text), packet.head, packet.anchors, packet.omitted
+        )
     return packet, state
 
 

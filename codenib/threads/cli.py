@@ -180,6 +180,7 @@ def _run_context(args: argparse.Namespace) -> int:
 
 
 def _run_events(args: argparse.Namespace) -> int:
+    from .mailbox import Mailbox
     from .serve import short
 
     checkout = _checkout(args.checkout)
@@ -189,6 +190,7 @@ def _run_events(args: argparse.Namespace) -> int:
     found = []
     for number in sorted(numbers):
         found += [e for e in store.events(number) if short(e.address) in wanted]
+    found += Mailbox(store).find(wanted)
     if not found:
         raise _error("no stored event has that address")
     if args.json:
@@ -483,9 +485,97 @@ def _run_overlay(args: argparse.Namespace) -> int:
 
 
 def _run_close(args: argparse.Namespace) -> int:
+    from .mailbox import close_mail
+
     book = _book(args, _checkout(args.checkout))
     removed = book.remove(args.number)
     print(f"Ticket #{args.number} " + ("closed." if removed else "did not exist."))
+    if removed:
+        _released(close_mail(book, args.number), args.number)
+    return 0
+
+
+def _released(delivered: list, number: int) -> None:
+    for event in delivered:
+        print(
+            f"Delivered {event.address} to ticket #{event.thread}, "
+            f"which waited for #{number}.",
+            file=sys.stderr,
+        )
+
+
+def _run_send(args: argparse.Namespace) -> int:
+    from .mailbox import send_message
+
+    book = _book(args, _checkout(args.checkout))
+    text = " ".join(args.text)
+    if text == "-":
+        text = sys.stdin.read()
+    try:
+        sent = send_message(
+            book, args.to, text, sender=args.sender, when_done=args.when_done
+        )
+    except KeyError as exc:
+        raise _error(
+            f"no ticket for #{exc.args[0]}; start one with "
+            f"`codenib threads open {exc.args[0]}`"
+        ) from exc
+    except ValueError as exc:
+        raise _error(str(exc)) from exc
+    if args.json:
+        print(json.dumps(sent.to_json(), indent=2))
+    elif sent.status == "held":
+        print(
+            f"Held {sent.held_id} for ticket #{args.to} until ticket "
+            f"#{sent.when_done} is done (`codenib threads done {sent.when_done}`)."
+        )
+    else:
+        print(f"Sent {sent.address} to ticket #{args.to}.")
+    return 0
+
+
+def _run_done(args: argparse.Namespace) -> int:
+    from .mailbox import mark_done
+
+    book = _book(args, _checkout(args.checkout))
+    _ticket(book, args.number)
+    delivered = mark_done(book, args.number)
+    print(f"Ticket #{args.number} is done.")
+    _released(delivered, args.number)
+    return 0
+
+
+def _run_notify_changes(args: argparse.Namespace) -> int:
+    from .mailbox import notify_changes
+
+    book = _book(args, _checkout(args.checkout))
+    ticket = _ticket(book, args.number)
+    if args.checkout:
+        checkout = _checkout(args.checkout)
+    else:
+        checkout = _checkout(ticket.directory, required=False) or _checkout(None)
+    if checkout is None:
+        raise _error(
+            "run inside the ticket's worktree, open the ticket with --dir, "
+            "or pass --checkout"
+        )
+    try:
+        notice = notify_changes(book, args.number, checkout, args.rev)
+    except ValueError as exc:
+        raise _error(str(exc)) from exc
+    if args.json:
+        print(json.dumps(notice.to_json(), indent=2))
+        return 0
+    span = f"{notice.base[:12]}..{notice.head[:12]}"
+    print(f"{span} changes {len(notice.symbols)} symbols.")
+    for number, symbols in sorted(notice.notified.items()):
+        names = ", ".join(f"`{s.split(':', 1)[-1]}`" for s in symbols)
+        print(f"  told ticket #{number}: {names}")
+    if notice.skipped:
+        told = ", ".join(f"#{n}" for n in notice.skipped)
+        print(f"  already told of {span}: {told}")
+    if not notice.notified and not notice.skipped:
+        print("  no other open ticket follows that code.")
     return 0
 
 
@@ -644,8 +734,58 @@ def add_threads_parser(subparsers, formatter) -> None:
     _common(boards)
     boards.set_defaults(handler=_run_board)
 
+    sending = commands.add_parser(
+        "send",
+        help="hand a local message to another ticket's inbox (never posted to "
+        "GitHub)",
+        formatter_class=formatter,
+    )
+    sending.add_argument("text", nargs="+", help="the message; '-' reads stdin")
+    sending.add_argument(
+        "--to", type=int, required=True, metavar="TICKET", help="recipient ticket"
+    )
+    sending.add_argument(
+        "--from", dest="sender", type=int, metavar="TICKET", help="sending ticket"
+    )
+    sending.add_argument(
+        "--when-done",
+        type=int,
+        metavar="TICKET",
+        help="hold the message until that ticket reports done or is closed",
+    )
+    sending.add_argument("--json", action="store_true")
+    _common(sending)
+    sending.set_defaults(handler=_run_send)
+
+    done = commands.add_parser(
+        "done",
+        help="report a ticket's work done; deliver messages that waited for it",
+        formatter_class=formatter,
+    )
+    done.add_argument("number", type=int)
+    _common(done)
+    done.set_defaults(handler=_run_done)
+
+    notifying = commands.add_parser(
+        "notify-changes",
+        help="tell the other tickets that follow the symbols a ticket's commits "
+        "change",
+        formatter_class=formatter,
+    )
+    notifying.add_argument("number", type=int, help="the ticket that made the change")
+    notifying.add_argument(
+        "--rev",
+        help="BASE..HEAD, BASE...HEAD or BASE (to HEAD); default: the commits "
+        "HEAD made since it left its upstream or main",
+    )
+    notifying.add_argument("--json", action="store_true")
+    _common(notifying)
+    notifying.set_defaults(handler=_run_notify_changes)
+
     closing = commands.add_parser(
-        "close", help="stop following a ticket's threads", formatter_class=formatter
+        "close",
+        help="stop following a ticket's threads; counts as done for held messages",
+        formatter_class=formatter,
     )
     closing.add_argument("number", type=int)
     _common(closing)
