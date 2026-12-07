@@ -46,6 +46,10 @@ One Markdown document, built by code alone:
   cannot otherwise see that someone else is changing the same function.
 - **Linked threads.** Each linked issue or pull request with its state, what
   it changed and how it was reviewed, followed by what people wrote there.
+  When the budget is tight, each thread's opening post, where the bug report
+  or the plan usually is, keeps at least its title and first sentence. The
+  rest of the room goes to the newest posts. A post that is shortened or left
+  out can be fetched by its id.
 - **Discussion and review comments**, each review comment with the lines it
   was made on, newest kept first when the budget is tight.
 
@@ -120,6 +124,97 @@ codenib threads sync --open-pulls        # the 100 most recently updated
 Run it again to refresh. In `astral-sh/ruff`, 30 of the 59 most recently
 updated open pull requests changed a symbol that another of them also changed
 (November 2026).
+
+### Find earlier reports of the same problem
+
+A new issue is often a problem someone reported before, in other words, and
+the pull request that fixed it then shows where and how. `codenib threads
+search` finds those earlier issues, with the merged pull requests that closed
+them and the files those changed.
+
+```bash
+codenib threads sync --catalog              # list every issue and pull request once
+codenib threads search --like 812           # issues that read like #812
+codenib threads search "websocket dropped on config reload" --state closed
+```
+
+The catalog keeps the title, opening post and state of every thread, read
+from GitHub's issue listing a hundred threads per request; running the sync
+again fetches only what changed. Search matches by words and, with
+`codenib[semantic]` installed, by meaning: a local embedding model finds the
+same problem described differently. Without it, search matches words alone.
+The first search embeds every thread, which takes a few minutes on a GPU and
+longer on a CPU; later searches embed only what changed.
+
+Matching by meaning finds more of the earlier reports when the query is a
+whole issue. With a title alone, the difference is small enough to be chance.
+On 126 issues that maintainers closed as duplicates in ruff, pydantic and
+caddy:
+
+| Query | Original in the top 10: words only | Words and meaning |
+|---|---|---|
+| The whole new issue (`--like`) | 44% | 67% |
+| Its title alone | 46% | 52% |
+
+The original came first in at most a quarter of these searches, so search
+alone cannot say which earlier issue a new one repeats. Search is for how a
+problem was handled before, not for finding the code to change: searching the
+code itself with the issue's words found more of the files its fix changed in
+two of these three repositories.
+
+To have a model say whether the issue repeats one of the earlier ones, add
+`--judge`. The model reads the issue and the ten closest issues opened before
+it, and names the one it repeats, or none. Its verdict comes first, above the
+results.
+
+```bash
+codenib threads search --like 812 --judge
+codenib threads search --like 812 --judge --judge-model typesafe/jev-1.14
+```
+
+The judge is a model you choose. `claude-code/<model>` runs your own signed-in
+Claude Code, which is the default (`claude-code/claude-sonnet-5-5`).
+`typesafe/jev-*` asks TypeSafe's Jev through OpenRouter, after
+`codenib auth login`. Any other name goes through LiteLLM with that
+provider's key. Each verdict is a model call and may cost money; search
+without `--judge` calls no model.
+
+On the same 126 duplicates, and as many issues nobody marked as a duplicate,
+Claude Sonnet 5.5 named the original of 53% of the duplicates, against 23% for
+search's first result. When it said "likely a duplicate", its pick matched the
+maintainers' mark in 68% of 63 claims, and it said so of 7% of the unmarked
+issues. A verdict cost about two cents.
+
+??? note "How this was measured"
+    Duplicate pairs come from GitHub's "marked as duplicate" events and from
+    maintainer comments that name the original ("duplicate of #N", "tracked
+    in #N"), collected in December 2026. Each query searched only issues
+    created before it. Word matching is BM25 over the title and opening post;
+    meaning uses Qwen3-Embedding-0.6B; the two rankings are merged by
+    reciprocal rank fusion, as `search` does. As 95% bootstrap intervals,
+    adding meaning gains 16 to 31 points from a whole issue and −1 to +13
+    points from a title alone. Meaning alone, without words, found 59% of
+    the originals from a whole issue. For the code comparison, each issue
+    since 2024 whose fix, a pull request of the same repository, changed one
+    to six source files (242 in caddy, 1,555 in ruff, 483 in pydantic) was
+    matched against issues whose fix had merged before it was opened. The
+    fixes of those earlier issues named 56%, 35% and 61% of its fix's files
+    in their top five, and BM25 over the source files at a commit before the
+    issue named 64%, 48% and 42%.
+
+    For the judge, the unmarked issues were closed as completed since 2024,
+    were never marked as a duplicate nor named as an original, and match the
+    duplicates in number in each repository. The judge read the top ten
+    earlier issues by words and meaning: the new issue up to 2,500
+    characters, each earlier one up to 500. A pick counts as right when it
+    names the original or another issue closed as a duplicate of it. Claude
+    Sonnet 5.5 gained 21 to 39 points over search's first result (95%
+    bootstrap interval). Read by hand, most of its other "likely" claims
+    name the same report filed again or the same request asked again, which
+    the maintainers had not linked, so 68% understates how often it is
+    right. Claude Haiku 5.5 named 49% of the originals for a twentieth of
+    the cost, but called 9% of the unmarked issues likely duplicates, and 35%
+    at least possible ones. Other judges, Jev among them, were not measured.
 
 ### When an agent comes back
 
@@ -302,6 +397,7 @@ adding it does not change which code tools the agent sees.
 | `ticket_ack` | Marks a claimed delivery read |
 | `tickets_board` | All tickets, unread counts, claims and shared code |
 | `thread_events` | Raw events by id, including a failed check's log |
+| `thread_search` | Earlier issues that match some words or read like a thread, with their fixes; with `judge=true`, a model's verdict on whether the thread repeats one |
 
 Writing the context into a file before the agent starts does not depend on the
 agent choosing to call a tool, so prefer it for the first context and use the
@@ -467,6 +563,10 @@ with the same tools and instructions, and nothing was posted.
 |---|---|
 | `codenib threads sync N...` | Fetch threads and the threads they link to |
 | `codenib threads sync --open-pulls [N]` | Index what open pull requests change |
+| `codenib threads sync --catalog` | List every issue and pull request for search; later runs fetch only changes |
+| `codenib threads search WORDS...` | Find issues by words and meaning, with the pull requests that fixed them |
+| `codenib threads search --like N` | Find issues that read like thread N |
+| `codenib threads search --like N --judge` | Also ask a model whether N repeats one of them |
 | `codenib threads show N` | Print the context |
 | `codenib threads context N` | Write the context to a file |
 | `codenib threads open N` | Start a ticket and write its first context |
@@ -519,12 +619,27 @@ with the same tools and instructions, and nothing was posted.
 | `--every` | Keep running, one pass every this many minutes | one pass |
 | `--offline` | Never call GitHub; work from the store | |
 
+| `search` option | Meaning | Default |
+|---|---|---|
+| `--like N` | Match thread N instead of words | |
+| `--kind` | `issue`, `pr` or `all` | `issue` |
+| `--state` | `open`, `closed` (closed or merged) or `all` | `all` |
+| `--before TIME` | Only threads created before an ISO time | |
+| `--limit` | Results to show | 10 |
+| `--words-only` | Match by words alone, without the embedding model | |
+| `--embed-model` | `sentence-transformers` model for matching by meaning | `Qwen/Qwen3-Embedding-0.6B` |
+| `--judge` | With `--like N`, ask a model whether N repeats one of the ten closest earlier issues | |
+| `--judge-model` | `claude-code/<model>`, `typesafe/jev-*`, or a LiteLLM model name; also an option of `codenib threads mcp` | `claude-code/claude-sonnet-5-5` |
+| `--sync` | Refresh the catalog first; a first search always fetches it | |
+| `--offline` | Never call GitHub; fixes are shown without files not fetched before | |
+
 `inbox` exits with status 0 when it printed news or found nothing new (it
 then prints nothing on standard output), 3 when another worker holds the
 ticket's claim, and 2 on an error. `agent run` exits with 0 when every run
 worked, 1 when one failed, 3 when another pass was running, and 2 on an error.
 
-Thread logs are stored as files under `~/.codenib/threads/<owner>/<repo>/`.
+Thread logs are stored as files under `~/.codenib/threads/<owner>/<repo>/`,
+with the catalog (`catalog.jsonl`) and its embeddings (`search/`) beside them.
 Nothing is written into your checkout. A log is append-only: syncing twice
 changes nothing, and an edited comment is kept beside the original.
 

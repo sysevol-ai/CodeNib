@@ -181,6 +181,18 @@ def test_as_of_hides_later_events_and_threads(store):
     assert "Any update" not in build_packet(bundle).text
 
 
+def test_as_of_hides_a_pull_request_opened_later_with_earlier_commits(store):
+    # The fix's commit is dated before the pull request that carries it opens.
+    store.write_header(ThreadHeader(REPO, 9, True, "Handle empty config", "open", "ann",
+                                    "2026-01-03T00:00:00Z", links={"7": "closes"}))  # fmt: skip
+    store.append(9, [_event(9, "commit", "c1", "2026-01-02T06:00:00Z", sha="c1")])
+    cut = "2026-01-02T12:00:00Z"
+    assert [v.number for v in load_bundle(store, 7, at=cut).views] == [7]
+    assert load_bundle(store, 9, at=cut) is None
+    opened = load_bundle(store, 7, at="2026-01-03T00:00:00Z")
+    assert [v.number for v in opened.views] == [7, 9]
+
+
 class _FakeClient:
     def __init__(self):
         self.calls = []
@@ -375,3 +387,74 @@ def test_jobs_sharing_a_name_are_all_checked(store):
     text = build_packet(load_bundle(store, 9)).text
     assert "Checks at def45678: 1 failing, 1 passing." in text
     assert "error: matrix leg a" in text
+
+
+def _linked_store(tmp_path):
+    """#812 links an issue (#790) whose bug report is its oldest post, and the
+    pull request (#801) that fixed it."""
+
+    store = ThreadStore(REPO, tmp_path / "linked")
+    store.write_header(_header(812, title="Config reload loses the last line",
+                               links={"790": "mentions", "801": "mentions"}))  # fmt: skip
+    store.append(812, [
+        _event(812, "opened", 812, "2026-03-01T00:00:00Z",
+               "Reloading the config drops its last line. " * 30),
+        _event(812, "comment", 1, "2026-03-02T00:00:00Z",
+               "Same root cause as #790, I think. " * 10),
+    ])  # fmt: skip
+    store.write_header(_header(790, title="Parser drops the trailing newline"))
+    report = (
+        "The parser drops the trailing newline when a file does not end with one. "
+        "Steps to reproduce: write `a = 1` without a newline, then print it back. "
+        + "More detail on the reproduction. " * 60
+    )
+    store.append(790, [
+        _event(790, "opened", 790, "2026-01-01T00:00:00Z", report),
+        _event(790, "comment", 1, "2026-01-02T00:00:00Z",
+               "I can reproduce this on 3.12 with a longer file. " * 25, actor="bo"),
+        _event(790, "comment", 2, "2026-01-03T00:00:00Z",
+               "It happens in the tokenizer, not the printer. " * 30, actor="cy"),
+        _event(790, "comment", 3, "2026-01-05T00:00:00Z", "Fixed, see #801.",
+               actor="mae"),
+    ])  # fmt: skip
+    store.write_header(_header(801, is_pr=True, title="Keep the trailing newline"))
+    store.append(801, [
+        _event(801, "opened", 801, "2026-01-05T00:00:00Z",
+               "## Summary\n\n- [x] Bug fix\n\nKeeps the newline the tokenizer used "
+               "to strip, so a file without one round-trips. Fixes #790.\n\n"
+               + "Notes on the approach. " * 40),
+    ])  # fmt: skip
+    return store
+
+
+def test_a_linked_threads_opening_post_keeps_its_first_line(tmp_path, monkeypatch):
+    from codenib.threads import serve
+
+    # The same counts with or without tiktoken installed.
+    monkeypatch.setattr(serve, "count_tokens", lambda text: (len(text) + 3) // 4)
+    store = _linked_store(tmp_path)
+    bundle = load_bundle(store, 812)
+
+    tight = build_packet(bundle, budget=800, code_budget=0).text
+    linked = tight.split("## Linked thread content")[1]
+    # Newest first alone kept "Fixed, see #801." and dropped the report it
+    # answers, the oldest post. Each opening post now keeps its first line.
+    assert "Fixed, see #801." in linked
+    assert (
+        "[#790/opened/790] 2026-01-01 ann:\nParser drops the trailing newline — "
+        "The parser drops the trailing newline when a file does not end with one."
+    ) in linked
+    assert "More detail on the reproduction." not in linked
+    # A pull request's template headings and checkboxes are not its summary.
+    assert (
+        "Keep the trailing newline — Keeps the newline the tokenizer used to "
+        "strip, so a file without one round-trips." in linked
+    )
+    assert "chars omitted ...]" in linked
+    assert "linked threads partial" in tight
+
+    roomy = build_packet(bundle, budget=20_000, code_budget=0).text
+    # With room, the whole post is there once, and no stand-in beside it.
+    assert "More detail on the reproduction." in roomy
+    assert "Parser drops the trailing newline — The parser" not in roomy
+    assert "Coverage: complete." in roomy

@@ -13,6 +13,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .judge import CANDIDATES as JUDGE_CANDIDATES
+from .judge import DEFAULT_JUDGE
+
 _REMOTE_RE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 
 
@@ -117,9 +120,24 @@ def _sync_open_pulls(args, store, limit: int, quiet: bool) -> None:
         print(f"indexed {len(pulls)} open pull requests", file=sys.stderr)
 
 
+def _sync_catalog(args, store, quiet: bool) -> None:
+    from .catalog import sync_catalog
+
+    try:
+        written = sync_catalog(
+            _client(args),
+            store,
+            on_progress=None if quiet else (lambda m: print(f"  {m}", file=sys.stderr)),
+        )
+    except RuntimeError as exc:
+        raise _error(str(exc)) from exc
+    if not quiet:
+        print(f"catalog: {written} threads added or changed", file=sys.stderr)
+
+
 def _run_sync(args: argparse.Namespace) -> int:
-    if not args.numbers and not args.open_pulls:
-        raise _error("name a thread number, or pass --open-pulls")
+    if not args.numbers and not args.open_pulls and not args.catalog:
+        raise _error("name a thread number, or pass --open-pulls or --catalog")
     store = _store(args, _checkout(args.checkout))
     _sync(
         args,
@@ -130,7 +148,121 @@ def _run_sync(args: argparse.Namespace) -> int:
     )
     if args.open_pulls:
         _sync_open_pulls(args, store, args.open_pulls, args.quiet)
+    if args.catalog:
+        _sync_catalog(args, store, args.quiet)
     return 0
+
+
+def _run_search(args: argparse.Namespace) -> int:
+    from .catalog import Catalog
+    from .search import ThreadSearch, attach_fix_files, load_embedder, render_hits
+
+    query = " ".join(args.words).strip()
+    if bool(query) == (args.like is not None):
+        raise _error("give words to search for, or --like N, not both")
+    if args.judge and args.like is None:
+        raise _error(
+            "--judge needs --like N: it asks whether N repeats an earlier issue"
+        )
+    if args.judge and args.kind != "issue":
+        raise _error("--judge compares issues: leave out --kind")
+    store = _store(args, _checkout(args.checkout, required=False))
+    catalog = Catalog(store)
+    if not args.offline and (args.sync or not catalog.exists()):
+        _sync_catalog(args, store, args.json)
+    if not catalog.exists():
+        raise _error(
+            f"no catalog for {store.repo} yet: run `codenib threads sync --catalog`"
+        )
+
+    def progress(message: str) -> None:
+        if not args.json:
+            print(f"  {message}", file=sys.stderr)
+
+    embedder = None
+    if not args.words_only:
+        embedder = load_embedder(args.embed_model)
+        if embedder is None:
+            progress(
+                "matching by words only: install `codenib[semantic]` "
+                "to match by meaning too"
+            )
+    search = ThreadSearch(catalog, embedder)
+    before, limit = args.before, args.limit
+    try:
+        if args.judge:
+            # The judge reads the issues opened before N: an original is older.
+            opened = search.entry(args.like).created_at
+            before = min(t for t in (args.before, opened) if t)
+            limit = max(limit, JUDGE_CANDIDATES)
+        hits = search.search(
+            query,
+            like=args.like,
+            kind=args.kind,
+            state=args.state,
+            before=before,
+            limit=limit,
+            on_progress=progress,
+        )
+    except KeyError:
+        raise _error(f"#{args.like} is not in the catalog of {store.repo}") from None
+    verdict = None
+    if args.judge:
+        verdict = _judge(args, store.repo, search.entry(args.like), hits, progress)
+        hits = hits[: args.limit]
+    if not attach_fix_files(catalog, hits, None if args.offline else _client(args)):
+        progress(
+            "GitHub could not be reached: fixing pull requests shown without files"
+        )
+    if args.json:
+        payload = []
+        for hit in hits:
+            item = hit.to_json()
+            item["fixed_by"] = [
+                {
+                    "number": pull.number,
+                    "merged_at": pull.merged_at,
+                    "files": catalog.pull_files(pull.number),
+                }
+                for pull in hit.fixed_by
+            ]
+            payload.append(item)
+        if args.judge:
+            judged = verdict.to_json() if verdict else None
+            print(json.dumps({"verdict": judged, "hits": payload}, indent=2))
+        else:
+            print(json.dumps(payload, indent=2))
+        return 0
+    if args.like is not None:
+        target = search.entry(args.like)
+        heading = f"Threads like #{args.like} in {store.repo}: {target.title}"
+    else:
+        heading = f"Threads matching {query!r} in {store.repo}"
+    if verdict is not None:
+        from .judge import render_verdict
+
+        titles = {n: e.title for n, e in catalog.entries().items()}
+        heading += "\n\n" + render_verdict(verdict, titles)
+    print(render_hits(catalog, hits, heading=heading, judged=verdict is not None))
+    return 0
+
+
+def _judge(args, repo, issue, hits, progress):
+    """The judge's verdict on the top hits, or None when it cannot answer."""
+
+    from .judge import judge_duplicate
+
+    progress(f"asking {args.judge_model} whether #{issue.number} repeats one of these")
+    try:
+        return judge_duplicate(
+            repo,
+            issue,
+            [hit.entry for hit in hits[:JUDGE_CANDIDATES]],
+            model=args.judge_model,
+        )
+    except Exception as exc:  # each backend raises its own errors
+        progress(f"could not judge with {args.judge_model}: {exc}")
+        return None
 
 
 def _packet(args: argparse.Namespace):
@@ -180,6 +312,7 @@ def _run_context(args: argparse.Namespace) -> int:
 
 
 def _run_events(args: argparse.Namespace) -> int:
+    from .mailbox import Mailbox
     from .serve import short
 
     checkout = _checkout(args.checkout)
@@ -189,6 +322,7 @@ def _run_events(args: argparse.Namespace) -> int:
     found = []
     for number in sorted(numbers):
         found += [e for e in store.events(number) if short(e.address) in wanted]
+    found += Mailbox(store).find(wanted)
     if not found:
         raise _error("no stored event has that address")
     if args.json:
@@ -432,7 +566,13 @@ def _run_mcp(args: argparse.Namespace) -> int:
     root = Path(args.store).expanduser() if args.store else None
     try:
         server = build_server(
-            _repo_name(args, checkout), root, checkout, api_url=args.api_url
+            _repo_name(args, checkout),
+            root,
+            checkout,
+            api_url=args.api_url,
+            words_only=args.words_only,
+            embed_model=args.embed_model,
+            judge_model=args.judge_model,
         )
     except ImportError as exc:
         raise _error(
@@ -483,9 +623,97 @@ def _run_overlay(args: argparse.Namespace) -> int:
 
 
 def _run_close(args: argparse.Namespace) -> int:
+    from .mailbox import close_mail
+
     book = _book(args, _checkout(args.checkout))
     removed = book.remove(args.number)
     print(f"Ticket #{args.number} " + ("closed." if removed else "did not exist."))
+    if removed:
+        _released(close_mail(book, args.number), args.number)
+    return 0
+
+
+def _released(delivered: list, number: int) -> None:
+    for event in delivered:
+        print(
+            f"Delivered {event.address} to ticket #{event.thread}, "
+            f"which waited for #{number}.",
+            file=sys.stderr,
+        )
+
+
+def _run_send(args: argparse.Namespace) -> int:
+    from .mailbox import send_message
+
+    book = _book(args, _checkout(args.checkout))
+    text = " ".join(args.text)
+    if text == "-":
+        text = sys.stdin.read()
+    try:
+        sent = send_message(
+            book, args.to, text, sender=args.sender, when_done=args.when_done
+        )
+    except KeyError as exc:
+        raise _error(
+            f"no ticket for #{exc.args[0]}; start one with "
+            f"`codenib threads open {exc.args[0]}`"
+        ) from exc
+    except ValueError as exc:
+        raise _error(str(exc)) from exc
+    if args.json:
+        print(json.dumps(sent.to_json(), indent=2))
+    elif sent.status == "held":
+        print(
+            f"Held {sent.held_id} for ticket #{args.to} until ticket "
+            f"#{sent.when_done} is done (`codenib threads done {sent.when_done}`)."
+        )
+    else:
+        print(f"Sent {sent.address} to ticket #{args.to}.")
+    return 0
+
+
+def _run_done(args: argparse.Namespace) -> int:
+    from .mailbox import mark_done
+
+    book = _book(args, _checkout(args.checkout))
+    _ticket(book, args.number)
+    delivered = mark_done(book, args.number)
+    print(f"Ticket #{args.number} is done.")
+    _released(delivered, args.number)
+    return 0
+
+
+def _run_notify_changes(args: argparse.Namespace) -> int:
+    from .mailbox import notify_changes
+
+    book = _book(args, _checkout(args.checkout))
+    ticket = _ticket(book, args.number)
+    if args.checkout:
+        checkout = _checkout(args.checkout)
+    else:
+        checkout = _checkout(ticket.directory, required=False) or _checkout(None)
+    if checkout is None:
+        raise _error(
+            "run inside the ticket's worktree, open the ticket with --dir, "
+            "or pass --checkout"
+        )
+    try:
+        notice = notify_changes(book, args.number, checkout, args.rev)
+    except ValueError as exc:
+        raise _error(str(exc)) from exc
+    if args.json:
+        print(json.dumps(notice.to_json(), indent=2))
+        return 0
+    span = f"{notice.base[:12]}..{notice.head[:12]}"
+    print(f"{span} changes {len(notice.symbols)} symbols.")
+    for number, symbols in sorted(notice.notified.items()):
+        names = ", ".join(f"`{s.split(':', 1)[-1]}`" for s in symbols)
+        print(f"  told ticket #{number}: {names}")
+    if notice.skipped:
+        told = ", ".join(f"#{n}" for n in notice.skipped)
+        print(f"  already told of {span}: {told}")
+    if not notice.notified and not notice.skipped:
+        print("  no other open ticket follows that code.")
     return 0
 
 
@@ -548,6 +776,12 @@ def add_threads_parser(subparsers, formatter) -> None:
         default=0,
         metavar="N",
         help="also index what the N most recently updated open pull requests change",
+    )
+    sync.add_argument(
+        "--catalog",
+        action="store_true",
+        help="also list every issue and pull request (title, opening post, state) "
+        "for `threads search`; a later run fetches only what changed",
     )
     sync.add_argument(
         "--refresh-linked",
@@ -644,17 +878,131 @@ def add_threads_parser(subparsers, formatter) -> None:
     _common(boards)
     boards.set_defaults(handler=_run_board)
 
+    sending = commands.add_parser(
+        "send",
+        help="hand a local message to another ticket's inbox (never posted to "
+        "GitHub)",
+        formatter_class=formatter,
+    )
+    sending.add_argument("text", nargs="+", help="the message; '-' reads stdin")
+    sending.add_argument(
+        "--to", type=int, required=True, metavar="TICKET", help="recipient ticket"
+    )
+    sending.add_argument(
+        "--from", dest="sender", type=int, metavar="TICKET", help="sending ticket"
+    )
+    sending.add_argument(
+        "--when-done",
+        type=int,
+        metavar="TICKET",
+        help="hold the message until that ticket reports done or is closed",
+    )
+    sending.add_argument("--json", action="store_true")
+    _common(sending)
+    sending.set_defaults(handler=_run_send)
+
+    done = commands.add_parser(
+        "done",
+        help="report a ticket's work done; deliver messages that waited for it",
+        formatter_class=formatter,
+    )
+    done.add_argument("number", type=int)
+    _common(done)
+    done.set_defaults(handler=_run_done)
+
+    notifying = commands.add_parser(
+        "notify-changes",
+        help="tell the other tickets that follow the symbols a ticket's commits "
+        "change",
+        formatter_class=formatter,
+    )
+    notifying.add_argument("number", type=int, help="the ticket that made the change")
+    notifying.add_argument(
+        "--rev",
+        help="BASE..HEAD, BASE...HEAD or BASE (to HEAD); default: the commits "
+        "HEAD made since it left its upstream or main",
+    )
+    notifying.add_argument("--json", action="store_true")
+    _common(notifying)
+    notifying.set_defaults(handler=_run_notify_changes)
+
     closing = commands.add_parser(
-        "close", help="stop following a ticket's threads", formatter_class=formatter
+        "close",
+        help="stop following a ticket's threads; counts as done for held messages",
+        formatter_class=formatter,
     )
     closing.add_argument("number", type=int)
     _common(closing)
     closing.set_defaults(handler=_run_close)
 
+    searching = commands.add_parser(
+        "search",
+        help="find issues or pull requests by words and meaning, with the "
+        "pull requests that fixed them",
+        formatter_class=formatter,
+    )
+    searching.add_argument("words", nargs="*", help="what to search for")
+    searching.add_argument(
+        "--like", type=int, metavar="N", help="find threads that read like thread N"
+    )
+    searching.add_argument(
+        "--kind", choices=("issue", "pr", "all"), default="issue", help="thread kind"
+    )
+    searching.add_argument(
+        "--state",
+        choices=("open", "closed", "all"),
+        default="all",
+        help="closed includes merged",
+    )
+    searching.add_argument(
+        "--before", metavar="TIME", help="only threads created before an ISO time"
+    )
+    searching.add_argument("--limit", type=int, default=10)
+    searching.add_argument(
+        "--words-only",
+        action="store_true",
+        help="match by words alone, without the embedding model",
+    )
+    searching.add_argument(
+        "--embed-model",
+        help="sentence-transformers model for matching by meaning "
+        "(default: Qwen/Qwen3-Embedding-0.6B)",
+    )
+    searching.add_argument(
+        "--judge",
+        action="store_true",
+        help="with --like N: ask a model whether N repeats one of the earlier "
+        "issues found (calls the model, which may cost money)",
+    )
+    searching.add_argument(
+        "--judge-model",
+        default=DEFAULT_JUDGE,
+        help="claude-code/<model> runs your Claude Code; typesafe/jev-* calls Jev "
+        "through OpenRouter; other names go through LiteLLM",
+    )
+    searching.add_argument(
+        "--sync", action="store_true", help="refresh the catalog before searching"
+    )
+    searching.add_argument("--offline", action="store_true", help="never call GitHub")
+    searching.add_argument("--json", action="store_true")
+    _common(searching)
+    searching.set_defaults(handler=_run_search)
+
     mcp = commands.add_parser(
         "mcp",
         help="serve thread context and tickets over the Model Context Protocol",
         formatter_class=formatter,
+    )
+    mcp.add_argument(
+        "--words-only",
+        action="store_true",
+        help="thread_search matches by words alone, without the embedding model",
+    )
+    mcp.add_argument("--embed-model", help="embedding model for thread_search")
+    mcp.add_argument(
+        "--judge-model",
+        default=DEFAULT_JUDGE,
+        help="model thread_search asks when called with judge=true",
     )
     _common(mcp)
     mcp.set_defaults(handler=_run_mcp)
