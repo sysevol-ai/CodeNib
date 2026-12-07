@@ -64,6 +64,11 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   you: "You",
 };
 
+/** What a task's pane holds between mounts. The pane moves between a
+ *  page's scroll and Files, so a half-written message, or a pane the person
+ *  closed, is kept here rather than lost on the way. */
+const kept = new Map<string, { open: boolean; text: string }>();
+
 export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: string; checkout: string }) {
   const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
   const d = data[repo];
@@ -78,9 +83,12 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
   const [missing, setMissing] = useState(false);
   const [lost, setLost] = useState(false);
   const [unseen, setUnseen] = useState(0);
-  const [open, setOpen] = useState(true);
-  const [text, setText] = useState("");
+  const [open, setOpen] = useState(() => kept.get(taskId)?.open ?? true);
+  const [text, setText] = useState(() => kept.get(taskId)?.text ?? "");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    kept.set(taskId, { open, text });
+  }, [taskId, open, text]);
   const last = useRef(0);
   const polling = useRef(false);
   const generation = useRef(0);

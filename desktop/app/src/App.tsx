@@ -81,7 +81,7 @@ function PageScreen({
   const worktree = checkout ? (
     <>
       <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />
-      {other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
+      {other?.task && <TaskPane key={other.task} repo={repo} taskId={other.task} checkout={checkout} />}
     </>
   ) : null;
   return (
