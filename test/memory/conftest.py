@@ -149,6 +149,7 @@ class Memory:
 @pytest.fixture()
 def memory_repo(tmp_path, monkeypatch) -> Memory:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     made = Memory(tmp_path)
     repo = made.repo
     (repo / "retryx").mkdir(parents=True)
