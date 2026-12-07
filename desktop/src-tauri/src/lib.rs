@@ -11,6 +11,7 @@
 mod accounts;
 mod checkouts;
 mod github;
+mod usage;
 mod workbench;
 
 use std::collections::{HashMap, HashSet};
@@ -1081,6 +1082,49 @@ async fn agent_install(id: String) -> Result<(), String> {
     accounts::install(agent(&id)?, &search_path())
 }
 
+fn usage_file(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_config_dir()
+        .map(|folder| folder.join("usage.json"))
+        .map_err(|_| "CodeNib has no folder for its settings".to_owned())
+}
+
+/// The opt-in usage log: on or off, where it is, how many days it holds.
+#[tauri::command]
+fn usage_status(app: AppHandle) -> Result<usage::Status, String> {
+    Ok(usage::status(&usage_file(&app)?))
+}
+
+#[tauri::command]
+fn usage_set(app: AppHandle, enabled: bool, day: String) -> Result<usage::Status, String> {
+    usage::set(&usage_file(&app)?, enabled, &day)
+}
+
+#[tauri::command]
+fn usage_record(app: AppHandle, day: String, event: String) -> Result<(), String> {
+    usage::record(&usage_file(&app)?, &day, &event)
+}
+
+#[tauri::command]
+fn usage_clear(app: AppHandle) -> Result<usage::Status, String> {
+    usage::clear(&usage_file(&app)?)
+}
+
+/// Show the log's file in Finder, to attach it somewhere.
+#[tauri::command]
+fn usage_reveal(app: AppHandle) -> Result<(), String> {
+    let file = usage_file(&app)?;
+    if !file.is_file() {
+        return Err("The usage log is empty: nothing has been recorded yet".to_owned());
+    }
+    Command::new("open")
+        .arg("-R")
+        .arg(&file)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn github_status(app: AppHandle) -> github::Status {
     github::status(&app.state::<State>().github, &search_path())
@@ -1344,7 +1388,12 @@ pub fn run() {
             checkouts::host_folders,
             checkouts::add_host,
             checkouts::remove_host,
-            checkouts::install_on_host
+            checkouts::install_on_host,
+            usage_status,
+            usage_set,
+            usage_record,
+            usage_clear,
+            usage_reveal
         ])
         .build(tauri::generate_context!())
         .expect("CodeNib could not start")

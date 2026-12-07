@@ -16,6 +16,13 @@
     session: r.session,
   }));
   const handlers = {};
+  const usage = (window.__USAGE__ = Object.assign({ enabled: false, since: null, days: {} }, window.__MOCK_USAGE__ || {}));
+  const usageStatus = () => ({
+    enabled: usage.enabled,
+    path: "/Users/me/Library/Application Support/ai.codenib.desktop/usage.json",
+    since: usage.since,
+    days: Object.keys(usage.days).length,
+  });
   const emit = (event, payload) => (handlers[event] || []).forEach((h) => h({ payload }));
   const view = (r) => ({
     path: r.path,
@@ -156,6 +163,24 @@
       return window.__MOCK_CLONE_TO__ || `/Users/me/CodeNib/${input}`;
     },
     show_in_finder: () => null,
+    // The usage log, kept in memory: window.__USAGE__ shows what was counted.
+    usage_status: () => usageStatus(),
+    usage_set: ({ enabled, day }) => {
+      usage.enabled = enabled;
+      if (enabled && !usage.since) usage.since = day;
+      return usageStatus();
+    },
+    usage_record: ({ day, event }) => {
+      if (!usage.enabled) return null;
+      const counts = (usage.days[day] = usage.days[day] || {});
+      counts[event] = (counts[event] || 0) + 1;
+      return null;
+    },
+    usage_reveal: () => null,
+    usage_clear: () => {
+      Object.assign(usage, { enabled: false, since: null, days: {} });
+      return usageStatus();
+    },
     api: async ({ repo, method, path, body }) => {
       const r = repos.find((x) => x.path === repo);
       if (!r || !r.port) throw new Error("stopped: this repository is not open");
