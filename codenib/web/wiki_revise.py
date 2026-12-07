@@ -70,24 +70,72 @@ class ReviseIn(BaseModel):
     agent: str = "claude-code"
 
 
-def _squash(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
+_FENCE = re.compile(r"\A\s*(```|~~~)")
+_HEADING = re.compile(r"\A\s*#{1,6}\s")
 
 
-def _plain(markdown: str) -> str:
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
-    return re.sub(r"[`*_>#]", "", text)
+def _words(text: str) -> str:
+    """Text as compared with a reader's quote: markup and whitespace dropped.
+
+    The quote is either words selected in the rendered page or the window's
+    own plain text of a block, which drops list markers and ``` ` * _ | > ```
+    and may join a code block's lines without a space. Both sides lose the
+    same characters, so either kind of quote is found in its block.
+    """
+
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"(?m)^\s*([-*+]|\d+\.)\s+", "", text)
+    return re.sub(r"[\s`*_|>#~]+", "", text).lower()
+
+
+def _blocks(markdown: str) -> List[str]:
+    """The page's blocks as the window splits them: paragraphs, headings, and
+    each fenced code block whole, blank lines and all."""
+
+    blocks: List[str] = []
+    current: List[str] = []
+    fence = ""
+
+    def flush() -> None:
+        text = "\n".join(current).strip("\n")
+        current.clear()
+        if text.strip():
+            blocks.append(text)
+
+    for line in markdown.split("\n"):
+        marker = _FENCE.match(line)
+        if fence:
+            current.append(line)
+            if marker and marker.group(1) == fence:
+                fence = ""
+                flush()
+            continue
+        if marker:
+            flush()
+            fence = marker.group(1)
+            current.append(line)
+        elif not line.strip():
+            flush()
+        elif _HEADING.match(line):
+            flush()
+            current.append(line)
+            flush()
+        else:
+            current.append(line)
+    flush()
+    return blocks
 
 
 def paragraph_with(markdown: str, quote: str) -> Optional[str]:
-    """The paragraph (blank-line separated block) whose text holds the quote."""
+    """The block (a paragraph, a heading or a fenced code block) holding the
+    quote, exactly as the page's Markdown has it."""
 
-    want = _squash(quote)
-    for block in re.split(r"\n\s*\n", markdown):
-        if block.strip().startswith("```"):
-            continue
-        if want and want in _squash(_plain(block)):
-            return block.strip("\n")
+    want = _words(quote)
+    if not want:
+        return None
+    for block in _blocks(markdown):
+        if want in _words(block):
+            return block
     return None
 
 
@@ -201,6 +249,11 @@ def _work(repo: Path, page: Dict[str, Any], proposal: Dict[str, Any]) -> None:
         f"The reader commented on {proposal['quote']!r}:\n{proposal['comment']}\n\n"
         f"Code the paragraph cites:\n{code}\n\n"
         "Rewrite the paragraph to answer the comment."
+        + (
+            " It is a fenced code block: return it as one, fences included."
+            if _FENCE.match(proposal["original"])
+            else ""
+        )
     )
     try:
         answer = _complete(proposal["agent"], prompt)
