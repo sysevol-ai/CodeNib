@@ -6,7 +6,9 @@
 
 The packet is built by code alone. Its parts, in the order they are kept when
 the budget is tight: status, the ask, code locations, failing CI, linked thread
-headers, discussion (newest first), review comments, linked thread content.
+headers, discussion (newest first), review comments, the opening post of each
+linked thread (at least its title and first line), then the rest of the linked
+threads' posts, newest first.
 Every part cites the address of the event it came from, so a reader can fetch
 the raw event or ask later for only what followed it.
 """
@@ -31,6 +33,12 @@ _MAX_IN_FLIGHT = 5
 _REVIEW_CODE_LINES = 3
 _CI_LINES = 40
 _LINKED_PRIORITY = 5.5  # items at or above this come from linked threads
+# A linked thread's opening post holds its bug report or its plan, and is its
+# oldest post, so newest-first filling dropped it first. A one-line stand-in
+# for it is kept ahead of the replies; the whole post replaces the stand-in
+# when it fits in its turn.
+_LEAD_PRIORITY = 5.505  # after linked CI summaries (5.5), before CI logs (5.51)
+_LEAD_CHARS = 200
 _CORE_CEILING = 3  # own posts stay whole up to this multiple of the budget
 _STATE_EVENTS = {"closed": "closed", "reopened": "open", "merged": "merged"}
 
@@ -186,13 +194,16 @@ def linked_numbers(header: ThreadHeader, events: list[ThreadEvent]) -> list[int]
 # ------------------------------------------------------------------ items ---
 
 
-@dataclass
+@dataclass(eq=False)  # items are compared by identity
 class _Item:
     section: str
     priority: float
     order: tuple
     text: str
     tokens: int = 0
+    # A shorter item that says the same: kept in this one's place when this
+    # one does not fit, and given back its room when this one does.
+    stand_in: "_Item | None" = None
 
 
 class _Dedup:
@@ -316,6 +327,7 @@ def _event_items(
     section: str,
     skip_opened: bool,
     body_chars: int,
+    lead_priority: float | None = None,
 ) -> list[_Item]:
     items: list[_Item] = []
     humans = [
@@ -331,15 +343,45 @@ def _event_items(
             continue
         state = f" [{event.meta['state']}]" if event.meta.get("state") else ""
         head = f"[{short(event.address)}] {_date(event.at)} {_author(event)}{state}:"
-        items.append(
-            _Item(
-                section,
-                base_priority + rank * 0.001,
-                (view.number, event.at),
-                f"{head}\n{elide(body, body_chars)}",
-            )
+        item = _Item(
+            section,
+            base_priority + rank * 0.001,
+            (view.number, event.at),
+            f"{head}\n{elide(body, body_chars)}",
         )
+        if lead_priority is not None and event.kind == "opened":
+            line = _lead_line(body)
+            if len(line) + 40 < len(body):
+                omitted = len(body) - len(line)
+                item.stand_in = _Item(
+                    section,
+                    lead_priority,
+                    item.order,
+                    f"{head}\n{view.header.title} — {line}\n"
+                    f"[... {omitted} chars omitted ...]",
+                )
+            else:
+                item.priority = lead_priority  # short enough to keep whole
+        items.append(item)
     return items
+
+
+def _lead_line(body: str) -> str:
+    """The first line of a post that says something: not a heading, a fence,
+    a checkbox or a table row, cut to about one sentence."""
+
+    lines = [line.strip() for line in body.splitlines() if line.strip()]
+    for line in lines:
+        if line.startswith(("#", "```", "|", "<", "- [", "* [")):
+            continue
+        line = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", line)
+        if len(line.split()) < 3:
+            continue
+        sentence = re.match(r"(.+?[.!?])(?:\s|$)", line)
+        line = sentence.group(1) if sentence and len(sentence.group(1)) >= 40 else line
+        return line if len(line) <= _LEAD_CHARS else line[: _LEAD_CHARS - 1] + "…"
+    first = lines[0] if lines else ""
+    return first if len(first) <= _LEAD_CHARS else first[: _LEAD_CHARS - 1] + "…"
 
 
 def _review_items(
@@ -531,17 +573,35 @@ _SECTION_ORDER = [
 
 
 def _fit(items: list[_Item], budget: int) -> tuple[list[_Item], dict[str, int]]:
+    """Keep items in priority order while they fit, skipping those that don't.
+
+    An item's stand-in, when it has one, is a candidate of its own at its own
+    (earlier) priority; the item itself then also gets the stand-in's room.
+    """
+
+    candidates = list(items) + [i.stand_in for i in items if i.stand_in]
     kept: list[_Item] = []
     omitted: dict[str, int] = {}
     left = budget
-    for item in sorted(items, key=lambda i: i.priority):
+    for item in sorted(candidates, key=lambda i: i.priority):
         item.tokens = count_tokens(item.text) + 2
-        if item.tokens <= left:
+        stand_in = item.stand_in if item.stand_in in kept else None
+        room = left + (stand_in.tokens if stand_in else 0)
+        if item.tokens <= room:
+            if stand_in:
+                kept.remove(stand_in)
+                left += stand_in.tokens
             kept.append(item)
             left -= item.tokens
-        else:
+        elif stand_in is None and not _stands_in(item, items):
             omitted[item.section] = omitted.get(item.section, 0) + 1
     return kept, omitted
+
+
+def _stands_in(item: _Item, items: list[_Item]) -> bool:
+    """Whether ``item`` is a stand-in; a dropped one is counted with its item."""
+
+    return any(other.stand_in is item for other in items)
 
 
 def _render(title: str, status: str, kept, omitted, footer: str) -> str:
@@ -673,7 +733,7 @@ def _thread_items(bundle: Bundle, full: Bundle, delta: bool, caps: bool) -> list
         body_chars=cap(1400),
     )
     items += _review_items(root, dedup, 5.0, cap(500))
-    for view in bundle.linked:
+    for index, view in enumerate(bundle.linked):
         items += _ci_items(view, 5.5)
         items += _event_items(
             view,
@@ -682,6 +742,7 @@ def _thread_items(bundle: Bundle, full: Bundle, delta: bool, caps: bool) -> list
             section="Linked thread content",
             skip_opened=False,
             body_chars=cap(700),
+            lead_priority=_LEAD_PRIORITY + index * 0.0001,
         )
         items += _review_items(
             view, dedup, 7.0, cap(500), section="Linked thread content"
@@ -863,7 +924,11 @@ def build_packet(
     while kept and count_tokens(text) > limit:
         dropped = max(kept, key=lambda item: item.priority)
         kept.remove(dropped)
-        omitted[dropped.section] = omitted.get(dropped.section, 0) + 1
+        if dropped.stand_in is not None:
+            # A whole opening post gives way to its one-line stand-in first.
+            kept.append(dropped.stand_in)
+        else:
+            omitted[dropped.section] = omitted.get(dropped.section, 0) + 1
         text = render()
     return Packet(text, count_tokens(text), head, anchors, omitted)
 

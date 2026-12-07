@@ -107,14 +107,15 @@ SPDX-License-Identifier: Apache-2.0
 
       <figure class="hero-figure responsive-figure in-article phone-drawn">
         <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-budget-narrow.svg" width="464" height="1146">
-          <img src="/assets/blogs/thread-budget.svg" width="1264" height="602" loading="lazy" alt="A worked example with a budget of 3,000 tokens. Left: three threads in the store with the length of each post in tokens: #812, the one the agent works on, 2,100 tokens in five posts; a linked issue #790, 1,570 in four; a linked pull request #801, 1,120 in three. Right: the context keeps all 2,100 tokens of #812. Status lines take 150, which leaves 750 for the linked threads. Newest posts are taken first: 250 and 300 from #790 and 190 from #801 fit, and the four older posts are left out.">
+          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-budget-narrow.svg" width="464" height="1168">
+          <img src="/assets/blogs/thread-budget.svg" width="1264" height="602" loading="lazy" alt="A worked example with a budget of 3,000 tokens. Left: three threads in the store with the length of each post in tokens: #812, the one the agent works on, 2,100 tokens in five posts; a linked issue #790, 1,570 in four; a linked pull request #801, 1,120 in three. Right: the context keeps all 2,100 tokens of #812. Status lines take 150, which leaves 750 for the linked threads. The opening post of #790 and of #801 each keeps its title and first line, 50 tokens. Newest posts then take the rest: 250 from #790 and 190 from #801 fit, and the other posts are left out.">
         </picture>
-        <figcaption>Figure 2. A worked example at the default budget of 3,000 tokens. All 2,100 tokens of the agent's own thread are kept, and the 750 left over go to the newest posts of the linked threads. The real line for a Caddy pull request follows.</figcaption>
+        <figcaption>Figure 2. A worked example at the default budget of 3,000 tokens. All 2,100 tokens of the agent's own thread are kept. Of the 750 left over, each linked thread's opening post keeps its first line, and the newest posts take the rest. The real line for a Caddy pull request follows.</figcaption>
         <a class="diagram-open" href="/assets/blogs/thread-budget.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
       </figure>
 
       <div class="article-body continued before-figure">
+        <p>Newest first assumes that later posts are closer to where things stand: the latest reproduction, a maintainer's last word. A linked thread's oldest post is the exception. It is the bug report or the plan, and without it "Fixed, see #801." explains nothing, so it keeps at least its title and first sentence.</p>
         <p>So the budget is not applied evenly, and the second line of the document tells the agent which case it is in. This is <a href="https://github.com/caddyserver/caddy/pull/8024">caddyserver/caddy#8024</a> on November 14, 2026, with <code>[…]</code> where we left text out and the line wrapped to fit:</p>
         <pre class="wraps"><code>Coverage: this thread complete, linked threads partial.
 Everything people wrote in #8024 is below in full; […]
