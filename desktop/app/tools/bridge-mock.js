@@ -184,6 +184,12 @@
     api: async ({ repo, method, path, body }) => {
       const r = repos.find((x) => x.path === repo);
       if (!r || !r.port) throw new Error("stopped: this repository is not open");
+      // window.__MOCK_BUSY__ = n: the next n Wiki listings answer 503, as a
+      // cold open does while it writes the Overview.
+      if (window.__MOCK_BUSY__ > 0 && /\/wiki$/.test(path)) {
+        window.__MOCK_BUSY__--;
+        throw "HTTP 503: This Wiki page is still being prepared. Retrying shortly.";
+      }
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,
         headers: { "Content-Type": "application/json", "X-CodeNib-Session": r.session },

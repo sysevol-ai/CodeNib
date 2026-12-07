@@ -280,6 +280,13 @@ export function pathOf(key: string): string {
   return key.startsWith("/") ? key : key.slice(key.indexOf(":") + 1);
 }
 
+/** CodeNib answered 503: busy (writing the Wiki's first page, re-reading a
+ *  changed repository, starting up), not broken. Asking again later works. */
+export function isBusy(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.startsWith("HTTP 503");
+}
+
 /** An error message without the transport's prefix. */
 export function message(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);

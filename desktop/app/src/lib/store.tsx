@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { toast } from "sonner";
 import {
   backend,
+  isBusy,
   listen,
   message,
   type AgentStatus,
@@ -203,6 +204,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
   const [palette, setPalette] = useState<{ open: boolean; ask?: string }>({ open: false });
   const loading = useRef(new Set<string>());
+  // How many times each repository's Wiki answered "busy" in a row.
+  const busyTries = useRef(new Map<string, number>());
+  const reloadRef = useRef<(path: string) => Promise<void>>(async () => {});
   const dataRef = useRef(data);
   dataRef.current = data;
 
@@ -269,14 +273,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
           .then((threads) => patchData(path, { threads, threadsAt: Date.now() }))
           .catch(() => patchData(path, { threadsAt: Date.now() }));
-        const [tree, notes, map, progress] = await Promise.all([
-          backend.api<Tree>(path, "GET", `${base}/wiki`),
+        const [listed, notes, map, progress] = await Promise.all([
+          backend.api<Tree>(path, "GET", `${base}/wiki`).then(
+            (tree) => ({ tree }),
+            (error: unknown) => ({ error }),
+          ),
           backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
             .catch(() => ({ available: false, areas: [] })),
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
+        if ("error" in listed) {
+          // Its questions and answers still reach the Inbox meanwhile.
+          if (notes) patchData(path, { notes });
+          throw listed.error;
+        }
+        const { tree } = listed;
         let fileAreas: FileAreas | null = null;
         if (!map.available) {
           const modules = await backend
@@ -296,14 +309,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           error: undefined,
           loadedAt: Date.now(),
         });
+        busyTries.current.delete(path);
       } catch (error) {
-        patchData(path, { error: message(error) });
+        if (isBusy(error)) {
+          // Still preparing (a cold open writes the Overview first): keep
+          // showing it opening, and ask again, less often the longer it takes.
+          const tries = (busyTries.current.get(path) ?? 0) + 1;
+          busyTries.current.set(path, tries);
+          patchData(path, { error: undefined });
+          window.setTimeout(() => void reloadRef.current(path), Math.min(2000 * 2 ** (tries - 1), 15000));
+        } else {
+          patchData(path, { error: message(error) });
+        }
       } finally {
         loading.current.delete(path);
       }
     },
     [patchData, refreshCheckouts],
   );
+  reloadRef.current = reload;
 
   const loadFiles = useCallback(
     async (path: string) => {
