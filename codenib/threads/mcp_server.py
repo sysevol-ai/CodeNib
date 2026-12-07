@@ -46,11 +46,14 @@ def build_server(
     api_url: str | None = None,
     words_only: bool = False,
     embed_model: str | None = None,
+    judge_model: str | None = None,
 ):
     """An MCP server bound to one repository, its thread store and a checkout.
 
     ``thread_search`` loads the embedding model on its first call, unless
-    ``words_only`` is set or ``sentence-transformers`` is not installed.
+    ``words_only`` is set or ``sentence-transformers`` is not installed. With
+    ``judge=true`` it asks ``judge_model`` whether the thread repeats one of
+    the earlier issues found.
     """
 
     from mcp.server import MCPServer
@@ -299,7 +302,9 @@ def build_server(
             "or read like thread `like`, each with the merged pull requests that "
             "closed it and the files those changed. Use it to find an earlier "
             "report of the same problem and how it was fixed. Matches are by "
-            "wording and meaning, not judged: read a thread before relying on it."
+            "wording and meaning, not judged: read a thread before relying on it. "
+            "With like=N and judge=true, a model also says whether N repeats one "
+            "of the earlier issues found; that call may cost money."
         ),
     )
     def thread_search(
@@ -308,27 +313,54 @@ def build_server(
         kind: Annotated[str, Field(pattern="^(issue|pr|all)$")] = "issue",
         state: Annotated[str, Field(pattern="^(open|closed|all)$")] = "all",
         limit: Annotated[int, Field(ge=1, le=30)] = 8,
+        judge: bool = False,
     ) -> str:
         from .catalog import Catalog, sync_catalog
+        from .judge import CANDIDATES, DEFAULT_JUDGE, judge_duplicate, render_verdict
         from .search import attach_fix_files, render_hits
 
+        if judge and (not like or kind != "issue"):
+            raise ValueError("judge=true needs like=N and kind=issue")
         catalog = Catalog(store)
         client = connect(api_url)
         if not catalog.exists():
             sync_catalog(client, store)
         search = thread_searcher()
         try:
+            before = search.entry(like).created_at if judge else None
             hits = search.search(
-                query, like=like or None, kind=kind, state=state, limit=limit
+                query,
+                like=like or None,
+                kind=kind,
+                state=state,
+                before=before,
+                limit=max(limit, CANDIDATES) if judge else limit,
             )
         except KeyError:
             raise ValueError(f"#{like} is not in the catalog of {repo}") from None
+        verdict_text, judged = "", False
+        if judge:
+            model = judge_model or DEFAULT_JUDGE
+            try:
+                verdict = judge_duplicate(
+                    repo,
+                    search.entry(like),
+                    [hit.entry for hit in hits[:CANDIDATES]],
+                    model=model,
+                )
+                titles = {hit.entry.number: hit.entry.title for hit in hits}
+                verdict_text, judged = render_verdict(verdict, titles), True
+            except Exception as exc:  # each backend raises its own errors
+                verdict_text = f"Could not judge with {model}: {exc}"
+            hits = hits[:limit]
         attach_fix_files(catalog, hits, client)
         if like:
             heading = f"Threads like #{like} in {repo}: {search.entry(like).title}"
         else:
             heading = f"Threads matching {query!r} in {repo}"
-        return render_hits(catalog, hits, heading=heading)
+        if verdict_text:
+            heading += "\n\n" + verdict_text
+        return render_hits(catalog, hits, heading=heading, judged=judged)
 
     return server
 

@@ -13,6 +13,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .judge import CANDIDATES as JUDGE_CANDIDATES
+from .judge import DEFAULT_JUDGE
+
 _REMOTE_RE = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 
 
@@ -157,6 +160,12 @@ def _run_search(args: argparse.Namespace) -> int:
     query = " ".join(args.words).strip()
     if bool(query) == (args.like is not None):
         raise _error("give words to search for, or --like N, not both")
+    if args.judge and args.like is None:
+        raise _error(
+            "--judge needs --like N: it asks whether N repeats an earlier issue"
+        )
+    if args.judge and args.kind != "issue":
+        raise _error("--judge compares issues: leave out --kind")
     store = _store(args, _checkout(args.checkout, required=False))
     catalog = Catalog(store)
     if not args.offline and (args.sync or not catalog.exists()):
@@ -179,18 +188,28 @@ def _run_search(args: argparse.Namespace) -> int:
                 "to match by meaning too"
             )
     search = ThreadSearch(catalog, embedder)
+    before, limit = args.before, args.limit
     try:
+        if args.judge:
+            # The judge reads the issues opened before N: an original is older.
+            opened = search.entry(args.like).created_at
+            before = min(t for t in (args.before, opened) if t)
+            limit = max(limit, JUDGE_CANDIDATES)
         hits = search.search(
             query,
             like=args.like,
             kind=args.kind,
             state=args.state,
-            before=args.before,
-            limit=args.limit,
+            before=before,
+            limit=limit,
             on_progress=progress,
         )
     except KeyError:
         raise _error(f"#{args.like} is not in the catalog of {store.repo}") from None
+    verdict = None
+    if args.judge:
+        verdict = _judge(args, store.repo, search.entry(args.like), hits, progress)
+        hits = hits[: args.limit]
     if not attach_fix_files(catalog, hits, None if args.offline else _client(args)):
         progress(
             "GitHub could not be reached: fixing pull requests shown without files"
@@ -208,15 +227,42 @@ def _run_search(args: argparse.Namespace) -> int:
                 for pull in hit.fixed_by
             ]
             payload.append(item)
-        print(json.dumps(payload, indent=2))
+        if args.judge:
+            judged = verdict.to_json() if verdict else None
+            print(json.dumps({"verdict": judged, "hits": payload}, indent=2))
+        else:
+            print(json.dumps(payload, indent=2))
         return 0
     if args.like is not None:
         target = search.entry(args.like)
         heading = f"Threads like #{args.like} in {store.repo}: {target.title}"
     else:
         heading = f"Threads matching {query!r} in {store.repo}"
-    print(render_hits(catalog, hits, heading=heading))
+    if verdict is not None:
+        from .judge import render_verdict
+
+        titles = {n: e.title for n, e in catalog.entries().items()}
+        heading += "\n\n" + render_verdict(verdict, titles)
+    print(render_hits(catalog, hits, heading=heading, judged=verdict is not None))
     return 0
+
+
+def _judge(args, repo, issue, hits, progress):
+    """The judge's verdict on the top hits, or None when it cannot answer."""
+
+    from .judge import judge_duplicate
+
+    progress(f"asking {args.judge_model} whether #{issue.number} repeats one of these")
+    try:
+        return judge_duplicate(
+            repo,
+            issue,
+            [hit.entry for hit in hits[:JUDGE_CANDIDATES]],
+            model=args.judge_model,
+        )
+    except Exception as exc:  # each backend raises its own errors
+        progress(f"could not judge with {args.judge_model}: {exc}")
+        return None
 
 
 def _packet(args: argparse.Namespace):
@@ -524,6 +570,7 @@ def _run_mcp(args: argparse.Namespace) -> int:
             api_url=args.api_url,
             words_only=args.words_only,
             embed_model=args.embed_model,
+            judge_model=args.judge_model,
         )
     except ImportError as exc:
         raise _error(
@@ -782,6 +829,18 @@ def add_threads_parser(subparsers, formatter) -> None:
         "(default: Qwen/Qwen3-Embedding-0.6B)",
     )
     searching.add_argument(
+        "--judge",
+        action="store_true",
+        help="with --like N: ask a model whether N repeats one of the earlier "
+        "issues found (calls the model, which may cost money)",
+    )
+    searching.add_argument(
+        "--judge-model",
+        default=DEFAULT_JUDGE,
+        help="claude-code/<model> runs your Claude Code; typesafe/jev-* calls Jev "
+        "through OpenRouter; other names go through LiteLLM",
+    )
+    searching.add_argument(
         "--sync", action="store_true", help="refresh the catalog before searching"
     )
     searching.add_argument("--offline", action="store_true", help="never call GitHub")
@@ -800,6 +859,11 @@ def add_threads_parser(subparsers, formatter) -> None:
         help="thread_search matches by words alone, without the embedding model",
     )
     mcp.add_argument("--embed-model", help="embedding model for thread_search")
+    mcp.add_argument(
+        "--judge-model",
+        default=DEFAULT_JUDGE,
+        help="model thread_search asks when called with judge=true",
+    )
     _common(mcp)
     mcp.set_defaults(handler=_run_mcp)
 
