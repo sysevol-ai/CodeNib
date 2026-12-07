@@ -5,8 +5,9 @@
 #
 # Open the built window against a real `codenib wiki` on a small repository
 # with a changed worktree, and check the workbench's screens in a browser:
-# the checkouts, a worktree's changes on its pages and on the Map, a new
-# worktree, hosts, and adding a repository on a host. On macOS, with
+# the checkouts, a worktree's changes on its pages and on the Map, the agent
+# sessions behind a worktree and a file, a new worktree, hosts, and adding a
+# repository on a host. On macOS, with
 # ENGINES=webkit, this is the engine the app's own window uses.
 #
 #   desktop/app/tools/window-check.sh <out-dir> [codenib command...]
@@ -90,9 +91,36 @@ p.write_text(p.read_text().replace(
 PY
 git_ -C "$TREE" commit -qam "Add TENOFF"
 
+# Past Claude Code sessions: one that settled the discount rule in the main
+# checkout, one that added TENOFF in the worktree. Repository memory reads
+# them from the session folders Claude Code keeps per checkout.
+CLAUDE_HOME="$WORK/claude"
+python3 - "$CLAUDE_HOME" "$REPO" "$TREE" <<'PY'
+import json, re, sys
+from pathlib import Path
+home, repo, tree = sys.argv[1:]
+def write(checkout, sid, start, turns):
+    folder = Path(home) / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path(checkout).resolve()))
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = [{"type": role, "sessionId": sid, "timestamp": start,
+             "message": {"role": role, "content": [{"type": "text", "text": text}] if role == "assistant" else text}}
+            for role, text in turns]
+    (folder / f"{sid}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+write(repo, "settle-half", "2026-10-02T09:00:00Z", [
+    ("user", "Support says HALF should take fifty percent off. What does discount() in shop/pricing.py do today?"),
+    ("assistant", "discount() returns total / 2 for HALF and the total unchanged for any other code. That matches support's rule."),
+    ("user", "Good. Keep HALF exactly half; marketing may add more codes later."),
+    ("assistant", "Settled: HALF stays exactly half. New codes go next to it in discount()."),
+])
+write(tree, "add-tenoff", "2026-10-20T15:30:00Z", [
+    ("user", "Marketing wants a TENOFF code for ten percent off. Add it to discount() in shop/pricing.py."),
+    ("assistant", "Added TENOFF beside HALF in discount(): it returns total * 0.9. HALF is unchanged, as settled earlier."),
+])
+PY
+
 # The service, on any free ports; its log carries the API port and the key.
 LOG="$WORK/wiki.log"
-CODENIB_HOME="$WORK/state" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
+CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
   "${CODENIB[@]}" wiki "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
 disown
@@ -153,6 +181,10 @@ print(json.dumps([
     {"name": "1-source", "local": {"kind": "page", "repo": repo, "page": "overview"}, "reload": True,
      "wait": ".article", "settle": 1500},
     {"name": "2-worktree", "click": '.co-row[data-kind="worktree"]', "wait": ".checkout-banner .cb-chip", "settle": 1500},
+    {"name": "2b-worktree-sessions", "wait": ".cb-sessions summary", "timeout": 60000, "settle": 200},
+    {"name": "2c-sessions-open", "click": ".cb-sessions summary", "wait": ".cb-session", "settle": 500},
+    {"name": "2d-session", "click": ".cb-session", "wait": ".hist-conv .hist-turn", "settle": 600},
+    {"name": "2e-close", "press": "Escape", "settle": 300},
     {"name": "3-doc-page", "local": {"kind": "page", "repo": repo, "page": "doc--docs-pricing"}, "reload": True,
      "wait": ".doc-health", "settle": 1000},
     {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner.is-warn", "settle": 800},
@@ -169,6 +201,10 @@ print(json.dumps([
     {"name": "10e-into-code", "click": ".folder-item >> text=code", "wait": ".folder-item >> text=receipts",
      "settle": 400},
     {"name": "10f-checkout", "click": ".folder-item >> text=shop", "wait": ".add-sub[data-ok='yes']", "settle": 400},
+    {"name": "11-close", "press": "Escape", "settle": 300},
+    {"name": "12-file-history", "local": {"kind": "files", "repo": repo, "page": "overview", "file": "shop/pricing.py"},
+     "reload": True, "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 800},
+    {"name": "13-file-session", "click": ".hist-list .hist-sum", "wait": ".hist-body .hist-turn", "settle": 600},
 ]))
 PY
 )"

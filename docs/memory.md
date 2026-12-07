@@ -118,6 +118,11 @@ The same records are available from the command line:
 | `codenib memory search WORDS...` | List the sessions and commits that match some words or code names. |
 | `codenib memory show ID` | Print one record whole (`s:<session id>` or `c:<commit>`). |
 
+The CodeNib Mac app shows the same records to you: a file's *History* lists
+the sessions that discussed it and the commits that changed it, and a
+worktree's banner lists the sessions that ran there (see the
+[app's README](https://github.com/sysevol-ai/CodeNib/blob/main/desktop/README.md#history-why-the-code-is-the-way-it-is)).
+
 The index lives in `.git/codenib/memory/`, inside the repository's own git
 directory, so it is never committed. Each worktree has its own index, and each
 reads the sessions run in every worktree of the repository: a decision made in
