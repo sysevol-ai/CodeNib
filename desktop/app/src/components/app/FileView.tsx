@@ -8,6 +8,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
 import { NoteThread, threadsOf } from "./WikiView";
+import { FileHistory } from "./History";
 
 const PAGE = 1000;
 
@@ -90,6 +91,7 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
           })}
         </section>
       )}
+      <FileHistory repo={repo} file={file} />
       <div className="code-card file-code">
         {source ? (
           <CodeLines

@@ -34,6 +34,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   parent session, instead of a second record under the parent's id. A
   subagent's requests are quoted as the lead agent's, not the developer's.
   Indexes built before are rebuilt once.
+- The Mac app shows why code is the way it is: a file's *History* lists the
+  past agent sessions that discussed it, with the exchanges that name it
+  quoted, and the recent commits that changed it, marking lines later commits
+  rewrote; a worktree's banner lists the agent sessions that ran in it, with
+  the changed files each named. The records come from repository memory on the
+  machine the Wiki runs on, through local-only routes of `codenib wiki`.
 - sde-bench is a registered L3 benchmark: `scripts/sdebench/` adds a CodeNib
   arm to the benchmark's harness, builds the offline bundle its agent container
   mounts, checks task readiness, and runs the batch, and

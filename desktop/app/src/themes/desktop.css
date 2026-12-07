@@ -1389,6 +1389,234 @@ button.sb-service:hover {
   margin-bottom: 4px;
 }
 
+/* ---- History: the sessions and commits behind a file ------------------ */
+
+.hist {
+  margin: 14px 0 16px;
+}
+
+.hist-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--muted-ink);
+}
+
+.hist-head svg {
+  width: 14px;
+  height: 14px;
+}
+
+.hist-count {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.hist-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.hist-note svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.hist-row {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.hist-sum {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 2px;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.hist-sum:hover .hist-title {
+  color: var(--nib);
+}
+
+.hist-sum .sb-chev {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.hist-kind {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.hist-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hist-meta {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-flag {
+  flex: none;
+  font-size: 12.5px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--area-5);
+  border: 1px solid color-mix(in srgb, var(--area-5) 45%, transparent);
+}
+
+.hist-body {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 2px 0 12px 38px;
+}
+
+.hist-turn {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hist-turn[data-role="user"] {
+  padding-left: 10px;
+  border-left: 2px solid var(--nib-line);
+  color: var(--ink);
+}
+
+.hist-who {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted-ink);
+}
+
+.hist-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+  overflow-wrap: anywhere;
+}
+
+.hist-warn {
+  color: var(--ink-2);
+  padding-left: 10px;
+  border-left: 2px solid var(--area-5);
+}
+
+.hist-dialog {
+  max-width: 760px !important;
+  max-height: 86vh;
+  padding: 24px;
+  gap: 14px;
+  display: flex !important;
+  flex-direction: column;
+}
+
+.hist-dialog [data-slot="dialog-title"] {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  padding-right: 24px;
+}
+
+.hist-conv {
+  display: grid;
+  gap: 12px;
+  overflow: auto;
+  min-height: 0;
+  padding-right: 6px;
+}
+
+.hist-conv .hist-line.mono {
+  white-space: pre-wrap;
+}
+
+.cb-sessions ul {
+  max-height: 220px;
+  list-style: none;
+  padding: 0;
+}
+
+.cb-session {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 4px;
+  text-align: left;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cb-session:hover {
+  background: var(--hover);
+}
+
+.cb-session-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.cb-session-title svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.cb-session-outcome {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-left: 19px;
+}
+
+.cb-session-files {
+  padding-left: 19px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
 .file-code .code-row.is-hl {
   background: transparent;
   box-shadow: inset 3px 0 0 var(--nib-line);

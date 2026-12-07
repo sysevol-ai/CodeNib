@@ -133,6 +133,28 @@ Finish a change from its pane or its review:
 
 Questions still run read-only in the Wiki source; they need no worktree.
 
+## History: why the code is the way it is
+
+A file opened from **Files** lists, under *History*, the past agent sessions
+that discussed it and the recent commits that changed it, newest first.
+Expand a session to read the exchanges that name the file, each question with
+the reply to it, quoted from the transcript; **Read the whole session** shows
+the conversation without its tool output. A commit shows its message, the
+functions it wrote lines in and, when later commits rewrote some of those
+lines, which commits did.
+
+A worktree's banner also lists the agent sessions that ran in it, with the
+agent's last words and the changed files each session named: the reason a
+branch changed, next to what it changed.
+
+The records come from [repository memory](../docs/memory.md): the agents'
+own transcripts of the sessions run in the repository's worktrees (which
+agents' it reads is listed there) and the latest 200 commits, read on the
+machine the Wiki runs on, with no model. A subagent's transcript is left out:
+the lead agent spoke to it, not you. The index is built the first time you
+open a file's history and kept in the repository's git directory. Set
+`CODENIB_MEMORY=0` to turn it off.
+
 ## The Inbox
 
 The Inbox gathers, from every repository and host, what waits for you: new
