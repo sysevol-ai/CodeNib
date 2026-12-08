@@ -27,7 +27,17 @@ import threading
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
 from time import perf_counter, time
-from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from ..log_utils import get_logger
 from ..repository_summary import readme_summary
@@ -5109,6 +5119,106 @@ class AgentWiki:
         identity = self._cache_identity(suffix, prompt_version=prompt_version)
         return hashlib.sha256(identity.encode()).hexdigest()
 
+    def _carry_entry_id(self, page_id: str) -> str:
+        """The key of a page's latest good version, whatever the commit.
+
+        A page is keyed by its commit and index state, so each commit left
+        every page unwritten. This second key leaves those out: it names the
+        page and the prompt that wrote it, and the stored copy carries a hash
+        of each file it cites, so a later commit can tell whether the page
+        still explains the code on disk (``_carried``).
+        """
+
+        raw = self._cache_identity(f"page_{page_id}")
+        # Keep the prompt version and the options, drop the snapshot: the
+        # identity is ``stable-v3/<prompt>/<repo>@<commit>/<source>/<sel>/
+        # <views>/<suffix><options>``.
+        head, _, rest = raw.partition("@")
+        options = rest.split(f"/page_{page_id}", 1)[-1]
+        identity = f"carry-v1/{head}/{page_id}{options}"
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def _page_fingerprint(self, page: Dict[str, Any]) -> Dict[str, str]:
+        """A hash of each file ``page`` cites, as the files are on disk now."""
+
+        repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "")
+        files = sorted(
+            {
+                str(c.get("file") or "")
+                for c in page.get("citations") or ()
+                if isinstance(c, dict) and c.get("file")
+            }
+        )
+        found: Dict[str, str] = {}
+        for file in files:
+            try:
+                with open(os.path.join(repo_dir, file), "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                found[file] = "missing"
+                continue
+            found[file] = hashlib.sha1(data).hexdigest()
+        return found
+
+    def _remember_page(self, page: Dict[str, Any]) -> None:
+        """Keep a good page under its commit-free key (``_carry_entry_id``)."""
+
+        if (
+            self._store is None
+            or not str(page.get("markdown") or "").strip()
+            or self._cached_page_is_degraded(page)
+            or (page.get("generation") or {}).get("mode") in {"degraded", "draft"}
+            or page.get("stale")
+        ):
+            return
+        entry = self._bundle.entry
+        commit = str(
+            getattr(entry, "commit_short", "") or getattr(entry, "base_commit", "")
+        )
+        try:
+            self._store.publish(
+                entry_id=self._carry_entry_id(str(page.get("id") or "")),
+                repository_id=self._repository_id(),
+                envelope={
+                    "model": self._model,
+                    "api_base": self._api_base or "",
+                    "llm_identity": self._cache_llm_identity,
+                    "data": {
+                        "page": page,
+                        "files": self._page_fingerprint(page),
+                        "commit": commit,
+                    },
+                },
+            )
+        except WikiStoreCorruptionError:
+            raise
+        except (WikiStoreError, TypeError, ValueError) as exc:
+            logger.warning("Could not keep the page for later commits: %s", exc)
+
+    def _carried(self, page_id: str) -> Optional[Tuple[Dict[str, Any], List[str], str]]:
+        """The page's latest good version, the files that changed since, its commit.
+
+        An empty list of changed files means every file it cites is as it was
+        when the page was written: the page still holds.
+        """
+
+        if self._store is None:
+            return None
+        try:
+            stored = self._store.read(self._carry_entry_id(page_id))
+            data = self._stored_data(stored) if stored is not None else None
+        except WikiStoreError:
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("page"), dict):
+            return None
+        page = data["page"]
+        if page.get("id") != page_id or not str(page.get("markdown") or "").strip():
+            return None
+        then = data.get("files") if isinstance(data.get("files"), dict) else {}
+        now = self._page_fingerprint(page)
+        changed = sorted(f for f in set(then) | set(now) if then.get(f) != now.get(f))
+        return copy.deepcopy(page), changed, str(data.get("commit") or "")
+
     def _repository_id(self) -> str:
         entry = self._bundle.entry
         repository_id = str(
@@ -5592,6 +5702,11 @@ class AgentWiki:
         page = self._pages.get(page_id)
         if page is None:
             page = self._read_cache(self._page_cache_suffix(meta))
+        if page is None:
+            carried = self._carried(page_id)
+            if carried is not None and not carried[1]:
+                page = carried[0]
+                self._anchor_source_excerpts(page)
         if (
             not isinstance(page, dict)
             or page.get("id") != page_id
@@ -5644,6 +5759,17 @@ class AgentWiki:
                 earlier = copy.deepcopy(page)
                 self._anchor_source_excerpts(earlier)
                 return {**earlier, "stale": True}
+        carried = self._carried(page_id)
+        if carried is not None:
+            # Written for an earlier commit; some files it cites changed since.
+            page, changed, commit = carried
+            self._anchor_source_excerpts(page)
+            return {
+                **page,
+                "stale": True,
+                "changed_files": changed,
+                "written_at": commit,
+            }
         return None
 
     def draft_page(self, page_id: str) -> Optional[dict]:
@@ -6849,6 +6975,16 @@ class AgentWiki:
                         "Regenerating degraded Wiki page for %s",
                         page_id,
                     )
+                elif not force_retry:
+                    carried = self._carried(page_id)
+                    if carried is not None and not carried[1]:
+                        # Written for an earlier commit, and none of the files
+                        # it cites has changed since: it still holds.
+                        page = carried[0]
+                        self._anchor_source_excerpts(page)
+                        self._pages[page_id] = page
+                        self._write_cache(cache_suffix, page)
+                        return page
                 page = self._generate_page(meta)
                 if "media_slots" not in page:
                     page["media_slots"] = plan_media_slots(
@@ -6865,6 +7001,7 @@ class AgentWiki:
                 self._record_page_retry(page, previous=cached)
                 self._pages[page_id] = page
                 self._write_cache(cache_suffix, page)
+                self._remember_page(page)
                 return page
 
     def _serve_from_memory(self, page_id: str, retry_degraded_now: bool) -> bool:
@@ -9913,16 +10050,32 @@ class AgentWiki:
             "architecture", prompt_version=f"arch{ARCH_VERSION}"
         )
 
+    def _latest_architecture_entry(self) -> str:
+        """The latest drawing, whatever the commit (see ``cached_architecture``)."""
+
+        identity = f"carry-arch-v1/arch{ARCH_VERSION}/{self._repository_id()}"
+        return hashlib.sha256(identity.encode()).hexdigest()
+
     def cached_architecture(self) -> Optional[dict]:
-        """The checked architecture map for this snapshot, if one was drawn."""
+        """The checked architecture map, if one was drawn.
+
+        The one drawn for this snapshot, else the latest one: a repository's
+        parts change far more slowly than its commits, so a drawing is kept
+        across them, with the commit it was drawn at (``commit``), until the
+        person draws it again.
+        """
 
         if self._store is None:
             return None
-        try:
-            stored = self._store.read(self._architecture_entry())
-            return self._stored_data(stored) if stored is not None else None
-        except WikiStoreError:
-            return None
+        for entry_id in (self._architecture_entry(), self._latest_architecture_entry()):
+            try:
+                stored = self._store.read(entry_id)
+            except WikiStoreError:
+                continue
+            data = self._stored_data(stored) if stored is not None else None
+            if data:
+                return data
+        return None
 
     def write_architecture(
         self, runner: Optional[Callable[[str, str], Dict[str, Any]]] = None
@@ -10075,14 +10228,18 @@ class AgentWiki:
             seconds=round(perf_counter() - started, 1),
         )
         if self._store is not None:
-            try:
-                self._store.publish(
-                    entry_id=self._architecture_entry(),
-                    repository_id=self._repository_id(),
-                    envelope={"model": self._model, "data": checked},
-                )
-            except (WikiStoreError, TypeError, ValueError) as exc:
-                logger.warning("Could not store the architecture map: %s", exc)
+            for entry_id in (
+                self._architecture_entry(),
+                self._latest_architecture_entry(),
+            ):
+                try:
+                    self._store.publish(
+                        entry_id=entry_id,
+                        repository_id=self._repository_id(),
+                        envelope={"model": self._model, "data": checked},
+                    )
+                except (WikiStoreError, TypeError, ValueError) as exc:
+                    logger.warning("Could not store the architecture map: %s", exc)
         return checked
 
     # -- pages an agent writes by reading the repository -------------------
