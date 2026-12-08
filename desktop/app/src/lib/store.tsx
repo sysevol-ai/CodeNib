@@ -31,7 +31,8 @@ export type View =
   | { kind: "revision"; repo: string; id: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string }
-  | { kind: "map" | "impact" | "walkthrough"; repo: string; page: string; checkout?: string };
+  /** The repository's architecture (the page is where the person came from). */
+  | { kind: "map"; repo: string; page: string; checkout?: string };
 
 /** How a checkout differs from the Wiki, as far as it is known. */
 export type OverlayState =
@@ -162,8 +163,10 @@ const TASK_AGENT = "codenib.task-agent";
 function savedView(): View {
   try {
     const raw = localStorage.getItem(LAST);
-    const view = raw ? (JSON.parse(raw) as View) : null;
-    if (view && view.kind !== "home") return view;
+    const view = raw ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough"; repo: string; page: string }) : null;
+    // Impact and Walkthrough are gone: their bookmarks open the page.
+    if (view && (view.kind === "impact" || view.kind === "walkthrough")) return { ...view, kind: "page" };
+    if (view && view.kind !== "home") return view as View;
   } catch {
     // A missing or unreadable bookmark just starts at home.
   }

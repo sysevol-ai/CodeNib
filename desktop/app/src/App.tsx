@@ -12,7 +12,7 @@ import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { FileView } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
-import { ImpactView, MapView, WalkthroughView } from "@/components/app/AnalysisViews";
+import { ArchitectureView } from "@/components/app/ArchitectureView";
 import { ModeSwitch, Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -55,16 +55,15 @@ function PageScreen({
     page || docs.find((doc) => doc.path === "README.md")?.id || pages.find((p) => p.id === "overview")?.id || pages[0]?.id || "";
   const title =
     docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
-  const label = { page: "", map: "Map", impact: "Impact", walkthrough: "Walkthrough", files: "" }[mode];
   const isDoc = pageId.startsWith("doc--");
   // A file is opened from the repository's tree in the sidebar, where the
   // Wiki's pages sit in the folders they explain; there is no Files view.
   const showFile = mode === "files" && !!file;
-  const modes: Mode[] = isDoc || showFile ? [] : ["page", "map", "impact", "walkthrough"];
+  const modes: Mode[] = isDoc || showFile ? [] : ["map", "page"];
   const other = checkouts[repo]?.find((c) => c.key === checkout);
   const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
-    showFile ? [...head, ...file!.split("/")] : label ? [...head, title, label] : [...head, title];
+    showFile ? [...head, ...file!.split("/")] : mode === "map" ? [...head, "Architecture"] : [...head, title];
   return (
     <>
       <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
@@ -88,9 +87,11 @@ function PageScreen({
             onReview={(task) => go({ kind: "review", repo, task })}
           />
         )}
-        {mode === "map" && <MapView repo={repo} pageId={pageId} />}
-        {mode === "impact" && <ImpactView repo={repo} pageId={pageId} />}
-        {mode === "walkthrough" && <WalkthroughView repo={repo} pageId={pageId} />}
+        {mode === "map" && (
+          <div className="view">
+            <ArchitectureView repo={repo} />
+          </div>
+        )}
       </ScrollArea>
       )}
     </>
@@ -167,11 +168,7 @@ function Shell() {
         <AppSidebar />
         <SidebarResizer {...sidebar} />
         <main className="window-main">
-          {(view.kind === "page" ||
-            view.kind === "map" ||
-            view.kind === "impact" ||
-            view.kind === "walkthrough" ||
-            view.kind === "files") && (
+          {(view.kind === "page" || view.kind === "map" || view.kind === "files") && (
             <PageScreen
               repo={view.repo}
               page={view.page}
