@@ -68,6 +68,51 @@ def task_permission_mode() -> str:
     return explicit or ("auto" if task_shell() else "acceptEdits")
 
 
+#: Claude Code events that carry the parallel-agent board (``codenib work``).
+_WORK_HOOKS = {
+    "SessionStart": ("session-start", None),
+    "UserPromptSubmit": ("prompt", None),
+    "PreToolUse": ("pre-edit", "Edit|Write|MultiEdit"),
+    "PostToolUse": ("post-tool", "Bash|Edit|Write|MultiEdit|Read|Grep|Glob"),
+    "Stop": ("stop", None),
+}
+
+
+def work_hooks_settings() -> Optional[str]:
+    """``--settings`` JSON that runs ``codenib work``'s hooks; None when off.
+
+    A change then sees what agents in the repository's other worktrees, and
+    on peer machines, are changing, gets their notes, and is seen by them,
+    as a Claude Code session with the CodeNib plugin is.
+    ``CODENIB_TASK_WORK_HOOKS=0`` leaves them out.
+    """
+
+    if os.environ.get("CODENIB_TASK_WORK_HOOKS", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return None
+    import shlex
+    import sys
+
+    prefix = [sys.executable, "-m", "codenib", "work", "hook"]
+    path = os.environ.get("PYTHONPATH")
+    if path:
+        prefix = ["env", f"PYTHONPATH={path}"] + prefix
+    hooks: Dict[str, Any] = {}
+    for name, (event, matcher) in _WORK_HOOKS.items():
+        command = shlex.join(prefix + [event, "--agent", "claude"])
+        entry: Dict[str, Any] = {
+            "hooks": [{"type": "command", "command": command, "timeout": 30}]
+        }
+        if matcher:
+            entry["matcher"] = matcher
+        hooks[name] = [entry]
+    return json.dumps({"hooks": hooks}, separators=(",", ":"))
+
+
 # Agents running now, by working directory: a change has a worktree of its own.
 _LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
 _LIVE_LOCK = threading.Lock()
@@ -498,6 +543,9 @@ class ClaudeCode(_ProcessAgent):
         ]
         if edit:
             argv += ["--permission-mode", task_permission_mode()]
+            settings = work_hooks_settings()
+            if settings:
+                argv += ["--settings", settings]
         if self.model:
             argv += ["--model", self.model]
         if self.max_budget_usd:
