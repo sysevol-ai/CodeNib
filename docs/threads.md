@@ -188,6 +188,10 @@ originals, 51%, for about a hundredth of the cost, but is sure less often: it
 said "likely a duplicate" only 37 times, 70% of them right, and said it of 3%
 of the unmarked issues.
 
+The judge can only name an issue that search shows it, so keep matching by
+meaning on when you judge. Shown the ten closest issues by words alone
+(`--words-only`), Jev named 35% of the originals instead of 51%.
+
 ??? note "How this was measured"
     Duplicate pairs come from GitHub's "marked as duplicate" events and from
     maintainer comments that name the original ("duplicate of #N", "tracked
@@ -223,7 +227,12 @@ of the unmarked issues.
     wrong about as often as Sonnet's. The floors were chosen on these same
     issues; from 0.9 it would have said likely 50 times, 62% of them right.
     The share of originals Jev named differed from Sonnet's by −8 to +3
-    points (95% bootstrap interval).
+    points (95% bootstrap interval). Shown the top ten by words alone, which
+    held the original for 44% of the duplicates instead of 67%, Jev named 10
+    to 23 points fewer originals (95% bootstrap interval). It named 21
+    originals only when search matched by meaning, and one only when it did
+    not. Its "likely" claims barely changed: 34 instead of 37, 74% of them
+    right.
 
 ### When an agent comes back
 
