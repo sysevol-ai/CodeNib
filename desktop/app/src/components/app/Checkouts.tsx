@@ -181,7 +181,7 @@ function CheckoutMenu({
                       : `The Wiki is now built on ${checkoutLabel(c)}. Notes stay on the other machine, in its .codenib/.`,
                   );
                   await refreshRepos();
-                  go({ kind: "page", repo: r.path, page: "" });
+                  go({ kind: "map", repo: r.path, page: "" });
                 })
                 .catch((e) => toast.error(message(e)))
             }
@@ -199,7 +199,7 @@ function CheckoutMenu({
                   .then(() => {
                     toast(`Removed the worktree. The branch ${c.branch ?? ""} stays.`);
                     refresh();
-                    go({ kind: "page", repo: repo.path, page: "" });
+                    go({ kind: "map", repo: repo.path, page: "" });
                   })
                   .catch((e) => {
                     const text = message(e);

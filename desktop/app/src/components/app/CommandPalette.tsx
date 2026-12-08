@@ -82,7 +82,7 @@ export function CommandPalette() {
                 onSelect={() => {
                   close();
                   open(r.path);
-                  go({ kind: "page", repo: r.path, page: "" });
+                  go({ kind: "map", repo: r.path, page: "" });
                 }}
               >
                 <FolderGit2 />

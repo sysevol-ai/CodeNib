@@ -55,6 +55,10 @@ export interface WikiProgress {
   writing: boolean;
   pages: string[];
   written: string[];
+  /** Every page is being written in the background ("write all pages"). */
+  write_all?: boolean;
+  /** A coding agent writes this Wiki's pages, so a page can be asked for. */
+  can_write?: boolean;
 }
 
 /** True while an agent is still writing some of a repository's pages. */
@@ -112,6 +116,8 @@ interface Store {
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
   refreshNotes: (path: string) => Promise<void>;
+  /** Turn writing every page in the background on or off. */
+  setWriteAll: (path: string, on: boolean) => Promise<void>;
   loadFiles: (path: string) => Promise<void>;
   call: <T>(path: string, method: string, apiPath: string, body?: unknown) => Promise<T>;
   /** The add-a-repository dialog, when it is open. */
@@ -239,6 +245,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const patchData = useCallback((path: string, patch: Partial<RepoData>) => {
     setData((all) => ({ ...all, [path]: { ...all[path], ...patch } }));
   }, []);
+
+  const setWriteAll = useCallback(
+    async (path: string, on: boolean) => {
+      const d = dataRef.current[path];
+      const write = repoPath(d, "/wiki/write-all");
+      const progressPath = repoPath(d, "/wiki-progress");
+      if (!write || !progressPath) return;
+      await backend.api(path, "POST", write, { on });
+      const progress = await backend.api<WikiProgress>(path, "GET", progressPath);
+      patchData(path, { progress, progressAt: Date.now() });
+    },
+    [patchData],
+  );
 
   const refreshNotes = useCallback(
     async (path: string) => {
@@ -481,8 +500,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
       // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
       const asked = launch ? list.find((r) => r.path === launch) : undefined;
-      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
-      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
+      if (asked) setView({ kind: "map", repo: asked.path, page: "" });
+      const shown: View = asked ? { kind: "map", repo: asked.path, page: "" } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at
@@ -618,7 +637,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
         void refreshCheckouts(added.path);
         toast(`${added.name} is already in CodeNib. This checkout joins it and shows how it differs from its Wiki.`);
-        go({ kind: "page", repo: added.path, page: "", checkout: path });
+        go({ kind: "map", repo: added.path, page: "", checkout: path });
         return;
       }
       setRepos((all) => [...all.filter((r) => r.path !== path), added]);
@@ -629,7 +648,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         delete next[path];
         return next;
       });
-      go({ kind: "page", repo: path, page: "" });
+      go({ kind: "map", repo: path, page: "" });
     },
     [go, refreshCheckouts],
   );
@@ -671,6 +690,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      setWriteAll,
       loadFiles,
       call,
       adding,
@@ -711,6 +731,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      setWriteAll,
       loadFiles,
       call,
       adding,

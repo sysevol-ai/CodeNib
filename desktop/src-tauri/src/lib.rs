@@ -560,6 +560,9 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
     let runner = runner(app, &search).ok_or("CodeNib is not available in this app")?;
     let (port, api_port) = (free_port()?, free_port()?);
     let mut command = runner.command(&search);
+    // Pages are written when the person asks for one, or all of them once
+    // they turn on "write all pages" (the API's switch), not at every start.
+    command.env("CODENIB_WIKI_PREWARM", "0");
     command
         .arg("wiki")
         .arg(&repo)

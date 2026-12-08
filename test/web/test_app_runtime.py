@@ -2742,6 +2742,8 @@ def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
     monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
     monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
     monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    # A hosted Wiki never spends an agent unasked.
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: False)
 
     state = asyncio.run(web_app.architecture_map("repo"))
     assert state == {"status": "none", "available": True}
@@ -2767,3 +2769,38 @@ def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
     }
     web_app._ARCHITECTURE_JOBS.pop("repo")
     assert asyncio.run(web_app.architecture_map("repo"))["status"] == "ready"
+
+
+def test_a_local_wiki_draws_its_architecture_unasked_once(monkeypatch):
+    import threading
+
+    calls = []
+    done = threading.Event()
+
+    class Builder:
+        def cached_architecture(self):
+            return None
+
+        def write_architecture(self):
+            calls.append(1)
+            done.set()
+            raise RuntimeError("Claude Code is signed out")
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: True)
+
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
+    assert done.wait(5)
+    for _ in range(100):
+        if web_app._ARCHITECTURE_JOBS["repo"].get("error"):
+            break
+        threading.Event().wait(0.02)
+    # A failed drawing is not started again unasked: it waits for "Try again".
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "failed",
+        "error": "Claude Code is signed out",
+    }
+    assert calls == [1]

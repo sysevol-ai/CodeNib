@@ -7,7 +7,7 @@
     name: r.name,
     analysis: true,
     generate: false,
-    writer: null,
+    writer: r.writer || null,
     remote: r.remote || null,
     status: "ready",
     error: "",

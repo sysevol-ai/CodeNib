@@ -1836,11 +1836,113 @@ def _written_pages(builder) -> dict:
     return {"writing": True, "pages": ids, "written": written}
 
 
+_PAGE_WRITER = None
+
+
+def _page_writer():
+    global _PAGE_WRITER
+    if _PAGE_WRITER is None:
+        from .page_writer import PageWriter
+
+        _PAGE_WRITER = PageWriter()
+    return _PAGE_WRITER
+
+
+def _wiki_state_dir(bundle) -> "Path | None":
+    """The repository's own state directory, for its Wiki settings."""
+
+    repo_dir = getattr(getattr(bundle, "entry", None), "repo_dir", None)
+    if not repo_dir:
+        return None
+    from ..paths import repo_state_dir
+
+    return repo_state_dir(repo_dir)
+
+
+def _start_page_writer(repo_id: str) -> bool:
+    """Write every unwritten page of the repository in the background."""
+
+    from .page_writer import page_order
+
+    def pages() -> list:
+        with _pinned_bundle(repo_id) as bundle:
+            builder = _wiki(repo_id, bundle)
+            tree_of = getattr(builder, "cached_page_tree", None)
+            tree = (tree_of() if callable(tree_of) else None) or builder.page_tree()
+            return page_order(tree)
+
+    def written(page_id: str) -> bool:
+        with _pinned_bundle(repo_id) as bundle:
+            builder = _wiki(repo_id, bundle)
+            cached = getattr(builder, "cached_page", None)
+            return callable(cached) and cached(page_id) is not None
+
+    def write(page_id: str) -> None:
+        with _pinned_bundle(repo_id) as bundle:
+            _wiki(repo_id, bundle).page(page_id)
+
+    return _page_writer().start(repo_id, pages, written, write)
+
+
+def _agent_writes_pages(builder) -> bool:
+    """Whether a coding agent writes this Wiki's pages, so they can be asked for."""
+
+    return callable(getattr(builder, "cached_page", None)) and callable(
+        getattr(builder, "earlier_page", None)
+    )
+
+
 @app.get("/api/repos/{repo_id}/wiki-progress")
 async def wiki_progress(repo_id: str) -> dict:
+    """Which pages are written, and whether all of them are being written.
+
+    Pages are written when the person asks for one; with ``write_all`` on, a
+    writer works through the rest in the background (``page_writer``).
+    """
+
+    from .page_writer import write_all_enabled
+
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-        return await _run_pinned_thread(_written_pages, builder)
+        progress = await _run_pinned_thread(_written_pages, builder)
+        state = _wiki_state_dir(bundle)
+    write_all = bool(state is not None and write_all_enabled(state))
+    if write_all and _agent_writes_pages(builder):
+        # Resume after a restart; a running writer is left alone.
+        _start_page_writer(repo_id)
+    return {
+        **progress,
+        "write_all": write_all,
+        "writing": bool(progress.get("writing"))
+        and (write_all or _page_writer().running(repo_id)),
+        "can_write": _agent_writes_pages(builder),
+    }
+
+
+@app.post("/api/repos/{repo_id}/wiki/write-all")
+async def wiki_write_all(repo_id: str, body: dict, request: Request) -> dict:
+    """Turn on or off writing every page in the background.
+
+    It spends the person's own agent, so only a local Wiki's session may ask.
+    """
+
+    from .page_writer import save_write_all
+
+    _require_local_session(request)
+    on = bool((body or {}).get("on"))
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+        state = _wiki_state_dir(bundle)
+    if state is None or not _agent_writes_pages(builder):
+        raise HTTPException(
+            status_code=409, detail="No coding agent writes this Wiki's pages"
+        )
+    save_write_all(state, on)
+    if on:
+        _start_page_writer(repo_id)
+    else:
+        _page_writer().stop(repo_id)
+    return {"write_all": on}
 
 
 @app.get("/api/repos/{repo_id}/wiki/{page_id}")
@@ -2389,26 +2491,23 @@ async def architecture_map(repo_id: str) -> dict:
         return {"status": "ready", "map": found}
     if job.get("error"):
         return {"status": "failed", "error": job["error"]}
-    return {
-        "status": "none",
-        "available": callable(getattr(builder, "write_architecture", None)),
-    }
+    available = callable(getattr(builder, "write_architecture", None))
+    if available and _local_wiki():
+        # The Architecture is the repository's first view: draw it unasked,
+        # once, on the person's agent. A failed drawing waits for "Try again".
+        return _start_architecture(repo_id, builder.write_architecture)
+    return {"status": "none", "available": available}
 
 
-@app.post("/api/repos/{repo_id}/architecture")
-async def draw_architecture_map(repo_id: str, request: Request) -> dict:
-    """Have the person's agent read the repository and draw its map.
+def _local_wiki() -> bool:
+    """A Wiki the person runs for themself, whose agent it may use."""
 
-    It runs in the background on their own plan, so only a local Wiki's
-    session may start it; one drawing per repository at a time.
-    """
+    return wiki_annotations.enabled() and not wiki_annotations.hosted_enabled()
 
-    _require_local_session(request)
-    with _pinned_bundle(repo_id) as bundle:
-        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-    write = getattr(builder, "write_architecture", None)
-    if not callable(write):
-        raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
+
+def _start_architecture(repo_id: str, write) -> dict:
+    """Draw the map in the background; one drawing per repository at a time."""
+
     with _ARCHITECTURE_LOCK:
         job = _ARCHITECTURE_JOBS.get(repo_id)
         if job and not job.get("error"):
@@ -2428,6 +2527,23 @@ async def draw_architecture_map(repo_id: str, request: Request) -> dict:
 
     threading.Thread(target=draw, name="codenib-architecture", daemon=True).start()
     return {"status": "drawing", "started": started}
+
+
+@app.post("/api/repos/{repo_id}/architecture")
+async def draw_architecture_map(repo_id: str, request: Request) -> dict:
+    """Have the person's agent read the repository and draw its map.
+
+    It runs in the background on their own plan, so only a local Wiki's
+    session may start it; one drawing per repository at a time.
+    """
+
+    _require_local_session(request)
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+    write = getattr(builder, "write_architecture", None)
+    if not callable(write):
+        raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
+    return _start_architecture(repo_id, write)
 
 
 def _card_line(bundle) -> str:
