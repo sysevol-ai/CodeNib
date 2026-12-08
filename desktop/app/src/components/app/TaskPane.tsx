@@ -17,6 +17,7 @@ import {
   TerminalSquare,
   Trash2,
   UserRound,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import { agentName, mergedNote, taskNeed, taskTitle, type Task, type TaskEvent }
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
+import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
@@ -326,16 +328,13 @@ function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
   );
 }
 
-interface DiffHunk {
-  path: string;
-  added: number;
-  deleted: number;
-}
+type DiffHunk = Hunk;
 
 /** The files a task changed so far, from its worktree's diff. */
 function useChangedFiles(repo: string, base: string | null, running: boolean) {
   const { call } = useStore();
   const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
+  const [hunks, setHunks] = useState<DiffHunk[]>([]);
   useEffect(() => {
     if (!base) return;
     let alive = true;
@@ -351,6 +350,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean) {
             by.set(h.path, f);
           }
           setFiles([...by.values()]);
+          setHunks(r.hunks ?? []);
         })
         .catch(() => alive && setFiles((was) => was ?? []));
     void load();
@@ -361,7 +361,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean) {
       window.clearInterval(timer);
     };
   }, [repo, base, running, call]);
-  return files;
+  return { files, hunks };
 }
 
 /** One line for a task on the page it was started from: what it is doing
@@ -405,7 +405,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const [busy, setBusy] = useState(false);
   const source = checkouts[repo]?.find((c) => c.kind === "source");
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
-  const files = useChangedFiles(repo, task?.kind === "change" ? base : null, running);
+  const { files, hunks } = useChangedFiles(repo, task?.kind === "change" ? base : null, running);
+  // A changed file opens beside the steps, so the work stays in view.
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => setShown(null), [taskId]);
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
@@ -437,6 +440,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       aria-label="The task"
       onKeyDown={(e) => {
         // Esc stops the agent, as in a terminal.
+        if (e.key === "Escape" && shown) {
+          e.preventDefault();
+          setShown(null);
+          return;
+        }
         if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
           e.preventDefault();
           void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
@@ -462,7 +470,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           )}
         </span>
       </header>
-      <div className="tv-body">
+      <div className={cn("tv-body", shown && "has-file")}>
         <div className="tv-log">
           <StepList
             className="tv-events"
@@ -514,6 +522,34 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             )}
           </form>
         </div>
+        {shown && (
+          <section className="tv-file-pane" aria-label={`What changed in ${shown}`}>
+            <header className="tv-file-head">
+              <span className="mono tv-file-path" title={shown}>
+                {shown}
+              </span>
+              {checkout && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => go({ kind: "files", repo, page: "", file: shown, checkout })}
+                  title="Open the whole file in the task's worktree"
+                >
+                  Open the file
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => setShown(null)} aria-label="Close" title="Close (Esc)">
+                <X />
+              </Button>
+            </header>
+            <div className="tv-file-body">
+              {hunks.filter((h) => h.path === shown).map((h) => (
+                <HunkDiff key={h.id} hunk={h} />
+              ))}
+              {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
+            </div>
+          </section>
+        )}
         <aside className="tv-side" aria-label="What it changed">
           {task.kind === "change" && (
             <section className="tv-files">
@@ -526,12 +562,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 <ul>
                   {files.map((f) => (
                     <li key={f.path}>
-                      <span className="mono tv-path" title={f.path}>
-                        {f.path}
-                      </span>
-                      <span className="tv-count">
-                        <span className="is-add">+{f.added}</span> <span className="is-del">−{f.deleted}</span>
-                      </span>
+                      <button
+                        type="button"
+                        className={cn("tv-file", shown === f.path && "is-on")}
+                        aria-pressed={shown === f.path}
+                        onClick={() => setShown(shown === f.path ? null : f.path)}
+                        title={`Show what changed in ${f.path}`}
+                      >
+                        <span className="mono tv-path">{f.path}</span>
+                        <span className="tv-count">
+                          <span className="is-add">+{f.added}</span> <span className="is-del">−{f.deleted}</span>
+                        </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -577,6 +619,17 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
                 <GitPullRequest />
                 Pull request
+              </Button>
+            )}
+            {checkout && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                title="The Wiki and files of the task's worktree"
+              >
+                <BookOpen />
+                Browse its worktree
               </Button>
             )}
             {checkout && (

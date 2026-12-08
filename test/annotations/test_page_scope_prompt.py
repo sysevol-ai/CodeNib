@@ -120,3 +120,13 @@ def test_writing_an_answer_into_a_design_carries_the_whole_answer(
     # The decision is at the end of a long answer: it still reaches the agent.
     assert "Delete the open question." in prompt
     assert "change only the design document and build nothing" in prompt
+
+
+def test_a_new_task_is_about_the_whole_repository(tmp_path: Path) -> None:
+    store = AnnotationStore(tmp_path)
+    task = store.create(kind="change", text="Add a --version flag.", on={})
+
+    prompt = build_prompt([task], store, lambda page_id: PAGE)
+
+    assert "About the repository as a whole, not one page." in prompt
+    assert "Add a --version flag." in prompt

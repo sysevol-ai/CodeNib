@@ -299,7 +299,13 @@ def build_prompt(
         design = design_path(page) if annotation.kind == "change" else ""
         if design and design not in designs:
             designs.append(design)
-        where = f"Page {title!r}" if title else "The Wiki"
+        if title:
+            where = f"Page {title!r}"
+        elif on_code:
+            where = "The Wiki"
+        else:
+            # Started as a new task, not from a page or lines of a file.
+            where = "About the repository as a whole, not one page"
         if design:
             where += f" (the design document {design})"
         heading = (section or {}).get("heading") or annotation.on.get("section")

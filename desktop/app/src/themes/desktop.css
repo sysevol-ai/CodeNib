@@ -3128,6 +3128,72 @@ button.sb-service:hover {
   grid-template-columns: minmax(0, 1fr) 300px;
 }
 
+/* A changed file opens between the steps and the file list. */
+.tv-body.has-file {
+  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr) 280px;
+}
+
+.tv-file-pane {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border-left: 1px solid var(--line-soft);
+}
+
+.tv-file-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.tv-file-path {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.tv-file-body {
+  overflow: auto;
+  padding: 12px 16px 24px;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.tv-file-body .diff {
+  margin: 0;
+}
+
+.tv-file {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tv-file:hover {
+  background: var(--hover);
+}
+
+.tv-file.is-on {
+  background: var(--nib-soft);
+  box-shadow: 0 0 0 1px var(--nib-line);
+}
+
 .tv-log {
   min-height: 0;
   display: grid;
@@ -3380,4 +3446,186 @@ button.sb-service:hover {
   margin-top: 2px;
   font-size: 12px;
   color: var(--muted-ink);
+}
+
+/* ---------- sidebar tasks ---------- */
+.sb-task {
+  gap: 6px;
+}
+
+.sb-task .status-mark {
+  flex: none;
+}
+
+.sb-task-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-task-age {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+
+/* ---------- new task ---------- */
+.new-task {
+  max-width: 640px;
+  display: grid;
+  gap: 12px;
+}
+
+.nt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.seg-option {
+  padding: 3px 10px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.seg-option.is-on {
+  color: var(--ink);
+  background: var(--nib-soft);
+  box-shadow: 0 0 0 1px var(--nib-line);
+}
+
+.nt-box {
+  position: relative;
+}
+
+.nt-box textarea {
+  min-height: 120px;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.nt-mentions {
+  margin: 4px 0 0;
+  max-height: 232px;
+  overflow: auto;
+  padding: 4px;
+  list-style: none;
+  background: var(--popover);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.nt-mention {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.nt-mention.is-on {
+  background: var(--nib-soft);
+}
+
+.nt-mention-name {
+  font-family: var(--font-mono);
+}
+
+.nt-mention-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.btn-keys {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 4px;
+  opacity: 0.7;
+}
+
+/* ---------- keyboard shortcuts ---------- */
+.shortcuts {
+  max-width: 520px;
+}
+
+.shortcuts-list {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.shortcuts-list dt {
+  color: var(--ink);
+}
+
+.shortcuts-list dd {
+  margin: 0;
+  display: inline-flex;
+  gap: 3px;
+  justify-self: end;
+}
+
+.shortcuts-group {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+
+/* ---------- command palette ---------- */
+.palette-file {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.palette-dir,
+.palette-wait {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-ink);
+}
+
+.palette-wait {
+  padding: 8px 16px;
+}
+
+.palette-task {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-keys {
+  display: inline-flex;
+  gap: 2px;
 }

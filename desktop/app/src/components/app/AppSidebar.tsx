@@ -22,9 +22,11 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
-import { agentName, taskNeed, threadNeeds, type Task } from "@/lib/model";
+import { agentName, ago, taskNeed, taskTitle, threadNeeds, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { CheckoutList } from "./Checkouts";
 import { RepoFiles } from "./RepoFiles";
@@ -78,6 +80,70 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
   return null;
 }
 
+/** How many tasks the sidebar lists under a repository before "All in Inbox". */
+const TASKS_SHOWN = 6;
+
+/** A repository's tasks, the way an agent workspace lists its threads: the
+ *  ones working or waiting for you first, then the latest; each opens its
+ *  steps, changes and worktree in the task view. */
+function RepoTasks({ repo }: { repo: RepoView }) {
+  const { data, view, go, setNewTask } = useStore();
+  const d = data[repo.path];
+  const tasks = d?.notes?.tasks ?? [];
+  const annotations = d?.notes?.annotations ?? [];
+  const order = { working: 0, needs: 1, failed: 2, done: 3 } as const;
+  const sorted = tasks
+    .filter((t) => t.status !== "rejected")
+    .map((t) => ({ t, need: taskNeed(t, annotations) }))
+    .sort((a, b) => order[a.need] - order[b.need] || b.t.created.localeCompare(a.t.created));
+  const shown = sorted.slice(0, TASKS_SHOWN);
+  const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
+  return (
+    <>
+      <li className="co-head">
+        <span>Tasks</span>
+        <button
+          type="button"
+          className="co-add"
+          title="New task (⌘N)"
+          aria-label="New task"
+          onClick={() => setNewTask({ repo: repo.path })}
+        >
+          <Plus />
+        </button>
+      </li>
+      {shown.length === 0 && (
+        <li className="sb-note">
+          <button type="button" className="sb-link" onClick={() => setNewTask({ repo: repo.path })}>
+            Start one
+          </button>
+        </li>
+      )}
+      {shown.map(({ t, need }) => (
+        <SidebarMenuSubItem key={t.id}>
+          <SidebarMenuSubButton
+            isActive={current === t.id}
+            onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
+            className="sb-task"
+            title={taskTitle(t, annotations)}
+          >
+            <StatusMark status={need} />
+            <span className="sb-task-name">{taskTitle(t, annotations)}</span>
+            <span className="sb-task-age">{ago(t.started || t.created)}</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      ))}
+      {sorted.length > TASKS_SHOWN && (
+        <li className="sb-note">
+          <button type="button" className="sb-link" onClick={() => go({ kind: "inbox" })}>
+            All {sorted.length} in Inbox
+          </button>
+        </li>
+      )}
+    </>
+  );
+}
+
 function RepoTree({ repo }: { repo: RepoView }) {
   const { data, view, open, lines, restart } = useStore();
   const d = data[repo.path];
@@ -127,6 +193,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
               </li>
             )}
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
+            {repo.status === "ready" && <RepoTasks repo={repo} />}
             {repo.status === "ready" && <CheckoutList repo={repo} />}
             {repo.status === "ready" && d?.tree && <RepoFiles repo={repo} />}
           </SidebarMenuSub>
