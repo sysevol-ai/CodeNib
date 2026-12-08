@@ -280,6 +280,10 @@ def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
     return attempt
 
 
+#: ``session`` of ``new:<uuid>`` starts a saved session with that id.
+NEW_SESSION = "new:"
+
+
 def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
     """Claude Code's session flags, and the id a new session will have.
 
@@ -288,6 +292,11 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
 
     if session is None:
         return ["--no-session-persistence"], ""
+    if session.startswith(NEW_SESSION):
+        # A new session whose id the caller chose, so it can be resumed even
+        # when this process does not live to record it.
+        fresh = session[len(NEW_SESSION) :]
+        return ["--session-id", fresh], fresh
     if session:
         return ["--resume", session], session
     fresh = str(uuid.uuid4())
@@ -339,7 +348,10 @@ class _ProcessAgent:
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         env.update(
             self._extra_env(
-                system=system, schema=schema, session=session_id, resume=bool(session)
+                system=system,
+                schema=schema,
+                session=session_id,
+                resume=bool(session) and not session.startswith(NEW_SESSION),
             )
         )
         stream = ClaudeStream()
@@ -525,6 +537,9 @@ class Codex:
         )
 
         attempt = _write_prompt(log_dir, system, prompt)
+        if session and session.startswith(NEW_SESSION):
+            # Codex names its own threads; the id is known once it starts.
+            session = ""
         command = executable()
         sandbox = "workspace-write" if edit else "read-only"
         env = agent_env()

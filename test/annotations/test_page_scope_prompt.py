@@ -87,3 +87,35 @@ def test_a_change_on_a_design_records_its_choices_and_tests_itself(
     assert "Building from a design" not in build_prompt(
         [plain], store, lambda page_id: guide
     )
+
+
+def test_writing_an_answer_into_a_design_carries_the_whole_answer(
+    tmp_path: Path,
+) -> None:
+    store = AnnotationStore(tmp_path)
+    design = _doc("docs/design/resolver.md")
+    asked = store.create(
+        kind="question", text="Slugs: GitHub's rules?", on={"page": design["id"]}
+    )
+    long_answer = (
+        "Use GitHub's rules. " + "Reason. " * 150 + "Delete the open question."
+    )
+    answer = store.create(
+        kind="answer",
+        text=long_answer,
+        on=asked.on,
+        reply_to=asked.id,
+        author="agent",
+    )
+    record = store.create(
+        kind="change",
+        text="Write what this thread settled into this document. Build nothing yet.",
+        on=asked.on,
+        reply_to=answer.id,
+    )
+
+    prompt = build_prompt([record], store, lambda page_id: design)
+
+    # The decision is at the end of a long answer: it still reaches the agent.
+    assert "Delete the open question." in prompt
+    assert "change only the design document and build nothing" in prompt

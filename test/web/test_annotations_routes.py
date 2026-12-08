@@ -19,8 +19,7 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent(
-    """
+AGENT = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -31,8 +30,7 @@ AGENT = textwrap.dedent(
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """
-)
+    """)
 
 
 @pytest.fixture
@@ -231,7 +229,12 @@ def test_an_interrupted_task_is_marked_failed(client: TestClient, repo: Path) ->
     question = AnnotationStore(repo).create(
         kind="question", text="Why?", on={"page": "math"}
     )
-    task = dispatch(repo, [question.id])  # dispatched, never started: a restart
+    task = dispatch(repo, [question.id])
+    # Running when the server stopped: a question has no session to resume.
+    # (A task still waiting starts again; a change resumes its session.)
+    from codenib.annotations.tasks import TaskStore
+
+    TaskStore(repo).update(task.id, status="running")
     state = client.get("/api/repos/calc/annotations").json()
     (stale,) = [t for t in state["tasks"] if t["id"] == task.id]
     assert stale["status"] == "failed" and "interrupted" in stale["error"]

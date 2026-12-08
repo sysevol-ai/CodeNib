@@ -54,4 +54,50 @@ def test_missing_pytest_names_the_interpreter():
         "pytest", "/usr/bin/python3: No module named pytest\n", 1, "/usr/bin/python3"
     )
 
-    assert summary == "pytest is not installed for this Python (/usr/bin/python3)"
+    assert summary.startswith(
+        "pytest is not installed for this Python (/usr/bin/python3); "
+        "this checkout has no .venv."
+    )
+    in_venv = checks._summary(
+        "pytest", "No module named pytest\n", 1, "/r/.venv/bin/python"
+    )
+    assert in_venv == "pytest is not installed for this Python (/r/.venv/bin/python)"
+
+
+def test_without_an_environment_or_pytest_uv_runs_the_tests(tmp_path, monkeypatch):
+    worktree = tmp_path / "wt"
+    (worktree / "tests").mkdir(parents=True)
+    (worktree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    (worktree / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    python = _python_at(tmp_path / "bin")
+    uv = _python_at(tmp_path / "bin", "uv")
+    monkeypatch.setenv("PATH", str(python.parent))
+    monkeypatch.setattr(checks, "_has_pytest", lambda program: False)
+
+    argv, env, label = checks.detect(worktree, tmp_path / "repo", tmp_path / "run")
+
+    assert label == "pytest"
+    assert argv[:6] == [
+        str(uv),
+        "run",
+        "--isolated",
+        "--no-project",
+        "--with",
+        "pytest",
+    ]
+    assert argv[6:9] == ["--with-editable", ".", "python"]
+    assert argv[9:11] == ["-m", "pytest"]
+
+
+def test_a_python_with_pytest_runs_the_tests_itself(tmp_path, monkeypatch):
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / "test_x.py").write_text("def test_x():\n    pass\n")
+    python = _python_at(tmp_path / "bin")
+    _python_at(tmp_path / "bin", "uv")
+    monkeypatch.setenv("PATH", str(python.parent))
+    monkeypatch.setattr(checks, "_has_pytest", lambda program: True)
+
+    argv, _, _ = checks.detect(worktree, tmp_path / "repo", tmp_path / "run")
+
+    assert argv[:3] == [str(python), "-m", "pytest"]

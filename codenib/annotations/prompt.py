@@ -230,6 +230,8 @@ DESIGN_CHANGE = """\
 {designs} {verb} a design: the code follows it, and the design is where the \
 project records what the code should be. For each change asked on one:
 
+- When they ask only to write decisions into the design, change only the \
+design document and build nothing; the rest of this list is for building.
 - Build what the design describes. Where it is silent and you had to choose \
 (a format, an edge case, a name, a limit), choose, and write each choice into \
 the design document itself, in the section it belongs to and in the design's \
@@ -352,7 +354,8 @@ def build_prompt(
                 "Earlier in this thread:\n"
                 + "\n".join(
                     f"- {'agent' if a.author == 'agent' else 'person'} ({a.kind}): "
-                    + _clip(_squash(a.text), 800)
+                    # An answer is what a later change builds on: keep it whole.
+                    + _clip(_squash(a.text), 4000 if a.author == "agent" else 800)
                     for a in thread
                 )
             )

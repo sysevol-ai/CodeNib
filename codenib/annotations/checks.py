@@ -10,7 +10,8 @@ result on the task:
 
 - Python (a ``test_*.py`` or ``*_test.py`` file, or a ``conftest.py``):
   ``python -m pytest``, with the checkout's own virtual environment when it
-  has one;
+  has one; a checkout with none, whose Python has no pytest, runs it through
+  ``uv`` in a throwaway environment (pytest plus the project, if it is one);
 - Go (``go.mod``): ``go test ./...``;
 - Rust (``Cargo.toml``): ``cargo test``.
 
@@ -74,6 +75,17 @@ def _bundled_bin() -> Optional[Path]:
     return None
 
 
+def _person_path() -> str:
+    """PATH without CodeNib.app's own bin folder."""
+
+    bundled = _bundled_bin()
+    return os.pathsep.join(
+        folder
+        for folder in os.environ.get("PATH", "").split(os.pathsep)
+        if not (bundled and folder and Path(folder).resolve() == bundled)
+    )
+
+
 def _python(repo: Path) -> str:
     """The checkout's own interpreter when it has a virtual environment,
     otherwise the first Python on PATH that is not CodeNib.app's own."""
@@ -82,17 +94,51 @@ def _python(repo: Path) -> str:
         candidate = repo / folder / "bin" / "python"
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
-    bundled = _bundled_bin()
-    search = os.pathsep.join(
-        folder
-        for folder in os.environ.get("PATH", "").split(os.pathsep)
-        if not (bundled and folder and Path(folder).resolve() == bundled)
-    )
+    search = _person_path()
     return (
         shutil.which("python3", path=search)
         or shutil.which("python", path=search)
         or "python3"
     )
+
+
+def _has_pytest(python: str) -> bool:
+    """Whether this interpreter can import pytest."""
+
+    try:
+        return (
+            subprocess.run(
+                [python, "-c", "import pytest"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            ).returncode
+            == 0
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _uv_pytest(worktree: Path) -> Optional[List[str]]:
+    """``uv run`` of pytest in a throwaway environment, when uv is installed:
+    pytest, and the project itself when the checkout is a package. Nothing
+    is written into the worktree (``--isolated``)."""
+
+    uv = shutil.which("uv", path=_person_path())
+    if not uv:
+        return None
+    argv = [uv, "run", "--isolated", "--no-project", "--with", "pytest"]
+    if (worktree / "pyproject.toml").is_file() or (worktree / "setup.py").is_file():
+        argv += ["--with-editable", "."]
+    return argv + ["python"]
+
+
+def _in_virtualenv(program: str) -> bool:
+    """Whether this interpreter is a checkout's own (``.venv`` or ``venv``)."""
+
+    return any(part in (".venv", "venv") for part in Path(program).parts)
 
 
 def detect(
@@ -111,9 +157,13 @@ def detect(
         return ["go", "test", "./..."], {"GOFLAGS": "-count=1"}, "go test ./..."
     if _has_python_tests(worktree):
         python = _python(repo)
+        program = [python]
+        if not _in_virtualenv(python) and not _has_pytest(python):
+            # A new checkout often has no environment yet: uv can make one.
+            program = _uv_pytest(worktree) or program
         return (
-            [python, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
-            {"PYTHONDONTWRITEBYTECODE": "1"},
+            [*program, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+            {"PYTHONDONTWRITEBYTECODE": "1", "UV_NO_PROGRESS": "1"},
             "pytest",
         )
     return None
@@ -128,7 +178,15 @@ def _summary(label: str, output: str, code: int, program: str = "") -> str:
                 return match.group(1)
         if "No module named pytest" in output:
             where = f" ({program})" if program else ""
-            return f"pytest is not installed for this Python{where}"
+            summary = f"pytest is not installed for this Python{where}"
+            if not _in_virtualenv(program):
+                # The checkout has no environment of its own: say how to make one.
+                summary += (
+                    "; this checkout has no .venv. Make one with its test "
+                    "dependencies (e.g. `uv venv && uv pip install -e '.[dev]'`) "
+                    "and the next change's tests run there"
+                )
+            return summary
     if label == "cargo test":
         results = [line for line in lines if line.startswith("test result:")]
         if results:

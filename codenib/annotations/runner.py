@@ -41,10 +41,11 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .agents import Agent, AgentRun, add_usage
+from .agents import NEW_SESSION, Agent, AgentRun, add_usage
 from .checks import run_checks
 from .events import EVENTS_FILE, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
@@ -266,15 +267,21 @@ def dispatch(
     *,
     agent: str = "claude-code",
     state: Optional[Path] = None,
+    wait: bool = False,
 ) -> Task:
-    """Make one task of these annotations and mark them dispatched."""
+    """Make one task of these annotations and mark them dispatched.
+
+    With another task queued or running, it is refused, unless ``wait``: then
+    it is made ``queued`` all the same, for the caller to run once the other
+    one is done (tasks of one repository run one at a time).
+    """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     ids = list(dict.fromkeys(annotation_ids))
     if not ids:
         raise AnnotationError("select at least one annotation to dispatch")
     with store.lock:
-        if tasks.active() is not None:
+        if not wait and tasks.active() is not None:
             raise AnnotationError("a task is already running; wait for it to finish")
         annotations = [store.get(i) for i in ids]
         for annotation in annotations:
@@ -293,6 +300,104 @@ def dispatch(
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
+
+
+def _near(annotation: Annotation, task: Task, inputs: Sequence[Annotation]) -> bool:
+    """Whether a change request is about what an open change already touches:
+    the same page or document, the same file, or (for code) the same folder."""
+
+    on = annotation.on or {}
+    page = str(on.get("page") or "")
+    path = str(on.get("path") or "")
+    if page and any(str((a.on or {}).get("page") or "") == page for a in inputs):
+        return True
+    if not path:
+        return False
+    touched = [
+        str(item.get("path") if isinstance(item, dict) else item)
+        for item in (task.diff or {}).get("files") or []
+    ]
+    if path in touched:
+        return True
+    folder = str(Path(path).parent)
+    code = Path(path).suffix.lower() not in (".md", ".markdown", ".rst", ".mdx")
+    return (
+        code
+        and folder not in ("", ".")
+        and any(str(Path(other).parent) == folder for other in touched)
+    )
+
+
+def route_change(
+    repo: Path, annotation_id: str, *, state: Optional[Path] = None
+) -> Optional[Task]:
+    """The open change a new change request belongs with, if any.
+
+    Related requests go to one agent session in one worktree: no second
+    worktree to make, and no two branches editing the same lines to merge.
+    Only a change that finished and waits for review, whose worktree and
+    agent session are still there, nothing of it applied and no pull request
+    opened, takes another request; the most recent near one wins.
+    """
+
+    store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
+    annotation = store.get(annotation_id)
+    if annotation.kind != "change" or annotation.author != "human":
+        return None
+    if annotation.status not in DISPATCHABLE or tasks.active() is not None:
+        return None
+    for task in reversed(tasks.list()):
+        if task.kind != "change" or task.status != "needs_review":
+            continue
+        if not task.session or task.pull_request or (task.diff or {}).get("accepted"):
+            continue
+        worktree = own_worktree(repo, task)
+        if worktree is None or not worktree.is_dir():
+            continue
+        inputs = []
+        for input_id in task.inputs:
+            try:
+                inputs.append(store.get(input_id))
+            except AnnotationError:
+                continue
+        if _near(annotation, task, inputs):
+            return task
+    return None
+
+
+def attach_change(
+    repo: Path, task_id: str, annotation_id: str, *, state: Optional[Path] = None
+) -> str:
+    """Add a change request to an open change; the message for its agent."""
+
+    store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
+    annotation = store.get(annotation_id)
+    with store.lock:
+        task = tasks.get(task_id)
+        tasks.update(task.id, inputs=[*task.inputs, annotation.id])
+        store.update(annotation.id, status="dispatched", task=task.id)
+    on = annotation.on or {}
+    where = str(on.get("section") or on.get("path") or on.get("page") or "")
+    quote = str(on.get("quote") or "").strip()
+    # The request comes first: its first line becomes the commit subject.
+    lines = [annotation.text.strip()]
+    if where:
+        lines.append(f"(A further change request, on {where}.)")
+    if quote:
+        lines.append("> " + quote[:600].replace("\n", "\n> "))
+    return "\n\n".join(lines)
+
+
+def detach_change(
+    repo: Path, task_id: str, annotation_id: str, *, state: Optional[Path] = None
+) -> None:
+    """Undo ``attach_change``: the request waits to be sent on its own."""
+
+    store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
+    with store.lock:
+        task = tasks.get(task_id)
+        tasks.update(task.id, inputs=[i for i in task.inputs if i != annotation_id])
+        store.update(annotation_id, status="draft", task="")
 
 
 def _match_results(
@@ -686,6 +791,14 @@ def run_task(
                 )
         emit = _emitter(tasks, task.id, events, (cwd, repo), label)
         session: Optional[str] = "" if keep else None
+        # An agent that takes a chosen session id (Claude Code) has it recorded
+        # before it starts: if CodeNib stops mid-run, the next start resumes
+        # this session in this worktree.
+        names_session = keep and bool(getattr(agent, "session_flags", False))
+        if names_session:
+            fresh = str(uuid.uuid4())
+            session = f"{NEW_SESSION}{fresh}"
+            tasks.update(task.id, session=fresh)
         results: Dict[str, Dict[str, Any]] = {}
         usage: Dict[str, Any] = {}
         last_error = ""
@@ -698,15 +811,25 @@ def run_task(
                     "below. Handle only these, and return one result for each."
                 )
             doing = "editing a worktree" if edit else "reading the code"
+            # Say why there is a second try: a run that timed out or lost its
+            # connection is not "answering what it missed".
+            why = (
+                f"failed ({last_error})"
+                if last_error
+                else f"left {len(pending)} without a result"
+            )
+            retry = f"The first try {why}; {label} is trying once more"
             tasks.update(
                 task.id,
                 attempts=attempt,
-                progress=(
-                    f"{label} is {doing}"
-                    if attempt == 1
-                    else f"{label} is answering the {len(pending)} it missed"
-                ),
+                progress=f"{label} is {doing}" if attempt == 1 else retry,
             )
+            if attempt == 2 and emit is not None:
+                try:
+                    emit({"kind": "text", "text": retry})
+                    emit.flush()
+                except Exception:  # noqa: BLE001 - the log is a view
+                    log.exception("could not record the retry")
             prompt = build_prompt(
                 pending, store, page_lookup, repo_name=repo_name, retry_note=note
             )
@@ -725,6 +848,11 @@ def run_task(
                 # The retry continues the same session.
                 session = run.session
                 tasks.update(task.id, session=session)
+            elif names_session:
+                # Nothing started under that id; a retry starts afresh.
+                fresh = str(uuid.uuid4())
+                session = f"{NEW_SESSION}{fresh}"
+                tasks.update(task.id, session=fresh)
             _record_end(emit, run)
             usage = add_usage(usage, run.usage)
             last_error = run.error
