@@ -331,14 +331,6 @@ type ArchState =
   | { status: "failed"; error: string }
   | { status: "none"; available?: boolean };
 
-const ROLE_HUE: Record<ArchComponent["role"], string> = {
-  entry: "var(--area-1)",
-  interface: "var(--area-2)",
-  core: "var(--area-3)",
-  support: "var(--area-4)",
-  storage: "var(--area-5)",
-  external: "var(--area-none)",
-};
 
 function Clock({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -351,7 +343,7 @@ function Clock({ since }: { since: number }) {
 }
 
 /** The repository's architecture as Claude Code drew it and CodeNib checked it. */
-function ArchitectureMap({ repo }: { repo: string }) {
+function ArchitectureMap({ repo, onReady }: { repo: string; onReady?: (ready: boolean) => void }) {
   const { call, data, go, view: shown } = useStore();
   const d = data[repo];
   const path = repoPath(d, "/architecture");
@@ -384,6 +376,7 @@ function ArchitectureMap({ repo }: { repo: string }) {
   };
 
   const map = state?.status === "ready" ? state.map : null;
+  useEffect(() => onReady?.(!!map), [map, onReady]);
 
   if (error) return <p className="view-sub">The architecture could not be read: {error}</p>;
   if (!state) return null;
@@ -450,6 +443,167 @@ const NODE_H = 44;
 const ROW_GAP = 64;
 const NODE_GAP = 20;
 
+type ArchLayout = {
+  at: Map<string, { x: number; y: number; row: number }>;
+  nodeW: number;
+  paths: { l: ArchLink; d: string }[];
+  main: Set<string>;
+  height: number;
+};
+
+const linkKey = (l: ArchLink) => `${l.source}>${l.target}`;
+
+/** Where each part and line goes. The map reads top to bottom: a part sits
+ *  under the parts that call it, and only the downward lines no longer path
+ *  already says are drawn. Lines back up, across a row or already implied
+ *  show when a part is pointed at. */
+function layoutArch(map: ArchMap, drawn: ArchLink[], width: number): ArchLayout {
+  const layers = [...new Set(map.components.map((c) => c.layer))].sort((a, b) => a - b);
+  const rowOf = new Map<string, number>();
+  for (const c of map.components) rowOf.set(c.id, layers.indexOf(c.layer));
+
+  // Downward lines, minus those a longer downward path already makes.
+  const down = drawn.filter((l) => rowOf.get(l.target)! > rowOf.get(l.source)!);
+  const next = new Map<string, string[]>();
+  for (const l of down) next.set(l.source, [...(next.get(l.source) ?? []), l.target]);
+  const reaches = (from: string, to: string, skip: ArchLink) => {
+    const seen = new Set<string>();
+    const stack = (next.get(from) ?? []).filter((t) => !(from === skip.source && t === skip.target));
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (id === to) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      stack.push(...(next.get(id) ?? []));
+    }
+    return false;
+  };
+  const kept = down.filter((l) => !reaches(l.source, l.target, l));
+  // Each part keeps one line in: from the caller on a main flow, else the
+  // nearest row, else the one with the most calls. The default map is a tree.
+  const flowed = new Set(map.flows.flatMap((f) => f.steps.slice(1).map((t, i) => `${f.steps[i]}>${t}`)));
+  const rank = (l: ArchLink) =>
+    (flowed.has(linkKey(l)) ? 0 : 1000) +
+    (rowOf.get(l.target)! - rowOf.get(l.source)!) * 100 +
+    (l.evidence === "verified" ? 0 : 50) -
+    Math.min(49, l.calls ?? 0);
+  const best = new Map<string, ArchLink>();
+  for (const l of kept) if (!best.has(l.target) || rank(l) < rank(best.get(l.target)!)) best.set(l.target, l);
+  const main = new Set([...best.values()].map(linkKey));
+
+  // Rows follow the tree: a part sits one row under the part it hangs from,
+  // so no default line skips a row. A part that hangs from nothing keeps
+  // the top row if it calls something, else the row of its layer.
+  const order = [...map.components].sort((a, b) => a.layer - b.layer).map((c) => c.id);
+  const callsOut = new Set([...best.values()].map((l) => l.source));
+  const depth = new Map<string, number>();
+  for (const id of order) {
+    const up = best.get(id);
+    depth.set(id, up ? (depth.get(up.source) ?? 0) + 1 : callsOut.has(id) ? 0 : rowOf.get(id)!);
+  }
+  const levels = [...new Set(depth.values())].sort((a, b) => a - b);
+  // A row wider than the pane wraps onto the next line.
+  const gap = width < 760 ? 12 : NODE_GAP;
+  const fits = Math.max(1, Math.floor((width + gap) / (88 + gap)));
+  const rows = levels.flatMap((lv) => {
+    const all = order.filter((id) => depth.get(id) === lv);
+    const lines = Math.ceil(all.length / fits);
+    const per = Math.ceil(all.length / lines);
+    return Array.from({ length: lines }, (_, i) => all.slice(i * per, (i + 1) * per));
+  });
+  rows.forEach((row, r) => row.forEach((id) => rowOf.set(id, r)));
+  const widest = Math.max(1, ...rows.map((r) => r.length));
+  const nodeW = Math.max(88, Math.min(196, (width - (widest - 1) * gap) / widest));
+  const pitch = nodeW + gap;
+
+  // Order each row by where its neighbours are, sweeping down and up.
+  const shown = drawn.filter((l) => main.has(linkKey(l)));
+  const nbrs = (id: string, r: number) =>
+    shown.flatMap((l) => (l.source === id ? [l.target] : l.target === id ? [l.source] : [])).filter((n) => rowOf.get(n) === r);
+  const x = new Map<string, number>();
+  const place = (row: string[], want: (id: string) => number) => {
+    // Keep the order, each at least a pitch from the last, nearest what it wants.
+    const xs = row.map(want);
+    for (let i = 1; i < xs.length; i++) xs[i] = Math.max(xs[i], xs[i - 1] + pitch);
+    const over = xs.length ? xs[xs.length - 1] + nodeW - width : 0;
+    if (over > 0) for (let i = 0; i < xs.length; i++) xs[i] -= over;
+    for (let i = xs.length - 2; i >= 0; i--) xs[i] = Math.min(xs[i], xs[i + 1] - pitch);
+    const under = xs.length ? -xs[0] : 0;
+    if (under > 0) for (let i = 0; i < xs.length; i++) xs[i] += under;
+    row.forEach((id, i) => x.set(id, xs[i]));
+  };
+  const centred = (row: string[]) => (id: string) => (width - row.length * pitch + gap) / 2 + row.indexOf(id) * pitch;
+  rows.forEach((row) => place(row, centred(row)));
+  const mean = (ids: string[], fallback: number) => (ids.length ? ids.reduce((a, id) => a + x.get(id)!, 0) / ids.length : fallback);
+  for (let pass = 0; pass < 4; pass++) {
+    const downward = pass % 2 === 0;
+    const order = downward ? rows.map((_, r) => r).slice(1) : rows.map((_, r) => r).reverse().slice(1);
+    for (const r of order) {
+      const from = downward ? r - 1 : r + 1;
+      const row = rows[r];
+      row.sort((a, b) => mean(nbrs(a, from), x.get(a)!) - mean(nbrs(b, from), x.get(b)!));
+      place(row, (id) => mean(nbrs(id, from), x.get(id)!));
+    }
+  }
+  // Centre the whole drawing.
+  const lo = Math.min(...[...x.values()]);
+  const hi = Math.max(...[...x.values()]) + nodeW;
+  const shift = (width - (hi - lo)) / 2 - lo;
+  const at = new Map<string, { x: number; y: number; row: number }>();
+  for (const [id, r] of rowOf) at.set(id, { x: x.get(id)! + shift, y: r * (NODE_H + ROW_GAP), row: r });
+
+  // Spread the lines that leave or enter one side of a part along it.
+  const ends = new Map<string, ArchLink[]>();
+  const sides = drawn.map((l) => {
+    const a = at.get(l.source)!;
+    const b = at.get(l.target)!;
+    const from = b.row < a.row ? "top" : "bottom";
+    const to = b.row > a.row ? "top" : "bottom";
+    for (const [id, s] of [[l.source, from], [l.target, to]] as const)
+      ends.set(`${id}:${s}`, [...(ends.get(`${id}:${s}`) ?? []), l]);
+    return { l, a, b, from, to } as const;
+  });
+  const port = (id: string, s: string, l: ArchLink) => {
+    // Only the lines shown by default share a side; a lit one takes the middle.
+    const list = (ends.get(`${id}:${s}`) ?? []).filter((q) => main.has(linkKey(q)));
+    const box = at.get(id)!;
+    if (!list.includes(l)) return box.x + nodeW / 2;
+    list.sort((p, q) => at.get(p.source === id ? p.target : p.source)!.x - at.get(q.source === id ? q.target : q.source)!.x);
+    return box.x + nodeW * (0.25 + (0.5 * (list.indexOf(l) + 1)) / (list.length + 1));
+  };
+  const paths = sides.map(({ l, a, b, from, to }) => {
+    const x1 = port(l.source, from, l);
+    const x2 = port(l.target, to, l);
+    const y1 = from === "top" ? a.y : a.y + NODE_H;
+    const y2 = to === "top" ? b.y : b.y + NODE_H;
+    if (a.row === b.row) {
+      const y = y1 + 36;
+      return { l, d: `M${x1},${y1} C${x1},${y} ${x2},${y} ${x2},${y2}` };
+    }
+    // A line that skips a row passes beside the parts in it.
+    const points: [number, number][] = [[x1, y1]];
+    const step = b.row > a.row ? 1 : -1;
+    for (let r = a.row + step; r !== b.row; r += step) {
+      const y = r * (NODE_H + ROW_GAP) + NODE_H / 2;
+      let px = x1 + ((x2 - x1) * (y - y1)) / (y2 - y1);
+      for (const box of [...at.values()].filter((q) => q.row === r))
+        if (px > box.x - 10 && px < box.x + nodeW + 10)
+          px = px - box.x < box.x + nodeW - px ? box.x - gap / 2 : box.x + nodeW + gap / 2;
+      points.push([px, y]);
+    }
+    points.push([x2, y2]);
+    let d = `M${x1},${y1}`;
+    for (let i = 1; i < points.length; i++) {
+      const [xa, ya] = points[i - 1];
+      const [xb, yb] = points[i];
+      const h = (yb - ya) / 2;
+      d += ` C${xa},${ya + h} ${xb},${yb - h} ${xb},${yb}`;
+    }
+    return { l, d };
+  });
+  return { at, nodeW, paths, main, height: rows.length * (NODE_H + ROW_GAP) - ROW_GAP + 40 };
+}
+
 /** Layers top to bottom, names only; the lines Claude Code drew, solid where
  *  the index records the calls. Select a part to read about it. */
 function ArchDiagram({
@@ -477,104 +631,11 @@ function ArchDiagram({
   }, []);
 
   const drawn = useMemo(() => map.links.filter((l) => l.evidence !== "recorded"), [map]);
-  const layout = useMemo(() => {
-    const layers = [...new Set(map.components.map((c) => c.layer))].sort((a, b) => a - b);
-    const rows = layers.map((layer) => map.components.filter((c) => c.layer === layer));
-    const widest = Math.max(1, ...rows.map((r) => r.length));
-    const nodeW = Math.max(120, Math.min(200, (width - (widest - 1) * NODE_GAP) / widest));
-    const at = new Map<string, { x: number; y: number; row: number }>();
-    rows.forEach((row, r) => {
-      // Order a row under the parts it talks to, so lines cross less.
-      if (r > 0) {
-        const pull = (c: ArchComponent) => {
-          const xs = drawn
-            .filter((l) => l.source === c.id || l.target === c.id)
-            .map((l) => at.get(l.source === c.id ? l.target : l.source)?.x)
-            .filter((x): x is number => x !== undefined);
-          return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : width / 2;
-        };
-        row.sort((a, b) => pull(a) - pull(b));
-      }
-      const total = row.length * nodeW + (row.length - 1) * NODE_GAP;
-      row.forEach((c, i) =>
-        at.set(c.id, { x: (width - total) / 2 + i * (nodeW + NODE_GAP), y: r * (NODE_H + ROW_GAP), row: r }),
-      );
-    });
-    // Spread the lines leaving or entering one side of a part along it.
-    const ends = new Map<string, ArchLink[]>();
-    const side = (id: string, s: "top" | "bottom", l: ArchLink) => ends.set(`${id}:${s}`, [...(ends.get(`${id}:${s}`) ?? []), l]);
-    const sides = drawn.map((l) => {
-      const a = at.get(l.source)!;
-      const b = at.get(l.target)!;
-      const down = b.row > a.row;
-      const up = b.row < a.row;
-      const from = up ? "top" : "bottom";
-      const to = down ? "top" : "bottom";
-      side(l.source, from, l);
-      side(l.target, to, l);
-      return { l, a, b, from, to } as const;
-    });
-    const port = (id: string, s: string, l: ArchLink) => {
-      const list = [...(ends.get(`${id}:${s}`) ?? [])].sort((p, q) => {
-        const xp = at.get(p.source === id ? p.target : p.source)!.x;
-        const xq = at.get(q.source === id ? q.target : q.source)!.x;
-        return xp - xq;
-      });
-      const i = list.indexOf(l);
-      const box = at.get(id)!;
-      return box.x + nodeW * (0.2 + (0.6 * (i + 1)) / (list.length + 1));
-    };
-    const paths = sides.map(({ l, a, b, from, to }) => {
-      const x1 = port(l.source, from, l);
-      const x2 = port(l.target, to, l);
-      const y1 = from === "top" ? a.y : a.y + NODE_H;
-      const y2 = to === "top" ? b.y : b.y + NODE_H;
-      if (a.row === b.row) {
-        const y = y1 + 36;
-        return { l, d: `M${x1},${y1} C${x1},${y} ${x2},${y} ${x2},${y2}` };
-      }
-      // A line that skips a layer goes beside the parts in it, not behind them.
-      const points: [number, number][] = [[x1, y1]];
-      const step = b.row > a.row ? 1 : -1;
-      for (let r = a.row + step; r !== b.row; r += step) {
-        const y = r * (NODE_H + ROW_GAP) + NODE_H / 2;
-        const t = (y - y1) / (y2 - y1);
-        let x = x1 + (x2 - x1) * t;
-        for (const box of [...at.values()].filter((q) => q.row === r)) {
-          if (x > box.x - 10 && x < box.x + nodeW + 10)
-            x = x - box.x < box.x + nodeW - x ? box.x - NODE_GAP / 2 : box.x + nodeW + NODE_GAP / 2;
-        }
-        points.push([x, y]);
-      }
-      points.push([x2, y2]);
-      let d = `M${x1},${y1}`;
-      for (let i = 1; i < points.length; i++) {
-        const [xa, ya] = points[i - 1];
-        const [xb, yb] = points[i];
-        const h = (yb - ya) / 2;
-        d += ` C${xa},${ya + h} ${xb},${yb - h} ${xb},${yb}`;
-      }
-      return { l, d };
-    });
-    // A busy map shows its backbone: the main flows, and lines between
-    // neighbouring layers. The rest appear when a part is pointed at.
-    const key = (l: ArchLink) => `${l.source}>${l.target}`;
-    const flowed = new Set(map.flows.flatMap((f) => f.steps.slice(1).map((t, i) => `${f.steps[i]}>${t}`)));
-    let main = new Set(drawn.map(key));
-    if (drawn.length > map.components.length * 1.3) {
-      main = new Set(
-        drawn.filter((l) => flowed.has(key(l)) || Math.abs(at.get(l.source)!.row - at.get(l.target)!.row) === 1).map(key),
-      );
-      if (main.size > map.components.length * 1.3) main = new Set(drawn.filter((l) => flowed.has(key(l))).map(key));
-    }
-    return { at, nodeW, paths, main, height: rows.length * (NODE_H + ROW_GAP) - ROW_GAP + 40 };
-  }, [map, drawn, width]);
-
+  const layout = useMemo(() => layoutArch(map, drawn, width), [map, drawn, width]);
   const focus = hover ?? selected;
   const touches = (l: ArchLink) => !!focus && (l.source === focus || l.target === focus);
   const part = map.components.find((c) => c.id === selected) ?? null;
   const named = (id: string) => map.components.find((c) => c.id === id)?.name ?? id;
-  const verified = drawn.filter((l) => l.evidence === "verified").length;
 
   return (
     <section className="arch-diagram" aria-label="Architecture diagram" ref={wrap}>
@@ -610,7 +671,7 @@ function ArchDiagram({
               key={c.id}
               type="button"
               className={cn("arch-node", c.role === "external" && "is-external", selected === c.id && "is-on")}
-              style={{ "--hue": ROLE_HUE[c.role], left: p.x, top: p.y, width: layout.nodeW, height: NODE_H } as CSSProperties}
+              style={{ left: p.x, top: p.y, width: layout.nodeW, height: NODE_H }}
               onClick={() => setSelected(selected === c.id ? null : c.id)}
               onMouseEnter={() => setHover(c.id)}
               onMouseLeave={() => setHover(null)}
@@ -638,16 +699,14 @@ function ArchDiagram({
           </>
         ) : (
           <>
-            <span className="arch-key" /> calls found in the code ({verified} of {drawn.length})
+            <span className="arch-key" /> calls found in the code
             <span className="arch-key is-inferred" /> Claude Code's reading only
-            {layout.main.size < drawn.length && (
-              <> · {drawn.length - layout.main.size} more lines show when you point at a part</>
-            )}
+            {layout.main.size < drawn.length && <> · point at a part to see all {drawn.length} lines</>}
           </>
         )}
       </p>
       {part && (
-        <div className="arch-detail" style={{ "--hue": ROLE_HUE[part.role] } as CSSProperties}>
+        <div className="arch-detail">
           <div className="arch-detail-head">
             <strong>{part.name}</strong>
             <span className="arch-detail-role">{part.role}</span>
@@ -693,6 +752,8 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
   const changedFiles = new Set(changed?.files ?? []);
   const d = data[repo];
   const name = repos.find((r) => r.path === repo)?.name ?? "";
+  const [hasArch, setHasArch] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
   const outline = useFetch<{
     available: boolean;
     areas: { id: string; title: string; symbols: number; files: number }[];
@@ -773,17 +834,31 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outline.value, modules.value, derived, name, pageId, ofFile, outlineIds.join(","), modulePages.length, changed]);
 
+  // The repository's own Map leads with its architecture; once there is one,
+  // the file map waits behind a line. A page's Map is about that page.
+  const top = pageId === "overview";
+  const arch = top && <ArchitectureMap repo={repo} onReady={setHasArch} />;
+  const folded = top && hasArch && !filesOpen;
+  if (folded)
+    return (
+      <div className="view">
+        {arch}
+        <button type="button" className="link-button arch-files" onClick={() => setFilesOpen(true)}>
+          Show the file map: the largest files and the calls between them
+        </button>
+      </div>
+    );
   if (outline.loading || (!outline.value?.available && modules.loading))
     return (
       <div className="view">
-        <ArchitectureMap repo={repo} />
+        {arch}
         <Empty title="Map.">Reading the index…</Empty>
       </div>
     );
   if (!view)
     return (
       <div className="view">
-        <ArchitectureMap repo={repo} />
+        {arch}
         <Empty title="Map.">
           {modules.error || "This repository has no symbol graph yet. Add it again with Build analysis tools on."}
         </Empty>
@@ -791,8 +866,8 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
     );
   return (
     <div className="view">
-      <ArchitectureMap repo={repo} />
-      <h1 className="view-title">
+      {arch}
+      <h1 className={cn("view-title", hasArch && top && "arch-files-title")}>
         Map. <span className="two-tone">{view.title}</span>
       </h1>
       <p className="view-sub">
