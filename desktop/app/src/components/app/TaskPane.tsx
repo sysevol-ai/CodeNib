@@ -14,6 +14,7 @@ import {
   GitPullRequest,
   MessageSquare,
   PencilLine,
+  Square,
   TerminalSquare,
   Trash2,
   UserRound,
@@ -23,7 +24,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { backend, message } from "@/lib/backend";
-import { agentName, mergedNote, taskNeed, taskTitle, type TaskEvent } from "@/lib/model";
+import { agentName, mergedNote, taskNeed, taskTitle, type Task, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
@@ -271,6 +272,38 @@ export function StepList({
   );
 }
 
+/** How long the agent has been at it, as a terminal session shows. */
+function Elapsed({ since }: { since?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const start = since ? Date.parse(since) : NaN;
+  if (Number.isNaN(start)) return null;
+  const s = Math.max(0, Math.round((now - start) / 1000));
+  return <span className="mono tp-clock">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}</span>;
+}
+
+/** The repository's tests as CodeNib ran them after the agent. */
+function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
+  const [open, setOpen] = useState(false);
+  if (!checks.status || checks.status === "none") return null;
+  const ok = checks.status === "passed";
+  return (
+    <div className={cn("tp-checks", ok ? "is-ok" : "is-bad")}>
+      <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        {ok ? <CircleCheck /> : <AlertTriangle />}
+        <span>
+          {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
+        </span>
+        {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
+      </button>
+      {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
+    </div>
+  );
+}
+
 export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: string; checkout: string }) {
   const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
   const d = data[repo];
@@ -308,13 +341,36 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
     }, `Sent to ${agentName(task.agent)}`);
 
   return (
-    <section className={cn("task-pane", open && "is-open")} aria-label="The task in this worktree">
+    <section
+      className={cn("task-pane", open && "is-open")}
+      aria-label="The task in this worktree"
+      onKeyDown={(e) => {
+        // Esc stops the agent, as in a terminal.
+        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
+          e.preventDefault();
+          void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+        }
+      }}
+    >
       <button type="button" className="tp-head" onClick={() => setOpen(!open)} aria-expanded={open}>
         {open ? <ChevronDown /> : <ChevronRight />}
         <StatusMark status={need} />
         <span className="tp-title">{taskTitle(task, annotations)}</span>
         <span className="tp-sub">
-          {agentName(task.agent)} · {running ? task.progress || "Working" : need === "needs" ? "Waiting for your review" : task.status.replace("_", " ")}
+          {agentName(task.agent)} ·{" "}
+          {running
+            ? task.progress || "Working"
+            : task.error === "stopped by you"
+              ? "Stopped"
+              : need === "needs"
+                ? "Waiting for your review"
+                : task.status.replace("_", " ")}
+          {task.status === "running" && (
+            <>
+              {" · "}
+              <Elapsed since={task.started} />
+            </>
+          )}
         </span>
       </button>
       {open && (
@@ -325,6 +381,7 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
             running={running}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />
+          {task.checks && !running && <Checks checks={task.checks} />}
           <form
             className="tp-compose"
             onSubmit={(e) => {
@@ -346,9 +403,23 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
                 }
               }}
             />
-            <Button type="submit" size="sm" disabled={running || busy || !text.trim() || task.kind !== "change"}>
-              Send
-            </Button>
+            {task.status === "running" && task.kind === "change" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                title="Stop the agent (Esc). What it changed so far stays here."
+                onClick={() => void act(() => call(repo, "POST", `${base}/stop`), "Stopped")}
+              >
+                <Square />
+                Stop
+              </Button>
+            ) : (
+              <Button type="submit" size="sm" disabled={running || busy || !text.trim() || task.kind !== "change"}>
+                Send
+              </Button>
+            )}
           </form>
           <div className="tp-actions">
             {task.status === "needs_review" && (

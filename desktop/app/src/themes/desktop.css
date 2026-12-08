@@ -430,103 +430,9 @@ body {
   margin-top: 12px;
 }
 
-/* ---------- map on any repository: boxes in a grid, calls drawn under them */
-.map-grid {
-  position: relative;
-  display: grid;
-  gap: 56px 48px;
-  padding: 16px 0 8px;
-  max-width: 1040px;
-}
-
-.map-grid .map-area {
-  position: relative;
-  z-index: 1;
-  min-height: 72px;
-  min-width: 0;
-}
-
-.map-grid .map-area-title code {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 .pg-section {
   margin-top: 40px;
   max-width: 1040px;
-}
-
-/* ---------- routed area map ---------- */
-.area-map {
-  position: relative;
-  margin-top: 8px;
-}
-
-.area-head {
-  position: absolute;
-  top: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.area-head-title {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--ink);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.area-head-meta {
-  color: var(--muted-ink);
-  white-space: nowrap;
-}
-
-.area-map .map-links {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-}
-
-.map-route {
-  fill: none;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  opacity: 0.85;
-  transition: opacity 140ms ease;
-}
-
-.map-route.is-dim {
-  opacity: 0.12;
-}
-
-.area-map .map-area {
-  position: absolute;
-  z-index: 1;
-  box-sizing: border-box;
-}
-
-.map-area-name {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.area-map .map-area-title {
-  min-width: 0;
-  max-width: 100%;
 }
 
 /* ---------- segmented choices (add dialog tabs, page writer) ---------- */
@@ -886,10 +792,6 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
-[data-unwritten="yes"] .area-mark {
-  opacity: 0.45;
-}
-
 .page-wait h2 {
   display: flex;
   align-items: center;
@@ -941,69 +843,6 @@ button.sb-service:hover {
   border-color: var(--nib-line);
   background: var(--nib-soft);
   color: var(--nib);
-}
-
-/* ---------- walkthrough words ---------- */
-.walk-overview {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 720px;
-  font-size: 16px;
-  line-height: 26px;
-  color: var(--ink-2);
-}
-
-.walk-overview p {
-  margin: 0;
-}
-
-.walk-cta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 720px;
-  margin: 4px 0 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--nib-line);
-  border-radius: 10px;
-  background: var(--nib-soft);
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--ink-2);
-}
-
-.walk-cta p {
-  margin: 0;
-}
-
-/* Only the progress line lays its mark, words and clock out in a row; a
-   sentence stays a sentence, so inline code keeps its place in it. */
-.walk-cta p.walk-cta-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.walk-clock {
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-ink);
-}
-
-.walk-text {
-  font-size: 15px;
-  line-height: 25px;
-  color: var(--ink-2);
-}
-
-.walk-text p {
-  margin: 0 0 8px;
-}
-
-.walk-recap strong {
-  color: var(--ink);
 }
 
 /* ---------- a page its writer did not finish ---------- */
@@ -1929,16 +1768,6 @@ button.sb-service:hover {
   padding-left: 8px;
 }
 
-.map-area.is-changed {
-  box-shadow: 0 0 0 2px var(--area-5);
-}
-
-.map-area.is-changed .map-area-meta::after {
-  content: " · changed here";
-  color: var(--area-5);
-  font-weight: 600;
-}
-
 /* ---- A task's pane: what the agent did, in its worktree ---------------- */
 
 .task-pane {
@@ -2087,6 +1916,62 @@ button.sb-service:hover {
 .tp-empty {
   font-size: 13px;
   color: var(--muted-ink);
+}
+
+.tp-clock {
+  color: var(--muted-ink);
+}
+
+.tp-checks {
+  margin: 8px 0 0;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tp-checks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tp-checks-head svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.tp-checks.is-ok .tp-checks-head > svg:first-child {
+  color: var(--add-fg);
+}
+
+.tp-checks.is-bad .tp-checks-head > svg:first-child {
+  color: var(--danger);
+}
+
+.tp-checks-head .tp-group-chev {
+  margin-left: auto;
+}
+
+.tp-checks-out {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-top: 1px solid var(--line-soft);
+  background: var(--code-bg);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: pre-wrap;
 }
 
 .tp-compose {
@@ -2471,7 +2356,7 @@ button.sb-service:hover {
 }
 
 .thread-steps-quiet {
-  color: var(--warn, #b7791f);
+  color: var(--danger);
   font-size: 12px;
 }
 
@@ -2647,7 +2532,7 @@ button.sb-service:hover {
   height: 24px;
   font-size: 13px;
 }
-.sb-sub .rt-row > span:not(.rt-count):not(.rt-cites) {
+.sb-sub .rt-row > span:not(.rt-count) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2673,8 +2558,7 @@ button.sb-service:hover {
 .sb-sub .rt-row[data-unwritten="yes"] {
   opacity: 0.6;
 }
-.rt-count,
-.rt-cites {
+.rt-count {
   margin-left: auto;
   flex: none;
   display: inline-flex;
@@ -2687,9 +2571,6 @@ button.sb-service:hover {
 .rt-count svg {
   width: 10px !important;
   height: 10px !important;
-}
-.rt-cites {
-  color: var(--nib);
 }
 .sb-sub .rt-changed {
   flex: none;
@@ -2762,24 +2643,14 @@ button.sb-service:hover {
 }
 
 .arch-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 16px;
-  max-width: 980px;
-  margin-bottom: 28px;
-  padding: 14px 16px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--well);
-  font-size: 13px;
-  line-height: 20px;
+  max-width: 720px;
+  font-size: 15px;
+  line-height: 24px;
   color: var(--ink-2);
 }
 
-.arch-empty p {
-  flex: 1 1 420px;
-  margin: 0;
+.arch-empty > p {
+  margin: 8px 0 20px;
 }
 
 .arch-summary {
@@ -2788,16 +2659,6 @@ button.sb-service:hover {
   font-size: 16px;
   line-height: 24px;
   color: var(--ink-2);
-}
-
-.arch-files {
-  display: block;
-  margin-top: 40px;
-  font-size: 14px;
-}
-
-.view-title.arch-files-title {
-  margin-top: 56px;
 }
 
 .arch-canvas {

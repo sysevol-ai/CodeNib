@@ -235,7 +235,7 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
   const label = c ? (c.task ? "This task's worktree" : checkoutLabel(c)) : checkout;
   const where = c?.alias ? ` on ${c.alias}` : "";
   const goPage = (id: string) =>
-    go({ kind: view.kind === "map" || view.kind === "impact" ? view.kind : "page", repo, page: id, checkout });
+    go({ kind: view.kind === "map" ? "map" : "page", repo, page: id, checkout });
   const actions = (
     <span className="cb-actions">
       <Button variant="ghost" size="sm" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>

@@ -170,6 +170,14 @@ export interface Task {
   session?: string;
   /** Set once the change was pushed and a pull request opened. */
   pull_request?: string;
+  /** The repository's tests, run in the worktree after the agent. */
+  checks?: {
+    command?: string;
+    status?: "passed" | "failed" | "error" | "timeout" | "none";
+    summary?: string;
+    output?: string;
+    seconds?: number;
+  };
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */

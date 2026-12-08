@@ -141,7 +141,6 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
               {doc && <FileText className="rt-icon" />}
               <span className={doc ? "" : "mono"}>{f.name}</span>
               {changed.has(f.path) && <RefreshCw className="rt-changed spin" aria-label="The Wiki is catching up with this file" />}
-              {f.cites > 0 && <span className="rt-cites">{f.cites}</span>}
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>,
         ];
