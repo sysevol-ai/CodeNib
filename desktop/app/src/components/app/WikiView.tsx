@@ -771,6 +771,79 @@ function PageRail({ repo, page, blocks }: { repo: string; page: Page; blocks: Md
 
 /** A page whose writer failed: say so, show what the index knows, and offer
  *  to write it again now rather than after the writer's cooldown. */
+/** A page no agent wrote for this code yet: read off the code, or an earlier
+ *  version. It is written when the person asks, about a minute of their agent. */
+function UnwrittenPage({
+  page,
+  writer,
+  canWrite,
+  writingAll,
+  onWrite,
+}: {
+  page: Page;
+  writer: string;
+  canWrite: boolean;
+  writingAll: boolean;
+  onWrite: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!busy) return;
+    setSeconds(0);
+    const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+  const changed = page.changed_files ?? [];
+  const at = page.written_at ? ` at ${page.written_at.slice(0, 8)}` : "";
+  const notice = page.draft ? (
+    <>This page is read straight from the code: its files, their main code and what calls what.</>
+  ) : changed.length > 0 ? (
+    <>
+      {writer} wrote this page{at}. Since then {changed.length === 1 ? "a file it cites has" : `${changed.length} files it cites have`}{" "}
+      changed: {changed.slice(0, 3).map((f, i) => (
+        <span key={f}>
+          {i > 0 && ", "}
+          <code>{f}</code>
+        </span>
+      ))}
+      {changed.length > 3 ? ` and ${changed.length - 3} more` : ""}.
+    </>
+  ) : (
+    <>An earlier version of CodeNib wrote this page for the same code.</>
+  );
+  const label = page.draft ? `Write this page with ${writer}` : `Write it again with ${writer}`;
+  return (
+    <div className="page-degraded page-unwritten" role="status">
+      <p>{notice}</p>
+      {busy || writingAll ? (
+        <p className="page-wait-meta">
+          <StatusMark status="working" /> {writer} is writing this page
+          {busy ? ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : ""}
+        </p>
+      ) : canWrite ? (
+        <div>
+          <Button
+            size="sm"
+            onClick={() => {
+              setBusy(true);
+              setError("");
+              onWrite()
+                .catch((e) => setError(message(e)))
+                .finally(() => setBusy(false));
+            }}
+          >
+            <PencilLine /> {label}
+          </Button>
+          <span className="page-wait-meta"> About a minute, on your {writer} plan.</span>
+        </div>
+      ) : null}
+      {error && <p className="page-wait-meta">{error}</p>}
+    </div>
+  );
+}
+
 function RewritePage({ writer, reason, onRewrite }: { writer: string; reason: string; onRewrite: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -930,7 +1003,9 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       .then((p) => {
         if (!live) return;
         setPage(p);
-        if (p.stale) {
+        // A page is written when the person asks for it ("Write this page"),
+        // unless every page is being written anyway.
+        if (p.stale && d?.progress?.write_all) {
           call<Page>(repo, "GET", path)
             .then((fresh) => live && !fresh.stale && setPage(fresh))
             .catch(() => undefined);
@@ -1225,21 +1300,18 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             <RelatedDocs repo={repo} pageId={pageId} />
           )}
           {page.stale && (
-            <div className="page-degraded page-stale" role="status">
-              <p>
-                {page.draft ? (
-                  <>
-                    <StatusMark status="working" /> {writerName} is writing this page. Until then, this draft shows its
-                    files and code, read straight from the source; the written page replaces it here.
-                  </>
-                ) : (
-                  <>
-                    <StatusMark status="working" /> An earlier CodeNib wrote this version of the page for the same
-                    code. {writerName} is writing the new one, which replaces it here when it is ready.
-                  </>
-                )}
-              </p>
-            </div>
+            <UnwrittenPage
+              page={page}
+              writer={writerName}
+              canWrite={d?.progress?.can_write !== false}
+              writingAll={Boolean(d?.progress?.write_all)}
+              onWrite={async () => {
+                const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
+                if (!path) return;
+                const fresh = await call<Page>(repo, "GET", path);
+                setPage(fresh);
+              }}
+            />
           )}
           {degraded && (
             <RewritePage

@@ -51,6 +51,21 @@ body {
   overflow-wrap: anywhere;
 }
 
+.sb-writing .sb-link {
+  margin: 0 0 0 6px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.sb-writing .sb-link:hover {
+  color: var(--ink);
+}
+
+.sb-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .sb-note.is-failed {
   color: var(--danger);
 }
@@ -866,6 +881,11 @@ button.sb-service:hover {
 
 .page-degraded strong {
   color: var(--ink);
+}
+
+.page-unwritten {
+  border-color: var(--line);
+  background: var(--well);
 }
 
 .page-degraded .page-wait-meta {

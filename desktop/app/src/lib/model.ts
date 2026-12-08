@@ -114,6 +114,10 @@ export interface Page {
   stale?: boolean;
   /** Read straight off the code while the writer works; also `stale`. */
   draft?: boolean;
+  /** For a page written at an earlier commit: the cited files changed since. */
+  changed_files?: string[];
+  /** The commit an earlier version was written at. */
+  written_at?: string;
 }
 
 export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";

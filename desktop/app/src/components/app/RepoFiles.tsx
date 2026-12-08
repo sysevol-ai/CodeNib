@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import type { RepoView } from "@/lib/backend";
 import { agentName, flattenPages } from "@/lib/model";
-import { stillWriting, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import { buildTree, pageHomes, parentsOf, type Folder } from "@/lib/tree";
 import { useAreas } from "@/lib/useAreas";
 
@@ -48,7 +48,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
   }, [files, d?.tree?.docs]);
   const follow = d?.notes?.worktree;
   const changed = new Set(follow?.state === "updating" ? follow.changed ?? [] : []);
-  const writing = stillWriting(d?.progress) ? d!.progress! : null;
+  const written = d?.progress?.pages.length ? new Set(d.progress.written) : null;
 
   // Open the folders around what is shown, keep what the person opened.
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -80,7 +80,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
   const openPage = (page: string) => go({ kind: "page", repo: repo.path, page, checkout: shownCheckout });
 
   const pageRow = (p: { id: string; title: string }, depth: number) => {
-    const unwritten = writing && !writing.written.includes(p.id);
+    const unwritten = written !== null && !written.has(p.id);
     return (
       <SidebarMenuSubItem key={`p:${p.id}`}>
         <SidebarMenuSubButton
@@ -89,7 +89,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
           onClick={() => openPage(p.id)}
           style={{ paddingLeft: 8 + depth * INDENT }}
           data-unwritten={unwritten ? "yes" : undefined}
-          title={unwritten ? `Not written yet; ${agentName(repo.writer)} writes it when you open it` : `Wiki page: ${p.title}`}
+          title={unwritten ? `Not written yet; open it to have ${agentName(repo.writer)} write it` : `Wiki page: ${p.title}`}
         >
           <BookOpen className="rt-icon" style={{ color: ofPage(p.id) }} />
           <span>{p.title}</span>
@@ -149,11 +149,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
 
   return (
     <>
-      {writing && (
-        <li className="sb-note" aria-live="polite">
-          {agentName(repo.writer)} is writing pages · {writing.written.length} of {writing.pages.length}
-        </li>
-      )}
+      <WritingNote repo={repo} />
       {overview && pageRow({ id: overview.id, title: "Overview" }, 0)}
       {strayDocs.map((doc) => (
         <SidebarMenuSubItem key={doc.id}>
@@ -180,5 +176,53 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
         </>
       )}
     </>
+  );
+}
+
+/** How many pages are written, and the switch that writes all of them.
+ *  Pages are written when the person asks for one; "Write all" spends their
+ *  agent on every page in the background, and "Stop" ends that. */
+function WritingNote({ repo }: { repo: RepoView }) {
+  const { data, setWriteAll } = useStore();
+  const [busy, setBusy] = useState(false);
+  const progress = data[repo.path]?.progress;
+  if (!progress?.can_write || !repo.writer || !progress.pages.length) return null;
+  const left = progress.pages.length - progress.written.length;
+  if (left <= 0 && !progress.write_all) return null;
+  const flip = (on: boolean) => {
+    setBusy(true);
+    void setWriteAll(repo.path, on).finally(() => setBusy(false));
+  };
+  return (
+    <li className="sb-note sb-writing" aria-live="polite">
+      {progress.write_all && left > 0 ? (
+        <>
+          {agentName(repo.writer)} is writing pages · {progress.written.length} of {progress.pages.length}
+          <button type="button" className="sb-link" disabled={busy} onClick={() => flip(false)}>
+            Stop
+          </button>
+        </>
+      ) : progress.write_all ? (
+        <>
+          All {progress.pages.length} pages written
+          <button type="button" className="sb-link" disabled={busy} onClick={() => flip(false)}>
+            Stop writing new ones
+          </button>
+        </>
+      ) : (
+        <>
+          {progress.written.length} of {progress.pages.length} pages written
+          <button
+            type="button"
+            className="sb-link"
+            disabled={busy}
+            title={`${agentName(repo.writer)} writes the other ${left} in the background, about a minute each`}
+            onClick={() => flip(true)}
+          >
+            Write all
+          </button>
+        </>
+      )}
+    </li>
   );
 }
