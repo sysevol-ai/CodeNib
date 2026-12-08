@@ -9991,3 +9991,79 @@ def test_a_page_prompt_change_keeps_the_folder_outline_and_its_page_keys(
     fresh = AgentWiki(bundle, model="fake-model", store=store)
     fresh._folder_outline_enabled = True
     assert fresh.cached_outline() == outline
+
+
+def _carry_wiki(tmp_path, commit):
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path / "repo"),
+            instance_id="owner__repo-1",
+            commit_short=commit,
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+    )
+    wiki = AgentWiki(
+        bundle, model="fake-model", store=SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    )
+    wiki._write_cache("outline", {"pages": [{"id": "runtime", "title": "Runtime"}]})
+    return wiki
+
+
+def test_a_page_written_for_one_commit_holds_while_its_files_do(tmp_path):
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / "loop.py").write_text("def run():\n    return 1\n")
+    page = {
+        "id": "runtime",
+        "title": "Runtime",
+        "markdown": "# Runtime\n\n`run` returns 1.",
+        "citations": [{"file": "loop.py", "start_line": 1, "end_line": 2}],
+        "generation": {"mode": "agent"},
+    }
+    _carry_wiki(tmp_path, "aaa111")._remember_page(page)
+
+    # A later commit that did not touch loop.py: the page is ready as it was.
+    later = _carry_wiki(tmp_path, "bbb222")
+    held = later.cached_page("runtime")
+    assert held is not None and "`run` returns 1." in held["markdown"]
+    assert not held.get("stale")
+
+    # loop.py changed: the old page shows, marked, until it is written again.
+    (tmp_path / "repo" / "loop.py").write_text("def run():\n    return 2\n")
+    changed = _carry_wiki(tmp_path, "ccc333")
+    assert changed.cached_page("runtime") is None
+    earlier = changed.earlier_page("runtime")
+    assert earlier["stale"] is True
+    assert earlier["changed_files"] == ["loop.py"]
+    assert earlier["written_at"] == "aaa111"
+
+
+def test_a_draft_or_degraded_page_is_not_kept_for_later_commits(tmp_path):
+    (tmp_path / "repo").mkdir()
+    wiki = _carry_wiki(tmp_path, "aaa111")
+    for mode in ("draft", "degraded"):
+        wiki._remember_page(
+            {"id": "runtime", "markdown": "# Runtime", "generation": {"mode": mode}}
+        )
+    assert _carry_wiki(tmp_path, "bbb222")._carried("runtime") is None
+
+
+def test_the_latest_architecture_is_kept_across_commits(tmp_path):
+    (tmp_path / "repo").mkdir()
+    first = _carry_wiki(tmp_path, "aaa111")
+    drawing = {"components": [{"name": "Loop"}], "commit": "aaa111"}
+    for entry_id in (
+        first._architecture_entry(),
+        first._latest_architecture_entry(),
+    ):
+        first._store.publish(
+            entry_id=entry_id,
+            repository_id=first._repository_id(),
+            envelope={"data": drawing},
+        )
+
+    later = _carry_wiki(tmp_path, "bbb222")
+    assert later.cached_architecture() == drawing
