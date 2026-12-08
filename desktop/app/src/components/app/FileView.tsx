@@ -1,5 +1,5 @@
-import { BookOpen, ExternalLink, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { BookOpen, ExternalLink, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, TextCursorInput, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message } from "@/lib/backend";
@@ -20,7 +20,7 @@ function lineOf(node: Node | null): number | null {
 
 /** Ask about, or change, the selected lines of a file — or the whole file —
  *  from the code itself. Near requests join one open change (see routing). */
-function FileAsk({ repo, file, pick }: { repo: string; file: string; pick: Pick | null }) {
+function FileAsk({ repo, file, pick, onEdit }: { repo: string; file: string; pick: Pick | null; onEdit?: () => void }) {
   const annotate = useAnnotate(repo);
   const [kind, setKind] = useState<"ask" | "change" | null>(null);
   const lines = pick ? (pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`) : "this file";
@@ -49,8 +49,13 @@ function FileAsk({ repo, file, pick }: { repo: string; file: string; pick: Pick 
           <Button size="sm" variant="outline" onClick={() => setKind("ask")}>
             <MessageSquareText /> Ask about {lines}
           </Button>
+          {pick && onEdit && (
+            <Button size="sm" variant="outline" onClick={onEdit} title="Edit these lines yourself, here">
+              <TextCursorInput /> Edit {lines}
+            </Button>
+          )}
           <Button size="sm" onClick={() => setKind("change")}>
-            <PencilLine /> Change {lines}
+            <PencilLine /> Have the agent change {lines}
           </Button>
           <OpenInEditor repo={repo} file={file} line={pick?.start} />
         </>
@@ -63,6 +68,113 @@ interface Pick {
   start: number;
   end: number;
   quote: string;
+}
+
+/** Edit selected lines in place, as in an editor: Apply writes them to the
+ *  file on disk (⌘S); "Send to the agent" asks the agent to make the edit,
+ *  with the person's note (⌘↩). */
+function LineEditor({
+  repo,
+  file,
+  pick,
+  original,
+  onDone,
+  onApplied,
+}: {
+  repo: string;
+  file: string;
+  pick: Pick;
+  original: string;
+  onDone: () => void;
+  onApplied: (text: string) => void;
+}) {
+  const { data, call, taskAgent } = useStore();
+  const annotate = useAnnotate(repo);
+  const [text, setText] = useState(original);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lines = pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`;
+  const changed = text !== original;
+  const apply = async () => {
+    const path = repoPath(data[repo], "/files/edit");
+    if (!path || busy || !changed) return;
+    setBusy(true);
+    try {
+      await call(repo, "POST", path, { path: file, start_line: pick.start, end_line: pick.end, expect: original, text });
+      onApplied(text);
+      toast(`Saved ${lines} of ${file.split("/").pop()}`);
+      onDone();
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async () => {
+    if (busy || (!changed && !note.trim())) return;
+    setBusy(true);
+    try {
+      const ask = [
+        note.trim() || `Make this edit to ${lines}.`,
+        changed ? `\nThe edit I want for ${lines}:\n\n\`\`\`\n${text}\n\`\`\`` : "",
+      ].join("\n");
+      await annotate(
+        "change",
+        ask,
+        { path: file, start_line: pick.start, end_line: pick.end, quote: original.slice(0, 400) },
+        undefined,
+        taskAgent,
+      );
+      toast("Sent. Review the change from the Inbox.");
+      onDone();
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onDone();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      void apply();
+    } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void send();
+    }
+  };
+  return (
+    <div className="line-editor" onKeyDown={keys}>
+      <div className="le-head">Editing {lines}</div>
+      <textarea
+        className="le-code mono"
+        value={text}
+        spellCheck={false}
+        autoFocus
+        rows={Math.min(24, Math.max(2, text.split("\n").length + 1))}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <input
+        className="le-note"
+        placeholder="Add a note for the agent (optional)"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      <div className="le-acts">
+        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void send()} disabled={busy || (!changed && !note.trim())}>
+          Send to the agent <kbd className="le-kbd">⌘↩</kbd>
+        </Button>
+        <Button size="sm" onClick={() => void apply()} disabled={busy || !changed}>
+          Apply <kbd className="le-kbd">⌘S</kbd>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 const PAGE = 1000;
@@ -177,6 +289,7 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   const [error, setError] = useState("");
   const [upTo, setUpTo] = useState(PAGE);
   const [pick, setPick] = useState<Pick | null>(null);
+  const [editing, setEditing] = useState<Pick | null>(null);
   const [blameOn, setBlameOn] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
@@ -195,6 +308,7 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   useEffect(() => {
     setFocus(null);
     setBlameOn(false);
+    setEditing(null);
   }, [file]);
   const choose = () => {
     const selection = window.getSelection();
@@ -281,7 +395,13 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
         </section>
       )}
       <FileHistory repo={repo} file={file} onCommit={showCommit} />
-      <FileAsk key={pick ? `${pick.start}-${pick.end}` : "file"} repo={repo} file={file} pick={pick} />
+      <FileAsk
+        key={pick ? `${pick.start}-${pick.end}` : "file"}
+        repo={repo}
+        file={file}
+        pick={pick}
+        onEdit={source ? () => setEditing(pick) : undefined}
+      />
       <div className="blame-bar">
         <Button size="sm" variant={blameOn ? "default" : "outline"} onClick={() => (setBlameOn((x) => !x), setFocus(null))} aria-pressed={blameOn}>
           <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
@@ -315,40 +435,70 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
       </div>
       <div className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")} ref={card} onMouseUp={choose}>
         {source ? (
-          <CodeLines
-            text={source.content}
-            start={source.start_line}
-            from={source.start_line}
-            to={source.end_line}
-            highlight={marked}
-            file={file}
-            rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
-            gutter={
-              blamed
-                ? (n) => {
-                    const at = blamed.byLine.get(n);
-                    const c = at ? blame!.commits[at.sha] : null;
-                    const style = { "--age": at ? blamed.age(at.sha) : 0 } as CSSProperties;
-                    if (!at || !c) return <span className="blame-cell" style={style} aria-hidden="true" />;
-                    return (
-                      <span className={cn("blame-cell", !at.first && "is-cont")} style={style} aria-hidden={!at.first}>
-                        {at.first && (
-                          <button
-                            type="button"
-                            className="blame-who"
-                            title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
-                            onClick={() => setFocus(focus === at.sha ? null : at.sha)}
-                          >
-                            <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
-                            <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
-                          </button>
-                        )}
-                      </span>
-                    );
+          (editing ? [
+            { from: source.start_line, to: editing.end },
+            { from: editing.end + 1, to: source.end_line },
+          ] : [{ from: source.start_line, to: source.end_line }])
+            .filter((part) => part.from <= part.to)
+            .map((part, i) => (
+              <Fragment key={i}>
+                <CodeLines
+                  text={source.content}
+                  start={source.start_line}
+                  from={part.from}
+                  to={part.to}
+                  highlight={marked}
+                  file={file}
+                  rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
+                  gutter={
+                    blamed
+                      ? (n) => {
+                          const at = blamed.byLine.get(n);
+                          const c = at ? blame!.commits[at.sha] : null;
+                          const style = { "--age": at ? blamed.age(at.sha) : 0 } as CSSProperties;
+                          if (!at || !c) return <span className="blame-cell" style={style} aria-hidden="true" />;
+                          return (
+                            <span className={cn("blame-cell", !at.first && "is-cont")} style={style} aria-hidden={!at.first}>
+                              {at.first && (
+                                <button
+                                  type="button"
+                                  className="blame-who"
+                                  title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
+                                  onClick={() => setFocus(focus === at.sha ? null : at.sha)}
+                                >
+                                  <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
+                                  <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
+                                </button>
+                              )}
+                            </span>
+                          );
+                        }
+                      : undefined
                   }
-                : undefined
-            }
-          />
+                />
+                {i === 0 && editing && (
+                  <LineEditor
+                    repo={repo}
+                    file={file}
+                    pick={editing}
+                    original={source.content
+                      .split("\n")
+                      .slice(editing.start - source.start_line, editing.end - source.start_line + 1)
+                      .join("\n")}
+                    onDone={() => setEditing(null)}
+                    onApplied={(text) =>
+                      setSource((was) => {
+                        if (!was) return was;
+                        const rows = was.content.split("\n");
+                        rows.splice(editing.start - was.start_line, editing.end - editing.start + 1, ...(text ? text.split("\n") : []));
+                        const content = rows.join("\n");
+                        return { ...was, content, end_line: was.start_line + rows.length - 1 };
+                      })
+                    }
+                  />
+                )}
+              </Fragment>
+            ))
         ) : (
           <p className="src-pop-wait">{error || "Reading the file…"}</p>
         )}

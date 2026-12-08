@@ -20,7 +20,7 @@ export function Crumbs({ parts }: { parts: string[] }) {
 export type Mode = "page" | "map" | "files";
 
 export const MODES: { key: Mode; label: string; icon: ReactNode; tip: string }[] = [
-  { key: "map", label: "Architecture", icon: <Network />, tip: "The repository's parts and how work passes between them" },
+  { key: "map", label: "Architecture", icon: <Network />, tip: "The parts of this code and how they work together" },
   { key: "page", label: "Wiki", icon: <BookOpen />, tip: "Read the page" },
 ];
 

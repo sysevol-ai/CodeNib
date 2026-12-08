@@ -7,7 +7,6 @@
 import {
   AlertTriangle,
   BookOpen,
-  ChevronDown,
   ChevronRight,
   CircleCheck,
   GitMerge,
@@ -224,12 +223,18 @@ export function StepList({
   running,
   onPage,
   className,
+  waiting,
+  since,
 }: {
   events: TaskEvent[];
   missing: boolean;
   running: boolean;
   onPage: (page: string) => void;
   className?: string;
+  /** What to say before the first step, such as "Claude Code is reading the request". */
+  waiting?: string;
+  /** When the task started, to count the wait. */
+  since?: string;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
@@ -250,7 +255,24 @@ export function StepList({
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
     >
-      {events.length === 0 && <li className="tp-empty">{running ? "Starting…" : "No steps recorded."}</li>}
+      {events.length === 0 && (
+        <li className="tp-empty">
+          {running ? (
+            <>
+              {waiting ?? "The agent is reading the request"}
+              {since && (
+                <>
+                  {" · "}
+                  <Elapsed since={since} />
+                </>
+              )}
+              <span className="tp-empty-note">Its first step shows here when it opens a file or runs a command.</span>
+            </>
+          ) : (
+            "No steps recorded."
+          )}
+        </li>
+      )}
       {items.map((item, i) =>
         "group" in item ? (
           <StepGroup
@@ -304,20 +326,89 @@ function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
   );
 }
 
-export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: string; checkout: string }) {
+interface DiffHunk {
+  path: string;
+  added: number;
+  deleted: number;
+}
+
+/** The files a task changed so far, from its worktree's diff. */
+function useChangedFiles(repo: string, base: string | null, running: boolean) {
+  const { call } = useStore();
+  const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
+  useEffect(() => {
+    if (!base) return;
+    let alive = true;
+    const load = () =>
+      call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff`)
+        .then((r) => {
+          if (!alive) return;
+          const by = new Map<string, { path: string; added: number; deleted: number }>();
+          for (const h of r.hunks ?? []) {
+            const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0 };
+            f.added += h.added;
+            f.deleted += h.deleted;
+            by.set(h.path, f);
+          }
+          setFiles([...by.values()]);
+        })
+        .catch(() => alive && setFiles((was) => was ?? []));
+    void load();
+    if (!running) return () => void (alive = false);
+    const timer = window.setInterval(load, 5000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [repo, base, running, call]);
+  return files;
+}
+
+/** One line for a task on the page it was started from: what it is doing
+ *  now, and the way into its own view. The steps themselves are shown only
+ *  there and in the Inbox, so no other page carries them. */
+export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
+  const { data, go } = useStore();
+  const annotations = data[repo]?.notes?.annotations ?? [];
+  const task = data[repo]?.notes?.tasks.find((t) => t.id === taskId);
+  if (!task) return null;
+  const need = taskNeed(task, annotations);
+  const running = task.status === "running";
+  return (
+    <button type="button" className="task-line" onClick={() => go({ kind: "task", repo, task: task.id })}>
+      <StatusMark status={need} />
+      <span className="tl-title">{taskTitle(task, annotations)}</span>
+      <span className="tl-sub">
+        {running ? task.progress || `${agentName(task.agent)} is working` : need === "needs" ? "Waiting for your review" : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
+        {running && (
+          <>
+            {" · "}
+            <Elapsed since={task.started} />
+          </>
+        )}
+      </span>
+      <span className="tl-open">Open</span>
+    </button>
+  );
+}
+
+/** A task as its own screen, as an agent IDE shows a session: the steps the
+ *  agent took fill the left, with the follow-up box and Stop beneath them;
+ *  the files it changed so far and the ways to end the task sit on the right. */
+export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const { task, events, missing, running } = useTaskEvents(repo, taskId);
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
-  const [open, setOpen] = useState(true);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const source = checkouts[repo]?.find((c) => c.kind === "source");
+  const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
+  const files = useChangedFiles(repo, task?.kind === "change" ? base : null, running);
 
-  if (!task) return null;
+  if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
-
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
@@ -342,8 +433,8 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
 
   return (
     <section
-      className={cn("task-pane", open && "is-open")}
-      aria-label="The task in this worktree"
+      className="task-view"
+      aria-label="The task"
       onKeyDown={(e) => {
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
@@ -352,14 +443,12 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
         }
       }}
     >
-      <button type="button" className="tp-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? <ChevronDown /> : <ChevronRight />}
+      <header className="tv-head">
         <StatusMark status={need} />
         <span className="tp-title">{taskTitle(task, annotations)}</span>
         <span className="tp-sub">
-          {agentName(task.agent)} ·{" "}
           {running
-            ? task.progress || "Working"
+            ? task.progress || `${agentName(task.agent)} is working`
             : task.error === "stopped by you"
               ? "Stopped"
               : need === "needs"
@@ -372,13 +461,16 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
             </>
           )}
         </span>
-      </button>
-      {open && (
-        <div className="tp-body">
+      </header>
+      <div className="tv-body">
+        <div className="tv-log">
           <StepList
+            className="tv-events"
             events={events}
             missing={missing}
             running={running}
+            waiting={`${agentName(task.agent)} is reading the request`}
+            since={task.started}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
@@ -421,7 +513,32 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
               </Button>
             )}
           </form>
-          <div className="tp-actions">
+        </div>
+        <aside className="tv-side" aria-label="What it changed">
+          {task.kind === "change" && (
+            <section className="tv-files">
+              <h3>{running ? "Changed so far" : "Changed"}</h3>
+              {files === null ? (
+                <p className="tv-quiet">Reading the worktree…</p>
+              ) : files.length === 0 ? (
+                <p className="tv-quiet">No files changed yet.</p>
+              ) : (
+                <ul>
+                  {files.map((f) => (
+                    <li key={f.path}>
+                      <span className="mono tv-path" title={f.path}>
+                        {f.path}
+                      </span>
+                      <span className="tv-count">
+                        <span className="is-add">+{f.added}</span> <span className="is-del">−{f.deleted}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          <div className="tv-actions">
             {task.status === "needs_review" && (
               <>
                 <Button size="sm" variant="outline" onClick={() => go({ kind: "review", repo, task: task.id })}>
@@ -462,12 +579,13 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
                 Pull request
               </Button>
             )}
-            <span className="tp-spacer" />
-            <Button size="sm" variant="ghost" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
-              <TerminalSquare />
-              Open in Terminal
-            </Button>
-            {!running && (
+            {checkout && (
+              <Button size="sm" variant="ghost" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
+                <TerminalSquare />
+                Open in Terminal
+              </Button>
+            )}
+            {!running && checkout && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -485,8 +603,8 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
               </Button>
             )}
           </div>
-        </div>
-      )}
+        </aside>
+      </div>
     </section>
   );
 }

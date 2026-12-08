@@ -182,22 +182,23 @@ function findPage(pages: { id: string; docs?: string[]; children?: unknown[] }[]
 
 /** Ask the agent to write this generated page into the repository's docs. */
 export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }) {
-  const { data, call, taskAgent, refreshNotes } = useStore();
+  const { data, call, go, taskAgent, refreshNotes } = useStore();
   const [busy, setBusy] = useState(false);
   const promote = async () => {
     const path = repoPath(data[repo], `/pages/${encodeURIComponent(pageId)}/promote`);
     if (!path || busy) return;
     setBusy(true);
     try {
-      const r = await call<{ path: string; task: unknown; detail?: string }>(repo, "POST", path, {
+      const r = await call<{ path: string; task: { id: string } | null; detail?: string }>(repo, "POST", path, {
         agent: taskAgent,
         send: true,
       });
-      toast(
-        r.task
-          ? `${agentName(taskAgent)} is writing ${r.path}. It waits in the Inbox for you to review.`
-          : `Saved as a draft for ${r.path}${r.detail ? `: ${r.detail}` : ""}.`,
-      );
+      const task = r.task?.id;
+      if (task)
+        toast(`${agentName(taskAgent)} is writing ${r.path}. It waits in the Inbox for you to review.`, {
+          action: { label: "Watch it", onClick: () => go({ kind: "task", repo, task }) },
+        });
+      else toast(`Saved as a draft for ${r.path}${r.detail ? `: ${r.detail}` : ""}.`);
       await refreshNotes(repo);
     } catch (e) {
       toast.error(message(e));
@@ -206,9 +207,15 @@ export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }
     }
   };
   return (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => void promote()}>
+    <button
+      type="button"
+      className="rail-link"
+      disabled={busy}
+      title="Have your agent write this page into the repository's docs, for you to review"
+      onClick={() => void promote()}
+    >
       <FilePlus2 />
       Make it a repository doc
-    </Button>
+    </button>
   );
 }

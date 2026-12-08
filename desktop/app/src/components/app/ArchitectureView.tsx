@@ -48,6 +48,8 @@ interface ArchMap {
   model?: string;
   commit?: string;
   seconds?: number;
+  /** A page's own drawing: the parts inside its folder. */
+  scope?: { page: string; title: string; path: string };
 }
 
 type ArchState =
@@ -67,11 +69,35 @@ function Clock({ since }: { since: number }) {
   return <span className="mono">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}</span>;
 }
 
-/** The repository's architecture as Claude Code drew it and CodeNib checked it. */
-export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (ready: boolean) => void }) {
+/** The architecture of the repository (on the Overview) or of one page's
+ *  code, as Claude Code drew it and CodeNib checked it. */
+export function ArchitectureView({
+  repo,
+  page,
+  onReady,
+}: {
+  repo: string;
+  page?: string;
+  onReady?: (ready: boolean) => void;
+}) {
   const { call, data, go, view: shown } = useStore();
   const d = data[repo];
-  const path = repoPath(d, "/architecture");
+  const scoped = page && page !== "overview" && !page.startsWith("doc--") ? page : "";
+  const base = repoPath(d, "/architecture");
+  const path = base && scoped ? `${base}?page=${encodeURIComponent(scoped)}` : base;
+  const pageTitle = scoped ? findTitle(d?.tree?.pages ?? [], scoped) ?? scoped : "";
+  const title = scoped ? (
+    <>
+      <span className="arch-of">Architecture of</span> {pageTitle}.
+    </>
+  ) : (
+    <>Architecture.</>
+  );
+  const whole = scoped ? (
+    <button type="button" className="link-button arch-whole" onClick={() => go({ kind: "map", repo, page: "", checkout })}>
+      The whole repository
+    </button>
+  ) : null;
   const checkout = viewCheckout(shown);
   const [state, setState] = useState<ArchState | null>(null);
   const [error, setError] = useState("");
@@ -106,7 +132,7 @@ export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (r
   if (error)
     return (
       <section className="arch-empty">
-        <h1 className="view-title">Architecture.</h1>
+        <h1 className="view-title">{title}</h1>
         <p>The architecture could not be read: {error}</p>
       </section>
     );
@@ -114,7 +140,7 @@ export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (r
   if (state.status === "none")
     return (
       <section className="arch-empty">
-        <h1 className="view-title">Architecture.</h1>
+        <h1 className="view-title">{title}</h1>
         {state.available ? (
           <>
             <p>
@@ -133,17 +159,18 @@ export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (r
   if (state.status === "drawing")
     return (
       <section className="arch-empty" role="status">
-        <h1 className="view-title">Architecture.</h1>
+        <h1 className="view-title">{title}</h1>
         <p>
-          <StatusMark status="working" /> Claude Code is reading the repository to draw its architecture ·{" "}
-          <Clock since={state.started} />
+          <StatusMark status="working" /> Claude Code is reading {scoped ? "this page's code" : "the repository"} to
+          draw its parts · <Clock since={state.started} />
         </p>
+        {whole && <p>{whole}</p>}
       </section>
     );
   if (state.status === "failed")
     return (
       <section className="arch-empty">
-        <h1 className="view-title">Architecture.</h1>
+        <h1 className="view-title">{title}</h1>
         <p>The architecture was not drawn: {state.error}</p>
         <Button size="sm" variant="outline" onClick={draw}>
           Try again
@@ -154,7 +181,7 @@ export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (r
 
   return (
     <div className="arch">
-      <h1 className="view-title">Architecture.</h1>
+      <h1 className="view-title">{title}</h1>
       {map.summary && <p className="arch-summary">{firstSentence(map.summary)}</p>}
       <ArchDiagram
         map={map}
@@ -167,9 +194,20 @@ export function ArchitectureView({ repo, onReady }: { repo: string; onReady?: (r
         <button type="button" className="link-button" onClick={draw}>
           Draw again
         </button>
+        {whole && <> · {whole}</>}
       </p>
     </div>
   );
+}
+
+/** A page's title in the outline. */
+function findTitle(pages: { id: string; title: string; children?: unknown[] }[], id: string): string | null {
+  for (const p of pages) {
+    if (p.id === id) return p.title;
+    const hit = findTitle((p.children ?? []) as typeof pages, id);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** The first sentence of the agent's summary: the rest is in the parts. */

@@ -29,6 +29,8 @@ export type View =
   | { kind: "inbox" }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
+  /** A task as its own screen: its steps, what it changed, how to end it. */
+  | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string }
