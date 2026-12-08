@@ -408,7 +408,13 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const { files, hunks } = useChangedFiles(repo, task?.kind === "change" ? base : null, running);
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(null);
-  useEffect(() => setShown(null), [taskId]);
+  // Words selected in the steps go with the next message, quoted, so a
+  // reply can point at what the agent said or did.
+  const [quote, setQuote] = useState("");
+  useEffect(() => {
+    setShown(null);
+    setQuote("");
+  }, [taskId]);
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
@@ -430,8 +436,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   };
   const send = () =>
     act(async () => {
-      await call(repo, "POST", `${base}/messages`, { text });
+      const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
+      await call(repo, "POST", `${base}/messages`, { text: quoted + text });
       setText("");
+      setQuote("");
     }, `Sent to ${agentName(task.agent)}`);
 
   return (
@@ -471,7 +479,13 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         </span>
       </header>
       <div className={cn("tv-body", shown && "has-file")}>
-        <div className="tv-log">
+        <div
+          className="tv-log"
+          onMouseUp={() => {
+            const picked = window.getSelection()?.toString().trim() ?? "";
+            if (picked && task.kind === "change") setQuote(picked.length > 1200 ? `${picked.slice(0, 1200)}…` : picked);
+          }}
+        >
           <StepList
             className="tv-events"
             events={events}
@@ -482,6 +496,16 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
+          {quote && (
+            <div className="tv-quote">
+              <span className="tv-quote-text" title={quote}>
+                {quote}
+              </span>
+              <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
+                <X />
+              </button>
+            </div>
+          )}
           <form
             className="tp-compose"
             onSubmit={(e) => {
