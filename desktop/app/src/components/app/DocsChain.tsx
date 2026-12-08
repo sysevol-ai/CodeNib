@@ -125,21 +125,30 @@ export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
 }
 
 /** On a generated page: the repository docs about the same code. */
+/** How many of the repository's docs a page names before "+N more". */
+const SHOWN_DOCS = 3;
+
 export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) {
   const { data, go, view } = useStore();
+  const [all, setAll] = useState(false);
   const tree = data[repo]?.tree;
   if (!tree) return null;
   const node = findPage(tree.pages, pageId);
-  const docs = (tree.docs ?? []).filter((d) => node?.docs?.includes(d.id) || d.area === pageId);
+  // The page's docs come ranked, the ones most about it first; docs placed in
+  // this area follow.
+  const byId = new Map((tree.docs ?? []).map((d) => [d.id, d]));
+  const ranked = (node?.docs ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  const docs = [...ranked, ...(tree.docs ?? []).filter((d) => d.area === pageId && !ranked.includes(d))];
   const undocumented = tree.coverage?.undocumented_areas.includes(pageId);
   if (!docs.length && !undocumented) return null;
+  const shown = all ? docs : docs.slice(0, SHOWN_DOCS);
   return (
     <p className="related-docs">
       {docs.length > 0 ? (
         <>
           <FileText />
           <span>The repository&apos;s own {docs.length === 1 ? "doc" : "docs"} on this:</span>
-          {docs.map((d) => (
+          {shown.map((d) => (
             <button
               key={d.id}
               type="button"
@@ -149,6 +158,11 @@ export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) 
               {d.title}
             </button>
           ))}
+          {docs.length > SHOWN_DOCS && (
+            <button type="button" className="related-more" onClick={() => setAll(!all)}>
+              {all ? "Fewer" : `+${docs.length - SHOWN_DOCS} more`}
+            </button>
+          )}
         </>
       ) : (
         <span className="related-none">No doc in the repository covers this area yet.</span>

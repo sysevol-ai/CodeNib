@@ -78,6 +78,10 @@ def doc_coverage(
     index = PageIndex(WikiPage.from_json(page) for page in usable)
 
     placed: Dict[str, Dict[str, Any]] = {}
+    #: How much of each document is about each page: its weight there over
+    #: all its weight. A document whose links all reach one page comes before
+    #: a README that reaches every page.
+    focus: Dict[str, Dict[str, float]] = {}
     linked_files: set[str] = set()
     for doc in docs:
         doc_id = str(doc["id"])
@@ -122,11 +126,20 @@ def doc_coverage(
             if score >= _STRONG or (area is not None and top_of[page_id] == area)
         ][:MAX_DOC_PAGES]
         placed[doc_id] = {"area": area, "pages": related}
+        weight = sum(page_scores.values()) or 1
+        focus[doc_id] = {
+            page_id: score / weight for page_id, score in page_scores.items()
+        }
 
     by_page: Dict[str, List[str]] = defaultdict(list)
+    doc_order = {str(doc["id"]): index for index, doc in enumerate(docs)}
     for doc in docs:
         for page_id in placed[str(doc["id"])]["pages"]:
             by_page[page_id].append(str(doc["id"]))
+    for page_id, doc_ids in by_page.items():
+        doc_ids.sort(
+            key=lambda doc_id: (-focus[doc_id].get(page_id, 0.0), doc_order[doc_id])
+        )
 
     cited: Counter[str] = Counter()
     for page in usable:
