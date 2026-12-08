@@ -85,3 +85,31 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
     assert result["run"].error == STOPPED
     # Nothing runs there any more.
     assert stop_agent(worktree) is False
+
+
+def test_a_change_gets_the_parallel_agent_hooks(monkeypatch: pytest.MonkeyPatch):
+    import json
+
+    monkeypatch.delenv("CODENIB_TASK_WORK_HOOKS", raising=False)
+    agent = ClaudeCode()
+
+    settings = json.loads(
+        _flag(agent._argv(system="s", schema=None, edit=True), "--settings")
+    )
+    question = agent._argv(system="s", schema=None, edit=False)
+
+    hooks = settings["hooks"]
+    assert set(hooks) == {
+        "SessionStart",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+    }
+    command = hooks["PostToolUse"][0]["hooks"][0]["command"]
+    assert "-m codenib work hook post-tool --agent claude" in command
+    assert "Read" in hooks["PostToolUse"][0]["matcher"]
+    assert "--settings" not in question
+
+    monkeypatch.setenv("CODENIB_TASK_WORK_HOOKS", "0")
+    assert "--settings" not in agent._argv(system="s", schema=None, edit=True)
