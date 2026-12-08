@@ -45,8 +45,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .agents import NEW_SESSION, Agent, AgentRun, add_usage
-from .checks import run_checks
+from .agents import NEW_SESSION, STOPPED, Agent, AgentRun, add_usage, stop_agent
+from .checks import run_checks, test_hint
 from .events import EVENTS_FILE, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
@@ -272,8 +272,8 @@ def dispatch(
     """Make one task of these annotations and mark them dispatched.
 
     With another task queued or running, it is refused, unless ``wait``: then
-    it is made ``queued`` all the same, for the caller to run once the other
-    one is done (tasks of one repository run one at a time).
+    it is made ``queued`` all the same, for the caller to run when there is
+    room (a local Wiki runs a few at once, each change in its own worktree).
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -344,7 +344,7 @@ def route_change(
     annotation = store.get(annotation_id)
     if annotation.kind != "change" or annotation.author != "human":
         return None
-    if annotation.status not in DISPATCHABLE or tasks.active() is not None:
+    if annotation.status not in DISPATCHABLE:
         return None
     for task in reversed(tasks.list()):
         if task.kind != "change" or task.status != "needs_review":
@@ -833,6 +833,8 @@ def run_task(
             prompt = build_prompt(
                 pending, store, page_lookup, repo_name=repo_name, retry_note=note
             )
+            if keep:
+                prompt += test_hint(worktree, repo, run_dir)
             run: AgentRun = _run_agent(
                 agent,
                 prompt,
@@ -858,9 +860,10 @@ def run_task(
             last_error = run.error
             results.update(_match_results(run.structured, pending))
             pending = [a for a in inputs if a.id not in results]
-            if not pending:
+            if not pending or run.error == STOPPED:
+                # A run the person stopped is not tried again.
                 break
-        if keep and _has_changes(worktree, base):
+        if keep and last_error != STOPPED and _has_changes(worktree, base):
             _checks(tasks, task.id, worktree, repo)
         tasks.update(task.id, usage=usage, progress="Writing results back")
 
@@ -931,7 +934,10 @@ def run_task(
             )
             written.append(note.id)
 
-        if not results:
+        if last_error == STOPPED and diff:
+            # Stopped part way: what it changed is there to review or go on with.
+            status, error = "needs_review", STOPPED
+        elif not results:
             status = "failed"
             error = last_error or "the agent returned no result"
         else:
@@ -1029,9 +1035,6 @@ def start_follow_up(
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
-        active = tasks.active()
-        if active is not None and active.id != task.id:
-            raise AnnotationError("a task is already running; wait for it to finish")
         EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
         return tasks.update(task.id, status="running", progress="Starting", error="")
 
@@ -1082,7 +1085,7 @@ def follow_up(
         tasks.update(task.id, progress=f"{label} is reading your message")
         run = _run_agent(
             agent,
-            follow_up_prompt(text),
+            follow_up_prompt(text) + test_hint(worktree, repo, run_dir),
             session=task.session,
             on_event=emit,
             cwd=worktree,
@@ -1092,7 +1095,7 @@ def follow_up(
             log_dir=run_dir,
         )
         _record_end(emit, run)
-        if _has_changes(worktree, base):
+        if run.error != STOPPED and _has_changes(worktree, base):
             _checks(tasks, task.id, worktree, repo)
         tasks.update(task.id, progress="Looking at the change")
         found = _diff(worktree, base)
@@ -1141,6 +1144,18 @@ def follow_up(
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
+
+
+def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:
+    """Stop the agent working on a change now; whether one was running.
+
+    What it changed so far stays in the worktree for review, and a follow-up
+    message continues its session.
+    """
+
+    task = TaskStore(repo, state).get(task_id)
+    worktree = own_worktree(repo, task)
+    return worktree is not None and stop_agent(worktree)
 
 
 # --- Review and finishing ----------------------------------------------------

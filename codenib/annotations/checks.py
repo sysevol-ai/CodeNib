@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run a change's tests after the agent, so its review says whether they pass.
 
-A change task's agent has the file tools only: it writes tests but cannot run
-them. Once it is done, CodeNib runs the repository's own test command in the
-change's worktree, one fixed command per kind of project, and keeps the
-result on the task:
+A change task's agent runs the tests it needs as it works. Once it is done,
+CodeNib runs the repository's own test command in the change's worktree
+again, one fixed command per kind of project, and keeps the result on the
+task, so the review shows the state the change was left in:
 
 - Python (a ``test_*.py`` or ``*_test.py`` file, or a ``conftest.py``):
   ``python -m pytest``, with the checkout's own virtual environment when it
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -167,6 +168,27 @@ def detect(
             "pytest",
         )
     return None
+
+
+def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
+    """A line for the agent's prompt naming the test command CodeNib will run,
+    so the agent runs the same one as it works; "" when there is none."""
+
+    try:
+        found = detect(worktree, repo, run_dir)
+    except Exception:  # noqa: BLE001 - a hint is a bonus
+        return ""
+    if found is None:
+        return ""
+    argv, extra, _label = found
+    env = " ".join(f"{k}={shlex.quote(v)}" for k, v in extra.items())
+    line = " ".join(shlex.quote(a) for a in argv)
+    return (
+        "\n\nThe repository's tests run in this worktree with the command below; "
+        "CodeNib runs it when you finish and shows the result beside your change. "
+        "Run it (or a narrower selection of it) to check your work:\n\n"
+        f"    {env + ' ' if env else ''}{line}\n"
+    )
 
 
 def _summary(label: str, output: str, code: int, program: str = "") -> str:

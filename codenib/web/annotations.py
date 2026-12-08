@@ -72,6 +72,7 @@ from ..annotations.runner import (
     route_change,
     run_task,
     start_follow_up,
+    stop_task,
 )
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
@@ -135,9 +136,9 @@ _access: Optional[RepoAccess] = None
 #: repository (a task it does not hold was cut off by a restart).
 _running: set = set()
 _running_lock = threading.Lock()
-#: Repositories (see ``_line``) with a task running now on a thread.
-_busy: set = set()
-#: Per repository, the tasks waiting for the running one, oldest first.
+#: Per repository (see ``_line``), how many tasks run now, each on a thread.
+_busy: Dict[str, int] = {}
+#: Per repository, the tasks waiting for a free place, oldest first.
 _waiting: Dict[str, List[tuple]] = {}
 #: Annotations already located against unchanged files (see anchoring.follow).
 _anchor_cache: Dict[str, tuple] = {}
@@ -524,15 +525,35 @@ def _line(space: Space) -> str:
     return f"{space.repo}\0{space.state or ''}"
 
 
+def _capacity(space: Space) -> int:
+    """How many tasks of one repository run at once.
+
+    Each change has a worktree of its own, so a local Wiki runs several, as a
+    person runs several agents in several worktrees (``CODENIB_TASK_PARALLEL``,
+    3 by default). A hosted visitor's run one at a time.
+    """
+
+    if space.hosted:
+        return 1
+    try:
+        return max(1, int(os.environ.get("CODENIB_TASK_PARALLEL", "") or 3))
+    except ValueError:
+        return 3
+
+
+def _full(space: Space) -> bool:
+    return _busy.get(_line(space), 0) >= _capacity(space)
+
+
 def _launch(space: Space, task_id: str, agent: Any) -> bool:
-    """Run a queued task now, or after the task running in its repository.
+    """Run a queued task now, or once a task of its repository ends.
 
     True when it started now.
     """
 
     line = _line(space)
     with _running_lock:
-        if line in _busy:
+        if _full(space):
             _running.add(task_id)
             _waiting.setdefault(line, []).append((task_id, agent))
             return False
@@ -583,15 +604,17 @@ def _start(
                 _running.discard(task_id)
                 waiting = _waiting.get(line) or []
                 following = waiting.pop(0) if waiting else None
-                if following is None:
-                    _busy.discard(line)
+                _busy[line] = max(0, _busy.get(line, 0) - 1)
+                if not _busy[line]:
+                    del _busy[line]
+                if not waiting:
                     _waiting.pop(line, None)
             if following is not None:
                 _start(space, *following)
 
     with _running_lock:
         _running.add(task_id)
-        _busy.add(line)
+        _busy[line] = _busy.get(line, 0) + 1
     threading.Thread(target=work, name=f"codenib-task-{task_id}", daemon=True).start()
 
 
@@ -693,7 +716,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
         return None
     agent = agent_for(target.agent)
     with _running_lock:
-        if _line(space) in _busy:
+        if _full(space):
             return None
         _running.add(target.id)
     message = attach_change(
@@ -876,6 +899,18 @@ async def send_task_message(
         return await asyncio.to_thread(begin)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/stop")
+async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
+    """Stop the agent working on a change, as Esc does in a terminal."""
+
+    space = await _space(request, repo_id)
+    try:
+        stopped = await asyncio.to_thread(stop_task, space.repo, task_id, space.state)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"stopped": stopped}
 
 
 @router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")
