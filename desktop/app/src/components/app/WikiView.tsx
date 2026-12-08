@@ -402,7 +402,7 @@ export function NoteThread({
   onOpen?: () => void;
   wide?: boolean;
 }) {
-  const { data, call, refreshNotes, taskAgent } = useStore();
+  const { data, call, go, refreshNotes, taskAgent } = useStore();
   const annotate = useAnnotate(repo);
   const doer = agentName(thread.task?.agent ?? taskAgent);
   const [replying, setReplying] = useState(false);
@@ -483,6 +483,18 @@ export function NoteThread({
         <div className="note-who note-working">
           <StatusMark status="working" />
           {task.progress || (task.status === "queued" ? `Waiting for ${doer}` : `${doer} is working`)}
+          {task.kind === "change" && (
+            <button
+              type="button"
+              className="link-button note-watch"
+              onClick={(e) => {
+                e.stopPropagation();
+                go({ kind: "task", repo, task: task.id });
+              }}
+            >
+              Watch
+            </button>
+          )}
         </div>
       )}
       {task?.status === "failed" && (
@@ -660,18 +672,31 @@ export function keepValidatedDiagrams(markdown: string, validated: boolean): str
     .trimEnd();
 }
 
-/** Ask about the page or leave a note on it; always at the top of the margin. */
-function RailActions({ who, onCompose }: { who: string; onCompose: (kind: Kind) => void }) {
+/** Ask about the page or leave a note on it; always at the top of the margin.
+ *  One button, and the rarer actions as quiet links beneath it, so the top of
+ *  the margin is not a stack of buttons; notes start below all of it. */
+function RailActions({
+  who,
+  onCompose,
+  children,
+}: {
+  who: string;
+  onCompose: (kind: Kind) => void;
+  children?: React.ReactNode;
+}) {
   return (
     <section className="rail-group rail-actions" aria-label="Notes and questions">
       <Button size="sm" onClick={() => onCompose("ask")}>
         <MessageCircleQuestion />
         Ask {who} about this page
       </Button>
-      <Button size="sm" variant="outline" onClick={() => onCompose("note")}>
-        <StickyNote />
-        Add a note
-      </Button>
+      <div className="rail-more">
+        <button type="button" className="rail-link" onClick={() => onCompose("note")}>
+          <StickyNote />
+          Add a note
+        </button>
+        {children}
+      </div>
     </section>
   );
 }
@@ -1380,12 +1405,9 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         ))}
       </svg>
       <div className="notes" aria-label="Notes on this page">
-        <RailActions who={who} onCompose={(kind) => setComposing({ block: 0, kind })} />
-        {!isDoc && pageId !== "overview" && (
-          <section className="rail-group rail-promote" aria-label="Into the repository">
-            <PromoteButton repo={repo} pageId={pageId} />
-          </section>
-        )}
+        <RailActions who={who} onCompose={(kind) => setComposing({ block: 0, kind })}>
+          {!isDoc && pageId !== "overview" && <PromoteButton repo={repo} pageId={pageId} />}
+        </RailActions>
         {threads.length === 0 && (
           <PageRail repo={repo} page={page} blocks={blocks} />
         )}

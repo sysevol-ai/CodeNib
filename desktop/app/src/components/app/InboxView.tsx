@@ -1,4 +1,5 @@
-import { Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message } from "@/lib/backend";
@@ -18,6 +19,7 @@ import {
   type ThreadDraft,
 } from "@/lib/model";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
+import { StepList, useTaskEvents } from "./TaskPane";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
@@ -106,17 +108,19 @@ export function InboxView() {
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
     rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
-  // A change still at work opens on its worktree, to watch it; one done
-  // opens its review. Anything else opens where its thread is: the page it
-  // was asked on, or the file it was asked from.
+  // A change opens as its own task view (a finished one, its review); a
+  // question opens where its thread is: the page it was asked on, or the
+  // file it was asked from. No page takes on a task's worktree by this.
   const open = (row: Row) => {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
-    const checkout = row.checkout && (row.need === "working" || row.need === "failed") ? row.checkout : undefined;
-    const at = { repo: row.repo, ...(checkout ? { checkout } : {}) };
-    return row.place.kind === "file"
-      ? go({ kind: "files", ...at, page: "", file: row.place.file })
-      : go({ kind: "page", ...at, page: row.place.page });
+    if (row.task.kind === "change") return go({ kind: "task", repo: row.repo, task: row.task.id });
+    return openPlace(row);
   };
+  const openPlace = (row: Row) =>
+    row.place.kind === "file"
+      ? go({ kind: "files", repo: row.repo, page: "", file: row.place.file })
+      : go({ kind: "page", repo: row.repo, page: row.place.page });
+  const [expanded, setExpanded] = useState<string | null>(null);
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
     if (!path) return;
@@ -134,20 +138,33 @@ export function InboxView() {
     }
   };
 
-  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => (
-    <button type="button" className={dense ? "task-row is-dense" : "task-row"} onClick={() => open(row)}>
-      <StatusMark status={row.need} />
-      <span className="task-main">
-        <span className="task-title">{row.title}</span>
-        <span className="task-where">
-          {row.repoName}
-          {row.placeTitle ? ` · ${row.placeTitle}` : ""} · {row.where}
-        </span>
-      </span>
-      {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
-      <span className="task-age">{row.age}</span>
-    </button>
-  );
+  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => {
+    const key = `${row.repo}:${row.task.id}`;
+    const isOpen = !dense && expanded === key;
+    return (
+      <div key={key} className={isOpen ? "task-item is-open" : "task-item"}>
+        <button
+          type="button"
+          className={dense ? "task-row is-dense" : "task-row"}
+          aria-expanded={dense ? undefined : isOpen}
+          onClick={() => (dense ? open(row) : setExpanded(isOpen ? null : key))}
+        >
+          <StatusMark status={row.need} />
+          <span className="task-main">
+            <span className="task-title">{row.title}</span>
+            <span className="task-where">
+              {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
+              {row.repoName}
+              {row.placeTitle ? ` · ${row.placeTitle}` : ""}
+            </span>
+          </span>
+          <span className="task-age">{row.age}</span>
+          {!dense && <ChevronRight className="task-chev" aria-hidden="true" />}
+        </button>
+        {isOpen && <TaskSteps row={row} onOpen={() => open(row)} onPlace={() => openPlace(row)} />}
+      </div>
+    );
+  };
 
   const columns: { label: string; rows: Row[] }[] = [
     { label: "Needs you", rows: rows.filter((r) => r.need === "needs" || r.need === "failed") },
@@ -301,9 +318,7 @@ export function InboxView() {
                 <h2 className="inbox-group-head">
                   {g.label} <span className="inbox-n">{group.length}</span>
                 </h2>
-                {group.map((r) => (
-                  <Line key={`${r.repo}:${r.task.id}`} row={r} />
-                ))}
+                {group.map((r) => Line({ row: r }))}
               </section>
             );
           })}
@@ -315,13 +330,42 @@ export function InboxView() {
               <h2 className="inbox-group-head">
                 {c.label} <span className="inbox-n">{c.rows.length}</span>
               </h2>
-              {c.rows.map((r) => (
-                <Line key={`${r.repo}:${r.task.id}`} row={r} dense />
-              ))}
+              {c.rows.map((r) => Line({ row: r, dense: true }))}
             </section>
           ))}
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+/** A task's steps, opened in place in the Inbox: the only place besides its
+ *  own view that shows them. */
+function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
+  const { go } = useStore();
+  const { events, missing, running } = useTaskEvents(row.repo, row.task.id);
+  return (
+    <div className="task-steps">
+      <StepList
+        className="inbox-steps"
+        events={events}
+        missing={missing}
+        running={running}
+        waiting={`${agentName(row.task.agent)} is reading the request`}
+        since={row.task.started}
+        onPage={(page) => go({ kind: "page", repo: row.repo, page })}
+      />
+      <div className="task-steps-acts">
+        <Button size="sm" onClick={onOpen}>
+          {row.task.status === "needs_review" ? "Review the change" : row.task.kind === "change" ? "Open the task" : "Open the answer"}
+        </Button>
+        {row.task.kind === "change" && row.placeTitle && (
+          <Button size="sm" variant="ghost" onClick={onPlace}>
+            Open {row.place.kind === "file" ? "the file" : "its page"}
+          </Button>
+        )}
+        <span className="task-steps-where">{row.where}</span>
+      </div>
     </div>
   );
 }

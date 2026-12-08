@@ -5,7 +5,7 @@ import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
-import { TaskPane } from "@/components/app/TaskPane";
+import { TaskLine, TaskView } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
@@ -63,7 +63,11 @@ function PageScreen({
   const other = checkouts[repo]?.find((c) => c.key === checkout);
   const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
-    showFile ? [...head, ...file!.split("/")] : mode === "map" ? [...head, "Architecture"] : [...head, title];
+    showFile
+      ? [...head, ...file!.split("/")]
+      : mode === "map"
+        ? [...head, ...(isDoc || pageId === "overview" ? [] : [title]), "Architecture"]
+        : [...head, title];
   return (
     <>
       <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
@@ -72,7 +76,7 @@ function PageScreen({
         )}
       </Toolbar>
       {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
-      {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
+      {checkout && other?.task && <TaskLine repo={repo} taskId={other.task} />}
       {showFile ? (
         <ScrollArea className="main-scroll" key={`file:${file}`}>
           <FileView repo={repo} file={file!} />
@@ -89,11 +93,30 @@ function PageScreen({
         )}
         {mode === "map" && (
           <div className="view">
-            <ArchitectureView repo={repo} />
+            <ArchitectureView key={`${repo}:${pageId}`} repo={repo} page={pageId} />
           </div>
         )}
       </ScrollArea>
       )}
+    </>
+  );
+}
+
+function TaskScreen({ repo, task }: { repo: string; task: string }) {
+  const { repos, data } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  if (entry.status !== "ready" || !data[repo]?.notes)
+    return (
+      <>
+        <Toolbar parts={[entry.name]} />
+        <Opening repo={entry} />
+      </>
+    );
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Inbox", "Task"]} />
+      <TaskView key={task} repo={repo} taskId={task} />
     </>
   );
 }
@@ -186,6 +209,7 @@ function Shell() {
             </>
           )}
           {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
+          {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
           {view.kind === "revision" && (
             <>
               <Toolbar parts={["Inbox", "Improve this passage"]} />

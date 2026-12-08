@@ -93,6 +93,8 @@ for (const name of engines) {
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
+      // run: a script to run in the page first, e.g. to select some text.
+      if (step.run) await page.evaluate(step.run);
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
       if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
