@@ -1,4 +1,4 @@
-import { GripVertical, MessageCircleQuestion, PencilLine, RotateCw, StickyNote, Sparkles } from "lucide-react";
+import { GripVertical, Maximize2, MessageCircleQuestion, PencilLine, RotateCw, StickyNote, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
+import { StepList, useTaskEvents } from "./TaskPane";
 
 export type Kind = "ask" | "change" | "note" | "revise";
 
@@ -30,6 +31,11 @@ const KIND: Record<Kind, { api: "question" | "change" | "note" | "revise"; place
 };
 
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** The change "Write it into the doc" sends; the agent also gets the thread. */
+const RECORD_IN_DOC =
+  "Write what this thread settled into this document: put each decision in the section it belongs to, " +
+  "in the document's own voice, and remove any open question it answers. Change only this document; build nothing yet.";
 
 /** The words a reader sees in a block of Markdown, for anchoring a note. */
 function plain(markdown: string): string {
@@ -73,7 +79,15 @@ export function useAnnotate(repo: string) {
         reply_to: replyTo ?? null,
       });
       if (kind !== "note") {
-        await call<Task>(repo, "POST", `${base}/tasks`, { annotations: [created.id], agent });
+        const task = await call<Task & { routed?: boolean }>(repo, "POST", `${base}/tasks`, {
+          annotations: [created.id],
+          agent,
+        });
+        if (task.routed) {
+          // Near an open change: the same agent session and worktree take it,
+          // so there is one branch to review instead of two to merge.
+          toast(`Added to the open change it is near; ${agentName(task.agent)} continues in the same worktree.`);
+        }
       }
       await refreshNotes(repo);
       return created;
@@ -282,7 +296,112 @@ function whoLine(a: Annotation): string {
   return `You left a note · ${when}`;
 }
 
-export function NoteThread({ repo, thread, onReview }: { repo: string; thread: Thread; onReview: (task: string) => void }) {
+/** An answer in the margin: a long one shows its opening lines until asked,
+ *  so one thread does not stretch the page far past its text. */
+function LongAnswer({ text, onOpen }: { text: string; onOpen?: () => void }) {
+  const long = !!onOpen && (text.length > 480 || text.split("\n").length > 10);
+  return (
+    <>
+      <div className="note-text note-md" data-clamped={long ? "yes" : undefined}>
+        <Markdown text={text} />
+      </div>
+      {long && (
+        <button
+          type="button"
+          className="note-more"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen!();
+          }}
+        >
+          Read the whole answer
+        </button>
+      )}
+    </>
+  );
+}
+
+/** One thread in a wide panel beside the page: the whole conversation at a
+ *  reading size, and, while the agent works, each step it takes. */
+function ThreadPanel({
+  repo,
+  thread,
+  onReview,
+  onClose,
+}: {
+  repo: string;
+  thread: Thread;
+  onReview: (task: string) => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const quote = (thread.root.on.quote ?? "").trim();
+  return (
+    <aside className="thread-panel" aria-label="Thread">
+      <header className="thread-panel-head">
+        <span className="thread-panel-title">{quote ? `“${quote.length > 80 ? quote.slice(0, 80) + "…" : quote}”` : "Thread"}</span>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close the thread">
+          <X />
+        </Button>
+      </header>
+      <div className="thread-panel-body">
+        <NoteThread repo={repo} thread={thread} onReview={onReview} wide />
+      </div>
+    </aside>
+  );
+}
+
+/** What the agent is doing for a thread, step by step. */
+function ThreadSteps({ repo, taskId }: { repo: string; taskId: string }) {
+  const { go } = useStore();
+  const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const [open, setOpen] = useState(running);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (running) setOpen(true);
+  }, [running]);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  if (!task) return null;
+  // A model call can hang on the network for many minutes: say how long it
+  // has been quiet rather than look busy.
+  const lastAt = events.length ? Date.parse(events[events.length - 1].at) : Date.parse(task.started || task.created);
+  const quiet = running && Number.isFinite(lastAt) ? Math.floor((now - lastAt) / 60000) : 0;
+  return (
+    <div className="thread-steps">
+      <button type="button" className="thread-steps-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {running ? <StatusMark status="working" /> : null}
+        <span>{running ? task.progress || "Working" : `${events.length} step${events.length === 1 ? "" : "s"}`}</span>
+        {quiet >= 3 && <span className="thread-steps-quiet">no new step for {quiet} min</span>}
+        <span className="thread-steps-toggle">{open ? "Hide steps" : "Show steps"}</span>
+      </button>
+      {open && <StepList events={events} missing={missing} running={running} onPage={(page) => go({ kind: "page", repo, page })} />}
+    </div>
+  );
+}
+
+export function NoteThread({
+  repo,
+  thread,
+  onReview,
+  onOpen,
+  wide = false,
+}: {
+  repo: string;
+  thread: Thread;
+  onReview: (task: string) => void;
+  onOpen?: () => void;
+  wide?: boolean;
+}) {
   const { data, call, refreshNotes, taskAgent } = useStore();
   const annotate = useAnnotate(repo);
   const doer = agentName(thread.task?.agent ?? taskAgent);
@@ -299,6 +418,32 @@ export function NoteThread({ repo, thread, onReview }: { repo: string; thread: T
       await refreshNotes(repo);
     } catch (error) {
       toast.error(message(error));
+    }
+  };
+  // What an answer settles belongs in the page, not only in the margin: a
+  // repository doc gets a change that writes it in (the agent sees the whole
+  // thread), a generated page takes the answer under its section.
+  const last = all[all.length - 1];
+  const page = root.on.page ?? "";
+  const settled =
+    last.author === "agent" && last.kind === "answer" && root.kind === "question" && !(task && ["queued", "running"].includes(task.status));
+  const onDoc = page.startsWith("doc--");
+  const [recording, setRecording] = useState(false);
+  const record = async () => {
+    if (!base || !page) return;
+    setRecording(true);
+    try {
+      if (onDoc) {
+        await annotate("change", RECORD_IN_DOC, root.on, last.id, thread.task?.agent === "codex" ? "codex" : taskAgent);
+      } else {
+        await call(repo, "POST", `${base}/pages/${encodeURIComponent(page)}/fold`, { annotation: last.id });
+        await refreshNotes(repo);
+        toast("Added the answer to the page");
+      }
+    } catch (error) {
+      toast.error(message(error));
+    } finally {
+      setRecording(false);
     }
   };
   const resend = async () => {
@@ -329,13 +474,12 @@ export function NoteThread({ repo, thread, onReview }: { repo: string; thread: T
         ) : (
           <div key={a.id}>
             <div className="note-who">{a.kind === "summary" ? `${doer} made the change` : `${doer} answered`}</div>
-            <div className="note-text note-md">
-              <Markdown text={a.text} />
-            </div>
+            <LongAnswer text={a.text} onOpen={wide ? undefined : onOpen} />
           </div>
         ),
       )}
-      {task && (task.status === "queued" || task.status === "running") && (
+      {wide && task && <ThreadSteps repo={repo} taskId={task.id} />}
+      {!wide && task && (task.status === "queued" || task.status === "running") && (
         <div className="note-who note-working">
           <StatusMark status="working" />
           {task.progress || (task.status === "queued" ? `Waiting for ${doer}` : `${doer} is working`)}
@@ -376,6 +520,21 @@ export function NoteThread({ repo, thread, onReview }: { repo: string; thread: T
         />
       ) : (
         <div className="note-actions">
+          {settled && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={recording}
+              onClick={() => void record()}
+              title={
+                onDoc
+                  ? `${doer} writes what this thread settled into the document, and you review the edit`
+                  : "Adds this answer to the page, under its section"
+              }
+            >
+              {onDoc ? "Write it into the doc" : "Add to the page"}
+            </Button>
+          )}
           {root.kind !== "note" && (
             <Button variant="ghost" size="sm" onClick={() => setReplying(true)}>
               Reply
@@ -678,9 +837,22 @@ function PageWait({ repo, pageId }: { repo: string; pageId: string }) {
   const writing = stillWriting(d?.progress) && !d!.progress!.written.includes(pageId);
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   if (!writing || !writer) {
+    // Opened before the background writer reached it, or after it gave up:
+    // this request writes it, which still takes minutes, so say so.
+    const writes = writer && d?.notes && seconds >= 3;
     return (
       <div className="empty-state">
-        <p className="empty-wait">{d?.notes ? "Opening the page…" : "Opening the repository…"}</p>
+        <p className="empty-wait">
+          {writes ? (
+            <>
+              <StatusMark status="working" /> {agentName(writer)} is writing this page · {clock}
+            </>
+          ) : d?.notes ? (
+            "Opening the page…"
+          ) : (
+            "Opening the repository…"
+          )}
+        </p>
       </div>
     );
   }
@@ -716,6 +888,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const barRef = useRef<HTMLDivElement>(null);
   const [barAt, setBarAt] = useState<{ left: number; top: number; below: boolean } | null>(null);
   const [focusThread, setFocusThread] = useState<string | null>(null);
+  const [openThread, setOpenThread] = useState<string | null>(null);
   const annotate = useAnnotate(repo);
   const pageRef = useRef<HTMLDivElement>(null);
   const noteRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -751,8 +924,18 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     let live = true;
     setPage(null);
     setError("");
-    call<Page>(repo, "GET", path)
-      .then((p) => live && setPage(p))
+    // An earlier version shows at once while this one is written; the new
+    // one replaces it when it lands (here, or by the progress check below).
+    call<Page>(repo, "GET", `${path}?stale_ok=1`)
+      .then((p) => {
+        if (!live) return;
+        setPage(p);
+        if (p.stale) {
+          call<Page>(repo, "GET", path)
+            .then((fresh) => live && !fresh.stale && setPage(fresh))
+            .catch(() => undefined);
+        }
+      })
       .catch((e) => live && setError(message(e)));
     return () => {
       live = false;
@@ -760,6 +943,21 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     // The repository's id arrives once; refetch on page changes only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, pageId, d?.info?.id, call]);
+
+  // The background writer finished this page: swap the earlier version out.
+  const writtenNow = Boolean(page?.stale && d?.progress?.written.includes(pageId));
+  useEffect(() => {
+    const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
+    if (!writtenNow || !path) return;
+    let live = true;
+    call<Page>(repo, "GET", path)
+      .then((fresh) => live && !fresh.stale && setPage(fresh))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writtenNow, repo, pageId, call]);
 
   // ⌘K "Ask about this page" opens a composer on the title.
   useEffect(() => {
@@ -777,6 +975,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     () => threadsFor(d?.notes?.annotations ?? [], d?.notes?.tasks ?? [], pageId),
     [d?.notes, pageId],
   );
+  const shownThread = openThread ? threads.find((t) => t.root.id === openThread) : undefined;
 
   const place = useCallback(() => {
     const root = pageRef.current;
@@ -847,6 +1046,8 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       frame = requestAnimationFrame(place);
     });
     observer.observe(root);
+    // A margin note grows when its answer opens: the notes below move down.
+    for (const note of Object.values(noteRefs.current)) if (note) observer.observe(note);
     void document.fonts?.ready.then(() => place());
     return () => {
       cancelAnimationFrame(frame);
@@ -868,7 +1069,8 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
 
   const isDoc = pageId.startsWith("doc--");
   const degraded = page.generation?.mode === "degraded";
-  const generated = page.generation?.mode && page.generation.mode !== "offline" && !degraded;
+  const generated =
+    page.generation?.mode && page.generation.mode !== "offline" && page.generation.mode !== "draft" && !degraded;
   const writerName = page.generation?.model?.startsWith("codex") ? "Codex" : "Claude Code";
   const health = page.doc_health;
   const meta = isDoc
@@ -1022,6 +1224,23 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
           ) : (
             <RelatedDocs repo={repo} pageId={pageId} />
           )}
+          {page.stale && (
+            <div className="page-degraded page-stale" role="status">
+              <p>
+                {page.draft ? (
+                  <>
+                    <StatusMark status="working" /> {writerName} is writing this page. Until then, this draft shows its
+                    files and code, read straight from the source; the written page replaces it here.
+                  </>
+                ) : (
+                  <>
+                    <StatusMark status="working" /> An earlier CodeNib wrote this version of the page for the same
+                    code. {writerName} is writing the new one, which replaces it here when it is ready.
+                  </>
+                )}
+              </p>
+            </div>
+          )}
           {degraded && (
             <RewritePage
               writer={writerName}
@@ -1112,10 +1331,25 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             onClick={() => setFocusThread(thread.root.id)}
             style={{ top: layout?.tops[thread.root.id] ?? 0, visibility: layout ? "visible" : "hidden" }}
           >
-            <NoteThread repo={repo} thread={thread} onReview={onReview} />
+            <button
+              type="button"
+              className="note-open"
+              aria-label="Open the thread beside the page"
+              title="Open the thread beside the page"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenThread(thread.root.id);
+              }}
+            >
+              <Maximize2 />
+            </button>
+            <NoteThread repo={repo} thread={thread} onReview={onReview} onOpen={() => setOpenThread(thread.root.id)} />
           </aside>
         ))}
       </div>
+      {shownThread && (
+        <ThreadPanel repo={repo} thread={shownThread} onReview={onReview} onClose={() => setOpenThread(null)} />
+      )}
     </div>
   );
 }

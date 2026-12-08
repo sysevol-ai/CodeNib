@@ -2,20 +2,8 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import {
-  BookOpen,
-  Bot,
-  FileText,
-  Folder,
-  FolderGit2,
-  GitBranch,
-  LoaderCircle,
-  Plus,
-  RefreshCw,
-  Server,
-  TerminalSquare,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { BookOpen, Bot, FileText, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,11 +16,9 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
-import { backend, message, type CheckoutView, type HostFolder, type HostFolders, type HostView, type RepoView } from "@/lib/backend";
+import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { useStore, viewCheckout } from "@/lib/store";
-import { CheckoutSessions } from "./History";
-import { Picker } from "./Picker";
 import { StatusMark } from "./StatusMark";
 
 /** "feat/x", or the short commit when detached; a task worktree by its
@@ -310,13 +296,10 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
   if (files === 0)
     return (
       <div className="checkout-banner" role="status">
-        <div className="cb-main">
-          <span>
-            <strong>{label}</strong>
-            {where} has no changes against the Wiki.
-          </span>
-          <CheckoutSessions repo={repo} checkout={checkout} files={[]} />
-        </div>
+        <span>
+          <strong>{label}</strong>
+          {where} has no changes against the Wiki.
+        </span>
         {actions}
       </div>
     );
@@ -370,7 +353,6 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
             </ul>
           </details>
         )}
-        <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
       </div>
       {actions}
     </div>
@@ -461,14 +443,13 @@ export function NewWorktreeDialog() {
           {clones.length > 1 && (
             <label className="add-field" htmlFor="wt-clone">
               <span className="add-label">In the clone</span>
-              <Picker
-                id="wt-clone"
-                value={clone}
-                onChange={setClone}
-                options={clones.map((c) => ({ value: c.key, label: `${c.host} · ${c.path}` }))}
-                placeholder="Choose a clone"
-                disabled={busy}
-              />
+              <select id="wt-clone" className="add-select" value={clone} onChange={(e) => setClone(e.target.value)} disabled={busy}>
+                {clones.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.host} · {c.path}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
           <DialogFooter>
@@ -489,9 +470,11 @@ function hostState(h: HostView): { text: string; ok: boolean | null } {
   if (!h.probed) return { text: h.added ? "Not checked yet" : "In ~/.ssh/config", ok: null };
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
   if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
-  const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => (a.id === "codex" ? "Codex" : "Claude Code"));
+  const name = (id: string) => (id === "codex" ? "Codex" : "Claude Code");
+  const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => name(a.id));
+  const stale = h.agents.filter((a) => a.problem).map((a) => `${name(a.id)} needs an update`);
   return {
-    text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${h.herdr ? " · herdr" : ""}`,
+    text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${stale.map((t) => ` · ${t}`).join("")}${h.herdr ? " · herdr" : ""}`,
     ok: true,
   };
 }
@@ -501,11 +484,17 @@ export function HostsSection() {
   const { hosts, refreshHosts, probeHost } = useStore();
   const [checking, setChecking] = useState<string | null>(null);
   const [command, setCommand] = useState<Record<string, string>>({});
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     void refreshHosts();
   }, [refreshHosts]);
   const added = hosts.filter((h) => h.added);
+  // ~/.ssh/config can name dozens of machines: list the added ones, and the
+  // rest only when asked (all of them when none is added yet, up to a few).
   const others = hosts.filter((h) => !h.added);
+  const folded = !showAll && others.length > 3;
+  const shownHosts = folded ? [...added, ...(added.length ? [] : others.slice(0, 3))] : hosts;
+  const hidden = hosts.length - shownHosts.length;
   useEffect(() => {
     for (const h of added) if (!h.probed) void probeHost(h.alias);
     // Probe each added host once, when the list first shows it.
@@ -532,7 +521,7 @@ export function HostsSection() {
       <div className="acct-body">
         {hosts.length === 0 && <p className="add-sub">No hosts in ~/.ssh/config.</p>}
         <ul className="host-list">
-          {added.map((h) => {
+          {shownHosts.map((h) => {
             const state = hostState(h);
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
@@ -542,6 +531,21 @@ export function HostsSection() {
                   {state.text}
                 </span>
                 <span className="host-actions">
+                  {!h.added && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        void backend
+                          .addHost(h.alias, null)
+                          .then(() => refreshHosts())
+                          .then(() => check(h.alias))
+                          .catch((e) => toast.error(message(e)))
+                      }
+                    >
+                      Add
+                    </Button>
+                  )}
                   {h.added && (
                     <Button size="sm" variant="ghost" disabled={checking === h.alias} onClick={() => void check(h.alias)}>
                       {checking === h.alias ? "Checking…" : "Check"}
@@ -550,14 +554,21 @@ export function HostsSection() {
                   {h.added && h.probed && h.reachable && !h.version && (
                     <Button
                       size="sm"
-                      onClick={() =>
+                      disabled={checking === h.alias}
+                      onClick={() => {
+                        setChecking(h.alias);
                         void backend
-                          .installOnHost(h.alias)
-                          .then(() => toast(`Installing CodeNib on ${h.alias} in Terminal. Check again when it finishes.`))
+                          .installCodenibOnHost(h.alias)
+                          .then((done) =>
+                            done.ok
+                              ? toast.success(`CodeNib is installed on ${h.alias}`)
+                              : toast.error(`CodeNib did not install on ${h.alias}`, { description: done.log }),
+                          )
                           .catch((e) => toast.error(message(e)))
-                      }
+                          .finally(() => void check(h.alias));
+                      }}
                     >
-                      Install CodeNib
+                      {checking === h.alias ? "Installing…" : "Install CodeNib"}
                     </Button>
                   )}
                   {h.added && (
@@ -600,21 +611,15 @@ export function HostsSection() {
             );
           })}
         </ul>
-        {others.length > 0 && (
-          <Picker
-            value=""
-            onChange={(alias) =>
-              void backend
-                .addHost(alias, null)
-                .then(() => refreshHosts())
-                .then(() => check(alias))
-                .catch((e) => toast.error(message(e)))
-            }
-            options={others.map((h) => ({ value: h.alias, label: h.alias }))}
-            placeholder={`Add a host from ~/.ssh/config (${others.length})`}
-            search="Find a host"
-            empty="No host by that name in ~/.ssh/config."
-          />
+        {hidden > 0 && (
+          <Button size="sm" variant="ghost" className="host-more" onClick={() => setShowAll(true)}>
+            Show {hidden} more from ~/.ssh/config
+          </Button>
+        )}
+        {showAll && others.length > 3 && (
+          <Button size="sm" variant="ghost" className="host-more" onClick={() => setShowAll(false)}>
+            Show fewer
+          </Button>
         )}
       </div>
     </section>
@@ -622,6 +627,14 @@ export function HostsSection() {
 }
 
 /** The add-repository dialog's side for a folder on a host. */
+/** Where a typed host path splits: the folder to list, and the start of the
+ *  name being typed in it. "~/co" lists "~" for "co"; "" lists home. */
+export function pathParts(path: string): { dir: string; stem: string } {
+  const cut = path.lastIndexOf("/");
+  if (cut < 0) return { dir: "", stem: path === "~" ? "" : path };
+  return { dir: path.slice(0, cut) || "/", stem: path.slice(cut + 1) };
+}
+
 export function HostSide({
   host,
   setHost,
@@ -644,185 +657,148 @@ export function HostSide({
     if (host && chosen && !chosen.probed) void probeHost(host);
   }, [host, chosen, probeHost]);
   const state = chosen ? hostState(chosen) : null;
+  const [installing, setInstalling] = useState(false);
+  const [installLog, setInstallLog] = useState("");
+
+  const install = async () => {
+    setInstalling(true);
+    setInstallLog("");
+    try {
+      const done = await backend.installCodenibOnHost(host);
+      if (done.ok) toast.success(`CodeNib is installed on ${host}`);
+      else setInstallLog(done.log || "The install stopped without saying why.");
+      await probeHost(host);
+    } catch (e) {
+      setInstallLog(message(e));
+    } finally {
+      setInstalling(false);
+    }
+  };
+
+  // Path completion: list the folder being typed in, as an editor's remote
+  // Open Folder does. Listings are kept per folder while the dialog is open.
+  const [listings, setListings] = useState<Record<string, { dir: string; entries: [string, boolean][] } | "error">>({});
+  const [focused, setFocused] = useState(false);
+  const [pick, setPick] = useState(0);
+  const { dir, stem } = pathParts(path);
+  const key = `${host}\u0000${dir}`;
+  const listing = listings[key];
+  useEffect(() => {
+    if (!host || !focused || !chosen?.reachable || listing) return;
+    const timer = window.setTimeout(() => {
+      backend
+        .listHostFolders(host, dir)
+        .then((found) => setListings((was) => ({ ...was, [key]: found })))
+        .catch(() => setListings((was) => ({ ...was, [key]: "error" })));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [host, dir, key, focused, chosen?.reachable, listing]);
+  const matches =
+    listing && listing !== "error"
+      ? listing.entries
+          .filter(([name]) => name.toLowerCase().startsWith(stem.toLowerCase()))
+          .filter(([name]) => stem.startsWith(".") || !name.startsWith("."))
+          .slice(0, 12)
+      : [];
+  useEffect(() => setPick(0), [dir, stem]);
+  const complete = (name: string) => {
+    if (listing && listing !== "error") setPath(`${listing.dir.replace(/\/$/, "")}/${name}/`);
+  };
+  const exact = listing && listing !== "error" ? listing.entries.find(([name]) => name === stem) : undefined;
+  // A path ending in "/" lists that folder itself: a checkout holds .git.
+  const inside = path.endsWith("/") && listing && listing !== "error" ? listing.entries.some(([n]) => n === ".git") : null;
+
   return (
     <>
       <label className="add-field" htmlFor="host-alias">
         <span className="add-label">Host</span>
-        <Picker
-          id="host-alias"
-          value={host}
-          onChange={setHost}
-          options={hosts.map((h) => ({ value: h.alias, label: h.alias }))}
-          placeholder="Choose a host from ~/.ssh/config"
-          search="Find a host"
-          empty="No host by that name in ~/.ssh/config."
-          disabled={disabled}
-        />
+        <select id="host-alias" className="add-select" value={host} onChange={(e) => setHost(e.target.value)} disabled={disabled}>
+          <option value="">Choose a host from ~/.ssh/config</option>
+          {hosts.map((h) => (
+            <option key={h.alias} value={h.alias}>
+              {h.alias}
+            </option>
+          ))}
+        </select>
         {state && (
           <span className="add-sub" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"}>
             {chosen && !chosen.probed ? "Connecting…" : state.text}
+            {chosen?.probed && chosen.reachable && !chosen.version && (
+              <>
+                {" "}
+                <button type="button" className="sb-link" onClick={() => void install()} disabled={installing || disabled}>
+                  {installing ? (
+                    <>
+                      <LoaderCircle className="spin" /> Installing on {host}… (a few minutes)
+                    </>
+                  ) : (
+                    `Install it on ${host}`
+                  )}
+                </button>
+              </>
+            )}
           </span>
         )}
+        {installLog && <pre className="add-log">{installLog}</pre>}
       </label>
-      <HostFolderField
-        host={host}
-        reachable={!!chosen?.probed && chosen.reachable}
-        path={path}
-        setPath={setPath}
-        disabled={disabled}
-      />
-    </>
-  );
-}
-
-/** The last part of a path. */
-function folderName(path: string): string {
-  return path.split("/").filter(Boolean).pop() ?? path;
-}
-
-/**
- * A folder on a host: type a path, or pick from the host's folders that
- * complete it. It starts at the host's home folder; git checkouts are marked.
- */
-function HostFolderField({
-  host,
-  reachable,
-  path,
-  setPath,
-  disabled,
-}: {
-  host: string;
-  reachable: boolean;
-  path: string;
-  setPath: (path: string) => void;
-  disabled: boolean;
-}) {
-  const [found, setFound] = useState<HostFolders | null>(null);
-  const [error, setError] = useState("");
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  // The host whose home folder was put in the field, once per host.
-  const started = useRef("");
-  // The parent passes a new setter on every render; asking again for each would never stop.
-  const write = useRef(setPath);
-  write.current = setPath;
-  useEffect(() => {
-    if (!host || !reachable) {
-      setFound(null);
-      return;
-    }
-    let live = true;
-    const timer = setTimeout(
-      () => {
-        backend
-          .hostFolders(host, path)
-          .then((folders) => {
-            if (!live) return;
-            setFound(folders);
-            setError("");
-            setActive(0);
-            if (!path && folders.home && started.current !== host) {
-              started.current = host;
-              write.current(`${folders.home}/`);
-            }
-          })
-          .catch((e) => live && setError(message(e)));
-      },
-      path ? 150 : 0,
-    );
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [host, reachable, path]);
-
-  const folders = found?.folders ?? [];
-  const shown = open && folders.length > 0;
-  const typed = path.replace(/\/+$/, "");
-  const exact = folders.find((f) => f.path === typed);
-  const choose = (folder: HostFolder) => {
-    // A checkout is the answer; another folder is a step on the way.
-    setPath(folder.git ? folder.path : `${folder.path}/`);
-    setOpen(!folder.git);
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      setOpen(true);
-      if (folders.length) {
-        const step = e.key === "ArrowDown" ? 1 : folders.length - 1;
-        setActive((i) => (i + step) % folders.length);
-      }
-    } else if ((e.key === "Enter" || e.key === "Tab") && shown && folders[active]) {
-      if (e.key === "Tab" && folders[active].path === typed) return;
-      e.preventDefault();
-      choose(folders[active]);
-    }
-  };
-
-  let note = "An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps.";
-  let ok: "yes" | "no" | undefined;
-  if (error) {
-    note = `Could not list the folders on ${host}: ${error}`;
-    ok = "no";
-  } else if (exact?.git) {
-    note = "A git checkout.";
-    ok = "yes";
-  } else if (exact) {
-    note = "This folder is not a git checkout. Pick one marked git, or a folder inside it.";
-    ok = "no";
-  }
-  return (
-    <div className="add-field">
-      <label className="add-label" htmlFor="host-path">
-        Folder on the host
-      </label>
-      <div className="folder-field">
+      <div className="add-field add-path">
+        <label className="add-label" htmlFor="host-path">
+          Folder on the host
+        </label>
         <Input
           id="host-path"
           className="mono"
-          placeholder={found?.home ? `${found.home}/code/repository` : "/home/me/code/repository"}
+          placeholder={host ? "Type a path, or pick from the list" : "/home/me/code/repository"}
           value={path}
-          onChange={(e) => {
-            setPath(e.target.value.trim());
-            setOpen(true);
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setPath(e.target.value.trim())}
+          onFocus={() => setFocused(true)}
+          onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+          onKeyDown={(e) => {
+            if (!matches.length) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setPick((p) => (p + 1) % matches.length);
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setPick((p) => (p - 1 + matches.length) % matches.length);
+            } else if (e.key === "Tab" || (e.key === "Enter" && stem)) {
+              e.preventDefault();
+              complete(matches[pick][0]);
+            }
           }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
-          onKeyDown={onKeyDown}
           disabled={disabled}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={shown}
-          aria-controls="host-path-folders"
-          aria-activedescendant={shown ? `host-folder-${active}` : undefined}
         />
-        {shown && (
-          <ul className="folder-list" id="host-path-folders" role="listbox" aria-label="Folders">
-            {folders.map((folder, i) => (
+        {focused && host && matches.length > 0 && (
+          <ul className="add-suggest" role="listbox">
+            {matches.map(([name, git], index) => (
               <li
-                key={folder.path}
-                id={`host-folder-${i}`}
+                key={name}
                 role="option"
-                aria-selected={i === active}
-                className="folder-item"
-                // Keep the focus in the field.
-                onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => choose(folder)}
+                aria-selected={index === pick}
+                data-active={index === pick ? "yes" : "no"}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  complete(name);
+                }}
               >
-                {folder.git ? <FolderGit2 aria-hidden /> : <Folder aria-hidden />}
-                <span className="folder-name mono">{folderName(folder.path)}</span>
-                {folder.git && <span className="folder-git">git</span>}
+                <span className="mono">{name}/</span>
+                {git && <span className="add-git">git</span>}
               </li>
             ))}
-            {found?.more && <li className="folder-more">More folders: type more of the name.</li>}
           </ul>
         )}
+        <span className="add-sub">
+          {listing === "error"
+            ? `${dir || "~"} is not a folder on ${host}.`
+            : (exact && !exact[1]) || inside === false
+              ? "Not a git checkout: pick a folder marked git."
+              : inside
+                ? "A git checkout."
+                : "An absolute path to a git checkout. CodeNib runs there and keeps running while this Mac sleeps."}
+        </span>
       </div>
-      <span className="add-sub" data-ok={ok}>
-        {note}
-      </span>
-    </div>
+    </>
   );
 }

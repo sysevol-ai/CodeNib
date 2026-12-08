@@ -16,7 +16,7 @@ import {
   type GitHubRepository,
   type WriterId,
 } from "@/lib/backend";
-import { useStore } from "@/lib/store";
+import { ADD_TAB_KEY, useStore } from "@/lib/store";
 import { HostSide } from "./Checkouts";
 
 type Writer = WriterId | "none";
@@ -25,7 +25,7 @@ type Writer = WriterId | "none";
 function unavailable(agent: AgentStatus | undefined): string | null {
   if (!agent) return "Checking…";
   if (!agent.installed) return "Not installed";
-  if (!agent.signed_in) return "Not signed in";
+  if (!agent.signed_in) return agent.problem ? "Update needed" : "Not signed in";
   return null;
 }
 
@@ -41,6 +41,7 @@ function useWriterAgents(host: string | null): AgentStatus[] | null {
     installed: a.installed,
     signed_in: a.signed_in,
     detail: a.detail,
+    problem: a.problem ?? null,
     path: null,
     install: "",
     docs: "",
@@ -57,7 +58,7 @@ function WriterChoice({
   /** The host the pages are written on, when not this Mac. */
   host: string | null;
 }) {
-  const { setAccountsOpen } = useStore();
+  const { setAccountsOpen, probeHost } = useStore();
   const agents = useWriterAgents(host);
   const options: { id: Writer; label: string; agent?: AgentStatus }[] = [
     { id: "none", label: "Off" },
@@ -95,11 +96,34 @@ function WriterChoice({
           );
         })}
       </div>
-      {problem && (
+      {problem && !host && (
         <p className="add-warn" role="status">
-          {chosen?.label} is {problem.toLowerCase()} {host ? `on ${host}` : "on this Mac"}.{" "}
+          {chosen?.label} is {problem.toLowerCase()} on this Mac.{" "}
           <button type="button" className="sb-link" onClick={() => setAccountsOpen(true)}>
             Open Accounts
+          </button>
+        </p>
+      )}
+      {problem && host && chosen?.agent && (
+        <p className="add-warn" role="status">
+          {chosen.agent.problem
+            ? `${chosen.label} on ${host}: ${chosen.agent.problem}.`
+            : `${chosen.label} is ${problem.toLowerCase()} on ${host}.`}{" "}
+          {chosen.agent.installed && (
+            <button
+              type="button"
+              className="sb-link"
+              onClick={() =>
+                backend
+                  .agentOnHost(host, chosen.agent!.id, chosen.agent!.problem ? "update" : "sign-in")
+                  .catch((e) => toast.error(message(e)))
+              }
+            >
+              {chosen.agent.problem ? `Update it on ${host}` : `Sign in on ${host}`}
+            </button>
+          )}{" "}
+          <button type="button" className="sb-link" onClick={() => void probeHost(host)}>
+            Check again
           </button>
         </p>
       )}
@@ -263,6 +287,9 @@ export function AddRepoDialog() {
   const [cloneLine, setCloneLine] = useState("");
   const [picked, setPicked] = useState<GitHubLookup | null>(null);
   const tab = adding?.tab ?? "folder";
+  useEffect(() => {
+    if (adding) window.localStorage.setItem(ADD_TAB_KEY, adding.tab);
+  }, [adding]);
 
   // Default the writer to an agent that is ready, once agents are known.
   const defaulted = useRef(false);
@@ -309,7 +336,7 @@ export function AddRepoDialog() {
     setBusy(true);
     try {
       let folder: string | null =
-        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path}` : null;
+        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path.replace(/\/+$/, "") || "/"}` : null;
       if (adding.tab === "github") {
         if (!picked) return;
         setCloneLine(picked.present ? "Using the copy on this Mac" : "Cloning…");

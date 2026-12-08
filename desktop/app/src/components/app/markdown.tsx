@@ -140,6 +140,21 @@ function citedCode(
   return null;
 }
 
+const CITE = /\[([ER]\d+)\]\(#evidence-\1\)/;
+const CITE_RUN = /\[([ER]\d+)\]\(#evidence-\1\)(?:[ \t]*\[([ER]\d+)\]\(#evidence-\2\)){2,}/g;
+
+/** A run of three or more citations keeps its first chip and says how many
+ *  more: five chips after every sentence buried the words. */
+export function compactCitations(text: string): string {
+  return text.replace(CITE_RUN, (run) => {
+    const ids = [...run.matchAll(new RegExp(CITE.source, "g"))].map((m) => m[1]);
+    const unique = ids.filter((id, i) => ids.indexOf(id) === i);
+    if (unique.length < 3) return unique.map((id) => `[${id}](#evidence-${id})`).join(" ");
+    const [first, ...rest] = unique;
+    return `[${first}](#evidence-${first}) [+${rest.length}](#evidence-more-${rest.join(",")})`;
+  });
+}
+
 export function Markdown({
   text,
   onPage,
@@ -159,6 +174,18 @@ export function Markdown({
     h1: ({ children }) => <h2>{children}</h2>,
     a: ({ href, children }) => {
       const target = href ?? "";
+      const more = /^#evidence-more-([ER\d,]+)$/.exec(target)?.[1];
+      if (more) {
+        const names = more
+          .split(",")
+          .map((id) => citedCode(evidence, id)?.what ?? id)
+          .join(", ");
+        return (
+          <span className="cite cite-more" title={`Also from ${names}`}>
+            {children}
+          </span>
+        );
+      }
       const cited = /^#evidence-([ER]\d+)$/.exec(target)?.[1];
       if (cited) {
         const code = repo ? citedCode(evidence, cited) : null;
@@ -229,7 +256,7 @@ export function Markdown({
   }), [onPage, repo, evidence]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-      {text}
+      {compactCitations(text)}
     </ReactMarkdown>
   );
 }

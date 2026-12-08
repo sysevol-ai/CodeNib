@@ -1,4 +1,4 @@
-import { FileText, FolderGit2, Github, Inbox, MessageCircleQuestion, Plus, UserRound } from "lucide-react";
+import { FileText, FolderGit2, Inbox, MessageCircleQuestion, Plus, UserRound } from "lucide-react";
 import { useState } from "react";
 import {
   CommandDialog,
@@ -13,7 +13,7 @@ import { agentName, flattenPages } from "@/lib/model";
 import { useStore } from "@/lib/store";
 
 export function CommandPalette() {
-  const { palette, setPalette, view, repos, data, go, open, chooseFolder, openFromGitHub, setAccountsOpen, taskAgent } =
+  const { palette, setPalette, view, repos, data, go, open, openAdd, openFromGitHub, setAccountsOpen, taskAgent } =
     useStore();
   const [query, setQuery] = useState("");
   const here = "repo" in view ? view.repo : repos[0]?.path;
@@ -100,24 +100,15 @@ export function CommandPalette() {
             Inbox
           </CommandItem>
           <CommandItem
-            value="add a repository"
+            value="add a repository folder open from github clone host ssh"
             onSelect={() => {
               close();
-              void chooseFolder();
+              if (query.includes("/")) openFromGitHub(query);
+              else openAdd();
             }}
           >
             <Plus />
-            Add a folder…
-          </CommandItem>
-          <CommandItem
-            value="open from github clone"
-            onSelect={() => {
-              close();
-              openFromGitHub(query.includes("/") ? query : "");
-            }}
-          >
-            <Github />
-            Open from GitHub…
+            Add a repository…
           </CommandItem>
           <CommandItem
             value="accounts github claude codex sign in"

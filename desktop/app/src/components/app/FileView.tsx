@@ -1,16 +1,172 @@
-import { BookOpen, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { BookOpen, ExternalLink, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { message } from "@/lib/backend";
+import { backend, message } from "@/lib/backend";
 import { fileThreadRoots, taskNeed, type Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
-import { NoteThread, threadsOf } from "./WikiView";
+import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
 
+/** The line a node of the code sits on, from its row's number. */
+function lineOf(node: Node | null): number | null {
+  const el = node instanceof Element ? node : node?.parentElement;
+  const row = el?.closest(".code-row");
+  const n = Number(row?.querySelector(".code-n")?.textContent?.trim());
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Ask about, or change, the selected lines of a file — or the whole file —
+ *  from the code itself. Near requests join one open change (see routing). */
+function FileAsk({ repo, file, pick }: { repo: string; file: string; pick: Pick | null }) {
+  const annotate = useAnnotate(repo);
+  const [kind, setKind] = useState<"ask" | "change" | null>(null);
+  const lines = pick ? (pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`) : "this file";
+  return (
+    <div className="file-ask">
+      {kind ? (
+        <Composer
+          kind={kind}
+          onClose={() => setKind(null)}
+          onSend={async (text, agent) => {
+            await annotate(
+              kind,
+              text,
+              pick
+                ? { path: file, start_line: pick.start, end_line: pick.end, quote: pick.quote.slice(0, 400) }
+                : { path: file },
+              undefined,
+              agent,
+            );
+            toast(kind === "ask" ? "Asked. The answer arrives in the Inbox." : "Sent. Review the change from the Inbox.");
+          }}
+        />
+      ) : (
+        <>
+          <span className="file-ask-what">{pick ? `Selected ${lines}` : "Select lines to ask about them, or"}</span>
+          <Button size="sm" variant="outline" onClick={() => setKind("ask")}>
+            <MessageSquareText /> Ask about {lines}
+          </Button>
+          <Button size="sm" onClick={() => setKind("change")}>
+            <PencilLine /> Change {lines}
+          </Button>
+          <OpenInEditor repo={repo} file={file} line={pick?.start} />
+        </>
+      )}
+    </div>
+  );
+}
+
+interface Pick {
+  start: number;
+  end: number;
+  quote: string;
+}
+
 const PAGE = 1000;
+
+let editorName: Promise<string | null> | null = null;
+/** The installed code editor's name, asked once. */
+function useEditor(): string | null {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    editorName ??= backend.codeEditor().catch(() => null);
+    void editorName.then(setName);
+  }, []);
+  return name;
+}
+
+/** Where a repository's file is: its full path, and the SSH host if on one. */
+export function fileOnDisk(repo: string, file: string): { path: string; alias: string | null } {
+  // A host's repository is "alias:/path"; one on this Mac is "/path".
+  const remote = !repo.startsWith("/") && repo.includes(":/");
+  const root = remote ? repo.slice(repo.indexOf(":") + 1) : repo;
+  return { path: `${root.replace(/\/$/, "")}/${file}`, alias: remote ? repo.slice(0, repo.indexOf(":")) : null };
+}
+
+/** Open the file at a line in Cursor or VS Code; edits there reach the Wiki
+ *  the same way an agent's do, once the working tree changes. */
+export function OpenInEditor({ repo, file, line }: { repo: string; file: string; line?: number }) {
+  const editor = useEditor();
+  if (!editor) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        const { path, alias } = fileOnDisk(repo, file);
+        backend.openInEditor(path, line ?? 1, alias).catch((e) => toast.error(message(e)));
+      }}
+      title={`Edit ${file} yourself in ${editor}; the Wiki follows your change`}
+    >
+      <ExternalLink />
+      Open in {editor}
+    </Button>
+  );
+}
+
+interface BlameCommit {
+  sha: string;
+  author: string;
+  date: string;
+  subject: string;
+  uncommitted: boolean;
+}
+
+interface Blame {
+  status: "ready" | "untracked" | "failed";
+  error?: string;
+  runs: { start: number; end: number; sha: string }[];
+  commits: Record<string, BlameCommit>;
+}
+
+/** "Nov 28", or "Nov 28, 2025" for another year. */
+function shortDay(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const year = at.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
+}
+
+/** Who last changed each line of a file, asked when blame is turned on. */
+function useBlame(repo: string, file: string, on: boolean) {
+  const { data, call } = useStore();
+  const d = data[repo];
+  const [blame, setBlame] = useState<Blame | null>(null);
+  useEffect(() => {
+    setBlame(null);
+    const path = on ? repoPath(d, `/blame?path=${encodeURIComponent(file)}`) : null;
+    if (!path) return;
+    let live = true;
+    call<Blame>(repo, "GET", path)
+      .then((b) => live && setBlame(b))
+      .catch((e) => live && setBlame({ status: "failed", error: message(e), runs: [], commits: {} }));
+    return () => {
+      live = false;
+    };
+    // Ask again when the file, or the Wiki's view of the tree, changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, file, on, d?.info?.id, d?.notes?.worktree?.state]);
+  const view = useMemo(() => {
+    if (!blame || blame.status !== "ready") return null;
+    const byLine = new Map<number, { sha: string; first: boolean }>();
+    for (const run of blame.runs)
+      for (let n = run.start; n <= run.end; n++) byLine.set(n, { sha: run.sha, first: n === run.start });
+    // Newer commits get a stronger mark at the line's edge.
+    const dates = [...new Set(Object.values(blame.commits).map((c) => c.date).filter(Boolean))].sort();
+    const age = (sha: string) => {
+      const c = blame.commits[sha];
+      if (!c || c.uncommitted) return 1;
+      const i = dates.indexOf(c.date);
+      return dates.length > 1 ? i / (dates.length - 1) : 1;
+    };
+    const lines = (sha: string) => blame.runs.filter((r) => r.sha === sha).reduce((n, r) => n + r.end - r.start + 1, 0);
+    return { byLine, age, lines };
+  }, [blame]);
+  return { blame, view };
+}
 
 /** One file of the repository, as it is on this Mac, with the Wiki pages
  *  that cite it: the code-to-Wiki side of the mapping. */
@@ -20,6 +176,34 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
   const [upTo, setUpTo] = useState(PAGE);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [blameOn, setBlameOn] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
+  const { blame, view: blamed } = useBlame(repo, file, blameOn);
+  const card = useRef<HTMLDivElement>(null);
+  // A commit chosen in History: turn blame on, and go to its first line.
+  const showCommit = (sha: string) => {
+    setBlameOn(true);
+    setFocus(sha);
+  };
+  useEffect(() => {
+    if (!focus || !blame || blame.status !== "ready") return;
+    const run = blame.runs.find((r) => r.sha.startsWith(focus) || focus.startsWith(r.sha));
+    if (!run) return;
+    card.current?.querySelector(`[data-n="${run.start}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focus, blame]);
+  useEffect(() => {
+    setFocus(null);
+    setBlameOn(false);
+  }, [file]);
+  const choose = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !card.current?.contains(selection.anchorNode)) return;
+    const a = lineOf(selection.anchorNode);
+    const b = lineOf(selection.focusNode);
+    if (a == null || b == null) return;
+    setPick({ start: Math.min(a, b), end: Math.max(a, b), quote: selection.toString() });
+  };
 
   useEffect(() => {
     if (!d?.files) void loadFiles(repo);
@@ -40,6 +224,10 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   }, [repo, file, upTo, d?.info?.id]);
 
   const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? [];
+  // A change to this file (yours, or a merged task's) reaches these pages:
+  // while the Wiki catches up they say so.
+  const follow = d?.notes?.worktree;
+  const updating = follow?.state === "updating" && (follow.changed ?? []).includes(file);
   // Questions and changes asked from this file's code live here, as a page's
   // live beside it: the Inbox opens them on this file.
   const annotations = d?.notes?.annotations ?? [];
@@ -62,11 +250,12 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
           <span className="file-cited-label">Cited by</span>
           {citedBy.map((c) => (
             <button key={c.page} type="button" className="file-cited-page" onClick={() => go({ kind: "page", repo, page: c.page })}>
-              <BookOpen />
+              {updating ? <RefreshCw className="spin" /> : <BookOpen />}
               {c.title}
               <span className="rail-count">{c.lines.length}</span>
             </button>
           ))}
+          {updating && <span className="file-cited-label">Updating after your change…</span>}
         </div>
       ) : (
         d?.files && <p className="view-sub">No Wiki page cites this file yet.</p>
@@ -91,8 +280,40 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
           })}
         </section>
       )}
-      <FileHistory repo={repo} file={file} />
-      <div className="code-card file-code">
+      <FileHistory repo={repo} file={file} onCommit={showCommit} />
+      <FileAsk key={pick ? `${pick.start}-${pick.end}` : "file"} repo={repo} file={file} pick={pick} />
+      <div className="blame-bar">
+        <Button size="sm" variant={blameOn ? "default" : "outline"} onClick={() => (setBlameOn((x) => !x), setFocus(null))} aria-pressed={blameOn}>
+          <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
+        </Button>
+        {blameOn && !blame && <span className="blame-note">Reading git blame…</span>}
+        {blame && blame.status !== "ready" && (
+          <span className="blame-note">
+            {blame.status === "untracked" ? "Git does not track this file yet." : `Could not read git blame: ${blame.error}`}
+          </span>
+        )}
+        {focus && blame?.commits[focus] && blamed && (
+          <span className="blame-focus">
+            <strong>{blame.commits[focus].subject || "Not committed yet"}</strong>
+            <span className="blame-note">
+              {blame.commits[focus].author} · {shortDay(blame.commits[focus].date)} · <span className="mono">{focus.slice(0, 7)}</span> ·{" "}
+              {blamed.lines(focus)} {blamed.lines(focus) === 1 ? "line" : "lines"} still from it
+            </span>
+            <button type="button" className="blame-clear" onClick={() => setFocus(null)} aria-label="Show every commit">
+              <X />
+            </button>
+          </span>
+        )}
+        {focus && blame?.status === "ready" && !blame.commits[focus] && (
+          <span className="blame-note">
+            None of this commit's lines are still in the file.{" "}
+            <button type="button" className="link-button" onClick={() => setFocus(null)}>
+              Clear
+            </button>
+          </span>
+        )}
+      </div>
+      <div className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")} ref={card} onMouseUp={choose}>
         {source ? (
           <CodeLines
             text={source.content}
@@ -101,6 +322,32 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
             to={source.end_line}
             highlight={marked}
             file={file}
+            rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
+            gutter={
+              blamed
+                ? (n) => {
+                    const at = blamed.byLine.get(n);
+                    const c = at ? blame!.commits[at.sha] : null;
+                    const style = { "--age": at ? blamed.age(at.sha) : 0 } as CSSProperties;
+                    if (!at || !c) return <span className="blame-cell" style={style} aria-hidden="true" />;
+                    return (
+                      <span className={cn("blame-cell", !at.first && "is-cont")} style={style} aria-hidden={!at.first}>
+                        {at.first && (
+                          <button
+                            type="button"
+                            className="blame-who"
+                            title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
+                            onClick={() => setFocus(focus === at.sha ? null : at.sha)}
+                          >
+                            <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
+                            <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
+                          </button>
+                        )}
+                      </span>
+                    );
+                  }
+                : undefined
+            }
           />
         ) : (
           <p className="src-pop-wait">{error || "Reading the file…"}</p>
@@ -115,105 +362,3 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   );
 }
 
-interface Folder {
-  name: string;
-  path: string;
-  folders: Map<string, Folder>;
-  files: { name: string; path: string; cites: number }[];
-}
-
-function buildTree(files: { path: string; cited_by: unknown[] }[]): Folder {
-  const root: Folder = { name: "", path: "", folders: new Map(), files: [] };
-  for (const file of files) {
-    const parts = file.path.split("/");
-    let at = root;
-    for (const part of parts.slice(0, -1)) {
-      const next = at.folders.get(part) ?? {
-        name: part,
-        path: at.path ? `${at.path}/${part}` : part,
-        folders: new Map(),
-        files: [],
-      };
-      at.folders.set(part, next);
-      at = next;
-    }
-    at.files.push({ name: parts[parts.length - 1], path: file.path, cites: file.cited_by.length });
-  }
-  return root;
-}
-
-/** The folders that hold a file, so opening it shows where it is. */
-function parentsOf(file?: string): string[] {
-  if (!file) return [];
-  const parts = file.split("/").slice(0, -1);
-  return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
-}
-
-/** The Files mode: the repository's folders beside the chosen file. A file
- *  the Wiki cites carries how many pages cite it. */
-export function FilesView({ repo, page, file }: { repo: string; page: string; file?: string }) {
-  const { data, loadFiles, go } = useStore();
-  const files = data[repo]?.files;
-  const [open, setOpen] = useState<Set<string>>(() => new Set(parentsOf(file)));
-  const tree = useMemo(() => (files ? buildTree(files) : null), [files]);
-  useEffect(() => {
-    if (!files) void loadFiles(repo);
-  }, [files, loadFiles, repo]);
-  const toggle = (path: string) =>
-    setOpen((all) => {
-      const next = new Set(all);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
-  const render = (folder: Folder, depth: number): React.ReactNode[] => [
-    ...[...folder.folders.values()]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .flatMap((f) => [
-        <li key={`d:${f.path}`}>
-          <button type="button" className="ft-row ft-folder" style={{ paddingLeft: 8 + depth * 12 }} onClick={() => toggle(f.path)}>
-            <ChevronRight className="sb-chev" data-open={open.has(f.path) ? "yes" : "no"} />
-            <span>{f.name}</span>
-          </button>
-        </li>,
-        ...(open.has(f.path) ? render(f, depth + 1) : []),
-      ]),
-    ...[...folder.files]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((f) => (
-        <li key={`f:${f.path}`}>
-          <button
-            type="button"
-            className={cn("ft-row", file === f.path && "is-on")}
-            style={{ paddingLeft: 22 + depth * 12 }}
-            title={f.path}
-            aria-current={file === f.path ? "page" : undefined}
-            onClick={() => go({ kind: "files", repo, page, file: f.path })}
-          >
-            <span className="sb-file">{f.name}</span>
-            {f.cites > 0 && <span className="sb-file-cites">{f.cites}</span>}
-          </button>
-        </li>
-      )),
-  ];
-  return (
-    <div className="files-split">
-      <ScrollArea className="files-tree">
-        <ul aria-label="Files">{tree ? render(tree, 0) : <li className="sb-note">Listing files…</li>}</ul>
-      </ScrollArea>
-      <ScrollArea className="main-scroll" key={file ?? ""}>
-        {file ? (
-          <FileView repo={repo} file={file} />
-        ) : (
-          <div className="view">
-            <h1 className="view-title">Files.</h1>
-            <p className="view-sub">
-              Pick a file to read it. A number beside a file counts the Wiki pages that cite it; the file opens with those
-              pages linked and the cited lines marked.
-            </p>
-          </div>
-        )}
-      </ScrollArea>
-    </div>
-  );
-}

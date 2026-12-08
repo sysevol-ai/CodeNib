@@ -6,7 +6,6 @@
 
 import {
   AlertTriangle,
-  ArrowDown,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -19,14 +18,15 @@ import {
   Trash2,
   UserRound,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { backend, message } from "@/lib/backend";
-import { agentName, taskNeed, taskTitle, type TaskEvent } from "@/lib/model";
+import { agentName, mergedNote, taskNeed, taskTitle, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
@@ -39,21 +39,6 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   you: <UserRound />,
 };
 
-/** Pages of events read back to back before the pane waits for its timer:
- *  a long finished task arrives whole at once, not a page per tick. */
-const CATCH_UP = 40;
-/** Within this many pixels of the end, the list follows new steps. */
-const NEAR_END = 48;
-
-interface EventsPage {
-  events: TaskEvent[];
-  /** The `after` to ask with next (newer CodeNib). */
-  next?: number;
-  /** The page stopped short; ask again at once (newer CodeNib). */
-  more?: boolean;
-  done: boolean;
-}
-
 const VERBS: Record<TaskEvent["kind"], string> = {
   read: "Read",
   edit: "Edited",
@@ -64,72 +49,36 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   you: "You",
 };
 
-export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: string; checkout: string }) {
-  const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
+/** A task's steps, polled while it runs: what the agent read, edited, ran. */
+export function useTaskEvents(repo: string, taskId: string | undefined) {
+  const { data, call } = useStore();
   const d = data[repo];
-  const task = d?.notes?.tasks.find((t) => t.id.toUpperCase() === taskId.toUpperCase());
-  const annotations = d?.notes?.annotations ?? [];
+  const task = taskId ? d?.notes?.tasks.find((t) => t.id.toUpperCase() === taskId.toUpperCase()) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const running = task?.status === "queued" || task?.status === "running";
-  // Every step the agent took, oldest first. The whole log is kept: a long
-  // run used to lose its beginning to a cap, and its middle to a cursor that
-  // overlapping polls or a switch of task moved past.
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [missing, setMissing] = useState(false);
-  const [lost, setLost] = useState(false);
-  const [unseen, setUnseen] = useState(0);
-  const [open, setOpen] = useState(true);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const last = useRef(0);
-  const polling = useRef(false);
-  const generation = useRef(0);
-  const following = useRef(true);
-  const counted = useRef(0);
-  const listRef = useRef<HTMLOListElement>(null);
-  const source = checkouts[repo]?.find((c) => c.kind === "source");
 
   const poll = useCallback(async () => {
-    // One request at a time: over SSH a reply can take longer than the
-    // timer, and two polls from the same cursor showed steps twice.
-    if (!base || polling.current) return;
-    polling.current = true;
-    const mine = generation.current;
+    if (!base) return;
     try {
-      for (let page = 0; page < CATCH_UP; page++) {
-        const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}`);
-        if (generation.current !== mine) return; // the pane moved to another task
-        const fresh = r.events.filter((e) => e.seq > last.current);
-        const tail = r.events.length ? r.events[r.events.length - 1].seq : last.current;
-        last.current = Math.max(last.current, r.next ?? tail);
-        if (fresh.length) setEvents((all) => [...all, ...fresh]);
-        setMissing(false);
-        setLost(false);
-        // An older CodeNib sends no `more`; a full page meant there was.
-        if (!(r.more ?? r.events.length >= 500)) break;
+      const r = await call<{ events: TaskEvent[]; done: boolean }>(repo, "GET", `${base}/events?after=${last.current}`);
+      if (r.events.length) {
+        last.current = r.events[r.events.length - 1].seq;
+        setEvents((all) => [...all, ...r.events].slice(-400));
       }
-    } catch (e) {
-      if (generation.current !== mine) return;
-      // An older CodeNib keeps no events; anything else is a lost
-      // connection, which the next tick retries from the same step.
-      if (/HTTP 404/.test(message(e))) setMissing(true);
-      else setLost(true);
-    } finally {
-      if (generation.current === mine) polling.current = false;
+      setMissing(false);
+    } catch {
+      // An older CodeNib keeps no events; the pane still offers the rest.
+      setMissing(true);
     }
   }, [base, call, repo]);
 
   useEffect(() => {
-    // Before the poll effect below, so a new task starts from its first step.
-    generation.current += 1;
-    polling.current = false;
     last.current = 0;
-    following.current = true;
     setEvents([]);
-    setUnseen(0);
-    setMissing(false);
-    setLost(false);
-  }, [repo, taskId]);
+  }, [taskId]);
 
   useEffect(() => {
     void poll();
@@ -137,28 +86,201 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
     return () => window.clearInterval(timer);
   }, [poll, running]);
 
-  // Follow new steps only while the person is at the end of the list; once
-  // they scroll up to read, stay put and count what arrived below.
-  useLayoutEffect(() => {
-    const added = events.length - counted.current;
-    counted.current = events.length;
-    const list = listRef.current;
-    if (!list || added <= 0) return;
-    if (following.current) list.scrollTop = list.scrollHeight;
-    else setUnseen((n) => n + added);
-  }, [events.length]);
+  return { task, events, missing, running };
+}
 
-  const onScroll = () => {
-    const list = listRef.current;
-    if (!list) return;
-    following.current = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_END;
-    if (following.current) setUnseen(0);
-  };
-  const toLatest = () => {
-    following.current = true;
-    setUnseen(0);
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  };
+/** The steps as a list; a page chip opens the page it touched. */
+const TOOL_KINDS = new Set<TaskEvent["kind"]>(["read", "edit", "run"]);
+
+type StepItem = { group: TaskEvent[] } | { one: TaskEvent };
+
+/** Consecutive reads, edits and runs make one group; what the agent or the
+ *  person says stands on its own, the way Claude Code shows a turn. */
+export function groupSteps(events: TaskEvent[]): StepItem[] {
+  const items: StepItem[] = [];
+  for (const e of events) {
+    const last = items[items.length - 1];
+    if (TOOL_KINDS.has(e.kind)) {
+      if (last && "group" in last) last.group.push(e);
+      else items.push({ group: [e] });
+    } else {
+      items.push({ one: e });
+    }
+  }
+  return items;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "Read 4 files, edited 2, ran 1 command". */
+export function summarizeSteps(group: TaskEvent[]): string {
+  const files = (kind: TaskEvent["kind"]) =>
+    new Set(group.filter((e) => e.kind === kind).map((e) => e.path ?? e.text ?? "")).size;
+  const read = files("read");
+  const edited = files("edit");
+  const ran = group.filter((e) => e.kind === "run").length;
+  const parts: string[] = [];
+  if (read) parts.push(`read ${plural(read, "file", "files")}`);
+  if (edited) parts.push(`edited ${parts.length ? edited : plural(edited, "file", "files")}`);
+  if (ran) parts.push(`ran ${plural(ran, "command", "commands")}`);
+  const said = parts.join(", ");
+  return said ? said[0].toUpperCase() + said.slice(1) : "Worked";
+}
+
+const LIVE: Partial<Record<TaskEvent["kind"], string>> = { read: "Reading", edit: "Editing", run: "Running" };
+
+function stepTarget(e: TaskEvent): string {
+  return e.path ?? e.command ?? e.text ?? "";
+}
+
+function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
+  return (
+    <li className="tp-event" data-kind={e.kind}>
+      <span className="tp-icon" aria-hidden="true">
+        {ICONS[e.kind] ?? <MessageSquare />}
+      </span>
+      <span className="tp-what">
+        <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
+        {e.path && <span className="mono">{e.path}</span>}
+        {e.command && <span className="mono">{e.command}</span>}
+        {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
+        {(e.pages ?? []).length > 0 && (
+          <span className="tp-pages">
+            {(e.pages ?? []).slice(0, 3).map((p) => (
+              <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)}>
+                {p.title}
+              </button>
+            ))}
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
+function StepGroup({
+  group,
+  live,
+  onPage,
+}: {
+  group: TaskEvent[];
+  live: boolean;
+  onPage: (page: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = group[group.length - 1];
+  return (
+    <li className="tp-group" data-open={open ? "yes" : "no"}>
+      <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="tp-group-what">{summarizeSteps(group)}</span>
+        {live && current && (
+          <span className="tp-group-live">
+            {LIVE[current.kind] ?? "Working on"} <span className="mono">{stepTarget(current)}</span>
+          </span>
+        )}
+        <ChevronRight className="tp-group-chev" aria-hidden="true" />
+      </button>
+      {open && (
+        <ol className="tp-group-steps">
+          {group.map((e) => (
+            <StepRow key={e.seq} e={e} onPage={onPage} />
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+/** What the agent said: prose, clamped when long, opened on a click. */
+function StepSay({ e }: { e: TaskEvent }) {
+  const text = (e.text ?? "").trim();
+  const long = text.length > 420 || text.split("\n").length > 6;
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="tp-say" data-kind={e.kind} data-clamped={long && !open ? "yes" : "no"}>
+      {e.kind === "you" && <span className="tp-say-who">You</span>}
+      {e.kind === "error" && <span className="tp-say-who">Failed</span>}
+      {e.kind === "result" && <span className="tp-say-who">Done</span>}
+      {e.kind === "text" || e.kind === "result" ? (
+        <div className="tp-say-text note-md">
+          <Markdown text={text} />
+        </div>
+      ) : (
+        <p className="tp-say-text">{text}</p>
+      )}
+      {long && (
+        <button type="button" className="tp-say-more" onClick={() => setOpen((o) => !o)}>
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </li>
+  );
+}
+
+export function StepList({
+  events,
+  missing,
+  running,
+  onPage,
+  className,
+}: {
+  events: TaskEvent[];
+  missing: boolean;
+  running: boolean;
+  onPage: (page: string) => void;
+  className?: string;
+}) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const stick = useRef(true);
+  useEffect(() => {
+    // Follow new steps unless the person scrolled up to read.
+    if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [events.length]);
+  if (missing && events.length === 0) {
+    return <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks.</p>;
+  }
+  const items = groupSteps(events);
+  return (
+    <ol
+      className={cn("tp-events", className)}
+      ref={listRef}
+      onScroll={(ev) => {
+        const el = ev.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }}
+    >
+      {events.length === 0 && <li className="tp-empty">{running ? "Starting…" : "No steps recorded."}</li>}
+      {items.map((item, i) =>
+        "group" in item ? (
+          <StepGroup
+            key={item.group[0].seq}
+            group={item.group}
+            live={running && i === items.length - 1}
+            onPage={onPage}
+          />
+        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
+          <StepSay key={item.one.seq} e={item.one} />
+        ) : (
+          <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
+        ),
+      )}
+      {running && items.length > 0 && !("group" in items[items.length - 1]) && (
+        <li className="tp-thinking">Working…</li>
+      )}
+    </ol>
+  );
+}
+
+export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: string; checkout: string }) {
+  const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
+  const d = data[repo];
+  const annotations = d?.notes?.annotations ?? [];
+  const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
+  const [open, setOpen] = useState(true);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const source = checkouts[repo]?.find((c) => c.kind === "source");
 
   if (!task) return null;
   const need = taskNeed(task, annotations);
@@ -197,53 +319,12 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
       </button>
       {open && (
         <div className="tp-body">
-          {missing && events.length === 0 ? (
-            <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks. The change itself is under Review.</p>
-          ) : (
-            <div className="tp-log">
-              <ol className="tp-events" ref={listRef} onScroll={onScroll}>
-                {events.length === 0 && <li className="tp-empty">{running ? "Starting…" : "No steps recorded."}</li>}
-                {events.map((e) => (
-                  <li key={e.seq} className="tp-event" data-kind={e.kind}>
-                    <span className="tp-icon" aria-hidden="true">
-                      {ICONS[e.kind] ?? <MessageSquare />}
-                    </span>
-                    <span className="tp-what">
-                      <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
-                      {e.path && <span className="mono">{e.path}</span>}
-                      {e.command && <span className="mono">{e.command}</span>}
-                      {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
-                      {(e.pages ?? []).length > 0 && (
-                        <span className="tp-pages">
-                          {(e.pages ?? []).slice(0, 3).map((p) => (
-                            <button
-                              key={p.id}
-                              type="button"
-                              className="cb-chip"
-                              onClick={() => go({ kind: "page", repo, page: p.id, checkout })}
-                            >
-                              {p.title}
-                            </button>
-                          ))}
-                        </span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              {unseen > 0 && (
-                <button type="button" className="tp-latest" onClick={toLatest}>
-                  <ArrowDown />
-                  {unseen} new {unseen === 1 ? "step" : "steps"}
-                </button>
-              )}
-            </div>
-          )}
-          {lost && (
-            <p className="tp-lost" role="status">
-              CodeNib is not answering; the newest steps show when it does.
-            </p>
-          )}
+          <StepList
+            events={events}
+            missing={missing}
+            running={running}
+            onPage={(page) => go({ kind: "page", repo, page, checkout })}
+          />
           <form
             className="tp-compose"
             onSubmit={(e) => {
@@ -281,7 +362,7 @@ export function TaskPane({ repo, taskId, checkout }: { repo: string; taskId: str
                   onClick={() =>
                     void act(
                       () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
-                      `Merged into ${source?.branch ?? "the Wiki source"}`,
+                      mergedNote(task, source?.branch),
                     )
                   }
                 >

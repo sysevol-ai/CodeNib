@@ -73,7 +73,9 @@ for (const name of engines) {
   const engine = { chromium, webkit }[name];
   const browser = await engine.launch();
   for (const scheme of schemes) {
-    const context = await browser.newContext({ viewport: { width: 1320, height: 860 }, colorScheme: scheme });
+    // VIEWPORT=1000x650 checks a smaller window.
+    const [vw, vh] = (process.env.VIEWPORT || "1320x860").split("x").map(Number);
+    const context = await browser.newContext({ viewport: { width: vw, height: vh }, colorScheme: scheme });
     await context.addInitScript(`window.__MOCK_REPOS__ = ${JSON.stringify(repos)}; window.__MOCK_PICK__ = "/Users/me/code/new-repo";`);
     // MOCK_EXTRA: a script that sets more mock data (checkouts, changes, hosts).
     if (process.env.MOCK_EXTRA) await context.addInitScript(readFileSync(process.env.MOCK_EXTRA, "utf8"));

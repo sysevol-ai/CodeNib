@@ -1247,82 +1247,6 @@ button.sb-service:hover {
   background: color-mix(in oklab, var(--add-bg) 70%, var(--sheet));
 }
 
-/* ---------- files, and the pages that cite them ---------- */
-.files-split {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  /* minmax(0, …): a long code line scrolls inside its card instead of
-     widening the column past the window. */
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-}
-
-.files-tree {
-  min-height: 0;
-  height: 100%;
-  border-right: 1px solid var(--line-soft);
-}
-
-.files-tree ul {
-  list-style: none;
-  margin: 0;
-  padding: 10px 6px 40px;
-}
-
-.ft-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--ink-2);
-  text-align: left;
-  cursor: pointer;
-}
-
-.ft-row:hover {
-  background: var(--hover);
-}
-
-.ft-row.is-on {
-  background: var(--nib-soft);
-  color: var(--nib);
-}
-
-@media (max-width: 720px) {
-  .files-split {
-    grid-template-columns: 1fr;
-  }
-  .files-tree {
-    max-height: 40vh;
-    border-right: 0;
-    border-bottom: 1px solid var(--line-soft);
-  }
-}
-
-.sb-folder .sb-chev {
-  width: 12px;
-  height: 12px;
-}
-
-.sb-file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
-}
-
-.sb-file-cites {
-  margin-left: auto;
-  font-size: 12.5px;
-  color: var(--nib);
-  font-variant-numeric: tabular-nums;
-}
-
 .file-title .mono {
   font-size: 0.8em;
 }
@@ -2327,4 +2251,846 @@ button.sb-service:hover {
 
 .rail-promote {
   margin-top: 8px;
+}
+
+/* ---------- a wide window: the view sits in the middle ----------
+   Each view caps its width for reading (the Inbox at 1000px, the Wiki's
+   article and rail at 680 + 280px). In a window wider than that, as after a
+   double-click on the title bar fills the screen, the view used to hug the
+   left edge and leave the rest of the window empty. */
+.main-scroll [data-slot="scroll-area-viewport"] > div > * {
+  margin-inline: auto;
+}
+
+/* Map, Impact and Walkthrough: their widest parts are 1040px, plus padding. */
+.view {
+  max-width: 1168px;
+}
+
+/* The Wiki and a file share one column: 1440px at most, in the middle of a
+   wide window, with the same 72px inset, so a page and the file it cites
+   start at the same place. The page sits at the column's left; a file,
+   being code, fills it. */
+.wiki-page,
+.view.file-view,
+.inbox {
+  box-sizing: border-box;
+  max-width: 1440px;
+}
+
+/* The Inbox reads as a list: it starts where a page does, at reading width. */
+.inbox {
+  padding-left: 72px;
+}
+
+/* The heading and the list at reading width; the board keeps the column. */
+.inbox-head,
+.inbox-sub,
+.inbox-list {
+  max-width: 880px;
+}
+
+.wiki-page {
+  justify-content: start;
+}
+
+.view.file-view {
+  padding-left: 72px;
+  padding-right: 32px;
+}
+
+/* A dialog never runs past the window: it scrolls inside instead. */
+[data-slot="dialog-content"] {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.host-more {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* A long answer in the margin shows its opening lines until opened. */
+.note-md[data-clamped="yes"] {
+  max-height: 9.5em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+
+.note-more {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.note-more:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+/* ---------- a thread beside the page ---------- */
+.note-open {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  display: none;
+  padding: 3px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted-ink);
+  cursor: pointer;
+}
+
+.note:hover .note-open,
+.note.is-focus .note-open {
+  display: inline-flex;
+}
+
+.note-open:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.note-open svg {
+  width: 13px;
+  height: 13px;
+}
+
+.thread-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 46vw);
+  border-left: 1px solid var(--line);
+  background: var(--sheet);
+  box-shadow: -12px 0 32px rgb(0 0 0 / 18%);
+}
+
+.thread-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 10px 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.thread-panel-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+.thread-panel-body > div + div {
+  margin-top: 18px;
+}
+
+.thread-panel-body .note-ask {
+  font-size: 15px;
+}
+
+.thread-panel-body .note-md p {
+  margin: 0 0 10px;
+}
+
+.thread-steps {
+  margin: 14px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.thread-steps-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thread-steps-toggle {
+  margin-left: auto;
+  color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.thread-steps .tp-events {
+  max-height: 320px;
+  margin: 0;
+  padding: 0 12px 10px;
+  overflow-y: auto;
+}
+
+/* Lists in an answer keep their markers (the reset strips them). */
+.note-md ul,
+.note-md ol {
+  margin: 0 0 8px;
+  padding-left: 1.25em;
+}
+
+.note-md ul {
+  list-style: disc;
+}
+
+.note-md ol {
+  list-style: decimal;
+}
+
+.note-md li + li {
+  margin-top: 2px;
+}
+
+.thread-steps-quiet {
+  color: var(--warn, #b7791f);
+  font-size: 12px;
+}
+
+/* Sources: the name keeps its width; a long path gives way, cut at its start
+   so the file name stays visible. */
+.sources li {
+  display: grid;
+  grid-template-columns: minmax(12ch, max-content) minmax(0, 1fr);
+  align-items: baseline;
+}
+.sources-name {
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 32ch;
+}
+.sources li > .src-mark {
+  min-width: 0;
+  justify-self: end;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: right;
+}
+
+/* Steps like a Claude Code turn: prose, then one line per run of tool calls. */
+.tp-events {
+  gap: 6px;
+  max-height: 340px;
+}
+.tp-say {
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  line-height: 21px;
+  color: var(--ink);
+}
+.tp-say-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tp-say[data-clamped="yes"] .tp-say-text {
+  max-height: 6.5lh;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+.tp-say-who {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-ink);
+}
+.tp-say[data-kind="you"] {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--well);
+}
+.tp-say[data-kind="error"] .tp-say-text {
+  color: var(--danger);
+}
+.tp-say-more {
+  justify-self: start;
+  font-size: 12px;
+  color: var(--muted-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tp-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+  text-align: left;
+}
+.tp-group-head:hover {
+  color: var(--ink);
+}
+.tp-group-what {
+  flex: none;
+}
+.tp-group-live {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+}
+.tp-group-live::before {
+  content: "· ";
+  color: var(--muted-ink);
+}
+.tp-group-chev {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: transform 120ms ease;
+}
+.tp-group[data-open="yes"] .tp-group-chev {
+  transform: rotate(90deg);
+}
+.tp-group-steps {
+  margin: 2px 0 4px;
+  padding: 0 0 0 10px;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  border-left: 1px solid var(--line);
+}
+.tp-thinking {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.cite-more {
+  cursor: help;
+  color: var(--muted-ink);
+}
+
+/* Ask about or change a file's lines, from the code. */
+.file-ask {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sheet);
+}
+.file-ask-what {
+  font-size: 13px;
+  color: var(--muted-ink);
+  margin-right: auto;
+}
+.file-ask > :only-child {
+  flex: 1;
+}
+.tp-say-text.note-md {
+  white-space: normal;
+}
+.tp-say-text.note-md p {
+  margin: 0 0 6px;
+}
+
+.spin {
+  animation: rt-spin 1.1s linear infinite;
+}
+@keyframes rt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* A repository is one tree: folders, files, and the Wiki pages in the
+   folders they explain. */
+.sb-sub .rt-row {
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  font-size: 13px;
+}
+.sb-sub .rt-row > span:not(.rt-count):not(.rt-cites) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.sb-sub .rt-row .mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.sb-sub .rt-icon {
+  flex: none;
+  width: 13px !important;
+  height: 13px !important;
+}
+.sb-sub .rt-folder {
+  color: var(--ink-2);
+}
+.sb-sub .rt-page {
+  color: var(--ink);
+  font-weight: 500;
+}
+.sb-sub .rt-row[data-unwritten="yes"] {
+  opacity: 0.6;
+}
+.rt-count,
+.rt-cites {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+.rt-count svg {
+  width: 10px !important;
+  height: 10px !important;
+}
+.rt-cites {
+  color: var(--nib);
+}
+.sb-sub .rt-changed {
+  flex: none;
+  width: 11px !important;
+  height: 11px !important;
+  color: var(--area-2);
+}
+
+/* Folder completion on a host, like an editor's remote Open Folder. */
+.add-path {
+  position: relative;
+}
+.add-suggest {
+  position: absolute;
+  top: 58px;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--popover);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+.add-suggest > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.add-suggest > li[data-active="yes"],
+.add-suggest > li:hover {
+  background: var(--hover);
+}
+.add-git {
+  font-size: 11px;
+  color: var(--muted-ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+}
+.add-log {
+  margin: 4px 0 0;
+  padding: 8px;
+  max-height: 140px;
+  overflow: auto;
+  font-size: 11px;
+  white-space: pre-wrap;
+  background: var(--hover);
+  border-radius: 6px;
+}
+.add-sub .sb-link svg {
+  width: 12px;
+  height: 12px;
+  vertical-align: -2px;
+}
+
+/* ---------- architecture: layers top to bottom, names only */
+.arch {
+  max-width: 980px;
+  margin-bottom: 40px;
+}
+
+.arch-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  max-width: 980px;
+  margin-bottom: 28px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--well);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.arch-empty p {
+  flex: 1 1 420px;
+  margin: 0;
+}
+
+.arch-summary {
+  max-width: 720px;
+  margin: 8px 0 28px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink-2);
+}
+
+.arch-canvas {
+  position: relative;
+  margin: 0 auto;
+}
+
+.arch-canvas svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.arch-edge {
+  fill: none;
+  stroke: color-mix(in oklab, var(--ink) 38%, var(--sheet));
+  stroke-width: 1.5px;
+  transition: opacity 120ms ease, stroke 120ms ease;
+}
+
+.arch-edge.is-inferred {
+  stroke-dasharray: 4 4;
+}
+
+.arch-edge.is-lit {
+  stroke: var(--nib);
+  stroke-width: 2px;
+}
+
+.arch-edge.is-dim {
+  opacity: 0.18;
+}
+
+.arch-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  pointer-events: stroke;
+}
+
+.arch-arrow {
+  fill: color-mix(in oklab, var(--ink) 38%, var(--sheet));
+}
+
+.arch-arrow.is-lit {
+  fill: var(--nib);
+}
+
+.arch-node {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border: 1.5px solid color-mix(in oklab, var(--hue) 65%, var(--sheet));
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--hue) 10%, var(--sheet));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--ink);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.arch-node:hover {
+  border-color: var(--hue);
+}
+
+.arch-node.is-on {
+  border-color: var(--ink);
+  box-shadow: var(--shadow-box);
+}
+
+.arch-node.is-external {
+  border-style: dashed;
+  background: var(--sheet);
+  color: var(--ink-2);
+}
+
+.arch-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.arch-key {
+  display: inline-block;
+  width: 22px;
+  margin-left: 10px;
+  border-top: 1.5px solid color-mix(in oklab, var(--ink) 38%, var(--sheet));
+}
+
+.arch-key:first-child {
+  margin-left: 0;
+}
+
+.arch-key.is-inferred {
+  border-top-style: dashed;
+}
+
+.arch-detail {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--hue, var(--area-none));
+  border-radius: var(--radius);
+  background: var(--sheet);
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.arch-detail p {
+  margin: 6px 0 0;
+}
+
+.arch-detail-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.arch-detail-role {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.arch-detail-head .link-button {
+  margin-left: auto;
+}
+
+.arch-detail-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.arch-path {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.arch-symbol {
+  padding: 1px 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.arch-symbol:hover {
+  border-color: var(--nib);
+  color: var(--nib);
+}
+
+.arch-foot {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--nib);
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+/* ---------- blame: who last changed each line of a file ---------- */
+.blame-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 8px;
+  min-height: 32px;
+}
+
+.blame-note {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.blame-focus {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 4px 6px 4px 12px;
+  border-left: 3px solid var(--nib);
+  border-radius: 4px;
+  background: var(--nib-soft);
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.blame-clear {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted-ink);
+  cursor: pointer;
+}
+
+.blame-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.blame-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.file-code.is-blamed .code-row {
+  grid-template-columns: 300px 52px minmax(0, 1fr);
+}
+
+.blame-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-right: 12px;
+  padding-left: 10px;
+  border-left: 3px solid color-mix(in oklab, var(--nib) calc(10% + var(--age, 0) * 70%), transparent);
+  font-family: var(--font-sans, inherit);
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* A new commit starts: a faint line above its first row. */
+.file-code.is-blamed .code-row:has(.blame-who) {
+  box-shadow: inset 0 1px 0 var(--line-soft);
+}
+
+.blame-who {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.blame-who:hover .blame-subject {
+  color: var(--nib);
+  text-decoration: underline;
+}
+
+.blame-day {
+  flex: none;
+  width: 52px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.blame-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* One commit chosen: its lines stand out, the rest step back. */
+.file-code.is-focused .code-row {
+  opacity: 0.5;
+}
+
+.file-code.is-focused .code-row.is-from-commit {
+  opacity: 1;
+  background: var(--nib-soft);
 }

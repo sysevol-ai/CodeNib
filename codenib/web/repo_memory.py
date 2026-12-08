@@ -440,6 +440,94 @@ async def memory_of_file(
     )
 
 
+_BLAME_TIMEOUT = 30.0
+_UNCOMMITTED = "0" * 40
+
+
+def file_blame(root: Path, rel: str) -> Dict[str, Any]:
+    """Who last changed each line of ``rel`` in the working tree: ``git blame``.
+
+    Lines run together while one commit last changed them: ``runs`` are
+    ``{start, end, sha}`` (1-based, inclusive), ``commits`` describe each sha.
+    Lines changed since the last commit carry the all-zero sha.
+    """
+
+    import subprocess
+
+    parts = Path(rel).parts
+    if not rel or Path(rel).is_absolute() or ".." in parts:
+        raise HTTPException(status_code=400, detail="Not a file of the repository")
+    target = (root / rel).resolve()
+    if root not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404, detail="No such file")
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "blame", "--porcelain", "--", rel],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_BLAME_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "failed", "error": str(exc), "runs": [], "commits": {}}
+    if done.returncode != 0:
+        # A file git does not track yet has no history to show.
+        return {
+            "status": "untracked",
+            "error": done.stderr.strip()[:300],
+            "runs": [],
+            "commits": {},
+        }
+    commits: Dict[str, Dict[str, Any]] = {}
+    runs: List[Dict[str, Any]] = []
+    current: Optional[str] = None
+    header = re.compile(r"\A([0-9a-f]{40}) \d+ (\d+)(?: \d+)?\Z")
+    for line in done.stdout.splitlines():
+        found = header.match(line)
+        if found:
+            current = found.group(1)
+            number = int(found.group(2))
+            commits.setdefault(current, {"sha": current})
+            last = runs[-1] if runs else None
+            if last and last["sha"] == current and last["end"] == number - 1:
+                last["end"] = number
+            else:
+                runs.append({"start": number, "end": number, "sha": current})
+            continue
+        if current is None or line.startswith("\t"):
+            continue
+        key, _, value = line.partition(" ")
+        meta = commits[current]
+        if key == "author":
+            meta["author"] = value
+        elif key == "author-time" and value.isdigit():
+            from datetime import datetime, timezone
+
+            meta["date"] = datetime.fromtimestamp(int(value), timezone.utc).isoformat()
+        elif key == "summary":
+            meta["subject"] = value
+    for sha, meta in commits.items():
+        meta["uncommitted"] = sha == _UNCOMMITTED
+        meta.setdefault("author", "")
+        meta.setdefault("date", "")
+        meta.setdefault("subject", "")
+    return {"status": "ready", "runs": runs, "commits": commits}
+
+
+@router.get("/api/repos/{repo_id}/blame")
+async def blame_of_file(
+    repo_id: str, request: Request, path: Annotated[str, Query(max_length=4096)]
+) -> dict:
+    """Who last changed each line of one file of the Wiki source."""
+
+    wiki_annotations._authorize(request)
+    root = _real(str(_checkout(repo_id)))
+    rel = path.strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return await asyncio.to_thread(file_blame, Path(root), rel)
+
+
 class CheckoutIn(BaseModel):
     #: The checkout's folder, on the machine this Wiki runs on.
     path: str = Field(max_length=4096)

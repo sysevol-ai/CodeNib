@@ -285,6 +285,405 @@ function PageCalls({ repo, pageId }: { repo: string; pageId: string }) {
   );
 }
 
+// ---------------------------------------------------------------- Architecture
+
+interface ArchSymbol {
+  name: string;
+  file: string;
+  line: number;
+}
+
+interface ArchComponent {
+  id: string;
+  name: string;
+  role: "entry" | "interface" | "core" | "support" | "storage" | "external";
+  layer: number;
+  paths: string[];
+  files: number;
+  does: string;
+  symbols: ArchSymbol[];
+  page?: string | null;
+}
+
+interface ArchLink {
+  source: string;
+  target: string;
+  label: string;
+  evidence: "verified" | "inferred" | "recorded";
+  calls: number;
+  example?: { from?: string; to?: string; file?: string; line?: number };
+}
+
+interface ArchMap {
+  summary: string;
+  components: ArchComponent[];
+  links: ArchLink[];
+  flows: { name: string; steps: string[] }[];
+  dropped: string[];
+  model?: string;
+  commit?: string;
+  seconds?: number;
+}
+
+type ArchState =
+  | { status: "ready"; map: ArchMap; error?: string }
+  | { status: "drawing"; started: number }
+  | { status: "failed"; error: string }
+  | { status: "none"; available?: boolean };
+
+const ROLE_HUE: Record<ArchComponent["role"], string> = {
+  entry: "var(--area-1)",
+  interface: "var(--area-2)",
+  core: "var(--area-3)",
+  support: "var(--area-4)",
+  storage: "var(--area-5)",
+  external: "var(--area-none)",
+};
+
+function Clock({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const s = Math.max(0, Math.round(now - since));
+  return <span className="mono">{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`}</span>;
+}
+
+/** The repository's architecture as Claude Code drew it and CodeNib checked it. */
+function ArchitectureMap({ repo }: { repo: string }) {
+  const { call, data, go, view: shown } = useStore();
+  const d = data[repo];
+  const path = repoPath(d, "/architecture");
+  const checkout = viewCheckout(shown);
+  const [state, setState] = useState<ArchState | null>(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    if (!path) return;
+    call<ArchState>(repo, "GET", path)
+      .then(setState)
+      .catch((e) => setError(message(e)));
+  }, [repo, path, call]);
+  useEffect(load, [load]);
+  // While it is drawn, ask again every few seconds.
+  useEffect(() => {
+    if (state?.status !== "drawing") return;
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
+  }, [state?.status, load]);
+
+  const draw = async () => {
+    if (!path) return;
+    setError("");
+    try {
+      setState(await call<ArchState>(repo, "POST", path));
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+
+  const map = state?.status === "ready" ? state.map : null;
+
+  if (error) return <p className="view-sub">The architecture could not be read: {error}</p>;
+  if (!state) return null;
+  if (state.status === "none")
+    return state.available ? (
+      <section className="arch-empty">
+        <p>
+          <strong>Architecture.</strong> Claude Code can read this repository and draw its parts, what each does and how
+          work passes between them, in about a minute. CodeNib then checks every line it draws against the calls the
+          index recorded.
+        </p>
+        <Button size="sm" onClick={draw}>
+          <Sparkles /> Draw the architecture
+        </Button>
+      </section>
+    ) : null;
+  if (state.status === "drawing")
+    return (
+      <section className="arch-empty" role="status">
+        <p>
+          <StatusMark status="working" /> Claude Code is reading the repository to draw its architecture ·{" "}
+          <Clock since={state.started} />
+        </p>
+      </section>
+    );
+  if (state.status === "failed")
+    return (
+      <section className="arch-empty">
+        <p>The architecture was not drawn: {state.error}</p>
+        <Button size="sm" variant="outline" onClick={draw}>
+          Try again
+        </Button>
+      </section>
+    );
+  if (!map) return null;
+
+  return (
+    <div className="arch">
+      <h1 className="view-title">Architecture.</h1>
+      {map.summary && <p className="arch-summary">{firstSentence(map.summary)}</p>}
+      <ArchDiagram
+        map={map}
+        onPage={(page) => go({ kind: "page", repo, page, checkout })}
+        onFile={(file, page) => go({ kind: "files", repo, page: page ?? "overview", file, checkout })}
+      />
+      <p className="arch-foot">
+        {state.status === "ready" && state.error && <>Drawing it again failed: {state.error}. </>}
+        Drawn by Claude Code{map.commit ? ` at ${map.commit}` : ""}.{" "}
+        <button type="button" className="link-button" onClick={draw}>
+          Draw again
+        </button>
+      </p>
+    </div>
+  );
+}
+
+/** The first sentence of the agent's summary: the rest is in the parts. */
+function firstSentence(text: string) {
+  const match = text.match(/^.+?[.!?](?=\s|$)/);
+  return match ? match[0] : text;
+}
+
+const NODE_H = 44;
+const ROW_GAP = 64;
+const NODE_GAP = 20;
+
+/** Layers top to bottom, names only; the lines Claude Code drew, solid where
+ *  the index records the calls. Select a part to read about it. */
+function ArchDiagram({
+  map,
+  onPage,
+  onFile,
+}: {
+  map: ArchMap;
+  onPage: (page: string) => void;
+  onFile: (file: string, page?: string | null) => void;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(900);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [line, setLine] = useState<ArchLink | null>(null);
+  useLayoutEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const measure = () => setWidth(Math.min(980, el.clientWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const drawn = useMemo(() => map.links.filter((l) => l.evidence !== "recorded"), [map]);
+  const layout = useMemo(() => {
+    const layers = [...new Set(map.components.map((c) => c.layer))].sort((a, b) => a - b);
+    const rows = layers.map((layer) => map.components.filter((c) => c.layer === layer));
+    const widest = Math.max(1, ...rows.map((r) => r.length));
+    const nodeW = Math.max(120, Math.min(200, (width - (widest - 1) * NODE_GAP) / widest));
+    const at = new Map<string, { x: number; y: number; row: number }>();
+    rows.forEach((row, r) => {
+      // Order a row under the parts it talks to, so lines cross less.
+      if (r > 0) {
+        const pull = (c: ArchComponent) => {
+          const xs = drawn
+            .filter((l) => l.source === c.id || l.target === c.id)
+            .map((l) => at.get(l.source === c.id ? l.target : l.source)?.x)
+            .filter((x): x is number => x !== undefined);
+          return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : width / 2;
+        };
+        row.sort((a, b) => pull(a) - pull(b));
+      }
+      const total = row.length * nodeW + (row.length - 1) * NODE_GAP;
+      row.forEach((c, i) =>
+        at.set(c.id, { x: (width - total) / 2 + i * (nodeW + NODE_GAP), y: r * (NODE_H + ROW_GAP), row: r }),
+      );
+    });
+    // Spread the lines leaving or entering one side of a part along it.
+    const ends = new Map<string, ArchLink[]>();
+    const side = (id: string, s: "top" | "bottom", l: ArchLink) => ends.set(`${id}:${s}`, [...(ends.get(`${id}:${s}`) ?? []), l]);
+    const sides = drawn.map((l) => {
+      const a = at.get(l.source)!;
+      const b = at.get(l.target)!;
+      const down = b.row > a.row;
+      const up = b.row < a.row;
+      const from = up ? "top" : "bottom";
+      const to = down ? "top" : "bottom";
+      side(l.source, from, l);
+      side(l.target, to, l);
+      return { l, a, b, from, to } as const;
+    });
+    const port = (id: string, s: string, l: ArchLink) => {
+      const list = [...(ends.get(`${id}:${s}`) ?? [])].sort((p, q) => {
+        const xp = at.get(p.source === id ? p.target : p.source)!.x;
+        const xq = at.get(q.source === id ? q.target : q.source)!.x;
+        return xp - xq;
+      });
+      const i = list.indexOf(l);
+      const box = at.get(id)!;
+      return box.x + nodeW * (0.2 + (0.6 * (i + 1)) / (list.length + 1));
+    };
+    const paths = sides.map(({ l, a, b, from, to }) => {
+      const x1 = port(l.source, from, l);
+      const x2 = port(l.target, to, l);
+      const y1 = from === "top" ? a.y : a.y + NODE_H;
+      const y2 = to === "top" ? b.y : b.y + NODE_H;
+      if (a.row === b.row) {
+        const y = y1 + 36;
+        return { l, d: `M${x1},${y1} C${x1},${y} ${x2},${y} ${x2},${y2}` };
+      }
+      // A line that skips a layer goes beside the parts in it, not behind them.
+      const points: [number, number][] = [[x1, y1]];
+      const step = b.row > a.row ? 1 : -1;
+      for (let r = a.row + step; r !== b.row; r += step) {
+        const y = r * (NODE_H + ROW_GAP) + NODE_H / 2;
+        const t = (y - y1) / (y2 - y1);
+        let x = x1 + (x2 - x1) * t;
+        for (const box of [...at.values()].filter((q) => q.row === r)) {
+          if (x > box.x - 10 && x < box.x + nodeW + 10)
+            x = x - box.x < box.x + nodeW - x ? box.x - NODE_GAP / 2 : box.x + nodeW + NODE_GAP / 2;
+        }
+        points.push([x, y]);
+      }
+      points.push([x2, y2]);
+      let d = `M${x1},${y1}`;
+      for (let i = 1; i < points.length; i++) {
+        const [xa, ya] = points[i - 1];
+        const [xb, yb] = points[i];
+        const h = (yb - ya) / 2;
+        d += ` C${xa},${ya + h} ${xb},${yb - h} ${xb},${yb}`;
+      }
+      return { l, d };
+    });
+    // A busy map shows its backbone: the main flows, and lines between
+    // neighbouring layers. The rest appear when a part is pointed at.
+    const key = (l: ArchLink) => `${l.source}>${l.target}`;
+    const flowed = new Set(map.flows.flatMap((f) => f.steps.slice(1).map((t, i) => `${f.steps[i]}>${t}`)));
+    let main = new Set(drawn.map(key));
+    if (drawn.length > map.components.length * 1.3) {
+      main = new Set(
+        drawn.filter((l) => flowed.has(key(l)) || Math.abs(at.get(l.source)!.row - at.get(l.target)!.row) === 1).map(key),
+      );
+      if (main.size > map.components.length * 1.3) main = new Set(drawn.filter((l) => flowed.has(key(l))).map(key));
+    }
+    return { at, nodeW, paths, main, height: rows.length * (NODE_H + ROW_GAP) - ROW_GAP + 40 };
+  }, [map, drawn, width]);
+
+  const focus = hover ?? selected;
+  const touches = (l: ArchLink) => !!focus && (l.source === focus || l.target === focus);
+  const part = map.components.find((c) => c.id === selected) ?? null;
+  const named = (id: string) => map.components.find((c) => c.id === id)?.name ?? id;
+  const verified = drawn.filter((l) => l.evidence === "verified").length;
+
+  return (
+    <section className="arch-diagram" aria-label="Architecture diagram" ref={wrap}>
+      <div className="arch-canvas" style={{ width, height: layout.height }}>
+        <svg width={width} height={layout.height} aria-hidden="true">
+          <defs>
+            <marker id="arch-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" className="arch-arrow" />
+            </marker>
+            <marker id="arch-arrow-lit" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" className="arch-arrow is-lit" />
+            </marker>
+          </defs>
+          {layout.paths.map(({ l, d }) => {
+            const lit = touches(l) || line === l;
+            if (!lit && !layout.main.has(`${l.source}>${l.target}`)) return null;
+            return (
+              <g key={`${l.source}>${l.target}`}>
+                <path
+                  d={d}
+                  className={cn("arch-edge", l.evidence === "inferred" && "is-inferred", lit && "is-lit", focus && !lit && "is-dim")}
+                  markerEnd={`url(#${lit ? "arch-arrow-lit" : "arch-arrow"})`}
+                />
+                <path d={d} className="arch-edge-hit" onMouseEnter={() => setLine(l)} onMouseLeave={() => setLine(null)} />
+              </g>
+            );
+          })}
+        </svg>
+        {map.components.map((c) => {
+          const p = layout.at.get(c.id)!;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              className={cn("arch-node", c.role === "external" && "is-external", selected === c.id && "is-on")}
+              style={{ "--hue": ROLE_HUE[c.role], left: p.x, top: p.y, width: layout.nodeW, height: NODE_H } as CSSProperties}
+              onClick={() => setSelected(selected === c.id ? null : c.id)}
+              onMouseEnter={() => setHover(c.id)}
+              onMouseLeave={() => setHover(null)}
+              aria-pressed={selected === c.id}
+            >
+              {c.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="arch-legend">
+        {line ? (
+          <>
+            <strong>{named(line.source)}</strong> {line.label || "calls"} <strong>{named(line.target)}</strong>
+            {line.evidence === "verified" && line.example?.file ? (
+              <>
+                {" · "}
+                <button type="button" className="link-button mono" onClick={() => onFile(line.example!.file!)}>
+                  {line.example.file.split("/").pop()}:{line.example.line}
+                </button>
+              </>
+            ) : line.evidence === "inferred" ? (
+              " · no call recorded"
+            ) : null}
+          </>
+        ) : (
+          <>
+            <span className="arch-key" /> calls found in the code ({verified} of {drawn.length})
+            <span className="arch-key is-inferred" /> Claude Code's reading only
+            {layout.main.size < drawn.length && (
+              <> · {drawn.length - layout.main.size} more lines show when you point at a part</>
+            )}
+          </>
+        )}
+      </p>
+      {part && (
+        <div className="arch-detail" style={{ "--hue": ROLE_HUE[part.role] } as CSSProperties}>
+          <div className="arch-detail-head">
+            <strong>{part.name}</strong>
+            <span className="arch-detail-role">{part.role}</span>
+            {part.page && (
+              <button type="button" className="link-button" onClick={() => onPage(part.page!)}>
+                Open its page
+              </button>
+            )}
+          </div>
+          <p>{part.does}</p>
+          {(part.paths.length > 0 || part.symbols.length > 0) && (
+            <p className="arch-detail-code">
+              {part.paths.map((path) => (
+                <span key={path} className="mono arch-path">
+                  {path}
+                </span>
+              ))}
+              {part.symbols.map((sym) => (
+                <button
+                  key={`${sym.file}:${sym.line}`}
+                  type="button"
+                  className="arch-symbol mono"
+                  title={`${sym.file}:${sym.line}`}
+                  onClick={() => onFile(sym.file, part.page)}
+                >
+                  {sym.name}
+                </button>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
   const { data, go, repos, overlays, view: shown } = useStore();
   const checkout = viewCheckout(shown);
@@ -374,15 +773,25 @@ export function MapView({ repo, pageId }: { repo: string; pageId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outline.value, modules.value, derived, name, pageId, ofFile, outlineIds.join(","), modulePages.length, changed]);
 
-  if (outline.loading || (!outline.value?.available && modules.loading)) return <Empty title="Map.">Reading the index…</Empty>;
+  if (outline.loading || (!outline.value?.available && modules.loading))
+    return (
+      <div className="view">
+        <ArchitectureMap repo={repo} />
+        <Empty title="Map.">Reading the index…</Empty>
+      </div>
+    );
   if (!view)
     return (
-      <Empty title="Map.">
-        {modules.error || "This repository has no symbol graph yet. Add it again with Build analysis tools on."}
-      </Empty>
+      <div className="view">
+        <ArchitectureMap repo={repo} />
+        <Empty title="Map.">
+          {modules.error || "This repository has no symbol graph yet. Add it again with Build analysis tools on."}
+        </Empty>
+      </div>
     );
   return (
     <div className="view">
+      <ArchitectureMap repo={repo} />
       <h1 className="view-title">
         Map. <span className="two-tone">{view.title}</span>
       </h1>

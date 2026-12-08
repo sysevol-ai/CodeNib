@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
-import { agentName, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLine } from "./CodeLines";
@@ -97,7 +97,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
       try {
         const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode });
         if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
-        toast(mode === "merge" ? `Merged into ${source?.branch ?? "the Wiki source"}` : "Pushed the branch");
+        toast(mode === "merge" ? mergedNote(task, source?.branch) : "Pushed the branch");
         await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
         // A Wiki opened on a design before its code indexes only the docs; once
         // a merge brings code, start it again so Map and Impact can draw it.

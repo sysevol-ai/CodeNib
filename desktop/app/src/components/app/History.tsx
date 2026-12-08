@@ -68,7 +68,16 @@ function Waiting({ answer, what }: { answer: ReturnType<typeof useMemory>; what:
 }
 
 /** A file's history: who discussed it with an agent, and which commits wrote it. */
-export function FileHistory({ repo, file }: { repo: string; file: string }) {
+export function FileHistory({
+  repo,
+  file,
+  onCommit,
+}: {
+  repo: string;
+  file: string;
+  /** Show the lines a commit last changed, in the file's code. */
+  onCommit?: (sha: string) => void;
+}) {
   const answer = useMemory(repo, "GET", `/memory/file?path=${encodeURIComponent(file)}`);
   const [open, setOpen] = useState<MemoryRecord["key"] | null>(null);
   const [all, setAll] = useState(false);
@@ -99,7 +108,7 @@ export function FileHistory({ repo, file }: { repo: string; file: string }) {
           <SessionRow key={s.key} session={s} onOpen={() => setOpen(s.key)} />
         ))}
         {shownCommits.map((c) => (
-          <CommitRow key={c.key} commit={c} />
+          <CommitRow key={c.key} commit={c} onLines={onCommit && (() => onCommit(c.sha))} />
         ))}
       </ul>
       {hidden > 0 && (
@@ -143,12 +152,21 @@ function SessionRow({ session, onOpen }: { session: MemorySession; onOpen: () =>
   );
 }
 
-function CommitRow({ commit }: { commit: MemoryCommit }) {
+function CommitRow({ commit, onLines }: { commit: MemoryCommit; onLines?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const rewritten = commit.rewritten.length > 0;
   return (
     <li className="hist-row" data-open={expanded ? "yes" : "no"}>
-      <button type="button" className="hist-sum" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+      <button
+        type="button"
+        className="hist-sum"
+        aria-expanded={expanded}
+        onClick={() => {
+          // Opening a commit shows the lines it wrote that are still there.
+          if (!expanded) onLines?.();
+          setExpanded((x) => !x);
+        }}
+      >
         <ChevronRight className="sb-chev" data-open={expanded ? "yes" : "no"} />
         <GitCommitHorizontal className="hist-kind" />
         <span className="hist-title">{commit.subject}</span>
@@ -159,7 +177,10 @@ function CommitRow({ commit }: { commit: MemoryCommit }) {
       </button>
       {expanded && (
         <div className="hist-body">
-          <p className="hist-line">{commit.author}</p>
+          <p className="hist-line">
+            {commit.author} · {new Date(commit.date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
+            <span className="mono">{commit.sha.slice(0, 10)}</span>
+          </p>
           {commit.body && <p className="hist-turn">{commit.body}</p>}
           {commit.wrote.length > 0 && (
             <p className="hist-line">

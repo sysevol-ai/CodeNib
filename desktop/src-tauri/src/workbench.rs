@@ -133,6 +133,9 @@ pub struct Ran {
     pub err: String,
 }
 
+/// Per-user install folders a host's login shell may leave off PATH.
+pub const USER_PATH: &str = "PATH=\"$HOME/.local/bin:$HOME/.claude/local:$HOME/.npm-global/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$HOME/bin:$PATH\"; export PATH; ";
+
 /// Runs git (or anything) on this Mac or, over SSH, on a host.
 ///
 /// SSH runs in batch mode, so it never asks for a password: it uses the
@@ -231,9 +234,14 @@ impl Exec {
     /// tools installed in `~/.local/bin` and the like are found.
     pub fn remote_script(&self, alias: &str, script: &str) -> Command {
         let mut command = self.ssh(alias);
+        // A login shell does not read ~/.bashrc, where per-user installs (the
+        // Claude Code installer, uv, pipx, npm --prefix) usually put their
+        // folder on PATH: add those folders, so `claude` and `codenib` are
+        // found the way the person's own terminal finds them.
+        let script = format!("{USER_PATH}{script}");
         let wrapper = format!(
             "if [ -n \"$SHELL\" ] && [ -x \"$SHELL\" ]; then exec \"$SHELL\" -lc {s}; else exec sh -c {s}; fi",
-            s = quote(script)
+            s = quote(&script)
         );
         command.arg(format!("sh -c {}", quote(&wrapper)));
         command
@@ -1073,12 +1081,18 @@ echo $! >\"$d/pid\"; echo started",
     )
 }
 
-/// Print the service's log (its last 400 lines) and whether it runs.
+/// Print whether the service runs, its ready lines and the last of its log.
+///
+/// The ready lines come from the whole log: a service that has run for a
+/// while has logged so many requests that they are long out of the tail, and
+/// an app that comes back to it must still find its address.
 pub fn status_script(path: &str) -> String {
     let dir = service_dir(path);
     format!(
         "d=\"{dir}\"; if [ -f \"$d/pid\" ] && kill -0 \"$(cat \"$d/pid\")\" 2>/dev/null; then echo '#running'; else echo '#stopped'; fi; \
-[ -f \"$d/log\" ] && tail -n 400 \"$d/log\"; true"
+if [ -f \"$d/log\" ]; then grep -a -F {api} \"$d/log\" | tail -n 1; grep -a -F {ready} \"$d/log\" | tail -n 1; tail -n 400 \"$d/log\"; fi; true",
+        api = quote(API_LINE),
+        ready = quote(crate::READY),
     )
 }
 
@@ -1137,6 +1151,45 @@ pub fn parse_status(text: &str, ready_marker: &str) -> RemoteService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_running_service_is_found_again() {
+        let home = temp_dir("status-home");
+        let path = "/srv/repo";
+        let dir = home.join(".codenib/app").join(
+            service_dir(path)
+                .rsplit('/')
+                .next()
+                .expect("a folder name")
+                .to_owned(),
+        );
+        std::fs::create_dir_all(&dir).expect("service folder");
+        let mut log = String::from(
+            "CodeNib API is ready: http://127.0.0.1:35665\n\
+             CodeNib Wiki is ready: http://127.0.0.1:43095/repo?session=KEY\n",
+        );
+        for n in 0..1000 {
+            log.push_str(&format!("INFO: 127.0.0.1:{n} - \"GET /api/repos HTTP/1.1\" 200 OK\n"));
+        }
+        std::fs::write(dir.join("log"), log).expect("log");
+        std::fs::write(dir.join("pid"), std::process::id().to_string()).expect("pid");
+
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(status_script(path))
+            .env("HOME", &home)
+            .output()
+            .expect("sh runs");
+        let service = parse_status(&String::from_utf8_lossy(&out.stdout), crate::READY);
+
+        assert!(service.running);
+        assert_eq!(service.api_port, Some(35665));
+        assert_eq!(
+            service.ready.as_deref(),
+            Some("http://127.0.0.1:43095/repo?session=KEY")
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     /// As over ssh: the login shell (`LOGIN_SHELL`, else sh) parses the
     /// command line once before sh runs the script.

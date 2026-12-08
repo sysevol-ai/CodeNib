@@ -1,4 +1,4 @@
-import { FolderOpen, Github, LoaderCircle, RotateCw } from "lucide-react";
+import { LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import type { RepoView } from "@/lib/backend";
@@ -7,7 +7,7 @@ import { NibMark } from "./NibMark";
 
 /** No repository yet: one thing to do. */
 export function Welcome() {
-  const { chooseFolder, openFromGitHub, repos, github } = useStore();
+  const { openAdd, repos, github } = useStore();
   return (
     <div className="welcome">
       <NibMark size={28} />
@@ -17,14 +17,9 @@ export function Welcome() {
         repository, on this Mac.
       </p>
       <div className="welcome-actions">
-        <Button onClick={() => openFromGitHub()}>
-          <Github />
-          Open from GitHub…
-          <Kbd>⇧⌘O</Kbd>
-        </Button>
-        <Button variant="outline" onClick={() => void chooseFolder()}>
-          <FolderOpen />
-          Choose a folder…
+        <Button onClick={() => openAdd()}>
+          <Plus />
+          Add a repository…
           <Kbd>⌘O</Kbd>
         </Button>
       </div>

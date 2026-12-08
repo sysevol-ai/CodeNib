@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
@@ -9,7 +10,7 @@ import { CommandPalette } from "@/components/app/CommandPalette";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
-import { FilesView } from "@/components/app/FileView";
+import { FileView } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { ImpactView, MapView, WalkthroughView } from "@/components/app/AnalysisViews";
 import { ModeSwitch, Toolbar, type Mode } from "@/components/app/Toolbar";
@@ -54,26 +55,32 @@ function PageScreen({
     page || docs.find((doc) => doc.path === "README.md")?.id || pages.find((p) => p.id === "overview")?.id || pages[0]?.id || "";
   const title =
     docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
-  const label = { page: "", map: "Map", impact: "Impact", walkthrough: "Walkthrough", files: "Files" }[mode];
+  const label = { page: "", map: "Map", impact: "Impact", walkthrough: "Walkthrough", files: "" }[mode];
   const isDoc = pageId.startsWith("doc--");
-  // Files is about the repository, so it stays reachable from a doc page too.
-  const modes: Mode[] = isDoc ? ["page", "files"] : ["page", "map", "impact", "walkthrough", "files"];
+  // A file is opened from the repository's tree in the sidebar, where the
+  // Wiki's pages sit in the folders they explain; there is no Files view.
+  const showFile = mode === "files" && !!file;
+  const modes: Mode[] = isDoc || showFile ? [] : ["page", "map", "impact", "walkthrough"];
   const other = checkouts[repo]?.find((c) => c.key === checkout);
   const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
   const parts =
-    mode === "files" ? [...head, "Files", ...(file ? file.split("/") : [])] : label ? [...head, title, label] : [...head, title];
+    showFile ? [...head, ...file!.split("/")] : label ? [...head, title, label] : [...head, title];
   return (
     <>
       <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
-        <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
+        {modes.length > 0 && (
+          <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
+        )}
       </Toolbar>
       {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
       {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
-      {mode === "files" ? (
-        <FilesView repo={repo} page={pageId} file={file} />
+      {showFile ? (
+        <ScrollArea className="main-scroll" key={`file:${file}`}>
+          <FileView repo={repo} file={file!} />
+        </ScrollArea>
       ) : (
       <ScrollArea className="main-scroll" key={`${mode}:${pageId}`}>
-        {mode === "page" && (
+        {(mode === "page" || mode === "files") && (
           <WikiView
             key={`${repo}:${pageId}`}
             repo={repo}
@@ -112,7 +119,7 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
 }
 
 function Shell() {
-  const { view, setPalette, palette, chooseFolder, openFromGitHub, setAccountsOpen } = useStore();
+  const { view, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen } = useStore();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -126,7 +133,7 @@ function Shell() {
         openFromGitHub();
       } else if (key === "o") {
         e.preventDefault();
-        void chooseFolder();
+        openAdd();
       } else if (key === ",") {
         e.preventDefault();
         setAccountsOpen(true);
@@ -134,7 +141,23 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, chooseFolder, openFromGitHub, setAccountsOpen]);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen]);
+
+  // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void listen<string>("codenib://menu", (id) => {
+      if (id === "add-repository") openAdd();
+      else if (id === "open-from-github") openFromGitHub();
+    })
+      .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [openAdd, openFromGitHub]);
 
   const sidebar = useSidebarWidth();
 

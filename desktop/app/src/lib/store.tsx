@@ -80,6 +80,12 @@ export interface RepoData {
   progressAt?: number;
   error?: string;
   loadedAt?: number;
+  /** When the checkouts were last listed (worktrees come and go outside the app). */
+  checkoutsAt?: number;
+  /** The tree shown is the cached one (docs and pages already written)
+   * while the agent still plans the pages; the poll asks again. */
+  treePartial?: boolean;
+  treeAt?: number;
 }
 
 interface Store {
@@ -114,6 +120,8 @@ interface Store {
   chooseFolder: () => Promise<void>;
   /** Show the dialog on its GitHub side, with a name or address filled in. */
   openFromGitHub: (input?: string) => void;
+  /** Add a repository: the one dialog, on the tab used last. */
+  openAdd: () => void;
   addRepository: (path: string, analysis: boolean, writer: WriterId | null) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
@@ -130,6 +138,8 @@ interface Store {
   palette: { open: boolean; ask?: string };
   setPalette: (palette: { open: boolean; ask?: string }) => void;
 }
+
+export const ADD_TAB_KEY = "codenib.add-tab";
 
 export type Adding =
   | { tab: "folder"; folder: string | null }
@@ -269,8 +279,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
           .then((threads) => patchData(path, { threads, threadsAt: Date.now() }))
           .catch(() => patchData(path, { threadsAt: Date.now() }));
+        // Planning the pages takes a writing agent a minute or more; the
+        // cached tree (the repository's docs, pages already written) comes at
+        // once, so the window opens on it instead of waiting.
+        const shown = dataRef.current[path]?.tree;
+        const cached = shown
+          ? null
+          : await backend.api<Tree>(path, "GET", `${base}/wiki?cached_only=true`).catch(() => null);
+        if (cached && (cached.pages.length || cached.docs?.length)) {
+          patchData(path, { info, tree: cached, treePartial: true, treeAt: Date.now(), error: undefined });
+        }
+        const early = cached && (cached.pages.length || cached.docs?.length) ? cached : shown;
         const [tree, notes, map, progress] = await Promise.all([
-          backend.api<Tree>(path, "GET", `${base}/wiki`),
+          backend.api<Tree>(path, "GET", `${base}/wiki`).then(
+            (full) => ({ full, partial: false }),
+            (error) => {
+              if (!early) throw error;
+              return { full: early, partial: true };
+            },
+          ),
           backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
@@ -287,7 +314,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         void refreshCheckouts(path);
         patchData(path, {
           info,
-          tree,
+          tree: tree.full,
+          treePartial: tree.partial,
+          treeAt: Date.now(),
           notes,
           mapAreas: map.available ? map.areas : null,
           fileAreas,
@@ -392,7 +421,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unlisten: (() => void)[] = [];
     void listen<RepoView>("codenib://status", (repo) => {
       setRepos((all) => all.map((r) => (r.path === repo.path ? repo : r)));
-      if (repo.status === "ready") void reload(repo.path);
+      if (repo.status === "ready") {
+        void reload(repo.path);
+        void refreshCheckouts(repo.path);
+      } else if (repo.status === "failed" || repo.status === "stopped") {
+        // What the stopped service said is no longer true: its notes, tasks
+        // and badges come back from the next service, not from before.
+        setData((all) => {
+          const next = { ...all };
+          delete next[repo.path];
+          return next;
+        });
+        void refreshCheckouts(repo.path);
+      }
     }).then((u) => (stop ? u() : unlisten.push(u)));
     void listen<string>("codenib://checkouts", (repo) => {
       void refreshCheckouts(repo);
@@ -462,6 +503,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const busy =
           d.notes?.tasks.some((t) => t.status === "queued" || t.status === "running") ||
           d.revisions?.some((r) => r.status === "working");
+        // The window opened on the cached tree: ask for the planned one again.
+        if (d.treePartial && Date.now() - (d.treeAt ?? 0) > 10000) {
+          patchData(repo.path, { treeAt: Date.now() });
+          void reload(repo.path);
+        }
+        if (Date.now() - (d.checkoutsAt ?? 0) > 60000) {
+          patchData(repo.path, { checkoutsAt: Date.now() });
+          void refreshCheckouts(repo.path);
+        }
         const age = Date.now() - (d.loadedAt ?? 0);
         if (busy || age > 15000) {
           patchData(repo.path, { loadedAt: Date.now() });
@@ -488,7 +538,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [repos, patchData, refreshNotes]);
+  }, [repos, patchData, refreshNotes, reload, refreshCheckouts]);
 
   const chooseFolder = useCallback(async () => {
     const folder = await backend.pickFolder();
@@ -496,6 +546,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openFromGitHub = useCallback((input = "") => setAdding({ tab: "github", input }), []);
+
+  // One way in: the dialog opens on the tab used last (GitHub at first).
+  const openAdd = useCallback(() => {
+    const last = window.localStorage.getItem(ADD_TAB_KEY);
+    if (last === "host") setAdding({ tab: "host", host: "", path: "" });
+    else if (last === "folder") setAdding({ tab: "folder", folder: null });
+    else setAdding({ tab: "github", input: "" });
+  }, []);
 
   const refreshAccounts = useCallback(async () => {
     await Promise.all([
@@ -616,6 +674,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAdding,
       chooseFolder,
       openFromGitHub,
+      openAdd,
       addRepository,
       agents,
       github,
@@ -654,6 +713,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adding,
       chooseFolder,
       openFromGitHub,
+      openAdd,
       addRepository,
       agents,
       github,

@@ -6,6 +6,10 @@ export interface PageRef {
   children?: PageRef[];
   /** Repository docs about this page's code. */
   docs?: string[];
+  /** The folder a folder page explains ("" for the top level). */
+  folder?: string;
+  /** A large file's own page: it sits beside that file. */
+  file?: string;
 }
 
 /** A document the repository's people wrote: the Wiki's skeleton. */
@@ -106,6 +110,10 @@ export interface Page {
   generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null; source?: string };
   /** A repository doc: its links to code, and what no longer holds. */
   doc_health?: DocHealth;
+  /** Written by an earlier CodeNib for this same code, shown while it is rewritten. */
+  stale?: boolean;
+  /** Read straight off the code while the writer works; also `stale`. */
+  draft?: boolean;
 }
 
 export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";
@@ -142,6 +150,8 @@ export interface Task {
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
   created: string;
+  /** When it began running ("" while queued). */
+  started?: string;
   finished: string;
   error: string;
   results: string[];
@@ -252,11 +262,21 @@ export interface Revision {
   finished?: number;
 }
 
+/** The local Wiki following the working tree: re-indexing after a change,
+ *  then writing again the pages that cite the changed files. */
+export interface FollowState {
+  state: "current" | "updating" | "failed";
+  error?: string;
+  updated_at?: string;
+  changed?: string[];
+}
+
 export interface NotesState {
   annotations: Annotation[];
   tasks: Task[];
   agents: Agent[];
   mode: string;
+  worktree?: FollowState | null;
 }
 
 export interface Source {
@@ -350,6 +370,16 @@ export function ago(iso: string): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.round(hours / 24);
   return days === 1 ? "Yesterday" : `${days} days`;
+}
+
+/** What a merge says: where it went, and which Wiki pages it reaches, since
+ *  the Wiki now writes those again from the merged code. */
+export function mergedNote(task: Task | undefined, branch: string | null | undefined): string {
+  const into = `Merged into ${branch ?? "the Wiki source"}`;
+  const pages = (task?.diff?.pages ?? []).map((p) => p.title || p.id).filter(Boolean);
+  if (!pages.length) return into;
+  const named = pages.length > 3 ? `${pages.slice(0, 3).join(", ")} and ${pages.length - 3} more` : pages.join(", ");
+  return `${into}. Updating the pages it reaches: ${named}.`;
 }
 
 /** One exchange of a past agent session that names the code in question. */

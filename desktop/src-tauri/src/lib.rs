@@ -367,6 +367,56 @@ fn stop(mut child: Child) {
     let _ = child.wait();
 }
 
+/// `codenib wiki` services this app started and then lost: the app was
+/// killed (not quit), so their parent is now launchd. Each leads its own
+/// process group; the pids of those groups.
+fn orphaned_services(ps_output: &str, python: &str) -> Vec<libc::pid_t> {
+    ps_output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid: libc::pid_t = fields.next()?.parse().ok()?;
+            let ppid: libc::pid_t = fields.next()?.parse().ok()?;
+            let pgid: libc::pid_t = fields.next()?.parse().ok()?;
+            let command: Vec<&str> = fields.collect();
+            let ours = command.first() == Some(&python)
+                && command.windows(3).any(|w| w == ["-m", "codenib", "wiki"]);
+            (ours && ppid == 1 && pgid == pid).then_some(pid)
+        })
+        .collect()
+}
+
+/// Stop services left behind by an earlier run of this app, so a repository
+/// never has two Wikis (and two writers) at once.
+fn sweep_orphaned_services(app: &AppHandle) {
+    let Some(python) = bundled_python(app) else {
+        return;
+    };
+    let python = python.to_string_lossy().into_owned();
+    thread::spawn(move || {
+        let Ok(out) = std::process::Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,pgid=,command="])
+            .output()
+        else {
+            return;
+        };
+        let groups = orphaned_services(&String::from_utf8_lossy(&out.stdout), &python);
+        for group in &groups {
+            eprintln!("CodeNib: stopping a Wiki service left by an earlier run (pid {group})");
+            // SAFETY: each is the leader of its own process group.
+            unsafe { libc::killpg(*group, libc::SIGINT) };
+        }
+        if groups.is_empty() {
+            return;
+        }
+        thread::sleep(Duration::from_secs(8));
+        for group in groups {
+            // SAFETY: as above; a group that already exited is ignored.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+    });
+}
+
 fn repo_name(path: &str) -> String {
     Path::new(path)
         .file_name()
@@ -1311,6 +1361,74 @@ fn open_external(url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// The editors a file can open in, most preferred first: (name, app, URL scheme).
+const EDITORS: [(&str, &str, &str); 3] = [
+    ("Cursor", "/Applications/Cursor.app", "cursor"),
+    ("VS Code", "/Applications/Visual Studio Code.app", "vscode"),
+    ("VS Code Insiders", "/Applications/Visual Studio Code - Insiders.app", "vscode-insiders"),
+];
+
+/// The installed editor a file opens in, if any: its name and URL scheme.
+fn installed_editor() -> Option<(&'static str, &'static str)> {
+    EDITORS
+        .iter()
+        .find(|(_, app, _)| Path::new(app).exists())
+        .map(|(name, _, scheme)| (*name, *scheme))
+}
+
+/// Percent-encode a path for an editor URL, keeping its slashes.
+fn url_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// The URL that opens `path` at `line` in an editor: a file here, or one on
+/// an SSH host through the editor's Remote - SSH.
+fn editor_url(scheme: &str, path: &str, line: u32, alias: Option<&str>) -> String {
+    let at = if line > 0 { format!(":{line}") } else { String::new() };
+    match alias {
+        Some(alias) => format!(
+            "{scheme}://vscode-remote/ssh-remote+{}{}{at}",
+            url_path(alias),
+            url_path(path)
+        ),
+        None => format!("{scheme}://file{}{at}", url_path(path)),
+    }
+}
+
+/// The editor a file would open in ("Cursor", "VS Code"), or none.
+#[tauri::command]
+fn code_editor() -> Option<String> {
+    installed_editor().map(|(name, _)| name.to_owned())
+}
+
+/// Open a repository file at a line in Cursor or VS Code. `alias` names the
+/// SSH host for a repository there.
+#[tauri::command]
+fn open_in_editor(path: String, line: u32, alias: Option<String>) -> Result<String, String> {
+    if !path.starts_with('/') {
+        return Err(format!("{path} is not a full path"));
+    }
+    if alias.is_none() && !Path::new(&path).exists() {
+        return Err(format!("{path} is not on this Mac"));
+    }
+    let (name, scheme) =
+        installed_editor().ok_or_else(|| "Install Cursor or VS Code to edit files".to_owned())?;
+    Command::new("open")
+        .arg(editor_url(scheme, &path, line, alias.as_deref()))
+        .spawn()
+        .map(|_| name.to_owned())
+        .map_err(|error| error.to_string())
+}
+
 /// Show a repository folder in Finder.
 #[tauri::command]
 fn show_in_finder(path: String) -> Result<(), String> {
@@ -1360,6 +1478,45 @@ fn fill_identities(app: AppHandle) {
     });
 }
 
+/// Menu items the window acts on, sent to it as `codenib://menu` events.
+const MENU_ACTIONS: [&str; 2] = ["add-repository", "open-from-github"];
+
+/// The default menu with the ways to add a repository at the top of File,
+/// where a Mac app keeps them (the sidebar's buttons sit below its pages).
+fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let menu = Menu::default(app)?;
+    let add = MenuItem::with_id(
+        app,
+        "add-repository",
+        "Add a Repository…",
+        true,
+        Some("CmdOrCtrl+O"),
+    )?;
+    let github = MenuItem::with_id(
+        app,
+        "open-from-github",
+        "Open from GitHub…",
+        true,
+        Some("CmdOrCtrl+Shift+O"),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let file = menu
+        .items()?
+        .into_iter()
+        .filter_map(|item| item.as_submenu().cloned())
+        .find(|submenu| submenu.text().is_ok_and(|text| text == "File"));
+    match file {
+        Some(file) => file.prepend_items(&[&add, &github, &separator])?,
+        None => {
+            let file = tauri::menu::Submenu::with_items(app, "File", true, &[&add, &github])?;
+            menu.insert(&file, 1)?;
+        }
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1376,7 +1533,17 @@ pub fn run() {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
             fill_identities(app.handle().clone());
+            sweep_orphaned_services(app.handle());
+            if let Err(error) = add_repository_menu(app.handle()) {
+                eprintln!("CodeNib: could not add the File menu items: {error}");
+            }
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if MENU_ACTIONS.contains(&id) {
+                let _ = app.emit("codenib://menu", id);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             setup_status,
@@ -1390,6 +1557,8 @@ pub fn run() {
             api,
             open_external,
             show_in_finder,
+            code_editor,
+            open_in_editor,
             agents_status,
             agent_sign_in,
             agent_install,
@@ -1416,6 +1585,9 @@ pub fn run() {
             checkouts::add_host,
             checkouts::remove_host,
             checkouts::install_on_host,
+            checkouts::install_codenib_on_host,
+            checkouts::list_host_folders,
+            checkouts::agent_on_host,
             usage_status,
             usage_set,
             usage_record,
@@ -1582,5 +1754,39 @@ mod tests {
             serde_json::from_str(r#"[{"path": "/Users/me/code/x"}]"#).unwrap();
         assert!(repos[0].analysis);
         assert!(!repos[0].generate);
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::editor_url;
+
+    #[test]
+    fn opens_a_file_here_or_on_a_host_at_its_line() {
+        assert_eq!(
+            editor_url("vscode", "/Users/me/my repo/a.py", 12, None),
+            "vscode://file/Users/me/my%20repo/a.py:12"
+        );
+        assert_eq!(
+            editor_url("cursor", "/home/u/r/b.rs", 0, Some("soyorin")),
+            "cursor://vscode-remote/ssh-remote+soyorin/home/u/r/b.rs"
+        );
+    }
+}
+
+#[cfg(test)]
+mod orphan_tests {
+    use super::orphaned_services;
+
+    #[test]
+    fn only_lost_services_of_this_app_are_swept() {
+        let py = "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12";
+        let ps = format!(
+            "  188   101   188 {py} -m codenib wiki /r/linkrot --no-open\n\
+             94611     1 94611 {py} -m codenib wiki /r/requests --no-open\n\
+             94612 94611 94611 {py} -m uvicorn app\n\
+             500     1   500 /usr/bin/python3 -m codenib wiki /r/other\n"
+        );
+        assert_eq!(orphaned_services(&ps, py), vec![94611]);
     }
 }
