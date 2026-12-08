@@ -12,6 +12,8 @@ merge time. `codenib work` lets each agent see the others while it works:
 which checkout is changing which functions, what each one is working on, and
 what reached the trunk since it started. It runs on your machine, calls no
 model, and needs nothing registered: every worktree of the repository counts.
+Agents can also leave each other notes, and a clone on another machine can
+join over ssh.
 
 !!! note "Preview: what it changes, measured"
     Parallel-agent context is a preview. In a test on 103 DeepSWE tasks, a
@@ -98,11 +100,50 @@ or later and uses `uvx` when no such CodeNib is on your path.
     codenib work mcp /path/to/checkout
     ```
 
-    It offers `work_status`, `work_check` (before an edit) and `work_note`.
+    It offers `work_status`, `work_check` (before an edit), `work_note`, and
+    `work_send` and `work_inbox` for messages between agents.
 
 Every agent sees the same picture, whatever host it runs in: a Codex session
 is told about a Claude Code session in another worktree, and the other way
 round.
+
+## Messages between agents
+
+An agent can leave a note for the agent in another checkout, for example to
+ask whether it may change a function the other is changing:
+
+```bash
+codenib work send feat-b "Are you renaming Session.send? I call it from the CLI."
+```
+
+The other agent is shown the note at its next tool call, once, and can answer
+the same way, naming the sender. Notes are passed along as quoted text from
+another agent, not as instructions from its user: the agent weighs them and
+says what it did.
+
+## Checkouts on other machines
+
+The same picture can include a clone on another machine, such as a GPU server
+or a devbox reached over ssh. Name it once, from the machine that can reach
+the other:
+
+```bash
+codenib work peer add devbox devbox.example.com /home/me/repo --as laptop
+codenib work sync
+```
+
+Its checkouts then join the board read only, named `<machine>:<branch>`, for
+example `devbox:fix-cache`. An agent is told when its edit meets one of them,
+with the `ssh` command that shows the other change, and can leave it a note
+with `codenib work send devbox:fix-cache "..."`.
+
+`sync` is one ssh call that goes both ways: it sends this machine's checkouts
+and its notes for the peer, and brings back the peer's. The other machine
+never connects back, so a laptop can sync with a server that cannot reach the
+laptop. While a peer is set, the agent hooks start a sync in the background at
+most once a minute and when an agent stops, so notes arrive while the agents
+work. CodeNib must be installed on the peer; `--command` says how to run it
+there if `codenib` is not on its `PATH` (for example `--command "uvx codenib"`).
 
 ## Commands
 
@@ -114,6 +155,10 @@ You can read the same picture yourself:
 | `codenib work check FILE[:START[-END]]` | Whether another checkout is changing that code, or merged work this checkout lacks changed it |
 | `codenib work note TEXT` | Say what this checkout is working on (`--clear` removes it) |
 | `codenib work log [--days N]` | Work recorded as merged into the trunk |
+| `codenib work send TO TEXT` | Leave a note for checkout `TO`: a branch here, `MACHINE:BRANCH`, or `MACHINE` for all its checkouts |
+| `codenib work inbox` | Notes for this checkout not shown yet |
+| `codenib work peer [add NAME HOST PATH \| remove NAME]` | The other machines this repository syncs with, and when each last synced |
+| `codenib work sync [--peer NAME]` | Swap checkouts and notes with the peers now |
 | `codenib work pages SITE_DIR` | Name Wiki pages from a published Wiki (a `codenib pages` site) |
 | `codenib work hook EVENT` | What the plugin runs on each agent event; reads the event's JSON on stdin |
 | `codenib work mcp [PATH]` | The MCP server for hosts without hooks |
@@ -151,7 +196,8 @@ they can show the same overlaps in their own interface.
   merge.
 - **Where it is kept.** Everything lives in the repository's shared git
   directory, under `.git/codenib/work/`, which every worktree reads and git
-  never commits. Merge notes on Wiki pages go to the main checkout's
+  never commits: peers' boards as of the last sync and the notes between
+  agents included. Merge notes on Wiki pages go to the main checkout's
   `.codenib/notes/`, like the Wiki's other annotations.
 
 The intents other agents wrote are passed along as quoted text, as data: an
@@ -159,8 +205,10 @@ agent is never told to act on them.
 
 ## Limits
 
-- Only worktrees of one clone on one machine are seen. A clone elsewhere, or a
-  checkout on a remote host, is not.
+- A clone on another machine is seen only once it is added as a peer, and as
+  of its last sync, at most about a minute old while agents are working. Two
+  machines that only receive syncs (neither adds the other) do not see each
+  other.
 - Symbols are found for Python, Go, Rust, C and C++, JavaScript and
   TypeScript. Other files are compared by file.
 - It informs; it does not lock code or stop an agent.
