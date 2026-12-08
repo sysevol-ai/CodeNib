@@ -141,10 +141,35 @@ def _run(client: TestClient, kind: str = "change") -> dict:
     return _wait(client, task.json()["id"])
 
 
+def test_tasks_of_one_repository_run_side_by_side(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each change has a worktree of its own, so two run at once, as two agents
+    # in two worktrees would.
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "1")
+    sent = []
+    for text in ("Why does add subtract?", "What else uses add?"):
+        annotation = client.post(
+            "/api/repos/calc/annotations",
+            json={"kind": "question", "text": text, "on": {"page": "math"}},
+        ).json()
+        task = client.post(
+            "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+        )
+        assert task.status_code == 200, task.text
+        sent.append(task.json()["id"])
+    first, second = sent
+    assert client.get(f"/api/repos/calc/tasks/{second}").json()["status"] == "running"
+    one, two = _wait(client, first), _wait(client, second)
+    assert one["status"] == two["status"] == "done"
+    assert two["started"] < one["finished"]
+
+
 def test_a_task_sent_while_another_runs_waits_and_runs_next(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CODENIB_TASK_SLEEP", "1")
+    monkeypatch.setenv("CODENIB_TASK_PARALLEL", "1")
     sent = []
     for text in ("Why does add subtract?", "What else uses add?"):
         annotation = client.post(
@@ -488,3 +513,31 @@ def test_a_change_cut_off_by_a_restart_resumes_its_session_once(
     client.get("/api/repos/calc/annotations")
     final = client.get(f"/api/repos/calc/tasks/{done['id']}").json()
     assert final["status"] == "failed" and "interrupted" in final["error"]
+
+
+def test_a_running_change_can_be_stopped(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "20")
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+    ).json()
+    started = time.time()
+    stopped = False
+    while not stopped and time.time() - started < 10:
+        reply = client.post(f"/api/repos/calc/tasks/{task['id']}/stop")
+        assert reply.status_code == 200, reply.text
+        stopped = reply.json()["stopped"]
+        time.sleep(0.05)
+
+    done = _wait(client, task["id"])
+
+    assert stopped and time.time() - started < 15
+    # It had changed nothing yet, so nothing is left to review.
+    assert done["status"] == "failed" and done["error"] == "stopped by you"
+    missing = client.post("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/stop")
+    assert missing.status_code == 404

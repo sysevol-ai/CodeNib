@@ -62,9 +62,12 @@ annotation, with its exact 26-character id in the annotation field.
 
 - A question: answer it from the code. Read the files you need. Do not edit \
 any file.
-- A change: make the requested change in the working tree with the file \
-tools. Keep it as small as the request allows and never touch .codenib/. In \
-the answer, say what you changed and why in two to five sentences.
+- A change: make the requested change in the working tree. Keep it as small \
+as the request allows and never touch .codenib/. Check it as you would in a \
+terminal: run the tests that cover it, and the build or type check when the \
+project has one, and fix what fails. Do not commit, push or install anything \
+outside the worktree; CodeNib commits your change for review. In the answer, \
+say what you changed, how you checked it and why, in two to five sentences.
 
 Write each answer in Markdown for a reader of the Wiki: lead with the answer, \
 use short paragraphs, put code identifiers in backticks, no preamble. Name \
@@ -76,8 +79,9 @@ them; if a request conflicts with one, say so instead of doing it."""
 
 _FOLLOW_UP = """\
 The person reviewing your change sent you a message about it. You are in the \
-same worktree, with your change so far. Do what they ask with the file tools: \
-keep the change as small as the request allows and never touch .codenib/. \
+same worktree, with your change so far. Do what they ask, and check it as \
+before by running the tests that cover it; keep the change as small as the \
+request allows and never touch .codenib/. \
 This time no structured result is needed: end with two to five sentences of \
 Markdown saying what you changed, or why you changed nothing.
 
@@ -238,9 +242,9 @@ the design document itself, in the section it belongs to and in the design's \
 own voice, so the design stays true to the code. Change no other text of it. \
 If the design is wrong or cannot be built as written, do not quietly depart \
 from it: build the closest thing it allows and say what is wrong in the answer.
-- Write tests for what you build. You cannot run them; CodeNib runs the \
-repository's tests in your worktree when you finish and shows the result \
-beside your change, so make them right by reading the code they test.
+- Write tests for what you build and run them until they pass. CodeNib \
+also runs the repository's tests in your worktree when you finish and shows \
+the result beside your change.
 - In the answer, list the choices you wrote into the design."""
 
 

@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""A change's agent works as in a terminal: it runs commands, and can be stopped."""
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from codenib.annotations.agents import (
+    CODE_TOOLS,
+    EDIT_TOOLS,
+    READ_TOOLS,
+    STOPPED,
+    ClaudeCode,
+    CommandAgent,
+    stop_agent,
+)
+
+
+def _flag(argv: list[str], name: str) -> str:
+    return argv[argv.index(name) + 1]
+
+
+def test_a_change_may_run_commands_in_auto_mode(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("CODENIB_TASK_SHELL", raising=False)
+    monkeypatch.delenv("CODENIB_TASK_PERMISSION_MODE", raising=False)
+    agent = ClaudeCode()
+
+    change = agent._argv(system="s", schema=None, edit=True)
+    question = agent._argv(system="s", schema=None, edit=False)
+
+    assert _flag(change, "--tools") == CODE_TOOLS and "Bash" in CODE_TOOLS
+    assert _flag(change, "--permission-mode") == "auto"
+    # Nobody is there to approve a prompt: what would ask is refused.
+    assert _flag(change, "--permission-prompts") == "none"
+    assert "--restricted" in change
+    assert _flag(question, "--tools") == READ_TOOLS
+    assert "--permission-mode" not in question
+
+
+def test_the_shell_can_be_taken_away(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("CODENIB_TASK_SHELL", "0")
+    monkeypatch.delenv("CODENIB_TASK_PERMISSION_MODE", raising=False)
+
+    change = ClaudeCode()._argv(system="s", schema=None, edit=True)
+
+    assert _flag(change, "--tools") == EDIT_TOOLS
+    assert _flag(change, "--permission-mode") == "acceptEdits"
+
+
+def test_a_running_agent_stops_when_asked(tmp_path: Path):
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    script = tmp_path / "slow.py"
+    script.write_text("import sys, time\nsys.stdin.read()\ntime.sleep(60)\n")
+    agent = CommandAgent([sys.executable, str(script)], timeout=120)
+    result = {}
+
+    def run() -> None:
+        result["run"] = agent.run(
+            "prompt",
+            cwd=worktree,
+            system="s",
+            schema=None,
+            edit=True,
+            log_dir=tmp_path / "log",
+        )
+
+    thread = threading.Thread(target=run)
+    started = time.monotonic()
+    thread.start()
+    for _ in range(100):
+        if stop_agent(worktree):
+            break
+        time.sleep(0.05)
+    thread.join(timeout=20)
+
+    assert not thread.is_alive() and time.monotonic() - started < 20
+    assert result["run"].error == STOPPED
+    # Nothing runs there any more.
+    assert stop_agent(worktree) is False

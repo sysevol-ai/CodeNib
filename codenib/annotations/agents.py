@@ -8,9 +8,16 @@ annotations and their context, so nothing depends on the agent choosing to
 call a tool. The agent returns its results as structured output checked
 against a JSON schema.
 
-Claude Code runs in restricted mode: no shell, no web, no MCP servers, only
-the file tools. A question gets Read, Grep and Glob; a change adds Edit and
-Write, and runs in a worktree of its own.
+Claude Code runs in restricted mode: no MCP servers and no settings of the
+person's own. A question gets Read, Grep and Glob. A change adds Edit, Write
+and the shell, and runs in a worktree of its own in Claude Code's ``auto``
+permission mode: it can run the tests and other commands, as in a terminal,
+while Claude Code's own checks refuse what is risky, since nobody is there to
+approve a prompt. ``CODENIB_TASK_SHELL=0`` takes the shell away again (with
+``acceptEdits``); ``CODENIB_TASK_PERMISSION_MODE`` picks another mode.
+
+A running agent can be stopped (``stop_agent``); what it changed so far stays
+in its worktree, and a follow-up message continues its session.
 
 The agent's output streams (Claude Code ``--output-format stream-json``,
 Codex ``exec --json``): each record is turned into an event as it arrives
@@ -40,6 +47,47 @@ log = logging.getLogger(__name__)
 
 READ_TOOLS = "Read,Grep,Glob"
 EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
+#: A change in the person's own worktree may also run commands.
+CODE_TOOLS = EDIT_TOOLS + ",Bash"
+#: The error of a run the person stopped.
+STOPPED = "stopped by you"
+
+
+def _flag(name: str, default: str) -> str:
+    return os.environ.get(name, default).strip().lower()
+
+
+def task_shell() -> bool:
+    """Whether a change's agent may run commands in its worktree."""
+
+    return _flag("CODENIB_TASK_SHELL", "1") not in ("0", "false", "no", "off")
+
+
+def task_permission_mode() -> str:
+    explicit = os.environ.get("CODENIB_TASK_PERMISSION_MODE", "").strip()
+    return explicit or ("auto" if task_shell() else "acceptEdits")
+
+
+# Agents running now, by working directory: a change has a worktree of its own.
+_LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+def stop_agent(cwd: Path | str) -> bool:
+    """Stop the agent running in ``cwd``; whether one was running."""
+
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        live = _LIVE_RUNS.get(key)
+    if live is None:
+        return False
+    process, stopped = live
+    stopped.set()
+    if process.poll() is None:
+        process.kill()
+    return True
+
+
 DEFAULT_TIMEOUT_SECONDS = 900.0
 _SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
 
@@ -199,7 +247,8 @@ def _stream(
     """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
-    installed) or ``"timeout"`` (killed after ``timeout`` seconds).
+    installed), ``"timeout"`` (killed after ``timeout`` seconds) or
+    ``"stopped"`` (killed by ``stop_agent``).
     """
 
     try:
@@ -217,6 +266,10 @@ def _stream(
     except FileNotFoundError:
         return None, "", "", "missing"
     timed_out = threading.Event()
+    stopped = threading.Event()
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        _LIVE_RUNS[key] = (process, stopped)
 
     def kill() -> None:
         timed_out.set()
@@ -258,17 +311,20 @@ def _stream(
         process.wait()
     finally:
         timer.cancel()
+        with _LIVE_LOCK:
+            if _LIVE_RUNS.get(key, (None,))[0] is process:
+                del _LIVE_RUNS[key]
         if process.poll() is None:
             process.kill()
             process.wait()
         for helper in helpers:
             helper.join(timeout=5)
-    return (
-        process.returncode,
-        "".join(lines),
-        "".join(errors),
-        "timeout" if timed_out.is_set() else "",
-    )
+    failure = ""
+    if stopped.is_set():
+        failure = "stopped"
+    elif timed_out.is_set():
+        failure = "timeout"
+    return (process.returncode, "".join(lines), "".join(errors), failure)
 
 
 def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
@@ -380,6 +436,8 @@ class _ProcessAgent:
         # A session exists once the agent printed anything; a run that never
         # started leaves none to resume.
         kept = (stream.session or session_id) if session is not None and seen[0] else ""
+        if failure == "stopped":
+            return AgentRun(None, error=STOPPED, session=kept)
         if failure == "timeout":
             return AgentRun(
                 None,
@@ -431,7 +489,7 @@ class ClaudeCode(_ProcessAgent):
         argv += [
             "--restricted",
             "--tools",
-            EDIT_TOOLS if edit else READ_TOOLS,
+            (CODE_TOOLS if task_shell() else EDIT_TOOLS) if edit else READ_TOOLS,
             "--strict-mcp-config",
             "--permission-prompts",
             "none",
@@ -439,7 +497,7 @@ class ClaudeCode(_ProcessAgent):
             system,
         ]
         if edit:
-            argv += ["--permission-mode", "acceptEdits"]
+            argv += ["--permission-mode", task_permission_mode()]
         if self.model:
             argv += ["--model", self.model]
         if self.max_budget_usd:
@@ -617,6 +675,8 @@ class Codex:
         if stderr:
             (log_dir / f"stderr-{attempt}.txt").write_text(stderr, encoding="utf-8")
         kept = (stream.session or session or "") if session is not None else ""
+        if failure == "stopped":
+            return AgentRun(None, error=STOPPED, session=kept)
         if failure == "timeout":
             return AgentRun(
                 None,
