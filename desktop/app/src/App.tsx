@@ -69,7 +69,6 @@ function PageScreen({
     page || docs.find((doc) => doc.path === "README.md")?.id || pages.find((p) => p.id === "overview")?.id || pages[0]?.id || "";
   const title =
     docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
-  const label = { page: "", map: "Architecture", files: "" }[mode];
   const isDoc = pageId.startsWith("doc--");
   // A file is opened from the repository's tree in the sidebar, where the
   // Wiki's pages sit in the folders they explain; there is no Files view.
