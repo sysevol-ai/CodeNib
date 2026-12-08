@@ -2747,9 +2747,9 @@ def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
 
     state = asyncio.run(web_app.architecture_map("repo"))
     assert state == {"status": "none", "available": True}
-    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 1.0}
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 1.0}
     assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
-    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 1.0, "error": "timed out"}
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 1.0, "error": "timed out"}
     assert asyncio.run(web_app.architecture_map("repo")) == {
         "status": "failed",
         "error": "timed out",
@@ -2762,12 +2762,12 @@ def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
         "error": "timed out",
     }
     # Drawing again is reported over the earlier map.
-    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 2.0}
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 2.0}
     assert asyncio.run(web_app.architecture_map("repo")) == {
         "status": "drawing",
         "started": 2.0,
     }
-    web_app._ARCHITECTURE_JOBS.pop("repo")
+    web_app._ARCHITECTURE_JOBS.pop(("repo", ""))
     assert asyncio.run(web_app.architecture_map("repo"))["status"] == "ready"
 
 
@@ -2795,7 +2795,7 @@ def test_a_local_wiki_draws_its_architecture_unasked_once(monkeypatch):
     assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
     assert done.wait(5)
     for _ in range(100):
-        if web_app._ARCHITECTURE_JOBS["repo"].get("error"):
+        if web_app._ARCHITECTURE_JOBS[("repo", "")].get("error"):
             break
         threading.Event().wait(0.02)
     # A failed drawing is not started again unasked: it waits for "Try again".
@@ -2804,3 +2804,34 @@ def test_a_local_wiki_draws_its_architecture_unasked_once(monkeypatch):
         "error": "Claude Code is signed out",
     }
     assert calls == [1]
+
+
+def test_a_page_has_its_own_architecture_drawing(monkeypatch):
+    import threading
+
+    asked = []
+    done = threading.Event()
+
+    class Builder:
+        def cached_architecture(self, page=None):
+            return {"components": [], "scope": {"page": page}} if page == "a" else None
+
+        def write_architecture(self, runner=None, page=None):
+            asked.append(page)
+            done.set()
+            return {}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: True)
+
+    ready = asyncio.run(web_app.architecture_map("repo", page="a"))
+    assert ready["status"] == "ready" and ready["map"]["scope"] == {"page": "a"}
+    # Opening another page's Architecture draws that page, not the repository.
+    assert asyncio.run(web_app.architecture_map("repo", page="b"))["status"] == (
+        "drawing"
+    )
+    assert done.wait(5) and asked == ["b"]
+    assert ("repo", "") not in web_app._ARCHITECTURE_JOBS

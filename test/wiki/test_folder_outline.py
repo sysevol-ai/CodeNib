@@ -154,3 +154,25 @@ def test_a_small_package_stays_one_page():
     files = [f"pkg/{n}.py" for n in "a b c d e".split()]
     out = folder_outline("o/r", files, lambda p: 300)
     assert out["pages"][1]["children"] == []
+
+
+def test_only_a_packages_core_files_get_pages_of_their_own():
+    from codenib.wiki.folder_outline import split_files
+
+    package = {"pkg/models.py": 1200, "pkg/utils.py": 1100, "pkg/sessions.py": 900}
+    package.update({f"pkg/m{i}.py": 300 for i in range(6)})
+    ui = {"app/learn/flow.mjs": 4300}
+    ui.update({f"app/learn/v{i}.mjs": 1000 for i in range(19)})
+    examples = {f"examples/{i:02d}_demo.py": 450 for i in range(20)}
+    sizes = {**package, **ui, **examples}
+    pages = {
+        "pkg": sorted(package),
+        "app/learn": sorted(ui),
+        "examples": sorted(examples),
+    }
+
+    split = split_files(pages, sizes.__getitem__, budget=20)
+
+    # A flat package's few big modules get pages; a UI folder of many big
+    # files keeps one page, and examples never split into a page each.
+    assert set(split) == {"pkg/models.py", "pkg/utils.py", "pkg/sessions.py"}

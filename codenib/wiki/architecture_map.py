@@ -72,13 +72,9 @@ SCHEMA: Dict[str, Any] = {
 }
 
 _BRIEF = """\
-Draw the architecture of the repository in the current directory ({repo}) \
-for a developer who is new to it. Read the code with your tools first: the \
-README, the entry points, and the folders below. Be quick: open what you need \
-to name each part and how parts hand work to each other (about 15 to 25 \
-reads), not every file.
+{lead}
 
-Folders CodeNib found (largest first):
+{found}:
 {folders}
 {calls}
 Answer with the JSON object only:
@@ -101,16 +97,43 @@ ids in the order work passes)}}.
 """
 
 
+_LEAD = """\
+Draw the architecture of the repository in the current directory ({repo}) \
+for a developer who is new to it. Read the code with your tools first: the \
+README, the entry points, and the folders below. Be quick: open what you need \
+to name each part and how parts hand work to each other (about 15 to 25 \
+reads), not every file."""
+
+#: One page's architecture: the parts inside its folder, not the repository's.
+_SCOPED_LEAD = """\
+Draw the architecture of `{path}` ({title}) in the repository in the current \
+directory ({repo}) for a developer who is new to it: the parts inside \
+`{path}` and how they work together. Read that code with your tools first \
+(about 10 to 20 reads). Each part is one job: a subfolder, a file, or a main \
+class, named for what it does, not for its file. Every path you give must be \
+inside `{path}`; code elsewhere in the repository that this folder relies on \
+may appear as one part with role external and no paths."""
+
+
 def brief(
     repo: str,
     folders: Sequence[Dict[str, Any]],
     calls: Sequence[Dict[str, Any]] = (),
+    *,
+    scope: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """The agent's task: the outline's folders, and calls the index saw."""
+    """The agent's task: the outline's folders, and calls the index saw.
+
+    With ``scope`` (``{path, title}``), the drawing is of one page's folder:
+    ``folders`` are then its subfolders and files.
+    """
 
     rows = []
     for folder in folders[:30]:
-        line = f"- {folder['path']}/ ({folder.get('files', 0)} files)"
+        if folder.get("lines") is not None:  # a file of a scoped drawing
+            line = f"- {folder['path']} ({folder['lines']} lines)"
+        else:
+            line = f"- {folder['path']}/ ({folder.get('files', 0)} files)"
         summary = str(folder.get("summary") or "").strip()
         if summary and not re.match(r"^What (the code in )?\S+ does\.$", summary):
             line += f": {summary}"
@@ -126,12 +149,24 @@ def brief(
             + "\n"
         )
     many = len(folders)
+    repo = repo or "this repository"
+    if scope:
+        lead = _SCOPED_LEAD.format(
+            repo=repo, path=scope["path"], title=scope.get("title") or scope["path"]
+        )
+        found = "Subfolders and files CodeNib found there (largest first)"
+        low, high = (2 if many < 3 else 3), min(8, max(3, many + 1))
+    else:
+        lead = _LEAD.format(repo=repo)
+        found = "Folders CodeNib found (largest first)"
+        low, high = (4 if many < 6 else 5), min(MAX_COMPONENTS, max(6, many + 2))
     return _BRIEF.format(
-        repo=repo or "this repository",
+        lead=lead,
+        found=found,
         folders="\n".join(rows) or "- (no folders found; read the tree yourself)",
         calls=recorded,
-        low=4 if many < 6 else 5,
-        high=min(MAX_COMPONENTS, max(6, many + 2)),
+        low=low,
+        high=high,
     )
 
 

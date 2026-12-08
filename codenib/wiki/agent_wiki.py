@@ -174,8 +174,8 @@ source disagree, say so in one sentence that cites both, such as "The
 documentation says X, but the code does Y [D1] [E2]"."""
 # A quoted body should carry an idea, not reproduce a file.
 _MAX_EXCERPT_LINES = 14
-_OUTLINE_PROMPT_VERSION = "13"
-_PAGE_PROMPT_VERSION = "144"
+_OUTLINE_PROMPT_VERSION = "14"
+_PAGE_PROMPT_VERSION = "145"
 #: Seconds an optional call (review, rewrite, claim check) may take. A hung
 #: call once held a page for the full 600 s; the page is fine without it.
 _OPTIONAL_CALL_TIMEOUT = 150.0
@@ -3632,12 +3632,12 @@ def _overview_core_guidance(meta: Dict[str, Any]) -> str:
     if not core:
         return ""
     return (
-        f" The product's own code is `{core}/`. The path to explain is what "
-        f"that code does to one input, step by step in the order it runs, each "
-        f"step tied to the function in `{core}/` that does it; the "
+        f" The product's own code is `{core}/`: the architecture is built "
+        f"around it, and the path follows what that code does to one input, "
+        f"each step tied to the function in `{core}/` that does it; the "
         "user-visible entry is where that path starts, not a launch script. "
-        "How to run experiments, benchmarks and scripts gets at most one sentence: their "
-        "pages cover them."
+        "Experiments, benchmarks and scripts get one claim in What is here: "
+        "their pages cover them."
     )
 
 
@@ -3649,35 +3649,34 @@ def _page_planning_guidance(meta: Dict[str, Any]) -> str:
             if isinstance(topic, dict) and str(topic.get("title") or "").strip()
         ]
         topic_guidance = (
-            " Treat these source-anchored outline areas as candidates, not a "
-            "coverage checklist: "
+            " The repository's areas, from its outline: "
             + ", ".join(major_topics)
-            + ". Select only the areas needed for the chosen through-line; leave "
-            "the rest to their child pages. Unused evidence is evidence of "
-            "editorial restraint, not a coverage failure."
+            + ". Name each of them once in What is here, grouping areas that "
+            "share one job (several extensions of one core, say), so a reader "
+            "sees the whole repository; their pages hold the details."
             if major_topics
             else ""
         )
-        budget = (
-            "three or four sections, with up to six claims in all"
-            if str(meta.get("core") or "").strip("/")
-            else "two to four sections, with one or two claims per section and "
-            "no more than four claims total"
-        )
         return (
-            "Build one repository-level mental model in "
-            + budget
-            + ". Synthesize one architecture plan that names the "
-            "system's semantic roles, layers, primary runtime path, external "
-            "dependencies, and meaningful boundaries. That architecture is a "
-            "higher-level explanation of ownership and control, not a static "
-            "call graph or a list of source subsystems. Choose a single path "
-            "from a real user-visible entry or input, through the central "
-            "mechanism, to the observable result or boundary. The reader "
-            "question must ask about that whole path; "
-            "do not frame it as an arbitrary pair of internal methods. The intro "
-            "thesis already states the repository purpose, so omit purpose, map, "
-            "flow, section leads, and code excerpts. Use relations only as "
+            "Build the repository's map for a newcomer in four or five "
+            "sections, with up to twelve claims in all. The first section is "
+            "What is here: each main part of the repository in one claim "
+            "apiece, by what it is for and how it relates to the core, so no "
+            "major area is left out. The second is How it fits together: the "
+            "architecture, naming the system's semantic roles, layers, which "
+            "part owns control, how the other parts plug into it "
+            "(registration, configuration, subclassing, a protocol), where "
+            "state lives, and its external dependencies and boundaries. That "
+            "architecture is a higher-level explanation of ownership and "
+            "control, not a static call graph or a list of source subsystems. "
+            "The third follows one path from a real user-visible entry or "
+            "input, through the central mechanism, to the observable result, "
+            "in three or four claims. The last is Where to start: the command "
+            "or call that runs it, and which page to read first for the "
+            "common goals. The reader question must ask about the whole "
+            "repository; do not frame it as an arbitrary pair of internal "
+            "methods. The intro thesis already states the repository purpose, "
+            "so omit purpose, section leads, and code excerpts. Use relations only as "
             "evidence beneath the architecture; do not expose them as the "
             "architecture itself or add prose call rows just to consume them. "
             "Anchor the semantic path to a real user-visible input and result "
@@ -3776,28 +3775,36 @@ def _as_folder_page(meta: Dict[str, Any]) -> Dict[str, Any]:
 
 #: A folder page serves a developer about to work in that folder.
 _FOLDER_GUIDANCE = (
-    " This page explains {scope} to a developer who "
-    "has to work on it. The first section is Using it: the command a person "
-    "runs or the call a caller makes to start this code, its required "
-    "arguments or options with their defaults, and what it returns or writes "
-    "where; its excerpt is that entry's argument parser (the function that "
-    "adds the options, not a main() that only calls it) or signature. When "
-    "the entry is a command, one claim gives an example command line built "
-    "only from the script's path and options the cited parser shows, required "
-    "ones first, such as `python path/to/script.py --output-root DIR`. Then "
-    "choose sections from this order, each only where the evidence supports "
-    "it: How it works (one input followed from that entry to its result, in "
-    "the order the code runs, each claim one step that says what it hands to "
-    "the next); Changing it (where options, configuration or "
-    "extension points live, and what to edit to add a variant); When it fails "
-    "(each check and the error or exit status it leads to, and what is "
-    "recorded rather than raised). Name the file to open "
-    "first for each. Use three to five sections with two to four claims each. "
-    "State the code's actual rules: the condition and what follows from it, "
-    "with defaults, limits and thresholds as the code has them, rather than "
-    "listing helper names. Describe behaviour only from cited function and "
-    "class bodies: a module header or docstring says what was intended, not "
-    "what the code does."
+    " This page explains {scope} to a developer who has to understand it "
+    "before working on it: its structure first, calls only as evidence. The "
+    "first section is The parts: each main part of this code (a subfolder, a "
+    "file, or a main class that does one job) in one claim apiece, saying "
+    "what it is for, what it holds or decides, and when a caller would use "
+    "it rather than its neighbours. Cover every file of this code that holds "
+    "real logic, the largest first; small helpers may share one claim. A "
+    "page that explains only one of several parts is wrong. The second "
+    "section is How they fit together: which part owns control and which "
+    "owns state, how the parts hand work and data to each other, and the one "
+    "path through them that matters most, each claim saying what one part "
+    "gives another and why. A call cited supports a claim; never list calls "
+    "for their own sake. Then choose from this order, each only where the "
+    "evidence supports it: Using it (the command a person runs or the call a "
+    "caller makes to start this code, its required arguments or options with "
+    "their defaults, and what it returns or writes where; its excerpt is "
+    "that entry's argument parser (the function that adds the options, not a "
+    "main() that only calls it) or signature. When the entry is a command, "
+    "one claim gives an example command line built only from the script's "
+    "path and options the cited parser shows, required ones first, such as "
+    "`python path/to/script.py --output-root DIR`); Changing it (where "
+    "options, configuration or extension points live, and what to edit to "
+    "add a variant); When it fails (each check and the error or exit status "
+    "it leads to, and what is recorded rather than raised). Name the file to "
+    "open first for each. Use three to five sections with two to five claims "
+    "each. State the code's actual rules: the condition and what follows "
+    "from it, with defaults, limits and thresholds as the code has them, "
+    "rather than listing helper names. Describe behaviour only from cited "
+    "function and class bodies: a module header or docstring says what was "
+    "intended, not what the code does."
 )
 
 
@@ -10045,18 +10052,43 @@ class AgentWiki:
 
     # -- the architecture map ---------------------------------------------
 
-    def _architecture_entry(self) -> str:
-        return self._store_entry_id(
-            "architecture", prompt_version=f"arch{ARCH_VERSION}"
-        )
+    def _architecture_entry(self, scope: Optional[str] = None) -> str:
+        suffix = f"architecture/{scope}" if scope else "architecture"
+        return self._store_entry_id(suffix, prompt_version=f"arch{ARCH_VERSION}")
 
-    def _latest_architecture_entry(self) -> str:
+    def _latest_architecture_entry(self, scope: Optional[str] = None) -> str:
         """The latest drawing, whatever the commit (see ``cached_architecture``)."""
 
         identity = f"carry-arch-v1/arch{ARCH_VERSION}/{self._repository_id()}"
+        if scope:
+            identity += f"/page/{scope}"
         return hashlib.sha256(identity.encode()).hexdigest()
 
-    def cached_architecture(self) -> Optional[dict]:
+    @staticmethod
+    def _architecture_scope(page_id: Optional[str]) -> Optional[str]:
+        """The page a drawing is of; the Overview's is the repository's."""
+
+        page_id = str(page_id or "").strip()
+        return None if page_id in ("", "overview") else page_id
+
+    def _scope_page(self, page_id: str) -> Dict[str, Any]:
+        """The outline page *page_id*, for a drawing of its own code."""
+
+        def find(pages: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+            for page in pages:
+                if page.get("id") == page_id:
+                    return page
+                hit = find(page.get("children") or [])
+                if hit is not None:
+                    return hit
+            return None
+
+        page = find(self.outline().get("pages") or [])
+        if page is None:
+            raise KeyError(f"No page {page_id!r} in this Wiki")
+        return page
+
+    def cached_architecture(self, page: Optional[str] = None) -> Optional[dict]:
         """The checked architecture map, if one was drawn.
 
         The one drawn for this snapshot, else the latest one: a repository's
@@ -10067,7 +10099,11 @@ class AgentWiki:
 
         if self._store is None:
             return None
-        for entry_id in (self._architecture_entry(), self._latest_architecture_entry()):
+        scope = self._architecture_scope(page)
+        for entry_id in (
+            self._architecture_entry(scope),
+            self._latest_architecture_entry(scope),
+        ):
             try:
                 stored = self._store.read(entry_id)
             except WikiStoreError:
@@ -10078,14 +10114,19 @@ class AgentWiki:
         return None
 
     def write_architecture(
-        self, runner: Optional[Callable[[str, str], Dict[str, Any]]] = None
+        self,
+        runner: Optional[Callable[[str, str], Dict[str, Any]]] = None,
+        page: Optional[str] = None,
     ) -> dict:
         """Have the agent draw the architecture, check it, and store it.
 
         One agent run that reads the repository (read-only tools), answering
         with ``architecture_map.SCHEMA``. ``runner(prompt, repo_dir)`` stands
-        in for Claude Code in tests.
+        in for Claude Code in tests. With ``page`` (other than the Overview)
+        it draws that page's own code: the parts inside its folder or file.
         """
+
+        scope = self._architecture_scope(page)
 
         started = perf_counter()
         entry = self._bundle.entry
@@ -10142,14 +10183,65 @@ class AgentWiki:
                 logger.warning("Architecture links not checked: %s", exc)
                 return []
 
-        tops = [f for f in folders if "/" not in f["path"]] or folders[:8]
-        hints = recorded(
-            [
-                {"id": f["path"], "title": f["path"], "files": under(f["path"])}
-                for f in tops
+        inside: Optional[set] = None
+        scope_note: Optional[Dict[str, Any]] = None
+        if scope is not None:
+            meta = self._scope_page(scope)
+            path = str(meta.get("file") or meta.get("folder") or "").strip("/")
+            if meta.get("file"):
+                inside = {path} & file_set
+            elif path:
+                inside = set(under(path))
+            else:  # a planned chapter: the files it was given
+                inside = {
+                    str(f)
+                    for f in (meta.get("only_files") or meta.get("files") or [])
+                    if str(f) in file_set
+                }
+                path = os.path.commonpath(sorted(inside)) if inside else ""
+            if not inside:
+                raise ValueError(f"The page {scope!r} has no code of its own to draw")
+            title = str(meta.get("title") or path)
+            scope_note = {"page": scope, "title": title, "path": path}
+            rows = [
+                f
+                for f in folders
+                if f["path"].startswith(path + "/") and f["page"] != scope
             ]
-        )
-        prompt = architecture_brief(repo, folders, hints)
+            covered = {f for row in rows for f in under(row["path"])}
+            own = []
+            for name in sorted(inside - covered):
+                try:
+                    with open(os.path.join(repo_dir, name), "rb") as handle:
+                        own.append((name, handle.read().count(b"\n")))
+                except OSError:
+                    continue
+            own.sort(key=lambda item: -item[1])
+            rows += [{"path": f, "lines": n, "summary": ""} for f, n in own[:20]]
+            hints = recorded(
+                [
+                    {
+                        "id": row["path"],
+                        "title": row["path"],
+                        "files": (
+                            [row["path"]] if "lines" in row else under(row["path"])
+                        ),
+                    }
+                    for row in rows[:14]
+                ]
+            )
+            prompt = architecture_brief(
+                repo, rows, hints, scope={"path": path or ".", "title": title}
+            )
+        else:
+            tops = [f for f in folders if "/" not in f["path"]] or folders[:8]
+            hints = recorded(
+                [
+                    {"id": f["path"], "title": f["path"], "files": under(f["path"])}
+                    for f in tops
+                ]
+            )
+            prompt = architecture_brief(repo, folders, hints)
         if runner is not None:
             answer = runner(prompt, repo_dir)
         else:
@@ -10194,10 +10286,13 @@ class AgentWiki:
             label, file, line = inside[0]
             return {"name": label, "file": file, "line": line}
 
+        def in_scope(path: str) -> bool:
+            return inside is None or path in inside
+
         checked = check_architecture(
             spec,
-            is_file=lambda path: path in file_set,
-            files_under=under,
+            is_file=lambda path: path in file_set and in_scope(path),
+            files_under=lambda path: [f for f in under(path) if in_scope(f)],
             find_symbol=find_symbol,
         )
         verify_architecture_links(
@@ -10227,10 +10322,12 @@ class AgentWiki:
             commit=str(getattr(entry, "commit_short", "") or ""),
             seconds=round(perf_counter() - started, 1),
         )
+        if scope_note is not None:
+            checked["scope"] = scope_note
         if self._store is not None:
             for entry_id in (
-                self._architecture_entry(),
-                self._latest_architecture_entry(),
+                self._architecture_entry(scope),
+                self._latest_architecture_entry(scope),
             ):
                 try:
                     self._store.publish(
