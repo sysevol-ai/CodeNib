@@ -2790,6 +2790,16 @@ button.sb-service:hover {
   color: var(--ink-2);
 }
 
+.arch-files {
+  display: block;
+  margin-top: 40px;
+  font-size: 14px;
+}
+
+.view-title.arch-files-title {
+  margin-top: 56px;
+}
+
 .arch-canvas {
   position: relative;
   margin: 0 auto;
@@ -2843,10 +2853,10 @@ button.sb-service:hover {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  padding: 4px 10px;
-  border: 1.5px solid color-mix(in oklab, var(--hue) 65%, var(--sheet));
+  padding: 4px 8px;
+  border: 1px solid color-mix(in oklab, var(--ink) 30%, var(--sheet));
   border-radius: 8px;
-  background: color-mix(in oklab, var(--hue) 10%, var(--sheet));
+  background: var(--sheet);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -2858,7 +2868,7 @@ button.sb-service:hover {
 }
 
 .arch-node:hover {
-  border-color: var(--hue);
+  border-color: var(--nib);
 }
 
 .arch-node.is-on {
@@ -2903,7 +2913,7 @@ button.sb-service:hover {
   margin-top: 16px;
   padding: 12px 16px;
   border: 1px solid var(--line-soft);
-  border-left: 3px solid var(--hue, var(--area-none));
+  border-left: 3px solid var(--nib);
   border-radius: var(--radius);
   background: var(--sheet);
   font-size: 13.5px;
