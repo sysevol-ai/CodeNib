@@ -2661,3 +2661,109 @@ def test_files_list_the_pages_that_cite_them(monkeypatch, tmp_path) -> None:
     assert [c["page"] for c in files["pkg/a.py"]] == ["p1", "p2"]
     assert files["pkg/a.py"][1]["lines"] == [[3, 9]]
     assert files["pkg/b.py"] == []
+
+
+def test_a_page_not_written_for_this_prompt_shows_its_earlier_version(monkeypatch):
+    calls = []
+
+    class Builder:
+        def cached_page(self, _page_id):
+            return None
+
+        def earlier_page(self, page_id):
+            return {
+                "id": page_id,
+                "title": "Runtime",
+                "markdown": "# Runtime\n\nOld.",
+                "stale": True,
+            }
+
+        def page(self, page_id):
+            calls.append(page_id)
+            return {"id": page_id, "title": "Runtime", "markdown": "# Runtime\n\nNew."}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    earlier = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, stale_ok=True)
+    )
+    assert earlier["stale"] is True and "Old." in earlier["markdown"]
+    # Showing it wrote nothing; asking without stale_ok writes the page.
+    assert calls == []
+    fresh = asyncio.run(web_app.wiki_page("repo", "runtime", materialize_media=False))
+    assert "New." in fresh["markdown"] and calls == ["runtime"]
+
+
+def test_a_page_never_written_shows_a_draft_from_the_code(monkeypatch):
+    class Builder:
+        def cached_page(self, _page_id):
+            return None
+
+        def earlier_page(self, _page_id):
+            return None
+
+        def draft_page(self, page_id):
+            return {
+                "id": page_id,
+                "title": "Runtime",
+                "markdown": "# Runtime\n\nFiles.",
+                "stale": True,
+                "draft": True,
+            }
+
+        def page(self, _page_id):
+            raise AssertionError("a draft must not wait for the writer")
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    draft = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, stale_ok=True)
+    )
+    assert draft["draft"] is True and draft["stale"] is True
+
+
+def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
+    drawn = {}
+
+    class Builder:
+        def cached_architecture(self):
+            return drawn.get("map")
+
+        def write_architecture(self):
+            return {}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+
+    state = asyncio.run(web_app.architecture_map("repo"))
+    assert state == {"status": "none", "available": True}
+    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 1.0}
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
+    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 1.0, "error": "timed out"}
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "failed",
+        "error": "timed out",
+    }
+    drawn["map"] = {"components": []}
+    # A failed redraw keeps the earlier map and says why.
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "ready",
+        "map": {"components": []},
+        "error": "timed out",
+    }
+    # Drawing again is reported over the earlier map.
+    web_app._ARCHITECTURE_JOBS["repo"] = {"started": 2.0}
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "drawing",
+        "started": 2.0,
+    }
+    web_app._ARCHITECTURE_JOBS.pop("repo")
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "ready"

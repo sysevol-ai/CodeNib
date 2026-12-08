@@ -116,6 +116,8 @@ def prepare_local_wiki(
     model_options: Mapping[str, Any] | None = None,
     prewarm: bool = False,
     reindex_argv: Sequence[str] = (),
+    reindex_now: bool = False,
+    reindex_fallback_argv: Sequence[str] = (),
 ) -> LocalWiki:
     """Write the registry and config consumed by the existing Wiki service."""
     repo_path = lexical_repository_path(repo_path)
@@ -201,6 +203,8 @@ def prepare_local_wiki(
         "repo_docs": True,
         "wiki_doc_outline": doc_outline,
         "reindex_argv": list(reindex_argv),
+        "reindex_now": bool(reindex_now and reindex_argv),
+        "reindex_fallback_argv": list(reindex_fallback_argv),
         "cors_origins": [
             f"http://localhost:{frontend_port}",
             f"http://127.0.0.1:{frontend_port}",

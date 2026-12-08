@@ -93,3 +93,41 @@ def test_a_failed_update_waits_for_the_next_change(repo: Path, tmp_path: Path) -
     follower.step()
     assert follower.step() is True
     assert follower.status()["state"] == "current"
+
+
+def test_a_stale_index_is_brought_up_to_date_with_no_change(
+    repo: Path, tmp_path: Path
+) -> None:
+    updates = []
+    follower = WorktreeFollower(
+        repo,
+        [sys.executable, "-c", "import sys; sys.exit(0)"],
+        on_updated=updates.append,
+        log_path=tmp_path / "reindex.log",
+        stale=True,
+    )
+
+    assert follower.step() is False  # first sight: wait one poll
+    assert follower.step() is True
+    assert updates == [set()]  # no file changed, so every page is kept
+    assert follower.step() is False  # current now
+
+
+def test_a_failed_optional_view_falls_back_and_keeps_following(
+    repo: Path, tmp_path: Path
+) -> None:
+    updates = []
+    follower = WorktreeFollower(
+        repo,
+        [sys.executable, "-c", "import sys; sys.exit(1)"],
+        on_updated=updates.append,
+        log_path=tmp_path / "reindex.log",
+        stale=True,
+        fallback_argv=[sys.executable, "-c", "import sys; sys.exit(0)"],
+    )
+
+    follower.step()
+    assert follower.step() is True
+    assert follower.status()["state"] == "current"
+    assert follower.fallback_argv == []
+    assert "exit(0)" in follower.argv[-1]

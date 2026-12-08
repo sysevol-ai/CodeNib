@@ -11,6 +11,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -91,6 +92,22 @@ def _stop(process: subprocess.Popen | None) -> None:
         process.wait(timeout=5)
 
 
+def _stop_on_sigterm() -> None:
+    """Treat ``kill <pid>`` like Ctrl-C, so the API and pages stop with us.
+
+    Python's default SIGTERM exits without ``finally``: the API server was
+    left running on its own, still asking the person's agent for pages.
+    """
+
+    if threading.current_thread() is not threading.main_thread():
+        return
+
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+
+
 def _loopback_host(host: str) -> str:
     return "127.0.0.1" if host in {"0.0.0.0", "::"} else host
 
@@ -142,16 +159,22 @@ def _ensure_frontend_dependencies(frontend_dir: Path, *, install: bool) -> None:
 
 
 def _page_order(tree: list) -> list[str]:
-    """Overview first, then top-level pages, then the pages under them."""
+    """Overview first, then each level of the tree in turn, to the deepest.
 
-    roots = [page for page in tree if isinstance(page, dict) and page.get("id")]
-    ids = [str(page["id"]) for page in roots]
-    for page in roots:
-        ids.extend(
-            str(child["id"])
+    A folder outline nests pages three or more deep; stopping at the second
+    level left those to be written only when someone opened one.
+    """
+
+    level = [page for page in tree if isinstance(page, dict) and page.get("id")]
+    ids: list[str] = []
+    while level:
+        ids.extend(str(page["id"]) for page in level)
+        level = [
+            child
+            for page in level
             for child in page.get("children") or []
             if isinstance(child, dict) and child.get("id")
-        )
+        ]
     ordered = ["overview"] if "overview" in ids else []
     return ordered + [page for page in dict.fromkeys(ids) if page != "overview"]
 
@@ -159,23 +182,26 @@ def _page_order(tree: list) -> list[str]:
 def prewarm_workers() -> int:
     """How many pages a local agent writes at once (``CODENIB_PREWARM_WORKERS``).
 
-    Each page is several model calls in a row, so one page at a time left a
-    Wiki of 17 pages half written for over ten minutes. Four keeps a coding
-    agent's plan within its usual concurrency; 1 to 8 may be set.
+    Each page is one to three minutes of model calls, so one page at a time
+    left a Wiki of 17 pages half written for over ten minutes. Eight wrote
+    httpie's 14 pages in about seven minutes on a Claude Code plan without a
+    refused call; 1 to 8 may be set.
     """
 
     try:
-        value = int(os.environ.get("CODENIB_PREWARM_WORKERS", "") or 4)
+        value = int(os.environ.get("CODENIB_PREWARM_WORKERS", "") or 8)
     except ValueError:
-        value = 4
+        value = 8
     return max(1, min(value, 8))
 
 
 def prewarm_pages(api_base: str, repo_id: str, *, workers: int | None = None) -> tuple:
     """Ask the API for every page so each is written before it is opened.
 
-    Returns ``(written, total)``. A page that fails is left for the reader to
-    open, which tries again.
+    Returns ``(written, total)``. Pages that fail are asked for once more, one
+    at a time, after the rest: a page refused while another request held a
+    lock it needed, or cut off while four were being written, is written then.
+    One that fails twice is left for the reader to open, which tries again.
     """
 
     base = f"{api_base}/api/repos/{urllib.parse.quote(repo_id, safe='')}/wiki"
@@ -195,17 +221,20 @@ def prewarm_pages(api_base: str, repo_id: str, *, workers: int | None = None) ->
     pages = _page_order(tree)
     if not pages:
         return (0, 0)
-    written = 1 if get(f"{base}/{pages[0]}?materialize_media=false", 900) else 0
-    with ThreadPoolExecutor(max_workers=workers or prewarm_workers()) as pool:
-        results = pool.map(
-            lambda page: get(
-                f"{base}/{urllib.parse.quote(page, safe='')}?materialize_media=false",
-                900,
-            ),
-            pages[1:],
+
+    def write(page: str) -> bool:
+        return get(
+            f"{base}/{urllib.parse.quote(page, safe='')}?materialize_media=false",
+            900,
         )
-        written += sum(1 for ok in results if ok)
-    return (written, len(pages))
+
+    # The Overview is asked for first, but the other writers start beside it:
+    # waiting for it left them idle for the two minutes it takes.
+    with ThreadPoolExecutor(max_workers=workers or prewarm_workers()) as pool:
+        results = list(pool.map(write, pages))
+    failed = [page for page, ok in zip(pages, results, strict=True) if not ok]
+    failed = [page for page in failed if not write(page)]
+    return (len(pages) - len(failed), len(pages))
 
 
 def launch_local_wiki(
@@ -263,6 +292,7 @@ def launch_local_wiki(
 
     backend: subprocess.Popen | None = None
     frontend_process: subprocess.Popen | None = None
+    _stop_on_sigterm()
     try:
         backend = subprocess.Popen(
             [

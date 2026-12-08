@@ -2165,9 +2165,14 @@ def test_wiki_auto_preset_builds_the_symbol_graph(
         tmp_path, monkeypatch, [], [], installed=lambda module: module != "faiss"
     )
     assert result == 0
-    assert "symbol_graph" in requested[0]
-    assert "adding the symbol graph" in capsys.readouterr().out
+    # The first open does not wait for the graph: it is built right after.
+    assert "symbol_graph" not in requested[0]
+    out = capsys.readouterr().out
+    assert "adding the symbol graph" in out
+    assert "built in the background" in out
     assert "symbol_graph" in captured["reindex_argv"]
+    assert captured["reindex_now"] is True
+    assert "symbol_graph" not in captured["reindex_fallback_argv"]
 
 
 def test_wiki_opens_without_auto_views_that_fail(
@@ -2522,3 +2527,17 @@ def test_index_accepts_no_code_only_for_a_keyword_index(
     assert indexed["languages"] == []
     assert cli.run(["index", str(tmp_path), "--view", "symbol_graph"]) != 0
     assert "no supported source language" in capsys.readouterr().err
+
+
+def test_wiki_graph_preset_also_opens_before_the_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result, captured, requested = _wiki_with_failed_views(
+        tmp_path, monkeypatch, [], ["--preset", "graph"]
+    )
+    assert result == 0
+    assert "symbol_graph" not in requested[0]
+    assert "symbol_graph" in captured["reindex_argv"]
+    assert captured["reindex_now"] is True

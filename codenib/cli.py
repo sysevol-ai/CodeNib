@@ -1801,6 +1801,7 @@ def _local_agent_wiki(local):
         api_key=config.wiki_generation_api_key,
         # The audit judges what readers get, so it runs the served reader review.
         story_review=True,
+        claim_check=True,
     )
     return bundle, model, builder
 
@@ -1966,6 +1967,18 @@ def _manifest_embedding_route(
         raise CLIError(str(exc)) from exc
 
 
+def _graph_is_built(repo_path: Path) -> bool:
+    """Whether this repository's index already holds a symbol graph."""
+
+    from .compiler.manifest import RepoManifest
+
+    try:
+        manifest = RepoManifest.load(resolve_manifest_path(str(repo_path)))
+    except Exception:  # noqa: BLE001 - no index yet, or an unreadable one
+        return False
+    return "symbol_graph" in (getattr(manifest, "indexes", None) or {})
+
+
 def _reindex_argv(
     repo_path: Path,
     views: Sequence[str],
@@ -2061,6 +2074,19 @@ def _run_wiki(args: argparse.Namespace) -> int:
             views.append("symbol_graph")
             optional_views.add("symbol_graph")
             print("Auto preset: adding the symbol graph (graph extra available)")
+    # A first open waits only for keyword search over the docs and code. The
+    # symbol graph (minutes of language-server indexing on a big repository)
+    # is built in the background once the Wiki is up; Map and Impact appear
+    # when it lands, without a restart.
+    deferred_views: list[str] = []
+    if (
+        not args.no_index
+        and args.preset in ("auto", "graph")
+        and not _split_values(args.view)
+        and "symbol_graph" in views
+        and not _graph_is_built(repo_path)
+    ):
+        deferred_views = ["symbol_graph"]
     audit = bool(args.audit or args.audit_json)
     model_options = _model_options_for_args(args)
     visual_facts_backend = _visual_facts_backend_for_args(args)
@@ -2154,7 +2180,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
 
         index_kwargs = {
             "languages": languages,
-            "views": views,
+            "views": [view for view in views if view not in deferred_views],
             "source_selection": resolved_selection.selection,
             "rebuild": args.rebuild,
         }
@@ -2167,7 +2193,12 @@ def _run_wiki(args: argparse.Namespace) -> int:
                 embedding_credential_env=build_embedding_route.credential_env,
             )
         manifest, failed = index_repository(repo_path, **index_kwargs)
-        _print_index_summary(manifest, views)
+        _print_index_summary(manifest, index_kwargs["views"])
+        if deferred_views:
+            print(
+                "The symbol graph (Map and Impact) is built in the background; "
+                "the Wiki opens now and shows them when it is ready."
+            )
         skipped = [view for view in failed if view in optional_views]
         if skipped:
             # Open the Wiki without the extras rather than not at all.
@@ -2274,9 +2305,24 @@ def _run_wiki(args: argparse.Namespace) -> int:
             ),
             # Claude Code writes pages on the person's plan; have them ready
             # before they are opened instead of making each first visit wait.
-            prewarm=bool(args.agent_wiki and claude_pages and not audit),
+            # CODENIB_WIKI_PREWARM=0 leaves pages to be written when opened.
+            prewarm=bool(args.agent_wiki and claude_pages and not audit)
+            and os.environ.get("CODENIB_WIKI_PREWARM", "1").strip().lower()
+            not in {"0", "false", "no", "off"},
             # Follow the working tree: re-run this indexing when files change.
             reindex_argv=_reindex_argv(repo_path, views, languages, args),
+            reindex_now=bool(deferred_views) and not audit,
+            # If the graph cannot be built here, keep following without it.
+            reindex_fallback_argv=(
+                _reindex_argv(
+                    repo_path,
+                    [view for view in views if view not in deferred_views],
+                    languages,
+                    args,
+                )
+                if deferred_views
+                else ()
+            ),
         )
     except ValueError as exc:
         raise CLIError(str(exc)) from exc

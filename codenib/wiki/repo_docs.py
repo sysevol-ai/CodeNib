@@ -70,6 +70,24 @@ _SKIP_PARTS = {
     "_static",
     "_templates",
 }
+# Folders of documents kept for the record, not about the code as it is now:
+# an archive of old experiments, a deprecated design. They never become pages.
+_ARCHIVE_PARTS = {
+    "archive",
+    "archived",
+    "archives",
+    "attic",
+    "deprecated",
+    "legacy",
+    "obsolete",
+    "old",
+}
+# A dated file name (``results_20260916.md``, ``2026-09-16-notes.md``) is a
+# record of one run or meeting: a few may be pages, after every real doc.
+_DATED = re.compile(
+    r"(?<!\d)(?:19|20)\d\d-?(?:0[1-9]|1[0-2])-?(?:0[1-9]|[12]\d|3[01])(?!\d)"
+)
+MAX_RECORDS = 8
 # Directories whose READMEs describe fixtures or tests, not the code.
 _NOT_PACKAGES = {"test", "tests", "testdata", "testing", "fixtures", "__snapshots__"}
 _PACKAGE_MARKERS = {
@@ -249,6 +267,17 @@ def _is_convention(path: Path) -> bool:
     return path.name.lower() in _CONVENTIONS
 
 
+def _archived(path: Path, root: Path) -> bool:
+    parts = path.relative_to(root).parts[:-1]
+    return any(part.lower() in _ARCHIVE_PARTS for part in parts)
+
+
+def _record(path: Path) -> bool:
+    """A dated record of one run or meeting, not a doc about the code."""
+
+    return any(_DATED.search(part) for part in (*path.parent.parts[-3:], path.stem))
+
+
 def _document_file(path: Path, root: Path) -> bool:
     try:
         return (
@@ -256,6 +285,7 @@ def _document_file(path: Path, root: Path) -> bool:
             and path.suffix.lower() in DOC_SUFFIXES
             and not _is_convention(path)
             and _visible(path, root)
+            and not _archived(path, root)
             and path.stat().st_size <= MAX_BYTES
         )
     except OSError:
@@ -365,24 +395,36 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
     def rank(path: Path) -> tuple:
         rel = path.relative_to(root).as_posix()
         if path == readme:
-            return (0, 0, "")
+            return (0, 0, 0, "")
         if rel in order:
-            return (1, order[rel], rel)
+            return (1, order[rel], 0, rel)
         if path in guide_order:
-            return (2, guide_order[path], rel)
+            return (2, guide_order[path], 0, rel)
         if path in package_set:
-            return (4, 0, rel)
+            return (4, 0, 0, rel)
+        if _record(path):
+            return (5, 0, 0, rel)
         is_index = (
             path.stem.lower() in ("index", "readme") and path.parent.name in DOC_DIRS
         )
-        return (3, 0 if is_index else 1, rel)
+        # Shallow docs (docs/launching.md) before deep folders of them; a
+        # folder's index or README stands at its folder's depth.
+        depth = len(path.relative_to(root).parts)
+        if path.stem.lower() in ("index", "readme"):
+            depth -= 1
+        return (3, 0 if is_index else 1, min(depth, 3), rel)
 
     docs: List[RepoDoc] = []
     seen = set()
+    records = 0
     for path in sorted(found, key=rank):
         if len(docs) >= limit:
             break
         rel = path.relative_to(root).as_posix()
+        if rel not in order and path != readme and _record(path):
+            records += 1
+            if records > MAX_RECORDS:
+                continue
         page_id = doc_id(rel)
         if page_id in seen:
             continue

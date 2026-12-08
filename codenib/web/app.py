@@ -32,6 +32,7 @@ from functools import partial
 from html import escape
 from pathlib import Path, PurePosixPath
 from time import monotonic, perf_counter
+from time import time as wall_time
 from urllib.parse import quote, unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -251,6 +252,9 @@ def _start_worktree_follower(config, registry):
         on_updated=publish,
         before_update=save_pages,
         log_path=data_dir / "reindex.log",
+        # The first open skipped the slow views: build them now.
+        stale=bool(getattr(config, "reindex_now", False)),
+        fallback_argv=list(getattr(config, "reindex_fallback_argv", None) or []),
     )
     wiki_annotations.set_worktree(follower)
     logger.info("Following the working tree of %s", repo_dir)
@@ -639,11 +643,19 @@ def _wiki(repo_id: str, bundle=None):
                 api_key=config.wiki_generation_api_key,
                 story_review=os.environ.get("CODENIB_WIKI_STORY_REVIEW", "1").strip()
                 not in {"0", "false", "no", "off"},
+                claim_check=os.environ.get("CODENIB_WIKI_CLAIM_CHECK", "1").strip()
+                not in {"0", "false", "no", "off"},
+                folder_pages=os.environ.get("CODENIB_WIKI_FOLDER_PAGES", "1").strip()
+                not in {"0", "false", "no", "off"},
                 doc_outline=docs_on
                 and bool(getattr(config, "wiki_doc_outline", False)),
                 doc_evidence=docs_on
                 and bool(getattr(config, "wiki_doc_evidence", False)),
                 repo_docs=partial(_grounded_docs, repo_id, bundle),
+                # ``explore``: an agent reads the repository and writes each
+                # page itself (codenib/wiki/explore_writer.py).
+                explore=os.environ.get("CODENIB_WIKI_WRITER", "").strip().lower()
+                == "explore",
             )
         return WikiBuilder(bundle, narrator=getattr(app.state, "narrator", None))
 
@@ -1451,6 +1463,18 @@ def _annotation_pages(repo_id: str) -> list[dict]:
         return found
 
 
+def _doc_plans(repo_id: str, bundle, doc) -> list[str]:
+    """The files a design document names that the repository lacks."""
+
+    if not is_design_doc(doc.path):
+        return []
+    text = _doc_text(bundle, doc)
+    if text is None:
+        return []
+    planned = doc_health(_ground_doc(repo_id, bundle, doc, text))["planned"]
+    return sorted({item["file"] for item in planned if item.get("file")})
+
+
 def _share_pages_with_checkouts(repo_dir: Path, pages: list[dict]) -> None:
     """Let agents in other worktrees map their changes to this Wiki's pages.
 
@@ -1471,18 +1495,6 @@ def _share_pages_with_checkouts(repo_dir: Path, pages: list[dict]) -> None:
         WorkStore(common).save_pages(pages, commit=head, repo=str(repo_dir))
     except Exception:  # noqa: BLE001 - sharing is a convenience, never a failure
         logger.debug("could not share Wiki pages with checkouts", exc_info=True)
-
-
-def _doc_plans(repo_id: str, bundle, doc) -> list[str]:
-    """The files a design document names that the repository lacks."""
-
-    if not is_design_doc(doc.path):
-        return []
-    text = _doc_text(bundle, doc)
-    if text is None:
-        return []
-    planned = doc_health(_ground_doc(repo_id, bundle, doc, text))["planned"]
-    return sorted({item["file"] for item in planned if item.get("file")})
 
 
 def _annotation_doc_links(repo_id: str) -> list[dict]:
@@ -1838,10 +1850,28 @@ async def wiki_page(
     request: Request = None,  # type: ignore[assignment] - FastAPI passes it
     materialize_media: bool = True,
     retry: bool = False,
+    stale_ok: bool = False,
 ) -> dict:
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-        if is_doc_id(page_id) and _repo_docs_enabled():
+        earlier = None
+        if (
+            stale_ok
+            and not retry
+            and not is_doc_id(page_id)
+            and callable(getattr(builder, "earlier_page", None))
+            and await _run_pinned_thread(builder.cached_page, page_id) is None
+        ):
+            # Not written for this prompt yet: the last version now, while the
+            # writer gets to it, instead of minutes of "Opening the page".
+            earlier = await _run_pinned_thread(builder.earlier_page, page_id)
+            if earlier is None and callable(getattr(builder, "draft_page", None)):
+                # Nothing written yet at all: the page's files and code, read
+                # off the index in seconds, until the writer's page lands.
+                earlier = await _run_pinned_thread(builder.draft_page, page_id)
+        if earlier is not None:
+            page = earlier
+        elif is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
                 _grounded_doc_page, repo_id, bundle, page_id
             )
@@ -2327,6 +2357,77 @@ async def wiki_area_map(repo_id: str) -> dict:
         if first and isinstance(result, dict):
             result = {**result, "colour_first": first}
         return result
+
+
+# Architecture maps being drawn: repo id -> {"started": epoch, "error": str}.
+_ARCHITECTURE_JOBS: dict[str, dict] = {}
+_ARCHITECTURE_LOCK = threading.Lock()
+
+
+@app.get("/api/repos/{repo_id}/architecture")
+async def architecture_map(repo_id: str) -> dict:
+    """The repository's checked architecture map, or how drawing it goes.
+
+    ``status`` is ``ready`` (with ``map``), ``drawing`` (with ``started``),
+    ``failed`` (with ``error``) or ``none``.
+    """
+
+    # A drawing under way (a first one, or "Draw it again") is reported
+    # before an earlier map, so the person sees it running.
+    with _ARCHITECTURE_LOCK:
+        job = dict(_ARCHITECTURE_JOBS.get(repo_id) or {})
+    if job and not job.get("error"):
+        return {"status": "drawing", "started": job["started"]}
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+        cached = getattr(builder, "cached_architecture", None)
+        found = await _run_pinned_thread(cached) if callable(cached) else None
+    if found:
+        # A failed redraw keeps the earlier map and says what went wrong.
+        if job.get("error"):
+            return {"status": "ready", "map": found, "error": job["error"]}
+        return {"status": "ready", "map": found}
+    if job.get("error"):
+        return {"status": "failed", "error": job["error"]}
+    return {
+        "status": "none",
+        "available": callable(getattr(builder, "write_architecture", None)),
+    }
+
+
+@app.post("/api/repos/{repo_id}/architecture")
+async def draw_architecture_map(repo_id: str, request: Request) -> dict:
+    """Have the person's agent read the repository and draw its map.
+
+    It runs in the background on their own plan, so only a local Wiki's
+    session may start it; one drawing per repository at a time.
+    """
+
+    _require_local_session(request)
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+    write = getattr(builder, "write_architecture", None)
+    if not callable(write):
+        raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
+    with _ARCHITECTURE_LOCK:
+        job = _ARCHITECTURE_JOBS.get(repo_id)
+        if job and not job.get("error"):
+            return {"status": "drawing", "started": job["started"]}
+        started = wall_time()
+        _ARCHITECTURE_JOBS[repo_id] = {"started": started}
+
+    def draw() -> None:
+        try:
+            write()
+            with _ARCHITECTURE_LOCK:
+                _ARCHITECTURE_JOBS.pop(repo_id, None)
+        except Exception as exc:  # noqa: BLE001 - shown to the person
+            logger.warning("Architecture map for %s failed: %s", repo_id, exc)
+            with _ARCHITECTURE_LOCK:
+                _ARCHITECTURE_JOBS[repo_id] = {"started": started, "error": str(exc)}
+
+    threading.Thread(target=draw, name="codenib-architecture", daemon=True).start()
+    return {"status": "drawing", "started": started}
 
 
 def _card_line(bundle) -> str:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from codenib.wiki.repo_docs import (
+    MAX_RECORDS,
     RepoDoc,
     clean_markdown,
     doc_id,
@@ -174,3 +175,23 @@ def test_folder_links_open_the_index_and_bare_names_a_document() -> None:
         "[folder](?p=doc--docs-api-index) [bare](?p=doc--docs-guide) "
         "[page](?p=doc--docs-api)"
     )
+
+
+def test_archives_are_skipped_and_dated_records_come_last(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Tool\n")
+    docs = tmp_path / "docs"
+    (docs / "experiments" / "archive" / "gpt56").mkdir(parents=True)
+    (docs / "experiments" / "archive" / "gpt56" / "README.md").write_text("# Old\n")
+    (docs / "experiments" / "archive" / "gpt56" / "pool.md").write_text("# Pool\n")
+    for day in range(10, 22):
+        (docs / "experiments" / f"run_202609{day}.md").write_text(f"# Run {day}\n")
+    (docs / "zz_architecture.md").write_text("# Architecture\n")
+
+    paths = [doc.path for doc in find_docs(tmp_path)]
+
+    assert not any("/archive/" in path for path in paths)
+    # Real docs first, whatever their names; then at most a few dated records.
+    assert paths[:2] == ["README.md", "docs/zz_architecture.md"]
+    records = [path for path in paths if "run_2026" in path]
+    assert len(records) == MAX_RECORDS
+    assert paths[2:] == records
