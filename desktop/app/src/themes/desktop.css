@@ -2119,6 +2119,20 @@ button.sb-service:hover {
   height: 14px;
 }
 
+.related-more {
+  font: inherit;
+  color: var(--muted-ink);
+  background: none;
+  border: 0;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.related-more:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
 .cb-chip {
   display: inline-flex;
   align-items: center;
