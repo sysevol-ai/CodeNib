@@ -191,3 +191,83 @@ def test_a_wiki_draws_checks_and_keeps_its_map(tmp_path):
     # No graph here: nothing can be verified, so every link is inferred.
     assert {link["evidence"] for link in drawn["links"]} == {"inferred"}
     assert wiki.cached_architecture()["components"][0]["id"] == "cli"
+
+
+def test_a_page_draws_the_parts_inside_its_own_folder(tmp_path):
+    for f in FILES:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x = 1\ny = 2\n")
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path),
+            instance_id="owner__repo-1",
+            commit_short="abc123",
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+        source_reader=SimpleNamespace(file_paths=FILES),
+        code_graph=lambda: None,
+    )
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    wiki = AgentWiki(bundle, "claude-code/sonnet", store=store, folder_pages=True)
+    wiki._outline = {
+        "pages": [
+            {"id": "overview", "title": "Overview", "children": []},
+            {
+                "id": "pkg-cli",
+                "title": "Command Line",
+                "folder": "pkg/cli",
+                "only_files": FILES[:2],
+                "children": [],
+            },
+        ]
+    }
+    briefs = []
+    spec = {
+        "summary": "Parses arguments, then runs.",
+        "components": [
+            {
+                "id": "parse",
+                "name": "Argument parsing",
+                "role": "entry",
+                "layer": 0,
+                "paths": ["pkg/cli/args.py"],
+                "does": "Reads the options.",
+            },
+            {
+                "id": "run",
+                "name": "Runner",
+                "role": "core",
+                "layer": 1,
+                "paths": ["pkg/cli/main.py", "pkg/core/send.py"],
+                "does": "Runs the command.",
+            },
+        ],
+        "links": [{"from": "parse", "to": "run", "label": "hands options to"}],
+        "flows": [],
+    }
+
+    def runner(prompt, repo_dir):
+        briefs.append(prompt)
+        return {"structured": spec}
+
+    drawn = wiki.write_architecture(runner=runner, page="pkg-cli")
+
+    assert "Draw the architecture of `pkg/cli` (Command Line)" in briefs[0]
+    assert "- pkg/cli/main.py (2 lines)" in briefs[0]
+    assert drawn["scope"] == {
+        "page": "pkg-cli",
+        "title": "Command Line",
+        "path": "pkg/cli",
+    }
+    # A path outside the page's folder is not the page's.
+    run = drawn["components"][1]
+    assert run["paths"] == ["pkg/cli/main.py"]
+    assert any("pkg/core/send.py" in d for d in drawn["dropped"])
+    # The page's drawing is its own; the repository has none yet.
+    assert wiki.cached_architecture(page="pkg-cli")["scope"]["page"] == "pkg-cli"
+    assert wiki.cached_architecture() is None
+    assert wiki.cached_architecture(page="overview") is None

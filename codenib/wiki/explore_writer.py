@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-EXPLORE_VERSION = "2"
+EXPLORE_VERSION = "3"
 
 # ``[httpie/core.py:12-40]`` or ``[httpie/core.py:12]``; a path has an extension.
 _CITATION = re.compile(r"\[`?([\w./-]+\.[A-Za-z0-9]+)`?:(\d+)(?:\s*-\s*(\d+))?\]")
@@ -58,16 +58,18 @@ open first in each section.
 _FOLDER_SECTIONS = """\
 - Start with `# {title}`, then two or three sentences: what this code is for \
 and the one thing to understand first.
-- ## In short: three to five bullets, most important first: the rules, \
-defaults and pitfalls someone working on this code must know.
+- ## The parts: one bullet per main part (a subfolder, a file, or a main \
+class that does one job): what it is for, what it holds or decides, and when \
+a caller uses it rather than its neighbours. Cover every file with real \
+logic, the largest first; small helpers may share a bullet.
+- ## How they fit together: first a Mermaid `flowchart LR` of the parts \
+(three to eight nodes, each named for its job); then which part owns control \
+and which owns state, and how the parts hand work and data to each other. \
+Calls are evidence for these sentences, not the subject.
 - ## Using it: how a person or another part of the code starts this code: \
 the command line (built only from options its parser defines, required ones \
 first) or the call, its main arguments with defaults, and what it returns or \
 writes where.
-- ## How it works: first a Mermaid `flowchart LR` of five to eight steps, \
-each node labelled with the real function that does it; then follow one real \
-input through those steps in the order the code runs, each step saying what \
-it hands to the next.
 - ## When it fails: each check and the error, exception or exit status it \
 leads to, and what is logged rather than raised.
 - ## Changing it: where options, configuration and extension points live, \

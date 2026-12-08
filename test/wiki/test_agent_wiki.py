@@ -555,7 +555,7 @@ def test_parent_page_guidance_reserves_child_implementation_details():
     assert "BM25 Indexing, Vector Indexing" in guidance
 
 
-def test_overview_guidance_treats_outline_as_candidate_evidence():
+def test_overview_guidance_names_every_area_of_the_outline():
     guidance = _page_planning_guidance(
         {
             "id": "overview",
@@ -568,11 +568,12 @@ def test_overview_guidance_treats_outline_as_candidate_evidence():
     )
 
     assert "Indexing, Wiki Serving, Agent Runtime" in guidance
-    assert "candidates, not a coverage checklist" in guidance
-    assert "two to four sections" in guidance
-    assert "semantic roles, layers, primary runtime path" in guidance
+    # A map of the whole repository first, then how it fits, then one path.
+    assert "Name each of them once in What is here" in guidance
+    assert "The first section is What is here" in guidance
+    assert "semantic roles, layers" in guidance
     assert "not a static call graph" in guidance
-    assert "Unused evidence is evidence of editorial restraint" in guidance
+    assert "Where to start" in guidance
 
 
 def test_overview_meta_uses_parent_level_files_from_each_major_topic():
@@ -9686,7 +9687,7 @@ def test_a_folder_page_reaches_its_entry_point_before_a_larger_helper():
 
     # main() is shorter than collect_rows(), but a reader starts there.
     assert chosen[0]["node_name"] == "tool/build.py:main()"
-    assert "The first section is Using it" in _page_planning_guidance(
+    assert "The first section is The parts" in _page_planning_guidance(
         {"id": "tool", "folder": "tool"}
     )
 

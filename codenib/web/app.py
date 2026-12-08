@@ -2461,29 +2461,42 @@ async def wiki_area_map(repo_id: str) -> dict:
         return result
 
 
-# Architecture maps being drawn: repo id -> {"started": epoch, "error": str}.
-_ARCHITECTURE_JOBS: dict[str, dict] = {}
+# Architecture maps being drawn: (repo id, page or "") -> {"started": epoch,
+# "error": str}. The Overview's drawing is the repository's ("").
+_ARCHITECTURE_JOBS: dict[tuple, dict] = {}
 _ARCHITECTURE_LOCK = threading.Lock()
 
 
-@app.get("/api/repos/{repo_id}/architecture")
-async def architecture_map(repo_id: str) -> dict:
-    """The repository's checked architecture map, or how drawing it goes.
+def _architecture_key(repo_id: str, page: str | None) -> tuple:
+    page = str(page or "").strip()
+    return (repo_id, "" if page in ("", "overview") else page)
 
-    ``status`` is ``ready`` (with ``map``), ``drawing`` (with ``started``),
-    ``failed`` (with ``error``) or ``none``.
+
+@app.get("/api/repos/{repo_id}/architecture")
+async def architecture_map(repo_id: str, page: str | None = None) -> dict:
+    """The checked architecture map of the repository or one page, or how
+    drawing it goes.
+
+    ``page`` (other than the Overview) asks for that page's own drawing: the
+    parts inside its folder. ``status`` is ``ready`` (with ``map``),
+    ``drawing`` (with ``started``), ``failed`` (with ``error``) or ``none``.
     """
 
+    key = _architecture_key(repo_id, page)
     # A drawing under way (a first one, or "Draw it again") is reported
     # before an earlier map, so the person sees it running.
     with _ARCHITECTURE_LOCK:
-        job = dict(_ARCHITECTURE_JOBS.get(repo_id) or {})
+        job = dict(_ARCHITECTURE_JOBS.get(key) or {})
     if job and not job.get("error"):
         return {"status": "drawing", "started": job["started"]}
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
         cached = getattr(builder, "cached_architecture", None)
-        found = await _run_pinned_thread(cached) if callable(cached) else None
+        found = None
+        if callable(cached):
+            found = await _run_pinned_thread(
+                (lambda: cached(page=key[1])) if key[1] else cached
+            )
     if found:
         # A failed redraw keeps the earlier map and says what went wrong.
         if job.get("error"):
@@ -2493,10 +2506,16 @@ async def architecture_map(repo_id: str) -> dict:
         return {"status": "failed", "error": job["error"]}
     available = callable(getattr(builder, "write_architecture", None))
     if available and _local_wiki():
-        # The Architecture is the repository's first view: draw it unasked,
-        # once, on the person's agent. A failed drawing waits for "Try again".
-        return _start_architecture(repo_id, builder.write_architecture)
+        # The Architecture is the repository's first view, and a page's is
+        # asked for by opening it: draw it unasked, once, on the person's
+        # agent. A failed drawing waits for "Try again".
+        return _start_architecture(key, _architecture_writer(builder, key[1]))
     return {"status": "none", "available": available}
+
+
+def _architecture_writer(builder, page: str):
+    write = builder.write_architecture
+    return (lambda: write(page=page)) if page else write
 
 
 def _local_wiki() -> bool:
@@ -2505,32 +2524,34 @@ def _local_wiki() -> bool:
     return wiki_annotations.enabled() and not wiki_annotations.hosted_enabled()
 
 
-def _start_architecture(repo_id: str, write) -> dict:
-    """Draw the map in the background; one drawing per repository at a time."""
+def _start_architecture(key: tuple, write) -> dict:
+    """Draw the map in the background; one drawing per page at a time."""
 
     with _ARCHITECTURE_LOCK:
-        job = _ARCHITECTURE_JOBS.get(repo_id)
+        job = _ARCHITECTURE_JOBS.get(key)
         if job and not job.get("error"):
             return {"status": "drawing", "started": job["started"]}
         started = wall_time()
-        _ARCHITECTURE_JOBS[repo_id] = {"started": started}
+        _ARCHITECTURE_JOBS[key] = {"started": started}
 
     def draw() -> None:
         try:
             write()
             with _ARCHITECTURE_LOCK:
-                _ARCHITECTURE_JOBS.pop(repo_id, None)
+                _ARCHITECTURE_JOBS.pop(key, None)
         except Exception as exc:  # noqa: BLE001 - shown to the person
-            logger.warning("Architecture map for %s failed: %s", repo_id, exc)
+            logger.warning("Architecture map for %s failed: %s", key, exc)
             with _ARCHITECTURE_LOCK:
-                _ARCHITECTURE_JOBS[repo_id] = {"started": started, "error": str(exc)}
+                _ARCHITECTURE_JOBS[key] = {"started": started, "error": str(exc)}
 
     threading.Thread(target=draw, name="codenib-architecture", daemon=True).start()
     return {"status": "drawing", "started": started}
 
 
 @app.post("/api/repos/{repo_id}/architecture")
-async def draw_architecture_map(repo_id: str, request: Request) -> dict:
+async def draw_architecture_map(
+    repo_id: str, request: Request, page: str | None = None
+) -> dict:
     """Have the person's agent read the repository and draw its map.
 
     It runs in the background on their own plan, so only a local Wiki's
@@ -2540,10 +2561,10 @@ async def draw_architecture_map(repo_id: str, request: Request) -> dict:
     _require_local_session(request)
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-    write = getattr(builder, "write_architecture", None)
-    if not callable(write):
+    if not callable(getattr(builder, "write_architecture", None)):
         raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
-    return _start_architecture(repo_id, write)
+    key = _architecture_key(repo_id, page)
+    return _start_architecture(key, _architecture_writer(builder, key[1]))
 
 
 def _card_line(bundle) -> str:
@@ -2844,6 +2865,39 @@ def _files_with_pages(repo_id: str, bundle) -> dict:
 async def list_repository_files(repo_id: str) -> dict:
     with _pinned_bundle(repo_id) as bundle:
         return await _run_pinned_thread(_files_with_pages, repo_id, bundle)
+
+
+@app.post("/api/repos/{repo_id}/files/edit")
+async def edit_file_lines(repo_id: str, body: dict, request: Request) -> dict:
+    """Replace selected lines of a file in the checkout with the person's edit.
+
+    ``{path, start_line, end_line, expect, text}``: *expect* is what those
+    lines held when the person read them; a file changed since is left alone
+    (409). Only a local Wiki's session may write.
+    """
+
+    from .line_edit import LineEditConflict, LineEditError, replace_lines
+
+    _require_local_session(request)
+    body = body or {}
+    with _pinned_bundle(repo_id) as bundle:
+        repo_dir = str(getattr(bundle.entry, "repo_dir", "") or "")
+    if not repo_dir:
+        raise HTTPException(status_code=409, detail="This Wiki has no checkout")
+    try:
+        return await asyncio.to_thread(
+            replace_lines,
+            repo_dir,
+            str(body.get("path") or ""),
+            int(body.get("start_line") or 0),
+            int(body.get("end_line") or 0),
+            str(body.get("expect") or ""),
+            str(body.get("text") or ""),
+        )
+    except LineEditConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (LineEditError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/repos/{repo_id}/source")

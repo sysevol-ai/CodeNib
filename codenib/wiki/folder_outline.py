@@ -53,10 +53,14 @@ MAX_PAGES = 30
 #: Files a page names for retrieval, largest first.
 PAGE_FILES = 14
 #: A folder with this much code of its own (a flat package) gives each of its
-#: large files a page, up to MAX_FILE_PAGES; its own page keeps the rest.
+#: large files a page, up to MAX_FILE_PAGES; its own page keeps the rest. A
+#: file needs FILE_PAGE_LINES and FILE_PAGE_SHARE of the folder's code: a
+#: package's few core modules, not every big file of a UI or a data folder,
+#: which made one thin page per file.
 SPLIT_LINES = 2000
 FILE_PAGE_LINES = 400
-MAX_FILE_PAGES = 6
+FILE_PAGE_SHARE = 0.15
+MAX_FILE_PAGES = 4
 
 _TITLE_PROMPT = """\
 Name the folders and files of the {repo} codebase for a developer wiki. Each
@@ -183,9 +187,16 @@ def split_files(
     out: Dict[str, str] = {}
     for folder in sorted(pages, key=lambda f: -sum(lines_of(p) for p in pages[f])):
         files = pages[folder]
-        if sum(lines_of(p) for p in files) < SPLIT_LINES or len(files) < 5:
+        total = sum(lines_of(p) for p in files)
+        # Examples, scripts and docs keep one page: a page per example
+        # file is clutter, not explanation.
+        if total < SPLIT_LINES or len(files) < 5 or _supporting(folder):
             continue
-        heavy = [p for p in files if lines_of(p) >= FILE_PAGE_LINES][:MAX_FILE_PAGES]
+        heavy = [
+            p
+            for p in files
+            if lines_of(p) >= FILE_PAGE_LINES and lines_of(p) >= FILE_PAGE_SHARE * total
+        ][:MAX_FILE_PAGES]
         rest = [p for p in files if p not in heavy]
         if sum(lines_of(p) for p in rest) < MIN_LINES and heavy:
             heavy = heavy[:-1]
