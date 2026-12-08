@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
@@ -7,6 +7,8 @@ import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { TaskLine, TaskView } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
+import { NewTaskDialog } from "@/components/app/NewTask";
+import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
@@ -167,7 +169,12 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
 }
 
 function Shell() {
-  const { view, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen } = useStore();
+  const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen } =
+    useStore();
+  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
+  useEffect(() => {
+    localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");
+  }, [sidebarHidden]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -176,6 +183,27 @@ function Shell() {
       if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });
+      } else if (key === "p" && !e.shiftKey) {
+        e.preventDefault();
+        setPalette({ open: true, mode: "files" });
+      } else if (key === "n" && !e.shiftKey) {
+        e.preventDefault();
+        setNewTask({});
+      } else if (key === "[") {
+        e.preventDefault();
+        goBack();
+      } else if (key === "]") {
+        e.preventDefault();
+        goForward();
+      } else if (key === "i" && !e.shiftKey) {
+        e.preventDefault();
+        go({ kind: "inbox" });
+      } else if (key === "\\") {
+        e.preventDefault();
+        setSidebarHidden((h) => !h);
+      } else if (key === "/") {
+        e.preventDefault();
+        setShortcutsOpen(true);
       } else if (key === "o" && e.shiftKey) {
         e.preventDefault();
         openFromGitHub();
@@ -189,7 +217,12 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen]);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward]);
+  useEffect(() => {
+    const toggle = () => setSidebarHidden((h) => !h);
+    window.addEventListener("codenib:toggle-sidebar", toggle);
+    return () => window.removeEventListener("codenib:toggle-sidebar", toggle);
+  }, []);
 
   // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
   useEffect(() => {
@@ -212,8 +245,12 @@ function Shell() {
   return (
     <div className="app-window">
       <SidebarProvider className="window-body" style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}>
-        <AppSidebar />
-        <SidebarResizer {...sidebar} />
+        {!sidebarHidden && (
+          <>
+            <AppSidebar />
+            <SidebarResizer {...sidebar} />
+          </>
+        )}
         <main className="window-main">
           {(view.kind === "page" || view.kind === "map" || view.kind === "files") && (
             <PageScreen
@@ -261,6 +298,8 @@ export default function App() {
       <TooltipProvider delayDuration={400}>
         <Shell />
         <CommandPalette />
+        <NewTaskDialog />
+        <ShortcutsDialog />
         <AddRepoDialog />
         <NewWorktreeDialog />
         <AccountsDialog />

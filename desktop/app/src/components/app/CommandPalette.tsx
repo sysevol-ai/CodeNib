@@ -1,5 +1,19 @@
-import { FileText, FolderGit2, Inbox, MessageCircleQuestion, Plus, UserRound } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileCode2,
+  FileText,
+  FolderGit2,
+  Inbox,
+  Keyboard,
+  MessageCircleQuestion,
+  Network,
+  PanelLeft,
+  Plus,
+  SquarePen,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -7,40 +21,182 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
+  CommandShortcut,
 } from "@/components/ui/command";
-import { agentName, flattenPages } from "@/lib/model";
+import { Kbd } from "@/components/ui/kbd";
+import { rankBy } from "@/lib/fileMatch";
+import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
 import { useStore } from "@/lib/store";
+import { StatusMark } from "./StatusMark";
 
+interface Command {
+  id: string;
+  title: string;
+  /** More words it is found by. */
+  words?: string;
+  icon: ReactNode;
+  keys?: string[];
+  run: () => void;
+}
+
+function Keys({ keys }: { keys?: string[] }) {
+  if (!keys) return null;
+  return (
+    <CommandShortcut className="palette-keys">
+      {keys.map((k) => (
+        <Kbd key={k}>{k}</Kbd>
+      ))}
+    </CommandShortcut>
+  );
+}
+
+/** ⌘K: pages, files, tasks and commands of the repository in view, ranked
+ *  together as a file finder ranks; ⌘P opens it on files alone. On a page,
+ *  what matches nothing can be asked of the agent instead. */
 export function CommandPalette() {
-  const { palette, setPalette, view, repos, data, go, open, openAdd, openFromGitHub, setAccountsOpen, taskAgent } =
-    useStore();
+  const {
+    palette,
+    setPalette,
+    view,
+    repos,
+    data,
+    go,
+    goBack,
+    goForward,
+    open,
+    openAdd,
+    openFromGitHub,
+    setAccountsOpen,
+    setNewTask,
+    setShortcutsOpen,
+    loadFiles,
+    taskAgent,
+  } = useStore();
   const [query, setQuery] = useState("");
-  const here = "repo" in view ? view.repo : repos[0]?.path;
+  const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
-  const pages = [
-    ...(d?.tree?.docs ?? []).map((doc) => ({ id: doc.id, title: doc.path === "README.md" ? "README" : doc.title, doc: true })),
-    ...flattenPages(d?.tree?.pages ?? []).map((p) => ({ id: p.id, title: p.title, doc: false })),
-  ];
-  const onPage = view.kind === "page";
+  const filesOnly = palette.mode === "files";
+  const onPage = view.kind === "page" && !filesOnly;
+  const checkout = "checkout" in view ? view.checkout : undefined;
+
+  useEffect(() => {
+    if (palette.open && here && !d?.files) void loadFiles(here);
+  }, [palette.open, here, d?.files, loadFiles]);
+
   const close = () => {
     setPalette({ open: false });
     setQuery("");
   };
+  const run = (work: () => void) => () => {
+    close();
+    work();
+  };
+
+  const pages = useMemo(
+    () => [
+      ...(d?.tree?.docs ?? []).map((doc) => ({ id: doc.id, title: doc.path === "README.md" ? "README" : doc.title })),
+      ...flattenPages(d?.tree?.pages ?? []).map((p) => ({ id: p.id, title: p.title })),
+    ],
+    [d?.tree],
+  );
+  const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
+  const annotations = d?.notes?.annotations ?? [];
+  const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
+
+  const commands: Command[] = [
+    { id: "new-task", title: "New task", words: "agent change ask start", icon: <SquarePen />, keys: ["⌘", "N"], run: () => setNewTask({ repo: here }) },
+    { id: "inbox", title: "Inbox", words: "tasks review", icon: <Inbox />, keys: ["⌘", "I"], run: () => go({ kind: "inbox" }) },
+    ...(here
+      ? [
+          {
+            id: "architecture",
+            title: "Architecture of the repository",
+            words: "map drawing parts",
+            icon: <Network />,
+            run: () => go({ kind: "map", repo: here, page: "", checkout }),
+          },
+        ]
+      : []),
+    { id: "back", title: "Back", icon: <ArrowLeft />, keys: ["⌘", "["], run: goBack },
+    { id: "forward", title: "Forward", icon: <ArrowRight />, keys: ["⌘", "]"], run: goForward },
+    {
+      id: "sidebar",
+      title: "Show or hide the sidebar",
+      icon: <PanelLeft />,
+      keys: ["⌘", "\\"],
+      run: () => window.dispatchEvent(new Event("codenib:toggle-sidebar")),
+    },
+    { id: "shortcuts", title: "Keyboard shortcuts", icon: <Keyboard />, keys: ["⌘", "/"], run: () => setShortcutsOpen(true) },
+    {
+      id: "add",
+      title: "Add a repository…",
+      words: "folder open github clone host ssh",
+      icon: <Plus />,
+      keys: ["⌘", "O"],
+      run: () => (query.includes("/") ? openFromGitHub(query) : openAdd()),
+    },
+    { id: "accounts", title: "Accounts…", words: "github claude codex sign in", icon: <UserRound />, keys: ["⌘", ","], run: () => setAccountsOpen(true) },
+    ...repos
+      .filter((r) => r.path !== here)
+      .map((r) => ({
+        id: `repo:${r.path}`,
+        title: `Open ${r.name}`,
+        words: `repository ${r.path}`,
+        icon: <FolderGit2 />,
+        run: () => {
+          open(r.path);
+          go({ kind: "map", repo: r.path, page: "" });
+        },
+      })),
+  ];
+
+  const q = query.trim();
+  const fileHits = q || filesOnly ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
+  const pageHits = filesOnly ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
+  const taskHits = filesOnly ? [] : rankBy(tasks, (t) => taskTitle(t, annotations), q, q ? 5 : 4);
+  const commandHits = filesOnly ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
+  // The first result is highlighted as the query changes, and the list
+  // starts at the top, so ↩ takes the best match.
+  const first =
+    onPage && q
+      ? `ask ${query}`
+      : fileHits[0]
+        ? `file ${fileHits[0]}`
+        : taskHits[0]
+          ? `task ${taskHits[0].id}`
+          : pageHits[0]
+            ? `page ${pageHits[0].id}`
+            : commandHits[0]
+              ? `command ${commandHits[0].id}`
+              : "";
+  const [selected, setSelected] = useState("");
+  useEffect(() => {
+    setSelected(first);
+    document.querySelector(".palette [cmdk-list]")?.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, filesOnly, palette.open]);
+  const openFile = (file: string) => here && go({ kind: "files", repo: here, page: "", file, checkout });
 
   return (
     <CommandDialog
       open={palette.open}
       onOpenChange={(o) => (o ? setPalette({ open: true }) : close())}
       title="Search and run"
-      description="Jump to a page, open a repository, or ask your agent"
+      description="Jump to a page, file or task, run a command, or ask your agent"
       className="palette"
       showCloseButton={false}
+      shouldFilter={false}
+      selected={selected}
+      onSelectedChange={setSelected}
     >
-      <CommandInput placeholder="Jump to a page, or ask a question" value={query} onValueChange={setQuery} />
+      <CommandInput
+        placeholder={filesOnly ? "Go to a file" : "Search pages, files, tasks and commands"}
+        value={query}
+        onValueChange={setQuery}
+      />
       <CommandList>
         <CommandEmpty>{onPage ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}</CommandEmpty>
-        {onPage && (
+        {onPage && q && (
           <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
             <CommandItem
               value={`ask ${query}`}
@@ -50,77 +206,53 @@ export function CommandPalette() {
               }}
             >
               <MessageCircleQuestion />
-              {query ? `Ask about this page: ${query}` : "Ask about this page"}
+              Ask about this page: {query}
             </CommandItem>
           </CommandGroup>
         )}
-        {here && pages.length > 0 && (
+        {fileHits.length > 0 && (
+          <CommandGroup heading="Files">
+            {fileHits.map((path) => (
+              <CommandItem key={path} value={`file ${path}`} onSelect={run(() => openFile(path))}>
+                <FileCode2 />
+                <span className="palette-file">{path.split("/").pop()}</span>
+                <span className="palette-dir">{path.split("/").slice(0, -1).join("/")}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {filesOnly && !d?.files && <p className="palette-wait">Listing the files…</p>}
+        {taskHits.length > 0 && here && (
+          <CommandGroup heading="Tasks">
+            {taskHits.map((t) => (
+              <CommandItem key={t.id} value={`task ${t.id}`} onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}>
+                <StatusMark status={taskNeed(t, annotations)} />
+                <span className="palette-task">{taskTitle(t, annotations)}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {pageHits.length > 0 && here && (
           <CommandGroup heading={`Pages in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
-            {pages.map((p) => (
-              <CommandItem
-                key={p.id}
-                value={`${p.title} ${p.id}`}
-                onSelect={() => {
-                  close();
-                  go({ kind: "page", repo: here, page: p.id });
-                }}
-              >
+            {pageHits.map((p) => (
+              <CommandItem key={p.id} value={`page ${p.id}`} onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}>
                 <FileText />
                 {p.title}
               </CommandItem>
             ))}
           </CommandGroup>
         )}
-        <CommandSeparator />
-        <CommandGroup heading="Go to">
-          {repos
-            .filter((r) => r.path !== here)
-            .map((r) => (
-              <CommandItem
-                key={r.path}
-                value={`repository ${r.name} ${r.path}`}
-                onSelect={() => {
-                  close();
-                  open(r.path);
-                  go({ kind: "map", repo: r.path, page: "" });
-                }}
-              >
-                <FolderGit2 />
-                {r.name}
+        {commandHits.length > 0 && (
+          <CommandGroup heading="Commands">
+            {commandHits.map((c) => (
+              <CommandItem key={c.id} value={`command ${c.id}`} onSelect={run(c.run)}>
+                {c.icon}
+                {c.title}
+                <Keys keys={c.keys} />
               </CommandItem>
             ))}
-          <CommandItem
-            value="inbox"
-            onSelect={() => {
-              close();
-              go({ kind: "inbox" });
-            }}
-          >
-            <Inbox />
-            Inbox
-          </CommandItem>
-          <CommandItem
-            value="add a repository folder open from github clone host ssh"
-            onSelect={() => {
-              close();
-              if (query.includes("/")) openFromGitHub(query);
-              else openAdd();
-            }}
-          >
-            <Plus />
-            Add a repository…
-          </CommandItem>
-          <CommandItem
-            value="accounts github claude codex sign in"
-            onSelect={() => {
-              close();
-              setAccountsOpen(true);
-            }}
-          >
-            <UserRound />
-            Accounts…
-          </CommandItem>
-        </CommandGroup>
+          </CommandGroup>
+        )}
       </CommandList>
     </CommandDialog>
   );

@@ -19,7 +19,7 @@ import { CodeLine } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
 
-interface Hunk {
+export interface Hunk {
   id: string;
   path: string;
   header: string;
@@ -38,6 +38,34 @@ function numbered(header: string, lines: string[]) {
     if (sign !== "-") n += 1;
     return { sign, text: line.slice(1), n: shown };
   });
+}
+
+/** One hunk as a diff, numbered on the new side. */
+export function HunkDiff({ hunk }: { hunk: Pick<Hunk, "header" | "lines" | "path"> }) {
+  return (
+    <pre className="diff">
+      <code>
+        <span className="diff-row is-meta">
+          <span className="diff-n" aria-hidden="true" />
+          <span className="diff-sign" aria-hidden="true" />
+          <span className="diff-t">{hunk.header}</span>
+        </span>
+        {numbered(hunk.header, hunk.lines).map((l, i) => (
+          <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
+            <span className="diff-n" aria-hidden="true">
+              {l.n}
+            </span>
+            <span className="diff-sign" aria-hidden="true">
+              {l.sign === " " ? "" : l.sign}
+            </span>
+            <span className="diff-t">
+              <CodeLine text={l.text} lang={hunk.path} />
+            </span>
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
 }
 
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
@@ -247,28 +275,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                   )}
                 </span>
               </div>
-              <pre className="diff">
-                <code>
-                  <span className="diff-row is-meta">
-                    <span className="diff-n" aria-hidden="true" />
-                    <span className="diff-sign" aria-hidden="true" />
-                    <span className="diff-t">{hunk.header}</span>
-                  </span>
-                  {numbered(hunk.header, hunk.lines).map((l, i) => (
-                    <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
-                      <span className="diff-n" aria-hidden="true">
-                        {l.n}
-                      </span>
-                      <span className="diff-sign" aria-hidden="true">
-                        {l.sign === " " ? "" : l.sign}
-                      </span>
-                      <span className="diff-t">
-                        <CodeLine text={l.text} lang={hunk.path} />
-                      </span>
-                    </span>
-                  ))}
-                </code>
-              </pre>
+              <HunkDiff hunk={hunk} />
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-64">

@@ -145,8 +145,23 @@ interface Store {
   setTaskAgent: (id: WriterId) => void;
   removeRepository: (path: string) => Promise<void>;
   restart: (path: string) => Promise<void>;
-  palette: { open: boolean; ask?: string };
-  setPalette: (palette: { open: boolean; ask?: string }) => void;
+  palette: Palette;
+  setPalette: (palette: Palette) => void;
+  /** Back and forward through the views shown, as ⌘[ and ⌘] do. */
+  goBack: () => void;
+  goForward: () => void;
+  /** The new-task dialog, when it is open: for which repository. */
+  newTask: { repo?: string } | null;
+  setNewTask: (open: { repo?: string } | null) => void;
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
+}
+
+/** The command palette: `files` opens it on the repository's files (⌘P). */
+export interface Palette {
+  open: boolean;
+  ask?: string;
+  mode?: "files";
 }
 
 export const ADD_TAB_KEY = "codenib.add-tab";
@@ -223,7 +238,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // The choice still holds until the app quits.
     }
   }, []);
-  const [palette, setPalette] = useState<{ open: boolean; ask?: string }>({ open: false });
+  const [palette, setPalette] = useState<Palette>({ open: false });
+  const [newTask, setNewTask] = useState<{ repo?: string } | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The views behind and ahead of the one shown; the list is kept short.
+  const behind = useRef<View[]>([]);
+  const ahead = useRef<View[]>([]);
+  const viewRef = useRef<View | null>(null);
+  viewRef.current = view;
   const loading = useRef(new Set<string>());
   // How many times each repository's Wiki answered "busy" in a row.
   const busyTries = useRef(new Map<string, number>());
@@ -231,7 +253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const dataRef = useRef(data);
   dataRef.current = data;
 
-  const go = useCallback((next: View) => {
+  const show = useCallback((next: View) => {
     setView(next);
     track(viewEvent(next));
     try {
@@ -240,6 +262,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Remembering the last page is a convenience only.
     }
   }, []);
+
+  const go = useCallback(
+    (next: View) => {
+      const now = viewRef.current;
+      if (now && JSON.stringify(now) !== JSON.stringify(next)) {
+        behind.current = [...behind.current.slice(-49), now];
+        ahead.current = [];
+      }
+      show(next);
+    },
+    [show],
+  );
+  const goBack = useCallback(() => {
+    const prev = behind.current.pop();
+    if (!prev) return;
+    if (viewRef.current) ahead.current.push(viewRef.current);
+    show(prev);
+  }, [show]);
+  const goForward = useCallback(() => {
+    const next = ahead.current.pop();
+    if (!next) return;
+    if (viewRef.current) behind.current.push(viewRef.current);
+    show(next);
+  }, [show]);
 
   const call = useCallback(<T,>(path: string, method: string, apiPath: string, body?: unknown) => {
     const event = apiEvent(method, apiPath, body);
@@ -732,6 +778,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       restart,
       palette,
       setPalette,
+      goBack,
+      goForward,
+      newTask,
+      setNewTask,
+      shortcutsOpen,
+      setShortcutsOpen,
     }),
     [
       setup,
@@ -769,6 +821,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeRepository,
       restart,
       palette,
+      goBack,
+      goForward,
+      newTask,
+      shortcutsOpen,
     ],
   );
 

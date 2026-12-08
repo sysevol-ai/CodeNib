@@ -50,9 +50,10 @@ function taskMark(c: CheckoutView, tasks: Task[], d: Parameters<typeof taskNeed>
 /** The checkouts under a repository in the sidebar. */
 export function CheckoutList({ repo }: { repo: RepoView }) {
   const { checkouts, view, go, data, setNewWorktree, refreshCheckouts } = useStore();
-  const list = checkouts[repo.path];
   const d = data[repo.path];
   const tasks = d?.notes?.tasks ?? [];
+  // A task's worktree is listed under Tasks, where it opens with its steps.
+  const list = checkouts[repo.path]?.filter((c) => !c.task || !tasks.some((t) => t.id.toUpperCase() === c.task));
   const annotations = d?.notes?.annotations ?? [];
   const isHere = "repo" in view && view.repo === repo.path;
   const shown = viewCheckout(view);
