@@ -800,6 +800,15 @@ fn find_repo(app: &AppHandle, path: &str) -> Result<RepoConfig, String> {
         .ok_or_else(|| format!("{path} is not in CodeNib"))
 }
 
+/// Zoom the window's page, as a browser's View > Zoom does: text and layout
+/// grow together, and menus and popovers stay where they belong.
+#[tauri::command]
+fn set_zoom(window: tauri::WebviewWindow, level: f64) -> Result<(), String> {
+    window
+        .set_zoom(level.clamp(0.5, 2.0))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn setup_status(app: AppHandle) -> Setup {
     let search = search_path();
@@ -1603,6 +1612,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            set_zoom,
             setup_status,
             launch_repository,
             repositories,

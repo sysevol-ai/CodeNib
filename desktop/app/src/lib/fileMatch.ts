@@ -28,8 +28,39 @@ export function rankBy<T>(items: T[], key: (item: T) => string, query: string, l
     // Shorter paths first among equals: the file, not its deep namesakes.
     if (score > 0) scored.push({ item, score: score - path.length / 1000 });
   }
+  // Nothing found: allow one typo per word ("sesion", "adapetr"), so a
+  // slip of the finger still finds the thing instead of nothing.
+  if (!scored.length && words.every((w) => w.length >= 4)) {
+    for (const item of items) {
+      const parts = tokens(key(item).toLowerCase());
+      if (words.every((w) => parts.some((part) => oneTypo(part, w))))
+        scored.push({ item, score: 1 - key(item).length / 1000 });
+    }
+  }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, limit).map((s) => s.item);
+}
+
+/** Whether `word` is the start of `part` but for one wrong, missing, extra
+ *  or swapped letter. */
+function oneTypo(part: string, word: string): boolean {
+  for (const len of [word.length - 1, word.length, word.length + 1]) {
+    if (len < 3 || len > part.length) continue;
+    if (withinOne(part.slice(0, len), word)) return true;
+  }
+  return false;
+}
+
+function withinOne(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true; // one wrong letter
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2); // swapped
+  }
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
 function wordScore(path: string, name: string, word: string): number {

@@ -2,6 +2,10 @@ import type { KeyboardEvent } from "react";
 
 const ROW = "[data-sidebar=menu-button], [data-sidebar=menu-sub-button]";
 
+// Letters typed within a moment of each other, to jump to a row by name.
+let typed = "";
+let typedAt = 0;
+
 function indent(row: HTMLElement): number {
   return row.getBoundingClientRect().left + parseFloat(getComputedStyle(row).paddingLeft || "0");
 }
@@ -50,8 +54,17 @@ export function onTreeKey(event: KeyboardEvent<HTMLElement>) {
         if (!next) return;
       }
       break;
-    default:
-      return;
+    default: {
+      // Type a name to jump to the next row that starts with it.
+      if (event.key.length !== 1 || event.key === " ") return;
+      const now = Date.now();
+      typed = now - typedAt < 700 ? typed + event.key.toLowerCase() : event.key.toLowerCase();
+      typedAt = now;
+      const name = (r: HTMLElement) => (r.textContent ?? "").trim().toLowerCase().replace(/^[._]+/, "");
+      const order = [...rows.slice(at + (typed.length === 1 ? 1 : 0)), ...rows.slice(0, at + (typed.length === 1 ? 1 : 0))];
+      next = order.find((r) => name(r).startsWith(typed.replace(/^[._]+/, "")));
+      if (!next) return;
+    }
   }
   event.preventDefault();
   next?.focus();
