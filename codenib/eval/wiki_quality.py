@@ -290,6 +290,19 @@ class WikiScore:
         return d
 
 
+_PARTS = (
+    "code_fidelity",
+    "evidence_valid",
+    "evidence_on_code",
+    "no_repeats",
+    "readable",
+    "citation_calm",
+    "grounded",
+    "short_code",
+    "coverage",
+)
+
+
 def _ratio(a: float, b: float) -> float:
     return a / b if b else 0.0
 
@@ -299,7 +312,12 @@ def score(
 ) -> tuple[float, Dict[str, float]]:
     """A 0-10 score and its parts, each part 0-1 (1 is best)."""
 
-    pages = [p for p in pages if p.mode != "degraded"] or list(pages)
+    pages = list(pages)
+    pages = [p for p in pages if p.mode != "degraded"] or pages
+    if not pages:
+        # Nothing written is nothing to read: every ratio below would divide
+        # by zero and count as perfect.
+        return 0.0, {k: 0.0 for k in _PARTS}
     s = sum(p.sentences for p in pages)
     ev = sum(p.evidence for p in pages)
     fl = sum(p.fence_lines for p in pages)

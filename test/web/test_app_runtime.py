@@ -2835,3 +2835,37 @@ def test_a_page_has_its_own_architecture_drawing(monkeypatch):
     )
     assert done.wait(5) and asked == ["b"]
     assert ("repo", "") not in web_app._ARCHITECTURE_JOBS
+
+
+def test_a_cached_only_read_never_writes_a_page(monkeypatch):
+    calls = []
+    written = {"runtime": {"id": "runtime", "title": "Runtime", "markdown": "# R\n"}}
+
+    class Builder:
+        def cached_page(self, page_id):
+            return written.get(page_id)
+
+        def earlier_page(self, page_id):
+            return {"id": page_id, "title": "Old", "markdown": "# Old\n"}
+
+        def page(self, page_id):
+            calls.append(page_id)
+            return {"id": page_id, "title": "New", "markdown": "# New\n"}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    page = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, cached_only=True)
+    )
+    assert page["markdown"] == "# R\n"
+    with pytest.raises(web_app.HTTPException) as unwritten:
+        asyncio.run(
+            web_app.wiki_page(
+                "repo", "cli", materialize_media=False, cached_only=True, stale_ok=True
+            )
+        )
+    assert unwritten.value.status_code == 404
+    assert calls == [], "measuring a Wiki writes nothing"

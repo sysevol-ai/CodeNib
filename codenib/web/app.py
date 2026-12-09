@@ -1953,12 +1953,18 @@ async def wiki_page(
     materialize_media: bool = True,
     retry: bool = False,
     stale_ok: bool = False,
+    cached_only: bool = False,
 ) -> dict:
+    """A Wiki page, written on first request. ``cached_only`` only reads:
+    a page not written yet is a 404, and nothing is written (for measuring
+    a Wiki without spending the person's agent or changing it)."""
+
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
         earlier = None
         if (
             stale_ok
+            and not cached_only
             and not retry
             and not is_doc_id(page_id)
             and callable(getattr(builder, "earlier_page", None))
@@ -1971,7 +1977,16 @@ async def wiki_page(
                 # Nothing written yet at all: the page's files and code, read
                 # off the index in seconds, until the writer's page lands.
                 earlier = await _run_pinned_thread(builder.draft_page, page_id)
-        if earlier is not None:
+        if cached_only and not is_doc_id(page_id):
+            cached = getattr(builder, "cached_page", None)
+            page = (
+                await _run_pinned_thread(cached, page_id) if callable(cached) else None
+            )
+            if page is None:
+                raise HTTPException(
+                    status_code=404, detail="This page is not written yet"
+                )
+        elif earlier is not None:
             page = earlier
         elif is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
