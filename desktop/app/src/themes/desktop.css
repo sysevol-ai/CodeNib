@@ -2973,7 +2973,7 @@ button.sb-service:hover {
 }
 
 .file-code.is-blamed .code-row {
-  grid-template-columns: 300px 52px minmax(0, 1fr);
+  grid-template-columns: 400px 52px minmax(0, 1fr);
 }
 
 .blame-cell {
@@ -3026,6 +3026,33 @@ button.sb-service:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.blame-who {
+  align-items: center;
+}
+
+.blame-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: oklch(0.62 0.12 calc(var(--who) * 1deg));
+  color: white;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.blame-author {
+  flex: none;
+  width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
 }
 
 /* One commit chosen: its lines stand out, the rest step back. */
