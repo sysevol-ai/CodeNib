@@ -65,6 +65,8 @@ FAKE_CLAUDE = textwrap.dedent(
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# checked" + chr(10))
+        elif "builds on an earlier change" in prompt:
+            path.write_text(path.read_text() + "# forked" + chr(10))
         else:
             path.write_text(path.read_text().replace("a - b", "a + b"))
         say({"type": "tool_use", "id": "3", "name": "Edit",
@@ -283,6 +285,38 @@ def test_a_fork_starts_on_the_parents_branch(git_repo: Path, claude) -> None:
     assert "builds on an earlier change" in prompt and "Make add add." in prompt
     # The parent's fix is already in the fork's worktree.
     assert "return a + b" in (Path(ran.worktree) / "calc.py").read_text()
+
+
+def test_a_fork_merges_back_into_its_parent(git_repo: Path, claude) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+    assert ran.status == "needs_review", ran.error
+    assert "+# forked" in task_patch(git_repo, fork.id)
+    assert "+    return a + b" not in task_patch(git_repo, fork.id)
+
+    closed = accept(git_repo, fork.id, mode="parent")
+
+    assert closed.status == "done" and closed.worktree == ""
+    assert closed.diff["merged_into"] == done.branch
+    parent = TaskStore(git_repo).get(done.id)
+    assert parent.status == "needs_review"
+    whole = task_patch(git_repo, done.id)
+    assert "+    return a + b" in whole and "+# forked" in whole
+    assert "# forked" in (Path(parent.worktree) / "calc.py").read_text()
+
+
+def test_a_change_not_forked_has_no_parent_to_merge_into(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    with pytest.raises(AnnotationError, match="not forked"):
+        accept(git_repo, done.id, mode="parent")
 
 
 def test_only_a_change_with_a_branch_can_be_forked(git_repo: Path, claude) -> None:

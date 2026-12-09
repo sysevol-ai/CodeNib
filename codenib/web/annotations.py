@@ -959,8 +959,9 @@ async def drop_task_worktree(
 
 class HunksIn(BaseModel):
     hunks: List[str] = Field(default_factory=list, max_length=500)
-    #: accept: ``apply`` (the default), ``merge`` or ``pull_request``.
-    mode: Optional[Literal["apply", "merge", "pull_request"]] = None
+    #: accept: ``apply`` (the default), ``merge``, ``pull_request`` or, for a
+    #: fork, ``parent``.
+    mode: Optional[Literal["apply", "merge", "pull_request", "parent"]] = None
     #: reject: keep the task's branch after its worktree is removed.
     keep_branch: bool = False
 
