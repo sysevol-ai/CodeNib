@@ -4362,3 +4362,62 @@ mark.match {
 .unc-more {
   color: var(--muted-ink);
 }
+
+/* ---------- comment mode ---------- */
+.fe-comment {
+  box-sizing: border-box;
+  width: min(620px, 70vw);
+  margin: 4px 0 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--nib-line);
+  border-radius: 8px;
+  background: var(--sheet);
+  font-family: var(--font-sans);
+  box-shadow: var(--shadow-card);
+}
+
+.fe-comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.fe-comment-x {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--muted-ink);
+  line-height: 1;
+}
+
+.fe-comment-x:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.fe-comment textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  resize: vertical;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.fe-comment textarea:focus {
+  border-color: var(--nib-line);
+}
+
+.file-editor[data-commenting="yes"] .cm-content {
+  cursor: pointer;
+}
