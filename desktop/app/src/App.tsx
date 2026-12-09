@@ -125,8 +125,13 @@ function PageScreen({
 }
 
 function TaskScreen({ repo, task }: { repo: string; task: string }) {
-  const { repos, data } = useStore();
+  const { repos, data, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
+  // A thread chosen from last time's list: start its repository.
+  const needsStart = entry?.status === "stopped";
+  useEffect(() => {
+    if (needsStart) open(repo);
+  }, [needsStart, open, repo]);
   if (!entry) return <Welcome />;
   if (entry.status !== "ready" || !data[repo]?.notes)
     return (
