@@ -532,6 +532,26 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     place.kind === "file"
       ? go({ kind: "files", repo, page: "", file: place.file, line: place.line })
       : go({ kind: "page", repo, page: place.page });
+  // The repository's docs that link to lines this change edited: each may
+  // now say something wrong, and can be updated in the same change.
+  const repoDocs = d?.tree?.docs ?? [];
+  const reached = (task.diff?.pages ?? [])
+    .filter((p) => p.doc)
+    .map((p) => ({ ...p, path: repoDocs.find((doc) => doc.id === p.id)?.path ?? "" }))
+    .filter((p) => p.path);
+  const changedPaths = new Set((files ?? []).map((f) => f.path));
+  const staleDocs = reached.filter((p) => !changedPaths.has(p.path));
+  const updateDocs = () =>
+    act(
+      () =>
+        call(repo, "POST", `${base}/messages`, {
+          text:
+            "Also bring these docs in line with your change, in this worktree: " +
+            staleDocs.map((p) => `${p.path} (it links to ${(p.files ?? []).join(", ")})`).join("; ") +
+            ". Change only what your change made wrong; keep the rest as it is written.",
+        }),
+      `${agentName(task.agent)} is updating the docs`,
+    );
   // The lines a question was asked about, marked when its file is shown.
   const askedOn = taskInput(task, annotations)?.on;
   const askedLines = new Set<number>();
@@ -963,7 +983,39 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               )}
             </section>
           )}
+          {task.kind === "change" && reached.length > 0 && (
+            <section className="tv-files tv-docs">
+              <h3>Docs it reaches</h3>
+              <ul>
+                {reached.map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => go({ kind: "page", repo, page: p.id })}
+                      title={`${p.path} links to ${(p.files ?? []).join(", ")}, which this change edits`}
+                    >
+                      <span className="mono tv-path">{p.path}</span>
+                      <span className="tv-count">{changedPaths.has(p.path) ? "updated" : "may be stale"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="tv-actions">
+            {task.status === "needs_review" && !running && staleDocs.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void updateDocs()}
+                title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
+              >
+                <FileText />
+                Update the docs too
+              </Button>
+            )}
             {planWaits(task) && !running && (
               <Button
                 size="sm"

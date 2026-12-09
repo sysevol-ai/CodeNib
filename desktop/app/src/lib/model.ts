@@ -170,7 +170,7 @@ export interface Task {
     files?: string[];
     stat?: string;
     /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
-    pages?: { id: string; title?: string; files?: string[]; builds?: string[] }[];
+    pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean }[];
     /** The last follow-up changed something of its own, shown apart. */
     turn?: boolean;
   };
