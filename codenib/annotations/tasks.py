@@ -43,6 +43,9 @@ class Task:
     inputs: List[str]
     kind: str  # "question": read only; "change": may edit code in a worktree
     agent: str = "claude-code"
+    #: The model the agent runs with, as its ``--model`` takes it (``opus``,
+    #: ``sonnet``…); "" for the agent's own default.
+    model: str = ""
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -135,11 +138,22 @@ class TaskStore:
             )
         return task
 
-    def create(self, inputs: List[str], kind: str, agent: str = "claude-code") -> Task:
+    def create(
+        self,
+        inputs: List[str],
+        kind: str,
+        agent: str = "claude-code",
+        model: str = "",
+    ) -> Task:
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
         task = Task(
-            id=new_id(), inputs=list(inputs), kind=kind, agent=agent, created=utc_now()
+            id=new_id(),
+            inputs=list(inputs),
+            kind=kind,
+            agent=agent,
+            model=model,
+            created=utc_now(),
         )
         return self.save(task)
 

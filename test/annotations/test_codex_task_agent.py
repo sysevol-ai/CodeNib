@@ -157,3 +157,18 @@ def test_sign_in_checks_are_cached(fake_codex: Path, monkeypatch: pytest.MonkeyP
     assert agents._signed_in("codex", launcher) is True
     assert agents._signed_in("codex", launcher) is True
     assert len(calls) == 1
+
+
+def test_a_task_s_model_wins_over_the_service_setting(
+    fake_codex: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("CODENIB_TASK_MODEL", "sonnet")
+    monkeypatch.setenv("CODENIB_TASK_CODEX_MODEL", "gpt-5")
+    assert agent_for("claude-code").model == "sonnet"
+    assert agent_for("claude-code", "opus").model == "opus"
+    assert agent_for("codex").model == "gpt-5"
+    assert agent_for("codex", "gpt-5-codex").model == "gpt-5-codex"
+    monkeypatch.delenv("CODENIB_TASK_MODEL")
+    assert agent_for("claude-code").model is None
+    with pytest.raises(ValueError, match="not a model name"):
+        agent_for("claude-code", "--dangerously-skip-permissions")

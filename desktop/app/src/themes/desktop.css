@@ -4455,3 +4455,21 @@ mark.match {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The model a task runs on, beside the agent's name. */
+.model-pick {
+  height: 24px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+}
+
+.model-pick:hover {
+  color: var(--ink);
+  border-color: var(--muted-ink);
+}

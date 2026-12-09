@@ -9,6 +9,8 @@ import { matchFiles } from "@/lib/fileMatch";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { taskModel } from "@/lib/taskModel";
+import { ModelPick } from "./ModelPick";
 import { agentProblem } from "./WikiView";
 
 type Kind = "change" | "question";
@@ -102,6 +104,7 @@ export function NewTaskDialog() {
       const task = await call<Task>(here, "POST", `${base}/tasks`, {
         annotations: [note.id],
         agent: taskAgent,
+        model: taskModel(taskAgent),
         separate: true,
         ...(parent ? { parent: parent.id } : {}),
       });
@@ -253,7 +256,8 @@ export function NewTaskDialog() {
                   </button>
                 );
               })}
-            </span>
+            </span>{" "}
+            <ModelPick agent={taskAgent} />
           </span>
           <Button variant="ghost" size="sm" onClick={() => setNewTask(null)} disabled={busy}>
             Cancel

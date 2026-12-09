@@ -1001,10 +1001,14 @@ mark.anchor.is-focus {
 
 .composer-hint {
   margin-right: auto;
+  min-width: 0;
   color: var(--muted-ink);
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  /* Words and names stay whole; the hint wraps between them instead. */
+  white-space: nowrap;
 }
 
 /* Which agent a question or change goes to. */
@@ -1017,6 +1021,7 @@ mark.anchor.is-focus {
 }
 
 .agent-pick-option {
+  white-space: nowrap;
   padding: 1px 7px;
   border-radius: 5px;
   font: inherit;

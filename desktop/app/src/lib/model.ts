@@ -150,6 +150,8 @@ export interface Task {
   id: string;
   /** The agent that ran it: "claude-code" or "codex". */
   agent?: string;
+  /** The model it ran on ("opus"…); "" or absent for the agent's default. */
+  model?: string;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
