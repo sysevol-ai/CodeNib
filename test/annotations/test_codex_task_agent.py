@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from codenib.annotations import agents
-from codenib.annotations.agents import Codex, agent_for, detect_agents
+from codenib.annotations.agents import ClaudeCode, Codex, agent_for, detect_agents
 
 FAKE = """
 import json, os, sys
@@ -172,3 +172,25 @@ def test_a_task_s_model_wins_over_the_service_setting(
     assert agent_for("claude-code").model is None
     with pytest.raises(ValueError, match="not a model name"):
         agent_for("claude-code", "--dangerously-skip-permissions")
+
+
+def test_a_task_s_effort_reaches_the_agent(fake_codex: Path, tmp_path: Path):
+    assert agent_for("claude-code", effort="xhigh").effort == "xhigh"
+    assert agent_for("claude-code").effort is None
+    with pytest.raises(ValueError, match="takes no effort"):
+        agent_for("codex", effort="max")
+    claude = ClaudeCode(effort="high")._argv(system="", schema=None, edit=False)
+    assert claude[claude.index("--effort") + 1] == "high"
+    assert "--effort" not in ClaudeCode()._argv(system="", schema=None, edit=False)
+
+    agent_for("codex", effort="low").run(
+        "Clearer error",
+        cwd=tmp_path,
+        system="",
+        schema=SCHEMA,
+        edit=False,
+        log_dir=tmp_path / "log",
+    )
+
+    argv = json.loads(fake_codex.read_text())["argv"]
+    assert 'model_reasoning_effort="low"' in argv

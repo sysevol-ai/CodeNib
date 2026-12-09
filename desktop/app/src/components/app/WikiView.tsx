@@ -20,7 +20,7 @@ import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
-import { taskModel } from "@/lib/taskModel";
+import { taskEffort, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { StepList, useTaskEvents } from "./TaskPane";
 
@@ -86,6 +86,7 @@ export function useAnnotate(repo: string) {
           annotations: [created.id],
           agent,
           model: taskModel(agent),
+          effort: taskEffort(agent),
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,
@@ -459,6 +460,7 @@ export function NoteThread({
         annotations: (pending.length ? pending : [root]).map((a) => a.id),
         agent: thread.task?.agent === "codex" ? "codex" : taskAgent,
         model: thread.task?.model ?? taskModel(thread.task?.agent === "codex" ? "codex" : taskAgent),
+        effort: thread.task?.effort ?? taskEffort(thread.task?.agent === "codex" ? "codex" : taskAgent),
       });
       await refreshNotes(repo);
     } catch (error) {

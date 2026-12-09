@@ -43,3 +43,55 @@ export function setTaskModel(agent: WriterId, model: string) {
 export function useTaskModel(agent: WriterId): string {
   return useSyncExternalStore(subscribe, () => taskModel(agent));
 }
+
+/** How hard each agent can be asked to think, as its `--effort` (Claude
+ *  Code) or `model_reasoning_effort` (Codex) takes it; "" for its default. */
+export const EFFORTS: Record<WriterId, { id: string; label: string }[]> = {
+  "claude-code": [
+    { id: "", label: "Default effort" },
+    { id: "low", label: "Low effort" },
+    { id: "medium", label: "Medium effort" },
+    { id: "high", label: "High effort" },
+    { id: "xhigh", label: "Extra high effort" },
+    { id: "max", label: "Max effort" },
+  ],
+  codex: [
+    { id: "", label: "Default effort" },
+    { id: "low", label: "Low effort" },
+    { id: "medium", label: "Medium effort" },
+    { id: "high", label: "High effort" },
+  ],
+};
+
+const EFFORT_KEY = "codenib.task-effort:";
+
+/** The effort chosen last for an agent, kept on this Mac. */
+export function taskEffort(agent: WriterId | string): string {
+  try {
+    const id = localStorage.getItem(EFFORT_KEY + agent) ?? "";
+    return (EFFORTS[agent as WriterId] ?? []).some((m) => m.id === id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setTaskEffort(agent: WriterId, effort: string) {
+  try {
+    localStorage.setItem(EFFORT_KEY + agent, effort);
+  } catch {
+    // The choice holds for this send only.
+  }
+  for (const l of listeners) l();
+}
+
+export function useTaskEffort(agent: WriterId): string {
+  return useSyncExternalStore(subscribe, () => taskEffort(agent));
+}
+
+/** "Opus · high effort", for a task that names either. */
+export function modelLabel(model?: string, effort?: string): string {
+  const parts = [];
+  if (model) parts.push(model[0].toUpperCase() + model.slice(1));
+  if (effort) parts.push(`${effort === "xhigh" ? "extra high" : effort} effort`);
+  return parts.join(" · ");
+}

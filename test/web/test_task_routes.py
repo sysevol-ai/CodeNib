@@ -611,3 +611,21 @@ def test_a_file_reads_as_the_change_left_it(client: TestClient, repo: Path) -> N
     client.post(f"/api/repos/calc/tasks/{done['id']}/reject", json={})
     gone = client.get(url, params={"path": "calc.py"})
     assert gone.status_code == 404
+
+
+def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "question", "text": "What does add do?", "on": {"page": "math"}},
+    ).json()
+    url = "/api/repos/calc/tasks"
+    ids = [annotation["id"]]
+    bad = client.post(url, json={"annotations": ids, "effort": "huge"})
+    assert bad.status_code == 422
+    codex = client.post(
+        url, json={"annotations": ids, "agent": "codex", "effort": "max"}
+    )
+    assert codex.status_code == 422
+    task = client.post(url, json={"annotations": ids, "effort": "high"})
+    assert task.status_code == 200, task.text
+    assert _wait(client, task.json()["id"])["effort"] == "high"

@@ -47,7 +47,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..annotations import AnnotationError, AnnotationStore, TaskStore
-from ..annotations.agents import AGENTS, agent_for, detect_agents
+from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.edits import (
     apply_edit,
@@ -294,7 +294,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
             continue
         if local and task.status == "queued":
             try:
-                _launch(space, task.id, agent_for(task.agent, task.model))
+                _launch(space, task.id, agent_for(task.agent, task.model, task.effort))
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
                 log.exception("could not restart waiting task %s", task.id)
@@ -306,7 +306,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 _start(
                     space,
                     task.id,
-                    agent_for(task.agent, task.model),
+                    agent_for(task.agent, task.model, task.effort),
                     message=RESUME_MESSAGE,
                 )
                 continue
@@ -341,6 +341,8 @@ class TaskIn(BaseModel):
     model: str = Field(
         default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
     )
+    # How hard the agent thinks; "" for its default.
+    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
     # A change request near an open change joins it unless this is set.
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
@@ -696,6 +698,10 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise HTTPException(
             status_code=400, detail=f"No adapter for {body.agent!r} yet"
         )
+    if body.effort and body.effort not in EFFORTS.get(body.agent, ()):
+        raise HTTPException(
+            status_code=422, detail=f"{body.agent} takes no effort {body.effort!r}"
+        )
     agent: Any = None
     if space.hosted:
         agent = await asyncio.to_thread(_hosted_agent, request)
@@ -715,13 +721,14 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             wait=not space.hosted,
             parent="" if space.hosted else body.parent,
             model="" if space.hosted else body.model,
+            effort="" if space.hosted else body.effort,
         )
         if space.hosted:
             with _running_lock:
                 _hosted_runs.append(time.monotonic())
             _start(space, task.id, agent)
         else:
-            _launch(space, task.id, agent_for(body.agent, body.model))
+            _launch(space, task.id, agent_for(body.agent, body.model, body.effort))
         return task.to_json()
 
     try:
@@ -741,7 +748,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:
         return None
-    agent = agent_for(target.agent, target.model)
+    agent = agent_for(target.agent, target.model, target.effort)
     with _running_lock:
         if _full(space):
             return None
@@ -967,7 +974,7 @@ async def send_task_message(
         _recover(space.repo, space.state, space)
         # 404 when there is no such task.
         task = TaskStore(space.repo, space.state).get(task_id)
-        agent = agent_for(task.agent, task.model)
+        agent = agent_for(task.agent, task.model, task.effort)
         # Counted as running before it is marked so, or a concurrent
         # ``_recover`` would take it for one a restart cut off.
         with _running_lock:

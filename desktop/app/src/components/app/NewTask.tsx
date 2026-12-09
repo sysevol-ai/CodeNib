@@ -9,7 +9,7 @@ import { matchFiles } from "@/lib/fileMatch";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { taskModel } from "@/lib/taskModel";
+import { taskEffort, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { agentProblem } from "./WikiView";
 
@@ -105,6 +105,7 @@ export function NewTaskDialog() {
         annotations: [note.id],
         agent: taskAgent,
         model: taskModel(taskAgent),
+        effort: taskEffort(taskAgent),
         separate: true,
         ...(parent ? { parent: parent.id } : {}),
       });

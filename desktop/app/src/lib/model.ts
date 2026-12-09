@@ -152,6 +152,8 @@ export interface Task {
   agent?: string;
   /** The model it ran on ("opus"…); "" or absent for the agent's default. */
   model?: string;
+  /** How hard it thinks, as the agent takes it; absent for its default. */
+  effort?: string;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
