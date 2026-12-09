@@ -4254,3 +4254,19 @@ mark.match {
   width: 1em;
   text-align: center;
 }
+
+/* A fork listed under the thread it came from, as a subthread. */
+.sb-task[data-depth] {
+  position: relative;
+  padding-left: calc(8px + var(--depth, 1) * 14px);
+}
+
+.sb-task[data-depth]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: calc(var(--depth, 1) * 14px - 1px);
+  width: 1px;
+  background: var(--line);
+}
