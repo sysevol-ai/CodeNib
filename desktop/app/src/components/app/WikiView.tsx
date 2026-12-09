@@ -20,6 +20,8 @@ import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
+import { taskModel } from "@/lib/taskModel";
+import { ModelPick } from "./ModelPick";
 import { StepList, useTaskEvents } from "./TaskPane";
 
 export type Kind = "ask" | "change" | "note" | "revise";
@@ -83,6 +85,7 @@ export function useAnnotate(repo: string) {
         const task = await call<Task & { routed?: boolean }>(repo, "POST", `${base}/tasks`, {
           annotations: [created.id],
           agent,
+          model: taskModel(agent),
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,
@@ -171,6 +174,7 @@ export function Composer({
               })}
             </span>
           )}
+          {kind !== "note" && <ModelPick agent={agent} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>
@@ -454,6 +458,7 @@ export function NoteThread({
       await call(repo, "POST", `${base}/tasks`, {
         annotations: (pending.length ? pending : [root]).map((a) => a.id),
         agent: thread.task?.agent === "codex" ? "codex" : taskAgent,
+        model: thread.task?.model ?? taskModel(thread.task?.agent === "codex" ? "codex" : taskAgent),
       });
       await refreshNotes(repo);
     } catch (error) {

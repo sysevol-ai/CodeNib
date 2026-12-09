@@ -294,7 +294,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
             continue
         if local and task.status == "queued":
             try:
-                _launch(space, task.id, agent_for(task.agent))
+                _launch(space, task.id, agent_for(task.agent, task.model))
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
                 log.exception("could not restart waiting task %s", task.id)
@@ -303,7 +303,12 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 tasks.update(task.id, status="failed", error="")
                 start_follow_up(repo, task.id, RESUME_MESSAGE, state=state)
                 tasks.update(task.id, progress="Resuming after a restart")
-                _start(space, task.id, agent_for(task.agent), message=RESUME_MESSAGE)
+                _start(
+                    space,
+                    task.id,
+                    agent_for(task.agent, task.model),
+                    message=RESUME_MESSAGE,
+                )
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
                 log.exception("could not resume task %s", task.id)
@@ -332,6 +337,10 @@ class AnnotationPatch(BaseModel):
 class TaskIn(BaseModel):
     annotations: List[str] = Field(min_length=1, max_length=50)
     agent: str = "claude-code"
+    # The model the agent runs with; "" for its default.
+    model: str = Field(
+        default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
+    )
     # A change request near an open change joins it unless this is set.
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
@@ -705,13 +714,14 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             state=space.state,
             wait=not space.hosted,
             parent="" if space.hosted else body.parent,
+            model="" if space.hosted else body.model,
         )
         if space.hosted:
             with _running_lock:
                 _hosted_runs.append(time.monotonic())
             _start(space, task.id, agent)
         else:
-            _launch(space, task.id, agent_for(body.agent))
+            _launch(space, task.id, agent_for(body.agent, body.model))
         return task.to_json()
 
     try:
@@ -731,7 +741,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:
         return None
-    agent = agent_for(target.agent)
+    agent = agent_for(target.agent, target.model)
     with _running_lock:
         if _full(space):
             return None
@@ -916,7 +926,8 @@ async def send_task_message(
     def begin() -> dict:
         _recover(space.repo, space.state, space)
         # 404 when there is no such task.
-        agent = agent_for(TaskStore(space.repo, space.state).get(task_id).agent)
+        task = TaskStore(space.repo, space.state).get(task_id)
+        agent = agent_for(task.agent, task.model)
         # Counted as running before it is marked so, or a concurrent
         # ``_recover`` would take it for one a restart cut off.
         with _running_lock:

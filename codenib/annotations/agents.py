@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -831,20 +832,29 @@ def detect_agents() -> List[Dict[str, Any]]:
 AGENTS = ("claude-code", "codex")
 
 
-def agent_for(name: str = "claude-code") -> Agent:
+#: A model name as an agent's ``--model`` takes it: an alias or a full id.
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
+
+
+def agent_for(name: str = "claude-code", model: str = "") -> Agent:
+    """The agent a task runs with; ``model`` (chosen for the task) wins over
+    the service's ``CODENIB_TASK_MODEL`` setting."""
+
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
         import shlex
 
         return CommandAgent(shlex.split(command), name="command")
-    model = os.environ.get("CODENIB_TASK_MODEL") or None
+    if model and not MODEL_NAME.match(model):
+        raise ValueError(f"not a model name: {model!r}")
     if name == "codex":
-        return Codex(model=os.environ.get("CODENIB_TASK_CODEX_MODEL") or None)
+        return Codex(model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None)
+    model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
         raise ValueError(f"no adapter for agent {name!r}")
     budget = os.environ.get("CODENIB_TASK_MAX_BUDGET_USD")
     return ClaudeCode(
         os.environ.get("CODENIB_CLAUDE_EXECUTABLE") or "claude",
-        model=model,
+        model=model or None,
         max_budget_usd=float(budget) if budget else None,
     )

@@ -572,3 +572,22 @@ def test_two_launches_at_once_cannot_both_find_the_repository_idle(monkeypatch):
         held.set()
         first.join(5)
     assert started == [("A", True)]
+
+
+def test_a_task_keeps_the_model_it_was_asked_with(client: TestClient) -> None:
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "question", "text": "What does add do?", "on": {"page": "math"}},
+    ).json()
+    bad = client.post(
+        "/api/repos/calc/tasks",
+        json={"annotations": [annotation["id"]], "model": "--yolo"},
+    )
+    assert bad.status_code == 422
+    task = client.post(
+        "/api/repos/calc/tasks",
+        json={"annotations": [annotation["id"]], "model": "opus"},
+    )
+    assert task.status_code == 200, task.text
+    assert task.json()["model"] == "opus"
+    assert _wait(client, task.json()["id"])["model"] == "opus"

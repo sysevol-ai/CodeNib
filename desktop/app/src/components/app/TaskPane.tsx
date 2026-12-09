@@ -533,7 +533,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         on: first.on,
         reply_to: root.id,
       });
-      const next = await call<Task>(repo, "POST", tasks, { annotations: [asked.id], agent: task.agent });
+      const next = await call<Task>(repo, "POST", tasks, {
+        annotations: [asked.id],
+        agent: task.agent,
+        model: task.model ?? "",
+      });
       go({ kind: "task", repo, task: next.id });
     };
     const ok = await act(
@@ -744,7 +748,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   </button>
                 </dd>
                 <dt>Agent</dt>
-                <dd>{agentName(task.agent)}</dd>
+                <dd>
+                  {agentName(task.agent)}
+                  {task.model ? ` · ${task.model[0].toUpperCase()}${task.model.slice(1)}` : ""}
+                </dd>
                 <dt>Asked</dt>
                 <dd>{since(task.created)}</dd>
                 {task.finished && task.status === "done" && (
