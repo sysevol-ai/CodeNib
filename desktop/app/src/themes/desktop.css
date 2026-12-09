@@ -3672,3 +3672,19 @@ button.sb-service:hover {
   width: 14px;
   height: 14px;
 }
+
+/* Opened on the Wiki saved last time while the service starts. */
+.last-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 24px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.last-time svg {
+  width: 14px;
+  height: 14px;
+}
