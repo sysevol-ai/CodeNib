@@ -516,11 +516,13 @@ class ClaudeCode(_ProcessAgent):
         executable: str = "claude",
         *,
         model: Optional[str] = None,
+        effort: Optional[str] = None,
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.executable = executable
         self.model = model
+        self.effort = effort
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
 
@@ -549,6 +551,8 @@ class ClaudeCode(_ProcessAgent):
                 argv += ["--settings", settings]
         if self.model:
             argv += ["--model", self.model]
+        if self.effort:
+            argv += ["--effort", self.effort]
         if self.max_budget_usd:
             argv += ["--max-budget-usd", str(self.max_budget_usd)]
         return argv
@@ -618,9 +622,11 @@ class Codex:
         self,
         *,
         model: Optional[str] = None,
+        effort: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.model = model
+        self.effort = effort
         self.timeout = timeout
 
     def run(
@@ -704,6 +710,8 @@ class Codex:
                 argv += ["--output-schema", str(schema_file)]
             if self.model:
                 argv += ["--model", self.model]
+            if self.effort:
+                argv += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
             if session:
                 argv.append(session)
             argv.append("-")
@@ -836,9 +844,17 @@ AGENTS = ("claude-code", "codex")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
 
 
-def agent_for(name: str = "claude-code", model: str = "") -> Agent:
-    """The agent a task runs with; ``model`` (chosen for the task) wins over
-    the service's ``CODENIB_TASK_MODEL`` setting."""
+#: The effort each agent takes: Claude Code's ``--effort`` levels, Codex's
+#: ``model_reasoning_effort``.
+EFFORTS: Dict[str, Tuple[str, ...]] = {
+    "claude-code": ("low", "medium", "high", "xhigh", "max"),
+    "codex": ("low", "medium", "high"),
+}
+
+
+def agent_for(name: str = "claude-code", model: str = "", effort: str = "") -> Agent:
+    """The agent a task runs with; ``model`` and ``effort`` (chosen for the
+    task) win over the service's ``CODENIB_TASK_MODEL`` setting."""
 
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
@@ -847,8 +863,13 @@ def agent_for(name: str = "claude-code", model: str = "") -> Agent:
         return CommandAgent(shlex.split(command), name="command")
     if model and not MODEL_NAME.match(model):
         raise ValueError(f"not a model name: {model!r}")
+    if effort and effort not in EFFORTS.get(name, ()):
+        raise ValueError(f"{name} takes no effort {effort!r}")
     if name == "codex":
-        return Codex(model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None)
+        return Codex(
+            model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None,
+            effort=effort or None,
+        )
     model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
         raise ValueError(f"no adapter for agent {name!r}")
@@ -856,5 +877,6 @@ def agent_for(name: str = "claude-code", model: str = "") -> Agent:
     return ClaudeCode(
         os.environ.get("CODENIB_CLAUDE_EXECUTABLE") or "claude",
         model=model or None,
+        effort=effort or None,
         max_budget_usd=float(budget) if budget else None,
     )

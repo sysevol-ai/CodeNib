@@ -48,6 +48,7 @@ import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { FileBeside, addedLines } from "./TaskFile";
+import { modelLabel } from "@/lib/taskModel";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -587,6 +588,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         annotations: [asked.id],
         agent: task.agent,
         model: task.model ?? "",
+        effort: task.effort ?? "",
       });
       go({ kind: "task", repo, task: next.id });
     };
@@ -892,7 +894,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 <dt>Agent</dt>
                 <dd>
                   {agentName(task.agent)}
-                  {task.model ? ` · ${task.model[0].toUpperCase()}${task.model.slice(1)}` : ""}
+                  {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
                 </dd>
                 <dt>Asked</dt>
                 <dd>{since(task.created)}</dd>

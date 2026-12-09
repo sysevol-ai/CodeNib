@@ -4541,7 +4541,13 @@ mark.match {
   white-space: nowrap;
 }
 
-/* The model a task runs on, beside the agent's name. */
+/* The model a task runs on and its effort, beside the agent's name. */
+.model-picks {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
 .model-pick {
   height: 24px;
   margin-left: 6px;

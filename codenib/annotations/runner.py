@@ -310,6 +310,7 @@ def dispatch(
     wait: bool = False,
     parent: str = "",
     model: str = "",
+    effort: str = "",
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
 
@@ -357,7 +358,7 @@ def dispatch(
             ):
                 raise AnnotationError("that change's branch is gone; start a new task")
             kind = "change"
-        task = tasks.create(ids, kind, agent=agent, model=model)
+        task = tasks.create(ids, kind, agent=agent, model=model, effort=effort)
         if parent:
             task = tasks.update(task.id, parent=parent)
         for annotation in annotations:

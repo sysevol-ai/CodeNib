@@ -46,6 +46,8 @@ class Task:
     #: The model the agent runs with, as its ``--model`` takes it (``opus``,
     #: ``sonnet``…); "" for the agent's own default.
     model: str = ""
+    #: How hard the agent thinks (``low`` … ``max``); "" for its default.
+    effort: str = ""
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -144,6 +146,7 @@ class TaskStore:
         kind: str,
         agent: str = "claude-code",
         model: str = "",
+        effort: str = "",
     ) -> Task:
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
@@ -153,6 +156,7 @@ class TaskStore:
             kind=kind,
             agent=agent,
             model=model,
+            effort=effort,
             created=utc_now(),
         )
         return self.save(task)
