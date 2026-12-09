@@ -22,6 +22,36 @@ function mentionAt(text: string, cursor: number): { start: number; query: string
   return m ? { start: cursor - m[2].length - 1, query: m[2] } : null;
 }
 
+/** A command the repository keeps in .claude/commands. */
+interface RepoCommand {
+  name: string;
+  description: string;
+  hint: string;
+  body: string;
+}
+
+/** The `/name` being typed at the very start of the task, if any. */
+function commandAt(text: string, cursor: number): { query: string } | null {
+  const m = /^\/([^\s]*)$/.exec(text.slice(0, cursor));
+  return m ? { query: m[1].toLowerCase() } : null;
+}
+
+/** A task that starts with one of the repository's commands becomes that
+ *  command's text, with what follows the name as its $ARGUMENTS (and $1,
+ *  $2… word by word), so either agent gets the whole prompt. */
+export function expandCommand(text: string, commands: RepoCommand[]): string {
+  const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
+  const command = m && commands.find((c) => c.name === m[1]);
+  if (!m || !command) return text.trim();
+  const args = (m[2] ?? "").trim();
+  const words = args ? args.split(/\s+/) : [];
+  let used = false;
+  const body = command.body
+    .replace(/\$ARGUMENTS/g, () => ((used = true), args))
+    .replace(/\$([1-9])/g, (_, n: string) => ((used = true), words[Number(n) - 1] ?? ""));
+  return (used || !args ? body : `${body}\n\n${args}`).trim();
+}
+
 /** Start a task from anywhere (⌘N), not tied to a page or to lines of a
  *  file: a change runs in a worktree of its own, a question just answers.
  *  Typing @ offers the repository's files to point the agent at. */
@@ -67,9 +97,47 @@ export function NewTaskDialog() {
     if (open && here && !d?.files) void loadFiles(here);
   }, [open, here, d?.files, loadFiles]);
 
+  // The repository's own commands, read when the dialog opens on it.
+  const [commands, setCommands] = useState<RepoCommand[]>([]);
+  useEffect(() => {
+    setCommands([]);
+    const path = here && open ? repoPath(data[here], "/commands") : null;
+    if (!path || !here) return;
+    let live = true;
+    call<{ commands: RepoCommand[] }>(here, "GET", path)
+      .then((r) => live && setCommands(r.commands ?? []))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+    // Read again only for another repository or a fresh opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, here, !!data[here ?? ""]?.info]);
+  const slash = commandAt(text, cursor);
+  const commandOffers = slash
+    ? commands
+        .filter((c) => c.name.toLowerCase().includes(slash.query))
+        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(slash.query)) - Number(!b.name.toLowerCase().startsWith(slash.query)))
+        .slice(0, 8)
+    : [];
+
   const mention = mentionAt(text, cursor);
   const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
-  const offers = mention ? (mention.query ? matchFiles(paths, mention.query, 8) : paths.slice(0, 8)) : [];
+  const fileOffers = mention ? (mention.query ? matchFiles(paths, mention.query, 8) : paths.slice(0, 8)) : [];
+  const offers = commandOffers.length ? commandOffers.map((c) => c.name) : fileOffers;
+
+  const pickCommand = (name: string) => {
+    const next = `/${name} ${text.slice(cursor).replace(/^\s+/, "")}`;
+    const at = name.length + 2;
+    setText(next);
+    setPick(0);
+    window.requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(at, at);
+      setCursor(at);
+    });
+  };
+  const choose = (offer: string) => (commandOffers.length ? pickCommand(offer) : insert(offer));
 
   const insert = (path: string) => {
     if (!mention) return;
@@ -98,7 +166,7 @@ export function NewTaskDialog() {
     try {
       const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
         kind: asking,
-        text: text.trim(),
+        text: expandCommand(text, commands),
         on: {},
       });
       const task = await call<Task>(here, "POST", `${base}/tasks`, {
@@ -182,7 +250,7 @@ export function NewTaskDialog() {
               parent
                 ? "What should the fork do next? Type @ to point at a file."
                 : asking === "change"
-                  ? "What should change? Type @ to point at a file."
+                  ? `What should change? Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
                   : "What do you want to know? Type @ to point at a file."
             }
             onChange={(e) => {
@@ -201,7 +269,7 @@ export function NewTaskDialog() {
                 }
                 if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === "Tab") {
                   e.preventDefault();
-                  insert(offers[Math.min(pick, offers.length - 1)]);
+                  choose(offers[Math.min(pick, offers.length - 1)]);
                   return;
                 }
               }
@@ -211,7 +279,31 @@ export function NewTaskDialog() {
               }
             }}
           />
-          {offers.length > 0 && (
+          {commandOffers.length > 0 && (
+            <ul className="nt-mentions" role="listbox" aria-label="Commands">
+              {commandOffers.map((c, i) => (
+                <li key={c.name}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={i === pick}
+                    className={cn("nt-mention", i === pick && "is-on")}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      pickCommand(c.name);
+                    }}
+                  >
+                    <span className="nt-mention-name">
+                      /{c.name}
+                      {c.hint && <span className="nt-command-hint"> {c.hint}</span>}
+                    </span>
+                    <span className="nt-mention-dir">{c.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!commandOffers.length && offers.length > 0 && (
             <ul className="nt-mentions" role="listbox" aria-label="Files">
               {offers.map((path, i) => (
                 <li key={path}>

@@ -2989,6 +2989,18 @@ async def uncommitted_changes(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/repos/{repo_id}/commands")
+async def commands(repo_id: str, request: Request) -> dict:
+    """The repository's own slash commands (``.claude/commands``), offered
+    when a task starts with ``/``."""
+
+    from .repo_commands import repo_commands
+
+    _require_local_session(request)
+    repo_dir = _checkout_dir(repo_id)
+    return {"commands": await asyncio.to_thread(repo_commands, repo_dir)}
+
+
 @app.get("/api/repos/{repo_id}/uncommitted/docs")
 async def uncommitted_docs(
     repo_id: str, request: Request, against: str = "head"
