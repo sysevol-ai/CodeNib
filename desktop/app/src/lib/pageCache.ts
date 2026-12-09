@@ -65,22 +65,47 @@ export function rememberPage(path: string, page: Page): void {
 let warming: { stop: boolean } | null = null;
 
 /** While nothing else happens, fetch the given pages one at a time, so the
- *  first visit to each is instant too. A new call stops the last one. */
+ *  first visit to each is instant too. A new call stops the last one.
+ *
+ *  First every page already written (``cached_only``: no draft, no writing).
+ *  A 404 there proves the service understood ``cached_only``, so it is new
+ *  enough that ``stale_ok`` never writes a page: those pages' drafts come
+ *  down next. An older service ignores ``cached_only`` and is never asked
+ *  for drafts, which on it could start a writer for every page. */
 export function warmPages(call: Call, repo: string, paths: string[]): () => void {
   if (warming) warming.stop = true;
   const run = { stop: false };
   warming = run;
+  const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
   void (async () => {
+    const unwritten: string[] = [];
     for (const path of paths) {
       if (run.stop) return;
       if (pages.has(path)) continue;
       // Wait for the page shown first, and leave the service room between.
-      await new Promise((r) => window.setTimeout(r, 250));
+      await pause(250);
+      if (run.stop) return;
+      try {
+        // stale_ok too: an older service that ignores cached_only still
+        // never writes on this read.
+        const page = await call<Page>(repo, "GET", `${path}?stale_ok=1&cached_only=1`);
+        if (!pages.has(path)) {
+          pages.set(path, page);
+          save(path, page);
+        }
+      } catch (e) {
+        if (/\b404\b|not written yet/i.test(String((e as Error)?.message ?? e))) unwritten.push(path);
+      }
+    }
+    for (const path of unwritten) {
+      if (run.stop) return;
+      if (pages.has(path)) continue;
+      await pause(400);
       if (run.stop) return;
       try {
         await fetchPage(call, repo, path);
       } catch {
-        // A page that fails here is fetched again when it is opened.
+        // Fetched again when it is opened.
       }
     }
   })();

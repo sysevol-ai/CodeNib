@@ -11,8 +11,8 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type AgentStatus, type WriterId } from "@/lib/backend";
-import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
-import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
+import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task, flattenPages } from "@/lib/model";
+import { cachedPage, fetchPage, rememberPage, warmPages } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
@@ -981,6 +981,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const who = agentName(taskAgent);
   const d = data[repo];
   const [page, setPage] = useState<Page | null>(null);
+  // Another page asked for and not here yet: the last one stays up, and
+  // "Opening the page" shows only if the new one takes over 1.2 s (it dims
+  // after 0.18 s, so a wait is never silent).
+  const [slow, setSlow] = useState(false);
+  const [pageFor, setPageFor] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [composing, setComposing] = useState<{ block: number; kind: Kind; quote?: string } | null>(null);
   const [picked, setPicked] = useState<{ block: number; quote: string; x: number; y: number; bottom: number } | null>(
@@ -1023,8 +1028,13 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
     if (!path) return;
     let live = true;
-    // A page seen before shows at once; the fresh copy replaces it.
-    setPage(cachedPage(path) ?? null);
+    // A page seen before shows at once; the fresh copy replaces it. One not
+    // seen yet leaves the last page up for a moment instead of flashing a
+    // wait message for the fraction of a second the request takes.
+    const hit = cachedPage(path);
+    if (hit) (setPage(hit), setPageFor(pageId));
+    setSlow(false);
+    const late = hit ? 0 : window.setTimeout(() => live && setSlow(true), 1200);
     setError("");
     // An earlier version shows at once while this one is written; the new
     // one replaces it when it lands (here, or by the progress check below).
@@ -1032,6 +1042,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       .then((p) => {
         if (!live) return;
         setPage(p);
+        setPageFor(pageId);
         // A page is written when the person asks for it ("Write this page"),
         // unless every page is being written anyway.
         if (p.stale && d?.progress?.write_all) {
@@ -1048,11 +1059,25 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       .catch((e) => live && !cachedPage(path) && setError(message(e)));
     return () => {
       live = false;
+      window.clearTimeout(late);
     };
     // The repository's id arrives once; refetch on page changes, and once
     // the service is up after opening on the saved copy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, pageId, d?.info?.id, call, d?.snapshot]);
+
+  // Every page already written comes down in the background, one at a time,
+  // so a first visit opens as fast as a second.
+  const treePages = d?.tree?.pages;
+  useEffect(() => {
+    if (!treePages) return;
+    const paths = flattenPages(treePages)
+      .map((p) => repoPath(d, `/wiki/${encodeURIComponent(p.id)}`))
+      .filter((p): p is string => !!p);
+    return warmPages(call, repo, paths);
+    // Once per repository and page list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, treePages, d?.info?.id]);
 
   // The background writer finished this page: swap the earlier version out.
   const writtenNow = Boolean(page?.stale && d?.progress?.written.includes(pageId));
@@ -1177,7 +1202,8 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
       </div>
     );
   }
-  if (!page) {
+  const switching = page !== null && pageFor !== pageId;
+  if (!page || (switching && slow)) {
     return <PageWait repo={repo} pageId={pageId} />;
   }
 
@@ -1291,7 +1317,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   };
 
   return (
-    <div className="wiki-page" ref={pageRef}>
+    <div className={cn("wiki-page", switching && "is-switching")} ref={pageRef} aria-busy={switching || undefined}>
       {picked && (
         <div
           ref={barRef}
