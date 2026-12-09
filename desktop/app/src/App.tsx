@@ -47,12 +47,14 @@ function PageScreen({
   page,
   mode,
   file,
+  line,
   checkout,
 }: {
   repo: string;
   page: string;
   mode: Mode;
   file?: string;
+  line?: number;
   checkout?: string;
 }) {
   const { repos, data, setPalette, go, checkouts, open } = useStore();
@@ -117,7 +119,7 @@ function PageScreen({
       {showFile ? (
         <PageScroll at={`file:${file}`}>
           {worktree}
-          <FileView key={`file:${file}`} repo={repo} file={file!} />
+          <FileView key={`file:${file}`} repo={repo} file={file!} line={line} />
         </PageScroll>
       ) : (
       <PageScroll at={`${mode}:${pageId}`}>
@@ -301,6 +303,7 @@ function Shell() {
               page={view.page}
               mode={view.kind}
               file={view.kind === "files" ? view.file : undefined}
+              line={view.kind === "files" ? view.line : undefined}
               checkout={view.checkout}
             />
           )}

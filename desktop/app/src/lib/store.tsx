@@ -33,7 +33,7 @@ export type View =
   | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
   /** The repository's files, as a mode of the page the person came from. */
-  | { kind: "files"; repo: string; page: string; file?: string; checkout?: string }
+  | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
   | { kind: "map"; repo: string; page: string; checkout?: string };
 

@@ -298,12 +298,56 @@ function useBlame(repo: string, file: string, on: boolean) {
 
 /** One file of the repository, as it is on this Mac, with the Wiki pages
  *  that cite it: the code-to-Wiki side of the mapping. */
-export function FileView({ repo, file }: { repo: string; file: string }) {
+/** The identifier under a point of the page, if any. */
+function wordAt(x: number, y: number): string {
+  const range = document.caretRangeFromPoint?.(x, y);
+  const node = range?.startContainer;
+  if (!range || !node || node.nodeType !== Node.TEXT_NODE) return "";
+  const text = node.textContent ?? "";
+  let start = range.startOffset;
+  let end = range.startOffset;
+  while (start > 0 && /[\w$]/.test(text[start - 1])) start--;
+  while (end < text.length && /[\w$]/.test(text[end])) end++;
+  const word = text.slice(start, end);
+  return /^[A-Za-z_$][\w$]*$/.test(word) ? word : "";
+}
+
+interface Definition {
+  name: string;
+  kind: string;
+  file: string;
+  line: number;
+}
+
+export function FileView({ repo, file, line }: { repo: string; file: string; line?: number }) {
   const { data, call, go, loadFiles } = useStore();
   const d = data[repo];
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
-  const [upTo, setUpTo] = useState(PAGE);
+  const [upTo, setUpTo] = useState(() => Math.max(PAGE, (line ?? 0) + 200));
+  // ⌘-click on a name: where it is defined, from the symbol graph.
+  const [choices, setChoices] = useState<{ word: string; found: Definition[] } | null>(null);
+  const goToDefinition = async (x: number, y: number) => {
+    const word = wordAt(x, y);
+    const path = word ? repoPath(d, `/symbols?q=${encodeURIComponent(word)}&limit=20`) : null;
+    if (!path) return;
+    try {
+      const r = await call<{ available: boolean; symbols: Definition[] }>(repo, "GET", path);
+      if (!r.available) return toast("This repository has no symbol graph yet");
+      // Names come as "Class.method()": compare the last part, without "()".
+      const leaf = (name: string) => name.replace(/\(.*\)$/, "").split(/\.|::/).pop();
+      const found = r.symbols.filter((s) => leaf(s.name) === word);
+      if (found.length === 0) return toast(`No definition of ${word} in the index`);
+      if (found.length === 1) return jump(found[0]);
+      setChoices({ word, found: found.slice(0, 8) });
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const jump = (to: Definition) => {
+    setChoices(null);
+    go({ kind: "files", repo, page: "", file: to.file, line: to.line });
+  };
   const [pick, setPick] = useState<Pick | null>(null);
   const [editing, setEditing] = useState<Pick | null>(null);
   const [blameOn, setBlameOn] = useState(false);
@@ -317,6 +361,20 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
     setBlameOn(true);
     setFocus(sha);
   };
+  // Opened at a line (a definition): show it, centred and marked.
+  useEffect(() => {
+    if (!line) return;
+    if (line > upTo) {
+      setUpTo(line + 200);
+      return;
+    }
+    const row = card.current?.querySelector(`[data-n="${line}"]`);
+    if (!row) return;
+    row.scrollIntoView({ block: "center" });
+    row.classList.add("is-target");
+    const timer = window.setTimeout(() => row.classList.remove("is-target"), 1600);
+    return () => window.clearTimeout(timer);
+  }, [line, source, upTo]);
   useEffect(() => {
     if (!focus || !blame || blame.status !== "ready") return;
     const run = blame.runs.find((r) => r.sha.startsWith(focus) || focus.startsWith(r.sha));
@@ -457,6 +515,26 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
           </span>
         )}
       </div>
+      {choices && (
+        <div className="def-choices" role="dialog" aria-label={`Definitions of ${choices.word}`}>
+          <header>
+            <span>
+              {choices.found.length} definitions of <span className="mono">{choices.word}</span>
+            </span>
+            <button type="button" className="blame-clear" onClick={() => setChoices(null)} aria-label="Close">
+              <X />
+            </button>
+          </header>
+          {choices.found.map((c) => (
+            <button key={`${c.file}:${c.line}`} type="button" className="def-choice" onClick={() => jump(c)}>
+              <span className="mono">{c.name}</span>
+              <span className="def-where mono">
+                {c.file}:{c.line}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       {whole && (
         <FileEditor
           repo={repo}
@@ -479,6 +557,13 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
         className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")}
         ref={card}
         onMouseUp={choose}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey) {
+            e.preventDefault();
+            void goToDefinition(e.clientX, e.clientY);
+          }
+        }}
+        title="⌘-click a name to go to its definition"
         hidden={whole}
       >
         {source ? (
