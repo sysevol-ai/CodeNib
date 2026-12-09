@@ -3881,7 +3881,8 @@ button.sb-service:hover {
   min-width: 0;
   flex: 1;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  /* Room for a few lines picked from the diff. */
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: pre-wrap;
@@ -4592,4 +4593,28 @@ mark.match {
 .model-pick:hover {
   color: var(--ink);
   border-color: var(--muted-ink);
+}
+
+/* A diff line's number that comments on the line: a quiet button that shows
+   itself on hover. */
+.diff-n-pick {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.diff-n-pick:hover,
+.diff-n-pick:focus-visible {
+  color: var(--nib);
+  background: color-mix(in oklab, var(--nib) 14%, transparent);
+  outline: none;
+}
+
+.diff-n-pick:empty::before {
+  content: "\2013";
+  opacity: 0.5;
 }

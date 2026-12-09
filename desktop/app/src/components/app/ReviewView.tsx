@@ -41,8 +41,23 @@ function numbered(header: string, lines: string[]) {
   });
 }
 
-/** One hunk as a diff, numbered on the new side. */
-export function HunkDiff({ hunk }: { hunk: Pick<Hunk, "header" | "lines" | "path"> }) {
+export interface DiffLine {
+  path: string;
+  /** The line's number on the new side; empty for a removed line. */
+  n: string;
+  sign: string;
+  text: string;
+}
+
+/** One hunk as a diff, numbered on the new side. With onLine, a line's
+ *  number is a button that comments on that line. */
+export function HunkDiff({
+  hunk,
+  onLine,
+}: {
+  hunk: Pick<Hunk, "header" | "lines" | "path">;
+  onLine?: (line: DiffLine) => void;
+}) {
   return (
     <pre className="diff">
       <code>
@@ -53,9 +68,21 @@ export function HunkDiff({ hunk }: { hunk: Pick<Hunk, "header" | "lines" | "path
         </span>
         {numbered(hunk.header, hunk.lines).map((l, i) => (
           <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
-            <span className="diff-n" aria-hidden="true">
-              {l.n}
-            </span>
+            {onLine ? (
+              <button
+                type="button"
+                className="diff-n diff-n-pick"
+                title={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
+                aria-label={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
+                onClick={() => onLine({ path: hunk.path, ...l })}
+              >
+                {l.n}
+              </button>
+            ) : (
+              <span className="diff-n" aria-hidden="true">
+                {l.n}
+              </span>
+            )}
             <span className="diff-sign" aria-hidden="true">
               {l.sign === " " ? "" : l.sign}
             </span>
