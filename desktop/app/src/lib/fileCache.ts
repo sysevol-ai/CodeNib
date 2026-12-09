@@ -142,6 +142,8 @@ const hovering = new Map<string, number>();
  *  over a list costs nothing: the click that follows shows it at once. */
 export function prefetchFile(call: Call, repo: string, id: string | undefined, file: string): () => void {
   if (!id) return () => {};
+  // A picture (or other binary) is not read as text: its view loads it whole.
+  if (/\.(png|jpe?g|gif|webp|svg|avif|bmp|ico|pdf|zip|gz|woff2?|ttf)$/i.test(file)) return () => {};
   const base = `/api/repos/${encodeURIComponent(id)}`;
   const key = fileKey(repo, file, id);
   const history = `${base}/memory/file?path=${encodeURIComponent(file)}`;

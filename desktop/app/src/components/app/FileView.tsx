@@ -393,6 +393,61 @@ interface Definition {
  *  its tables, pictures and links to the repository's other documents. */
 const MARKDOWN_FILE = /\.(md|mdx|markdown)$/i;
 
+/** A picture opens as itself, not as its bytes read as text. The service
+ *  serves these kinds (up to 8 MB) for pages and Markdown files too. */
+const PICTURE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
+const pictures = new Map<string, Promise<{ url: string; bytes: number }>>();
+
+function PictureFile({ repo, file }: { repo: string; file: string }) {
+  const { data, call } = useStore();
+  const d = data[repo];
+  const api = repoPath(d, `/files/image?path=${encodeURIComponent(file)}`);
+  const [shown, setShown] = useState<{ url: string; bytes: number } | null>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!api) return;
+    const key = `${repo}\0${file}`;
+    let made = pictures.get(key);
+    if (!made) {
+      made = call<{ type: string; data: string }>(repo, "GET", api).then((r) => ({
+        url: `data:${r.type};base64,${r.data}`,
+        bytes: Math.floor((r.data.length * 3) / 4),
+      }));
+      pictures.set(key, made);
+      made.catch(() => pictures.delete(key));
+      // Keep the last few pictures, not every one ever opened.
+      if (pictures.size > 12) pictures.delete(pictures.keys().next().value!);
+    }
+    let live = true;
+    setError("");
+    made.then((p) => live && setShown(p)).catch((e) => live && setError(message(e)));
+    return () => {
+      live = false;
+    };
+    // The file names the picture; the API path only changes with the service.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, file, !!api]);
+  if (error) return <p className="file-error">{error}</p>;
+  const kb = shown ? (shown.bytes < 1024 ? `${shown.bytes} B` : `${Math.round(shown.bytes / 1024)} KB`) : "";
+  return (
+    <figure className="file-picture">
+      <div className="file-picture-frame">
+        {shown ? (
+          <img
+            src={shown.url}
+            alt={file.split("/").pop()}
+            onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+          />
+        ) : (
+          <span className="file-picture-wait" aria-label="Reading the picture" />
+        )}
+      </div>
+      <figcaption className="file-note-where mono">{size ? `${size.w} × ${size.h} · ${kb}` : kb}</figcaption>
+    </figure>
+  );
+}
+
 function MarkdownFile({ repo, file }: { repo: string; file: string }) {
   const { data, call, go } = useStore();
   const d = data[repo];
@@ -489,6 +544,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   // A Markdown file opens rendered; its source is a click away.
   const [asSource, setAsSource] = useState(false);
   const rendered = MARKDOWN_FILE.test(file) && !asSource && !whole && line == null;
+  const picture = PICTURE_FILE.test(file);
   // A pick made in the editor opens the question box at once.
   const [askNow, setAskNow] = useState<"ask" | "change" | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -570,7 +626,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   useEffect(() => {
     // The server reads at most PAGE lines a request, so lines 1..upTo come
     // as pages, asked for at once and joined; a short page is the file's end.
-    if (!base) return;
+    if (!base || picture) return;
     const paths = pagePaths(base, file, upTo);
     const got = filePages(key);
     const again = !fresh(key);
@@ -662,15 +718,18 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         </section>
       )}
       <FileHistory repo={repo} file={file} onCommit={showCommit} />
-      <FileAsk
-        key={pick ? `${pick.start}-${pick.end}-${askNow ?? ""}` : "file"}
-        repo={repo}
-        file={file}
-        pick={pick}
-        asking={askNow}
-        onEdit={source && !whole ? () => setEditing(pick) : undefined}
-      />
-      <div className="blame-bar">
+      {picture && <PictureFile repo={repo} file={file} />}
+      {!picture && (
+        <FileAsk
+          key={pick ? `${pick.start}-${pick.end}-${askNow ?? ""}` : "file"}
+          repo={repo}
+          file={file}
+          pick={pick}
+          asking={askNow}
+          onEdit={source && !whole ? () => setEditing(pick) : undefined}
+        />
+      )}
+      <div className="blame-bar" style={picture ? { display: "none" } : undefined}>
         {!whole && (
           <Button size="sm" variant="outline" onClick={() => (setWhole(true), setEditing(null))}>
             <PencilLine /> Edit file
@@ -801,7 +860,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           }
         }}
         title="⌘-click a name to go to its definition"
-        hidden={whole || rendered}
+        hidden={whole || rendered || picture}
       >
         {source ? (
           (editing ? [
