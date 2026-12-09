@@ -3845,3 +3845,91 @@ button.sb-service:hover {
   background: color-mix(in oklab, var(--nib) 30%, transparent);
   color: transparent;
 }
+
+/* ---------- go to definition ---------- */
+.code-row.is-target {
+  background: color-mix(in oklab, var(--nib) 22%, transparent);
+  transition: background-color 600ms ease;
+}
+
+.def-choices {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel, var(--code-bg));
+  font-size: 13px;
+}
+
+.def-choices header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px 6px;
+  color: var(--muted-ink);
+}
+
+.def-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+.def-choice:hover {
+  background: var(--hover);
+}
+
+.def-where {
+  color: var(--muted-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fe-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.fe-find-input {
+  width: 200px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.fe-find-count {
+  min-width: 6em;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.fe-find-case {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+}
+
+.fe-mark {
+  position: absolute;
+  height: 20px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--nib) 35%, transparent);
+  outline: 1px solid color-mix(in oklab, var(--nib) 70%, transparent);
+}

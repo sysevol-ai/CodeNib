@@ -33,12 +33,14 @@ function PageScreen({
   page,
   mode,
   file,
+  line,
   checkout,
 }: {
   repo: string;
   page: string;
   mode: Mode;
   file?: string;
+  line?: number;
   checkout?: string;
 }) {
   const { repos, data, setPalette, go, checkouts, open } = useStore();
@@ -96,7 +98,7 @@ function PageScreen({
       {checkout && other?.task && <TaskLine repo={repo} taskId={other.task} />}
       {showFile ? (
         <ScrollArea className="main-scroll" key={`file:${file}`}>
-          <FileView repo={repo} file={file!} />
+          <FileView repo={repo} file={file!} line={line} />
         </ScrollArea>
       ) : (
       <ScrollArea className="main-scroll" key={`${mode}:${pageId}`}>
@@ -277,6 +279,7 @@ function Shell() {
               page={view.page}
               mode={view.kind}
               file={view.kind === "files" ? view.file : undefined}
+              line={view.kind === "files" ? view.line : undefined}
               checkout={view.checkout}
             />
           )}
