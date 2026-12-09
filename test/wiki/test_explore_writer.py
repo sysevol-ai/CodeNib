@@ -9,6 +9,16 @@ from codenib.wiki.sqlite_store import SQLiteWikiStore
 LINES = {"pkg/run.py": 30, "README.md": 5}
 
 
+# A page that passes the readability check: a plain opening, enough prose.
+_GOOD = (
+    "# Jobs\n\nThe runner starts each job in order [pkg/run.py:2-4]. "
+    "Each job gets a worker of its own, and the runner waits for it to finish "
+    "before it records how the job ended. A job that fails is tried once more, "
+    "and only a second failure reaches the person who asked for it. The log "
+    "keeps every attempt, so a slow job can be traced back to its cause.\n"
+)
+
+
 def test_citations_become_evidence_links_and_bad_ones_are_dropped():
     text = (
         "Preamble the agent should not have written.\n\n"
@@ -77,7 +87,7 @@ def test_an_explored_page_carries_its_cited_lines_as_evidence(tmp_path, monkeypa
 
     def runner(prompt, repo_dir):
         seen.append((prompt, repo_dir))
-        return {"text": "# Jobs\n\nIt starts at line two [pkg/run.py:2-4].\n"}
+        return {"text": _GOOD}
 
     wiki = _wiki(tmp_path, runner)
     monkeypatch.setattr(
@@ -132,3 +142,49 @@ def test_tidying_a_dropped_citation_leaves_code_alone():
     assert "See." in page.markdown
     assert "s = Session()\nitems = data[1 :]\nrun( )\n" in page.markdown
     assert "\x00" not in page.markdown
+
+
+_LONG = " ".join(["the runner then hands each queued job to a worker"] * 6)
+
+
+def test_an_explored_page_that_reads_badly_is_rewritten_once(tmp_path, monkeypatch):
+    prompts = []
+
+    def runner(prompt, _repo_dir):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return {
+                "text": f"# Jobs\n\nThe runner starts jobs, and {_LONG} [pkg/run.py:2-4].\n"
+            }
+        return {"text": _GOOD}
+
+    wiki = _wiki(tmp_path, runner)
+    monkeypatch.setattr(
+        wiki._wb, "source", lambda f, s, e: {"content": "x", "start_line": s}
+    )
+    page = wiki._explore_page({"id": "pkg", "title": "Jobs", "folder": "pkg"})
+
+    assert len(prompts) == 2 and "45 words" in prompts[1], "told what failed"
+    assert page["generation"]["mode"] == "generated"
+    assert page["generation"]["metrics"]["model_calls"] == 2
+    assert page["quality"]["readability_failures"] == []
+
+
+def test_a_page_that_still_reads_badly_is_published_but_not_generated(
+    tmp_path, monkeypatch
+):
+    def runner(_prompt, _repo_dir):
+        return {
+            "text": f"# Jobs\n\nThe runner starts jobs, and {_LONG} [pkg/run.py:2-4].\n"
+        }
+
+    wiki = _wiki(tmp_path, runner)
+    monkeypatch.setattr(
+        wiki._wb, "source", lambda f, s, e: {"content": "x", "start_line": s}
+    )
+    page = wiki._explore_page({"id": "pkg", "title": "Jobs", "folder": "pkg"})
+
+    assert page["generation"]["mode"] == "degraded"
+    assert page["generation"]["reason"] == "quality_guard"
+    assert "sentence_too_long" in page["quality"]["readability_failures"]
+    assert "hands each queued job" in page["markdown"], "never withheld"

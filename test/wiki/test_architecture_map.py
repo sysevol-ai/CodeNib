@@ -271,3 +271,46 @@ def test_a_page_draws_the_parts_inside_its_own_folder(tmp_path):
     assert wiki.cached_architecture(page="pkg-cli")["scope"]["page"] == "pkg-cli"
     assert wiki.cached_architecture() is None
     assert wiki.cached_architecture(page="overview") is None
+
+
+def test_a_codex_wiki_draws_its_map_with_codex(tmp_path, monkeypatch):
+    from codenib.llm import claude_code, codex_cli
+
+    for f in FILES:
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text("x = 1\n")
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path),
+            instance_id="owner__repo-1",
+            commit_short="abc123",
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+        source_reader=SimpleNamespace(file_paths=FILES),
+        code_graph=lambda: None,
+    )
+    wiki = AgentWiki(bundle, "codex/gpt-5", store=SQLiteWikiStore(tmp_path / "w.db"))
+    wiki._outline = {"pages": [{"id": "overview", "title": "Overview"}]}
+    calls = []
+
+    def fake_codex(prompt, *, cwd, sandbox, model, json_schema, timeout, **_):
+        calls.append((str(cwd), sandbox, model, bool(json_schema)))
+        return {"text": "", "structured": SPEC, "usage": {}, "error": ""}
+
+    def no_claude(*a, **k):
+        raise AssertionError("a Codex Wiki must not call Claude Code")
+
+    monkeypatch.setattr(codex_cli, "exec_codex", fake_codex)
+    monkeypatch.setattr(claude_code, "run", no_claude)
+    monkeypatch.setattr(codex_cli, "available", lambda: False)
+
+    drawn = wiki.write_architecture()
+
+    assert calls == [(str(tmp_path), "read-only", "gpt-5", True)]
+    assert drawn["components"][0]["id"] == "cli"
+    # Without Codex installed, the Wiki says it cannot draw.
+    assert wiki.can_read_repo() is False
