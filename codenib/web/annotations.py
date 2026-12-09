@@ -56,7 +56,7 @@ from ..annotations.edits import (
     revert_page,
     save_page,
 )
-from ..annotations.events import EVENTS_FILE, EventLog
+from ..annotations.events import EVENTS_FILE, EventLog, search_logs
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.runner import (
     accept,
@@ -805,6 +805,21 @@ def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
                 {"id": page["id"], "title": page.get("title")}
             )
     return found
+
+
+@router.get("/api/repos/{repo_id}/task-search")
+async def search_task_steps(repo_id: str, request: Request, q: str = "") -> dict:
+    """Tasks whose steps (what the agent said, ran, read or edited, and the
+    person's messages) mention every word of ``q``, newest first."""
+
+    space = await _space(request, repo_id)
+
+    def search() -> dict:
+        tasks = TaskStore(space.repo, space.state)
+        logs = {t.id: tasks.run_dir(t.id) / EVENTS_FILE for t in tasks.list()}
+        return {"hits": search_logs(logs, q[:200])}
+
+    return await asyncio.to_thread(search)
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/events")
