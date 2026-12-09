@@ -68,7 +68,9 @@ def test_without_an_environment_or_pytest_uv_runs_the_tests(tmp_path, monkeypatc
     worktree = tmp_path / "wt"
     (worktree / "tests").mkdir(parents=True)
     (worktree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
-    (worktree / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    (worktree / "pyproject.toml").write_text(
+        "[project]\nname = 'x'\n\n[build-system]\nrequires = ['setuptools']\n"
+    )
     python = _python_at(tmp_path / "bin")
     uv = _python_at(tmp_path / "bin", "uv")
     monkeypatch.setenv("PATH", str(python.parent))
@@ -87,6 +89,53 @@ def test_without_an_environment_or_pytest_uv_runs_the_tests(tmp_path, monkeypatc
     ]
     assert argv[6:9] == ["--with-editable", ".", "python"]
     assert argv[9:11] == ["-m", "pytest"]
+
+
+def test_a_checkout_that_is_not_a_package_is_not_installed(tmp_path, monkeypatch):
+    # As agent-infra-cookbook: several top-level folders, no build system,
+    # and uv told it is not a package. Installing it failed before pytest ran.
+    worktree = tmp_path / "wt"
+    (worktree / "tests").mkdir(parents=True)
+    (worktree / "tests" / "test_x.py").write_text("def test_x():\n    pass\n")
+    (worktree / "pyproject.toml").write_text(
+        "[project]\nname = 'x'\ndependencies = ['rich>=13']\n\n"
+        "[tool.uv]\npackage = false\n"
+    )
+    _python_at(tmp_path / "bin")
+    uv = _python_at(tmp_path / "bin", "uv")
+    monkeypatch.setenv("PATH", str(uv.parent))
+    monkeypatch.setattr(checks, "_has_pytest", lambda program: False)
+
+    argv, env, label = checks.detect(worktree, tmp_path / "repo", tmp_path / "run")
+
+    assert "--with-editable" not in argv
+    assert argv[4:9] == ["--with", "pytest", "--with", "rich>=13", "python"]
+
+
+def test_codenib_s_own_python_path_does_not_reach_the_tests(tmp_path, monkeypatch):
+    # CodeNib's `scripts` package shadowed a checkout's own scripts folder.
+    monkeypatch.setenv("PYTHONPATH", "/codenib/src")
+    (tmp_path / "test_x.py").write_text("def test_x():\n    pass\n")
+
+    _, extra, _ = checks.detect(tmp_path, tmp_path, tmp_path / "run")
+
+    assert extra["PYTHONPATH"].split(os.pathsep) == [str(tmp_path)]
+
+
+def test_a_test_setup_that_failed_says_why():
+    output = (
+        "  x Failed to build `cookbook @ file:///wt`\n"
+        "      error: Multiple top-level packages discovered in a flat-layout.\n"
+        "      hint: This usually indicates a problem with the package or the build\n"
+        "      environment.\n"
+    )
+
+    summary = checks._summary("pytest", output, 1)
+
+    assert summary == (
+        "could not set up the tests: Multiple top-level packages discovered "
+        "in a flat-layout."
+    )
 
 
 def test_a_python_with_pytest_runs_the_tests_itself(tmp_path, monkeypatch):
