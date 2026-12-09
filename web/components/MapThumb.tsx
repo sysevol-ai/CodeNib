@@ -9,7 +9,8 @@ import { loadSavedWikiGraphs } from "@/lib/visitorWiki";
 
 const maps = new Map<string, Promise<WikiAreaMap>>();
 
-function loadMap(repoId?: string, wikiId?: string): Promise<WikiAreaMap> {
+/** One shared load per card map; the browse field reads the same promise. */
+export function loadMap(repoId?: string, wikiId?: string): Promise<WikiAreaMap> {
   const key = wikiId ? `wiki:${wikiId}` : `repo:${repoId}`;
   let pending = maps.get(key);
   if (!pending) {

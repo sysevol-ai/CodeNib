@@ -37,9 +37,10 @@ try {
     await page.goto(base, { waitUntil: "networkidle" });
     const explorer = page.locator("codenib-explorer");
     await explorer.locator(".node").first().waitFor();
-    // The interactive map replaces its stand-in, and draws from bundled data.
-    await page.locator("#codenib-hero-map .wg-node").first().waitFor();
-    assert.equal(await page.locator("#codenib-hero-map .stage-map-preview").count(), 0);
+    // The point field replaces its stand-in, and draws from bundled data.
+    await page.locator("#codenib-hero-field .nf-canvas").waitFor();
+    await page.locator("#codenib-hero-field .nf-area:not(.is-hidden)").first().waitFor();
+    assert.equal(await page.locator("#codenib-hero-field .stage-map-preview").count(), 0);
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.title(), "CodeNib: Understand Unfamiliar Code with Evidence.");
     assert.equal(await page.locator(".stage-ctas .btn-primary").count(), 1);
@@ -53,26 +54,28 @@ try {
     const heading = await page.locator(".example-band .section-head").boundingBox();
     assert.ok(questions.y - (heading.y + heading.height) < 48, "no gap between the heading and the questions");
     if (width > 860) {
-      const map = await page.locator("#codenib-hero-map").boundingBox();
+      // The canvas spans the hero; the areas sit in the right column, beside the copy.
+      const map = await page.locator("#codenib-hero-field .nf-stage").boundingBox();
       assert.ok(map.y + map.height <= 900, "the map must be visible in the desktop hero");
       assert.ok(card.x < map.x && card.width > map.width, "the example fills the page, not one column");
       const copy = await page.locator(".stage-copy").boundingBox();
-      assert.ok(Math.abs((copy.y - map.y) - (map.y + map.height - copy.y - copy.height)) < 2, "the hero copy sits level with the map");
+      assert.ok(copy.x + copy.width <= map.x, "the hero copy stays clear of the map's areas");
+      assert.ok(copy.y > map.y && copy.y + copy.height < map.y + map.height, "the hero copy sits beside the map");
     } else {
-      const map = await page.locator("#codenib-hero-map").boundingBox();
+      const map = await page.locator("#codenib-hero-field").boundingBox();
       assert.ok(map.y < 620, "the map should follow a compact mobile introduction");
       assert.ok(card.y > map.y + map.height, "the example follows the map");
     }
     // One repository selector, and every map label keeps its whole name.
     assert.equal(await page.locator(".stage-ready").count(), 0);
     assert.equal(await page.locator('.stage a[href$="/browse"]').count(), 1);
-    for (const tab of await page.locator(".home-map-tab").all()) {
+    for (const tab of await page.locator("#codenib-hero-field .nf-tab").all()) {
       await tab.click();
-      await page.locator("#codenib-hero-map .wg-label").first().waitFor();
-      const labels = await page.locator("#codenib-hero-map .wg-label").allTextContents();
+      await page.locator("#codenib-hero-field .nf-area:not(.is-hidden)").first().waitFor();
+      const labels = await page.locator("#codenib-hero-field .nf-area").allTextContents();
       assert.ok(labels.length && labels.every(label => !label.includes("…")), "map labels must not be cut");
     }
-    await page.locator(".home-map-tab").first().click();
+    await page.locator("#codenib-hero-field .nf-tab").first().click();
     // Every language has its own icon, and the heading counts them. The strip's
     // second copy exists only to make the loop seamless.
     const languages = page.locator('.lang-list:not([aria-hidden="true"]) .lang-item');
