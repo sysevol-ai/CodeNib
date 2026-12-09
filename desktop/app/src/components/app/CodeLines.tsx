@@ -9,6 +9,11 @@ export function CodeLine({ text, lang }: { text: string; lang?: string }) {
   return <span className="hljs" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
+/** Past this many lines, rows go in blocks the browser may skip while they
+ *  are off screen (``.code-chunk``), so a long file scrolls like a short one. */
+const CHUNKED_FROM = 400;
+const CHUNK = 200;
+
 export function CodeLines({
   text,
   start,
@@ -36,21 +41,48 @@ export function CodeLines({
   const lines = useMemo(() => highlightLines(text, file), [text, file]);
   const first = from ?? start;
   const last = to ?? start + lines.length - 1;
+  const shown = lines.slice(first - start, last - start + 1);
+  const marked = useMemo(() => new Set(highlight), [highlight]);
+  const row = (line: string, i: number) => {
+    const n = first + i;
+    return (
+      <span key={n} data-n={n} className={cn("code-row", marked.has(n) && "is-hl", rowClass?.(n))}>
+        {gutter && gutter(n)}
+        <span className="code-n" aria-hidden="true">
+          {n}
+        </span>
+        <span className="code-t" dangerouslySetInnerHTML={{ __html: line }} />
+      </span>
+    );
+  };
+  // A skipped block has no width of its own, so the longest line sets the
+  // width up front: horizontal scrolling does not change as blocks appear.
+  const widest = useMemo(
+    () =>
+      shown.length < CHUNKED_FROM
+        ? 0
+        : text
+            .split("\n")
+            .slice(first - start, last - start + 1)
+            .reduce((w, l) => Math.max(w, l.replace(/\t/g, "    ").length), 0),
+    [text, first, last, start, shown.length],
+  );
+  if (shown.length < CHUNKED_FROM)
+    return (
+      <pre className={cn("code-lines hljs", className)}>
+        <code>{shown.map(row)}</code>
+      </pre>
+    );
+  const chunks: string[][] = [];
+  for (let i = 0; i < shown.length; i += CHUNK) chunks.push(shown.slice(i, i + CHUNK));
   return (
     <pre className={cn("code-lines hljs", className)}>
-      <code>
-        {lines.slice(first - start, last - start + 1).map((line, i) => {
-          const n = first + i;
-          return (
-            <span key={n} data-n={n} className={cn("code-row", highlight.includes(n) && "is-hl", rowClass?.(n))}>
-              {gutter && gutter(n)}
-              <span className="code-n" aria-hidden="true">
-                {n}
-              </span>
-              <span className="code-t" dangerouslySetInnerHTML={{ __html: line }} />
-            </span>
-          );
-        })}
+      <code style={{ minWidth: `max(100%, calc(${widest}ch + 100px))` }}>
+        {chunks.map((rows, c) => (
+          <span key={c} className="code-chunk" style={{ containIntrinsicBlockSize: `auto ${rows.length * 20}px` }}>
+            {rows.map((line, i) => row(line, c * CHUNK + i))}
+          </span>
+        ))}
       </code>
     </pre>
   );
