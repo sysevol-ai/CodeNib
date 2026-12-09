@@ -8,7 +8,7 @@ import { loadMap } from "@/components/MapThumb";
 import type { WikiAreaMap } from "@/lib/api";
 import type { FieldScene } from "@/lib/pointField";
 import { fieldScene, loadRoute } from "@/lib/pointFieldScene";
-import { AppLink } from "@/lib/router";
+import { AppLink, navigate } from "@/lib/router";
 import "./BrowseField.css";
 
 /** The catalog entry the field is showing: a prepared repository or a saved Wiki. */
@@ -83,6 +83,7 @@ export default function BrowseField({ focus }: { focus: FieldFocus | null }) {
         layout="panel"
         scene={missing ? null : scene}
         areaHref={(area) => `${focus?.href ?? "/"}?p=${encodeURIComponent(area)}`}
+        onNavigate={navigate}
         placeholder={missing ? "No code map for this Wiki yet" : null}
         top={
           focus ? (
