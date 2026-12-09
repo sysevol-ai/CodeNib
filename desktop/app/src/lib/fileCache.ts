@@ -67,12 +67,59 @@ export function joinPages(pages: (Source | null | undefined)[]): Source | null {
   return joined;
 }
 
-/** What is kept of a file's first ``upTo`` lines, when every page is. */
+/** The last line a page path asks for. */
+function pageEnd(path: string): number {
+  return Number(/[?&]end=(\d+)/.exec(path)?.[1] ?? 0);
+}
+
+/** A page that stops before the lines it was asked for: the file's end. */
+function isLast(page: Source, path: string): boolean {
+  return page.end_line < pageEnd(path);
+}
+
+/** What is kept of a file's first ``upTo`` lines: every page up to the
+ *  file's end, or nothing. */
 export function cachedSource(key: string, base: string | null, file: string, upTo: number): Source | null {
   const got = files.get(key);
   if (!got || !base) return null;
-  const pages = pagePaths(base, file, upTo).map((path) => got.get(path));
-  return pages.every(Boolean) ? joinPages(pages) : null;
+  const pages: Source[] = [];
+  for (const path of pagePaths(base, file, upTo)) {
+    const page = got.get(path);
+    if (!page) return null;
+    pages.push(page);
+    if (isLast(page, path)) break;
+  }
+  return joinPages(pages);
+}
+
+/** Read a file's pages: the first, then the rest only when the first is
+ *  full. The service answers one request at a time, so the four empty pages
+ *  past a short file's end cost as much as the file (~80 ms). Pages kept in
+ *  ``got`` are reused unless ``again``; a page that fails keeps its old
+ *  copy, or is null. */
+export async function readPages(
+  call: Call,
+  repo: string,
+  got: Map<string, Source>,
+  paths: string[],
+  again: boolean,
+  /** Given the first page when more follow, to show it meanwhile. */
+  onFirst?: (page: Source) => void,
+): Promise<(Source | null)[]> {
+  const one = (path: string): Promise<Source | null> => {
+    const kept = got.get(path);
+    if (kept && !again) return Promise.resolve(kept);
+    return call<Source>(repo, "GET", path)
+      .then((page) => {
+        got.set(path, page);
+        return page;
+      })
+      .catch(() => kept ?? null);
+  };
+  const first = paths[0] ? await one(paths[0]) : null;
+  if (!first || isLast(first, paths[0])) return [first];
+  onFirst?.(first);
+  return [first, ...(await Promise.all(paths.slice(1).map(one)))];
 }
 
 /** Files' histories (repository memory), by their API path. */
@@ -101,14 +148,8 @@ export function prefetchFile(call: Call, repo: string, id: string | undefined, f
   if (cachedSource(key, base, file, WHOLE_LINES) && histories.has(history)) return () => {};
   const timer = window.setTimeout(() => {
     hovering.delete(key);
-    const got = filePages(key);
-    const wanted = pagePaths(base, file, WHOLE_LINES).filter((path) => !got.has(path));
-    void Promise.all(
-      wanted.map((path) =>
-        call<Source>(repo, "GET", path).then((page) => void got.set(path, page)),
-      ),
-    )
-      .then(() => touchFile(key))
+    void readPages(call, repo, filePages(key), pagePaths(base, file, WHOLE_LINES), false)
+      .then((pages) => pages[0] && touchFile(key))
       .catch(() => {});
     if (!histories.has(history))
       void call<MemoryAnswer>(repo, "GET", history)
