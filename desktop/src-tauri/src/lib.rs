@@ -524,8 +524,12 @@ fn announce(app: &AppHandle, path: &str) {
 /// Start the repository's service unless it is running or starting.
 fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
     let state = app.state::<State>();
-    {
-        let backends = state
+    // The check and the claim are one step: two calls at once (the app's
+    // own start and the window asking for the repository it shows) used to
+    // both pass the check and start two services, and the window then held
+    // one's port with the other's session key, every request refused.
+    let generation = {
+        let mut backends = state
             .backends
             .lock()
             .map_err(|_| "app state is unavailable")?;
@@ -534,19 +538,27 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
                 return Ok(());
             }
         }
-    }
-    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    if workbench::parse_key(&config.path).is_some_and(|l| l.host != workbench::Host::Local) {
-        {
-            let mut backends = state
-                .backends
-                .lock()
-                .map_err(|_| "app state is unavailable")?;
-            let mut backend = Backend::stopped();
-            backend.status = Status::Starting;
-            backend.generation = generation;
-            backends.insert(config.path.clone(), backend);
+        let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut backend = Backend::stopped();
+        backend.status = Status::Starting;
+        backend.generation = generation;
+        backends.insert(config.path.clone(), backend);
+        generation
+    };
+    // A start that fails before its service runs gives the slot back.
+    let fail = |error: String| -> Result<(), String> {
+        if let Ok(mut backends) = state.backends.lock() {
+            if let Some(backend) = backends.get_mut(&config.path) {
+                if backend.generation == generation {
+                    backend.status = Status::Failed;
+                    backend.error = error.clone();
+                }
+            }
         }
+        announce(app, &config.path);
+        Err(error)
+    };
+    if workbench::parse_key(&config.path).is_some_and(|l| l.host != workbench::Host::Local) {
         begin_log(&config.path, "codenib wiki (on an SSH host)");
         announce(app, &config.path);
         checkouts::start_remote(app, config, generation);
@@ -554,11 +566,16 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
     }
     let repo = PathBuf::from(&config.path);
     if !repo.is_dir() {
-        return Err(format!("{} is not a folder any more", config.path));
+        return fail(format!("{} is not a folder any more", config.path));
     }
     let search = search_path();
-    let runner = runner(app, &search).ok_or("CodeNib is not available in this app")?;
-    let (port, api_port) = (free_port()?, free_port()?);
+    let Some(runner) = runner(app, &search) else {
+        return fail("CodeNib is not available in this app".to_owned());
+    };
+    let (port, api_port) = match (free_port(), free_port()) {
+        (Ok(port), Ok(api_port)) => (port, api_port),
+        (Err(error), _) | (_, Err(error)) => return fail(error),
+    };
     let mut command = runner.command(&search);
     // Pages are written when the person asks for one, or all of them once
     // they turn on "write all pages" (the API's switch), not at every start.
@@ -575,14 +592,17 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         command.args(["--writer", writer]);
     }
     begin_log(&config.path, &format!("{:?}", command).replace('"', ""));
-    let mut child = command
+    let mut child = match command
         .current_dir(&repo)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|error| format!("could not start CodeNib: {error}"))?;
+    {
+        Ok(child) => child,
+        Err(error) => return fail(format!("could not start CodeNib: {error}")),
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     {
@@ -590,17 +610,23 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
             .backends
             .lock()
             .map_err(|_| "app state is unavailable")?;
-        let mut backend = Backend::stopped();
-        backend.status = Status::Starting;
-        backend.generation = generation;
-        backend.child = Some(child);
-        backend.api_port = api_port;
-        backends.insert(config.path.clone(), backend);
+        match backends.get_mut(&config.path) {
+            // Still this start's slot: the service is its own.
+            Some(backend) if backend.generation == generation => {
+                backend.child = Some(child);
+                backend.api_port = api_port;
+            }
+            // Stopped or started again meanwhile: this service is not wanted.
+            _ => {
+                thread::spawn(move || stop(child));
+                return Ok(());
+            }
+        }
     }
     announce(app, &config.path);
-    watch(app.clone(), config.path.clone(), stdout);
-    watch(app.clone(), config.path.clone(), stderr);
-    supervise(app.clone(), config.path.clone());
+    watch(app.clone(), config.path.clone(), generation, stdout);
+    watch(app.clone(), config.path.clone(), generation, stderr);
+    supervise(app.clone(), config.path.clone(), generation);
     Ok(())
 }
 
@@ -672,7 +698,12 @@ fn append_log(path: &str, line: &str) {
 }
 
 /// Read a service's output: progress lines while it starts, and its address.
-fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<R>) {
+fn watch<R: Read + Send + 'static>(
+    app: AppHandle,
+    path: String,
+    generation: u64,
+    stream: Option<R>,
+) {
     let Some(stream) = stream else { return };
     thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -685,7 +716,12 @@ fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<
             {
                 let state = app.state::<State>();
                 let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(backend) = backends.get_mut(&path) {
+                // Another start's service (stopped, or replaced) never
+                // changes this one's record.
+                if let Some(backend) = backends
+                    .get_mut(&path)
+                    .filter(|backend| backend.generation == generation)
+                {
                     if let Some(key) = ready_url(&line).and_then(session_key) {
                         if backend.status == Status::Starting {
                             backend.session = key.to_owned();
@@ -716,13 +752,16 @@ fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<
 }
 
 /// Notice when a service stops on its own, and say why.
-fn supervise(app: AppHandle, path: String) {
+fn supervise(app: AppHandle, path: String, generation: u64) {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(500));
         let ended = {
             let state = app.state::<State>();
             let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(backend) = backends.get_mut(&path) else {
+            let Some(backend) = backends
+                .get_mut(&path)
+                .filter(|backend| backend.generation == generation)
+            else {
                 return;
             };
             let Some(child) = backend.child.as_mut() else {
@@ -1377,7 +1416,11 @@ fn open_external(url: String) -> Result<(), String> {
 const EDITORS: [(&str, &str, &str); 3] = [
     ("Cursor", "/Applications/Cursor.app", "cursor"),
     ("VS Code", "/Applications/Visual Studio Code.app", "vscode"),
-    ("VS Code Insiders", "/Applications/Visual Studio Code - Insiders.app", "vscode-insiders"),
+    (
+        "VS Code Insiders",
+        "/Applications/Visual Studio Code - Insiders.app",
+        "vscode-insiders",
+    ),
 ];
 
 /// The installed editor a file opens in, if any: its name and URL scheme.
@@ -1405,7 +1448,11 @@ fn url_path(path: &str) -> String {
 /// The URL that opens `path` at `line` in an editor: a file here, or one on
 /// an SSH host through the editor's Remote - SSH.
 fn editor_url(scheme: &str, path: &str, line: u32, alias: Option<&str>) -> String {
-    let at = if line > 0 { format!(":{line}") } else { String::new() };
+    let at = if line > 0 {
+        format!(":{line}")
+    } else {
+        String::new()
+    };
     match alias {
         Some(alias) => format!(
             "{scheme}://vscode-remote/ssh-remote+{}{}{at}",
