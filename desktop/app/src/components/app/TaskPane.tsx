@@ -7,8 +7,10 @@
 import {
   AlertTriangle,
   BookOpen,
+  Check,
   ChevronRight,
   CircleCheck,
+  FileText,
   GitFork,
   GitMerge,
   GitPullRequest,
@@ -26,13 +28,31 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { backend, message } from "@/lib/backend";
-import { agentName, mergedNote, taskNeed, taskTitle, type Task, type TaskEvent } from "@/lib/model";
+import {
+  agentName,
+  ago,
+  flattenPages,
+  mergedNote,
+  taskInput,
+  taskNeed,
+  taskPlace,
+  taskTitle,
+  threadRoot,
+  type Task,
+  type TaskEvent,
+} from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+
+/** "12 h ago", "just now", "yesterday". */
+function since(iso: string): string {
+  const a = ago(iso);
+  return a === "now" ? "just now" : a === "Yesterday" ? "yesterday" : a ? `${a} ago` : "";
+}
 
 const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   read: <BookOpen />,
@@ -376,7 +396,13 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
       <StatusMark status={need} />
       <span className="tl-title">{taskTitle(task, annotations)}</span>
       <span className="tl-sub">
-        {running ? task.progress || `${agentName(task.agent)} is working` : need === "needs" ? "Waiting for your review" : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
+        {running
+          ? task.progress || `${agentName(task.agent)} is working`
+          : need === "needs"
+            ? task.kind === "question"
+              ? `New answer from ${agentName(task.agent)}`
+              : "Waiting for your review"
+            : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
         {running && (
           <>
             {" · "}
@@ -448,6 +474,26 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
+  // Where a question was asked, to go back to it.
+  const place = taskPlace(task, annotations);
+  const pageTitle =
+    place.kind === "page"
+      ? place.page === "" || place.page === "overview"
+        ? "Overview"
+        : ([...(d?.tree?.docs ?? []), ...flattenPages(d?.tree?.pages ?? [])].find((p) => p.id === place.page)?.title ?? place.page)
+      : "";
+  const placeLabel =
+    place.kind === "file" ? `${place.file}${place.line ? `:${place.line}` : ""}` : pageTitle;
+  const openPlace = () =>
+    place.kind === "file"
+      ? go({ kind: "files", repo, page: "", file: place.file, line: place.line })
+      : go({ kind: "page", repo, page: place.page });
+  const markRead = async () => {
+    const first = taskInput(task, annotations);
+    if (!first) return;
+    const root = threadRoot(first, annotations);
+    await act(() => call(repo, "PATCH", repoPath(d, `/annotations/${root.id}`)!, { status: "resolved" }), "Marked as read");
+  };
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
@@ -473,7 +519,27 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     setPending(message);
     setText("");
     setQuote("");
-    const ok = await act(() => call(repo, "POST", `${base}/messages`, { text: message }), `Sent to ${agentName(task.agent)}`);
+    // A change carries on in its worktree; a question is asked again on its
+    // thread, as a reply, which starts a task of its own.
+    const followUp = async () => {
+      const first = taskInput(task, annotations);
+      const notes = repoPath(d, "/annotations");
+      const tasks = repoPath(d, "/tasks");
+      if (!first || !notes || !tasks) throw new Error("This question's thread is not loaded yet");
+      const root = threadRoot(first, annotations);
+      const asked = await call<{ id: string }>(repo, "POST", notes, {
+        kind: "question",
+        text: message,
+        on: first.on,
+        reply_to: root.id,
+      });
+      const next = await call<Task>(repo, "POST", tasks, { annotations: [asked.id], agent: task.agent });
+      go({ kind: "task", repo, task: next.id });
+    };
+    const ok = await act(
+      () => (task.kind === "question" ? followUp() : call(repo, "POST", `${base}/messages`, { text: message })),
+      task.kind === "question" ? `Asked ${agentName(task.agent)}` : `Sent to ${agentName(task.agent)}`,
+    );
     if (!ok) {
       // Give the words back to edit and send again.
       setText(was.text);
@@ -511,9 +577,15 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             ? task.progress || `${agentName(task.agent)} is working`
             : task.error === "stopped by you"
               ? "Stopped"
-              : need === "needs"
-                ? "Waiting for your review"
-                : task.status.replace("_", " ")}
+              : task.kind === "question"
+                ? need === "needs"
+                  ? `New answer from ${agentName(task.agent)}`
+                  : task.status === "done"
+                    ? "Answered"
+                    : task.status.replace("_", " ")
+                : need === "needs"
+                  ? "Waiting for your review"
+                  : task.status.replace("_", " ")}
           {task.status === "running" && (
             <>
               {" · "}
@@ -595,10 +667,16 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           >
             <Textarea
               id={`follow-up-${task.id}`}
-              placeholder={running ? `${agentName(task.agent)} is working…` : `Ask ${agentName(task.agent)} to carry on in this worktree…`}
+              placeholder={
+                running
+                  ? `${agentName(task.agent)} is working…`
+                  : task.kind === "question"
+                    ? `Ask ${agentName(task.agent)} a follow-up…`
+                    : `Ask ${agentName(task.agent)} to carry on in this worktree…`
+              }
               value={text}
               onChange={(e) => setText(e.target.value)}
-              disabled={running || busy || task.kind !== "change"}
+              disabled={running || busy}
               rows={2}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) {
@@ -620,7 +698,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 Stop
               </Button>
             ) : (
-              <Button type="submit" size="sm" disabled={running || busy || !text.trim() || task.kind !== "change"}>
+              <Button type="submit" size="sm" disabled={running || busy || !text.trim()}>
                 Send
               </Button>
             )}
@@ -654,7 +732,30 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </div>
           </section>
         )}
-        <aside className="tv-side" aria-label="What it changed">
+        <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          {task.kind === "question" && (
+            <section className="tv-files tv-asked">
+              <h3>Asked</h3>
+              <dl className="tv-facts">
+                <dt>Where</dt>
+                <dd>
+                  <button type="button" className="sb-link tv-where" onClick={openPlace} title="Open where it was asked">
+                    {placeLabel}
+                  </button>
+                </dd>
+                <dt>Agent</dt>
+                <dd>{agentName(task.agent)}</dd>
+                <dt>Asked</dt>
+                <dd>{since(task.created)}</dd>
+                {task.finished && task.status === "done" && (
+                  <>
+                    <dt>Answered</dt>
+                    <dd>{since(task.finished)}</dd>
+                  </>
+                )}
+              </dl>
+            </section>
+          )}
           {task.kind === "change" && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>
@@ -705,6 +806,29 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </section>
           )}
           <div className="tv-actions">
+            {task.kind === "question" && need === "needs" && (
+              <Button size="sm" disabled={busy} onClick={() => void markRead()} title="The answer leaves Needs you; the thread stays">
+                <Check />
+                Mark as read
+              </Button>
+            )}
+            {task.kind === "question" && (
+              <Button size="sm" variant="outline" onClick={openPlace}>
+                {place.kind === "file" ? <FileText /> : <BookOpen />}
+                {place.kind === "file" ? "Open the file" : "Open the page"}
+              </Button>
+            )}
+            {task.kind === "question" && !running && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setNewTask({ repo })}
+                title="Start a change task, for the agent to act on the answer"
+              >
+                <PencilLine />
+                Have the agent change something
+              </Button>
+            )}
             {task.status === "needs_review" && (
               <>
                 <Button
