@@ -432,15 +432,17 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
-  const act = async (work: () => Promise<unknown>, done: string) => {
-    if (busy) return;
+  const act = async (work: () => Promise<unknown>, done: string): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     try {
       await work();
       toast(done);
       await after();
+      return true;
     } catch (e) {
       toast.error(message(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -653,8 +655,25 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 <Button size="sm" variant="outline" onClick={() => go({ kind: "review", repo, task: task.id })}>
                   Review the change
                 </Button>
+                {parentTask?.status === "needs_review" && parentTask.worktree && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    title="Merge this fork into the change it was forked from, which then holds both"
+                    onClick={() =>
+                      void act(
+                        () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
+                        "Merged into the change it was forked from",
+                      ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
+                    }
+                  >
+                    <GitMerge />
+                    Merge into the parent change
+                  </Button>
+                )}
                 <Button
                   size="sm"
+                  variant={parentTask?.status === "needs_review" ? "outline" : "default"}
                   disabled={busy}
                   onClick={() =>
                     void act(

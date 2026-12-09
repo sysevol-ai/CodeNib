@@ -66,7 +66,7 @@ log = logging.getLogger(__name__)
 PagesCiting = Callable[[Dict[str, List[Tuple[int, int]]]], List[Dict[str, Any]]]
 DISPATCHABLE = ("draft", "failed", "rejected")
 #: How ``accept`` finishes a change; ``apply`` is the default.
-ACCEPT_MODES = ("apply", "merge", "pull_request")
+ACCEPT_MODES = ("apply", "merge", "pull_request", "parent")
 WORKTREES_ENV = "CODENIB_TASK_WORKTREES"
 _EXCLUDE = ":(exclude).codenib"
 _MAX_PATCH_BYTES = 2_000_000
@@ -1501,6 +1501,70 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         )
 
 
+def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
+    tasks = TaskStore(repo, state)
+    with tasks.lock:
+        task = tasks.get(task_id)
+        if not task.parent:
+            raise AnnotationError("this change was not forked from another")
+        every = _ready_to_finish(repo, task, state)
+        parent = tasks.get(task.parent)
+        into = own_worktree(repo, parent)
+        if parent.status in ("queued", "running"):
+            raise FinishConflict("The change it was forked from is still running")
+        if parent.status != "needs_review" or into is None or not into.is_dir():
+            raise FinishConflict(
+                "The change it was forked from is finished or its worktree is "
+                "gone; merge this one into your branch instead"
+            )
+        base = parent.base if _SHA.match(parent.base or "") else ""
+        base = base or str(parent.diff.get("base") or "")
+        if not _SHA.match(base):
+            raise FinishConflict("The change it was forked from has no base commit")
+        worktree = own_worktree(repo, task)
+        if worktree is not None and worktree.is_dir():
+            _commit_all(worktree, _title(repo, task, state))
+        _commit_all(into, _title(repo, parent, state))
+        branch = branch_name(task.id)
+        merged = _git_run(into, *_IDENTITY, "merge", "--no-edit", branch)
+        if merged.returncode != 0:
+            if (
+                _git_run(into, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode
+                == 0
+            ):
+                _git_run(into, "merge", "--abort")
+            raise FinishConflict(
+                f"Merging {branch} into the change it was forked from failed: "
+                f"{_last_line(merged)}. Nothing was changed."
+            )
+        # The parent now holds both: its diff, and what it reaches, again.
+        found = _diff(into, base)
+        run_dir = tasks.run_dir(parent.id)
+        diff = {
+            k: v for k, v in parent.diff.items() if k not in ("turn", "files", "stat")
+        }
+        if found:
+            (run_dir / "diff.patch").write_text(found.pop("patch"), encoding="utf-8")
+            found.pop("ranges", None)
+            diff.update(found)
+        tasks.update(parent.id, diff=diff)
+        changes = _close_change(repo, task, "applied", state)
+        if _git_run(repo, "branch", "-D", branch).returncode == 0:
+            changes["branch"] = ""
+        return tasks.update(
+            task.id,
+            status="done",
+            finished=utc_now(),
+            diff={
+                **task.diff,
+                "accepted": every,
+                "rejected": [],
+                "merged_into": branch_name(parent.id),
+            },
+            **changes,
+        )
+
+
 def _merge_into_empty(
     repo: Path,
     task: Task,
@@ -1654,6 +1718,9 @@ def accept(
       the branch into the checkout's current branch with ``--no-ff``, then
       remove the worktree and the merged branch. A dirty checkout or a
       conflict raises ``FinishConflict`` and changes nothing.
+    - ``parent``: for a fork, merge its branch into the change it was forked
+      from, in that change's worktree; the parent then waits for review with
+      both, and the fork is closed. A conflict changes nothing.
     - ``pull_request``: commit, push the branch to ``origin`` and open a pull
       request with ``gh`` (else record GitHub's compare page). The worktree
       and the branch stay, so a follow-up can update the pull request.
@@ -1674,6 +1741,8 @@ def accept(
         )
     if mode == "merge":
         return _merge(repo, task_id, state)
+    if mode == "parent":
+        return _merge_into_parent(repo, task_id, state)
     return _pull_request(repo, task_id, state)
 
 
