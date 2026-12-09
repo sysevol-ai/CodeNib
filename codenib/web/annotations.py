@@ -515,9 +515,25 @@ def _pages_citing(
                 docs = [{**d, "doc": True} for d in _access.doc_links(repo_id)]
             except Exception:  # noqa: BLE001 - the Wiki's pages still count
                 log.exception("could not read the doc links of %s", repo_id)
+        # A doc is often a page already, citing only itself: its links to
+        # code join that page rather than being dropped as a second copy.
         pages = list(_access.pages(repo_id))
-        listed = {page.get("id") for page in pages}
-        for page in [*pages, *(d for d in docs if d.get("id") not in listed)]:
+        at = {page.get("id"): n for n, page in enumerate(pages)}
+        for doc in docs:
+            n = at.get(doc.get("id"))
+            if n is None:
+                pages.append(doc)
+                continue
+            page = pages[n]
+            pages[n] = {
+                **page,
+                "doc": True,
+                "citations": [
+                    *(page.get("citations") or []),
+                    *(doc.get("citations") or []),
+                ],
+            }
+        for page in pages:
             hits = set()
             sections: List[str] = []
             # A design's planned file the change wrote: the page it builds.

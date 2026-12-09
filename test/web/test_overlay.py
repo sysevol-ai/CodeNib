@@ -233,7 +233,16 @@ def test_a_change_reaches_the_docs_that_link_to_its_lines(
         routes.RepoAccess(
             repo=lambda repo_id: (Path("."), "t/linkrot"),
             page=lambda repo_id, page_id: None,
-            pages=lambda repo_id: [],
+            # The doc is a page too, citing only itself, as the app lists it.
+            pages=lambda repo_id: [
+                {
+                    "id": "doc--docs-guide",
+                    "title": "Guide",
+                    "citations": [
+                        {"file": "docs/guide.md", "start_line": 1, "end_line": 10**9}
+                    ],
+                }
+            ],
             doc_links=lambda repo_id: [guide],
         ),
     )

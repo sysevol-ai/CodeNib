@@ -121,3 +121,43 @@ def test_no_default_branch_is_said_plainly(tmp_path):
     assert default_branch(str(tmp_path)) is None
     with pytest.raises(UncommittedError, match="No default branch"):
         branch_changes(str(tmp_path))
+
+
+def test_docs_reached_by_the_person_s_own_edits(monkeypatch, repo):
+    from pathlib import Path
+
+    import codenib.web.annotations as routes
+
+    guide = {
+        "id": "doc--guide",
+        "title": "Guide",
+        "citations": [
+            {
+                "file": "scripts/build_book.py",
+                "start_line": 2,
+                "end_line": 2,
+                "type": "doc_link",
+                "section": "building",
+            }
+        ],
+    }
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(repo))
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (Path(repo), "t/r"),
+            page=lambda repo_id, page_id: None,
+            pages=lambda repo_id: [{"id": "overview", "citations": []}],
+            doc_links=lambda repo_id: [guide],
+        ),
+    )
+    client = TestClient(web_app.app)
+    url = "/api/repos/r/uncommitted/docs"
+    assert client.get(url).json() == {"docs": []}
+
+    (repo / "scripts" / "build_book.py").write_text("def build():\n    return 3\n")
+
+    docs = client.get(url).json()["docs"]
+    assert [(d["id"], d["sections"]) for d in docs] == [("doc--guide", ["building"])]
