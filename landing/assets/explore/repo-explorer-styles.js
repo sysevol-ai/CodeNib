@@ -43,7 +43,8 @@ button:focus-visible, a:focus-visible, .source-scroll:focus-visible { outline: 2
 .edge:hover .edge-line, .edge[aria-pressed="true"] .edge-line { color: color-mix(in srgb, var(--area) 62%, #fff); }
 .node { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; align-items: center; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 .ring { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--explore-code-bg, #fff); box-shadow: inset 0 0 0 1.5px var(--area); color: var(--text-primary, #0f172a); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; transition: background-color .2s, color .2s; }
-.call { min-width: 0; color: var(--text-primary, #0f172a); font-size: 15px; font-weight: 600; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+/* As wide as its name, not its column: the landing line starts where the name ends. */
+.call { justify-self: start; min-width: 0; color: var(--text-primary, #0f172a); font-size: 15px; font-weight: 600; line-height: 22px; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .node-title { grid-column: 2; color: var(--text-secondary, #64748b); font-size: 13px; line-height: 18px; }
 .node:hover .call { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--area) 60%, transparent); text-underline-offset: 4px; }
 .node[aria-pressed="true"] .ring { background: var(--area); color: #111214; }

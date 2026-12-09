@@ -309,6 +309,21 @@ h1 .dim, h2 .dim { display: block; color: var(--ink-3); }
 .sim-note code { font-family: "Geist Mono", ui-monospace, monospace; font-size: 0.94em; color: var(--ink); }
 .thread-sim .preview-caption { padding-inline: clamp(16px, 1.6vw, 24px); }
 .sim-say { min-height: 4.4em; padding: 16px clamp(16px, 1.6vw, 24px); border-top: 1px solid var(--line); color: var(--ink); font-size: 14.5px; line-height: 1.5; }
+/* The board sits in the field: points on the homepage's 11px grid and a soft
+   light around it. A record its agent is sent flies to that agent as a point
+   of light (thread-sim.js); two agents told about each other are joined. */
+#threads { overflow-x: clip; }
+.threads-row { position: relative; isolation: isolate; }
+.threads-row::before { content: ""; position: absolute; grid-column: 2; grid-row: 1; inset: -64px -56px; z-index: -1; pointer-events: none; background: radial-gradient(ellipse 46% 42% at 50% 50%, rgba(138, 180, 248, 0.1), transparent 72%), radial-gradient(circle, rgba(154, 160, 166, 0.24) 0.85px, transparent 1.35px) 5.5px 5.5px / 11px 11px; -webkit-mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 76%, transparent 100%); mask-image: radial-gradient(ellipse 52% 54% at 50% 50%, #000 76%, transparent 100%); }
+.thread-sim { position: relative; box-shadow: 0 24px 80px -32px rgba(138, 180, 248, 0.22); }
+.sim-track i.is-new { box-shadow: 0 0 10px 1px rgba(138, 180, 248, 0.5); }
+.js .sim-track i.is-new { animation: sim-unread 2.4s ease-in-out infinite; }
+@keyframes sim-unread { 50% { box-shadow: 0 0 16px 3px rgba(138, 180, 248, 0.72); } }
+.sim-sky { position: absolute; inset: 0; pointer-events: none; }
+.sim-spark { position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: #e8f0fe; box-shadow: 0 0 6px 2px rgba(138, 180, 248, 0.85), 0 0 18px 6px rgba(138, 180, 248, 0.32); }
+.sim-link { position: absolute; width: 1px; transform: translateX(-50%); background: linear-gradient(rgba(138, 180, 248, 0), rgba(138, 180, 248, 0.6) 22%, rgba(138, 180, 248, 0.6) 78%, rgba(138, 180, 248, 0)); opacity: 0; transition: opacity 0.6s ease; }
+.sim-link.is-on { opacity: 1; }
+.sim-link i { position: absolute; left: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 3px rgba(138, 180, 248, 0.8); opacity: 0; }
 
 /* The result in two numbers, one step brighter than the page. The article has the diagram. */
 .proof-band { padding-block: var(--section-lg); border-block: 1px solid var(--line); background: var(--subtle); }
@@ -439,6 +454,7 @@ body > footer { border-top: 1px solid var(--line); }
   .example-tasks { grid-template-columns: minmax(0, 1fr); margin-top: 24px; }
   .terminal-setup { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
   .threads-row { grid-template-columns: minmax(0, 1fr); row-gap: 28px; }
+  .threads-row::before { grid-column: 1; grid-row: 2; inset: -40px -24px; }
   .sim-bar { flex-wrap: wrap; }
   .sim-status { order: 3; flex-basis: 100%; margin-left: 0; text-align: left; }
   .sim-toggle { margin-left: auto; }
@@ -484,6 +500,7 @@ body > footer { border-top: 1px solid var(--line); }
   .replay-controls, .lang-toggle { display: none; }
   .questions-list summary::after { transition: none; }
   .lang-track { width: auto; animation: none; }
+  .js .sim-track i.is-new { animation: none; }
   /* Without motion the languages are a grid, in even columns from the left. */
   .lang-track { display: block; }
   .lang-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
@@ -858,6 +875,7 @@ codenib codegraph init /path/to/your/repo</code></pre>
 <script type="module" src="assets/fill-headings.js"></script>
 <script type="module" src="assets/results-figures.js"></script>
 <script type="module" src="assets/demos/agent-replay.js"></script>
+<script type="module" src="assets/demos/caller-light.js"></script>
 <script type="module" src="assets/demos/thread-sim.js"></script>
 
 <footer>
