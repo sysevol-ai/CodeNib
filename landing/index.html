@@ -128,6 +128,17 @@ body > header {
   column-gap: var(--column-gap); align-items: stretch;
   padding-block: clamp(32px, 4vw, 56px) var(--section);
 }
+/* Headings fill in word by word as they scroll in (assets/fill-headings.js). */
+.fill-word { color: color-mix(in srgb, currentColor calc(var(--f, 1) * 100%), #2e3134); text-shadow: 0 0 calc(18px * var(--f, 1) * (1 - var(--f, 1))) rgba(232, 234, 237, 0.45); }
+/* The field hero: the canvas spans the hero, the copy sits over its left column. */
+.field-hero { position: relative; min-height: clamp(640px, calc(100svh - 64px), 900px); display: flex; }
+.field-row { z-index: 1; pointer-events: none; padding-block: clamp(32px, 4vw, 56px); }
+.field-row .stage-intro { pointer-events: auto; }
+.field-row .stage-intro::before { content: ""; position: absolute; z-index: -1; inset: -40px -60px; background: radial-gradient(closest-side, rgba(18, 19, 21, 0.72), rgba(18, 19, 21, 0)); pointer-events: none; }
+.field-row .stage-intro { position: relative; }
+.field-mount { position: absolute; inset: 0; }
+.field-fallback { height: 100%; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: var(--column-gap); align-items: center; }
+.field-fallback .stage-map-preview { grid-column: 2; margin-top: 0; }
 /* The copy is shorter than the map, so it sits level with the map's middle. */
 .stage-intro { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 .stage-intro h1 { margin: 0 0 20px; color: #fff; font-size: clamp(2.5rem, 4.4vw, 4.25rem); font-weight: 570; line-height: 1.04; letter-spacing: -0.04em; text-wrap: balance; }
@@ -405,6 +416,10 @@ body > footer { border-top: 1px solid var(--line); }
   .nav { gap: 16px; }
   .nav a.gh { display: none; }
   .stage-row { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
+  .field-hero { display: block; min-height: 0; }
+  .field-row { padding-bottom: 8px; }
+  .field-mount { position: relative; inset: auto; min-height: 680px; }
+  .field-fallback { display: block; padding-top: 8px; }
   .section-head { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
   .example-tasks { grid-template-columns: minmax(0, 1fr); margin-top: 24px; }
   .terminal-setup { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
@@ -485,22 +500,26 @@ body > footer { border-top: 1px solid var(--line); }
   <!-- The existing, source-pinned Requests example is the first experience.
        Its evidence is bundled locally; following a Wiki link is explicit. -->
   <div class="stage">
-    <div class="wrap stage-row">
-      <div class="stage-intro">
-        <div class="stage-copy">
-          <h1>Understand unfamiliar code <span class="dim">with evidence.</span></h1>
-          <p class="stage-sub">Read a Wiki of how a repository works, follow its call paths, and inspect the source behind each explanation.</p>
-          <div class="stage-ctas">
-            <a class="btn btn-primary btn-lg" href="#example-source">Try an example <span aria-hidden="true">→</span></a>
-            <a class="btn btn-ghost btn-lg" href="#get-started">Use with your agent</a>
+    <div class="field-hero">
+      <div class="wrap stage-row field-row">
+        <div class="stage-intro">
+          <div class="stage-copy">
+            <h1>Understand unfamiliar code <span class="dim">with evidence.</span></h1>
+            <p class="stage-sub">Read a Wiki of how a repository works, follow its call paths, and inspect the source behind each explanation.</p>
+            <div class="stage-ctas">
+              <a class="btn btn-primary btn-lg" href="#example-source">Try an example <span aria-hidden="true">→</span></a>
+              <a class="btn btn-ghost btn-lg" href="#get-started">Use with your agent</a>
+            </div>
+            <p class="stage-note">No account or API key needed for the example.</p>
           </div>
-          <p class="stage-note">No account or API key needed for the example.</p>
         </div>
       </div>
-      <!-- The map's data is captured at build time (web/scripts/capture-landing-maps.mjs),
-           so this page makes no request to the demo. -->
-      <div id="codenib-hero-map" class="stage-map" data-demo="https://demo.codenib.ai">
-        <a class="stage-map-preview" href="https://demo.codenib.ai/psf__requests"><img src="assets/explore/requests-map.png" width="1104" height="779" alt="A map of the psf/requests Wiki: pages as coloured nodes, joined by the references recorded between its areas."></a>
+      <!-- One point per recorded symbol, from maps captured at build time
+           (web/scripts/capture-landing-maps.mjs): no request to the demo. -->
+      <div id="codenib-hero-field" class="field-mount" data-demo="https://demo.codenib.ai">
+        <div class="wrap field-fallback">
+          <a class="stage-map-preview" href="https://demo.codenib.ai/psf__requests"><img src="assets/explore/requests-map.png" width="1104" height="779" alt="A map of the psf/requests Wiki: pages as coloured nodes, joined by the references recorded between its areas."></a>
+        </div>
       </div>
     </div>
     <section class="example-band" aria-labelledby="example-title">
@@ -813,6 +832,7 @@ codenib codegraph init /path/to/your/repo</code></pre>
 <script type="module" src="assets/explore/repo-explorer.js"></script>
 <script type="module" src="assets/explore/landing-entry.js"></script>
 <script type="module" src="assets/hero-map/hero-map.js"></script>
+<script type="module" src="assets/fill-headings.js"></script>
 <script type="module" src="assets/demos/agent-replay.js"></script>
 <script type="module" src="assets/demos/thread-sim.js"></script>
 
