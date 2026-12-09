@@ -507,7 +507,17 @@ def _pages_citing(
     def find(changed: Dict[str, List[tuple]]) -> List[Dict[str, Any]]:
         assert _access is not None
         found = []
-        for page in _access.pages(repo_id):
+        # The repository's own docs too, by the code their sections link to:
+        # a change there may leave a doc wrong, to update in the same change.
+        docs: List[Dict[str, Any]] = []
+        if _access.doc_links is not None:
+            try:
+                docs = [{**d, "doc": True} for d in _access.doc_links(repo_id)]
+            except Exception:  # noqa: BLE001 - the Wiki's pages still count
+                log.exception("could not read the doc links of %s", repo_id)
+        pages = list(_access.pages(repo_id))
+        listed = {page.get("id") for page in pages}
+        for page in [*pages, *(d for d in docs if d.get("id") not in listed)]:
             hits = set()
             # A design's planned file the change wrote: the page it builds.
             builds = sorted(set(page.get("plans") or ()) & set(changed))
@@ -531,6 +541,7 @@ def _pages_citing(
                         "title": page.get("title"),
                         "files": sorted(hits),
                         **({"builds": builds} if builds else {}),
+                        **({"doc": True} if page.get("doc") else {}),
                     }
                 )
         return found
