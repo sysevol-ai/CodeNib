@@ -13,6 +13,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },
       { keys: ["⌘", "I"], what: "Inbox" },
+      { keys: ["⌥", "⌘", "↓"], what: "Next task (⌥⌘↑ previous)" },
       { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
       { keys: ["⌘", "O"], what: "Add a repository" },
@@ -33,6 +34,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "↩"], what: "Send" },
       { keys: ["Esc"], what: "Close the file, or stop the agent" },
+      { keys: ["⌃", "Tab"], what: "Next file beside the task (⌃⇧Tab previous)" },
     ],
   },
   {

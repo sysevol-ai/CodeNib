@@ -218,6 +218,8 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                   isActive={current === t.id}
                   onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
                   className="sb-task"
+                  data-task={t.id}
+                  data-repo={repo.path}
                   data-stale={live ? undefined : "yes"}
                   data-pinned={isPinned ? "yes" : undefined}
                   data-depth={depth || undefined}
