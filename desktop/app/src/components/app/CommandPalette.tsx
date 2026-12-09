@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  TextSearch,
   Braces,
   ArrowRight,
   FileCode2,
@@ -58,6 +59,24 @@ function Keys({ keys }: { keys?: string[] }) {
 /** ⌘K: pages, files, tasks and commands of the repository in view, ranked
  *  together as a file finder ranks; ⌘P opens it on files alone. On a page,
  *  what matches nothing can be asked of the agent instead. */
+/** A line of the checkout holding the typed words, as /search-text answers it. */
+type TextHit = { file: string; line: number; text: string; column: number };
+
+/** A found line without its indent, the words marked where they start. */
+function FoundLine({ hit, length }: { hit: TextHit; length: number }) {
+  const indent = hit.text.length - hit.text.trimStart().length;
+  const text = hit.text.slice(indent);
+  const at = hit.column - indent;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="match">{text.slice(at, at + length)}</mark>
+      {text.slice(at + length)}
+    </>
+  );
+}
+
 /** A definition the symbol graph recorded, as /symbols answers it. */
 type SymbolHit = { name: string; kind: string; file: string; line: number };
 
@@ -270,6 +289,23 @@ export function CommandPalette() {
       window.clearTimeout(timer);
     };
   }, [q, filesOnly, symbolPath, here, call]);
+  // Lines of the files that hold the words, as an editor's project search.
+  const [textHits, setTextHits] = useState<TextHit[]>([]);
+  const textPath = here ? repoPath(d, "/search-text") : null;
+  useEffect(() => {
+    setTextHits([]);
+    if (filesOnly || q.length < 3 || !textPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ hits: TextHit[] }>(here, "GET", `${textPath}?q=${encodeURIComponent(q)}&limit=30`)
+        .then((r) => live && setTextHits(r.hits ?? []))
+        .catch(() => undefined);
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, textPath, here, call]);
   const shownTasks = new Set(taskHits.map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
@@ -294,7 +330,7 @@ export function CommandPalette() {
       onSelectedChange={setSelected}
     >
       <CommandInput
-        placeholder={filesOnly ? "Go to a file" : "Search pages, files, symbols, tasks and commands"}
+        placeholder={filesOnly ? "Go to a file" : "Search pages, files, symbols, code, tasks and commands"}
         value={query}
         onValueChange={setQuery}
       />
@@ -351,6 +387,25 @@ export function CommandPalette() {
                 </span>
                 <span className="palette-dir">
                   {s.kind} · {s.file}:{s.line}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {textHits.length > 0 && here && (
+          <CommandGroup heading="In files">
+            {textHits.map((h) => (
+              <CommandItem
+                key={`${h.file}:${h.line}`}
+                value={`text ${h.file}:${h.line}`}
+                onSelect={run(() => go({ kind: "files", repo: here, page: "", file: h.file, line: h.line, checkout }))}
+              >
+                <TextSearch />
+                <span className="palette-line">
+                  <FoundLine hit={h} length={q.length} />
+                </span>
+                <span className="palette-dir">
+                  {h.file.split("/").pop()}:{h.line}
                 </span>
               </CommandItem>
             ))}

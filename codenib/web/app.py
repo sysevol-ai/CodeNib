@@ -2705,6 +2705,23 @@ async def threads_overlay(repo_id: str) -> dict:
     return overlay
 
 
+@app.get("/api/repos/{repo_id}/search-text")
+async def search_checkout_text(
+    repo_id: str, request: Request, q: str = "", limit: int = 50
+) -> dict:
+    """Lines of the checkout's files that hold *q*, for the search palette."""
+
+    from .code_search import CodeSearchError, search_text
+
+    _require_local_session(request)
+    try:
+        return await asyncio.to_thread(
+            search_text, _checkout_dir(repo_id), q[:200], limit
+        )
+    except CodeSearchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/repos/{repo_id}/symbols")
 async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
     """Functions, methods and classes whose name matches *q*.
