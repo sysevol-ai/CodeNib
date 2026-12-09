@@ -294,7 +294,11 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
             continue
         if local and task.status == "queued":
             try:
-                _launch(space, task.id, agent_for(task.agent, task.model, task.effort))
+                _launch(
+                    space,
+                    task.id,
+                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
+                )
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
                 log.exception("could not restart waiting task %s", task.id)
@@ -306,7 +310,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 _start(
                     space,
                     task.id,
-                    agent_for(task.agent, task.model, task.effort),
+                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
                     message=RESUME_MESSAGE,
                 )
                 continue
@@ -343,6 +347,8 @@ class TaskIn(BaseModel):
     )
     # How hard the agent thinks; "" for its default.
     effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    # "plan": a change's agent plans first and edits only once told to.
+    mode: Literal["", "plan"] = ""
     # A change request near an open change joins it unless this is set.
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
@@ -722,13 +728,20 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             parent="" if space.hosted else body.parent,
             model="" if space.hosted else body.model,
             effort="" if space.hosted else body.effort,
+            mode="" if space.hosted else body.mode,
         )
         if space.hosted:
             with _running_lock:
                 _hosted_runs.append(time.monotonic())
             _start(space, task.id, agent)
         else:
-            _launch(space, task.id, agent_for(body.agent, body.model, body.effort))
+            _launch(
+                space,
+                task.id,
+                agent_for(
+                    body.agent, body.model, body.effort, plan=task.mode == "plan"
+                ),
+            )
         return task.to_json()
 
     try:
@@ -739,11 +752,23 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise _fail(exc) from exc
 
 
+def _plans(task: Any) -> bool:
+    """A plan-first change whose plan is not written yet: run it again so."""
+
+    return task.mode == "plan" and not task.finished
+
+
 def _route(space: Space, body: TaskIn) -> Optional[dict]:
     """Send one change request to the open change it is near, continuing that
     change's agent session in its worktree; None to make a task of its own."""
 
-    if space.hosted or body.separate or body.parent or len(body.annotations) != 1:
+    if (
+        space.hosted
+        or body.separate
+        or body.parent
+        or body.mode
+        or len(body.annotations) != 1
+    ):
         return None
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:

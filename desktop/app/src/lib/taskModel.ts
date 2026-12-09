@@ -95,3 +95,33 @@ export function modelLabel(model?: string, effort?: string): string {
   if (effort) parts.push(`${effort === "xhigh" ? "extra high" : effort} effort`);
   return parts.join(" · ");
 }
+
+/** How a change starts: editing at once, or with a plan to agree first. */
+export const MODES: { id: "" | "plan"; label: string }[] = [
+  { id: "", label: "Edit at once" },
+  { id: "plan", label: "Plan first" },
+];
+
+const MODE_KEY = "codenib.task-mode";
+
+/** The way changes started last, kept on this Mac. */
+export function taskMode(): "" | "plan" {
+  try {
+    return localStorage.getItem(MODE_KEY) === "plan" ? "plan" : "";
+  } catch {
+    return "";
+  }
+}
+
+export function setTaskMode(mode: string) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // The choice holds for this send only.
+  }
+  for (const l of listeners) l();
+}
+
+export function useTaskMode(): "" | "plan" {
+  return useSyncExternalStore(subscribe, taskMode);
+}

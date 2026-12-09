@@ -33,6 +33,7 @@ import {
   ago,
   flattenPages,
   mergedNote,
+  planWaits,
   taskInput,
   taskNeed,
   taskPlace,
@@ -42,6 +43,9 @@ import {
   type TaskEvent,
 } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+
+/** The message that tells a plan-first change to carry out its plan. */
+const GO_AHEAD = "Go ahead: carry out the plan as you wrote it.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
@@ -640,9 +644,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   : task.status === "done"
                     ? "Answered"
                     : task.status.replace("_", " ")
-                : need === "needs"
-                  ? "Waiting for your review"
-                  : task.status.replace("_", " ")}
+                : planWaits(task)
+                  ? `Plan from ${agentName(task.agent)}: go ahead, or say what to change`
+                  : need === "needs"
+                    ? "Waiting for your review"
+                    : task.status.replace("_", " ")}
           {task.status === "running" && (
             <>
               {" · "}
@@ -958,6 +964,22 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </section>
           )}
           <div className="tv-actions">
+            {planWaits(task) && !running && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void act(
+                    () => call(repo, "POST", `${base}/messages`, { text: GO_AHEAD }),
+                    `${agentName(task.agent)} is carrying out the plan`,
+                  )
+                }
+                title="The agent changes the code as its plan says, in its worktree"
+              >
+                <Check />
+                Carry out the plan
+              </Button>
+            )}
             {task.kind === "question" && need === "needs" && (
               <Button size="sm" disabled={busy} onClick={() => void markRead()} title="The answer leaves Needs you; the thread stays">
                 <Check />

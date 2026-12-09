@@ -629,3 +629,22 @@ def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
     task = client.post(url, json={"annotations": ids, "effort": "high"})
     assert task.status_code == 200, task.text
     assert _wait(client, task.json()["id"])["effort"] == "high"
+
+
+def test_a_change_can_ask_for_a_plan_first(client: TestClient) -> None:
+    def ask(kind: str) -> str:
+        return client.post(
+            "/api/repos/calc/annotations",
+            json={"kind": kind, "text": "Fix add", "on": {"page": "math"}},
+        ).json()["id"]
+
+    url = "/api/repos/calc/tasks"
+    bad = client.post(url, json={"annotations": [ask("change")], "mode": "yolo"})
+    assert bad.status_code == 422
+    planned = client.post(url, json={"annotations": [ask("change")], "mode": "plan"})
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["mode"] == "plan"
+    question = client.post(url, json={"annotations": [ask("question")], "mode": "plan"})
+    assert question.json()["mode"] == ""
+    _wait(client, planned.json()["id"])
+    _wait(client, question.json()["id"])

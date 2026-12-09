@@ -9,7 +9,7 @@ import { matchFiles } from "@/lib/fileMatch";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { taskEffort, taskModel } from "@/lib/taskModel";
+import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { agentProblem } from "./WikiView";
 
@@ -106,6 +106,7 @@ export function NewTaskDialog() {
         agent: taskAgent,
         model: taskModel(taskAgent),
         effort: taskEffort(taskAgent),
+        mode: asking === "change" ? taskMode() : "",
         separate: true,
         ...(parent ? { parent: parent.id } : {}),
       });
@@ -258,7 +259,7 @@ export function NewTaskDialog() {
                 );
               })}
             </span>{" "}
-            <ModelPick agent={taskAgent} />
+            <ModelPick agent={taskAgent} change={asking === "change"} />
           </span>
           <Button variant="ghost" size="sm" onClick={() => setNewTask(null)} disabled={busy}>
             Cancel

@@ -194,3 +194,26 @@ def test_a_task_s_effort_reaches_the_agent(fake_codex: Path, tmp_path: Path):
 
     argv = json.loads(fake_codex.read_text())["argv"]
     assert 'model_reasoning_effort="low"' in argv
+
+
+def test_a_plan_first_turn_only_reads(fake_codex: Path, tmp_path: Path):
+    plain = ClaudeCode()._argv(system="Be brief.", schema=None, edit=True)
+    claude = ClaudeCode(plan=True)._argv(system="Be brief.", schema=None, edit=True)
+    assert "--permission-mode" in plain and "--permission-mode" not in claude
+    assert claude[claude.index("--tools") + 1] == agents.READ_TOOLS
+    system = claude[claude.index("--append-system-prompt") + 1]
+    assert system.startswith("Be brief.") and agents.PLAN_FIRST in system
+    assert agent_for("claude-code", plan=True).plan is True
+
+    agent_for("codex", plan=True).run(
+        "Clearer error",
+        cwd=tmp_path,
+        system="",
+        schema=SCHEMA,
+        edit=True,
+        log_dir=tmp_path / "log",
+    )
+
+    call = json.loads(fake_codex.read_text())
+    assert call["argv"][call["argv"].index("--sandbox") + 1] == "read-only"
+    assert agents.PLAN_FIRST in call["prompt"]
