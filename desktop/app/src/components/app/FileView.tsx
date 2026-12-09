@@ -7,7 +7,7 @@ import { fileThreadRoots, taskNeed, type Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
-import { FileEditor, type Draft } from "./FileEditor";
+import { FileEditor, type Draft, type LineComment } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
 import { Markdown } from "./markdown";
@@ -409,6 +409,26 @@ function MarkdownFile({ repo, file }: { repo: string; file: string }) {
 export function FileView({ repo, file, line }: { repo: string; file: string; line?: number }) {
   const { data, call, go, loadFiles } = useStore();
   const d = data[repo];
+  const annotate = useAnnotate(repo);
+  /** Comments typed in the editor's comment mode: one change request with
+   *  all of them, or each kept as a note on its line. */
+  const sendComments = async (comments: LineComment[], want: "change" | "note") => {
+    if (want === "note") {
+      for (const c of comments)
+        await annotate("note", c.text, { path: file, start_line: c.line, end_line: c.line, quote: c.quote.slice(0, 400) });
+      toast(`Saved ${comments.length} ${comments.length === 1 ? "note" : "notes"} on ${file.split("/").pop()}`);
+      return;
+    }
+    const lines = comments.map((c) => c.line);
+    const text = comments.map((c) => `Line ${c.line} (\`${c.quote.trim().slice(0, 80)}\`): ${c.text}`).join("\n");
+    await annotate("change", `Comments on ${file}:\n${text}`, {
+      path: file,
+      start_line: Math.min(...lines),
+      end_line: Math.max(...lines),
+      quote: comments.map((c) => c.quote).join("\n").slice(0, 400),
+    });
+    toast(`Sent ${comments.length} ${comments.length === 1 ? "comment" : "comments"}. Review the change from the Inbox.`);
+  };
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
   const [upTo, setUpTo] = useState(() => Math.max(PAGE, (line ?? 0) + 200));
@@ -678,6 +698,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           file={file}
           draft={draft}
           blame={blameAt}
+          onComments={sendComments}
           onPick={({ want, ...p }) => {
             setPick(p);
             setAskNow(want);

@@ -10,7 +10,7 @@ import {
   type LanguageSupport,
 } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, Text } from "@codemirror/state";
+import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, StateEffect, StateField, Text } from "@codemirror/state";
 import {
   crosshairCursor,
   Decoration,
@@ -29,7 +29,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { AlignVerticalJustifyCenter, MessageSquareText, PencilLine, Save, X } from "lucide-react";
+import { AlignVerticalJustifyCenter, MessageSquarePlus, MessageSquareText, NotebookPen, PencilLine, Save, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,123 @@ export type Draft = { base: string; text: string };
 
 /** Lines chosen in the editor, to ask the agent about or have it change. */
 export type EditorPick = { start: number; end: number; quote: string; want: "ask" | "change" };
+
+/** A comment typed under a line in comment mode. */
+export type LineComment = { line: number; quote: string; text: string };
+
+/* ---------- comment mode ----------
+ * As in an agent editor: the file is read-only, a click on a line opens a
+ * comment under it, and the comments go out together. The boxes are plain
+ * DOM inside the editor; their text is mirrored out through `hooks`. */
+
+type CommentHooks = {
+  typed: (line: number, text: string) => void;
+  remove: (line: number) => void;
+  send: () => void;
+};
+const addComment = StateEffect.define<number>();
+const dropComment = StateEffect.define<number>();
+const clearComments = StateEffect.define<null>();
+
+class CommentBox extends WidgetType {
+  constructor(
+    readonly line: number,
+    readonly hooks: CommentHooks,
+  ) {
+    super();
+  }
+  eq(other: CommentBox) {
+    return other.line === this.line;
+  }
+  toDOM() {
+    const box = document.createElement("div");
+    box.className = "fe-comment";
+    box.contentEditable = "false";
+    const head = document.createElement("div");
+    head.className = "fe-comment-head";
+    head.textContent = `Line ${this.line}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "fe-comment-x";
+    remove.title = "Remove this comment";
+    remove.setAttribute("aria-label", `Remove the comment on line ${this.line}`);
+    remove.textContent = "×";
+    remove.onclick = () => this.hooks.remove(this.line);
+    head.append(remove);
+    const area = document.createElement("textarea");
+    area.rows = 2;
+    area.placeholder = "Comment on this line… ⌘↩ sends them all";
+    area.setAttribute("aria-label", `Comment on line ${this.line}`);
+    area.oninput = () => this.hooks.typed(this.line, area.value);
+    area.onkeydown = (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        this.hooks.send();
+      } else if (e.key === "Escape" && !area.value.trim()) {
+        e.preventDefault();
+        this.hooks.remove(this.line);
+      }
+      e.stopPropagation();
+    };
+    box.append(head, area);
+    window.setTimeout(() => area.focus({ preventScroll: true }), 0);
+    return box;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function commentField(hooks: CommentHooks) {
+  return StateField.define<number[]>({
+    create: () => [],
+    update(lines, tr) {
+      for (const e of tr.effects) {
+        if (e.is(addComment) && !lines.includes(e.value)) lines = [...lines, e.value].sort((a, b) => a - b);
+        if (e.is(dropComment)) lines = lines.filter((n) => n !== e.value);
+        if (e.is(clearComments)) lines = [];
+      }
+      return lines;
+    },
+    provide: (field) =>
+      EditorView.decorations.compute([field], (state) =>
+        Decoration.set(
+          state
+            .field(field)
+            .filter((n) => n <= state.doc.lines)
+            .map((n) =>
+              Decoration.widget({ widget: new CommentBox(n, hooks), block: true, side: 1 }).range(state.doc.line(n).to),
+            ),
+        ),
+      ),
+  });
+}
+
+/** In comment mode the file is read-only and a click on a line comments on it. */
+const commentClicks = [
+  EditorState.readOnly.of(true),
+  EditorView.domEventHandlers({
+    mousedown(e, v) {
+      // The line clicked, from its element: coordinates drift once comment
+      // boxes sit above it.
+      const row = (e.target as HTMLElement | null)?.closest?.(".cm-line");
+      const pos = row ? v.posAtDOM(row, 0) : v.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos == null) return false;
+      const line = v.state.doc.lineAt(pos).number;
+      v.dispatch({ effects: addComment.of(line) });
+      // A line already commented on: back to its box.
+      window.setTimeout(
+        () =>
+          v.dom
+            .querySelector<HTMLTextAreaElement>(`textarea[aria-label="Comment on line ${line}"]`)
+            ?.focus({ preventScroll: true }),
+        0,
+      );
+      e.preventDefault();
+      return true;
+    },
+  }),
+];
 
 /** The read view's colours, so a file keeps its look when it is edited. */
 const colours = HighlightStyle.define([
@@ -268,6 +385,7 @@ export function FileEditor({
   draft,
   onClose,
   onPick,
+  onComments,
   blame,
 }: {
   repo: string;
@@ -280,6 +398,8 @@ export function FileEditor({
   onPick?: (pick: EditorPick) => void;
   /** Who last changed a line of the file as read (1-based), once known. */
   blame?: (line: number) => string | null;
+  /** Comments typed in comment mode: one change request, or a note each. */
+  onComments?: (comments: LineComment[], want: "change" | "note") => Promise<void>;
 }) {
   const { data, call } = useStore();
   const d = data[repo];
@@ -291,6 +411,11 @@ export function FileEditor({
   const host = useRef<HTMLDivElement>(null);
   const [centred, setCentred] = useState(() => localStorage.getItem(TYPEWRITER) === "on");
   const centring = useRef(new Compartment());
+  const commentMode = useRef(new Compartment());
+  const [commenting, setCommenting] = useState(false);
+  const [commentLines, setCommentLines] = useState<number[]>([]);
+  const commentText = useRef(new Map<number, string>());
+  const [sending, setSending] = useState(false);
   const view = useRef<EditorView | null>(null);
   // The latest handlers, for keys and listeners bound once with the editor.
   const act = useRef({
@@ -298,6 +423,9 @@ export function FileEditor({
     close: () => {},
     offer: (_v: EditorView) => {},
     blame: undefined as ((line: number) => string | null) | undefined,
+    commenting: false,
+    stopCommenting: () => {},
+    sendComments: () => {},
   });
 
   useEffect(() => {
@@ -324,6 +452,15 @@ export function FileEditor({
     const start = draft && draft.base === opened ? draft.text : opened;
     const language = new Compartment();
     const origin = Text.of(opened.split("\n"));
+    const comments = commentField({
+      typed: (line, text) => commentText.current.set(line, text),
+      remove: (line) => {
+        commentText.current.delete(line);
+        view.current?.dispatch({ effects: dropComment.of(line) });
+        view.current?.focus();
+      },
+      send: () => act.current.sendComments(),
+    });
     const keys = keymap.of([
       { key: "Mod-s", preventDefault: true, run: () => (act.current.save(), true) },
       {
@@ -333,6 +470,10 @@ export function FileEditor({
           const sel = v.state.selection;
           if (sel.ranges.length > 1 || !sel.main.empty) {
             v.dispatch({ selection: EditorSelection.single(sel.main.head) });
+            return true;
+          }
+          if (act.current.commenting) {
+            act.current.stopCommenting();
             return true;
           }
           act.current.close();
@@ -372,10 +513,13 @@ export function FileEditor({
           highlightSelectionMatches({ wholeWords: true, minSelectionLength: 2 }),
           search({ top: true }),
           centring.current.of(centred ? typewriter : []),
+          commentMode.current.of([]),
+          comments,
           inlineBlame(origin, start === opened ? ChangeSet.empty(origin.length) : null, (n) => act.current.blame?.(n) ?? null),
           keys,
           look,
           EditorView.updateListener.of((u) => {
+            if (u.startState.field(comments) !== u.state.field(comments)) setCommentLines(u.state.field(comments));
             if (u.docChanged) setChanged(u.state.doc.toString() !== opened);
             if (u.selectionSet || u.docChanged) act.current.offer(u.view);
           }),
@@ -442,7 +586,46 @@ export function FileEditor({
     const now = text();
     onClose(null, opened !== null && now !== opened ? { base: opened, text: now } : undefined);
   };
-  act.current = { save: () => void save(), close, offer, blame };
+  const setMode = (on: boolean) => {
+    setCommenting(on);
+    setChosen(null);
+    view.current?.dispatch({ effects: commentMode.current.reconfigure(on ? commentClicks : []) });
+    if (!on) {
+      commentText.current.clear();
+      view.current?.dispatch({ effects: clearComments.of(null) });
+      view.current?.focus();
+    }
+  };
+  const sendComments = async (want: "change" | "note") => {
+    const v = view.current;
+    if (!v || !onComments || sending) return;
+    const list = commentLines
+      .map((line) => ({
+        line,
+        quote: v.state.doc.line(Math.min(line, v.state.doc.lines)).text,
+        text: (commentText.current.get(line) ?? "").trim(),
+      }))
+      .filter((c) => c.text);
+    if (!list.length) return toast("Type a comment under a line first");
+    setSending(true);
+    try {
+      await onComments(list, want);
+      setMode(false);
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setSending(false);
+    }
+  };
+  act.current = {
+    save: () => void save(),
+    close,
+    offer,
+    blame,
+    commenting,
+    stopCommenting: () => setMode(false),
+    sendComments: () => void sendComments("change"),
+  };
   useEffect(() => {
     view.current?.dispatch({ effects: centring.current.reconfigure(centred ? typewriter : []) });
     try {
@@ -459,10 +642,36 @@ export function FileEditor({
   if (error) return <p className="file-error">{error}</p>;
   if (opened === null) return <p className="file-note-where">Opening the file to edit…</p>;
   return (
-    <section className="file-editor" aria-label={`Editing ${file}`}>
+    <section className="file-editor" data-commenting={commenting ? "yes" : undefined} aria-label={`Editing ${file}`}>
       <header className="fe-head">
-        <span className="fe-state">{changed ? "Edited, not saved" : "No changes yet"}</span>
-        <span className="fe-hint">⌥-click or ⌘D for more cursors · ⌘F find</span>
+        {commenting ? (
+          <>
+            <span className="fe-state">
+              {commentLines.length === 0
+                ? "Click a line to comment on it"
+                : `${commentLines.length} ${commentLines.length === 1 ? "comment" : "comments"}`}
+            </span>
+            <span className="fe-hint">Read-only · Esc to stop</span>
+          </>
+        ) : (
+          <>
+            <span className="fe-state">{changed ? "Edited, not saved" : "No changes yet"}</span>
+            <span className="fe-hint">⌥-click or ⌘D for more cursors · ⌘F find</span>
+          </>
+        )}
+        {onComments && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="fe-toggle"
+            aria-pressed={commenting}
+            title="Comment on lines, then send the comments to the agent together"
+            onClick={() => setMode(!commenting)}
+          >
+            <MessageSquarePlus /> Comment
+          </Button>
+        )}
+        {!commenting && (
         <Button
           size="sm"
           variant="ghost"
@@ -476,13 +685,32 @@ export function FileEditor({
         >
           <AlignVerticalJustifyCenter /> Typewriter
         </Button>
+        )}
         <span className="fe-actions">
+          {commenting && commentLines.length > 0 && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={sending}
+                title="Keep each comment as a note on its line"
+                onClick={() => void sendComments("note")}
+              >
+                <NotebookPen /> Save as notes
+              </Button>
+              <Button size="sm" disabled={sending} onClick={() => void sendComments("change")}>
+                <Send /> Send as a change <Kbd className="kbd-on-primary">⌘↩</Kbd>
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="ghost" onClick={close}>
             <X /> Close <Kbd>Esc</Kbd>
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={saving || !changed}>
-            <Save /> {saving ? "Saving…" : "Save"} <Kbd>⌘S</Kbd>
-          </Button>
+          {!commenting && (
+            <Button size="sm" onClick={() => void save()} disabled={saving || !changed}>
+              <Save /> {saving ? "Saving…" : "Save"} <Kbd>⌘S</Kbd>
+            </Button>
+          )}
         </span>
       </header>
       <div className="fe-body" ref={host}>
