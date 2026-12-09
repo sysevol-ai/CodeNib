@@ -58,6 +58,11 @@ def is_prebuilt_frontend(frontend_dir: Path) -> bool:
     ).is_file()
 
 
+#: How often a starting server is asked whether it is up. A loopback request
+#: costs about a millisecond; at 0.5 s each wait lost up to half a second.
+POLL_SECONDS = 0.05
+
+
 def _wait_for_http(
     url: str,
     process: subprocess.Popen,
@@ -77,7 +82,7 @@ def _wait_for_http(
                     return
         except (OSError, urllib.error.URLError):
             pass
-        time.sleep(0.5)
+        time.sleep(POLL_SECONDS)
     raise RuntimeError(f"timed out waiting for {url}")
 
 
@@ -307,16 +312,8 @@ def launch_local_wiki(
             ],
             env=backend_env,
         )
-        _wait_for_http(
-            f"http://{_loopback_host(api_host)}:{api_port}/api/health",
-            backend,
-        )
-        # Apps that start the Wiki with ``--api-port 0`` read the port here.
-        print(
-            f"CodeNib API is ready: http://{_loopback_host(api_host)}:{api_port}",
-            flush=True,
-        )
-
+        # The frontend needs only the API's address, known already: it starts
+        # while the API loads, not after.
         if prebuilt_frontend:
             frontend_process = subprocess.Popen(
                 [
@@ -350,6 +347,16 @@ def launch_local_wiki(
                 cwd=frontend,
                 env=env,
             )
+        _wait_for_http(
+            f"http://{_loopback_host(api_host)}:{api_port}/api/health",
+            backend,
+        )
+        # Apps that start the Wiki with ``--api-port 0`` read the port here.
+        print(
+            f"CodeNib API is ready: http://{_loopback_host(api_host)}:{api_port}",
+            flush=True,
+        )
+
         public_url = f"http://{_loopback_host(frontend_host)}:{frontend_port}"
         _wait_for_http(public_url, frontend_process)
         repo_url = f"{public_url}/{local.repo_id}"

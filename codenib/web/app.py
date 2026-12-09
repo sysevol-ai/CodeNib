@@ -87,7 +87,6 @@ from .journey_areas import (
     sync_journey_title,
     trim_path_tail,
 )
-from .native_authority import authorize_local_manifest_vector
 from .overview_lead import replace_unfit_lead
 from .ports import argparse_tcp_port
 from .prerender import (
@@ -123,6 +122,17 @@ from .symbol_search import symbol_index
 from .visitor_wikis import router as visitor_wiki_router
 from .walkthroughs import load_walkthroughs, walkthrough_path
 from .worktree import WorktreeFollower
+
+
+def authorize_local_manifest_vector(*args: object, **kwargs: object) -> object:
+    """``native_authority``'s check, imported when a vector view is first
+    authorized: it pulls in the artifact archive code (about a quarter of a
+    second), which a Wiki serving BM25 and the graph never needs."""
+
+    from .native_authority import authorize_local_manifest_vector as authorize
+
+    return authorize(*args, **kwargs)
+
 
 _WIKI_MEDIA_TYPES = {
     ".jpeg": "image/jpeg",
