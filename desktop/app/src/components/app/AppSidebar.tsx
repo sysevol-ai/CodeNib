@@ -344,7 +344,7 @@ function RepoWiki({ repo }: { repo: RepoView }) {
 }
 
 function RepoTree({ repo }: { repo: RepoView }) {
-  const { data, view, open, lines, restart, setNewTask } = useStore();
+  const { data, view, go, open, lines, restart, setNewTask } = useStore();
   const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
   // Open when it has threads to show, as an agent workspace lists every
@@ -353,9 +353,14 @@ function RepoTree({ repo }: { repo: RepoView }) {
   const tasks = d?.notes?.tasks ?? [];
   const annotations = d?.notes?.annotations ?? [];
   const needs = tasks.filter((t) => taskNeed(t, annotations) === "needs").length;
+  // Opening a repository shows it, as a project opens in an editor: its
+  // README (or first page) fills the main area, with "Opening…" and its
+  // progress there while the service starts.
   const toggle = (next: boolean) => {
     setExpanded(next);
-    if (next) open(repo.path);
+    if (!next) return;
+    open(repo.path);
+    if (!isHere) go({ kind: "page", repo: repo.path, page: "" });
   };
 
   return (
