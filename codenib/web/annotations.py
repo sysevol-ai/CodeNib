@@ -898,6 +898,80 @@ async def get_task_file(
     return await asyncio.to_thread(_read_in_worktree, Path(task.worktree), path)
 
 
+RUN_SECONDS = 120
+RUN_BYTES = 100_000
+
+
+class RunIn(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)
+
+
+def _run_in_worktree(worktree: Path, command: str) -> dict:
+    """``command`` in the person's login shell, in the change's worktree: its
+    exit code and output (the last RUN_BYTES of it), stopped after
+    RUN_SECONDS."""
+
+    shell = os.environ.get("SHELL") or "/bin/sh"
+    if not Path(shell).is_file():
+        shell = "/bin/sh"
+    started = time.monotonic()
+    process = subprocess.Popen(
+        [shell, "-lc", command],
+        cwd=worktree,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    timed_out = False
+    try:
+        raw, _ = process.communicate(timeout=RUN_SECONDS)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(process.pid, 9)
+        except OSError:
+            process.kill()
+        raw, _ = process.communicate()
+    truncated = len(raw) > RUN_BYTES
+    output = raw[-RUN_BYTES:].decode("utf-8", errors="replace")
+    return {
+        "command": command,
+        "exit": process.returncode,
+        "output": output,
+        "truncated": truncated,
+        "timed_out": timed_out,
+        "seconds": round(time.monotonic() - started, 2),
+    }
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/run")
+async def run_in_task(
+    repo_id: str, task_id: str, body: RunIn, request: Request
+) -> dict:
+    """Run a shell command in the change's worktree, as Delta's ``!command``:
+    on this machine only, and not while the agent is editing there."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Commands run only in the app on your machine"
+        )
+    try:
+        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not task.worktree or not Path(task.worktree).is_dir():
+        raise HTTPException(
+            status_code=404, detail="This change no longer has a worktree"
+        )
+    if task.status in ("queued", "running"):
+        raise HTTPException(
+            status_code=409, detail="The agent is working in this worktree"
+        )
+    return await asyncio.to_thread(_run_in_worktree, Path(task.worktree), body.command)
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/patch")
 async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Response:
     """The change, without discarded hunks, as a file for ``git apply``."""

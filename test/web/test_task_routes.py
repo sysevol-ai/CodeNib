@@ -613,6 +613,33 @@ def test_a_file_reads_as_the_change_left_it(client: TestClient, repo: Path) -> N
     assert gone.status_code == 404
 
 
+def test_a_command_runs_in_the_change_s_worktree(
+    client: TestClient, repo: Path, monkeypatch
+) -> None:
+    import codenib.web.annotations as routes
+
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    done = _run(client)
+    url = f"/api/repos/calc/tasks/{done['id']}/run"
+
+    ran = client.post(url, json={"command": "pwd; grep -c 'a + b' calc.py"})
+
+    assert ran.status_code == 200, ran.text
+    body = ran.json()
+    assert body["exit"] == 0 and not body["timed_out"]
+    lines = body["output"].split()
+    assert Path(lines[0]).resolve() == Path(done["worktree"]).resolve()
+    assert lines[1] == "1"
+    failed = client.post(url, json={"command": "echo oops >&2; exit 3"}).json()
+    assert failed["exit"] == 3 and failed["output"].strip() == "oops"
+    assert client.post(url, json={"command": ""}).status_code == 422
+    monkeypatch.setattr(routes, "RUN_SECONDS", 0.5)
+    slow = client.post(url, json={"command": "sleep 5"}).json()
+    assert slow["timed_out"] and slow["seconds"] < 4
+    client.post(f"/api/repos/calc/tasks/{done['id']}/reject", json={})
+    assert client.post(url, json={"command": "pwd"}).status_code == 404
+
+
 def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
     annotation = client.post(
         "/api/repos/calc/annotations",
