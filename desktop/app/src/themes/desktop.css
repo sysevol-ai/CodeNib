@@ -789,7 +789,7 @@ button.sb-service:hover {
 }
 
 .sb-dot[data-ok="yes"] {
-  background: #22a06b;
+  background: var(--ok);
 }
 
 .sb-service-sub.is-failed {
@@ -1058,15 +1058,15 @@ button.sb-service:hover {
 }
 
 ::highlight(note-anchor) {
-  background-color: color-mix(in oklab, #f5c542 32%, transparent);
+  background-color: color-mix(in oklab, var(--mark) 32%, transparent);
 }
 
 ::highlight(note-anchor-focus) {
-  background-color: color-mix(in oklab, #f5c542 62%, transparent);
+  background-color: color-mix(in oklab, var(--mark) 62%, transparent);
 }
 
 .note.is-focus {
-  box-shadow: inset 3px 0 0 #e0a800;
+  box-shadow: inset 3px 0 0 var(--mark-line);
 }
 
 /* ---------- a proposed paragraph, beside the one it replaces ---------- */
@@ -1074,8 +1074,8 @@ button.sb-service:hover {
   margin: 0;
   max-width: 720px;
   padding: 8px 14px;
-  border-left: 3px solid #e0a800;
-  background: color-mix(in oklab, #f5c542 12%, var(--sheet));
+  border-left: 3px solid var(--mark-line);
+  background: color-mix(in oklab, var(--mark) 12%, var(--sheet));
   color: var(--ink-2);
   font-size: 15px;
   line-height: 24px;
@@ -1734,7 +1734,7 @@ button.sb-service:hover {
 }
 
 .add-sub[data-ok="yes"] {
-  color: #22a06b;
+  color: var(--ok);
 }
 
 .host-list {

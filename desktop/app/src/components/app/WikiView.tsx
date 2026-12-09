@@ -687,7 +687,9 @@ function RailActions({
 }) {
   return (
     <section className="rail-group rail-actions" aria-label="Notes and questions">
-      <Button size="sm" onClick={() => onCompose("ask")}>
+      {/* Outline, not filled: the page is what you came to read, so its
+          title leads and the margin's action waits beside it. */}
+      <Button size="sm" variant="outline" onClick={() => onCompose("ask")}>
         <MessageCircleQuestion />
         Ask {who} about this page
       </Button>
