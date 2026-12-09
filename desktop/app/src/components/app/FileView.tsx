@@ -299,6 +299,18 @@ function shortDay(iso: string): string {
   return at.toLocaleDateString(undefined, { month: "short", day: "numeric", year });
 }
 
+/** "3 days ago", "1 month ago": how old a line's last change is. */
+function longAgo(iso: string): string {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return "";
+  const days = Math.floor((Date.now() - then) / 86_400_000);
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (days < 1) return "today";
+  if (days < 30) return say(days, "day");
+  if (days < 365) return say(Math.floor(days / 30), "month");
+  return say(Math.floor(days / 365), "year");
+}
+
 /** Who last changed each line of a file, asked when blame is turned on. */
 function useBlame(repo: string, file: string, on: boolean) {
   const { data, call } = useStore();
@@ -399,6 +411,19 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
+  // While the whole file is edited: who last changed the current line.
+  const { blame: lineBlame } = useBlame(repo, file, whole);
+  const blameAt = useMemo(() => {
+    if (!lineBlame || lineBlame.status !== "ready") return undefined;
+    const shaOf = new Map<number, string>();
+    for (const run of lineBlame.runs) for (let n = run.start; n <= run.end; n++) shaOf.set(n, run.sha);
+    return (line: number) => {
+      const c = lineBlame.commits[shaOf.get(line) ?? ""];
+      if (!c) return null;
+      if (c.uncommitted) return "Not committed yet";
+      return `${c.author}, ${longAgo(c.date)}${c.subject ? ` · ${c.subject}` : ""}`;
+    };
+  }, [lineBlame]);
   const card = useRef<HTMLDivElement>(null);
   // A commit chosen in History: turn blame on, and go to its first line.
   const showCommit = (sha: string) => {
@@ -603,6 +628,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           repo={repo}
           file={file}
           draft={draft}
+          blame={blameAt}
           onPick={(p) => {
             setPick(p);
             setAskNow(true);
