@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Braces,
   ArrowRight,
   FileCode2,
   FileText,
@@ -57,6 +58,9 @@ function Keys({ keys }: { keys?: string[] }) {
 /** ⌘K: pages, files, tasks and commands of the repository in view, ranked
  *  together as a file finder ranks; ⌘P opens it on files alone. On a page,
  *  what matches nothing can be asked of the agent instead. */
+/** A definition the symbol graph recorded, as /symbols answers it. */
+type SymbolHit = { name: string; kind: string; file: string; line: number };
+
 interface StepHit {
   task: string;
   seq: number;
@@ -244,6 +248,28 @@ export function CommandPalette() {
       window.clearTimeout(timer);
     };
   }, [q, filesOnly, searchPath, here, call]);
+  // Definitions (functions, classes, methods) whose name matches, from the
+  // symbol graph: as an editor's go-to-symbol, beside the files.
+  const [symbolHits, setSymbolHits] = useState<SymbolHit[]>([]);
+  const symbolPath = here ? repoPath(d, "/symbols") : null;
+  useEffect(() => {
+    setSymbolHits([]);
+    if (filesOnly || q.length < 2 || !symbolPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ available: boolean; symbols: SymbolHit[] }>(
+        here,
+        "GET",
+        `${symbolPath}?q=${encodeURIComponent(q)}&limit=8`,
+      )
+        .then((r) => live && setSymbolHits(r.available ? (r.symbols ?? []) : []))
+        .catch(() => undefined);
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, symbolPath, here, call]);
   const shownTasks = new Set(taskHits.map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
@@ -268,7 +294,7 @@ export function CommandPalette() {
       onSelectedChange={setSelected}
     >
       <CommandInput
-        placeholder={filesOnly ? "Go to a file" : "Search pages, files, tasks and commands"}
+        placeholder={filesOnly ? "Go to a file" : "Search pages, files, symbols, tasks and commands"}
         value={query}
         onValueChange={setQuery}
       />
@@ -307,6 +333,25 @@ export function CommandPalette() {
                   <Marked text={path.split("/").pop() ?? path} query={q} />
                 </span>
                 <span className="palette-dir">{path.split("/").slice(0, -1).join("/")}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {symbolHits.length > 0 && here && (
+          <CommandGroup heading="Symbols">
+            {symbolHits.map((s) => (
+              <CommandItem
+                key={`${s.file}:${s.line}:${s.name}`}
+                value={`symbol ${s.file}:${s.line}:${s.name}`}
+                onSelect={run(() => go({ kind: "files", repo: here, page: "", file: s.file, line: s.line, checkout }))}
+              >
+                <Braces />
+                <span className="palette-file">
+                  <Marked text={s.name} query={q} />
+                </span>
+                <span className="palette-dir">
+                  {s.kind} · {s.file}:{s.line}
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>
