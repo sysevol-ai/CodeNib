@@ -1,4 +1,4 @@
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { highlightLines } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,14 @@ export function CodeLine({ text, lang }: { text: string; lang?: string }) {
  *  are off screen (``.code-chunk``), so a long file scrolls like a short one. */
 const NONE: number[] = [];
 const CHUNKED_FROM = 400;
-const CHUNK = 200;
+const CHUNK = 100;
+/** Past this many lines, a block's rows are made only when it comes near
+ *  the screen (an empty block of the same height stands in until then): a
+ *  long file opens, and takes in more lines, without building every row. */
+const LAZY_FROM = 1000;
+/** The blocks at the top are made at once, so the file shows straight away. */
+const EAGER_BLOCKS = 5;
+const ROW_PX = 20;
 
 /** A long file is coloured in segments of this many lines, the size of a
  *  page the file view fetches, each kept once coloured: a page landing then
@@ -63,9 +70,38 @@ function Row({ line, n, marked, gutter, rowClass }: RowProps & { line: string; n
  *  as they were (their coloured lines are the same strings), so React does
  *  not rebuild thousands of rows each time. */
 const Chunk = memo(
-  function Chunk({ rows, base, ...rest }: RowProps & { rows: string[]; base: number }) {
+  function Chunk({ rows, base, lazy, ...rest }: RowProps & { rows: string[]; base: number; lazy: boolean }) {
+    const ref = useRef<HTMLSpanElement>(null);
+    // Once made, a block stays made: scrolling back costs nothing, and what
+    // was seen stays selectable.
+    const [near, setNear] = useState(!lazy);
+    useEffect(() => {
+      if (near) return;
+      const el = ref.current;
+      if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
+      const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), {
+        root: el.closest("[data-radix-scroll-area-viewport]"),
+        rootMargin: "1500px 0px",
+      });
+      seen.observe(el);
+      return () => seen.disconnect();
+    }, [near]);
+    useEffect(() => {
+      if (!lazy) setNear(true);
+    }, [lazy]);
+    if (!near)
+      return (
+        <span
+          ref={ref}
+          className="code-chunk is-waiting"
+          data-from={base}
+          data-to={base + rows.length - 1}
+          style={{ height: `${rows.length * ROW_PX}px` }}
+          aria-hidden="true"
+        />
+      );
     return (
-      <span className="code-chunk" style={{ containIntrinsicBlockSize: `auto ${rows.length * 20}px` }}>
+      <span ref={ref} className="code-chunk" style={{ containIntrinsicBlockSize: `auto ${rows.length * ROW_PX}px` }}>
         {rows.map((line, i) => (
           <Row key={base + i} line={line} n={base + i} {...rest} />
         ))}
@@ -74,6 +110,7 @@ const Chunk = memo(
   },
   (a, b) =>
     a.base === b.base &&
+    a.lazy === b.lazy &&
     a.marked === b.marked &&
     a.gutter === b.gutter &&
     a.rowClass === b.rowClass &&
@@ -91,6 +128,7 @@ export function CodeLines({
   file,
   gutter,
   rowClass,
+  ready = NONE,
 }: {
   text: string;
   start: number;
@@ -104,6 +142,8 @@ export function CodeLines({
   gutter?: (n: number) => ReactNode;
   /** More classes for one line's row. */
   rowClass?: (n: number) => string | false | undefined;
+  /** Lines that must be on the page at once, such as one to scroll to. */
+  ready?: number[];
 }) {
   const lines = useMemo(() => highlightLong(text, file), [text, file]);
   const first = from ?? start;
@@ -137,7 +177,19 @@ export function CodeLines({
     <pre className={cn("code-lines hljs", className)}>
       <code style={{ minWidth: `max(100%, calc(${widest}ch + 100px))` }}>
         {chunks.map((rows, c) => (
-          <Chunk key={c} rows={rows} base={first + c * CHUNK} marked={marked} gutter={gutter} rowClass={rowClass} />
+          <Chunk
+            key={c}
+            rows={rows}
+            base={first + c * CHUNK}
+            lazy={
+              shown.length >= LAZY_FROM &&
+              c >= EAGER_BLOCKS &&
+              ![...highlight, ...ready].some((n) => n >= first + c * CHUNK && n < first + c * CHUNK + rows.length)
+            }
+            marked={marked}
+            gutter={gutter}
+            rowClass={rowClass}
+          />
         ))}
       </code>
     </pre>

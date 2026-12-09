@@ -510,6 +510,16 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     const timer = window.setTimeout(() => row.classList.remove("is-target"), 1600);
     return () => window.clearTimeout(timer);
   }, [line, source, upTo]);
+  // Lines that must be made at once in a long file: the one to scroll to,
+  // and the first line of the commit picked in the blame column.
+  const focusStart =
+    focus && blame?.status === "ready"
+      ? blame.runs.find((r) => r.sha.startsWith(focus) || focus.startsWith(r.sha))?.start
+      : undefined;
+  const readyLines = useMemo(
+    () => [line, focusStart].filter((n): n is number => typeof n === "number" && n > 0),
+    [line, focusStart],
+  );
   useEffect(() => {
     if (!focus || !blame || blame.status !== "ready") return;
     const run = blame.runs.find((r) => r.sha.startsWith(focus) || focus.startsWith(r.sha));
@@ -767,6 +777,23 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")}
         ref={card}
         onMouseUp={choose}
+        onCopy={(e) => {
+          // A long file makes far blocks only as they come near; a selection
+          // over one that was never shown copies those lines from the file.
+          const sel = window.getSelection();
+          if (!source || !sel || sel.isCollapsed || !card.current?.querySelector(".code-chunk.is-waiting")) return;
+          const a = lineOf(sel.anchorNode);
+          const b = lineOf(sel.focusNode);
+          if (a == null || b == null) return;
+          const [lo, hi] = a < b ? [a, b] : [b, a];
+          const skipped = [...card.current.querySelectorAll<HTMLElement>(".code-chunk.is-waiting")].some(
+            (el) => Number(el.dataset.to) >= lo && Number(el.dataset.from) <= hi,
+          );
+          if (!skipped) return;
+          e.preventDefault();
+          const rows = source.content.split("\n").slice(lo - source.start_line, hi - source.start_line + 1);
+          e.clipboardData.setData("text/plain", rows.join("\n"));
+        }}
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey) {
             e.preventDefault();
@@ -790,6 +817,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
                   from={part.from}
                   to={part.to}
                   highlight={marked}
+                  ready={readyLines}
                   file={file}
                   rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
                   gutter={
