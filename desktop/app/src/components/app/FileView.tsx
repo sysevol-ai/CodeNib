@@ -21,9 +21,22 @@ function lineOf(node: Node | null): number | null {
 
 /** Ask about, or change, the selected lines of a file — or the whole file —
  *  from the code itself. Near requests join one open change (see routing). */
-function FileAsk({ repo, file, pick, onEdit }: { repo: string; file: string; pick: Pick | null; onEdit?: () => void }) {
+function FileAsk({
+  repo,
+  file,
+  pick,
+  onEdit,
+  asking = false,
+}: {
+  repo: string;
+  file: string;
+  pick: Pick | null;
+  onEdit?: () => void;
+  /** Open with the question box ready, as when asked from the editor. */
+  asking?: boolean;
+}) {
   const annotate = useAnnotate(repo);
-  const [kind, setKind] = useState<"ask" | "change" | null>(null);
+  const [kind, setKind] = useState<"ask" | "change" | null>(asking ? "ask" : null);
   const lines = pick ? (pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`) : "this file";
   return (
     <div className="file-ask">
@@ -381,6 +394,8 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [blameOn, setBlameOn] = useState(false);
   // The whole file open to edit.
   const [whole, setWhole] = useState(false);
+  // A pick made in the editor opens the question box at once.
+  const [askNow, setAskNow] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
@@ -423,6 +438,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     const b = lineOf(selection.focusNode);
     if (a == null || b == null) return;
     setPick({ start: Math.min(a, b), end: Math.max(a, b), quote: selection.toString() });
+    setAskNow(false);
   };
 
   useEffect(() => {
@@ -523,7 +539,8 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         repo={repo}
         file={file}
         pick={pick}
-        onEdit={source ? () => setEditing(pick) : undefined}
+        asking={askNow}
+        onEdit={source && !whole ? () => setEditing(pick) : undefined}
       />
       <div className="blame-bar">
         {!whole && (
@@ -586,6 +603,13 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           repo={repo}
           file={file}
           draft={draft}
+          onPick={(p) => {
+            setPick(p);
+            setAskNow(true);
+            window.requestAnimationFrame(() =>
+              document.querySelector(".file-ask")?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+            );
+          }}
           onClose={(saved, left) => {
             setWhole(false);
             setDraft(null);

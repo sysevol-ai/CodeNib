@@ -3811,73 +3811,41 @@ button.sb-service:hover {
 .fe-actions {
   display: flex;
   gap: 6px;
+  margin-left: auto;
 }
 
 .fe-body {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  height: min(70vh, 720px);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.fe-numbers {
-  overflow: hidden;
-  padding: 10px 16px 10px 0;
-  text-align: right;
-  color: var(--muted-ink);
-  user-select: none;
-}
-
-.fe-numbers span {
-  display: block;
-}
-
-.fe-stack {
   position: relative;
-  min-width: 0;
-}
-
-.fe-colour,
-.fe-text {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 10px 16px 10px 0;
-  border: 0;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: 0;
-  tab-size: 4;
-  white-space: pre;
-  overflow: auto;
-  background: transparent;
-}
-
-.fe-colour {
-  color: var(--ink-2);
-  pointer-events: none;
+  height: min(70vh, 720px);
   overflow: hidden;
 }
 
-.fe-line {
-  display: block;
-  min-height: 20px;
+/* The editor's own keys, said once where they are used. */
+.fe-hint {
+  font-size: 12px;
+  color: var(--muted-ink);
 }
 
-/* The text itself is invisible: the colour under it shows; the caret and
-   the selection stay. */
-.fe-text {
-  color: transparent;
-  caret-color: var(--ink);
-  resize: none;
-  outline: none;
+/* Lines selected while editing can still go to the agent. */
+.fe-ask {
+  position: absolute;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
 }
 
-.fe-text::selection {
-  background: color-mix(in oklab, var(--nib) 30%, transparent);
-  color: transparent;
+.fe-ask svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------- go to definition ---------- */
@@ -3925,49 +3893,6 @@ button.sb-service:hover {
   white-space: nowrap;
 }
 
-.fe-find {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: 13px;
-}
-
-.fe-find-input {
-  width: 200px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-}
-
-.fe-find-count {
-  min-width: 6em;
-  color: var(--muted-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.fe-find-case {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--muted-ink);
-}
-
-.fe-mark {
-  position: absolute;
-  height: 20px;
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--nib) 35%, transparent);
-  outline: 1px solid color-mix(in oklab, var(--nib) 70%, transparent);
-}
-
 /* Feel: a press answers at once, numbers keep their width, and a click
    target is never smaller than what it looks like. */
 [data-slot="button"]:not(:disabled) {
@@ -4008,14 +3933,12 @@ mark.match {
    A row's "more" button is already absolute (its own containing block):
    making it relative would drop it below the row and open a gap. */
 .co-add,
-.fe-find button,
 .tv-turn button {
   position: relative;
 }
 
 .co-add::after,
-[data-sidebar="menu-action"]::after,
-.fe-find button::after {
+[data-sidebar="menu-action"]::after {
   content: "";
   position: absolute;
   inset: -6px;
