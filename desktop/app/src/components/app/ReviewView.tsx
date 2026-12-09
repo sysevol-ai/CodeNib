@@ -1,3 +1,4 @@
+import { markReviewed } from "@/lib/reviewed";
 import { Check, Copy, MessageCircleQuestion, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -76,6 +77,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const annotations = d?.notes?.annotations ?? [];
+  // Opening the review makes merging the task's main action.
+  useEffect(() => markReviewed(taskId), [taskId]);
   const task = d?.notes?.tasks.find((t) => t.id === taskId);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
   const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);

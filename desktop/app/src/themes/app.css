@@ -1021,9 +1021,18 @@ mark.anchor.is-focus {
   box-shadow: 0 0 0 1px var(--nib-line);
 }
 
+/* An agent that is not set up says so in words, not by a strike. */
 .agent-pick-option.is-off {
-  text-decoration: line-through;
-  text-decoration-color: var(--muted-ink);
+  color: var(--muted-ink);
+}
+
+.agent-pick-why {
+  margin-left: 5px;
+  opacity: 0.8;
+}
+
+.agent-pick-why::before {
+  content: "· ";
 }
 
 /* ---------- status marks ---------- */

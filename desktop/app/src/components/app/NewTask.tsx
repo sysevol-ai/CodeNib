@@ -245,6 +245,11 @@ export function NewTaskDialog() {
                     onClick={() => setTaskAgent(id)}
                   >
                     {agentName(id)}
+                    {problem && (
+                      <span className="agent-pick-why">
+                        {/not installed/.test(problem) ? "not installed" : "not signed in"}
+                      </span>
+                    )}
                   </button>
                 );
               })}
