@@ -199,6 +199,8 @@ const NO_PAGES: never[] = [];
 /** Calls ``onNear`` once when its content comes within a screen of view, so
  *  a long file keeps loading as you scroll; the button inside stays for the
  *  keyboard. Re-keyed per page, it fires again for the next one. */
+const WHOLE_LINES = 5 * PAGE;
+
 function NearEnd({ onNear, children }: { onNear: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const fire = useRef(onNear);
@@ -214,7 +216,10 @@ function NearEnd({ onNear, children }: { onNear: () => void; children: React.Rea
           fire.current();
         }
       },
-      { rootMargin: "0px 0px 900px 0px" },
+      // About 300 lines ahead: a fast scroll does not reach the end and wait.
+      // Measured against the pane that scrolls, which clips what is below
+      // it: against the window, the margin never counted.
+      { root: el.closest("[data-radix-scroll-area-viewport]"), rootMargin: "0px 0px 6000px 0px" },
     );
     seen.observe(el);
     return () => seen.disconnect();
@@ -431,7 +436,11 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   };
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
-  const [upTo, setUpTo] = useState(() => Math.max(PAGE, (line ?? 0) + 200));
+  // Most files are read whole at once: in WebKit a page of lines joining a
+  // file already shown stalls the scroll for 50-150 ms, while a whole file
+  // costs about the same to show as its first page. Longer files go on by
+  // pages as the end comes near.
+  const [upTo, setUpTo] = useState(() => Math.max(WHOLE_LINES, (line ?? 0) + 200));
   // ⌘-click on a name: where it is defined, from the symbol graph.
   const [choices, setChoices] = useState<{ word: string; found: Definition[] } | null>(null);
   const goToDefinition = async (x: number, y: number) => {
@@ -528,6 +537,9 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     if (!d?.files) void loadFiles(repo);
   }, [d?.files, loadFiles, repo]);
 
+  // Pages read already, by their first line: showing more reads only the new
+  // ones, not the whole file again (that wait grew with every page).
+  const pages = useRef<{ key: string; got: Map<string, Source> }>({ key: "", got: new Map() });
   useEffect(() => {
     // The server reads at most PAGE lines a request, so lines 1..upTo come
     // as pages, asked for at once and joined; a short page is the file's end.
@@ -538,8 +550,27 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
       if (!path) return;
       paths.push(path);
     }
+    const key = `${repo}\u0000${file}\u0000${d?.info?.id ?? ""}`;
+    if (pages.current.key !== key) pages.current = { key, got: new Map() };
+    const got = pages.current.got;
+    // A file opened afresh shows its first page at once and the rest just
+    // after it is drawn, before the person scrolls far: drawing every row
+    // first would hold the file back by 0.2-0.3 s.
+    const first = got.size === 0 && (line ?? 0) <= PAGE;
     let live = true;
-    Promise.all(paths.map((path) => call<Source>(repo, "GET", path).catch(() => null)))
+    let later = 0;
+    Promise.all(
+      paths.map((path) => {
+        const kept = got.get(path);
+        if (kept) return Promise.resolve(kept);
+        return call<Source>(repo, "GET", path)
+          .then((page) => {
+            got.set(path, page);
+            return page;
+          })
+          .catch(() => null);
+      }),
+    )
       .then((pages) => {
         if (!live) return;
         if (!pages[0]) throw new Error("Could not read the file");
@@ -548,12 +579,16 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           if (!page || joined.end_line < page.start_line - 1 || page.end_line < page.start_line) break;
           joined = { ...joined, end_line: page.end_line, content: joined.content + page.content };
         }
-        setSource(joined);
         setError("");
+        if (first && joined.end_line > pages[0].end_line) {
+          setSource(pages[0]);
+          later = window.setTimeout(() => live && setSource(joined), 150);
+        } else setSource(joined);
       })
       .catch((e) => live && setError(message(e)));
     return () => {
       live = false;
+      window.clearTimeout(later);
     };
     // Reload when the file or the amount shown changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -716,6 +751,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
               });
             }
             if (saved === null) return;
+            pages.current = { key: "", got: new Map() };
             // The view reads the indexed copy: show what was saved, as a
             // line edit does, until the Wiki catches up.
             setSource((was) => {
@@ -795,6 +831,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
                       .join("\n")}
                     onDone={() => setEditing(null)}
                     onApplied={(text) =>
+                      (pages.current = { key: "", got: new Map() }) &&
                       setSource((was) => {
                         if (!was) return was;
                         const rows = was.content.split("\n");
