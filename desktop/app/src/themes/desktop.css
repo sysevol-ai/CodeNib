@@ -2476,12 +2476,6 @@ button.sb-service:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.tp-say[data-clamped="yes"] .tp-say-text {
-  max-height: 6.5lh;
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
-  mask-image: linear-gradient(to bottom, #000 60%, transparent);
-}
 .tp-say-who {
   font-size: 12px;
   font-weight: 600;
@@ -2494,13 +2488,6 @@ button.sb-service:hover {
 }
 .tp-say[data-kind="error"] .tp-say-text {
   color: var(--danger);
-}
-.tp-say-more {
-  justify-self: start;
-  font-size: 12px;
-  color: var(--muted-ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 .tp-group-head {
   display: flex;
@@ -3248,7 +3235,9 @@ button.sb-service:hover {
 
 .tv-side {
   min-height: 0;
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: grid;
   align-content: start;
   gap: 18px;
@@ -3318,6 +3307,15 @@ button.sb-service:hover {
 
 .tv-actions [data-slot="button"] {
   justify-content: flex-start;
+  /* The panel is a fixed column: a long label wraps inside it instead of
+     running past the window's edge. */
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  white-space: normal;
+  text-align: left;
 }
 
 /* ---- Inbox: a calmer list; a task's steps open in place ---- */
@@ -3391,8 +3389,11 @@ button.sb-service:hover {
   padding: 0 14px 14px 40px;
 }
 
+/* In the Inbox a task's log reads at full length, like a transcript: no
+   box of its own to scroll inside a scrolling list. */
 .tp-events.inbox-steps {
-  max-height: 320px;
+  max-height: none;
+  overflow: visible;
 }
 
 .task-steps-acts {
@@ -3668,6 +3669,32 @@ button.sb-service:hover {
 }
 
 /* Words picked in a task's steps, quoted in the next message. */
+/* Offered by selected words in a task's steps; quoting is a choice. */
+.tv-log {
+  position: relative;
+}
+
+.tv-quote-offer {
+  position: absolute;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.tv-quote-offer svg {
+  width: 14px;
+  height: 14px;
+}
+
 .tv-quote {
   display: flex;
   align-items: flex-start;
@@ -3977,9 +4004,10 @@ mark.match {
   text-underline-offset: 3px;
 }
 
-/* Small icon buttons keep their look but take a click a few pixels around. */
+/* Small icon buttons keep their look but take a click a few pixels around.
+   A row's "more" button is already absolute (its own containing block):
+   making it relative would drop it below the row and open a gap. */
 .co-add,
-[data-sidebar="menu-action"],
 .fe-find button,
 .tv-turn button {
   position: relative;
@@ -4051,4 +4079,24 @@ mark.match {
 .article li,
 .note-md p {
   hanging-punctuation: first allow-end;
+}
+
+/* The last page, kept up for a moment while the next one comes: it fades
+   only if the wait is noticeable, and takes no clicks meant for the new one. */
+.wiki-page.is-switching {
+  pointer-events: none;
+  animation: page-switching 160ms ease-out 180ms both;
+}
+
+@keyframes page-switching {
+  to {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wiki-page.is-switching {
+    animation: none;
+    opacity: 0.55;
+  }
 }
