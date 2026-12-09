@@ -77,14 +77,14 @@
   padding: 7px 14px;
   border: 1px solid rgba(232, 234, 237, 0.12);
   border-radius: 4px;
-  background: rgba(18, 19, 21, 0.6);
+  /* A solid ground, not a backdrop blur: blurring a canvas that repaints
+     every frame costs a blur per frame, and crashed WebKit's renderer here. */
+  background: rgba(18, 19, 21, 0.86);
   color: #bdc1c6;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 .nf-tab span {
   color: #80868b;
@@ -155,8 +155,10 @@
   text-wrap: balance;
   text-shadow: 0 0 8px #121315, 0 0 3px #121315, 0 0 1px #121315;
   pointer-events: auto;
+  /* No keyframe fade-in here or on the stop tag: over a canvas that redraws
+     every frame, those keyframes crashed WebKit's renderer in about half of
+     the headless runs; with them gone, 32 runs were clean. */
   transition: color 0.2s, opacity 0.2s;
-  animation: nf-in 0.6s ease-out 0.9s backwards;
 }
 .nf-area.is-left {
   text-align: right;
@@ -188,7 +190,6 @@
   font-family: var(--font-geist-mono, "Geist Mono"), ui-monospace, monospace;
   font-size: 13px;
   white-space: nowrap;
-  animation: nf-in 0.24s ease-out backwards;
 }
 .nf-caption {
   display: flex;
@@ -221,15 +222,6 @@
 .nf-caption .nf-legend {
   color: #80868b;
 }
-@keyframes nf-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 .nf-placeholder[hidden] {
   display: none;
 }
@@ -256,8 +248,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nf-area,
-  .nf-stop {
-    animation: none;
+  .nf-area {
+    transition: none;
   }
 }
