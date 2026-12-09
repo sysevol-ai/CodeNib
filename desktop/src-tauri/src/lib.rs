@@ -1482,13 +1482,27 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 2] = ["add-repository", "open-from-github"];
+const MENU_ACTIONS: [&str; 10] = [
+    "add-repository",
+    "open-from-github",
+    "new-task",
+    "search",
+    "find-file",
+    "inbox",
+    "go-back",
+    "go-forward",
+    "toggle-sidebar",
+    "shortcuts",
+];
 
 /// The default menu with the ways to add a repository at the top of File,
 /// where a Mac app keeps them (the sidebar's buttons sit below its pages).
 fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
     let menu = Menu::default(app)?;
+    let item =
+        |id: &str, text: &str, keys: &str| MenuItem::with_id(app, id, text, true, Some(keys));
+    let new_task = item("new-task", "New Task…", "CmdOrCtrl+N")?;
     let add = MenuItem::with_id(
         app,
         "add-repository",
@@ -1510,11 +1524,51 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         .filter_map(|item| item.as_submenu().cloned())
         .find(|submenu| submenu.text().is_ok_and(|text| text == "File"));
     match file {
-        Some(file) => file.prepend_items(&[&add, &github, &separator])?,
+        Some(file) => file.prepend_items(&[&new_task, &add, &github, &separator])?,
         None => {
-            let file = tauri::menu::Submenu::with_items(app, "File", true, &[&add, &github])?;
+            let file = Submenu::with_items(app, "File", true, &[&new_task, &add, &github])?;
             menu.insert(&file, 1)?;
         }
+    }
+    // Go: the ways around the app, with the keys the window also takes.
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &item("search", "Search…", "CmdOrCtrl+K")?,
+            &item("find-file", "Find a File…", "CmdOrCtrl+P")?,
+            &item("inbox", "Inbox", "CmdOrCtrl+I")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("go-back", "Back", "CmdOrCtrl+[")?,
+            &item("go-forward", "Forward", "CmdOrCtrl+]")?,
+        ],
+    )?;
+    let submenus: Vec<Submenu<_>> = menu
+        .items()?
+        .into_iter()
+        .filter_map(|item| item.as_submenu().cloned())
+        .collect();
+    let named = |name: &str| {
+        submenus
+            .iter()
+            .find(|submenu| submenu.text().is_ok_and(|text| text == name))
+            .cloned()
+    };
+    let sidebar = item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?;
+    match named("View") {
+        Some(view) => view.prepend(&sidebar)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &[&sidebar])?)?,
+    }
+    let at = submenus
+        .iter()
+        .position(|submenu| submenu.text().is_ok_and(|text| text == "View"))
+        .map_or(submenus.len(), |i| i + 1);
+    menu.insert(&go, at)?;
+    let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
+    match named("Help") {
+        Some(help) => help.prepend(&shortcuts)?,
+        None => menu.append(&Submenu::with_items(app, "Help", true, &[&shortcuts])?)?,
     }
     app.set_menu(menu)?;
     Ok(())
