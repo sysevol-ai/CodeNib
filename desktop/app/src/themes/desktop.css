@@ -3259,6 +3259,8 @@ button.sb-service:hover {
   overflow-x: hidden;
   overflow-y: auto;
   display: grid;
+  /* One column the panel's width: a long path or label never widens it. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 18px;
   padding: 14px 20px;
@@ -3280,6 +3282,7 @@ button.sb-service:hover {
   padding: 0;
   list-style: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -3292,6 +3295,7 @@ button.sb-service:hover {
 }
 
 .tv-path {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4420,4 +4424,34 @@ mark.match {
 
 .file-editor[data-commenting="yes"] .cm-content {
   cursor: pointer;
+}
+
+/* A question's panel: where it was asked, by whom, when. */
+.tv-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tv-facts dt {
+  color: var(--muted-ink);
+}
+
+.tv-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.tv-where {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
