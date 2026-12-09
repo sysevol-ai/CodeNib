@@ -12,6 +12,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type AgentStatus, type WriterId } from "@/lib/backend";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
+import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
@@ -1020,11 +1021,12 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
     if (!path) return;
     let live = true;
-    setPage(null);
+    // A page seen before shows at once; the fresh copy replaces it.
+    setPage(cachedPage(path) ?? null);
     setError("");
     // An earlier version shows at once while this one is written; the new
     // one replaces it when it lands (here, or by the progress check below).
-    call<Page>(repo, "GET", `${path}?stale_ok=1`)
+    fetchPage(call, repo, path)
       .then((p) => {
         if (!live) return;
         setPage(p);
@@ -1032,7 +1034,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         // unless every page is being written anyway.
         if (p.stale && d?.progress?.write_all) {
           call<Page>(repo, "GET", path)
-            .then((fresh) => live && !fresh.stale && setPage(fresh))
+            .then((fresh) => {
+              if (fresh.stale) return;
+              rememberPage(path, fresh);
+              if (live) setPage(fresh);
+            })
             .catch(() => undefined);
         }
       })
@@ -1051,7 +1057,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     if (!writtenNow || !path) return;
     let live = true;
     call<Page>(repo, "GET", path)
-      .then((fresh) => live && !fresh.stale && setPage(fresh))
+      .then((fresh) => {
+        if (fresh.stale) return;
+        rememberPage(path, fresh);
+        if (live) setPage(fresh);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
@@ -1334,6 +1344,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
                 const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
                 if (!path) return;
                 const fresh = await call<Page>(repo, "GET", path);
+                rememberPage(path, fresh);
                 setPage(fresh);
               }}
             />
@@ -1343,9 +1354,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
               writer={writerName}
               reason={page.generation?.reason ?? ""}
               onRewrite={async () => {
-                const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}?retry=1`);
+                const path = repoPath(d, `/wiki/${encodeURIComponent(pageId)}`);
                 if (!path) return;
-                setPage(await call<Page>(repo, "GET", path));
+                const fresh = await call<Page>(repo, "GET", `${path}?retry=1`);
+                rememberPage(path, fresh);
+                setPage(fresh);
               }}
             />
           )}

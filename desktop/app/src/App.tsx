@@ -24,7 +24,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
-import { StoreProvider, useStore } from "@/lib/store";
+import { warmPages } from "@/lib/pageCache";
+import { StoreProvider, repoPath, useStore } from "@/lib/store";
 
 /** The page's scroll. A new page starts at its top; the worktree's pane
  *  above it stays mounted, so its draft and open steps survive the move. */
@@ -239,6 +240,21 @@ function Shell() {
       stop?.();
     };
   }, [openAdd, openFromGitHub]);
+
+  // Fetch the repository's pages while idle, so opening one is instant.
+  const { data, call } = useStore();
+  const warmRepo = "repo" in view ? view.repo : undefined;
+  const warmTree = warmRepo ? data[warmRepo]?.tree : undefined;
+  const warmId = warmRepo ? data[warmRepo]?.info?.id : undefined;
+  useEffect(() => {
+    if (!warmRepo || !warmTree || !warmId) return;
+    const d = data[warmRepo];
+    const ids = ["overview", ...flattenPages(warmTree.pages ?? []).map((p) => p.id)].slice(0, 40);
+    const paths = ids.map((id) => repoPath(d, `/wiki/${encodeURIComponent(id)}`)).filter((p): p is string => !!p);
+    return warmPages(call, warmRepo, paths);
+    // Once per repository and outline, not on every change of its data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmRepo, warmTree, warmId, call]);
 
   const sidebar = useSidebarWidth();
 

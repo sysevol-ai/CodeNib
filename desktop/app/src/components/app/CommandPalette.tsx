@@ -94,8 +94,14 @@ export function CommandPalette() {
 
   const pages = useMemo(
     () => [
-      ...(d?.tree?.docs ?? []).map((doc) => ({ id: doc.id, title: doc.path === "README.md" ? "README" : doc.title })),
-      ...flattenPages(d?.tree?.pages ?? []).map((p) => ({ id: p.id, title: p.title })),
+      ...(d?.tree?.docs ?? []).map((doc) => ({
+        id: doc.id,
+        title: doc.path === "README.md" ? "README" : doc.title,
+      })),
+      ...flattenPages(d?.tree?.pages ?? []).map((p) => ({
+        id: p.id,
+        title: p.title,
+      })),
     ],
     [d?.tree],
   );
@@ -104,8 +110,22 @@ export function CommandPalette() {
   const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
 
   const commands: Command[] = [
-    { id: "new-task", title: "New task", words: "agent change ask start", icon: <SquarePen />, keys: ["⌘", "N"], run: () => setNewTask({ repo: here }) },
-    { id: "inbox", title: "Inbox", words: "tasks review", icon: <Inbox />, keys: ["⌘", "I"], run: () => go({ kind: "inbox" }) },
+    {
+      id: "new-task",
+      title: "New task",
+      words: "agent change ask start",
+      icon: <SquarePen />,
+      keys: ["⌘", "N"],
+      run: () => setNewTask({ repo: here }),
+    },
+    {
+      id: "inbox",
+      title: "Inbox",
+      words: "tasks review",
+      icon: <Inbox />,
+      keys: ["⌘", "I"],
+      run: () => go({ kind: "inbox" }),
+    },
     ...(here
       ? [
           {
@@ -117,8 +137,20 @@ export function CommandPalette() {
           },
         ]
       : []),
-    { id: "back", title: "Back", icon: <ArrowLeft />, keys: ["⌘", "["], run: goBack },
-    { id: "forward", title: "Forward", icon: <ArrowRight />, keys: ["⌘", "]"], run: goForward },
+    {
+      id: "back",
+      title: "Back",
+      icon: <ArrowLeft />,
+      keys: ["⌘", "["],
+      run: goBack,
+    },
+    {
+      id: "forward",
+      title: "Forward",
+      icon: <ArrowRight />,
+      keys: ["⌘", "]"],
+      run: goForward,
+    },
     {
       id: "sidebar",
       title: "Show or hide the sidebar",
@@ -126,7 +158,13 @@ export function CommandPalette() {
       keys: ["⌘", "\\"],
       run: () => window.dispatchEvent(new Event("codenib:toggle-sidebar")),
     },
-    { id: "shortcuts", title: "Keyboard shortcuts", icon: <Keyboard />, keys: ["⌘", "/"], run: () => setShortcutsOpen(true) },
+    {
+      id: "shortcuts",
+      title: "Keyboard shortcuts",
+      icon: <Keyboard />,
+      keys: ["⌘", "/"],
+      run: () => setShortcutsOpen(true),
+    },
     {
       id: "add",
       title: "Add a repository…",
@@ -135,7 +173,14 @@ export function CommandPalette() {
       keys: ["⌘", "O"],
       run: () => (query.includes("/") ? openFromGitHub(query) : openAdd()),
     },
-    { id: "accounts", title: "Accounts…", words: "github claude codex sign in", icon: <UserRound />, keys: ["⌘", ","], run: () => setAccountsOpen(true) },
+    {
+      id: "accounts",
+      title: "Accounts…",
+      words: "github claude codex sign in",
+      icon: <UserRound />,
+      keys: ["⌘", ","],
+      run: () => setAccountsOpen(true),
+    },
     ...repos
       .filter((r) => r.path !== here)
       .map((r) => ({
@@ -157,18 +202,17 @@ export function CommandPalette() {
   const commandHits = filesOnly ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
   // The first result is highlighted as the query changes, and the list
   // starts at the top, so ↩ takes the best match.
-  const first =
-    onPage && q
-      ? `ask ${query}`
-      : fileHits[0]
-        ? `file ${fileHits[0]}`
-        : taskHits[0]
-          ? `task ${taskHits[0].id}`
-          : pageHits[0]
-            ? `page ${pageHits[0].id}`
-            : commandHits[0]
-              ? `command ${commandHits[0].id}`
-              : "";
+  const first = pageHits[0]
+    ? `page ${pageHits[0].id}`
+    : fileHits[0]
+      ? `file ${fileHits[0]}`
+      : taskHits[0]
+        ? `task ${taskHits[0].id}`
+        : commandHits[0]
+          ? `command ${commandHits[0].id}`
+          : onPage && q
+            ? `ask ${query}`
+            : "";
   const [selected, setSelected] = useState("");
   useEffect(() => {
     setSelected(first);
@@ -195,19 +239,21 @@ export function CommandPalette() {
         onValueChange={setQuery}
       />
       <CommandList>
-        <CommandEmpty>{onPage ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}</CommandEmpty>
-        {onPage && q && (
-          <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
-            <CommandItem
-              value={`ask ${query}`}
-              onSelect={() => {
-                setPalette({ open: false, ask: query });
-                setQuery("");
-              }}
-            >
-              <MessageCircleQuestion />
-              Ask about this page: {query}
-            </CommandItem>
+        <CommandEmpty>
+          {onPage ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
+        </CommandEmpty>
+        {pageHits.length > 0 && here && (
+          <CommandGroup heading={`Pages in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
+            {pageHits.map((p) => (
+              <CommandItem
+                key={p.id}
+                value={`page ${p.id}`}
+                onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}
+              >
+                <FileText />
+                {p.title}
+              </CommandItem>
+            ))}
           </CommandGroup>
         )}
         {fileHits.length > 0 && (
@@ -225,19 +271,13 @@ export function CommandPalette() {
         {taskHits.length > 0 && here && (
           <CommandGroup heading="Tasks">
             {taskHits.map((t) => (
-              <CommandItem key={t.id} value={`task ${t.id}`} onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}>
+              <CommandItem
+                key={t.id}
+                value={`task ${t.id}`}
+                onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
+              >
                 <StatusMark status={taskNeed(t, annotations)} />
                 <span className="palette-task">{taskTitle(t, annotations)}</span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        {pageHits.length > 0 && here && (
-          <CommandGroup heading={`Pages in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
-            {pageHits.map((p) => (
-              <CommandItem key={p.id} value={`page ${p.id}`} onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}>
-                <FileText />
-                {p.title}
               </CommandItem>
             ))}
           </CommandGroup>
@@ -251,6 +291,20 @@ export function CommandPalette() {
                 <Keys keys={c.keys} />
               </CommandItem>
             ))}
+          </CommandGroup>
+        )}
+        {onPage && q && (
+          <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
+            <CommandItem
+              value={`ask ${query}`}
+              onSelect={() => {
+                setPalette({ open: false, ask: query });
+                setQuery("");
+              }}
+            >
+              <MessageCircleQuestion />
+              Ask about this page: {query}
+            </CommandItem>
           </CommandGroup>
         )}
       </CommandList>
