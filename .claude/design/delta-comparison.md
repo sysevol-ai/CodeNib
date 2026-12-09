@@ -94,6 +94,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 49. The local Wiki's API is ready sooner: median 2.24 s -> 1.76 s on requests (the start no longer loads the annotation routes, every artifacts module, or the artifact runtime).
 50. Every command's parser builds without loading the threads server: 0.20 s -> 0.17 s.
 51. Files open without the "Reading the file" flash: kept files and hovered ones show in 50-130 ms (250-300 ms before, every time); History is one line above the code, so nothing moves when it arrives.
+52. A file's later pages are read only when its first 1,000 lines are full (the service answers one request at a time): a new file opens in ~145 ms, was ~300 ms.
 
 ## Speed: measured, not guessed
 
@@ -103,7 +104,7 @@ WebKit (the engine of the Mac app) on a requests checkout:
 |---|---|---|
 | Open a Wiki page | 450–1000 ms | ~100 ms |
 | Open a file | ~55 ms | ~55–140 ms |
-| Open a file in the app (click to code, live service) | 250–300 ms, every time, with a waiting line | 50–130 ms kept or hovered, ~250 ms new; no waiting line |
+| Open a file in the app (click to code, live service) | 250–300 ms, every time, with a waiting line | 70–130 ms kept or hovered, ~145 ms new; no waiting line |
 | Relaunch to a Wiki page (service starting) | seconds | ~280 ms |
 | Service ready (requests, from launch) | 3.4–4.2 s | 2.3–2.5 s |
 
