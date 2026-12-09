@@ -28,6 +28,7 @@ import { rankBy } from "@/lib/fileMatch";
 import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { useWikiPages } from "@/lib/wikiPages";
+import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
 import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
@@ -295,7 +296,12 @@ export function CommandPalette() {
         {fileHits.length > 0 && (
           <CommandGroup heading="Files">
             {fileHits.map((path) => (
-              <CommandItem key={path} value={`file ${path}`} onSelect={run(() => openFile(path))}>
+              <CommandItem
+                key={path}
+                value={`file ${path}`}
+                onSelect={run(() => openFile(path))}
+                onPointerEnter={checkout ? undefined : () => here && prefetchFile(call, here, d?.info?.id, path)}
+              >
                 <FileCode2 />
                 <span className="palette-file">
                   <Marked text={path.split("/").pop() ?? path} query={q} />
