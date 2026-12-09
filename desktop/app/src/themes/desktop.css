@@ -3850,6 +3850,17 @@ button.sb-service:hover {
   font-size: 13px;
 }
 
+/* A found line of code: one line, cut at the end. */
+.palette-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
 .palette-dir,
 .palette-wait {
   min-width: 0;
