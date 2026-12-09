@@ -140,10 +140,8 @@ def prepare_local_wiki(
     manifest = RepoManifest.load(str(manifest_path))
     if not is_secure_source_fingerprint_v2(manifest.source_fingerprint):
         raise ValueError("local wiki source reads require source fingerprint v2")
-    from ..artifacts.runtime import (
-        SourceBindingCleanupOwner,
-        _attach_source_cleanup_owner,
-    )
+    from .._contained_source import _attach_source_cleanup_owner
+    from .._source_cleanup import SourceBindingCleanupOwner
 
     cleanup_owner = SourceBindingCleanupOwner()
     try:
