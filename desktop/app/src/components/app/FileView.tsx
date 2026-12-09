@@ -10,6 +10,7 @@ import { CodeLines } from "./CodeLines";
 import { FileEditor, type Draft, type LineComment } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
+import { PAGE, WHOLE_LINES, cachedSource, fileKey, filePages, forgetFile, fresh, joinPages, pagePaths, touchFile } from "@/lib/fileCache";
 import { Markdown } from "./markdown";
 
 /** The line a node of the code sits on, from its row's number. */
@@ -192,14 +193,12 @@ function LineEditor({
   );
 }
 
-const PAGE = 1000;
 /** One empty list, so a file no page cites keeps the same marks each render. */
 const NO_PAGES: never[] = [];
 
 /** Calls ``onNear`` once when its content comes within a screen of view, so
  *  a long file keeps loading as you scroll; the button inside stays for the
  *  keyboard. Re-keyed per page, it fires again for the next one. */
-const WHOLE_LINES = 5 * PAGE;
 
 function NearEnd({ onNear, children }: { onNear: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -434,7 +433,13 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     });
     toast(`Sent ${comments.length} ${comments.length === 1 ? "comment" : "comments"}. Review the change from the Inbox.`);
   };
-  const [source, setSource] = useState<Source | null>(null);
+  const id = d?.info?.id ?? "";
+  const base = id ? `/api/repos/${encodeURIComponent(id)}` : null;
+  const key = fileKey(repo, file, id);
+  // A file read before (or under the pointer a moment ago) shows at once.
+  const [source, setSource] = useState<Source | null>(() =>
+    cachedSource(key, base, file, Math.max(WHOLE_LINES, (line ?? 0) + 200)),
+  );
   const [error, setError] = useState("");
   // Most files are read whole at once: in WebKit a page of lines joining a
   // file already shown stalls the scroll for 50-150 ms, while a whole file
@@ -547,22 +552,16 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     if (!d?.files) void loadFiles(repo);
   }, [d?.files, loadFiles, repo]);
 
-  // Pages read already, by their first line: showing more reads only the new
-  // ones, not the whole file again (that wait grew with every page).
-  const pages = useRef<{ key: string; got: Map<string, Source> }>({ key: "", got: new Map() });
+  // Pages read already (this session, or on hover), by their API path:
+  // showing more reads only the new ones. Kept pages older than a few
+  // seconds are read again once, after the kept copy is on screen.
   useEffect(() => {
     // The server reads at most PAGE lines a request, so lines 1..upTo come
     // as pages, asked for at once and joined; a short page is the file's end.
-    const paths: string[] = [];
-    for (let start = 1; start <= upTo; start += PAGE) {
-      const end = Math.min(start + PAGE - 1, upTo);
-      const path = repoPath(d, `/source?file=${encodeURIComponent(file)}&start=${start}&end=${end}&definition=false`);
-      if (!path) return;
-      paths.push(path);
-    }
-    const key = `${repo}\u0000${file}\u0000${d?.info?.id ?? ""}`;
-    if (pages.current.key !== key) pages.current = { key, got: new Map() };
-    const got = pages.current.got;
+    if (!base) return;
+    const paths = pagePaths(base, file, upTo);
+    const got = filePages(key);
+    const again = !fresh(key);
     // A file opened afresh shows its first page at once and the rest just
     // after it is drawn, before the person scrolls far: drawing every row
     // first would hold the file back by 0.2-0.3 s.
@@ -572,28 +571,28 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     Promise.all(
       paths.map((path) => {
         const kept = got.get(path);
-        if (kept) return Promise.resolve(kept);
+        if (kept && !again) return Promise.resolve(kept);
         return call<Source>(repo, "GET", path)
           .then((page) => {
             got.set(path, page);
             return page;
           })
-          .catch(() => null);
+          .catch(() => kept ?? null);
       }),
     )
       .then((pages) => {
         if (!live) return;
-        if (!pages[0]) throw new Error("Could not read the file");
-        let joined: Source = pages[0];
-        for (const page of pages.slice(1)) {
-          if (!page || joined.end_line < page.start_line - 1 || page.end_line < page.start_line) break;
-          joined = { ...joined, end_line: page.end_line, content: joined.content + page.content };
-        }
+        touchFile(key);
+        const joined = joinPages(pages);
+        if (!joined) throw new Error("Could not read the file");
         setError("");
-        if (first && joined.end_line > pages[0].end_line) {
+        if (first && pages[0] && joined.end_line > pages[0].end_line) {
           setSource(pages[0]);
           later = window.setTimeout(() => live && setSource(joined), 150);
-        } else setSource(joined);
+        } else
+          setSource((was) =>
+            was && was.content === joined.content && was.end_line === joined.end_line ? was : joined,
+          );
       })
       .catch((e) => live && setError(message(e)));
     return () => {
@@ -602,7 +601,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     };
     // Reload when the file or the amount shown changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, upTo, d?.info?.id]);
+  }, [repo, file, upTo, id]);
 
   const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? NO_PAGES;
   // A change to this file (yours, or a merged task's) reaches these pages:
@@ -761,7 +760,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
               });
             }
             if (saved === null) return;
-            pages.current = { key: "", got: new Map() };
+            forgetFile(key);
             // The view reads the indexed copy: show what was saved, as a
             // line edit does, until the Wiki catches up.
             setSource((was) => {
@@ -859,7 +858,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
                       .join("\n")}
                     onDone={() => setEditing(null)}
                     onApplied={(text) =>
-                      (pages.current = { key: "", got: new Map() }) &&
+                      (forgetFile(key), true) &&
                       setSource((was) => {
                         if (!was) return was;
                         const rows = was.content.split("\n");

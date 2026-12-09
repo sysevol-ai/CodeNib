@@ -354,6 +354,15 @@ body {
   padding: 12px 14px;
   font-size: 13px;
   color: var(--muted-ink);
+  /* Most files come in well under this: say nothing unless one does not. */
+  opacity: 0;
+  animation: src-wait-in 0.2s ease 0.35s forwards;
+}
+
+@keyframes src-wait-in {
+  to {
+    opacity: 1;
+  }
 }
 
 /* ---------- add a repository ---------- */
@@ -1220,6 +1229,31 @@ button.sb-service:hover {
 .hist-head svg {
   width: 14px;
   height: 14px;
+}
+
+/* The head is one line whatever the history holds or whether it is read
+   yet: it opens the list, and the code below it never moves. */
+.hist-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.hist-toggle:hover {
+  color: var(--ink);
+}
+
+.hist[data-open="no"] {
+  margin-bottom: 8px;
 }
 
 .hist-count {

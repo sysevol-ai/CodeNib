@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import type { RepoView } from "@/lib/backend";
 import { agentName, flattenPages } from "@/lib/model";
+import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
 import { repoPath, useStore } from "@/lib/store";
 import { buildTree, pageHomes, parentsOf, type Folder } from "@/lib/tree";
@@ -154,6 +155,9 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
               isActive={active}
               title={doc ? `${f.path}: opens as its Wiki page` : f.path}
               style={{ paddingLeft: 8 + depth * INDENT + 14 }}
+              onPointerEnter={
+                doc || shownCheckout ? undefined : () => prefetchFile(call, repo.path, data[repo.path]?.info?.id, f.path)
+              }
               onClick={() =>
                 doc ? openPage(doc.id) : go({ kind: "files", repo: repo.path, page: currentPage ?? "", file: f.path, checkout: shownCheckout })
               }
