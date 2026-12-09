@@ -370,7 +370,8 @@ async function languageFor(file: string): Promise<LanguageSupport | null> {
     case "css":
       return (await import("@codemirror/lang-css")).css();
     default:
-      return null;
+      // TOML, INI, shell and Makefiles: small modes of our own.
+      return (await import("./editorModes")).streamLanguageFor(file);
   }
 }
 
