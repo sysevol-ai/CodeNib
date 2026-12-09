@@ -78,10 +78,10 @@ from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..wiki.repo_docs import is_doc_id
+from .tokens import TOKEN_ENV
 
 log = logging.getLogger(__name__)
 
-TOKEN_ENV = "CODENIB_LOCAL_SESSION_TOKEN"
 HEADER = "x-codenib-session"
 HOSTED_ENV = "CODENIB_HOSTED_ANNOTATIONS"
 VISITOR_HEADER = "x-codenib-visitor"

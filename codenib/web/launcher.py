@@ -24,9 +24,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
-from .annotations import TOKEN_ENV as ANNOTATION_TOKEN_ENV
 from .local import LocalWiki
 from .ports import validate_local_wiki_ports
+from .tokens import TOKEN_ENV as ANNOTATION_TOKEN_ENV
 
 _NODE_VERSION_REQUIREMENT = "^20.19.0 or >=22.12.0"
 
