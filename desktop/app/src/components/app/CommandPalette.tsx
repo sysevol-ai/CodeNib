@@ -27,6 +27,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
 
 interface Command {
@@ -280,7 +281,9 @@ export function CommandPalette() {
                 onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}
               >
                 <FileText />
-                {p.title}
+                <span>
+                  <Marked text={p.title} query={q} />
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -290,7 +293,9 @@ export function CommandPalette() {
             {fileHits.map((path) => (
               <CommandItem key={path} value={`file ${path}`} onSelect={run(() => openFile(path))}>
                 <FileCode2 />
-                <span className="palette-file">{path.split("/").pop()}</span>
+                <span className="palette-file">
+                  <Marked text={path.split("/").pop() ?? path} query={q} />
+                </span>
                 <span className="palette-dir">{path.split("/").slice(0, -1).join("/")}</span>
               </CommandItem>
             ))}
@@ -306,7 +311,9 @@ export function CommandPalette() {
                 onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
               >
                 <StatusMark status={taskNeed(t, annotations)} />
-                <span className="palette-task">{taskTitle(t, annotations)}</span>
+                <span className="palette-task">
+                  <Marked text={taskTitle(t, annotations)} query={q} />
+                </span>
               </CommandItem>
             ))}
           </CommandGroup>

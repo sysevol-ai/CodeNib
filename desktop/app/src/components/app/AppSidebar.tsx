@@ -29,6 +29,7 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { agentName, ago, taskNeed, taskTitle, threadNeeds, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { CheckoutList } from "./Checkouts";
+import { onTreeKey } from "@/lib/treeKeys";
 import { RepoFiles } from "./RepoFiles";
 import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
@@ -229,7 +230,7 @@ export function AppSidebar() {
   const ready = !!(agent?.installed && agent.signed_in);
 
   return (
-    <Sidebar collapsible="none" className="app-sidebar">
+    <Sidebar collapsible="none" className="app-sidebar" onKeyDown={onTreeKey}>
       <SidebarHeader className="sb-head">
         <div className="titlebar-room" data-tauri-drag-region />
         <DropdownMenu>

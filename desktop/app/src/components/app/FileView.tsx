@@ -7,7 +7,7 @@ import { fileThreadRoots, taskNeed, type Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
-import { FileEditor } from "./FileEditor";
+import { FileEditor, type Draft } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
 
@@ -353,6 +353,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [blameOn, setBlameOn] = useState(false);
   // The whole file open to edit.
   const [whole, setWhole] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
   const card = useRef<HTMLDivElement>(null);
@@ -539,8 +540,16 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         <FileEditor
           repo={repo}
           file={file}
-          onClose={(saved) => {
+          draft={draft}
+          onClose={(saved, left) => {
             setWhole(false);
+            setDraft(null);
+            if (left) {
+              toast(`Closed ${file.split("/").pop()} without saving`, {
+                duration: 10000,
+                action: { label: "Undo", onClick: () => (setDraft(left), setWhole(true)) },
+              });
+            }
             if (saved === null) return;
             // The view reads the indexed copy: show what was saved, as a
             // line edit does, until the Wiki catches up.

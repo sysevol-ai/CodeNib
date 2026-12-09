@@ -2,6 +2,7 @@
 // from its local service, and what the window shows.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { markHistoryNav } from "./scrollMemory";
 import { toast } from "sonner";
 import {
   backend,
@@ -279,7 +280,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // The choice still holds until the app quits.
     }
   }, []);
-  const [palette, setPalette] = useState<Palette>({ open: false });
+  const [palette, setPaletteState] = useState<Palette>({ open: false });
+  // What had focus when the palette opened, to give it back on close.
+  const opener = useRef<HTMLElement | null>(null);
+  const setPalette = useCallback((next: Palette) => {
+    if (next.open) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !active.closest("[role=dialog]")) opener.current = active;
+    } else {
+      const back = opener.current;
+      opener.current = null;
+      // After the dialog's own focus handling, put focus where it was.
+      if (back) setTimeout(() => back.isConnected && back.focus({ preventScroll: true }), 0);
+    }
+    setPaletteState(next);
+  }, []);
   const [newTask, setNewTask] = useState<{ repo?: string; parent?: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The views behind and ahead of the one shown; the list is kept short.
@@ -315,12 +330,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const goBack = useCallback(() => {
     const prev = behind.current.pop();
     if (!prev) return;
+    markHistoryNav();
     if (viewRef.current) ahead.current.push(viewRef.current);
     show(prev);
   }, [show]);
   const goForward = useCallback(() => {
     const next = ahead.current.pop();
     if (!next) return;
+    markHistoryNav();
     if (viewRef.current) behind.current.push(viewRef.current);
     show(next);
   }, [show]);
