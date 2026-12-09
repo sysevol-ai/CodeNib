@@ -141,6 +141,27 @@ function ago(iso: string | null): string {
   return months < 12 ? `${months} mo ago` : `${Math.floor(months / 12)} yr ago`;
 }
 
+/** The person's GitHub list as last fetched, per account: the dialog shows
+ *  it at once (fetching takes seconds) and refreshes it behind. */
+const listKey = (login: string) => `codenib.github-list.${login}`;
+function keptList(login: string | null | undefined): GitHubRepository[] | null {
+  if (!login) return null;
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(listKey(login)) ?? "null");
+    return Array.isArray(kept) ? kept : null;
+  } catch {
+    return null;
+  }
+}
+function keepList(login: string | null | undefined, list: GitHubRepository[]) {
+  if (!login) return;
+  try {
+    window.localStorage.setItem(listKey(login), JSON.stringify(list.slice(0, 200)));
+  } catch {
+    // Storage full or refused: the list is fetched each time instead.
+  }
+}
+
 function GitHubSide({
   input,
   setInput,
@@ -153,7 +174,7 @@ function GitHubSide({
   setPicked: (lookup: GitHubLookup | null) => void;
 }) {
   const { github, setAccountsOpen } = useStore();
-  const [mine, setMine] = useState<GitHubRepository[] | null>(null);
+  const [mine, setMine] = useState<GitHubRepository[] | null>(() => keptList(github?.login));
   const [listError, setListError] = useState("");
   const [looking, setLooking] = useState(false);
   const [lookError, setLookError] = useState("");
@@ -167,14 +188,19 @@ function GitHubSide({
   useEffect(() => {
     if (!github?.signed_in) return;
     let live = true;
+    const login = github.login;
+    setMine((was) => was ?? keptList(login));
     backend
       .githubRepositories()
-      .then((list) => live && setMine(list))
+      .then((list) => {
+        keepList(login, list);
+        if (live) setMine(list);
+      })
       .catch((error) => live && setListError(message(error)));
     return () => {
       live = false;
     };
-  }, [github?.signed_in]);
+  }, [github?.signed_in, github?.login]);
 
   // A pasted address or owner/repo is looked up as the person types.
   const looksLikeRepo = /^\s*(https?:\/\/(www\.)?github\.com\/|github\.com\/|git@github\.com:)?[\w.-]+\/[\w.-]+/.test(input);
@@ -245,9 +271,13 @@ function GitHubSide({
         </div>
       )}
       {!picked && github?.signed_in && (
-        <ul className="gh-list" aria-label="Your repositories">
+        <ul
+          className="gh-list"
+          aria-label="Your repositories"
+          data-waiting={mine === null && !listError ? "yes" : undefined}
+        >
           {mine === null && !listError && <li className="add-sub">Loading your repositories…</li>}
-          {listError && <li className="add-warn">{listError}</li>}
+          {listError && mine === null && <li className="add-warn">{listError}</li>}
           {shown.map((repo) => (
             <li key={repo.full_name}>
               <button type="button" className="gh-row" onClick={() => setInput(repo.full_name)}>

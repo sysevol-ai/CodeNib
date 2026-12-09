@@ -630,6 +630,12 @@ body {
   padding: 4px;
 }
 
+/* Waiting for the first list: its room is kept, so the dialog does not jump
+   when the rows arrive. */
+.gh-list[data-waiting="yes"] {
+  min-height: 232px;
+}
+
 .gh-list > li.add-sub,
 .gh-list > li.add-warn {
   padding: 6px 8px;
@@ -4736,4 +4742,49 @@ mark.match {
   font-size: 12px;
   line-height: 18px;
   white-space: pre-wrap;
+}
+
+/* ---------- a picture opened from the tree ---------- */
+.file-picture {
+  margin: 8px 0 0;
+}
+
+.file-picture-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  max-height: 70vh;
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  /* A checkerboard shows which parts of the picture are transparent. */
+  background-color: var(--code-bg);
+  background-image:
+    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%),
+    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.file-picture-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(70vh - 48px);
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+.file-picture-wait {
+  width: 120px;
+  height: 80px;
+  border-radius: 6px;
+  background: var(--hover);
+  opacity: 0;
+  animation: src-wait-in 0.2s ease 0.35s forwards;
+}
+
+.file-picture figcaption {
+  margin-top: 8px;
 }
