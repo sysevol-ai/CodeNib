@@ -95,6 +95,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 50. Every command's parser builds without loading the threads server: 0.20 s -> 0.17 s.
 51. Files open without the "Reading the file" flash: kept files and hovered ones show in 50-130 ms (250-300 ms before, every time); History is one line above the code, so nothing moves when it arrives.
 52. A file's later pages are read only when its first 1,000 lines are full (the service answers one request at a time): a new file opens in ~145 ms, was ~300 ms.
+53. Long files keep only the rows near the screen (25-row blocks, exact-height stand-ins), as a native editor draws only what is visible: a 12,788-line file holds 100-200 rows instead of up to 5,200, a light/dark switch takes 12 ms instead of 145 ms, and a fast scroll has no frame over 50 ms.
 
 ## Speed: measured, not guessed
 
@@ -115,12 +116,12 @@ native Rust app:
 
 - Cold start: the service still takes seconds to start; the window now
   shows the saved Wiki meanwhile, but notes, tasks and search wait for it.
-- Typing and scrolling a large file: GPU-drawn text vs DOM rows.
+- Typing and scrolling a large file: DOM rows (only those near the screen) vs GPU-drawn text.
 
 ## Still to do
 
 - Cold start: the Python service still needs ~1.8 s before notes, tasks
   and search answer; the window shows the saved Wiki meanwhile.
-- Very large files: DOM rows, made lazily, against Delta's GPU-drawn text.
+- Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
   agent plans) rather than Delta's cloud.
