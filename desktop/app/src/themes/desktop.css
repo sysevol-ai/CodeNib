@@ -4652,3 +4652,54 @@ mark.match {
   color: var(--muted-ink);
   font-weight: 400;
 }
+
+/* Commands run with ! in a task's reply box. */
+.tv-runs {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.tv-run {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.tv-run summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.tv-run-cmd {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-run-meta {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tv-run.is-bad .tv-run-meta {
+  color: var(--warn);
+}
+
+.tv-run-out {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 8px 8px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+}

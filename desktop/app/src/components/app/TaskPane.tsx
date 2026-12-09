@@ -45,6 +45,19 @@ import {
 import { repoPath, useStore } from "@/lib/store";
 
 /** The message that tells a plan-first change to carry out its plan. */
+/** A command run in the change's worktree from the reply box. */
+interface Run {
+  command: string;
+  exit: number | null;
+  output: string;
+  truncated: boolean;
+  timed_out: boolean;
+  seconds: number;
+}
+
+/** How much of a command's output goes with the next message. */
+const RUN_QUOTE_LINES = 40;
+
 const GO_AHEAD = "Go ahead: carry out the plan as you wrote it.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
@@ -483,6 +496,9 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState("");
+  // Commands run with ! in the reply box, newest last; their output is quoted
+  // in the next message, as Delta's ! adds it to the thread.
+  const [runs, setRuns] = useState<Run[]>([]);
   const [offer, setOffer] = useState<{ text: string; left: number; top: number } | null>(null);
   useEffect(() => {
     if (!offer) return;
@@ -525,6 +541,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     setTabs([]);
     setBeside(null);
     setQuote("");
+    setRuns([]);
     setLastTurn(false);
   }, [taskId]);
 
@@ -614,7 +631,26 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
     document.getElementById(`follow-up-${task.id}`)?.focus();
   };
+  const canRun = task.kind === "change" && !running && !!task.worktree;
+  const command = canRun && text.trimStart().startsWith("!") ? text.trimStart().slice(1).trim() : "";
+  const runCommand = async () => {
+    if (!command || busy) return;
+    setBusy(true);
+    try {
+      const ran = await call<Run>(repo, "POST", `${base}/run`, { command });
+      setRuns((was) => [...was.slice(-4), ran]);
+      setText("");
+      const tail = ran.output.replace(/\s+$/, "").split("\n").slice(-RUN_QUOTE_LINES).join("\n");
+      const said = `$ ${ran.command}${tail ? `\n${tail}` : ""}${ran.exit ? `\n(exit ${ran.exit})` : ""}`;
+      setQuote((was) => (was ? `${was}\n${said}` : said));
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const send = async () => {
+    if (command) return void runCommand();
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
     const message = quoted + text;
     const was = { text, quote };
@@ -758,6 +794,21 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
+          {runs.length > 0 && (
+            <div className="tv-runs" aria-label="Commands you ran">
+              {runs.map((r, i) => (
+                <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
+                  <summary>
+                    <span className="mono tv-run-cmd">$ {r.command}</span>
+                    <span className="tv-run-meta">
+                      {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
+                    </span>
+                  </summary>
+                  <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
+                </details>
+              ))}
+            </div>
+          )}
           {quote && (
             <div className="tv-quote">
               <span className="tv-quote-text" title={quote}>
@@ -782,7 +833,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   ? `${agentName(task.agent)} is working…`
                   : task.kind === "question"
                     ? `Ask ${agentName(task.agent)} a follow-up…`
-                    : `Ask ${agentName(task.agent)} to carry on in this worktree…`
+                    : `Ask ${agentName(task.agent)} to carry on in this worktree… (! runs a command there)`
               }
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -808,8 +859,8 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 Stop
               </Button>
             ) : (
-              <Button type="submit" size="sm" disabled={running || busy || !text.trim()}>
-                Send
+              <Button type="submit" size="sm" disabled={running || busy || !text.trim() || (text.trimStart().startsWith("!") && canRun && !command)}>
+                {command ? "Run" : "Send"}
               </Button>
             )}
           </form>
