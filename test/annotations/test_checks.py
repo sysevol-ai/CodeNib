@@ -101,3 +101,60 @@ def test_a_python_with_pytest_runs_the_tests_itself(tmp_path, monkeypatch):
     argv, _, _ = checks.detect(worktree, tmp_path / "repo", tmp_path / "run")
 
     assert argv[:3] == [str(python), "-m", "pytest"]
+
+
+def _package(root: Path, answer: int) -> None:
+    pkg = root / "src" / "calc"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(f"def answer():\n    return {answer}\n")
+    tests = root / "tests"
+    tests.mkdir()
+    (tests / "test_calc.py").write_text(
+        "import calc\n\n\ndef test_answer():\n    assert calc.answer() == 42\n"
+    )
+
+
+def test_tests_import_the_change_not_the_checkouts_editable_install(tmp_path):
+    import subprocess
+    import sysconfig
+
+    repo, worktree = tmp_path / "repo", tmp_path / "worktree"
+    _package(repo, 42)  # the checkout passes
+    _package(worktree, 41)  # the change breaks it
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--system-site-packages", "--without-pip"]
+        + [str(repo / ".venv")],
+        check=True,
+    )
+    # An editable install of the checkout, as `pip install -e .` leaves it.
+    purelib = sysconfig.get_path(
+        "purelib", vars={"base": str(repo / ".venv"), "platbase": str(repo / ".venv")}
+    )
+    Path(purelib).mkdir(parents=True, exist_ok=True)
+    (Path(purelib) / "_editable_calc.pth").write_text(str(repo / "src") + "\n")
+    import pytest
+
+    # This environment's pytest, for the checkout's (it is a venv of a venv).
+    (Path(purelib) / "_pytest_here.pth").write_text(
+        str(Path(pytest.__file__).parent.parent) + "\n"
+    )
+
+    result = checks.run_checks(worktree, repo, tmp_path / "run")
+
+    assert result["status"] == "failed", result["output"]
+
+
+def test_declared_heavy_tiers_are_left_out(tmp_path):
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\nmarkers = [\n"
+        '    "slow: calls a model",\n'
+        '    "integration_serial: mutates shared repos",\n'
+        '    "parsers: quick",\n]\n'
+    )
+    (tmp_path / "test_x.py").write_text("def test_x():\n    pass\n")
+
+    argv, extra, _ = checks.detect(tmp_path, tmp_path, tmp_path / "run")
+
+    last = len(argv) - 1 - argv[::-1].index("-m")
+    assert argv[last + 1] == "not slow and not integration_serial"
+    assert extra["PYTHONPATH"].split(os.pathsep)[0] == str(tmp_path)
