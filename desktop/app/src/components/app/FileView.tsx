@@ -179,6 +179,8 @@ function LineEditor({
 }
 
 const PAGE = 1000;
+/** One empty list, so a file no page cites keeps the same marks each render. */
+const NO_PAGES: never[] = [];
 
 /** Calls ``onNear`` once when its content comes within a screen of view, so
  *  a long file keeps loading as you scroll; the button inside stays for the
@@ -458,7 +460,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, file, upTo, d?.info?.id]);
 
-  const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? [];
+  const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? NO_PAGES;
   // A change to this file (yours, or a merged task's) reaches these pages:
   // while the Wiki catches up they say so.
   const follow = d?.notes?.worktree;
