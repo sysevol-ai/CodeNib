@@ -7,6 +7,7 @@ import { fileThreadRoots, taskNeed, type Source } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLines } from "./CodeLines";
+import { FileEditor } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
 
@@ -306,6 +307,8 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
   const [pick, setPick] = useState<Pick | null>(null);
   const [editing, setEditing] = useState<Pick | null>(null);
   const [blameOn, setBlameOn] = useState(false);
+  // The whole file open to edit.
+  const [whole, setWhole] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
   const card = useRef<HTMLDivElement>(null);
@@ -324,6 +327,7 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
     setFocus(null);
     setBlameOn(false);
     setEditing(null);
+    setWhole(false);
   }, [file]);
   const choose = () => {
     const selection = window.getSelection();
@@ -418,6 +422,11 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
         onEdit={source ? () => setEditing(pick) : undefined}
       />
       <div className="blame-bar">
+        {!whole && (
+          <Button size="sm" variant="outline" onClick={() => (setWhole(true), setEditing(null))}>
+            <PencilLine /> Edit file
+          </Button>
+        )}
         <Button size="sm" variant={blameOn ? "default" : "outline"} onClick={() => (setBlameOn((x) => !x), setFocus(null))} aria-pressed={blameOn}>
           <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
         </Button>
@@ -448,7 +457,30 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
           </span>
         )}
       </div>
-      <div className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")} ref={card} onMouseUp={choose}>
+      {whole && (
+        <FileEditor
+          repo={repo}
+          file={file}
+          onClose={(saved) => {
+            setWhole(false);
+            if (saved === null) return;
+            // The view reads the indexed copy: show what was saved, as a
+            // line edit does, until the Wiki catches up.
+            setSource((was) => {
+              const rows = saved.replace(/\n$/, "").split("\n");
+              const shown = rows.slice(0, Math.max(upTo, was?.end_line ?? 0));
+              return { file, start_line: 1, end_line: shown.length, content: shown.join("\n") };
+            });
+            setBlameOn(false);
+          }}
+        />
+      )}
+      <div
+        className={cn("code-card file-code", blamed && "is-blamed", focus && "is-focused")}
+        ref={card}
+        onMouseUp={choose}
+        hidden={whole}
+      >
         {source ? (
           (editing ? [
             { from: source.start_line, to: editing.end },

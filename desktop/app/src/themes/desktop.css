@@ -3747,3 +3747,101 @@ button.sb-service:hover {
   font-size: 12.5px;
   color: var(--muted-ink);
 }
+
+/* ---------- a whole file open to edit ---------- */
+.file-editor {
+  border: var(--box) solid var(--box-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--code-bg);
+}
+
+.dark .file-editor {
+  border-color: var(--line);
+}
+
+.fe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.fe-state {
+  color: var(--muted-ink);
+}
+
+.fe-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.fe-body {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  height: min(70vh, 720px);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.fe-numbers {
+  overflow: hidden;
+  padding: 10px 16px 10px 0;
+  text-align: right;
+  color: var(--muted-ink);
+  user-select: none;
+}
+
+.fe-numbers span {
+  display: block;
+}
+
+.fe-stack {
+  position: relative;
+  min-width: 0;
+}
+
+.fe-colour,
+.fe-text {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 10px 16px 10px 0;
+  border: 0;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+  overflow: auto;
+  background: transparent;
+}
+
+.fe-colour {
+  color: var(--ink-2);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fe-line {
+  display: block;
+  min-height: 20px;
+}
+
+/* The text itself is invisible: the colour under it shows; the caret and
+   the selection stay. */
+.fe-text {
+  color: transparent;
+  caret-color: var(--ink);
+  resize: none;
+  outline: none;
+}
+
+.fe-text::selection {
+  background: color-mix(in oklab, var(--nib) 30%, transparent);
+  color: transparent;
+}
