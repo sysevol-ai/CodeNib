@@ -26,6 +26,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
+import { showingView } from "@/lib/scrollMemory";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
 
 /** The page's scroll. A new page starts at its top; the worktree's pane
@@ -188,6 +189,8 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
 function Shell() {
   const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen } =
     useStore();
+  // Back and Forward come back to where the page was scrolled.
+  useEffect(() => showingView(JSON.stringify(view)), [view]);
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
   useEffect(() => {
     localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");

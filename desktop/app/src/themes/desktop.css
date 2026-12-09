@@ -3933,3 +3933,39 @@ button.sb-service:hover {
   background: color-mix(in oklab, var(--nib) 35%, transparent);
   outline: 1px solid color-mix(in oklab, var(--nib) 70%, transparent);
 }
+
+/* Feel: a press answers at once, numbers keep their width, and a click
+   target is never smaller than what it looks like. */
+[data-slot="button"]:not(:disabled) {
+  transition:
+    transform 90ms ease-out,
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+[data-slot="button"]:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+[data-sidebar="menu-button"]:active,
+[data-sidebar="menu-sub-button"]:active {
+  background: color-mix(in oklch, var(--sidebar-accent) 80%, var(--foreground) 8%);
+}
+
+.sb-task-age,
+.sb-right,
+[data-sidebar="menu-badge"],
+.palette-dir,
+.history-meta,
+.tv-stat {
+  font-variant-numeric: tabular-nums;
+}
+
+mark.match {
+  background: none;
+  color: var(--foreground);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent);
+  text-underline-offset: 3px;
+}

@@ -35,10 +35,17 @@ export function rankBy<T>(items: T[], key: (item: T) => string, query: string, l
 function wordScore(path: string, name: string, word: string): number {
   if (name === word) return 100;
   if (name.startsWith(word)) return 80;
+  const parts = tokens(name);
+  if (parts.some((part) => part.startsWith(word))) return 70;
   if (name.includes(word)) return 60;
   if (path.includes(word)) return 40;
-  // Letters in order count only within the name, or "sess" finds LICENSE.
-  return word.length > 1 && inOrder(name, word) ? 10 : 0;
+  // Letters in order count only within one word of the name, or "sess"
+  // finds LICENSE and "Advanced Usage".
+  return word.length > 1 && parts.some((part) => inOrder(part, word)) ? 10 : 0;
+}
+
+function tokens(text: string): string[] {
+  return text.split(/[\s_.\-/:()]+/).filter(Boolean);
 }
 
 function inOrder(text: string, letters: string): boolean {
@@ -49,4 +56,34 @@ function inOrder(text: string, letters: string): boolean {
     at += 1;
   }
   return true;
+}
+
+/** Where the typed words match in `text`, as [start, end) ranges, to mark
+ *  them: a word's first appearance, preferring one at a word's start. */
+export function matchRanges(text: string, query: string): [number, number][] {
+  const lower = text.toLowerCase();
+  const ranges: [number, number][] = [];
+  for (const word of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    const escaped = word.replace(/[.*+?^$|()[\]{}\\]/g, "\\$&");
+    const start = new RegExp(`(^|[\\s_.\\-/:()])${escaped}`).exec(lower);
+    let at = start ? start.index + start[1].length : lower.indexOf(word);
+    if (at >= 0) {
+      ranges.push([at, at + word.length]);
+      continue;
+    }
+    // Letters in order inside one word.
+    const re = /[^\s_.\-/:()]+/g;
+    for (let m = re.exec(lower); m; m = re.exec(lower)) {
+      if (!inOrder(m[0], word)) continue;
+      let pos = 0;
+      for (const ch of word) {
+        pos = m[0].indexOf(ch, pos);
+        ranges.push([m.index + pos, m.index + pos + 1]);
+        pos += 1;
+      }
+      break;
+    }
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  return ranges.filter((r, i) => i === 0 || r[0] >= ranges[i - 1][1]);
 }

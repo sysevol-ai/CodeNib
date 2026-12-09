@@ -12,14 +12,21 @@ const INDENT = "    ";
 /** The whole file, editable in place: the text sits over the same syntax
  *  colour as the read view, with line numbers, Tab and indentation kept on
  *  Return. ⌘S saves to the checkout, Esc closes. No agent, no worktree. */
+/** Unsaved text from an earlier close, and the file it was typed over. */
+export type Draft = { base: string; text: string };
+
 export function FileEditor({
   repo,
   file,
+  draft,
   onClose,
 }: {
   repo: string;
   file: string;
-  onClose: (saved: string | null) => void;
+  /** Edits closed without saving, brought back by Undo. */
+  draft?: Draft | null;
+  /** The saved text, or null; closing with edits unsaved passes them as `left`. */
+  onClose: (saved: string | null, left?: Draft) => void;
 }) {
   const { data, call } = useStore();
   const d = data[repo];
@@ -64,7 +71,8 @@ export function FileEditor({
       .then((r) => {
         if (!live) return;
         setOpened(r.content);
-        setText(r.content);
+        if (draft && draft.base !== r.content) toast("The file changed on disk since; your unsaved edits no longer apply");
+        setText(draft && draft.base === r.content ? draft.text : r.content);
         window.requestAnimationFrame(() => box.current?.focus());
       })
       .catch((e) => live && setError(message(e)));
@@ -95,10 +103,8 @@ export function FileEditor({
     }
   };
 
-  const close = () => {
-    if (changed && !window.confirm("Discard your changes to this file?")) return;
-    onClose(null);
-  };
+  // Closing never asks: unsaved edits can be brought back with Undo.
+  const close = () => onClose(null, changed && opened !== null ? { base: opened, text } : undefined);
 
   // Keep the colour and the numbers under the text as it scrolls.
   const follow = () => {
