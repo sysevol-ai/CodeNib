@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { highlightLines } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +21,14 @@ const LAZY_FROM = 1000;
 /** The blocks at the top are made at once, so the file shows straight away. */
 const EAGER_BLOCKS = 5;
 const ROW_PX = 20;
+/** A long file shown in a scroll area keeps only the rows near the screen,
+ *  in blocks of this many, as a native editor draws only what is visible:
+ *  scrolling makes a few small blocks at a time, and the page never holds
+ *  the whole file. Rows above and below stand in as one empty span each, of
+ *  their exact height, so the scrollbar and the rows on screen never move. */
+const BLOCK = 25;
+/** How far past the screen's edges rows are kept made. */
+const OVERSCAN_PX = 1200;
 
 /** A long file is coloured in segments of this many lines, the size of a
  *  page the file view fetches, each kept once coloured: a page landing then
@@ -118,6 +126,139 @@ const Chunk = memo(
     a.rows.every((line, i) => line === b.rows[i]),
 );
 
+/** The line a DOM node is on, by its row's ``data-n``. */
+function rowLine(node: Node | null): number | null {
+  const el = node instanceof Element ? node : node?.parentElement;
+  const row = el?.closest<HTMLElement>("[data-n]");
+  return row ? Number(row.dataset.n) : null;
+}
+
+/** The blocks to keep made: those near the visible part of the scroll area
+ *  the code is in, or of the window when it is in none. */
+function useNearBlocks(code: RefObject<HTMLElement | null>, blocks: number): { lo: number; hi: number } | null {
+  const [near, setNear] = useState<{ lo: number; hi: number } | null>({
+    lo: 0,
+    hi: Math.min(blocks - 1, Math.ceil((1000 + OVERSCAN_PX) / (ROW_PX * BLOCK))),
+  });
+  useEffect(() => {
+    const el = code.current;
+    if (!el) return setNear(null);
+    const viewport = el.closest<HTMLElement>("[data-radix-scroll-area-viewport]");
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const row = el.querySelector<HTMLElement>(".code-row");
+      const rowPx = row?.offsetHeight || ROW_PX;
+      // The stand-ins take the rows' real height, whatever the gutter adds.
+      if (row) el.style.setProperty("--code-row-px", `${rowPx}px`);
+      const blockPx = rowPx * BLOCK;
+      const view = viewport ? viewport.getBoundingClientRect() : { top: 0, height: window.innerHeight };
+      const above = view.top - el.getBoundingClientRect().top;
+      const lo = Math.max(0, Math.floor((above - OVERSCAN_PX) / blockPx));
+      const hi = Math.min(blocks - 1, Math.floor((above + view.height + OVERSCAN_PX) / blockPx));
+      setNear((was) => (was && was.lo === lo && was.hi === hi ? was : { lo, hi }));
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    // Scroll events do not bubble: the window hears a nested scroller's only
+    // when listening in the capture phase.
+    const scroller: HTMLElement | Window = viewport ?? window;
+    scroller.addEventListener("scroll", later, { passive: true, capture: !viewport });
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
+    resized?.observe(viewport ?? document.documentElement);
+    return () => {
+      scroller.removeEventListener("scroll", later, { capture: !viewport });
+      resized?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [code, blocks]);
+  return near;
+}
+
+/** The lines a selection in this code starts and ends on (or a caret's
+ *  line, which a shift-click may extend), kept made while it lasts so
+ *  scrolling away does not drop it. */
+function useSelectedLines(code: RefObject<HTMLElement | null>): [number, number] | null {
+  const [lines, setLines] = useState<[number, number] | null>(null);
+  useEffect(() => {
+    const changed = () => {
+      const sel = window.getSelection();
+      const el = code.current;
+      const inside = sel && sel.rangeCount > 0 && el && (el.contains(sel.anchorNode) || el.contains(sel.focusNode));
+      const a = inside ? rowLine(sel.anchorNode) : null;
+      const b = inside ? rowLine(sel.focusNode) : null;
+      setLines((was) => {
+        if (a == null && b == null) return was ? null : was;
+        const next: [number, number] = [a ?? b!, b ?? a!];
+        return was && was[0] === next[0] && was[1] === next[1] ? was : next;
+      });
+    };
+    document.addEventListener("selectionchange", changed);
+    return () => document.removeEventListener("selectionchange", changed);
+  }, [code]);
+  return lines;
+}
+
+/** A long file: only the blocks near the screen (and those holding lines
+ *  that must be there, or a selection's ends) are made. */
+function WindowedLines({
+  shown,
+  first,
+  widest,
+  className,
+  pinned,
+  ...rest
+}: RowProps & { shown: string[]; first: number; widest: number; className?: string; pinned: number[] }) {
+  const code = useRef<HTMLElement>(null);
+  const blocks = Math.ceil(shown.length / BLOCK);
+  const near = useNearBlocks(code, blocks);
+  const selected = useSelectedLines(code);
+  const keep = new Set<number>();
+  for (const n of [...pinned, ...(selected ?? [])]) {
+    const b = Math.floor((n - first) / BLOCK);
+    if (b >= 0 && b < blocks) keep.add(b);
+  }
+  const parts: ReactNode[] = [];
+  let gap = -1;
+  const closeGap = (upTo: number) => {
+    if (gap < 0) return;
+    const from = first + gap * BLOCK;
+    const to = first + Math.min(shown.length, upTo * BLOCK) - 1;
+    parts.push(
+      <span
+        key={`gap:${gap}`}
+        className="code-chunk is-waiting"
+        data-from={from}
+        data-to={to}
+        style={{ height: `calc(${to - from + 1} * var(--code-row-px, ${ROW_PX}px))` }}
+        aria-hidden="true"
+      />,
+    );
+    gap = -1;
+  };
+  for (let b = 0; b < blocks; b++) {
+    const made = near === null || (b >= near.lo && b <= near.hi) || keep.has(b);
+    if (!made) {
+      if (gap < 0) gap = b;
+      continue;
+    }
+    closeGap(b);
+    parts.push(
+      <Chunk key={b} rows={shown.slice(b * BLOCK, (b + 1) * BLOCK)} base={first + b * BLOCK} lazy={false} {...rest} />,
+    );
+  }
+  closeGap(blocks);
+  return (
+    <pre className={cn("code-lines hljs", className)}>
+      <code ref={code} className="code-windowed" style={{ minWidth: `max(100%, calc(${widest}ch + 100px))` }}>
+        {parts}
+      </code>
+    </pre>
+  );
+}
+
 export function CodeLines({
   text,
   start,
@@ -170,6 +311,19 @@ export function CodeLines({
       <pre className={cn("code-lines hljs", className)}>
         <code>{shown.map(row)}</code>
       </pre>
+    );
+  if (shown.length >= LAZY_FROM)
+    return (
+      <WindowedLines
+        shown={shown}
+        first={first}
+        widest={widest}
+        className={className}
+        pinned={ready}
+        marked={marked}
+        gutter={gutter}
+        rowClass={rowClass}
+      />
     );
   const chunks: string[][] = [];
   for (let i = 0; i < shown.length; i += CHUNK) chunks.push(shown.slice(i, i + CHUNK));
