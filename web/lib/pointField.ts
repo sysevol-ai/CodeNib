@@ -187,6 +187,8 @@ export class FieldEngine {
   private pointerX = -1e4;
   private pointerY = -1e4;
   private hover = -1;
+  /** The area of the page being read: lit, the rest stepped back, while no area is pointed at. */
+  private focusId: string | null = null;
   private frame = 0;
   private visible = true;
   private destroyed = false;
@@ -233,6 +235,18 @@ export class FieldEngine {
   setHover(areaId: string | null) {
     this.hover = areaId ? this.placed.findIndex((area) => area.id === areaId) : -1;
     this.wake();
+  }
+
+  setFocus(areaId: string | null) {
+    this.focusId = areaId;
+    this.wake();
+  }
+
+  /** The area standing forward, and how far the others step back. */
+  private emphasis(): { at: number; on: number; off: number } {
+    if (this.hover >= 0) return { at: this.hover, on: 1.25, off: 0.4 };
+    const focus = this.focusId ? this.placed.findIndex((area) => area.id === this.focusId) : -1;
+    return focus >= 0 ? { at: focus, on: 1.2, off: 0.5 } : { at: -1, on: 1, off: 1 };
   }
 
   setScene(scene: FieldScene) {
@@ -594,9 +608,10 @@ export class FieldEngine {
     const { ctx } = this;
     if (!settled) return;
     ctx.lineWidth = 1;
+    const lit = this.emphasis().at;
     for (const curve of this.curves) {
-      const touched = this.hover < 0 || curve.a === this.hover || curve.b === this.hover;
-      const alpha = (0.05 + 0.2 * curve.share) * settled * (touched ? (this.hover >= 0 ? 2.2 : 1) : 0.25);
+      const touched = lit < 0 || curve.a === lit || curve.b === lit;
+      const alpha = (0.05 + 0.2 * curve.share) * settled * (touched ? (lit >= 0 ? 2.2 : 1) : 0.25);
       ctx.strokeStyle = `rgba(232,234,237,${Math.min(0.6, alpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.moveTo(curve.x0, curve.y0);
@@ -630,6 +645,7 @@ export class FieldEngine {
     const push = !this.reduced && this.pointerX > -1e3;
     const { radius, force, spring, damping } = POINTER;
     const breathe = this.reduced ? 0 : 1;
+    const stand = this.emphasis();
     for (let i = 0; i < this.count; i += 1) {
       const p = this.progress(i, now);
       // Each point arcs to its seat, bending to the right of its flight so an
@@ -665,7 +681,7 @@ export class FieldEngine {
       if (area < 0 || area >= this.placed.length) continue;
       let alpha = this.fromAlpha[i] + (this.toAlpha[i] - this.fromAlpha[i]) * p;
       alpha *= 0.82 + 0.18 * Math.sin(now * 0.0016 + this.seed[i] * 40) * breathe;
-      if (this.hover >= 0) alpha *= area === this.hover ? 1.25 : 0.4;
+      if (stand.at >= 0) alpha *= area === stand.at ? stand.on : stand.off;
       if (alpha < 0.03) continue;
       const level = Math.min(LEVELS - 1, Math.max(0, Math.round(alpha * (LEVELS - 1))));
       this.buckets[area * LEVELS + level].push(i);

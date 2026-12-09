@@ -20,13 +20,17 @@ export interface WikiFieldProps {
   /** Follows an area link inside a single-page app; without it, a pick loads
    *  the page. */
   onNavigate?: (href: string) => void;
+  /** Opens an area inside the host instead of following its link. */
+  onPickArea?: (areaId: string) => void;
+  /** The area of the page being read, lit while nothing is pointed at. */
+  focus?: string | null;
 }
 
 /**
  * A repository's map as a field of points, one per recorded symbol, with the
  * Overview's main path replaying across it. Names are links to each area's page.
  */
-export default function WikiField({ scene, layout, areaHref, top, placeholder, onNavigate }: WikiFieldProps) {
+export default function WikiField({ scene, layout, areaHref, top, placeholder, onNavigate, onPickArea, focus = null }: WikiFieldProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -35,6 +39,8 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
   hrefRef.current = areaHref;
   const navigateRef = useRef(onNavigate);
   navigateRef.current = onNavigate;
+  const pickRef = useRef(onPickArea);
+  pickRef.current = onPickArea;
   const [placed, setPlaced] = useState<PlacedArea[]>([]);
   const [unit, setUnit] = useState(1);
   const [route, setRoute] = useState<RouteState | null>(null);
@@ -55,6 +61,7 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
       onRoute: setRoute,
       onHover: setHover,
       onPick: (area) => {
+        if (pickRef.current) return pickRef.current(area);
         const href = hrefRef.current(area);
         if (navigateRef.current) navigateRef.current(href);
         else window.location.href = href;
@@ -92,6 +99,10 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
     if (scene) engineRef.current?.setScene(scene);
     setRoute(null);
   }, [scene]);
+
+  useEffect(() => {
+    engineRef.current?.setFocus(focus);
+  }, [focus, scene]);
 
   const labels = useMemo(() => planLabels(placed, region, scene), [placed, region, scene]);
   const stopRef = useRef<HTMLSpanElement>(null);
@@ -160,13 +171,15 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
                 key={`${scene.key}:${area.id}`}
                 className={`nf-area is-${spot?.side ?? "above"}${hover === area.id ? " is-hover" : ""}${
                   hover && hover !== area.id ? " is-dim" : ""
-                }${shown ? "" : " is-hidden"}`}
+                }${!hover && focus === area.id ? " is-focus" : ""}${shown ? "" : " is-hidden"}`}
+                aria-current={focus === area.id ? "page" : undefined}
                 href={areaHref(area.id)}
                 style={spot ? { left: spot.x, top: spot.y, width: spot.w } : undefined}
                 onClick={(event) => {
-                  if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (!(onPickArea || onNavigate) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  onNavigate(areaHref(area.id));
+                  if (onPickArea) onPickArea(area.id);
+                  else onNavigate?.(areaHref(area.id));
                 }}
                 onPointerEnter={() => point(area.id)}
                 onPointerLeave={unpoint}

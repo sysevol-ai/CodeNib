@@ -610,7 +610,7 @@ function HostedLanding({ browse = false }: { browse?: boolean }) {
             )}
           </div>
         )}
-        <div className={browse ? "browse-split" : undefined}>
+        <div className={browse ? "browse-split" : "catalog-list"}>
           <div
             className={`repo-grid${!browse && !needle ? " is-preview" : ""}`}
             onPointerOver={browse ? pointAt : undefined}

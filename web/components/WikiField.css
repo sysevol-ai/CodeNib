@@ -252,3 +252,9 @@
     transition: none;
   }
 }
+
+/* The area of the page being read. */
+.nf-area.is-focus {
+  color: #fff;
+  font-weight: 600;
+}
