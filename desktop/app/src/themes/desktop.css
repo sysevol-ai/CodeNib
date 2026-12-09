@@ -4324,3 +4324,41 @@ mark.match {
   margin-left: 6px;
   color: var(--nib);
 }
+
+.unc-scope {
+  align-self: flex-start;
+}
+
+.unc-commits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 8px;
+  list-style: none;
+}
+
+.unc-commits li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink-2);
+}
+
+.unc-sha {
+  flex: none;
+  color: var(--muted-ink);
+  font-size: 12px;
+}
+
+.unc-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unc-more {
+  color: var(--muted-ink);
+}

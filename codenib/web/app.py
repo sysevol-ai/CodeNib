@@ -2960,16 +2960,21 @@ async def read_image_file(repo_id: str, path: str, request: Request) -> dict:
 
 
 @app.get("/api/repos/{repo_id}/uncommitted")
-async def uncommitted_changes(repo_id: str, request: Request, hunks: bool = False) -> dict:
+async def uncommitted_changes(
+    repo_id: str, request: Request, hunks: bool = False, against: str = "head"
+) -> dict:
     """What the person changed in the checkout and has not committed: the
-    files (for marks in the tree), and with ``hunks`` their diff."""
+    files (for marks in the tree), and with ``hunks`` their diff. With
+    ``against=branch``, everything the branch changes since it left the
+    default branch."""
 
-    from .uncommitted import UncommittedError, changes, status
+    from .uncommitted import UncommittedError, branch_changes, changes, status
 
     _require_local_session(request)
     repo_dir = _checkout_dir(repo_id)
+    read = branch_changes if against == "branch" else changes if hunks else status
     try:
-        return await asyncio.to_thread(changes if hunks else status, repo_dir)
+        return await asyncio.to_thread(read, repo_dir)
     except UncommittedError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
