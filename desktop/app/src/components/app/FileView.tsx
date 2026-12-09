@@ -26,17 +26,17 @@ function FileAsk({
   file,
   pick,
   onEdit,
-  asking = false,
+  asking = null,
 }: {
   repo: string;
   file: string;
   pick: Pick | null;
   onEdit?: () => void;
   /** Open with the question box ready, as when asked from the editor. */
-  asking?: boolean;
+  asking?: "ask" | "change" | null;
 }) {
   const annotate = useAnnotate(repo);
-  const [kind, setKind] = useState<"ask" | "change" | null>(asking ? "ask" : null);
+  const [kind, setKind] = useState<"ask" | "change" | null>(asking);
   const lines = pick ? (pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`) : "this file";
   return (
     <div className="file-ask">
@@ -407,7 +407,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   // The whole file open to edit.
   const [whole, setWhole] = useState(false);
   // A pick made in the editor opens the question box at once.
-  const [askNow, setAskNow] = useState(false);
+  const [askNow, setAskNow] = useState<"ask" | "change" | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
@@ -463,7 +463,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     const b = lineOf(selection.focusNode);
     if (a == null || b == null) return;
     setPick({ start: Math.min(a, b), end: Math.max(a, b), quote: selection.toString() });
-    setAskNow(false);
+    setAskNow(null);
   };
 
   useEffect(() => {
@@ -560,7 +560,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
       )}
       <FileHistory repo={repo} file={file} onCommit={showCommit} />
       <FileAsk
-        key={pick ? `${pick.start}-${pick.end}` : "file"}
+        key={pick ? `${pick.start}-${pick.end}-${askNow ?? ""}` : "file"}
         repo={repo}
         file={file}
         pick={pick}
@@ -629,9 +629,9 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           file={file}
           draft={draft}
           blame={blameAt}
-          onPick={(p) => {
+          onPick={({ want, ...p }) => {
             setPick(p);
-            setAskNow(true);
+            setAskNow(want);
             window.requestAnimationFrame(() =>
               document.querySelector(".file-ask")?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
             );
