@@ -3519,6 +3519,13 @@ button.sb-service:hover {
   animation: none;
 }
 
+.sb-pin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--muted-ink);
+}
+
 /* New task, beside a repository's "more" button. */
 .sb-new.sb-new {
   right: 28px;

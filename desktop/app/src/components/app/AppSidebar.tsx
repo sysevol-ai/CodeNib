@@ -1,7 +1,8 @@
-import { ChevronRight, ChevronsUpDown, Inbox, MoreHorizontal, Plus, RotateCw, Search, UserRound } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,7 +27,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
-import { agentName, ago, recentThreads, taskNeed, threadNeeds, type Task } from "@/lib/model";
+import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { CheckoutList } from "./Checkouts";
 import { onTreeKey } from "@/lib/treeKeys";
@@ -84,6 +85,36 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
 /** How many threads the sidebar lists under a repository before "All in Inbox". */
 const THREADS_SHOWN = 5;
 
+/** Threads pinned to the top of a repository's list, and threads archived
+ *  out of it (still in the Inbox). Kept on this Mac. */
+type ThreadMarks = { pinned: string[]; archived: string[] };
+const MARKS = "codenib.thread-marks:";
+
+function useThreadMarks(repo: string) {
+  const [marks, setMarks] = useState<ThreadMarks>(() => {
+    try {
+      return { pinned: [], archived: [], ...JSON.parse(localStorage.getItem(MARKS + repo) || "{}") };
+    } catch {
+      return { pinned: [], archived: [] };
+    }
+  });
+  const change = (edit: (m: ThreadMarks) => ThreadMarks) =>
+    setMarks((m) => {
+      const next = edit(m);
+      try {
+        localStorage.setItem(MARKS + repo, JSON.stringify(next));
+      } catch {
+        // A full store only forgets the marks.
+      }
+      return next;
+    });
+  return [marks, change] as const;
+}
+
+/** A thread that ended: only these leave the list when archived, so nothing
+ *  working or waiting for you is ever hidden. */
+const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
+
 /** A repository's threads (its questions and changes) right under it, the
  *  way an agent workspace lists them: working or waiting for you first, then
  *  the latest; each opens its steps, changes and worktree. Before the service
@@ -93,8 +124,18 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const d = data[repo.path];
   const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
   const all = live ?? d?.recent ?? [];
-  const shown = all.slice(0, THREADS_SHOWN);
   const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
+  const [marks, change] = useThreadMarks(repo.path);
+  const kept = all.filter((t) => t.id === current || !(ended(t) && marks.archived.includes(t.id)));
+  const pinned = kept.filter((t) => marks.pinned.includes(t.id));
+  const rest = kept.filter((t) => !marks.pinned.includes(t.id));
+  const shown = [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
+  const archive = (t: RecentThread) => {
+    change((m) => ({ pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
+    toast("Archived; it stays in the Inbox", {
+      action: { label: "Undo", onClick: () => change((m) => ({ ...m, archived: m.archived.filter((x) => x !== t.id) })) },
+    });
+  };
   return (
     <>
       {live && all.length === 0 && (
@@ -104,21 +145,45 @@ function RepoThreads({ repo }: { repo: RepoView }) {
           </button>
         </li>
       )}
-      {shown.map((t) => (
-        <SidebarMenuSubItem key={t.id}>
-          <SidebarMenuSubButton
-            isActive={current === t.id}
-            onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
-            className="sb-task"
-            data-stale={live ? undefined : "yes"}
-            title={live ? t.title : `${t.title} (as last seen)`}
-          >
-            <StatusMark status={t.need} />
-            <span className="sb-task-name">{t.title}</span>
-            <span className="sb-task-age">{ago(t.at)}</span>
-          </SidebarMenuSubButton>
-        </SidebarMenuSubItem>
-      ))}
+      {shown.map((t) => {
+        const isPinned = marks.pinned.includes(t.id);
+        return (
+          <SidebarMenuSubItem key={t.id}>
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <SidebarMenuSubButton
+                  isActive={current === t.id}
+                  onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
+                  className="sb-task"
+                  data-stale={live ? undefined : "yes"}
+                  data-pinned={isPinned ? "yes" : undefined}
+                  title={live ? t.title : `${t.title} (as last seen)`}
+                >
+                  <StatusMark status={t.need} />
+                  <span className="sb-task-name">{t.title}</span>
+                  {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
+                  <span className="sb-task-age">{ago(t.at)}</span>
+                </SidebarMenuSubButton>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem
+                  onSelect={() =>
+                    change((m) => ({
+                      ...m,
+                      pinned: isPinned ? m.pinned.filter((x) => x !== t.id) : [...m.pinned, t.id],
+                    }))
+                  }
+                >
+                  {isPinned ? "Unpin" : "Pin to top"}
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
+                  {ended(t) ? "Archive" : "Archive once it ends"}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          </SidebarMenuSubItem>
+        );
+      })}
       {live && all.length > THREADS_SHOWN && (
         <li className="sb-note">
           <button type="button" className="sb-link" onClick={() => go({ kind: "inbox" })}>
