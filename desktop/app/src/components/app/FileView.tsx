@@ -391,6 +391,7 @@ interface Definition {
 
 /** A Markdown file is read as its author wrote it to be read: rendered, with
  *  its tables, pictures and links to the repository's other documents. */
+const LINE_BLAME = "codenib.line-blame";
 const MARKDOWN_FILE = /\.(md|mdx|markdown)$/i;
 
 /** A picture opens as itself, not as its bytes read as text. The service
@@ -539,6 +540,14 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [pick, setPick] = useState<Pick | null>(null);
   const [editing, setEditing] = useState<Pick | null>(null);
   const [blameOn, setBlameOn] = useState(false);
+  // While editing, the blame button shows or hides the note on the current
+  // line (the editor has no blame column); the choice is kept.
+  const [lineBlameOn, setLineBlameOn] = useState(() => window.localStorage.getItem(LINE_BLAME) !== "no");
+  const toggleLineBlame = () =>
+    setLineBlameOn((on) => {
+      window.localStorage.setItem(LINE_BLAME, on ? "no" : "yes");
+      return !on;
+    });
   // The whole file open to edit.
   const [whole, setWhole] = useState(false);
   // A Markdown file opens rendered; its source is a click away.
@@ -551,7 +560,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [focus, setFocus] = useState<string | null>(null);
   const { blame, view: blamed } = useBlame(repo, file, blameOn);
   // While the whole file is edited: who last changed the current line.
-  const { blame: lineBlame } = useBlame(repo, file, whole);
+  const { blame: lineBlame } = useBlame(repo, file, whole && lineBlameOn);
   const blameAt = useMemo(() => {
     if (!lineBlame || lineBlame.status !== "ready") return undefined;
     const shaOf = new Map<number, string>();
@@ -740,15 +749,27 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
             {rendered ? <Code2 /> : <FileText />} {rendered ? "Show source" : "Show rendered"}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant={blameOn ? "default" : "outline"}
-          onClick={() => (setBlameOn((x) => !x), setFocus(null), setAsSource(true))}
-          aria-pressed={blameOn}
-        >
-          <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
-        </Button>
-        {blameOn && !blame && <span className="blame-note">Reading git blame…</span>}
+        {whole ? (
+          <Button
+            size="sm"
+            variant={lineBlameOn ? "default" : "outline"}
+            onClick={toggleLineBlame}
+            aria-pressed={lineBlameOn}
+            title="The note after the line the cursor is on: who last changed it, and in which commit"
+          >
+            <GitCommitHorizontal /> {lineBlameOn ? "Hide who changed this line" : "Who changed this line"}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant={blameOn ? "default" : "outline"}
+            onClick={() => (setBlameOn((x) => !x), setFocus(null), setAsSource(true))}
+            aria-pressed={blameOn}
+          >
+            <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
+          </Button>
+        )}
+        {!whole && blameOn && !blame && <span className="blame-note">Reading git blame…</span>}
         {blame && blame.status !== "ready" && (
           <span className="blame-note">
             {blame.status === "untracked" ? "Git does not track this file yet." : `Could not read git blame: ${blame.error}`}
@@ -802,6 +823,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           file={file}
           draft={draft}
           blame={blameAt}
+          lineNote={lineBlameOn}
           onComments={sendComments}
           onPick={({ want, ...p }) => {
             setPick(p);

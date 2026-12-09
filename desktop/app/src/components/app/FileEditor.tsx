@@ -277,7 +277,12 @@ class BlameNote extends WidgetType {
  *  read, so a line keeps its blame when lines above it change, and a line
  *  you changed says so. Without `since` (edits restored from a draft) there
  *  is no telling which lines are yours: no note. */
-function inlineBlame(origin: Text, start: ChangeSet | null, blameOf: (line: number) => string | null) {
+function inlineBlame(
+  origin: Text,
+  start: ChangeSet | null,
+  blameOf: (line: number) => string | null,
+  shown: () => boolean,
+) {
   let since = start;
   let back: ChangeSet | null = null;
   return ViewPlugin.fromClass(
@@ -296,7 +301,7 @@ function inlineBlame(origin: Text, start: ChangeSet | null, blameOf: (line: numb
       }
       draw(v: EditorView): DecorationSet {
         const sel = v.state.selection;
-        if (!since || sel.ranges.length > 1 || !sel.main.empty) return Decoration.none;
+        if (!shown() || !since || sel.ranges.length > 1 || !sel.main.empty) return Decoration.none;
         const line = v.state.doc.lineAt(sel.main.head);
         back ??= since.invert(origin);
         let text: string | null;
@@ -388,6 +393,7 @@ export function FileEditor({
   onPick,
   onComments,
   blame,
+  lineNote = true,
 }: {
   repo: string;
   file: string;
@@ -399,6 +405,8 @@ export function FileEditor({
   onPick?: (pick: EditorPick) => void;
   /** Who last changed a line of the file as read (1-based), once known. */
   blame?: (line: number) => string | null;
+  /** Whether the current line carries its note (who changed it, or "You"). */
+  lineNote?: boolean;
   /** Comments typed in comment mode: one change request, or a note each. */
   onComments?: (comments: LineComment[], want: "change" | "note") => Promise<void>;
 }) {
@@ -424,6 +432,7 @@ export function FileEditor({
     close: () => {},
     offer: (_v: EditorView) => {},
     blame: undefined as ((line: number) => string | null) | undefined,
+    lineNote: true,
     commenting: false,
     stopCommenting: () => {},
     sendComments: () => {},
@@ -516,7 +525,12 @@ export function FileEditor({
           centring.current.of(centred ? typewriter : []),
           commentMode.current.of([]),
           comments,
-          inlineBlame(origin, start === opened ? ChangeSet.empty(origin.length) : null, (n) => act.current.blame?.(n) ?? null),
+          inlineBlame(
+            origin,
+            start === opened ? ChangeSet.empty(origin.length) : null,
+            (n) => act.current.blame?.(n) ?? null,
+            () => act.current.lineNote,
+          ),
           keys,
           look,
           EditorView.updateListener.of((u) => {
@@ -623,6 +637,7 @@ export function FileEditor({
     close,
     offer,
     blame,
+    lineNote,
     commenting,
     stopCommenting: () => setMode(false),
     sendComments: () => void sendComments("change"),
@@ -635,10 +650,11 @@ export function FileEditor({
       // Forgotten next time only.
     }
   }, [centred]);
-  // The blame arrives after the editor: draw the current line's note then.
+  // The blame arrives after the editor, and the note is shown or hidden from
+  // the blame button: draw the current line's note again then.
   useEffect(() => {
     view.current?.dispatch({ annotations: blameArrived.of(true) });
-  }, [blame]);
+  }, [blame, lineNote]);
 
   if (error) return <p className="file-error">{error}</p>;
   if (opened === null) return <p className="file-note-where">Opening the file to edit…</p>;
