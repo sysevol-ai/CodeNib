@@ -10,7 +10,19 @@ import { CodeLines } from "./CodeLines";
 import { FileEditor, type Draft, type LineComment } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
-import { PAGE, WHOLE_LINES, cachedSource, fileKey, filePages, forgetFile, fresh, joinPages, pagePaths, touchFile } from "@/lib/fileCache";
+import {
+  PAGE,
+  WHOLE_LINES,
+  cachedSource,
+  fileKey,
+  filePages,
+  forgetFile,
+  fresh,
+  joinPages,
+  pagePaths,
+  readPages,
+  touchFile,
+} from "@/lib/fileCache";
 import { Markdown } from "./markdown";
 
 /** The line a node of the code sits on, from its row's number. */
@@ -568,18 +580,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     const first = got.size === 0 && (line ?? 0) <= PAGE;
     let live = true;
     let later = 0;
-    Promise.all(
-      paths.map((path) => {
-        const kept = got.get(path);
-        if (kept && !again) return Promise.resolve(kept);
-        return call<Source>(repo, "GET", path)
-          .then((page) => {
-            got.set(path, page);
-            return page;
-          })
-          .catch(() => kept ?? null);
-      }),
-    )
+    readPages(call, repo, got, paths, again, (page) => first && live && setSource((was) => was ?? page))
       .then((pages) => {
         if (!live) return;
         touchFile(key);
