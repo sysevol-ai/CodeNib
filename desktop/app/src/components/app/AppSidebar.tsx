@@ -2,7 +2,20 @@ import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plu
 import { useEffect, useMemo, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +44,7 @@ import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { setWikiPages, useWikiPages } from "@/lib/wikiPages";
+import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
 import { CheckoutList } from "./Checkouts";
 import { onTreeKey } from "@/lib/treeKeys";
 import { RepoFiles } from "./RepoFiles";
@@ -92,30 +106,49 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
 /** How many threads the sidebar lists under a repository before "All in Inbox". */
 const THREADS_SHOWN = 5;
 
-/** Threads pinned to the top of a repository's list, and threads archived
- *  out of it (still in the Inbox). Kept on this Mac. */
-type ThreadMarks = { pinned: string[]; archived: string[] };
-const MARKS = "codenib.thread-marks:";
-
-function useThreadMarks(repo: string) {
-  const [marks, setMarks] = useState<ThreadMarks>(() => {
-    try {
-      return { pinned: [], archived: [], ...JSON.parse(localStorage.getItem(MARKS + repo) || "{}") };
-    } catch {
-      return { pinned: [], archived: [] };
-    }
-  });
-  const change = (edit: (m: ThreadMarks) => ThreadMarks) =>
-    setMarks((m) => {
-      const next = edit(m);
-      try {
-        localStorage.setItem(MARKS + repo, JSON.stringify(next));
-      } catch {
-        // A full store only forgets the marks.
-      }
-      return next;
-    });
-  return [marks, change] as const;
+/** Name a new tag and put it on a thread. */
+function NewTag({ repo, thread, onClose }: { repo: string; thread: RecentThread; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const tag = cleanTag(text);
+  const save = () => {
+    if (!tag) return;
+    toggleTag(repo, thread.id, tag);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="add-dialog tag-dialog">
+        <DialogHeader>
+          <DialogTitle>New tag</DialogTitle>
+          <DialogDescription>
+            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them in the Inbox.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <Input
+            autoFocus
+            value={text}
+            placeholder="e.g. bug, docs, later"
+            onChange={(e) => setText(e.target.value)}
+            aria-label="Tag"
+          />
+          <DialogFooter className="tag-foot">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!tag}>
+              {tag ? `Add #${tag}` : "Add"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 /** A thread that ended: only these leave the list when archived, so nothing
@@ -133,11 +166,14 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const all = live ?? d?.recent ?? [];
   const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
   const [marks, change] = useThreadMarks(repo.path);
+  const tags = tagsIn(marks);
+  const [tagging, setTagging] = useState<RecentThread | null>(null);
   const kept = all.filter((t) => t.id === current || !(ended(t) && marks.archived.includes(t.id)));
   // A fork is a subthread: listed under the thread it came from, as long as
-  // that one is listed; otherwise on its own.
+  // that one is listed; otherwise, or once pinned, on its own.
   const keptIds = new Set(kept.map((t) => t.id));
-  const isSub = (t: RecentThread) => !!t.parent && t.parent !== t.id && keptIds.has(t.parent);
+  const isSub = (t: RecentThread) =>
+    !!t.parent && t.parent !== t.id && keptIds.has(t.parent) && !marks.pinned.includes(t.id);
   const subs = new Map<string, RecentThread[]>();
   for (const t of kept) if (isSub(t)) subs.set(t.parent!, [...(subs.get(t.parent!) ?? []), t]);
   const top = kept.filter((t) => !isSub(t));
@@ -158,7 +194,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   };
   for (const t of firsts) add(t, 0);
   const archive = (t: RecentThread) => {
-    change((m) => ({ pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
+    change((m) => ({ ...m, pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
     toast("Archived; it stays in the Inbox", {
       action: { label: "Undo", onClick: () => change((m) => ({ ...m, archived: m.archived.filter((x) => x !== t.id) })) },
     });
@@ -190,6 +226,12 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 >
                   <StatusMark status={t.need} />
                   <span className="sb-task-name">{t.title}</span>
+                  {(marks.tags[t.id] ?? []).slice(0, 1).map((tag) => (
+                    <span key={tag} className="sb-tag" title={(marks.tags[t.id] ?? []).map((x) => `#${x}`).join(" ")}>
+                      #{tag}
+                      {(marks.tags[t.id] ?? []).length > 1 && ` +${(marks.tags[t.id] ?? []).length - 1}`}
+                    </span>
+                  ))}
                   {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
                   <span className="sb-task-age">{ago(t.at)}</span>
                 </SidebarMenuSubButton>
@@ -208,11 +250,30 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
                   {ended(t) ? "Archive" : "Archive once it ends"}
                 </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>Tags</ContextMenuSubTrigger>
+                  <ContextMenuSubContent>
+                    {tags.map((tag) => (
+                      <ContextMenuCheckboxItem
+                        key={tag}
+                        checked={(marks.tags[t.id] ?? []).includes(tag)}
+                        onSelect={(e) => e.preventDefault()}
+                        onCheckedChange={() => toggleTag(repo.path, t.id, tag)}
+                      >
+                        #{tag}
+                      </ContextMenuCheckboxItem>
+                    ))}
+                    {tags.length > 0 && <ContextMenuSeparator />}
+                    <ContextMenuItem onSelect={() => setTagging(t)}>New tag…</ContextMenuItem>
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
               </ContextMenuContent>
             </ContextMenu>
           </SidebarMenuSubItem>
         );
       })}
+      {tagging && <NewTag repo={repo.path} thread={tagging} onClose={() => setTagging(null)} />}
       {live && all.length > THREADS_SHOWN && (
         <li className="sb-note">
           <button type="button" className="sb-link" onClick={() => go({ kind: "inbox" })}>

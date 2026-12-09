@@ -20,6 +20,7 @@ import {
 } from "@/lib/model";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
+import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
@@ -97,9 +98,15 @@ export function InboxView() {
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
-  const rows = repos
+  useMarksVersion();
+  const tagsOf = (r: Row) => readMarks(r.repo).tags[r.task.id] ?? [];
+  const [tag, setTag] = useState<string | null>(null);
+  const everyRow = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
+  const allTags = [...new Set(everyRow.flatMap(tagsOf))].sort();
+  // Filtered by a tag the person chose; a tag no longer used shows all.
+  const rows = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -159,6 +166,11 @@ export function InboxView() {
               {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
               {row.repoName}
               {row.placeTitle ? ` · ${row.placeTitle}` : ""}
+              {tagsOf(row).map((t) => (
+                <span key={t} className="task-tag">
+                  #{t}
+                </span>
+              ))}
             </span>
           </span>
           <span className="task-age">{row.age}</span>
@@ -207,6 +219,22 @@ export function InboxView() {
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
             : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
         </p>
+
+        {allTags.length > 0 && (
+          <div className="inbox-tags" role="group" aria-label="Filter by tag">
+            {allTags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="inbox-tag"
+                aria-pressed={tag === t}
+                onClick={() => setTag(tag === t ? null : t)}
+              >
+                #{t}
+              </button>
+            ))}
+          </div>
+        )}
 
         <TabsContent value="list" className="inbox-list">
           {threadsWaiting > 0 && (
