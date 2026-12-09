@@ -445,7 +445,7 @@ fallback coverage; a passing check does not prove every runtime path is guarded.
 
 ## Recorded agent session
 
-The homepage's 15-second clip replays actual CLI output from
+The 15-second clip replays actual CLI output from
 [Requests v2.32.5](https://github.com/psf/requests/tree/b25c87d7cb8d6a18a37fa12442b5f883f9e41741).
 It shows `codenib codegraph init . --agent claude`, then a real Claude Code
 session that makes two calls. `explore_context` answers a plain-language
