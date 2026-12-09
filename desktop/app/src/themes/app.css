@@ -1591,3 +1591,40 @@ mark.anchor.is-focus {
     color: var(--ink);
   }
 }
+
+/* Scrollbars: thin and out of the way, as in a native editor. A scroller
+   shows its bar while the pointer is over it; the sidebar only while it is
+   being scrolled, so the tree does not carry a grey bar beside it. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+  background-color: transparent;
+}
+
+:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--ink) 38%, transparent);
+}
+
+[data-sidebar="content"]:hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+[data-sidebar="content"][data-scrolling]::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
+}

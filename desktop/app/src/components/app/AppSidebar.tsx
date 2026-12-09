@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronsUpDown, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -291,6 +291,20 @@ function RepoTree({ repo }: { repo: RepoView }) {
   );
 }
 
+/** The sidebar's scrollbar shows only while it scrolls, then hides again. */
+const scrollTimers = new WeakMap<HTMLElement, number>();
+function showScrollbar(e: UIEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.dataset.scrolling = "yes";
+  window.clearTimeout(scrollTimers.get(el));
+  scrollTimers.set(
+    el,
+    window.setTimeout(() => {
+      delete el.dataset.scrolling;
+    }, 900),
+  );
+}
+
 export function AppSidebar() {
   const { repos, data, view, go, openAdd, setPalette, setup, agents, github, taskAgent, setAccountsOpen } =
     useStore();
@@ -361,7 +375,7 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent className="sb-content">
+      <SidebarContent className="sb-content" onScroll={showScrollbar}>
         <SidebarGroup>
           <SidebarGroupLabel className="sb-label">Repositories</SidebarGroupLabel>
           <SidebarMenu>

@@ -29,7 +29,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { MessageSquareText, PencilLine, Save, X } from "lucide-react";
+import { AlignVerticalJustifyCenter, MessageSquareText, PencilLine, Save, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -205,6 +205,15 @@ function inlineBlame(origin: Text, start: ChangeSet | null, blameOf: (line: numb
   );
 }
 
+/** Typewriter mode: the line being typed on stays in the middle of the
+ *  editor. Clicks move the cursor without scrolling. */
+const typewriter = EditorState.transactionExtender.of((tr) =>
+  tr.selection && !tr.isUserEvent("select.pointer") && (tr.docChanged || tr.isUserEvent("select"))
+    ? { effects: EditorView.scrollIntoView(tr.newSelection.main.head, { y: "center" }) }
+    : null,
+);
+const TYPEWRITER = "codenib.typewriter";
+
 /** The language for a file name, loaded only when such a file is edited. */
 async function languageFor(file: string): Promise<LanguageSupport | null> {
   const ext = file.split(".").pop()?.toLowerCase() ?? "";
@@ -279,6 +288,8 @@ export function FileEditor({
   const [saving, setSaving] = useState(false);
   const [chosen, setChosen] = useState<{ pick: EditorPick; left: number; top: number } | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  const [centred, setCentred] = useState(() => localStorage.getItem(TYPEWRITER) === "on");
+  const centring = useRef(new Compartment());
   const view = useRef<EditorView | null>(null);
   // The latest handlers, for keys and listeners bound once with the editor.
   const act = useRef({
@@ -359,6 +370,7 @@ export function FileEditor({
           highlightActiveLine(),
           highlightSelectionMatches({ wholeWords: true, minSelectionLength: 2 }),
           search({ top: true }),
+          centring.current.of(centred ? typewriter : []),
           inlineBlame(origin, start === opened ? ChangeSet.empty(origin.length) : null, (n) => act.current.blame?.(n) ?? null),
           keys,
           look,
@@ -429,6 +441,14 @@ export function FileEditor({
     onClose(null, opened !== null && now !== opened ? { base: opened, text: now } : undefined);
   };
   act.current = { save: () => void save(), close, offer, blame };
+  useEffect(() => {
+    view.current?.dispatch({ effects: centring.current.reconfigure(centred ? typewriter : []) });
+    try {
+      localStorage.setItem(TYPEWRITER, centred ? "on" : "off");
+    } catch {
+      // Forgotten next time only.
+    }
+  }, [centred]);
   // The blame arrives after the editor: draw the current line's note then.
   useEffect(() => {
     view.current?.dispatch({ annotations: blameArrived.of(true) });
@@ -441,6 +461,19 @@ export function FileEditor({
       <header className="fe-head">
         <span className="fe-state">{changed ? "Edited, not saved" : "No changes yet"}</span>
         <span className="fe-hint">⌥-click or ⌘D for more cursors · ⌘F find</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="fe-toggle"
+          aria-pressed={centred}
+          title="Keep the line you type on in the middle"
+          onClick={() => {
+            setCentred((x) => !x);
+            view.current?.focus();
+          }}
+        >
+          <AlignVerticalJustifyCenter /> Typewriter
+        </Button>
         <span className="fe-actions">
           <Button size="sm" variant="ghost" onClick={close}>
             <X /> Close <Kbd>Esc</Kbd>

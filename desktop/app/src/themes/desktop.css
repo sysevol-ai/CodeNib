@@ -3902,6 +3902,15 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
+.fe-toggle[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.fe-toggle[aria-pressed="false"] {
+  color: var(--muted-ink);
+}
+
 /* Lines selected while editing can still go to the agent. */
 .fe-ask {
   position: absolute;
