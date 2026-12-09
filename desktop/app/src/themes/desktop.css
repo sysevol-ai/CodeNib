@@ -3887,16 +3887,29 @@ button.sb-service:hover {
   position: absolute;
   z-index: 6;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--sheet);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  overflow: hidden;
+}
+
+.fe-ask button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
   font-size: 13px;
   color: var(--ink);
   white-space: nowrap;
+}
+
+.fe-ask button + button {
+  border-left: 1px solid var(--line);
+}
+
+.fe-ask button:hover {
+  background: var(--hover);
 }
 
 .fe-ask svg {

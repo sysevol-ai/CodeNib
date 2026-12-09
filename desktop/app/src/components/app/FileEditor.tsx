@@ -29,7 +29,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { MessageSquareText, Save, X } from "lucide-react";
+import { MessageSquareText, PencilLine, Save, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -40,8 +40,8 @@ import { repoPath, useStore } from "@/lib/store";
 /** Unsaved text from an earlier close, and the file it was typed over. */
 export type Draft = { base: string; text: string };
 
-/** Lines chosen in the editor, for "Ask about" / "Have the agent change". */
-export type EditorPick = { start: number; end: number; quote: string };
+/** Lines chosen in the editor, to ask the agent about or have it change. */
+export type EditorPick = { start: number; end: number; quote: string; want: "ask" | "change" };
 
 /** The read view's colours, so a file keeps its look when it is edited. */
 const colours = HighlightStyle.define([
@@ -390,13 +390,15 @@ export function FileEditor({
     const sel = v.state.selection.main;
     if (!onPick || sel.empty || v.state.selection.ranges.length > 1) return setChosen(null);
     const a = v.state.doc.lineAt(sel.from).number;
-    const b = v.state.doc.lineAt(sel.to).number;
+    // A selection that ends at a line's start (a triple-click) ends on the line before.
+    const endsAtStart = sel.to > sel.from && v.state.doc.lineAt(sel.to).from === sel.to;
+    const b = v.state.doc.lineAt(endsAtStart ? sel.to - 1 : sel.to).number;
     const at = v.coordsAtPos(sel.head);
     const box = host.current?.getBoundingClientRect();
     if (!at || !box) return setChosen(null);
     setChosen({
-      pick: { start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to) },
-      left: Math.min(Math.max(at.left - box.left, 56), box.width - 190),
+      pick: { start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to), want: "ask" },
+      left: Math.min(Math.max(at.left - box.left, 56), box.width - 330),
       top: at.bottom - box.top + 6,
     });
   };
@@ -450,21 +452,28 @@ export function FileEditor({
       </header>
       <div className="fe-body" ref={host}>
         {chosen && onPick && (
-          <button
-            type="button"
-            className="fe-ask"
-            style={{ left: chosen.left, top: chosen.top }}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onPick(chosen.pick);
-              setChosen(null);
-            }}
-          >
-            <MessageSquareText />
-            {chosen.pick.start === chosen.pick.end
-              ? `Ask about line ${chosen.pick.start}`
-              : `Ask about lines ${chosen.pick.start}–${chosen.pick.end}`}
-          </button>
+          // Selected lines go to the agent, as a question or as a change,
+          // like comments typed on code in an agent editor.
+          <span className="fe-ask" style={{ left: chosen.left, top: chosen.top }} role="group" aria-label="Selected lines">
+            {(["ask", "change"] as const).map((want) => (
+              <button
+                key={want}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onPick({ ...chosen.pick, want });
+                  setChosen(null);
+                }}
+              >
+                {want === "ask" ? <MessageSquareText /> : <PencilLine />}
+                {want === "ask"
+                  ? chosen.pick.start === chosen.pick.end
+                    ? `Ask about line ${chosen.pick.start}`
+                    : `Ask about lines ${chosen.pick.start}–${chosen.pick.end}`
+                  : "Have the agent change it"}
+              </button>
+            ))}
+          </span>
         )}
       </div>
     </section>
