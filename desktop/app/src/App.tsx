@@ -218,6 +218,19 @@ function Shell() {
       if (!(e.metaKey || e.ctrlKey)) return;
       keyAt.current = Date.now();
       const key = e.key.toLowerCase();
+      if (e.altKey && (key === "arrowdown" || key === "arrowup")) {
+        // The next or previous task as the sidebar lists them, as Delta
+        // steps between threads.
+        e.preventDefault();
+        const rows = [...document.querySelectorAll<HTMLElement>(".sb-task[data-task]")];
+        if (!rows.length) return;
+        const at = view.kind === "task" ? rows.findIndex((r) => r.dataset.task === view.task) : -1;
+        const step = key === "arrowdown" ? 1 : -1;
+        const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
+        go({ kind: "task", repo: next.dataset.repo ?? "", task: next.dataset.task ?? "" });
+        next.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });
@@ -259,7 +272,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward]);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward, view]);
   useEffect(() => {
     const toggle = () => setSidebarHidden((h) => !h);
     window.addEventListener("codenib:toggle-sidebar", toggle);

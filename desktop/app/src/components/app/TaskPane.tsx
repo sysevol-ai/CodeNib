@@ -508,6 +508,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [paneOpen]);
+  // Ctrl-Tab and Ctrl-Shift-Tab step through the files open beside the task.
+  useEffect(() => {
+    if (tabs.length < 2) return;
+    const step = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      const at = Math.max(0, tabs.indexOf(shown ?? ""));
+      setShown(tabs[(at + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]);
+    };
+    window.addEventListener("keydown", step);
+    return () => window.removeEventListener("keydown", step);
+  }, [tabs, shown]);
   useEffect(() => {
     setShown(null);
     setTabs([]);
