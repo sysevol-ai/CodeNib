@@ -4,18 +4,19 @@
 // and a file opens with the pages that cite it.
 
 import { BookOpen, ChevronRight, FileText, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import type { RepoView } from "@/lib/backend";
 import { agentName, flattenPages } from "@/lib/model";
-import { useStore } from "@/lib/store";
+import { prefetchOnHover } from "@/lib/pageCache";
+import { repoPath, useStore } from "@/lib/store";
 import { buildTree, pageHomes, parentsOf, type Folder } from "@/lib/tree";
 import { useAreas } from "@/lib/useAreas";
 
 const INDENT = 12;
 
 export function RepoFiles({ repo }: { repo: RepoView }) {
-  const { data, view, go, loadFiles } = useStore();
+  const { data, view, go, loadFiles, call } = useStore();
   const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
   const shownCheckout = isHere && "checkout" in view ? view.checkout : undefined;
@@ -78,6 +79,9 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
     }).length;
 
   const openPage = (page: string) => go({ kind: "page", repo: repo.path, page, checkout: shownCheckout });
+  // A page under the pointer is fetched before the click.
+  const leave = useRef<() => void>(() => {});
+  const pagePath = (page: string) => (shownCheckout ? null : repoPath(d, `/wiki/${encodeURIComponent(page)}`));
 
   const pageRow = (p: { id: string; title: string }, depth: number) => {
     const unwritten = written !== null && !written.has(p.id);
@@ -87,6 +91,8 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
           className="rt-row rt-page"
           isActive={currentPage === p.id}
           onClick={() => openPage(p.id)}
+          onPointerEnter={() => (leave.current = prefetchOnHover(call, repo.path, pagePath(p.id)))}
+          onPointerLeave={() => leave.current()}
           style={{ paddingLeft: 8 + depth * INDENT }}
           data-unwritten={unwritten ? "yes" : undefined}
           title={unwritten ? `Not written yet; open it to have ${agentName(repo.writer)} write it` : `Wiki page: ${p.title}`}
