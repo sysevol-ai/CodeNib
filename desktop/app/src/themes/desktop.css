@@ -4161,3 +4161,96 @@ mark.match {
   border-left: 2px solid var(--line);
   color: var(--ink-2);
 }
+
+/* Files changed and not committed: a letter, as editors mark them. */
+.rt-git {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.rt-git[data-kind="new"],
+.rt-git[data-kind="added"] {
+  color: var(--ok);
+}
+
+.rt-git[data-kind="deleted"] {
+  color: var(--danger);
+}
+
+.rt-git-dot {
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* ---------- uncommitted ---------- */
+.sb-unc .sb-unc-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--warn);
+}
+
+.unc-plus {
+  color: var(--ok);
+  font-variant-numeric: tabular-nums;
+}
+
+.unc-minus {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.unc-files {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unc-file {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.unc-file:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.unc-none {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--muted-ink);
+}
+
+.uncommitted .hunk {
+  scroll-margin-top: 16px;
+}
+
+.uncommitted .hunk .diff + .diff {
+  border-top: 1px solid var(--line-soft);
+}
+
+.unc-file .rt-git {
+  margin-left: 0;
+  width: 1em;
+  text-align: center;
+}

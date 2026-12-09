@@ -18,6 +18,7 @@
   --nib-line: #1d4fd8;
   --danger: #b42318;
   --ok: #157347;
+  --warn: #a15c07;
   --mark: #f5c542;
   --mark-line: #c28a00;
   --add-bg: #e5f3ea;
@@ -89,6 +90,7 @@
     --nib-line: #8ab4f8;
     --danger: #f28b82;
     --ok: #81c995;
+    --warn: #e3b341;
     --mark: #f5c542;
     --mark-line: #e0a800;
     --add-bg: rgba(129, 201, 149, 0.13);
@@ -161,6 +163,7 @@
   --nib-line: #8ab4f8;
   --danger: #f28b82;
   --ok: #81c995;
+  --warn: #e3b341;
   --mark: #f5c542;
   --mark-line: #e0a800;
   --add-bg: rgba(129, 201, 149, 0.13);
