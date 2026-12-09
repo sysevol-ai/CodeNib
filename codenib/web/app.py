@@ -2900,6 +2900,50 @@ async def edit_file_lines(repo_id: str, body: dict, request: Request) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _checkout_dir(repo_id: str) -> str:
+    with _pinned_bundle(repo_id) as bundle:
+        repo_dir = str(getattr(bundle.entry, "repo_dir", "") or "")
+    if not repo_dir:
+        raise HTTPException(status_code=409, detail="This Wiki has no checkout")
+    return repo_dir
+
+
+@app.get("/api/repos/{repo_id}/files/raw")
+async def read_whole_file(repo_id: str, path: str, request: Request) -> dict:
+    """A file as it is on disk now, to edit whole in the file view."""
+
+    from .line_edit import LineEditError, read_file
+
+    _require_local_session(request)
+    try:
+        return await asyncio.to_thread(read_file, _checkout_dir(repo_id), path)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/repos/{repo_id}/files/write")
+async def write_whole_file(repo_id: str, body: dict, request: Request) -> dict:
+    """Save a file edited whole: ``{path, expect, text}``, *expect* being the
+    file as it was opened; a file changed on disk since is left alone (409)."""
+
+    from .line_edit import LineEditConflict, LineEditError, write_file
+
+    _require_local_session(request)
+    body = body or {}
+    try:
+        return await asyncio.to_thread(
+            write_file,
+            _checkout_dir(repo_id),
+            str(body.get("path") or ""),
+            str(body.get("expect") or ""),
+            str(body.get("text") or ""),
+        )
+    except LineEditConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (LineEditError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/repos/{repo_id}/source")
 async def source(
     repo_id: str,

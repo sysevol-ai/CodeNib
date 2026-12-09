@@ -34,3 +34,28 @@ def test_only_files_inside_the_repository_are_written(tmp_path, path):
     (tmp_path / "repo").mkdir()
     with pytest.raises(LineEditError):
         replace_lines(str(tmp_path / "repo"), path, 1, 1, "", "x")
+
+
+def test_a_whole_file_is_read_and_saved_keeping_its_endings(tmp_path):
+    from codenib.web.line_edit import read_file, write_file
+
+    (tmp_path / "w.py").write_bytes(b"a\r\nb\r\n")
+    (tmp_path / "w.py").chmod(0o755)
+    opened = read_file(str(tmp_path), "w.py")["content"]
+    assert opened == "a\nb\n"
+    write_file(str(tmp_path), "w.py", opened, "a\nB\nc\n")
+    assert (tmp_path / "w.py").read_bytes() == b"a\r\nB\r\nc\r\n"
+    assert (tmp_path / "w.py").stat().st_mode & 0o777 == 0o755
+
+
+def test_a_whole_file_changed_on_disk_is_not_overwritten(tmp_path):
+    from codenib.web.line_edit import read_file, write_file
+
+    (tmp_path / "a.py").write_text("one\n")
+    opened = read_file(str(tmp_path), "a.py")["content"]
+    (tmp_path / "a.py").write_text("someone else\n")
+    with pytest.raises(LineEditConflict):
+        write_file(str(tmp_path), "a.py", opened, "mine\n")
+    assert (tmp_path / "a.py").read_text() == "someone else\n"
+    with pytest.raises(LineEditError):
+        read_file(str(tmp_path), "../a.py")

@@ -35,6 +35,62 @@ def _inside(repo_dir: str, rel: str) -> Path:
     return target
 
 
+def _write(target: Path, text: str) -> None:
+    """Write the file whole, by rename, keeping its mode."""
+
+    mode = target.stat().st_mode
+    handle, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(text.encode("utf-8"))
+        os.chmod(temp, mode & 0o7777)
+        os.replace(temp, target)
+    except BaseException:
+        if os.path.exists(temp):
+            os.unlink(temp)
+        raise
+
+
+#: The largest file the file view opens to edit whole.
+MAX_EDIT_BYTES = 2_000_000
+
+
+def read_file(repo_dir: str, path: str) -> Dict[str, int | str]:
+    """A file of the checkout as it is on disk now, to edit whole."""
+
+    target = _inside(repo_dir, path)
+    raw = target.read_bytes()
+    if len(raw) > MAX_EDIT_BYTES:
+        raise LineEditError(f"{path} is too large to edit here; open it in your editor")
+    try:
+        content = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise LineEditError(f"{path} is not UTF-8 text") from exc
+    return {"path": path, "content": content.replace("\r\n", "\n")}
+
+
+def write_file(
+    repo_dir: str, path: str, expect: str, text: str
+) -> Dict[str, int | str]:
+    """Replace the whole of *path* by *text*.
+
+    *expect* is the file as the person opened it (as ``read_file`` gave it);
+    a file changed on disk since is left alone. Windows line endings stay.
+    """
+
+    target = _inside(repo_dir, path)
+    content = target.read_bytes().decode("utf-8", errors="strict")
+    if content.replace("\r\n", "\n") != expect.replace("\r\n", "\n"):
+        raise LineEditConflict(
+            f"{path} changed on disk since you opened it: reload it and edit again"
+        )
+    text = text.replace("\r\n", "\n")
+    if "\r\n" in content:
+        text = text.replace("\n", "\r\n")
+    _write(target, text)
+    return {"path": path, "lines": len(text.splitlines())}
+
+
 def _body(lines: list) -> str:
     """Lines joined without their endings, to compare what was shown."""
 
@@ -76,17 +132,7 @@ def replace_lines(
     if new:
         new[-1] = new[-1][: -len(newline)] + ending
     updated = "".join(lines[: start_line - 1] + new + lines[end_line:])
-    mode = target.stat().st_mode
-    handle, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
-    try:
-        with os.fdopen(handle, "wb") as out:
-            out.write(updated.encode("utf-8"))
-        os.chmod(temp, mode & 0o7777)
-        os.replace(temp, target)
-    except BaseException:
-        if os.path.exists(temp):
-            os.unlink(temp)
-        raise
+    _write(target, updated)
     return {
         "path": path,
         "start_line": start_line,
