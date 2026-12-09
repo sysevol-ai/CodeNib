@@ -19,6 +19,7 @@ import {
   Trash2,
   UserRound,
   X,
+  Quote,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -195,13 +196,12 @@ function StepGroup({
   );
 }
 
-/** What the agent said: prose, clamped when long, opened on a click. */
+/** What the agent said, in full: a log is read top to bottom, as in a
+ *  terminal session, so nothing is folded behind "Show all". */
 function StepSay({ e }: { e: TaskEvent }) {
   const text = (e.text ?? "").trim();
-  const long = text.length > 420 || text.split("\n").length > 6;
-  const [open, setOpen] = useState(false);
   return (
-    <li className="tp-say" data-kind={e.kind} data-clamped={long && !open ? "yes" : "no"}>
+    <li className="tp-say" data-kind={e.kind}>
       {e.kind === "you" && <span className="tp-say-who">You</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
@@ -211,11 +211,6 @@ function StepSay({ e }: { e: TaskEvent }) {
         </div>
       ) : (
         <p className="tp-say-text">{text}</p>
-      )}
-      {long && (
-        <button type="button" className="tp-say-more" onClick={() => setOpen((o) => !o)}>
-          {open ? "Show less" : "Show all"}
-        </button>
       )}
     </li>
   );
@@ -432,9 +427,19 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   );
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(null);
-  // Words selected in the steps go with the next message, quoted, so a
-  // reply can point at what the agent said or did.
+  // Words selected in the steps can go with the next message, quoted, so a
+  // reply can point at what the agent said or did. Selecting only offers it
+  // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState("");
+  const [offer, setOffer] = useState<{ text: string; left: number; top: number } | null>(null);
+  useEffect(() => {
+    if (!offer) return;
+    const gone = () => {
+      if (!window.getSelection()?.toString().trim()) setOffer(null);
+    };
+    document.addEventListener("selectionchange", gone);
+    return () => document.removeEventListener("selectionchange", gone);
+  }, [offer]);
   useEffect(() => {
     setShown(null);
     setQuote("");
@@ -532,11 +537,35 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       <div className={cn("tv-body", shown && "has-file")}>
         <div
           className="tv-log"
-          onMouseUp={() => {
-            const picked = window.getSelection()?.toString().trim() ?? "";
-            if (picked && task.kind === "change") setQuote(picked.length > 1200 ? `${picked.slice(0, 1200)}…` : picked);
+          onMouseUp={(ev) => {
+            if ((ev.target as HTMLElement).closest(".tv-quote-offer")) return;
+            const selection = window.getSelection();
+            const picked = selection?.toString().trim() ?? "";
+            if (!picked || task.kind !== "change" || !selection?.rangeCount) return setOffer(null);
+            const box = ev.currentTarget.getBoundingClientRect();
+            const at = selection.getRangeAt(0).getBoundingClientRect();
+            setOffer({
+              text: picked.length > 1200 ? `${picked.slice(0, 1200)}…` : picked,
+              left: Math.min(Math.max(at.left - box.left, 0), box.width - 140),
+              top: at.bottom - box.top + 6,
+            });
           }}
         >
+          {offer && (
+            <button
+              type="button"
+              className="tv-quote-offer"
+              style={{ left: offer.left, top: offer.top }}
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => {
+                setQuote(offer.text);
+                setOffer(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              <Quote /> Quote in reply
+            </button>
+          )}
           <StepList
             className="tv-events"
             events={shownEvents}
