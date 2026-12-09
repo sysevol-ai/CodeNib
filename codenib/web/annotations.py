@@ -334,6 +334,8 @@ class TaskIn(BaseModel):
     agent: str = "claude-code"
     # A change request near an open change joins it unless this is set.
     separate: bool = False
+    # Fork: a new change that starts on this change's branch.
+    parent: str = ""
 
 
 def _hosted_agents() -> List[Dict[str, Any]]:
@@ -688,6 +690,7 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             agent=body.agent,
             state=space.state,
             wait=not space.hosted,
+            parent="" if space.hosted else body.parent,
         )
         if space.hosted:
             with _running_lock:
@@ -709,7 +712,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     """Send one change request to the open change it is near, continuing that
     change's agent session in its worktree; None to make a task of its own."""
 
-    if space.hosted or body.separate or len(body.annotations) != 1:
+    if space.hosted or body.separate or body.parent or len(body.annotations) != 1:
         return None
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:
@@ -754,9 +757,7 @@ async def get_task_diff(
 
     space = await _space(request, repo_id)
     try:
-        return await asyncio.to_thread(
-            review, space.repo, task_id, space.state, turn
-        )
+        return await asyncio.to_thread(review, space.repo, task_id, space.state, turn)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

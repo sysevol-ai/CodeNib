@@ -193,8 +193,8 @@ interface Store {
   goBack: () => void;
   goForward: () => void;
   /** The new-task dialog, when it is open: for which repository. */
-  newTask: { repo?: string } | null;
-  setNewTask: (open: { repo?: string } | null) => void;
+  newTask: { repo?: string; parent?: string } | null;
+  setNewTask: (open: { repo?: string; parent?: string } | null) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
 }
@@ -281,7 +281,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
   const [palette, setPalette] = useState<Palette>({ open: false });
-  const [newTask, setNewTask] = useState<{ repo?: string } | null>(null);
+  const [newTask, setNewTask] = useState<{ repo?: string; parent?: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The views behind and ahead of the one shown; the list is kept short.
   const behind = useRef<View[]>([]);

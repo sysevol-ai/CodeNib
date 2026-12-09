@@ -109,6 +109,46 @@ def _snapshot_tree(repo: Path) -> str:
         return run("write-tree").strip()
 
 
+def _fork_base(repo: Path, task: Task) -> str:
+    """The commit a forked change starts from: its parent's branch as it is
+    now (every turn of the parent ends in a commit there)."""
+
+    if not task.parent:
+        return ""
+    ref = f"refs/heads/{branch_name(task.parent)}"
+    found = _git_run(repo, "rev-parse", "-q", "--verify", ref)
+    return found.stdout.strip() if found.returncode == 0 else ""
+
+
+def _fork_note(repo: Path, parent: str, state: Optional[Path]) -> str:
+    """What a forked change's agent is told about the change it builds on."""
+
+    try:
+        source = TaskStore(repo, state).get(parent)
+        store = AnnotationStore(repo, state)
+        asked = " / ".join(store.get(i).text.strip() for i in source.inputs)[:600]
+    except AnnotationError:
+        asked = ""
+    files = (
+        ", ".join(
+            str(f.get("path") if isinstance(f, dict) else f)
+            for f in (source.diff.get("files") or [])[:12]
+        )
+        if asked
+        else ""
+    )
+    lines = [
+        "This change builds on an earlier change, already committed in this "
+        "worktree (see `git log`)."
+    ]
+    if asked:
+        lines.append(f"The earlier change was asked for as: {asked}")
+    if files:
+        lines.append(f"It changed: {files}.")
+    lines.append("Keep that work; do only what is asked below.\n\n")
+    return "\n".join(lines)
+
+
 def _task_base(repo: Path, task_id: str) -> str:
     """The commit a change starts from: HEAD, or, in a repository with no
     commits yet (a design written before its code), a commit of its files as
@@ -268,8 +308,12 @@ def dispatch(
     agent: str = "claude-code",
     state: Optional[Path] = None,
     wait: bool = False,
+    parent: str = "",
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
+
+    With ``parent``, a change that builds on that change: it starts from the
+    parent's branch, so it sees and keeps what the parent did.
 
     With another task queued or running, it is refused, unless ``wait``: then
     it is made ``queued`` all the same, for the caller to run when there is
@@ -296,7 +340,25 @@ def dispatch(
             if annotation.status not in DISPATCHABLE:
                 raise AnnotationError(f"{annotation.id} is already {annotation.status}")
         kind = "change" if any(a.kind == "change" for a in annotations) else "question"
+        if parent:
+            source = tasks.get(parent)
+            if source.kind != "change":
+                raise AnnotationError("only a change can be forked")
+            if (
+                _git_run(
+                    repo,
+                    "rev-parse",
+                    "-q",
+                    "--verify",
+                    f"refs/heads/{branch_name(parent)}",
+                ).returncode
+                != 0
+            ):
+                raise AnnotationError("that change's branch is gone; start a new task")
+            kind = "change"
         task = tasks.create(ids, kind, agent=agent)
+        if parent:
+            task = tasks.update(task.id, parent=parent)
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
@@ -778,7 +840,7 @@ def run_task(
         inputs = [store.get(i) for i in task.inputs]
         cwd = repo
         if edit:
-            base = _task_base(repo, task.id)
+            base = _fork_base(repo, task) or _task_base(repo, task.id)
             _make_workspace(repo, worktree, base, task.id, shared)
             made = True
             cwd = worktree
@@ -833,6 +895,8 @@ def run_task(
             prompt = build_prompt(
                 pending, store, page_lookup, repo_name=repo_name, retry_note=note
             )
+            if task.parent and base:
+                prompt = _fork_note(repo, task.parent, state) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
             run: AgentRun = _run_agent(
@@ -1181,7 +1245,15 @@ def _turn_patch(worktree: Path, turn_from: str) -> str:
     if not turn_from:
         return ""
     return _git(
-        worktree, "diff", "--binary", turn_from, "HEAD", "--", ".", _EXCLUDE, check=False
+        worktree,
+        "diff",
+        "--binary",
+        turn_from,
+        "HEAD",
+        "--",
+        ".",
+        _EXCLUDE,
+        check=False,
     )
 
 

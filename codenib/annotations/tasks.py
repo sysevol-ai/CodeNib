@@ -66,6 +66,8 @@ class Task:
     session: str = ""
     #: The pull request (or GitHub compare page) the change was sent to.
     pull_request: str = ""
+    #: The change this one was forked from: it starts on that change's branch.
+    parent: str = ""
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)

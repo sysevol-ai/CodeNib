@@ -9,6 +9,7 @@ import {
   BookOpen,
   ChevronRight,
   CircleCheck,
+  GitFork,
   GitMerge,
   GitPullRequest,
   MessageSquare,
@@ -396,10 +397,11 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
 export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, go, refreshNotes, refreshCheckouts, checkouts } = useStore();
+  const { data, call, go, refreshNotes, refreshCheckouts, checkouts, setNewTask } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -483,6 +485,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             <>
               {" · "}
               <Elapsed since={task.started} />
+            </>
+          )}
+          {parentTask && (
+            <>
+              {" · forked from "}
+              <button
+                type="button"
+                className="tv-parent"
+                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
+              >
+                {taskTitle(parentTask, annotations)}
+              </button>
             </>
           )}
         </span>
@@ -672,6 +686,17 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
                 <GitPullRequest />
                 Pull request
+              </Button>
+            )}
+            {task.kind === "change" && task.branch && !running && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setNewTask({ repo, parent: task.id })}
+                title="Start a new task from this change, in a worktree of its own"
+              >
+                <GitFork />
+                Fork
               </Button>
             )}
             {checkout && (

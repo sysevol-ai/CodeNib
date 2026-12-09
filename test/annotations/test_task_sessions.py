@@ -261,6 +261,38 @@ def test_the_last_turn_is_shown_apart_from_the_whole_change(
     assert last and len(last) <= len(whole)
 
 
+def test_a_fork_starts_on_the_parents_branch(git_repo: Path, claude) -> None:
+    import subprocess
+
+    done, _ = _change(git_repo, claude)
+    head = subprocess.run(
+        ["git", "-C", str(git_repo), "rev-parse", f"refs/heads/{done.branch}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    store = AnnotationStore(git_repo)
+    ask = store.create(kind="change", text="Now name the check.", on={})
+
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    assert fork.parent == done.id and fork.kind == "change"
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    assert ran.base == head
+    prompt = claude.calls()[-1]["prompt"]
+    assert "builds on an earlier change" in prompt and "Make add add." in prompt
+    # The parent's fix is already in the fork's worktree.
+    assert "return a + b" in (Path(ran.worktree) / "calc.py").read_text()
+
+
+def test_only_a_change_with_a_branch_can_be_forked(git_repo: Path, claude) -> None:
+    asked, _ = _change(git_repo, claude, kind="question")
+    store = AnnotationStore(git_repo)
+    ask = store.create(kind="change", text="Go on.", on={})
+    with pytest.raises(AnnotationError, match="only a change"):
+        dispatch(git_repo, [ask.id], parent=asked.id)
+
+
 def test_follow_ups_are_refused_when_they_cannot_continue(
     git_repo: Path, claude
 ) -> None:
