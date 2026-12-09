@@ -1,11 +1,22 @@
 import type { WriterId } from "@/lib/backend";
-import { EFFORTS, MODELS, setTaskEffort, setTaskModel, useTaskEffort, useTaskModel } from "@/lib/taskModel";
+import {
+  EFFORTS,
+  MODELS,
+  MODES,
+  setTaskEffort,
+  setTaskMode,
+  setTaskModel,
+  useTaskEffort,
+  useTaskMode,
+  useTaskModel,
+} from "@/lib/taskModel";
 
-/** Which model the agent runs the task on, and how hard it thinks, beside
- *  the agent's name. */
-export function ModelPick({ agent }: { agent: WriterId }) {
+/** Which model the agent runs the task on, how hard it thinks and, for a
+ *  change, whether it plans first: beside the agent's name. */
+export function ModelPick({ agent, change = false }: { agent: WriterId; change?: boolean }) {
   const model = useTaskModel(agent);
   const effort = useTaskEffort(agent);
+  const mode = useTaskMode();
   const models = MODELS[agent] ?? [];
   const efforts = EFFORTS[agent] ?? [];
   return (
@@ -34,6 +45,21 @@ export function ModelPick({ agent }: { agent: WriterId }) {
           onChange={(e) => setTaskEffort(agent, e.target.value)}
         >
           {efforts.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {change && (
+        <select
+          className="model-pick"
+          aria-label="How it starts"
+          title="Plan first: the agent reads and writes a plan; it changes code once you tell it to go ahead"
+          value={mode}
+          onChange={(e) => setTaskMode(e.target.value)}
+        >
+          {MODES.map((m) => (
             <option key={m.id} value={m.id}>
               {m.label}
             </option>

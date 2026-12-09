@@ -20,7 +20,7 @@ import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
-import { taskEffort, taskModel } from "@/lib/taskModel";
+import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { StepList, useTaskEvents } from "./TaskPane";
 
@@ -87,6 +87,7 @@ export function useAnnotate(repo: string) {
           agent,
           model: taskModel(agent),
           effort: taskEffort(agent),
+          mode: KIND[kind].api === "change" ? taskMode() : "",
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,
@@ -175,7 +176,7 @@ export function Composer({
               })}
             </span>
           )}
-          {kind !== "note" && <ModelPick agent={agent} />}
+          {kind !== "note" && <ModelPick agent={agent} change={KIND[kind].api === "change"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>

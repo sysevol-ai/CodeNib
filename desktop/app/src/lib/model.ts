@@ -154,6 +154,8 @@ export interface Task {
   model?: string;
   /** How hard it thinks, as the agent takes it; absent for its default. */
   effort?: string;
+  /** "plan": its first turn only planned; it edits once told to. */
+  mode?: string;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
@@ -332,10 +334,18 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
   return at;
 }
 
+/** A plan-first change whose plan is written and waits for a go-ahead. */
+export function planWaits(task: Task): boolean {
+  return (
+    task.kind === "change" && task.mode === "plan" && task.status === "done" && !!task.worktree && !task.diff?.files?.length
+  );
+}
+
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
+  if (planWaits(task)) return "needs";
   if (task.status === "done" && task.kind === "question") {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's

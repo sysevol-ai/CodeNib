@@ -64,6 +64,15 @@ def task_shell() -> bool:
     return _flag("CODENIB_TASK_SHELL", "1") not in ("0", "false", "no", "off")
 
 
+#: Added to the instructions of a change's first turn in plan-first mode.
+PLAN_FIRST = (
+    "Plan first: do not change any file in this turn. Read what you need, "
+    "then reply with a short, numbered plan of the change: the files and "
+    "what you would do in each. The person reads it and tells you to go "
+    "ahead, or what to do differently, in their next message."
+)
+
+
 def task_permission_mode() -> str:
     explicit = os.environ.get("CODENIB_TASK_PERMISSION_MODE", "").strip()
     return explicit or ("auto" if task_shell() else "acceptEdits")
@@ -517,18 +526,24 @@ class ClaudeCode(_ProcessAgent):
         *,
         model: Optional[str] = None,
         effort: Optional[str] = None,
+        plan: bool = False,
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.executable = executable
         self.model = model
         self.effort = effort
+        self.plan = plan
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
     ) -> List[str]:
+        if self.plan:
+            # Plan first: this turn may only read; the plan is its answer.
+            edit = False
+            system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
         # stream-json needs --verbose with -p; the final ``result`` record
         # still carries ``structured_output`` when --json-schema is given.
         argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
@@ -623,10 +638,12 @@ class Codex:
         *,
         model: Optional[str] = None,
         effort: Optional[str] = None,
+        plan: bool = False,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.model = model
         self.effort = effort
+        self.plan = plan
         self.timeout = timeout
 
     def run(
@@ -649,6 +666,10 @@ class Codex:
             strict_schema,
         )
 
+        if self.plan:
+            # Plan first: this turn may only read; the plan is its answer.
+            edit = False
+            system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
         attempt = _write_prompt(log_dir, system, prompt)
         if session and session.startswith(NEW_SESSION):
             # Codex names its own threads; the id is known once it starts.
@@ -852,9 +873,12 @@ EFFORTS: Dict[str, Tuple[str, ...]] = {
 }
 
 
-def agent_for(name: str = "claude-code", model: str = "", effort: str = "") -> Agent:
+def agent_for(
+    name: str = "claude-code", model: str = "", effort: str = "", plan: bool = False
+) -> Agent:
     """The agent a task runs with; ``model`` and ``effort`` (chosen for the
-    task) win over the service's ``CODENIB_TASK_MODEL`` setting."""
+    task) win over the service's ``CODENIB_TASK_MODEL`` setting. With
+    ``plan``, it only plans: it reads, and changes nothing."""
 
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
@@ -869,6 +893,7 @@ def agent_for(name: str = "claude-code", model: str = "", effort: str = "") -> A
         return Codex(
             model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None,
             effort=effort or None,
+            plan=plan,
         )
     model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
@@ -878,5 +903,6 @@ def agent_for(name: str = "claude-code", model: str = "", effort: str = "") -> A
         os.environ.get("CODENIB_CLAUDE_EXECUTABLE") or "claude",
         model=model or None,
         effort=effort or None,
+        plan=plan,
         max_budget_usd=float(budget) if budget else None,
     )

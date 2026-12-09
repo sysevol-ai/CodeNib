@@ -48,6 +48,9 @@ class Task:
     model: str = ""
     #: How hard the agent thinks (``low`` … ``max``); "" for its default.
     effort: str = ""
+    #: ``plan``: the agent's first turn only plans, and changes nothing until
+    #: a follow-up says to go ahead; "" to change the code at once.
+    mode: str = ""
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -147,6 +150,7 @@ class TaskStore:
         agent: str = "claude-code",
         model: str = "",
         effort: str = "",
+        mode: str = "",
     ) -> Task:
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
@@ -157,6 +161,7 @@ class TaskStore:
             agent=agent,
             model=model,
             effort=effort,
+            mode=mode if kind == "change" else "",
             created=utc_now(),
         )
         return self.save(task)
