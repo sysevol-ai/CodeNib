@@ -3163,11 +3163,14 @@ button.sb-service:hover {
   padding: 12px 16px 24px;
   display: grid;
   align-content: start;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
 .tv-file-body .diff {
   margin: 0;
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .tv-file {
@@ -3687,4 +3690,8 @@ button.sb-service:hover {
 .last-time svg {
   width: 14px;
   height: 14px;
+}
+
+.tv-turn {
+  margin: 0 0 8px;
 }

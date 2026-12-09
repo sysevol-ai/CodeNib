@@ -331,7 +331,7 @@ function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
 type DiffHunk = Hunk;
 
 /** The files a task changed so far, from its worktree's diff. */
-function useChangedFiles(repo: string, base: string | null, running: boolean) {
+function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false) {
   const { call } = useStore();
   const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
@@ -339,7 +339,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean) {
     if (!base) return;
     let alive = true;
     const load = () =>
-      call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff`)
+      call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
         .then((r) => {
           if (!alive) return;
           const by = new Map<string, { path: string; added: number; deleted: number }>();
@@ -360,7 +360,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean) {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [repo, base, running, call]);
+  }, [repo, base, running, turn, call]);
   return { files, hunks };
 }
 
@@ -405,7 +405,15 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const [busy, setBusy] = useState(false);
   const source = checkouts[repo]?.find((c) => c.kind === "source");
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
-  const { files, hunks } = useChangedFiles(repo, task?.kind === "change" ? base : null, running);
+  // Like a changes panel: everything the task changed, or only its last turn.
+  const hasTurn = !running && !!task?.diff?.turn;
+  const [lastTurn, setLastTurn] = useState(false);
+  const { files, hunks } = useChangedFiles(
+    repo,
+    task?.kind === "change" ? base : null,
+    running,
+    hasTurn && lastTurn,
+  );
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(null);
   // Words selected in the steps go with the next message, quoted, so a
@@ -414,6 +422,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   useEffect(() => {
     setShown(null);
     setQuote("");
+    setLastTurn(false);
   }, [taskId]);
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
@@ -578,6 +587,26 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           {task.kind === "change" && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>
+              {hasTurn && (
+                <div className="seg tv-turn" role="radiogroup" aria-label="Which changes">
+                  {[
+                    { on: false, label: "All changes" },
+                    { on: true, label: "Last turn" },
+                  ].map((o) => (
+                    <button
+                      key={o.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={lastTurn === o.on}
+                      className={cn("seg-option", lastTurn === o.on && "is-on")}
+                      onClick={() => setLastTurn(o.on)}
+                      title={o.on ? "Only what your last message changed" : "Everything the task changed"}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {files === null ? (
                 <p className="tv-quiet">Reading the worktree…</p>
               ) : files.length === 0 ? (

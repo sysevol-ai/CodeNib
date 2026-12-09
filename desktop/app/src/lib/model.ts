@@ -165,6 +165,8 @@ export interface Task {
     stat?: string;
     /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
     pages?: { id: string; title?: string; files?: string[]; builds?: string[] }[];
+    /** The last follow-up changed something of its own, shown apart. */
+    turn?: boolean;
   };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
