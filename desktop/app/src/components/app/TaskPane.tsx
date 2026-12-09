@@ -47,6 +47,7 @@ import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { FileBeside, addedLines } from "./TaskFile";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -453,6 +454,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   );
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(null);
+  // The pane shows what changed, or the whole file as the change left it.
+  const [whole, setWhole] = useState(false);
+  // A question about a file: the file opens beside the answer.
+  const [beside, setBeside] = useState<{ file: string; line?: number } | null>(null);
   // Words selected in the steps can go with the next message, quoted, so a
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
@@ -466,8 +471,24 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     document.addEventListener("selectionchange", gone);
     return () => document.removeEventListener("selectionchange", gone);
   }, [offer]);
+  // Esc closes the file pane wherever the focus is: WebKit leaves it on the
+  // page, not on the button that opened the pane.
+  const paneOpen = !!(shown || beside);
+  useEffect(() => {
+    if (!paneOpen) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[role=dialog], [role=menu]")) return;
+      e.preventDefault();
+      setShown(null);
+      setBeside(null);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [paneOpen]);
   useEffect(() => {
     setShown(null);
+    setBeside(null);
     setQuote("");
     setLastTurn(false);
   }, [taskId]);
@@ -488,6 +509,17 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     place.kind === "file"
       ? go({ kind: "files", repo, page: "", file: place.file, line: place.line })
       : go({ kind: "page", repo, page: place.page });
+  // The lines a question was asked about, marked when its file is shown.
+  const askedOn = taskInput(task, annotations)?.on;
+  const askedLines = new Set<number>();
+  if (askedOn?.start_line)
+    for (let n = askedOn.start_line; n <= Math.min(askedOn.end_line ?? askedOn.start_line, askedOn.start_line + 500); n++)
+      askedLines.add(n);
+  // A file asked about opens beside the answer; a page opens in its place.
+  const showPlace = () =>
+    place.kind === "file"
+      ? setBeside(beside ? null : { file: place.file, line: place.line })
+      : openPlace();
   const markRead = async () => {
     const first = taskInput(task, annotations);
     if (!first) return;
@@ -562,9 +594,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       aria-label="The task"
       onKeyDown={(e) => {
         // Esc stops the agent, as in a terminal.
-        if (e.key === "Escape" && shown) {
+        if (e.key === "Escape" && (shown || beside)) {
           e.preventDefault();
           setShown(null);
+          setBeside(null);
           return;
         }
         if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
@@ -610,7 +643,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           )}
         </span>
       </header>
-      <div className={cn("tv-body", shown && "has-file")}>
+      <div className={cn("tv-body", (shown || beside) && "has-file")}>
         <div
           className="tv-log"
           onMouseUp={(ev) => {
@@ -714,6 +747,26 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <span className="mono tv-file-path" title={shown}>
                 {shown}
               </span>
+              {task.worktree && (
+                <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
+                  {[
+                    { on: false, label: "Changes", title: "Only what the change did to this file" },
+                    { on: true, label: "File", title: "The whole file as the change left it" },
+                  ].map((o) => (
+                    <button
+                      key={o.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={whole === o.on}
+                      className={cn("seg-option", whole === o.on && "is-on")}
+                      onClick={() => setWhole(o.on)}
+                      title={o.title}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {checkout && (
                 <Button
                   size="sm"
@@ -729,10 +782,41 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </Button>
             </header>
             <div className="tv-file-body">
-              {hunks.filter((h) => h.path === shown).map((h) => (
-                <HunkDiff key={h.id} hunk={h} />
-              ))}
-              {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
+              {whole && task.worktree ? (
+                <FileBeside
+                  key={shown}
+                  repo={repo}
+                  task={base!}
+                  path={shown}
+                  marked={addedLines(hunks.filter((h) => h.path === shown))}
+                  stamp={hunks.filter((h) => h.path === shown).map((h) => h.id).join(",")}
+                />
+              ) : (
+                <>
+                  {hunks.filter((h) => h.path === shown).map((h) => (
+                    <HunkDiff key={h.id} hunk={h} />
+                  ))}
+                  {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
+                </>
+              )}
+            </div>
+          </section>
+        )}
+        {!shown && beside && (
+          <section className="tv-file-pane tv-beside" aria-label={`The file ${beside.file}`}>
+            <header className="tv-file-head">
+              <span className="mono tv-file-path" title={beside.file}>
+                {beside.file}
+              </span>
+              <Button size="sm" variant="ghost" onClick={openPlace} title="Open the file in its own view">
+                Open the file
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setBeside(null)} aria-label="Close" title="Close (Esc)">
+                <X />
+              </Button>
+            </header>
+            <div className="tv-file-body">
+              <FileBeside key={beside.file} repo={repo} path={beside.file} marked={askedLines} mark="is-asked" />
             </div>
           </section>
         )}
@@ -743,7 +827,13 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <dl className="tv-facts">
                 <dt>Where</dt>
                 <dd>
-                  <button type="button" className="sb-link tv-where" onClick={openPlace} title="Open where it was asked">
+                  <button
+                    type="button"
+                    className="sb-link tv-where"
+                    onClick={showPlace}
+                    aria-pressed={place.kind === "file" ? !!beside : undefined}
+                    title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
+                  >
                     {placeLabel}
                   </button>
                 </dd>
@@ -820,9 +910,9 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </Button>
             )}
             {task.kind === "question" && (
-              <Button size="sm" variant="outline" onClick={openPlace}>
+              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside : undefined}>
                 {place.kind === "file" ? <FileText /> : <BookOpen />}
-                {place.kind === "file" ? "Open the file" : "Open the page"}
+                {place.kind === "file" ? (beside ? "Hide the file" : "Show the file") : "Open the page"}
               </Button>
             )}
             {task.kind === "question" && !running && (

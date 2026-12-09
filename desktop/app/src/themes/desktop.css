@@ -3208,6 +3208,20 @@ button.sb-service:hover {
   gap: 12px;
 }
 
+.tv-file-mode {
+  flex: none;
+}
+
+/* The whole file, as the change left it: added lines marked. */
+.tv-whole .diff-row {
+  scroll-margin: 40px;
+}
+
+/* The lines a question was asked about. */
+.tv-whole .diff-row.is-asked {
+  background: color-mix(in oklab, var(--nib) 16%, transparent);
+}
+
 .tv-file-body .diff {
   margin: 0;
   min-width: 0;
