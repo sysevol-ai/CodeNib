@@ -2869,3 +2869,27 @@ def test_a_cached_only_read_never_writes_a_page(monkeypatch):
         )
     assert unwritten.value.status_code == 404
     assert calls == [], "measuring a Wiki writes nothing"
+
+
+def test_files_image_and_markdown_read_from_the_checkout(monkeypatch, tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n")
+    (tmp_path / "docs" / "a.png").write_bytes(b"\x89PNG")
+    (tmp_path / "ROADMAP.md").write_text(
+        "| A | B |\n| - | - |\n| 1 | 2 |\n\n![chart](docs/a.png) see [guide](docs/guide.md)\n"
+    )
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(tmp_path))
+    client = TestClient(web_app.app)
+
+    image = client.get("/api/repos/r/files/image", params={"path": "docs/a.png"})
+    assert image.status_code == 200
+    assert image.json() == {"path": "docs/a.png", "type": "image/png", "data": "iVBORw=="}
+    assert client.get("/api/repos/r/files/image", params={"path": "ROADMAP.md"}).status_code == 400
+
+    page = client.get("/api/repos/r/files/markdown", params={"path": "ROADMAP.md"})
+    assert page.status_code == 200
+    markdown = page.json()["markdown"]
+    assert "| 1 | 2 |" in markdown
+    assert "![chart](?img=docs/a.png)" in markdown
+    assert "[guide](?p=doc--docs-guide)" in markdown

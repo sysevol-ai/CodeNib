@@ -1,4 +1,4 @@
-import { BookOpen, ExternalLink, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, TextCursorInput, X } from "lucide-react";
+import { BookOpen, Code2, ExternalLink, FileText, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, TextCursorInput, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { CodeLines } from "./CodeLines";
 import { FileEditor, type Draft } from "./FileEditor";
 import { Composer, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 import { FileHistory } from "./History";
+import { Markdown } from "./markdown";
 
 /** The line a node of the code sits on, from its row's number. */
 function lineOf(node: Node | null): number | null {
@@ -372,6 +373,39 @@ interface Definition {
   line: number;
 }
 
+/** A Markdown file is read as its author wrote it to be read: rendered, with
+ *  its tables, pictures and links to the repository's other documents. */
+const MARKDOWN_FILE = /\.(md|mdx|markdown)$/i;
+
+function MarkdownFile({ repo, file }: { repo: string; file: string }) {
+  const { data, call, go } = useStore();
+  const d = data[repo];
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const path = repoPath(d, `/files/markdown?path=${encodeURIComponent(file)}`);
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    setText(null);
+    setError("");
+    call<{ markdown: string }>(repo, "GET", path)
+      .then((r) => live && setText(r.markdown))
+      .catch((e) => live && setError(message(e)));
+    return () => {
+      live = false;
+    };
+    // Read again when the file or the Wiki's view of the tree changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, file, !!path, d?.info?.id]);
+  if (error) return <p className="file-error">{error}</p>;
+  if (text === null) return <p className="file-note-where">Reading {file.split("/").pop()}…</p>;
+  return (
+    <article className="article md-file">
+      <Markdown text={text} repo={repo} onPage={(page) => go({ kind: "page", repo, page })} />
+    </article>
+  );
+}
+
 export function FileView({ repo, file, line }: { repo: string; file: string; line?: number }) {
   const { data, call, go, loadFiles } = useStore();
   const d = data[repo];
@@ -406,6 +440,9 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [blameOn, setBlameOn] = useState(false);
   // The whole file open to edit.
   const [whole, setWhole] = useState(false);
+  // A Markdown file opens rendered; its source is a click away.
+  const [asSource, setAsSource] = useState(false);
+  const rendered = MARKDOWN_FILE.test(file) && !asSource && !whole && line == null;
   // A pick made in the editor opens the question box at once.
   const [askNow, setAskNow] = useState<"ask" | "change" | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -455,6 +492,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     setBlameOn(false);
     setEditing(null);
     setWhole(false);
+    setAsSource(false);
   }, [file]);
   const choose = () => {
     const selection = window.getSelection();
@@ -573,7 +611,17 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
             <PencilLine /> Edit file
           </Button>
         )}
-        <Button size="sm" variant={blameOn ? "default" : "outline"} onClick={() => (setBlameOn((x) => !x), setFocus(null))} aria-pressed={blameOn}>
+        {MARKDOWN_FILE.test(file) && !whole && (
+          <Button size="sm" variant="outline" onClick={() => setAsSource((x) => !x)} aria-pressed={!rendered}>
+            {rendered ? <Code2 /> : <FileText />} {rendered ? "Show source" : "Show rendered"}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={blameOn ? "default" : "outline"}
+          onClick={() => (setBlameOn((x) => !x), setFocus(null), setAsSource(true))}
+          aria-pressed={blameOn}
+        >
           <GitCommitHorizontal /> {blameOn ? "Hide who changed each line" : "Who changed each line"}
         </Button>
         {blameOn && !blame && <span className="blame-note">Reading git blame…</span>}
@@ -623,6 +671,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           ))}
         </div>
       )}
+      {rendered && <MarkdownFile repo={repo} file={file} />}
       {whole && (
         <FileEditor
           repo={repo}
@@ -668,7 +717,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           }
         }}
         title="⌘-click a name to go to its definition"
-        hidden={whole}
+        hidden={whole || rendered}
       >
         {source ? (
           (editing ? [

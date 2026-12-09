@@ -2946,6 +2946,41 @@ async def read_whole_file(repo_id: str, path: str, request: Request) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/repos/{repo_id}/files/image")
+async def read_image_file(repo_id: str, path: str, request: Request) -> dict:
+    """A picture of the checkout (base64), for a page or a Markdown file."""
+
+    from .line_edit import LineEditError, read_image
+
+    _require_local_session(request)
+    try:
+        return await asyncio.to_thread(read_image, _checkout_dir(repo_id), path)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/repos/{repo_id}/files/markdown")
+async def read_markdown_file(repo_id: str, path: str, request: Request) -> dict:
+    """Any Markdown file of the checkout, cleaned as a document page is: its
+    links to other documents open them, its pictures read from the checkout."""
+
+    from ..wiki.repo_docs import clean_markdown
+    from .line_edit import LineEditError, read_file
+
+    _require_local_session(request)
+    repo_dir = _checkout_dir(repo_id)
+
+    def build() -> dict:
+        text = str(read_file(repo_dir, path)["content"])
+        docs = {doc.path: doc for doc in find_docs(Path(repo_dir))}
+        return {"path": path, "markdown": clean_markdown(text, path, docs)}
+
+    try:
+        return await asyncio.to_thread(build)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/repos/{repo_id}/files/write")
 async def write_whole_file(repo_id: str, body: dict, request: Request) -> dict:
     """Save a file edited whole: ``{path, expect, text}``, *expect* being the
