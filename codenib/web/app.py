@@ -2989,6 +2989,30 @@ async def uncommitted_changes(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/repos/{repo_id}/uncommitted/docs")
+async def uncommitted_docs(
+    repo_id: str, request: Request, against: str = "head"
+) -> dict:
+    """The repository's docs whose sections link to lines the person changed
+    and has not committed (or, ``against=branch``, the branch changed): each
+    may now say something wrong."""
+
+    from ..annotations.runner import changed_ranges
+    from .uncommitted import changed_patch
+
+    _require_local_session(request)
+    repo_dir = _checkout_dir(repo_id)
+
+    def find() -> list:
+        ranges = changed_ranges(changed_patch(repo_dir, against))
+        if not ranges:
+            return []
+        reached = wiki_annotations._pages_citing(repo_id)(ranges)
+        return [page for page in reached if page.get("doc")]
+
+    return {"docs": await asyncio.to_thread(find)}
+
+
 @app.get("/api/repos/{repo_id}/files/markdown")
 async def read_markdown_file(repo_id: str, path: str, request: Request) -> dict:
     """Any Markdown file of the checkout, cleaned as a document page is: its

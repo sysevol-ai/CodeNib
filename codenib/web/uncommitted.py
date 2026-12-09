@@ -218,6 +218,20 @@ def _name_status(repo_dir: str, base: str) -> List[Dict[str, str]]:
     return files
 
 
+def changed_patch(repo_dir: str, against: str = "head") -> str:
+    """The diff of the uncommitted edits, or with ``against="branch"`` of
+    everything since the branch left the default branch; "" when there is
+    nothing to compare with. New files are not in it: no doc links to them."""
+
+    if not _has_head(repo_dir):
+        return ""
+    if against != "branch":
+        return _diff(repo_dir, "HEAD")[:MAX_PATCH_BYTES]
+    target = default_branch(repo_dir)
+    base = _git(repo_dir, "merge-base", "HEAD", target).strip() if target else ""
+    return _diff(repo_dir, base)[:MAX_PATCH_BYTES] if base else ""
+
+
 def branch_changes(repo_dir: str) -> Dict[str, object]:
     """Everything the branch changes since it left the default branch, the
     edits not committed yet included, with its own commits listed."""

@@ -44,6 +44,14 @@ const KIND_WORD: Record<ChangedFile["kind"], string> = {
 /** What the person changed in their own checkout, read-only: what is not
  *  committed yet (`git diff HEAD` with untracked files as new), or the whole
  *  branch against the default branch, as an agent editor's changes panel. */
+/** A doc that links to lines changed here, as the service finds it. */
+interface ReachedDoc {
+  id: string;
+  title?: string;
+  files?: string[];
+  sections?: string[];
+}
+
 export function UncommittedView({ repo }: { repo: string }) {
   const { data, call, go } = useStore();
   const d = data[repo];
@@ -77,6 +85,21 @@ export function UncommittedView({ repo }: { repo: string }) {
   // Read again whenever the list of changed files moves.
   const key = JSON.stringify(status);
   useEffect(load, [load, key]);
+
+  // The repository's docs that link to the lines changed here: each may now
+  // say something wrong. Read once the diff is, as it costs more.
+  const docsPath = repoPath(d, scope === "branch" ? "/uncommitted/docs?against=branch" : "/uncommitted/docs");
+  const [reached, setReached] = useState<ReachedDoc[] | null>(null);
+  const diffKey = changes ? `${changes.hunks.length}:${changes.added}:${changes.deleted}` : "";
+  useEffect(() => {
+    if (!docsPath || !diffKey) return;
+    let alive = true;
+    call<{ docs: ReachedDoc[] }>(repo, "GET", docsPath)
+      .then((r) => alive && setReached(r.docs))
+      .catch(() => alive && setReached([]));
+    return () => void (alive = false);
+  }, [call, repo, docsPath, diffKey]);
+  const docPaths = useMemo(() => new Map((d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path])), [d?.tree?.docs]);
 
   const byFile = useMemo(() => {
     const out = new Map<string, Hunk[]>();
@@ -186,6 +209,36 @@ export function UncommittedView({ repo }: { repo: string }) {
             </li>
           ))}
         </ul>
+      )}
+
+      {reached && reached.length > 0 && (
+        <section className="unc-docs" aria-label="Docs these edits reach">
+          <h3>Docs that may now be out of date</h3>
+          <ul className="unc-files">
+            {reached.map((p) => {
+              const path = docPaths.get(p.id) ?? p.title ?? p.id;
+              const edited = files.some((f) => f.path === path);
+              return (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    className="unc-file"
+                    onClick={() => go({ kind: "page", repo, page: p.id })}
+                    title={`${path} links to ${(p.files ?? []).join(", ")}, which ${onBranch ? "this branch" : "you"} changed`}
+                  >
+                    <span className={`rt-git ${edited ? "is-modified" : "is-stale"}`} aria-label={edited ? "edited too" : "not edited"}>
+                      {edited ? "M" : "?"}
+                    </span>
+                    <span className="mono">{path}</span>
+                    <span className="unc-doc-why">
+                      {p.sections?.length ? `${p.sections.join(", ")} · ` : ""}links to {(p.files ?? []).join(", ")}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {error && <p className="empty-wait">{error}</p>}
