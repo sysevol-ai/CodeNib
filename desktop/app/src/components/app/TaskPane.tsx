@@ -454,6 +454,22 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   );
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(null);
+  // Files opened stay open as tabs over the pane, as in an editor.
+  const [tabs, setTabs] = useState<string[]>([]);
+  const openFile = (path: string) => {
+    setTabs((open) => (open.includes(path) ? open : [...open, path]));
+    setShown(path);
+  };
+  const closeTab = (path: string) => {
+    const at = tabs.indexOf(path);
+    const rest = tabs.filter((p) => p !== path);
+    setTabs(rest);
+    if (shown === path) setShown(rest[Math.min(at, rest.length - 1)] ?? null);
+  };
+  const closeFiles = () => {
+    setTabs([]);
+    setShown(null);
+  };
   // The pane shows what changed, or the whole file as the change left it.
   const [whole, setWhole] = useState(false);
   // A question about a file: the file opens beside the answer.
@@ -481,6 +497,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       if (document.querySelector("[role=dialog], [role=menu]")) return;
       e.preventDefault();
       setShown(null);
+      setTabs([]);
       setBeside(null);
     };
     window.addEventListener("keydown", close);
@@ -488,6 +505,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   }, [paneOpen]);
   useEffect(() => {
     setShown(null);
+    setTabs([]);
     setBeside(null);
     setQuote("");
     setLastTurn(false);
@@ -596,7 +614,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && (shown || beside)) {
           e.preventDefault();
-          setShown(null);
+          closeFiles();
           setBeside(null);
           return;
         }
@@ -742,7 +760,35 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           </form>
         </div>
         {shown && (
-          <section className="tv-file-pane" aria-label={`What changed in ${shown}`}>
+          <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
+            {tabs.length > 1 && (
+              <div className="tv-tabs" role="tablist" aria-label="Open files">
+                {tabs.map((path) => (
+                  <div key={path} className={cn("tv-tab", path === shown && "is-on")}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={path === shown}
+                      className="tv-tab-name mono"
+                      onClick={() => setShown(path)}
+                      onAuxClick={(e) => e.button === 1 && closeTab(path)}
+                      title={path}
+                    >
+                      {path.split("/").pop()}
+                    </button>
+                    <button
+                      type="button"
+                      className="tv-tab-x"
+                      onClick={() => closeTab(path)}
+                      aria-label={`Close ${path}`}
+                      title="Close the tab"
+                    >
+                      <X />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <header className="tv-file-head">
               <span className="mono tv-file-path" title={shown}>
                 {shown}
@@ -777,7 +823,13 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   Open the file
                 </Button>
               )}
-              <Button size="sm" variant="ghost" onClick={() => setShown(null)} aria-label="Close" title="Close (Esc)">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={closeFiles}
+                aria-label={tabs.length > 1 ? "Close every file" : "Close"}
+                title={tabs.length > 1 ? "Close every file (Esc)" : "Close (Esc)"}
+              >
                 <X />
               </Button>
             </header>
@@ -888,7 +940,8 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                         type="button"
                         className={cn("tv-file", shown === f.path && "is-on")}
                         aria-pressed={shown === f.path}
-                        onClick={() => setShown(shown === f.path ? null : f.path)}
+                        data-open={tabs.includes(f.path) || undefined}
+                        onClick={() => (shown === f.path ? closeTab(f.path) : openFile(f.path))}
                         title={`Show what changed in ${f.path}`}
                       >
                         <span className="mono tv-path">{f.path}</span>

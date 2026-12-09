@@ -3182,6 +3182,77 @@ button.sb-service:hover {
   border-left: 1px solid var(--line-soft);
 }
 
+.tv-file-pane.has-tabs {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+/* Files open beside the task, one tab each. */
+.tv-tabs {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface-sunk, transparent);
+}
+
+.tv-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 220px;
+  border-right: 1px solid var(--line-soft);
+  color: var(--muted-foreground);
+}
+
+.tv-tab.is-on {
+  color: var(--foreground);
+  background: var(--background);
+  box-shadow: inset 0 -2px 0 var(--nib);
+}
+
+.tv-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 7px 4px 7px 12px;
+  font-size: 12.5px;
+}
+
+.tv-tab-x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  border-radius: 4px;
+  opacity: 0;
+}
+
+.tv-tab:hover .tv-tab-x,
+.tv-tab.is-on .tv-tab-x,
+.tv-tab-x:focus-visible {
+  opacity: 0.7;
+}
+
+.tv-tab-x:hover {
+  opacity: 1;
+  background: var(--muted);
+}
+
+.tv-tab-x svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* A changed file that is open in a tab, though not the one shown. */
+.tv-file[data-open]:not(.is-on) .tv-path {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+
 .tv-file-head {
   display: flex;
   align-items: center;
