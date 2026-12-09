@@ -2504,7 +2504,11 @@ async def architecture_map(repo_id: str, page: str | None = None) -> dict:
         return {"status": "ready", "map": found}
     if job.get("error"):
         return {"status": "failed", "error": job["error"]}
-    available = callable(getattr(builder, "write_architecture", None))
+    # Drawing needs the Wiki's own agent (Claude Code or Codex) installed.
+    can_read = getattr(builder, "can_read_repo", None)
+    available = callable(getattr(builder, "write_architecture", None)) and (
+        not callable(can_read) or bool(can_read())
+    )
     if available and _local_wiki():
         # The Architecture is the repository's first view, and a page's is
         # asked for by opening it: draw it unasked, once, on the person's
@@ -2563,6 +2567,12 @@ async def draw_architecture_map(
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
     if not callable(getattr(builder, "write_architecture", None)):
         raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
+    can_read = getattr(builder, "can_read_repo", None)
+    if callable(can_read) and not can_read():
+        raise HTTPException(
+            status_code=409,
+            detail="The Wiki's agent is not installed on this machine",
+        )
     key = _architecture_key(repo_id, page)
     return _start_architecture(key, _architecture_writer(builder, key[1]))
 

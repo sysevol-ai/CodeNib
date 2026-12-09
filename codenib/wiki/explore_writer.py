@@ -141,6 +141,31 @@ def page_prompt(meta: Dict, repo: str) -> str:
     )
 
 
+_REVISE_PROMPT = """\
+The page you wrote about {repo} below did not pass the Wiki's readability
+check. Rewrite it so a developer new to the code wants to keep reading:
+
+{problems}
+
+Keep every fact and every citation exactly as written, in the form
+[path:start-end]; read the files again if you need to. Answer with the whole
+page in Markdown and nothing else.
+
+---
+{page}
+"""
+
+
+def revise_prompt(page: str, problems: List[str], repo: str) -> str:
+    """The agent's brief to rewrite its own page that failed readability."""
+
+    return _REVISE_PROMPT.format(
+        repo=repo or "this repository",
+        problems="\n".join(f"- {p}" for p in problems),
+        page=page.strip(),
+    )
+
+
 def resolve_citations(
     markdown: str, line_count: Callable[[str], Optional[int]]
 ) -> ExplorePage:

@@ -26,6 +26,7 @@ import re
 import threading
 from collections import defaultdict
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 from time import perf_counter, time
 from typing import (
     Any,
@@ -75,7 +76,12 @@ from .evidence import (
     relation_matches_claim,
     remove_promotional_sentences,
 )
-from .explore_writer import EXPLORE_VERSION, page_prompt, resolve_citations
+from .explore_writer import (
+    EXPLORE_VERSION,
+    page_prompt,
+    resolve_citations,
+    revise_prompt,
+)
 from .fences import fence_marker as _fence_marker
 from .folder_outline import folder_outline
 from .folder_outline import is_code as is_folder_code
@@ -110,6 +116,7 @@ from .quality import duplicate_prose_blocks as _duplicate_prose_blocks
 from .quality import leading_code_subject as _leading_code_subject
 from .quality import narrative_density_report as _narrative_density_report
 from .quality import page_quality_report as _page_quality_report
+from .quality import readability_report
 from .quality import parse_story_review
 from .quality import prose_terms as _prose_terms
 from .quality import reader_review_valid, reader_review_weak
@@ -4871,6 +4878,10 @@ _READABILITY_PROBLEMS = {
     "too_few_plain_sentences": "Too few sentences are free of code identifiers.",
     "sentence_too_long": "At least one sentence runs past 45 words.",
     "page_too_long": "The page is too long; each point should be made once.",
+    "too_little_prose": (
+        "The page says too little in plain sentences; explain what the code "
+        "does and why in at least a short paragraph."
+    ),
 }
 
 _READABILITY_REWRITE_PROMPT = """\
@@ -5234,6 +5245,61 @@ class AgentWiki:
         if not repository_id:
             raise ValueError("Wiki store requires a stable repository identity")
         return repository_id
+
+    def _read_repo(
+        self,
+        prompt: str,
+        repo_dir: str,
+        *,
+        json_schema: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Run the Wiki's own agent once in *repo_dir*, allowed to read it
+        and nothing else; ``{"text", "structured", ...}``.
+
+        Claude Code for a ``claude-code/*`` Wiki, Codex (in its read-only
+        sandbox) for a ``codex/*`` one, so each writer is handed a model it
+        knows.
+        """
+
+        from ..llm import codex_cli
+
+        if codex_cli.is_codex_model(self._model):
+            name = self._model[len(codex_cli.PREFIX) :]
+            answer = codex_cli.exec_codex(
+                prompt,
+                cwd=Path(repo_dir),
+                sandbox="read-only",
+                model=None if name in ("", "default") else name,
+                json_schema=(
+                    codex_cli.strict_schema(json_schema) if json_schema else None
+                ),
+                timeout=_EXPLORE_TIMEOUT,
+            )
+            if answer["error"]:
+                raise codex_cli.CodexError(f"Codex failed: {answer['error']}")
+            if isinstance(answer.get("structured"), dict):
+                answer["structured"] = codex_cli.drop_nulls(answer["structured"])
+            return answer
+        from ..llm.claude_code import run as claude_run
+
+        return claude_run(
+            prompt,
+            model=self._model,
+            read_dir=repo_dir,
+            json_schema=json_schema,
+            timeout=_EXPLORE_TIMEOUT,
+        )
+
+    def can_read_repo(self) -> bool:
+        """Whether the agent :meth:`_read_repo` runs is installed here."""
+
+        from ..llm import claude_code, codex_cli
+
+        if self._explore_runner is not None:
+            return True
+        if codex_cli.is_codex_model(self._model):
+            return codex_cli.available()
+        return claude_code.available()
 
     def _client(self):
         if self._llm is None:
@@ -10245,14 +10311,8 @@ class AgentWiki:
         if runner is not None:
             answer = runner(prompt, repo_dir)
         else:
-            from ..llm.claude_code import run as claude_run
-
-            answer = claude_run(
-                prompt,
-                model=self._model,
-                read_dir=repo_dir,
-                json_schema=ARCHITECTURE_SCHEMA,
-                timeout=_EXPLORE_TIMEOUT,
+            answer = self._read_repo(
+                prompt, repo_dir, json_schema=ARCHITECTURE_SCHEMA
             )
         spec = answer.get("structured")
         if not isinstance(spec, dict):
@@ -10351,22 +10411,15 @@ class AgentWiki:
         repo = str(getattr(entry, "repo", "") or "") or os.path.basename(repo_dir)
         self._progress("writing", page_id)
         failure = None
+        ask = self._explore_runner or (
+            lambda prompt, folder: self._read_repo(prompt, folder)
+        )
         try:
-            if self._explore_runner is not None:
-                answer = self._explore_runner(page_prompt(meta, repo), repo_dir)
-            else:
-                from ..llm.claude_code import run as claude_run
-
-                answer = claude_run(
-                    page_prompt(meta, repo),
-                    model=self._model,
-                    read_dir=repo_dir,
-                    timeout=_EXPLORE_TIMEOUT,
-                )
-            text = str(answer.get("text") or "")
+            text = str(ask(page_prompt(meta, repo), repo_dir).get("text") or "")
         except Exception as exc:  # noqa: BLE001 - a degraded page, retried later
             logger.warning("Explore writer failed for %s: %s", page_id, exc)
             text, failure = "", str(exc)
+        model_calls = 1
 
         def line_count(path: str) -> Optional[int]:
             try:
@@ -10376,6 +10429,35 @@ class AgentWiki:
                 return None
 
         written = resolve_citations(text, line_count) if text else None
+        overview = page_id == "overview"
+        # How a page reads is a publication gate (AGENTS.md): a page that
+        # fails gets one rewrite by the same agent, told what failed.
+        readability = (
+            readability_report(written.markdown, overview=overview)
+            if written and written.markdown.strip()
+            else None
+        )
+        if readability and readability["readability_failures"]:
+            problems = [
+                _READABILITY_PROBLEMS.get(f, f)
+                for f in readability["readability_failures"]
+            ]
+            try:
+                model_calls += 1
+                again = str(
+                    ask(revise_prompt(text, problems, repo), repo_dir).get("text")
+                    or ""
+                )
+                rewritten = resolve_citations(again, line_count) if again else None
+                if rewritten and rewritten.citations:
+                    better = readability_report(rewritten.markdown, overview=overview)
+                    if len(better["readability_failures"]) < len(
+                        readability["readability_failures"]
+                    ):
+                        written, readability = rewritten, better
+            except Exception as exc:  # noqa: BLE001 - the first draft stands
+                logger.warning("Explore rewrite failed for %s: %s", page_id, exc)
+        readable = bool(readability and not readability["readability_failures"])
         evidence: List[EvidenceItem] = []
         for cited in written.citations if written else []:
             source = self._wb.source(cited.file, cited.start_line, cited.end_line)
@@ -10395,6 +10477,9 @@ class AgentWiki:
                 )
             )
         ok = bool(written and written.markdown.strip() and evidence)
+        # A page that still reads badly is published (a withheld page is
+        # worse than an imperfect one) but not called generated.
+        generated = ok and readable
         markdown = (
             written.markdown
             if ok
@@ -10413,16 +10498,21 @@ class AgentWiki:
             "citations": self._citation_payload(evidence),
             "diagram": "",
             "evidence": evidence_metadata(evidence, []),
+            "quality": dict(readability or {}),
             "generation": {
-                "mode": "generated" if ok else "degraded",
+                "mode": "generated" if generated else "degraded",
                 "model": self._model,
                 "renderer": "explore",
-                "reason": None if ok else "model_unavailable",
+                "reason": (
+                    None
+                    if generated
+                    else "quality_guard" if ok else "model_unavailable"
+                ),
                 "fallback": None,
                 "metrics": {
                     "total_ms": round(total_ms, 1),
                     "model_call_ms": round(total_ms, 1),
-                    "model_calls": 1,
+                    "model_calls": model_calls,
                     "model_failures": 0 if failure is None else 1,
                     "citations_dropped": len(written.dropped) if written else 0,
                 },
