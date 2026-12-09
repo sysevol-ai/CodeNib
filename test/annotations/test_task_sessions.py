@@ -392,3 +392,19 @@ def test_a_session_claude_code_no_longer_has_is_reported() -> None:
 
     assert run.error == "No conversation found with session ID: s"
     assert run.structured is None and run.session == "s"
+
+
+def test_task_steps_are_searched_by_every_word(tmp_path: Path) -> None:
+    from codenib.annotations.events import search_logs
+
+    old, new = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    EventLog(old).append("text", text="I renamed the session pool in adapters.py.")
+    EventLog(new).append("run", command="pytest tests/test_hooks.py")
+    EventLog(new).append("text", text="The Session pool now closes on exit.")
+
+    hits = search_logs({"A": old, "B": new}, "session POOL")
+    # Newest task first, each at its first matching step.
+    assert [(h["task"], h["seq"]) for h in hits] == [("B", 2), ("A", 1)]
+    assert "Session pool" in hits[0]["snippet"]
+    assert search_logs({"A": old, "B": new}, "pool hooks") == []
+    assert search_logs({"A": old}, "  ") == []

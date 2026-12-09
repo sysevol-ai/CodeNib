@@ -26,7 +26,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
-import { useStore } from "@/lib/store";
+import { repoPath, useStore } from "@/lib/store";
 import { StatusMark } from "./StatusMark";
 
 interface Command {
@@ -53,6 +53,13 @@ function Keys({ keys }: { keys?: string[] }) {
 /** ⌘K: pages, files, tasks and commands of the repository in view, ranked
  *  together as a file finder ranks; ⌘P opens it on files alone. On a page,
  *  what matches nothing can be asked of the agent instead. */
+interface StepHit {
+  task: string;
+  seq: number;
+  kind: string;
+  snippet: string;
+}
+
 export function CommandPalette() {
   const {
     palette,
@@ -71,6 +78,7 @@ export function CommandPalette() {
     setShortcutsOpen,
     loadFiles,
     taskAgent,
+    call,
   } = useStore();
   const [query, setQuery] = useState("");
   const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
@@ -213,6 +221,27 @@ export function CommandPalette() {
           : onPage && q
             ? `ask ${query}`
             : "";
+  // Words in what tasks' agents said, ran, read or edited, and in the
+  // person's messages: asked of the service as the query settles.
+  const [stepHits, setStepHits] = useState<StepHit[]>([]);
+  const searchPath = here ? repoPath(d, "/task-search") : null;
+  useEffect(() => {
+    setStepHits([]);
+    if (filesOnly || q.length < 3 || !searchPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ hits: StepHit[] }>(here, "GET", `${searchPath}?q=${encodeURIComponent(q)}`)
+        .then((r) => live && setStepHits(r.hits ?? []))
+        .catch(() => undefined);
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, searchPath, here, call]);
+  const shownTasks = new Set(taskHits.map((t) => t.id));
+  const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
+
   const [selected, setSelected] = useState("");
   useEffect(() => {
     setSelected(first);
@@ -280,6 +309,26 @@ export function CommandPalette() {
                 <span className="palette-task">{taskTitle(t, annotations)}</span>
               </CommandItem>
             ))}
+          </CommandGroup>
+        )}
+        {steps.length > 0 && here && (
+          <CommandGroup heading="In tasks' steps">
+            {steps.map((h) => {
+              const t = tasks.find((x) => x.id === h.task)!;
+              return (
+                <CommandItem
+                  key={h.task}
+                  value={`step ${h.task}`}
+                  onSelect={run(() => go({ kind: "task", repo: here, task: h.task }))}
+                >
+                  <StatusMark status={taskNeed(t, annotations)} />
+                  <span className="palette-step">
+                    <span className="palette-task">{taskTitle(t, annotations)}</span>
+                    <span className="palette-snippet">{h.snippet}</span>
+                  </span>
+                </CommandItem>
+              );
+            })}
           </CommandGroup>
         )}
         {commandHits.length > 0 && (
