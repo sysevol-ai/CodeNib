@@ -180,6 +180,32 @@ function LineEditor({
 
 const PAGE = 1000;
 
+/** Calls ``onNear`` once when its content comes within a screen of view, so
+ *  a long file keeps loading as you scroll; the button inside stays for the
+ *  keyboard. Re-keyed per page, it fires again for the next one. */
+function NearEnd({ onNear, children }: { onNear: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const fire = useRef(onNear);
+  fire.current = onNear;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    let done = false;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!done && entries.some((e) => e.isIntersecting)) {
+          done = true;
+          fire.current();
+        }
+      },
+      { rootMargin: "0px 0px 900px 0px" },
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  return <div ref={ref}>{children}</div>;
+}
+
 let editorName: Promise<string | null> | null = null;
 /** The installed code editor's name, asked once. */
 function useEditor(): string | null {
@@ -402,11 +428,28 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   }, [d?.files, loadFiles, repo]);
 
   useEffect(() => {
-    const path = repoPath(d, `/source?file=${encodeURIComponent(file)}&start=1&end=${upTo}&definition=false`);
-    if (!path) return;
+    // The server reads at most PAGE lines a request, so lines 1..upTo come
+    // as pages, asked for at once and joined; a short page is the file's end.
+    const paths: string[] = [];
+    for (let start = 1; start <= upTo; start += PAGE) {
+      const end = Math.min(start + PAGE - 1, upTo);
+      const path = repoPath(d, `/source?file=${encodeURIComponent(file)}&start=${start}&end=${end}&definition=false`);
+      if (!path) return;
+      paths.push(path);
+    }
     let live = true;
-    call<Source>(repo, "GET", path)
-      .then((s) => live && (setSource(s), setError("")))
+    Promise.all(paths.map((path) => call<Source>(repo, "GET", path).catch(() => null)))
+      .then((pages) => {
+        if (!live) return;
+        if (!pages[0]) throw new Error("Could not read the file");
+        let joined: Source = pages[0];
+        for (const page of pages.slice(1)) {
+          if (!page || joined.end_line < page.start_line - 1 || page.end_line < page.start_line) break;
+          joined = { ...joined, end_line: page.end_line, content: joined.content + page.content };
+        }
+        setSource(joined);
+        setError("");
+      })
       .catch((e) => live && setError(message(e)));
     return () => {
       live = false;
@@ -647,9 +690,11 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         )}
       </div>
       {source && source.end_line >= upTo && (
-        <Button variant="outline" size="sm" onClick={() => setUpTo((n) => n + PAGE)}>
-          Show the next {PAGE} lines
-        </Button>
+        <NearEnd key={upTo} onNear={() => setUpTo((n) => n + PAGE)}>
+          <Button variant="outline" size="sm" onClick={() => setUpTo((n) => n + PAGE)}>
+            Show the next {PAGE} lines
+          </Button>
+        </NearEnd>
       )}
     </div>
   );

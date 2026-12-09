@@ -689,6 +689,13 @@ mark.anchor.is-focus {
   transition: background-color 120ms ease;
 }
 
+/* A block of a long file's rows: skipped by layout and paint while off screen.
+   Its height is reserved (20 px a row) so the scrollbar does not jump. */
+.code-chunk {
+  display: block;
+  content-visibility: auto;
+}
+
 .code-row.is-hl {
   background: var(--hover);
   box-shadow: inset 1px 0 0 var(--ink-2);
