@@ -49,7 +49,7 @@ const GO_AHEAD = "Go ahead: carry out the plan as you wrote it.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
-import { HunkDiff, type Hunk } from "./ReviewView";
+import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
@@ -593,6 +593,15 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
+  // A line of the change's diff, clicked, joins the quote of the next
+  // message: comment on several lines, then send them together.
+  const canComment = task.kind === "change" && !running && !!task.worktree;
+  const commentOn = (line: DiffLine) => {
+    const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
+    const entry = `${where}  ${line.text.trim()}`;
+    setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
+    document.getElementById(`follow-up-${task.id}`)?.focus();
+  };
   const send = async () => {
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
     const message = quoted + text;
@@ -880,7 +889,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               ) : (
                 <>
                   {hunks.filter((h) => h.path === shown).map((h) => (
-                    <HunkDiff key={h.id} hunk={h} />
+                    <HunkDiff key={h.id} hunk={h} onLine={canComment ? commentOn : undefined} />
                   ))}
                   {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
                 </>
