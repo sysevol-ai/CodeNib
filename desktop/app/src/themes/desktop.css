@@ -4618,3 +4618,31 @@ mark.match {
   content: "\2013";
   opacity: 0.5;
 }
+
+/* The Inbox's find box, first in the row of tag filters. */
+.inbox-find {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 260px;
+  margin-right: 4px;
+}
+
+.inbox-find svg {
+  position: absolute;
+  left: 8px;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+  pointer-events: none;
+}
+
+.inbox-find input {
+  height: 28px;
+  padding-left: 28px;
+  font-size: 13px;
+}
+
+.inbox-tags:has(.inbox-find) {
+  align-items: center;
+}

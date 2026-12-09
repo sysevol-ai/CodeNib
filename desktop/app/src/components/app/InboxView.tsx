@@ -1,7 +1,8 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, List, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -106,7 +107,19 @@ export function InboxView() {
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
   const allTags = [...new Set(everyRow.flatMap(tagsOf))].sort();
   // Filtered by a tag the person chose; a tag no longer used shows all.
-  const rows = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
+  const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
+  // Every word typed must appear somewhere on the row: its title, where it
+  // was asked, the repository, the agent, what it is doing, or a tag.
+  const [find, setFind] = useState("");
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = words.length
+    ? tagged.filter((r) => {
+        const hay = [r.title, r.placeTitle, r.repoName, r.what, r.where, agentName(r.task.agent), ...tagsOf(r).map((x) => `#${x}`)]
+          .join(" ")
+          .toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })
+    : tagged;
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -213,15 +226,28 @@ export function InboxView() {
           </TabsList>
         </div>
         <p className="inbox-sub">
-          {rows.length === 0 && loading
+          {rows.length === 0 && words.length
+            ? `No task matches “${find.trim()}”.`
+            : rows.length === 0 && loading
             ? ""
             : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
             : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
         </p>
 
-        {allTags.length > 0 && (
-          <div className="inbox-tags" role="group" aria-label="Filter by tag">
+        {(everyRow.length > 0 || find) && (
+          <div className="inbox-tags" role="group" aria-label="Find and filter tasks">
+            <label className="inbox-find">
+              <Search aria-hidden="true" />
+              <Input
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && find && (e.preventDefault(), setFind(""))}
+                placeholder="Find a task"
+                aria-label="Find a task"
+              />
+            </label>
             {allTags.map((t) => (
               <button
                 key={t}
