@@ -349,6 +349,39 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 
+/** A thread (a question or a change) as the sidebar lists it. Saved with a
+ *  repository's snapshot, so its threads show at launch, as last seen,
+ *  before its service is up. */
+export interface RecentThread {
+  id: string;
+  kind: Task["kind"];
+  title: string;
+  need: Need;
+  /** When it began, or was asked. */
+  at: string;
+}
+
+const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
+
+/** A repository's threads the way an agent workspace lists them: working
+ *  and waiting for you first, then the latest. */
+export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">): RecentThread[] {
+  return notes.tasks
+    .filter((t) => t.status !== "rejected")
+    .map((t) => ({
+      thread: {
+        id: t.id,
+        kind: t.kind,
+        title: taskTitle(t, notes.annotations),
+        need: taskNeed(t, notes.annotations),
+        at: t.started || t.created,
+      },
+      created: t.created,
+    }))
+    .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
+    .map((x) => x.thread);
+}
+
 /** Where a task's thread is shown: on a Wiki page, or, for one asked from a
  *  file's code, on that file in Files. */
 export type TaskPlace = { kind: "page"; page: string } | { kind: "file"; file: string; line?: number };

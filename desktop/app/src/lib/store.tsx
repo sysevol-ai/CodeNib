@@ -20,7 +20,7 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import type { NotesState, RepoInfo, Revision, ThreadsInbox, Tree } from "./model";
+import { recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
 /** `checkout`: another checkout of the repository (a key), whose changes
@@ -96,11 +96,16 @@ export interface RepoData {
   treePartial?: boolean;
   treeAt?: number;
   /** Shown from the last session while the service starts: the outline
-   *  and drawings only, nothing that may have changed since (notes, tasks). */
+   *  and drawings, and the threads as last seen; notes and tasks themselves
+   *  come only from the service. */
   snapshot?: boolean;
+  /** The threads listed last time, until the service gives the live ones. */
+  recent?: RecentThread[];
 }
 
 const SNAPSHOT = "codenib.snapshot:";
+/** How many threads a repository's snapshot keeps for the next launch. */
+const RECENT_KEPT = 12;
 
 /** What a repository's window showed last time, to open on at once. */
 function saveSnapshot(path: string, d: Partial<RepoData>) {
@@ -308,6 +313,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const busyTries = useRef(new Map<string, number>());
   const reloadRef = useRef<(path: string) => Promise<void>>(async () => {});
   const dataRef = useRef(data);
+  // The threads last saved per repository, so an unchanged list is not saved again.
+  const savedRecent = useRef<Record<string, string>>({});
   dataRef.current = data;
 
   const show = useCallback((next: View) => {
@@ -383,6 +390,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(() => undefined),
         ]);
         patchData(path, { notes, ...(revisions ? { revisions } : {}) });
+        // The threads, as the sidebar lists them, for the next launch.
+        const recent = recentThreads(notes).slice(0, RECENT_KEPT);
+        const key = JSON.stringify(recent);
+        if (savedRecent.current[path] !== key) {
+          savedRecent.current[path] = key;
+          saveSnapshot(path, { recent });
+        }
       } catch {
         // The next poll tries again.
       }

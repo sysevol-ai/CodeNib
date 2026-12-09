@@ -3509,6 +3509,55 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
+/* Threads as last seen, before the repository's service is up: shown at
+   once, quieter, and nothing spins that may have stopped since. */
+.sb-task[data-stale="yes"] {
+  color: var(--muted-ink);
+}
+
+.sb-task[data-stale="yes"] .status-spin {
+  animation: none;
+}
+
+/* New task, beside a repository's "more" button. */
+.sb-new.sb-new {
+  right: 28px;
+}
+
+[data-sidebar="menu-item"]:hover > .sb-repo,
+[data-sidebar="menu-item"]:focus-within > .sb-repo {
+  padding-right: 56px;
+}
+
+/* "Wiki and files": a repository's pages and files, folded under its threads. */
+.sb-fold {
+  padding: 4px 0 0;
+}
+
+.sb-fold-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+  font: inherit;
+  text-align: left;
+}
+
+.sb-fold-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.sb-fold-btn .sb-chev {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
 /* ---------- new task ---------- */
 .new-task {
   max-width: 640px;
