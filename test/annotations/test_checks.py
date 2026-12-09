@@ -207,3 +207,78 @@ def test_declared_heavy_tiers_are_left_out(tmp_path):
     last = len(argv) - 1 - argv[::-1].index("-m")
     assert argv[last + 1] == "not slow and not integration_serial"
     assert extra["PYTHONPATH"].split(os.pathsep)[0] == str(tmp_path)
+
+
+def _git_repo(root):
+    import subprocess
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_only_the_tests_near_a_change_are_chosen(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "loop.py").write_text("X = 1\n")
+    (tmp_path / "pkg" / "other.py").write_text("Y = 1\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_loop.py").write_text("from pkg.loop import X\n")
+    (tests / "test_other.py").write_text("from pkg import other\n")
+    (tests / "test_docs.py").write_text("FOLDER = 'docs/'\n")
+    base = _git_repo(tmp_path)
+
+    (tmp_path / "pkg" / "loop.py").write_text("X = 2\n")
+    (tests / "test_new.py").write_text("def test_new():\n    pass\n")
+    changed = checks.changed_files(tmp_path, base)
+    assert changed == ["pkg/loop.py", "tests/test_new.py"]
+    assert checks.tests_near(tmp_path, changed) == [
+        "tests/test_loop.py",
+        "tests/test_new.py",
+    ]
+    # A doc: the tests that look at its folder.
+    assert checks.tests_near(tmp_path, ["docs/guide.md"]) == ["tests/test_docs.py"]
+    # The test set-up or the project's configuration: every test.
+    assert checks.tests_near(tmp_path, ["tests/conftest.py"]) is None
+    assert checks.tests_near(tmp_path, ["pyproject.toml"]) is None
+    # Nothing covers it: no tests.
+    assert checks.tests_near(tmp_path, ["notes.txt"]) == []
+
+
+def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
+    (tmp_path / "a.py").write_text("A = 1\n")
+    (tmp_path / "b.py").write_text("B = 1\n")
+    (tmp_path / "test_a.py").write_text("import a\n\ndef test_a():\n    pass\n")
+    (tmp_path / "test_b.py").write_text("import b\n\ndef test_b():\n    pass\n")
+    base = _git_repo(tmp_path)
+    (tmp_path / "a.py").write_text("A = 2\n")
+    ran = {}
+
+    def run(argv, **kwargs):
+        ran["argv"] = argv
+
+        class Done:
+            returncode = 0
+            stdout = "1 passed in 0.01s\n"
+
+        return Done()
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    monkeypatch.setattr(checks, "changed_files", lambda w, b: ["a.py"])
+
+    found = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", base=base)
+
+    assert ran["argv"][-2:] == ["--", "test_a.py"]
+    assert found["summary"] == "1 passed in 0.01s (1 of 2 test files, near the change)"
+
+    monkeypatch.setattr(checks, "changed_files", lambda w, b: ["notes.txt"])
+    quiet = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", base=base)
+    assert quiet["status"] == "none"

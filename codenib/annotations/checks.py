@@ -368,19 +368,168 @@ def _summary(label: str, output: str, code: int, program: str = "") -> str:
     return lines[-1][:200] if lines else f"exited {code}"
 
 
+#: Files whose change can break any test: the whole suite runs.
+_WHOLE_SUITE = {
+    "conftest.py",
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "pytest.ini",
+    "tox.ini",
+    "uv.lock",
+    "poetry.lock",
+}
+#: A test file larger than this is not read when choosing tests.
+_TEST_BYTES = 512_000
+
+
+def changed_files(worktree: Path, base: str) -> Optional[List[str]]:
+    """The paths a change touched since ``base``: committed, staged, edited
+    and new files. None when git cannot say."""
+
+    def git(*args: str) -> Optional[List[str]]:
+        try:
+            done = subprocess.run(
+                ["git", *args],
+                cwd=worktree,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if done.returncode != 0:
+            return None
+        return [line for line in done.stdout.splitlines() if line.strip()]
+
+    edited = git("diff", "--name-only", base, "--")
+    added = git("ls-files", "--others", "--exclude-standard")
+    if edited is None or added is None:
+        return None
+    return sorted(set(edited) | set(added))
+
+
+def _is_test_file(path: Path) -> bool:
+    return path.suffix == ".py" and (
+        path.name.startswith("test_") or path.stem.endswith("_test")
+    )
+
+
+def _test_files(root: Path, depth: int = 6) -> List[Path]:
+    found: List[Path] = []
+    stack: List[Tuple[Path, int]] = [(root, 0)]
+    while stack:
+        folder, level = stack.pop()
+        try:
+            entries = list(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir():
+                if level < depth and entry.name not in _SKIP_DIRS:
+                    stack.append((entry, level + 1))
+            elif _is_test_file(entry):
+                found.append(entry)
+    return sorted(found)
+
+
+def _needles(path: str) -> List["re.Pattern[str]"]:
+    """What a test that covers ``path`` would say: the module it imports,
+    or for any other file its path, its name, or its folder."""
+
+    file = Path(path)
+    if file.suffix == ".py":
+        parts = list(file.with_suffix("").parts)
+        if parts and parts[0] == "src":
+            parts = parts[1:]
+        if parts and parts[-1] == "__init__":
+            parts = parts[:-1]
+        if not parts:
+            return []
+        dotted = re.escape(".".join(parts))
+        stem = re.escape(parts[-1])
+        return [
+            re.compile(rf"\b{dotted}\b"),
+            re.compile(rf"^\s*(from|import)\s[^\n]*\b{stem}\b", re.MULTILINE),
+        ]
+    needles = [re.compile(re.escape(path)), re.compile(re.escape(file.name))]
+    if len(file.parts) > 1:
+        # A test of a whole folder ("docs/", "examples/").
+        needles.append(re.compile(rf"[\"'/]{re.escape(file.parts[0])}/"))
+    return needles
+
+
+def tests_near(worktree: Path, changed: List[str]) -> Optional[List[str]]:
+    """The test files that cover a change: those it edited, and those that
+    import its modules or name its files. None means run them all (a
+    change to the test set-up, or to the project's configuration)."""
+
+    if any(
+        Path(path).name in _WHOLE_SUITE or Path(path).name.startswith("requirements")
+        for path in changed
+    ):
+        return None
+    picked = set()
+    needles: List["re.Pattern[str]"] = []
+    for path in changed:
+        if _is_test_file(Path(path)) and (worktree / path).is_file():
+            picked.add(path)
+        else:
+            needles += _needles(path)
+    if needles:
+        for test in _test_files(worktree):
+            relative = test.relative_to(worktree).as_posix()
+            if relative in picked:
+                continue
+            try:
+                if test.stat().st_size > _TEST_BYTES:
+                    continue
+                text = test.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            if any(needle.search(text) for needle in needles):
+                picked.add(relative)
+    return sorted(picked)
+
+
 def run_checks(
     worktree: Path,
     repo: Path,
     run_dir: Path,
     *,
+    base: str = "",
     timeout: float = TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Run the checkout's tests in the worktree; ``{}`` when it has none."""
+    """Run the checkout's tests in the worktree; ``{}`` when it has none.
+
+    Given the change's ``base``, a Python checkout runs only the tests near
+    what the change touched: a large suite would outlast the check, and a
+    change to one file rarely needs all of it."""
 
     found = detect(worktree, repo, run_dir)
     if found is None:
         return {}
     argv, extra, label = found
+    scope = ""
+    if label == "pytest" and base:
+        changed = changed_files(worktree, base)
+        near = tests_near(worktree, changed) if changed is not None else None
+        if near is not None:
+            if not near:
+                return {
+                    "command": label,
+                    "status": "none",
+                    "summary": "no test covers the changed files",
+                    "output": "",
+                    "seconds": 0.0,
+                }
+            every = len(_test_files(worktree))
+            if len(near) < every:
+                argv = [*argv, "--", *near]
+                scope = f" ({len(near)} of {every} test files, near the change)"
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     env = {**os.environ, **extra}
@@ -416,6 +565,8 @@ def run_checks(
         }
     output = done.stdout or ""
     summary = _summary(label, output, done.returncode, argv[0])
+    if scope and "could not set up" not in summary:
+        summary += scope
     if done.returncode == 0:
         status = "passed"
     elif (

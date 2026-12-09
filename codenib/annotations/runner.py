@@ -933,7 +933,7 @@ def run_task(
                 # A run the person stopped is not tried again.
                 break
         if keep and last_error != STOPPED and _has_changes(worktree, base):
-            _checks(tasks, task.id, worktree, repo)
+            _checks(tasks, task.id, worktree, repo, base)
         tasks.update(task.id, usage=usage, progress="Writing results back")
 
         diff: Dict[str, Any] = {}
@@ -1108,13 +1108,15 @@ def start_follow_up(
         return tasks.update(task.id, status="running", progress="Starting", error="")
 
 
-def _checks(tasks: TaskStore, task_id: str, worktree: Path, repo: Path) -> None:
+def _checks(
+    tasks: TaskStore, task_id: str, worktree: Path, repo: Path, base: str = ""
+) -> None:
     """Run the change's tests in its worktree and keep the result on the task;
     a failure to run them is recorded, never raised."""
 
     tasks.update(task_id, progress="Running the tests")
     try:
-        found = run_checks(worktree, repo, tasks.run_dir(task_id))
+        found = run_checks(worktree, repo, tasks.run_dir(task_id), base=base)
     except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
         log.exception("could not run the tests of task %s", task_id)
         found = {"command": "", "status": "error", "summary": str(exc)}
@@ -1172,7 +1174,7 @@ def follow_up(
         )
         _record_end(emit, run)
         if run.error != STOPPED and _has_changes(worktree, base):
-            _checks(tasks, task.id, worktree, repo)
+            _checks(tasks, task.id, worktree, repo, base)
         tasks.update(task.id, progress="Looking at the change")
         found = _diff(worktree, base)
         diff: Dict[str, Any] = {}
