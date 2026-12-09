@@ -110,3 +110,14 @@ def test_the_score_rises_when_problems_go():
         score_wiki("r", [good], files, read).score
         > score_wiki("r", [bad], files, read).score
     )
+
+
+def test_a_wiki_with_nothing_written_scores_zero():
+    files = [{"path": "pkg/a.py", "cited_by": []}]
+    pages = [{"id": "overview", "title": "Overview", "markdown": ""}]
+
+    result = score_wiki("owner/repo", pages, files, lambda _path: None)
+
+    assert result.written == 0
+    assert result.score == 0.0
+    assert set(result.parts.values()) == {0.0}
