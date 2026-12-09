@@ -17,6 +17,9 @@
   --nib-soft: rgba(29, 79, 216, 0.09);
   --nib-line: #1d4fd8;
   --danger: #b42318;
+  --ok: #157347;
+  --mark: #f5c542;
+  --mark-line: #c28a00;
   --add-bg: #e5f3ea;
   --add-fg: #14532d;
   --del-bg: #fbe9e8;
@@ -85,6 +88,9 @@
     --nib-soft: rgba(138, 180, 248, 0.13);
     --nib-line: #8ab4f8;
     --danger: #f28b82;
+    --ok: #81c995;
+    --mark: #f5c542;
+    --mark-line: #e0a800;
     --add-bg: rgba(129, 201, 149, 0.13);
     --add-fg: #a8dab5;
     --del-bg: rgba(242, 139, 130, 0.13);
@@ -154,6 +160,9 @@
   --nib-soft: rgba(138, 180, 248, 0.13);
   --nib-line: #8ab4f8;
   --danger: #f28b82;
+  --ok: #81c995;
+  --mark: #f5c542;
+  --mark-line: #e0a800;
   --add-bg: rgba(129, 201, 149, 0.13);
   --add-fg: #a8dab5;
   --del-bg: rgba(242, 139, 130, 0.13);
