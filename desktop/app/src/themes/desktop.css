@@ -3509,6 +3509,9 @@ button.sb-service:hover {
 /* ---------- sidebar tasks ---------- */
 .sb-task {
   gap: 6px;
+  /* A right-click opens the thread's menu; it does not select a word. */
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .sb-task .status-mark {
@@ -4269,4 +4272,55 @@ mark.match {
   left: calc(var(--depth, 1) * 14px - 1px);
   width: 1px;
   background: var(--line);
+}
+
+/* ---------- thread tags ---------- */
+.sb-tag {
+  flex: none;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--nib-soft);
+  color: var(--nib);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tag-foot {
+  margin-top: 14px;
+}
+
+.inbox-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 10px;
+}
+
+.inbox-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.inbox-tag:hover {
+  color: var(--ink);
+  border-color: var(--muted-ink);
+}
+
+.inbox-tag[aria-pressed="true"] {
+  background: var(--nib-soft);
+  border-color: var(--nib-line);
+  color: var(--nib);
+}
+
+.task-tag {
+  margin-left: 6px;
+  color: var(--nib);
 }
