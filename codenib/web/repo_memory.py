@@ -226,6 +226,19 @@ def _where_ran(entry, where: Dict[str, str]) -> Optional[str]:
     return where.get(str(Path(entry.source).parent))
 
 
+_TASK_ASK = re.compile(
+    r"^(?:The change they ask for|Their question):\n(.+)", re.MULTILINE
+)
+
+
+def _asked(prompt: str) -> str:
+    """The person's own request in a prompt CodeNib wrote for a task, which
+    opens with context (the page, a note about a fork) rather than it."""
+
+    found = _TASK_ASK.search(prompt or "")
+    return found.group(1) if found else prompt
+
+
 def _session_summary(entry, where: Dict[str, str], source: str) -> Dict[str, Any]:
     turns = entry.turns
     prompt = next((t.text for t in turns if t.role == "user" and _clean(t.text)), "")
@@ -239,7 +252,7 @@ def _session_summary(entry, where: Dict[str, str], source: str) -> Dict[str, Any
         "id": entry.id,
         "started": entry.started,
         "agent": _agent(entry.source),
-        "title": _line(entry.title or prompt),
+        "title": _line(entry.title or _asked(prompt)),
         "outcome": _clip(last, 500),
         "turns": len(turns),
         "checkout": ran,

@@ -388,3 +388,16 @@ def test_an_untracked_file_has_no_blame(client: TestClient, shop: dict) -> None:
     (shop["repo"] / "new.py").write_text("x = 1\n")
     body = client.get("/api/repos/shop/blame", params={"path": "new.py"}).json()
     assert body["status"] == "untracked" and body["runs"] == []
+
+
+def test_a_task_session_is_titled_by_the_request_not_its_context():
+    from codenib.web.repo_memory import _asked
+
+    prompt = (
+        "This change builds on an earlier change, already committed.\n\n"
+        "## Annotation 01ABC (change)\nAbout the repository as a whole.\n\n"
+        "The change they ask for:\nName the hook loop.\nAnd test it."
+    )
+    assert _asked(prompt) == "Name the hook loop."
+    assert _asked("Their question:\nWhy two adapters?") == "Why two adapters?"
+    assert _asked("Fix the flaky test") == "Fix the flaky test"
