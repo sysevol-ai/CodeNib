@@ -135,9 +135,52 @@ def _uv_pytest(worktree: Path) -> Optional[List[str]]:
     if not uv:
         return None
     argv = [uv, "run", "--isolated", "--no-project", "--with", "pytest"]
-    if (worktree / "pyproject.toml").is_file() or (worktree / "setup.py").is_file():
+    installable, dependencies = _project(worktree)
+    if installable:
         argv += ["--with-editable", "."]
+    else:
+        # Not a package (an app, a book of scripts): its own dependencies,
+        # and the tests import it from the checkout itself.
+        for spec in dependencies[:50]:
+            argv += ["--with", spec]
     return argv + ["python"]
+
+
+def _project(worktree: Path) -> Tuple[bool, List[str]]:
+    """Whether the checkout can be installed as a package, and the
+    dependencies its pyproject lists.
+
+    Only a checkout that says how to build it (``setup.py``, or a
+    ``[build-system]`` table) is one: without that, setuptools guesses, and
+    refuses a checkout with several top-level folders. ``[tool.uv]
+    package = false`` says outright that it is not one.
+    """
+
+    if (worktree / "setup.py").is_file():
+        return True, []
+    pyproject = worktree / "pyproject.toml"
+    if not pyproject.is_file():
+        return False, []
+    try:
+        import tomllib  # Python 3.11+
+    except ImportError:  # pragma: no cover - Python 3.10
+        return False, []
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False, []
+    project = data.get("project") if isinstance(data.get("project"), dict) else {}
+    uv = (
+        (data.get("tool") or {}).get("uv") if isinstance(data.get("tool"), dict) else {}
+    )
+    dependencies = [
+        str(spec)
+        for spec in (project.get("dependencies") or [])
+        if isinstance(spec, str)
+    ]
+    not_package = isinstance(uv, dict) and uv.get("package") is False
+    installable = "build-system" in data and not not_package
+    return installable, [] if installable else dependencies
 
 
 #: Marker names of test tiers a change's automatic check leaves out: tests
@@ -203,12 +246,15 @@ def _source_path(worktree: Path) -> str:
     """``PYTHONPATH`` with the worktree's source first: ``src/`` for a src
     layout, and the worktree itself. Entries on ``PYTHONPATH`` come before
     site-packages and before an editable install's import hook, so the tests
-    import the change, not the checkout an environment was installed from."""
+    import the change, not the checkout an environment was installed from.
+
+    CodeNib's own ``PYTHONPATH`` is not passed on: the person's tests would
+    import CodeNib's packages where a folder of theirs has the same name
+    (a ``scripts`` folder lost to CodeNib's ``scripts`` package)."""
 
     roots = [worktree / "src"] if (worktree / "src").is_dir() else []
     roots.append(worktree)
-    current = os.environ.get("PYTHONPATH", "")
-    return os.pathsep.join([str(r) for r in roots] + ([current] if current else []))
+    return os.pathsep.join(str(r) for r in roots)
 
 
 def _in_virtualenv(program: str) -> bool:
@@ -307,6 +353,18 @@ def _summary(label: str, output: str, code: int, program: str = "") -> str:
             return f"{passed} packages ok, {failed} failed"
     if code == 0:
         return "passed"
+    # The tests never started: setting up their environment failed. Its own
+    # error line says why; the last line is often only a hint.
+    if "Failed to build" in output or "Failed to install" in output:
+        reason = next(
+            (
+                line.removeprefix("error:").strip()
+                for line in lines
+                if line.startswith("error:")
+            ),
+            "",
+        )
+        return "could not set up the tests" + (f": {reason[:160]}" if reason else "")
     return lines[-1][:200] if lines else f"exited {code}"
 
 
