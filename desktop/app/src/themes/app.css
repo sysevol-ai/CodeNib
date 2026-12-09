@@ -709,8 +709,10 @@ mark.anchor.is-focus {
 }
 
 /* Syntax colour: restrained, from the Paper & Ink palette. Keywords and
-   names carry the weight; strings, numbers and comments step back. */
-.hljs {
+   names carry the weight; strings, numbers and comments step back. The
+   file editor uses the same palette, so a file looks alike read or edited. */
+.hljs,
+.file-editor {
   --hl-kw: #8a2be2;
   --hl-fn: #1d4fd8;
   --hl-str: #0f7b4a;
@@ -720,7 +722,8 @@ mark.anchor.is-focus {
   --hl-attr: #0e6e8a;
 }
 
-.dark .hljs {
+.dark .hljs,
+.dark .file-editor {
   --hl-kw: #c79bff;
   --hl-fn: #8ab4f8;
   --hl-str: #7fd3a3;

@@ -1,25 +1,172 @@
-import { Save, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  bracketMatching,
+  foldGutter,
+  HighlightStyle,
+  indentOnInput,
+  indentUnit,
+  syntaxHighlighting,
+  type LanguageSupport,
+} from "@codemirror/language";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import {
+  crosshairCursor,
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from "@codemirror/view";
+import { tags as t } from "@lezer/highlight";
+import { MessageSquareText, Save, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
-import { highlightLines } from "@/lib/highlight";
 import { repoPath, useStore } from "@/lib/store";
 
-const INDENT = "    ";
-
-/** The whole file, editable in place: the text sits over the same syntax
- *  colour as the read view, with line numbers, Tab and indentation kept on
- *  Return. ⌘S saves to the checkout, Esc closes. No agent, no worktree. */
 /** Unsaved text from an earlier close, and the file it was typed over. */
 export type Draft = { base: string; text: string };
 
+/** Lines chosen in the editor, for "Ask about" / "Have the agent change". */
+export type EditorPick = { start: number; end: number; quote: string };
+
+/** The read view's colours, so a file keeps its look when it is edited. */
+const colours = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword, t.definitionKeyword], color: "var(--hl-kw)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--hl-fn)" },
+  { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--hl-type)" },
+  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--hl-str)" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--hl-num)" },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--hl-com)", fontStyle: "italic" },
+  { tag: [t.attributeName, t.propertyName, t.labelName], color: "var(--hl-attr)" },
+  { tag: [t.heading], fontWeight: "600", color: "var(--hl-fn)" },
+  { tag: [t.link, t.url], color: "var(--hl-attr)", textDecoration: "underline" },
+  { tag: [t.emphasis], fontStyle: "italic" },
+  { tag: [t.strong], fontWeight: "600" },
+]);
+
+/** The window's own surface, type and lines, light or dark. */
+const look = EditorView.theme({
+  "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--code-bg)", color: "var(--ink-2)" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
+  ".cm-content": { padding: "10px 0", caretColor: "var(--ink)" },
+  ".cm-gutters": { backgroundColor: "var(--code-bg)", color: "var(--muted-ink)", border: "none" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 12px 0 16px", minWidth: "44px" },
+  ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--ink) 5%, transparent)" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+    backgroundColor: "color-mix(in oklab, var(--nib) 28%, transparent) !important",
+  },
+  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 22%, transparent)" },
+  ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
+  ".cm-foldGutter .cm-gutterElement": { padding: "0 4px", color: "var(--muted-ink)" },
+  ".cm-panels": { backgroundColor: "var(--sheet)", color: "var(--ink)", borderColor: "var(--line-soft)" },
+  ".cm-panels-top": { borderBottom: "1px solid var(--line-soft)" },
+  ".cm-search": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "6px",
+    padding: "6px 10px",
+    fontSize: "13px",
+  },
+  ".cm-search input, .cm-search button": { font: "inherit", margin: 0 },
+  ".cm-search br": { display: "none" },
+  ".cm-search .cm-textfield[name=search]": { flex: "1 1 220px" },
+  ".cm-search .cm-textfield[name=replace]": { flex: "1 1 180px" },
+  ".cm-search .cm-button": { textTransform: "capitalize" },
+  ".cm-textfield": {
+    height: "26px",
+    padding: "0 8px",
+    border: "1px solid var(--line)",
+    borderRadius: "6px",
+    backgroundColor: "var(--code-bg)",
+    color: "var(--ink)",
+  },
+  ".cm-button": {
+    height: "26px",
+    padding: "0 10px",
+    border: "1px solid var(--line)",
+    borderRadius: "6px",
+    backgroundImage: "none",
+    backgroundColor: "transparent",
+    color: "var(--ink-2)",
+  },
+  ".cm-search label": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    fontSize: "12px",
+    color: "var(--muted-ink)",
+  },
+  ".cm-search [name=close]": { marginLeft: "auto", color: "var(--muted-ink)", background: "none", border: "none" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 30%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--mark) 62%, transparent)" },
+  ".cm-tooltip": { backgroundColor: "var(--sheet)", border: "1px solid var(--line)", borderRadius: "6px" },
+});
+
+/** The language for a file name, loaded only when such a file is edited. */
+async function languageFor(file: string): Promise<LanguageSupport | null> {
+  const ext = file.split(".").pop()?.toLowerCase() ?? "";
+  switch (ext) {
+    case "py":
+    case "pyi":
+      return (await import("@codemirror/lang-python")).python();
+    case "js":
+    case "mjs":
+    case "cjs":
+    case "jsx":
+      return (await import("@codemirror/lang-javascript")).javascript({ jsx: true });
+    case "ts":
+    case "mts":
+    case "tsx":
+      return (await import("@codemirror/lang-javascript")).javascript({ jsx: ext === "tsx", typescript: true });
+    case "json":
+      return (await import("@codemirror/lang-json")).json();
+    case "rs":
+      return (await import("@codemirror/lang-rust")).rust();
+    case "c":
+    case "h":
+    case "cc":
+    case "cpp":
+    case "cxx":
+    case "hpp":
+      return (await import("@codemirror/lang-cpp")).cpp();
+    case "go":
+      return (await import("@codemirror/lang-go")).go();
+    case "md":
+    case "markdown":
+      return (await import("@codemirror/lang-markdown")).markdown();
+    case "yml":
+    case "yaml":
+      return (await import("@codemirror/lang-yaml")).yaml();
+    case "css":
+      return (await import("@codemirror/lang-css")).css();
+    default:
+      return null;
+  }
+}
+
+/** The whole file, editable in place, as a code editor: syntax colour while
+ *  typing, several cursors (⌥-click, ⌘D for the next match, ⌥-drag for a
+ *  column), find and replace (⌘F), brackets closed and matched, indentation
+ *  kept. ⌘S saves to the checkout; Esc closes (unsaved edits come back with
+ *  Undo). Lines selected can still go to the agent: "Ask about lines". */
 export function FileEditor({
   repo,
   file,
   draft,
   onClose,
+  onPick,
 }: {
   repo: string;
   file: string;
@@ -27,41 +174,20 @@ export function FileEditor({
   draft?: Draft | null;
   /** The saved text, or null; closing with edits unsaved passes them as `left`. */
   onClose: (saved: string | null, left?: Draft) => void;
+  /** Lines chosen to ask the agent about or have it change. */
+  onPick?: (pick: EditorPick) => void;
 }) {
   const { data, call } = useStore();
   const d = data[repo];
   const [opened, setOpened] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [changed, setChanged] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const box = useRef<HTMLTextAreaElement>(null);
-  const colour = useRef<HTMLPreElement>(null);
-  const numbers = useRef<HTMLDivElement>(null);
-  // Find and replace (⌘F): matches are selected in the text one at a time.
-  const [finding, setFinding] = useState(false);
-  const [needle, setNeedle] = useState("");
-  const [swap, setSwap] = useState("");
-  const [caseful, setCaseful] = useState(false);
-  const findBox = useRef<HTMLInputElement>(null);
-  const hits = useMemo(() => {
-    if (!needle) return [] as number[];
-    const hay = caseful ? text : text.toLowerCase();
-    const find = caseful ? needle : needle.toLowerCase();
-    const at: number[] = [];
-    for (let i = hay.indexOf(find); i !== -1 && at.length < 10000; i = hay.indexOf(find, i + find.length)) at.push(i);
-    return at;
-  }, [text, needle, caseful]);
-  const [hit, setHit] = useState(-1);
-  // Where the current match sits, in rows and character columns (tabs at 4).
-  const mark = useMemo(() => {
-    if (!finding || hit < 0 || hit >= hits.length) return null;
-    const at = hits[hit];
-    const before = text.slice(0, at);
-    const row = before.split("\n").length - 1;
-    const lineStart = before.lastIndexOf("\n") + 1;
-    const col = before.slice(lineStart).replace(/\t/g, "    ").length;
-    return { row, col, len: needle.length };
-  }, [finding, hit, hits, text, needle]);
+  const [chosen, setChosen] = useState<{ pick: EditorPick; left: number; top: number } | null>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  // The latest handlers, for keys and listeners bound once with the editor.
+  const act = useRef({ save: () => {}, close: () => {}, offer: (_v: EditorView) => {} });
 
   useEffect(() => {
     const path = repoPath(d, `/files/raw?path=${encodeURIComponent(file)}`);
@@ -70,10 +196,8 @@ export function FileEditor({
     call<{ content: string }>(repo, "GET", path)
       .then((r) => {
         if (!live) return;
-        setOpened(r.content);
         if (draft && draft.base !== r.content) toast("The file changed on disk since; your unsaved edits no longer apply");
-        setText(draft && draft.base === r.content ? draft.text : r.content);
-        window.requestAnimationFrame(() => box.current?.focus());
+        setOpened(r.content);
       })
       .catch((e) => live && setError(message(e)));
     return () => {
@@ -83,19 +207,112 @@ export function FileEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, file]);
 
-  const lines = useMemo(() => highlightLines(text, file), [text, file]);
-  const changed = opened !== null && text !== opened;
+  // The editor, made once the file is read.
+  useEffect(() => {
+    if (opened === null || !host.current) return;
+    const start = draft && draft.base === opened ? draft.text : opened;
+    const language = new Compartment();
+    const keys = keymap.of([
+      { key: "Mod-s", preventDefault: true, run: () => (act.current.save(), true) },
+      {
+        key: "Escape",
+        run: (v) => {
+          // Several cursors or a selection go back to one cursor first.
+          const sel = v.state.selection;
+          if (sel.ranges.length > 1 || !sel.main.empty) {
+            v.dispatch({ selection: EditorSelection.single(sel.main.head) });
+            return true;
+          }
+          act.current.close();
+          return true;
+        },
+      },
+      ...closeBracketsKeymap,
+      ...searchKeymap,
+      ...historyKeymap,
+      indentWithTab,
+      ...defaultKeymap,
+    ]);
+    const v = new EditorView({
+      parent: host.current,
+      state: EditorState.create({
+        doc: start,
+        extensions: [
+          lineNumbers(),
+          foldGutter({ openText: "⌄", closedText: "›" }),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          dropCursor(),
+          EditorState.allowMultipleSelections.of(true),
+          indentOnInput(),
+          indentUnit.of("    "),
+          EditorState.tabSize.of(4),
+          language.of([]),
+          syntaxHighlighting(colours),
+          bracketMatching(),
+          closeBrackets(),
+          autocompletion({ activateOnTyping: false }),
+          rectangularSelection(),
+          crosshairCursor(),
+          highlightActiveLine(),
+          highlightSelectionMatches(),
+          search({ top: true }),
+          keys,
+          look,
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) setChanged(u.state.doc.toString() !== opened);
+            if (u.selectionSet || u.docChanged) act.current.offer(u.view);
+          }),
+        ],
+      }),
+    });
+    view.current = v;
+    setChanged(start !== opened);
+    v.focus();
+    let live = true;
+    void languageFor(file).then((lang) => {
+      if (live && lang) v.dispatch({ effects: language.reconfigure(lang) });
+    });
+    return () => {
+      live = false;
+      v.destroy();
+      view.current = null;
+    };
+    // Made once per opened file.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, file]);
+
+  /** A non-empty selection offers "Ask about lines a–b" beside it. */
+  const offer = (v: EditorView) => {
+    const sel = v.state.selection.main;
+    if (!onPick || sel.empty || v.state.selection.ranges.length > 1) return setChosen(null);
+    const a = v.state.doc.lineAt(sel.from).number;
+    const b = v.state.doc.lineAt(sel.to).number;
+    const at = v.coordsAtPos(sel.head);
+    const box = host.current?.getBoundingClientRect();
+    if (!at || !box) return setChosen(null);
+    setChosen({
+      pick: { start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to) },
+      left: Math.min(Math.max(at.left - box.left, 56), box.width - 190),
+      top: at.bottom - box.top + 6,
+    });
+  };
+
+  const text = () => view.current?.state.doc.toString() ?? "";
 
   const save = async () => {
     if (opened === null || saving) return;
-    if (!changed) return onClose(null);
+    const now = text();
+    if (now === opened) return onClose(null);
     const path = repoPath(d, "/files/write");
     if (!path) return;
     setSaving(true);
     try {
-      await call(repo, "POST", path, { path: file, expect: opened, text });
+      await call(repo, "POST", path, { path: file, expect: opened, text: now });
       toast.success(`Saved ${file.split("/").pop()}`);
-      onClose(text);
+      onClose(now);
     } catch (e) {
       toast.error(message(e));
     } finally {
@@ -104,154 +321,11 @@ export function FileEditor({
   };
 
   // Closing never asks: unsaved edits can be brought back with Undo.
-  const close = () => onClose(null, changed && opened !== null ? { base: opened, text } : undefined);
-
-  // Keep the colour and the numbers under the text as it scrolls.
-  const follow = () => {
-    const el = box.current;
-    if (!el) return;
-    if (colour.current) {
-      colour.current.scrollTop = el.scrollTop;
-      colour.current.scrollLeft = el.scrollLeft;
-    }
-    if (numbers.current) numbers.current.scrollTop = el.scrollTop;
+  const close = () => {
+    const now = text();
+    onClose(null, opened !== null && now !== opened ? { base: opened, text: now } : undefined);
   };
-
-  // Replace the selection, keeping undo where the browser supports it.
-  const put = (el: HTMLTextAreaElement, insert: string, start: number, end: number, caret: number) => {
-    el.setSelectionRange(start, end);
-    if (!document.execCommand?.("insertText", false, insert)) {
-      el.setRangeText(insert, start, end, "end");
-      setText(el.value);
-    }
-    el.setSelectionRange(caret, caret);
-  };
-
-  // Select a match in the text and bring it into view.
-  const show = (i: number) => {
-    const el = box.current;
-    if (!el || !hits.length) return setHit(-1);
-    const n = ((i % hits.length) + hits.length) % hits.length;
-    setHit(n);
-    const at = hits[n];
-    el.focus();
-    el.setSelectionRange(at, at + needle.length);
-    const row = text.slice(0, at).split("\n").length - 1;
-    el.scrollTop = Math.max(0, row * 20 - el.clientHeight / 2);
-    follow();
-    window.requestAnimationFrame(() => findBox.current?.focus());
-  };
-  const next = (back = false) => {
-    const el = box.current;
-    if (!hits.length) return;
-    if (hit < 0 && el) {
-      // From the caret: the first match after it, or before it going back.
-      const from = el.selectionStart;
-      const after = hits.findIndex((h) => h >= from);
-      return show(back ? (after <= 0 ? hits.length - 1 : after - 1) : after < 0 ? 0 : after);
-    }
-    show(hit + (back ? -1 : 1));
-  };
-  const openFind = () => {
-    const el = box.current;
-    const picked = el ? el.value.slice(el.selectionStart, el.selectionEnd) : "";
-    if (picked && !picked.includes("\n")) setNeedle(picked);
-    setFinding(true);
-    setHit(-1);
-    window.requestAnimationFrame(() => findBox.current?.select());
-  };
-  const replaceOne = () => {
-    const el = box.current;
-    if (!el || hit < 0 || !hits.length) return next();
-    const at = hits[hit];
-    el.focus();
-    el.setSelectionRange(at, at + needle.length);
-    if (!document.execCommand?.("insertText", false, swap)) {
-      el.setRangeText(swap, at, at + needle.length, "end");
-      setText(el.value);
-    }
-    setHit(-1);
-    window.requestAnimationFrame(() => findBox.current?.focus());
-  };
-  const replaceAll = () => {
-    if (!hits.length) return;
-    let out = "";
-    let last = 0;
-    for (const at of hits) {
-      out += text.slice(last, at) + swap;
-      last = at + needle.length;
-    }
-    out += text.slice(last);
-    const el = box.current;
-    if (el) {
-      el.focus();
-      el.select();
-      if (!document.execCommand?.("insertText", false, out)) setText(out);
-    } else setText(out);
-    toast(`Replaced ${hits.length} ${hits.length === 1 ? "match" : "matches"}`);
-    setHit(-1);
-  };
-  const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      next(e.shiftKey);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setFinding(false);
-      box.current?.focus();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      void save();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") {
-      e.preventDefault();
-      next(e.shiftKey);
-    }
-  };
-
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget;
-    const { selectionStart: start, selectionEnd: end, value } = el;
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-      e.preventDefault();
-      openFind();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g" && finding) {
-      e.preventDefault();
-      next(e.shiftKey);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      void save();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      const from = value.lastIndexOf("\n", start - 1) + 1;
-      if (start === end && !e.shiftKey) {
-        put(el, INDENT, start, end, start + INDENT.length);
-        return;
-      }
-      // A block: indent or outdent every line it touches.
-      const to = end > start && value[end - 1] === "\n" ? end - 1 : end;
-      const block = value.slice(from, to).split("\n");
-      const moved = block.map((line) => (e.shiftKey ? line.replace(/^( {1,4}|\t)/, "") : INDENT + line));
-      const insert = moved.join("\n");
-      el.setSelectionRange(from, to);
-      if (!document.execCommand?.("insertText", false, insert)) {
-        el.setRangeText(insert, from, to, "select");
-        setText(el.value);
-      }
-      el.setSelectionRange(from, from + insert.length);
-    } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
-      // Keep the line's indentation, one step more after an opener.
-      const from = value.lastIndexOf("\n", start - 1) + 1;
-      const line = value.slice(from, start);
-      let indent = line.match(/^[ \t]*/)?.[0] ?? "";
-      if (/[:{[(]\s*$/.test(line)) indent += INDENT;
-      e.preventDefault();
-      const insert = `\n${indent}`;
-      put(el, insert, start, end, start + insert.length);
-    }
-  };
+  act.current = { save: () => void save(), close, offer };
 
   if (error) return <p className="file-error">{error}</p>;
   if (opened === null) return <p className="file-note-where">Opening the file to edit…</p>;
@@ -259,6 +333,7 @@ export function FileEditor({
     <section className="file-editor" aria-label={`Editing ${file}`}>
       <header className="fe-head">
         <span className="fe-state">{changed ? "Edited, not saved" : "No changes yet"}</span>
+        <span className="fe-hint">⌥-click or ⌘D for more cursors · ⌘F find</span>
         <span className="fe-actions">
           <Button size="sm" variant="ghost" onClick={close}>
             <X /> Close <Kbd>Esc</Kbd>
@@ -268,85 +343,24 @@ export function FileEditor({
           </Button>
         </span>
       </header>
-      {finding && (
-        <div className="fe-find" role="search">
-          <input
-            ref={findBox}
-            className="fe-find-input"
-            placeholder="Find"
-            value={needle}
-            onChange={(e) => (setNeedle(e.target.value), setHit(-1))}
-            onKeyDown={onFindKey}
-            aria-label="Find"
-          />
-          <input
-            className="fe-find-input"
-            placeholder="Replace with"
-            value={swap}
-            onChange={(e) => setSwap(e.target.value)}
-            onKeyDown={onFindKey}
-            aria-label="Replace with"
-          />
-          <span className="fe-find-count" aria-live="polite">
-            {needle ? (hits.length ? `${hit >= 0 ? hit + 1 : "–"} of ${hits.length}` : "No matches") : ""}
-          </span>
-          <label className="fe-find-case">
-            <input type="checkbox" checked={caseful} onChange={(e) => (setCaseful(e.target.checked), setHit(-1))} />
-            Aa
-          </label>
-          <Button size="sm" variant="ghost" onClick={() => next(true)} disabled={!hits.length}>
-            Previous
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => next()} disabled={!hits.length}>
-            Next
-          </Button>
-          <Button size="sm" variant="outline" onClick={replaceOne} disabled={!hits.length}>
-            Replace
-          </Button>
-          <Button size="sm" variant="outline" onClick={replaceAll} disabled={!hits.length}>
-            Replace all
-          </Button>
+      <div className="fe-body" ref={host}>
+        {chosen && onPick && (
           <button
             type="button"
-            className="blame-clear"
-            onClick={() => (setFinding(false), box.current?.focus())}
-            aria-label="Close find"
+            className="fe-ask"
+            style={{ left: chosen.left, top: chosen.top }}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onPick(chosen.pick);
+              setChosen(null);
+            }}
           >
-            <X />
+            <MessageSquareText />
+            {chosen.pick.start === chosen.pick.end
+              ? `Ask about line ${chosen.pick.start}`
+              : `Ask about lines ${chosen.pick.start}–${chosen.pick.end}`}
           </button>
-        </div>
-      )}
-      <div className="fe-body">
-        <div className="fe-numbers" ref={numbers} aria-hidden="true">
-          {lines.map((_, i) => (
-            <span key={i}>{i + 1}</span>
-          ))}
-        </div>
-        <div className="fe-stack">
-          <pre className="fe-colour hljs" ref={colour} aria-hidden="true">
-            {mark && (
-              <span
-                className="fe-mark"
-                style={{ top: 10 + mark.row * 20, left: `${mark.col}ch`, width: `${mark.len}ch` }}
-              />
-            )}
-            {lines.map((html, i) => (
-              <span key={i} className="fe-line" dangerouslySetInnerHTML={{ __html: html || " " }} />
-            ))}
-          </pre>
-          <textarea
-            ref={box}
-            className="fe-text"
-            value={text}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            wrap="off"
-            onChange={(e) => setText(e.target.value)}
-            onScroll={follow}
-            onKeyDown={onKey}
-          />
-        </div>
+        )}
       </div>
     </section>
   );
