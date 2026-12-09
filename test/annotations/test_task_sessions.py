@@ -23,6 +23,7 @@ from codenib.annotations.events import (
 from codenib.annotations.runner import (
     dispatch,
     follow_up,
+    review,
     run_task,
     start_follow_up,
     task_patch,
@@ -238,6 +239,26 @@ def test_a_follow_up_resumes_the_session_in_the_worktree(
     assert kinds[5:] == ["you", "text", "read", "read", "edit", "result"]
     assert _events(git_repo, done.id)[-1]["text"] == "Added a check."
     assert AnnotationStore(git_repo).get(change.id).status == "needs_review"
+
+
+def test_the_last_turn_is_shown_apart_from_the_whole_change(
+    git_repo: Path, claude
+) -> None:
+    done, _ = _change(git_repo, claude)
+    assert review(git_repo, done.id, turn=True)["hunks"] == []
+
+    start_follow_up(git_repo, done.id, "Also note that it was checked.")
+    again = follow_up(
+        git_repo, done.id, "Also note that it was checked.", agent=claude
+    )
+
+    assert again.diff.get("turn") is True
+    turn = task_patch(git_repo, done.id, turn=True)
+    # Only the follow-up's line, not the first turn's fix.
+    assert "+# checked" in turn and "+    return a + b" not in turn
+    whole = review(git_repo, done.id)["hunks"]
+    last = review(git_repo, done.id, turn=True)["hunks"]
+    assert last and len(last) <= len(whole)
 
 
 def test_follow_ups_are_refused_when_they_cannot_continue(

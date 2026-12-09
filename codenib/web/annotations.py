@@ -746,12 +746,17 @@ async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/diff")
-async def get_task_diff(repo_id: str, task_id: str, request: Request) -> dict:
-    """The diff, and each hunk with whether it was accepted or discarded."""
+async def get_task_diff(
+    repo_id: str, task_id: str, request: Request, turn: bool = False
+) -> dict:
+    """The diff, and each hunk with whether it was accepted or discarded;
+    with ``turn``, only what the last follow-up changed."""
 
     space = await _space(request, repo_id)
     try:
-        return await asyncio.to_thread(review, space.repo, task_id, space.state)
+        return await asyncio.to_thread(
+            review, space.repo, task_id, space.state, turn
+        )
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

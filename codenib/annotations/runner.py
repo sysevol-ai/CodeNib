@@ -1081,6 +1081,13 @@ def follow_up(
         base = base or str(task.diff.get("base") or "")
         if not _SHA.match(base):
             raise AnnotationError("this task does not record the commit it started on")
+        # The files as this turn finds them, so its own change can be shown
+        # apart from the turns before it.
+        try:
+            turn_from = _snapshot_tree(worktree)
+        except AnnotationError:
+            log.exception("could not snapshot task %s before its turn", task.id)
+            turn_from = ""
         emit = _emitter(tasks, task.id, events, (worktree, repo), label)
         tasks.update(task.id, progress=f"{label} is reading your message")
         run = _run_agent(
@@ -1108,6 +1115,10 @@ def follow_up(
             ranges = found.pop("ranges")
             patch_path.write_text(patch, encoding="utf-8")
             diff = {"branch": branch_name(task.id), "base": base, **found}
+            turn = _turn_patch(worktree, turn_from)
+            (run_dir / TURN_PATCH).write_text(turn, encoding="utf-8")
+            if turn.strip():
+                diff["turn"] = True
             if pages_citing:
                 try:
                     diff["pages"] = pages_citing(ranges)
@@ -1161,8 +1172,24 @@ def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:
 # --- Review and finishing ----------------------------------------------------
 
 
-def task_patch(repo: Path, task_id: str, state: Optional[Path] = None) -> str:
-    path = TaskStore(repo, state).run_dir(task_id) / "diff.patch"
+TURN_PATCH = "turn.patch"
+
+
+def _turn_patch(worktree: Path, turn_from: str) -> str:
+    """What the last turn changed: its files now against how it found them."""
+
+    if not turn_from:
+        return ""
+    return _git(
+        worktree, "diff", "--binary", turn_from, "HEAD", "--", ".", _EXCLUDE, check=False
+    )
+
+
+def task_patch(
+    repo: Path, task_id: str, state: Optional[Path] = None, turn: bool = False
+) -> str:
+    name = TURN_PATCH if turn else "diff.patch"
+    path = TaskStore(repo, state).run_dir(task_id) / name
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -1212,11 +1239,19 @@ def _close_change(
     return changes
 
 
-def review(repo: Path, task_id: str, state: Optional[Path] = None) -> Dict[str, Any]:
-    """A change's diff, hunk by hunk, with what was decided about each."""
+def review(
+    repo: Path, task_id: str, state: Optional[Path] = None, turn: bool = False
+) -> Dict[str, Any]:
+    """A change's diff, hunk by hunk, with what was decided about each.
+
+    With ``turn``, only what the last follow-up changed; its hunks are to
+    read, and are decided on in the whole change.
+    """
 
     task = TaskStore(repo, state).get(task_id)
-    patch = task_patch(repo, task_id, state)
+    if turn and not task.diff.get("turn"):
+        return {"patch": "", "hunks": []}
+    patch = task_patch(repo, task_id, state, turn=turn)
     accepted = set(task.diff.get("accepted") or [])
     rejected = set(task.diff.get("rejected") or [])
     hunks = []
