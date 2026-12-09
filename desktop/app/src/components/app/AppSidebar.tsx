@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
-import { useEffect, useMemo, useState, type UIEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -134,9 +134,29 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
   const [marks, change] = useThreadMarks(repo.path);
   const kept = all.filter((t) => t.id === current || !(ended(t) && marks.archived.includes(t.id)));
-  const pinned = kept.filter((t) => marks.pinned.includes(t.id));
-  const rest = kept.filter((t) => !marks.pinned.includes(t.id));
-  const shown = [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
+  // A fork is a subthread: listed under the thread it came from, as long as
+  // that one is listed; otherwise on its own.
+  const keptIds = new Set(kept.map((t) => t.id));
+  const isSub = (t: RecentThread) => !!t.parent && t.parent !== t.id && keptIds.has(t.parent);
+  const subs = new Map<string, RecentThread[]>();
+  for (const t of kept) if (isSub(t)) subs.set(t.parent!, [...(subs.get(t.parent!) ?? []), t]);
+  const top = kept.filter((t) => !isSub(t));
+  const pinned = top.filter((t) => marks.pinned.includes(t.id));
+  const rest = top.filter((t) => !marks.pinned.includes(t.id));
+  const firsts = [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
+  // The thread in view stays listed, with the thread it belongs to.
+  const rootOf = (id: string): string => {
+    const t = kept.find((x) => x.id === id);
+    return t && isSub(t) ? rootOf(t.parent!) : id;
+  };
+  const here = current ? top.find((t) => t.id === rootOf(current)) : undefined;
+  if (here && !firsts.includes(here)) firsts.push(here);
+  const rows: { t: RecentThread; depth: number }[] = [];
+  const add = (t: RecentThread, depth: number) => {
+    rows.push({ t, depth });
+    if (depth < 3) for (const s of subs.get(t.id) ?? []) add(s, depth + 1);
+  };
+  for (const t of firsts) add(t, 0);
   const archive = (t: RecentThread) => {
     change((m) => ({ pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
     toast("Archived; it stays in the Inbox", {
@@ -152,7 +172,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
           </button>
         </li>
       )}
-      {shown.map((t) => {
+      {rows.map(({ t, depth }) => {
         const isPinned = marks.pinned.includes(t.id);
         return (
           <SidebarMenuSubItem key={t.id}>
@@ -164,6 +184,8 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                   className="sb-task"
                   data-stale={live ? undefined : "yes"}
                   data-pinned={isPinned ? "yes" : undefined}
+                  data-depth={depth || undefined}
+                  style={depth ? ({ "--depth": depth } as CSSProperties) : undefined}
                   title={live ? t.title : `${t.title} (as last seen)`}
                 >
                   <StatusMark status={t.need} />

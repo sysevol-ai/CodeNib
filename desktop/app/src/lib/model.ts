@@ -359,6 +359,8 @@ export interface RecentThread {
   need: Need;
   /** When it began, or was asked. */
   at: string;
+  /** The thread it was forked from: listed under it, as a subthread. */
+  parent?: string;
 }
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
@@ -375,6 +377,7 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
         title: taskTitle(t, notes.annotations),
         need: taskNeed(t, notes.annotations),
         at: t.started || t.created,
+        ...(t.parent ? { parent: t.parent } : {}),
       },
       created: t.created,
     }))
