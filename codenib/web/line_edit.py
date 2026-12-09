@@ -8,6 +8,7 @@ has that text (it changed since the view was read), nothing is written.
 
 from __future__ import annotations
 
+import base64
 import os
 import tempfile
 from pathlib import Path
@@ -67,6 +68,34 @@ def read_file(repo_dir: str, path: str) -> Dict[str, int | str]:
     except UnicodeDecodeError as exc:
         raise LineEditError(f"{path} is not UTF-8 text") from exc
     return {"path": path, "content": content.replace("\r\n", "\n")}
+
+
+#: Pictures a page or a file shows, by suffix, and the largest one sent.
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+    ".ico": "image/x-icon",
+}
+MAX_IMAGE_BYTES = 8_000_000
+
+
+def read_image(repo_dir: str, path: str) -> Dict[str, int | str]:
+    """A picture of the checkout, as base64, for a page or file to show."""
+
+    target = _inside(repo_dir, path)
+    kind = IMAGE_TYPES.get(target.suffix.lower())
+    if not kind:
+        raise LineEditError(f"{path} is not a picture")
+    if target.stat().st_size > MAX_IMAGE_BYTES:
+        raise LineEditError(f"{path} is too large to show here")
+    data = base64.b64encode(target.read_bytes()).decode("ascii")
+    return {"path": path, "type": kind, "data": data}
 
 
 def write_file(

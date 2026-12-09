@@ -1,7 +1,8 @@
-import { Children, isValidElement, lazy, Suspense, useMemo, type ReactNode } from "react";
+import { Children, isValidElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
+import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
 import type { Page } from "@/lib/model";
 import { SourceMark } from "./SourceMark";
@@ -155,6 +156,45 @@ export function compactCitations(text: string): string {
   });
 }
 
+/** Pictures read from a checkout, as data URLs, kept for the session. */
+const pictures = new Map<string, Promise<string>>();
+
+/** A picture of the repository (a ``?img=`` link from the Wiki), read
+ *  through the app, in its dark version on a dark window when it has one. */
+function RepoImage({ repo, src, alt }: { repo: string; src: string; alt: string }) {
+  const { data, call } = useStore();
+  const d = data[repo];
+  const query = new URLSearchParams(src.slice(1));
+  const dark = document.documentElement.classList.contains("dark");
+  const path = (dark && query.get("dark")) || query.get("img") || "";
+  const width = Number(query.get("w")) || undefined;
+  const height = Number(query.get("h")) || undefined;
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const api = repoPath(d, `/files/image?path=${encodeURIComponent(path)}`);
+  useEffect(() => {
+    if (!api || !path) return;
+    const key = `${repo}\0${path}`;
+    let made = pictures.get(key);
+    if (!made) {
+      made = call<{ type: string; data: string }>(repo, "GET", api).then((r) => `data:${r.type};base64,${r.data}`);
+      pictures.set(key, made);
+      made.catch(() => pictures.delete(key));
+    }
+    let live = true;
+    made.then((u) => live && setUrl(u)).catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+    // The path names the picture; the API path only changes with the service.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, path, !!api]);
+  if (failed || !path) return alt ? <span className="md-img-alt">{alt}</span> : null;
+  if (!url)
+    return <span className="md-img is-loading" style={{ width: width ?? 160, height: height ?? 90 }} aria-label={alt} />;
+  return <img className="md-img" src={url} alt={alt} width={width} height={height} />;
+}
+
 export function Markdown({
   text,
   onPage,
@@ -233,8 +273,14 @@ export function Markdown({
       }
       return <span className="md-link-dead">{children}</span>;
     },
-    // Remote images would leave the machine; the Wiki shows their words.
-    img: ({ alt }) => (alt ? <span className="md-img-alt">{alt}</span> : null),
+    // A picture of the repository shows; a remote one would leave the
+    // machine, so the Wiki shows its words.
+    img: ({ src, alt }) =>
+      repo && src?.startsWith("?img=") ? (
+        <RepoImage repo={repo} src={src} alt={alt ?? ""} />
+      ) : alt ? (
+        <span className="md-img-alt">{alt}</span>
+      ) : null,
     pre: ({ children }) => {
       const code = Children.toArray(children).find(isValidElement);
       const lang = fenceLanguage(code);

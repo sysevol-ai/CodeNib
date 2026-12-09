@@ -10,7 +10,10 @@ pages it builds or writes: they are what the people behind the code wrote for
 readers, and they are there from the first second, before any page is
 generated. Markdown, MDX and reStructuredText are read. Each document is one
 page, read from the checkout, cleaned of what a Wiki page cannot show (raw
-HTML, relative images), with links between documents turned into page links.
+HTML), with links between documents turned into page links. Pictures stay:
+an image of the repository, written as Markdown or as an HTML ``<img>`` (a
+``<picture>``'s dark version too), becomes a ``?img=`` link the window reads
+from the checkout.
 
 ``AGENTS.md`` and ``CLAUDE.md`` are instructions for coding agents, not pages
 for readers: ``find_conventions`` returns them for agent prompts instead.
@@ -25,6 +28,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Optional
+from urllib.parse import quote, urlencode
 
 import yaml
 
@@ -125,6 +129,12 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 _LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
+_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_DARK_SOURCE = re.compile(r"<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>", re.IGNORECASE)
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+#: Pictures a page shows from the repository, by file suffix.
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico")
 _ADMONITION = re.compile(r'^(\s*)(!!!|\?\?\?\+?)\s+(\w+)(?:\s+"([^"]*)")?\s*$')
 
 
@@ -499,12 +509,40 @@ def _resolve(base: str, target: str) -> Optional[str]:
     return "/".join(parts)
 
 
+def _attr(tag: str, name: str) -> str:
+    found = re.search(rf"\b{name}\s*=\s*([\"'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+    return found.group(2).strip() if found else ""
+
+
+def _image(alt: str, src: str, path: str, *, dark: str = "", width: str = "", height: str = "") -> str:
+    """A picture as Markdown: remote ones as they are (the window shows only
+    their words), a repository file as a ``?img=`` link, else nothing."""
+
+    alt = " ".join(re.sub(r"[\[\]]", " ", alt).split())
+    src = src.split()[0] if src.split() else ""
+    if _SCHEME.match(src):
+        return f"![{alt}]({src})" if src.startswith(("http://", "https://")) else ""
+    resolved = _resolve(path, src)
+    if not resolved or not resolved.lower().endswith(IMAGE_SUFFIXES):
+        return ""
+    query = {"img": resolved}
+    dark_path = _resolve(path, dark.split()[0]) if dark.split() else None
+    if dark_path and dark_path.lower().endswith(IMAGE_SUFFIXES):
+        query["dark"] = dark_path
+    for key, value in (("w", width), ("h", height)):
+        if value.isdigit():
+            query[key] = value
+    return f"![{alt}](?{urlencode(query, safe='/', quote_via=quote)})"
+
+
 def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> str:
     """Markdown a Wiki page can show, with document links as page links."""
 
     out: List[str] = []
     fenced = False
     in_admonition: Optional[str] = None
+    # A <picture>'s dark version, for the <img> that follows it.
+    dark = ""
     for line in text.replace("\r\n", "\n").splitlines():
         if _FENCE.match(line):
             fenced = not fenced
@@ -527,10 +565,10 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
 
         def link(match: re.Match) -> str:
             image, label, target = match.groups()
-            if re.match(r"^[a-z][a-z0-9+.-]*:", target, flags=re.IGNORECASE):
-                return "" if image and not target.startswith("http") else match.group(0)
             if image:
-                return ""  # relative images are not served
+                return match.group(0) if target.startswith("?img=") else _image(label, target, path)
+            if _SCHEME.match(target):
+                return match.group(0)
             resolved = _resolve(path, target)
             if resolved is None:
                 return label
@@ -548,6 +586,27 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
             doc = docs_by_path.get(resolved)
             return f"[{label}](?p={doc.id})" if doc else label
 
+        source = _DARK_SOURCE.search(line)
+        if source:
+            dark = _attr(source.group(0), "srcset")
+
+        def img_tag(match: re.Match) -> str:
+            nonlocal dark
+            tag = match.group(0)
+            made = _image(
+                _attr(tag, "alt"),
+                _attr(tag, "src"),
+                path,
+                dark=dark,
+                width=_attr(tag, "width"),
+                height=_attr(tag, "height"),
+            )
+            dark = ""
+            return made
+
+        line = _IMG_TAG.sub(img_tag, line)
+        if re.search(r"</picture>", line, flags=re.IGNORECASE):
+            dark = ""
         line = _LINK.sub(link, line)
         line = _TAG.sub("", line).rstrip()
         out.append(line)

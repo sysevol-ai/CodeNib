@@ -228,6 +228,19 @@ body {
   color: var(--muted-ink);
 }
 
+.md-img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
+.md-img.is-loading {
+  max-width: 100%;
+  background: var(--hover);
+}
+
 .md-table {
   overflow-x: auto;
 }
@@ -245,6 +258,13 @@ body {
   color: var(--ink-2);
   border-bottom: 1px solid var(--line-strong, var(--line));
   padding: 6px 12px 6px 0;
+}
+
+/* A cell keeps a readable width; a wide table scrolls sideways instead of
+   wrapping every cell to a word or two. */
+.md-table th,
+.md-table td {
+  min-width: 8em;
 }
 
 .md-table td {
@@ -4091,4 +4111,44 @@ mark.match {
     animation: none;
     opacity: 0.55;
   }
+}
+
+/* A Markdown file read rendered: a page's prose, without the Wiki's blocks. */
+.md-file {
+  max-width: 820px;
+  margin-top: 12px;
+}
+
+.md-file > * + * {
+  margin-top: 14px;
+}
+
+.md-file > :is(h2, h3, h4) {
+  margin-top: 28px;
+}
+
+.md-file > :is(h2, h3, h4) + * {
+  margin-top: 8px;
+}
+
+.md-file :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+.md-file ul {
+  list-style: disc;
+}
+
+.md-file ol {
+  list-style: decimal;
+}
+
+.md-file li + li {
+  margin-top: 4px;
+}
+
+.md-file blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+  color: var(--ink-2);
 }

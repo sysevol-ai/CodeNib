@@ -1104,10 +1104,11 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   }, [palette]);
 
   const blocks = useMemo(() => {
-    // A row of badge images says nothing without its pictures.
+    // A row of remote badge images says nothing without its pictures; a
+    // picture of the repository (a ?img= link) shows, so it stays.
     const badges = /^(\s*\[?!\[[^\]]*\]\([^)]*\)\]?(\([^)]*\))?\s*)+$/;
     const markdown = keepValidatedDiagrams(page?.markdown ?? "", page?.generation?.renderer === "fact_plan");
-    const all = splitBlocks(markdown).filter((b) => !badges.test(b.text));
+    const all = splitBlocks(markdown).filter((b) => !badges.test(b.text) || b.text.includes("](?img="));
     return all[0]?.heading === 1 ? all.slice(1) : all;
   }, [page]);
   const threads = useMemo(
