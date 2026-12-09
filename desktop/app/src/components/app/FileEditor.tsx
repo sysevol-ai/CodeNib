@@ -10,9 +10,11 @@ import {
   type LanguageSupport,
 } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, Text } from "@codemirror/state";
 import {
   crosshairCursor,
+  Decoration,
+  type DecorationSet,
   drawSelection,
   dropCursor,
   EditorView,
@@ -22,6 +24,9 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { MessageSquareText, Save, X } from "lucide-react";
@@ -111,8 +116,94 @@ const look = EditorView.theme({
   ".cm-search [name=close]": { marginLeft: "auto", color: "var(--muted-ink)", background: "none", border: "none" },
   ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 30%, transparent)" },
   ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--mark) 62%, transparent)" },
+  ".cm-blame": {
+    marginLeft: "2.5em",
+    color: "var(--muted-ink)",
+    opacity: "0.75",
+    fontFamily: "var(--font-sans)",
+    fontSize: "12px",
+    whiteSpace: "pre",
+    pointerEvents: "none",
+  },
+  ".cm-blame.is-mine": { color: "var(--nib)", opacity: "0.9" },
   ".cm-tooltip": { backgroundColor: "var(--sheet)", border: "1px solid var(--line)", borderRadius: "6px" },
 });
+
+/** Says the blame arrived, so the current line's note is drawn again. */
+const blameArrived = Annotation.define<boolean>();
+
+/** Who last changed the current line, faint at its end, as an editor shows
+ *  inline blame. */
+class BlameNote extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly mine: boolean,
+  ) {
+    super();
+  }
+  eq(other: BlameNote) {
+    return other.text === this.text && other.mine === this.mine;
+  }
+  toDOM() {
+    const note = document.createElement("span");
+    note.className = this.mine ? "cm-blame is-mine" : "cm-blame";
+    note.textContent = this.text;
+    return note;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** The current line's blame. `since` holds the edits made since the file was
+ *  read, so a line keeps its blame when lines above it change, and a line
+ *  you changed says so. Without `since` (edits restored from a draft) there
+ *  is no telling which lines are yours: no note. */
+function inlineBlame(origin: Text, start: ChangeSet | null, blameOf: (line: number) => string | null) {
+  let since = start;
+  let back: ChangeSet | null = null;
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(v: EditorView) {
+        this.decorations = this.draw(v);
+      }
+      update(u: ViewUpdate) {
+        if (u.docChanged && since) {
+          since = since.compose(u.changes);
+          back = null;
+        }
+        if (u.docChanged || u.selectionSet || u.transactions.some((t) => t.annotation(blameArrived)))
+          this.decorations = this.draw(u.view);
+      }
+      draw(v: EditorView): DecorationSet {
+        const sel = v.state.selection;
+        if (!since || sel.ranges.length > 1 || !sel.main.empty) return Decoration.none;
+        const line = v.state.doc.lineAt(sel.main.head);
+        back ??= since.invert(origin);
+        let text: string | null;
+        let mine = false;
+        // `back` maps this text to the file as read: its changed ranges are
+        // in this text. Text typed on the line, or removed from inside it,
+        // makes it yours; an insertion that only ends where it starts does not.
+        let changed = false;
+        back.iterChangedRanges((from, to) => {
+          if (from === to ? from > line.from && from <= line.to : from < line.to && to > line.from) changed = true;
+          else if (line.from === line.to && from <= line.from && to > line.from) changed = true;
+        });
+        if (changed) {
+          text = "You · not saved";
+          mine = true;
+        } else {
+          text = blameOf(origin.lineAt(back.mapPos(line.from)).number);
+        }
+        if (!text) return Decoration.none;
+        return Decoration.set([Decoration.widget({ widget: new BlameNote(text, mine), side: 1 }).range(line.to)]);
+      }
+    },
+    { decorations: (p) => p.decorations },
+  );
+}
 
 /** The language for a file name, loaded only when such a file is edited. */
 async function languageFor(file: string): Promise<LanguageSupport | null> {
@@ -167,6 +258,7 @@ export function FileEditor({
   draft,
   onClose,
   onPick,
+  blame,
 }: {
   repo: string;
   file: string;
@@ -176,6 +268,8 @@ export function FileEditor({
   onClose: (saved: string | null, left?: Draft) => void;
   /** Lines chosen to ask the agent about or have it change. */
   onPick?: (pick: EditorPick) => void;
+  /** Who last changed a line of the file as read (1-based), once known. */
+  blame?: (line: number) => string | null;
 }) {
   const { data, call } = useStore();
   const d = data[repo];
@@ -187,7 +281,12 @@ export function FileEditor({
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // The latest handlers, for keys and listeners bound once with the editor.
-  const act = useRef({ save: () => {}, close: () => {}, offer: (_v: EditorView) => {} });
+  const act = useRef({
+    save: () => {},
+    close: () => {},
+    offer: (_v: EditorView) => {},
+    blame: undefined as ((line: number) => string | null) | undefined,
+  });
 
   useEffect(() => {
     const path = repoPath(d, `/files/raw?path=${encodeURIComponent(file)}`);
@@ -212,6 +311,7 @@ export function FileEditor({
     if (opened === null || !host.current) return;
     const start = draft && draft.base === opened ? draft.text : opened;
     const language = new Compartment();
+    const origin = Text.of(opened.split("\n"));
     const keys = keymap.of([
       { key: "Mod-s", preventDefault: true, run: () => (act.current.save(), true) },
       {
@@ -257,8 +357,9 @@ export function FileEditor({
           rectangularSelection(),
           crosshairCursor(),
           highlightActiveLine(),
-          highlightSelectionMatches(),
+          highlightSelectionMatches({ wholeWords: true, minSelectionLength: 2 }),
           search({ top: true }),
+          inlineBlame(origin, start === opened ? ChangeSet.empty(origin.length) : null, (n) => act.current.blame?.(n) ?? null),
           keys,
           look,
           EditorView.updateListener.of((u) => {
@@ -325,7 +426,11 @@ export function FileEditor({
     const now = text();
     onClose(null, opened !== null && now !== opened ? { base: opened, text: now } : undefined);
   };
-  act.current = { save: () => void save(), close, offer };
+  act.current = { save: () => void save(), close, offer, blame };
+  // The blame arrives after the editor: draw the current line's note then.
+  useEffect(() => {
+    view.current?.dispatch({ annotations: blameArrived.of(true) });
+  }, [blame]);
 
   if (error) return <p className="file-error">{error}</p>;
   if (opened === null) return <p className="file-note-where">Opening the file to edit…</p>;
