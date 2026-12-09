@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
@@ -27,6 +28,7 @@ import { useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
+import { stepZoom } from "@/lib/zoom";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
 
 function PageScreen({
@@ -213,6 +215,10 @@ function Shell() {
       } else if (key === ",") {
         e.preventDefault();
         setAccountsOpen(true);
+      } else if (key === "=" || key === "+" || key === "-" || key === "0") {
+        e.preventDefault();
+        const level = stepZoom(key === "0" ? 0 : key === "-" ? -1 : 1);
+        toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       }
     };
     window.addEventListener("keydown", onKey);

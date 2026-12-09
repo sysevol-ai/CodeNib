@@ -17,6 +17,15 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
       { keys: ["⌘", "O"], what: "Add a repository" },
       { keys: ["⌘", ","], what: "Accounts" },
+      { keys: ["⌘", "="], what: "Larger text (⌘- smaller, ⌘0 actual size)" },
+    ],
+  },
+  {
+    group: "In the sidebar",
+    items: [
+      { keys: ["↑", "↓"], what: "Move between rows" },
+      { keys: ["→", "←"], what: "Open or close a folder" },
+      { keys: ["a–z"], what: "Jump to the next row starting with what you type" },
     ],
   },
   {
