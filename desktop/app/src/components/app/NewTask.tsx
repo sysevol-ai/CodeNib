@@ -6,7 +6,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type WriterId } from "@/lib/backend";
 import { matchFiles } from "@/lib/fileMatch";
-import { agentName, type Annotation, type Task } from "@/lib/model";
+import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { agentProblem } from "./WikiView";
@@ -24,8 +24,21 @@ function mentionAt(text: string, cursor: number): { start: number; query: string
  *  file: a change runs in a worktree of its own, a question just answers.
  *  Typing @ offers the repository's files to point the agent at. */
 export function NewTaskDialog() {
-  const { newTask, setNewTask, repos, view, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setTaskAgent, setAccountsOpen } =
-    useStore();
+  const {
+    newTask,
+    setNewTask,
+    repos,
+    view,
+    data,
+    call,
+    go,
+    refreshNotes,
+    loadFiles,
+    agents,
+    taskAgent,
+    setTaskAgent,
+    setAccountsOpen,
+  } = useStore();
   const ready = repos.filter((r) => r.status === "ready");
   const fallback = "repo" in view ? view.repo : ready[0]?.path;
   const [repo, setRepo] = useState<string | undefined>(undefined);
@@ -38,6 +51,9 @@ export function NewTaskDialog() {
   const open = newTask !== null;
   const here = repo ?? newTask?.repo ?? fallback;
   const d = here ? data[here] : undefined;
+  // A fork: a new change that starts on this change's branch.
+  const parent = newTask?.parent ? d?.notes?.tasks.find((t) => t.id === newTask.parent) : undefined;
+  const asking: Kind = parent ? "change" : kind;
 
   useEffect(() => {
     if (!open) return;
@@ -78,11 +94,16 @@ export function NewTaskDialog() {
     if (!base) return toast.error("This repository is not open yet");
     setBusy(true);
     try {
-      const note = await call<Annotation>(here, "POST", `${base}/annotations`, { kind, text: text.trim(), on: {} });
+      const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
+        kind: asking,
+        text: text.trim(),
+        on: {},
+      });
       const task = await call<Task>(here, "POST", `${base}/tasks`, {
         annotations: [note.id],
         agent: taskAgent,
         separate: true,
+        ...(parent ? { parent: parent.id } : {}),
       });
       void refreshNotes(here);
       setNewTask(null);
@@ -98,15 +119,17 @@ export function NewTaskDialog() {
     <Dialog open={open} onOpenChange={(o) => !o && !busy && setNewTask(null)}>
       <DialogContent className="new-task">
         <DialogHeader>
-          <DialogTitle>New task</DialogTitle>
+          <DialogTitle>{parent ? "Fork this change" : "New task"}</DialogTitle>
           <DialogDescription>
-            {kind === "change"
-              ? `${agentName(taskAgent)} works in a worktree of its own; you review before anything is merged.`
-              : `${agentName(taskAgent)} reads the code and answers; nothing is changed.`}
+            {parent
+              ? `A new task that starts from “${taskTitle(parent, d?.notes?.annotations ?? [])}” with its changes, in a worktree of its own. Merging it brings that change too.`
+              : asking === "change"
+                ? `${agentName(taskAgent)} works in a worktree of its own; you review before anything is merged.`
+                : `${agentName(taskAgent)} reads the code and answers; nothing is changed.`}
           </DialogDescription>
         </DialogHeader>
         <div className="nt-row">
-          {ready.length > 1 && (
+          {!parent && ready.length > 1 && (
             <span className="seg" role="radiogroup" aria-label="Repository">
               {ready.map((r) => (
                 <button
@@ -122,25 +145,27 @@ export function NewTaskDialog() {
               ))}
             </span>
           )}
-          <span className="seg" role="radiogroup" aria-label="Kind">
-            {(
-              [
-                ["change", "Change the code"],
-                ["question", "Ask a question"],
-              ] as [Kind, string][]
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={kind === k}
-                className={cn("seg-option", kind === k && "is-on")}
-                onClick={() => setKind(k)}
-              >
-                {label}
-              </button>
-            ))}
-          </span>
+          {!parent && (
+            <span className="seg" role="radiogroup" aria-label="Kind">
+              {(
+                [
+                  ["change", "Change the code"],
+                  ["question", "Ask a question"],
+                ] as [Kind, string][]
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === k}
+                  className={cn("seg-option", kind === k && "is-on")}
+                  onClick={() => setKind(k)}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+          )}
         </div>
         <div className="nt-box">
           <Textarea
@@ -149,9 +174,11 @@ export function NewTaskDialog() {
             rows={5}
             value={text}
             placeholder={
-              kind === "change"
-                ? "What should change? Type @ to point at a file."
-                : "What do you want to know? Type @ to point at a file."
+              parent
+                ? "What should the fork do next? Type @ to point at a file."
+                : asking === "change"
+                  ? "What should change? Type @ to point at a file."
+                  : "What do you want to know? Type @ to point at a file."
             }
             onChange={(e) => {
               setText(e.target.value);
@@ -227,7 +254,7 @@ export function NewTaskDialog() {
             Cancel
           </Button>
           <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim() || !here}>
-            {busy ? "Starting…" : kind === "change" ? "Start" : "Ask"}
+            {busy ? "Starting…" : parent ? "Fork" : asking === "change" ? "Start" : "Ask"}
             <span className="btn-keys">
               <Kbd>⌘</Kbd>
               <Kbd>↩</Kbd>

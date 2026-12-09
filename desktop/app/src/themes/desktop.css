@@ -3695,3 +3695,14 @@ button.sb-service:hover {
 .tv-turn {
   margin: 0 0 8px;
 }
+
+.tv-parent {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
