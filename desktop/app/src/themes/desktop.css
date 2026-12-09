@@ -4646,3 +4646,9 @@ mark.match {
 .inbox-tags:has(.inbox-find) {
   align-items: center;
 }
+
+/* A command's argument hint, after its name in the / list. */
+.nt-command-hint {
+  color: var(--muted-ink);
+  font-weight: 400;
+}
