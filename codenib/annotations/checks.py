@@ -11,7 +11,11 @@ task, so the review shows the state the change was left in:
 - Python (a ``test_*.py`` or ``*_test.py`` file, or a ``conftest.py``):
   ``python -m pytest``, with the checkout's own virtual environment when it
   has one; a checkout with none, whose Python has no pytest, runs it through
-  ``uv`` in a throwaway environment (pytest plus the project, if it is one);
+  ``uv`` in a throwaway environment (pytest plus the project, if it is one).
+  The worktree's own source comes first on ``PYTHONPATH``, so an editable
+  install in the checkout's environment does not test the checkout instead
+  of the change; and the slow, external and serial tiers a project declares
+  as pytest markers are left out, as its own quick test target does;
 - Go (``go.mod``): ``go test ./...``;
 - Rust (``Cargo.toml``): ``cargo test``.
 
@@ -136,6 +140,77 @@ def _uv_pytest(worktree: Path) -> Optional[List[str]]:
     return argv + ["python"]
 
 
+#: Marker names of test tiers a change's automatic check leaves out: tests
+#: that call billed models, reach other services, or mutate shared state.
+_HEAVY_MARKER = re.compile(
+    r"^(slow|integration\w*|e2e|external|network|online|serial\w*|gpu|"
+    r"billed|expensive|live\w*)$"
+)
+
+
+def _declared_markers(worktree: Path) -> List[str]:
+    """The pytest markers the project declares, in its configuration."""
+
+    lines: List[str] = []
+    pyproject = worktree / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            import tomllib  # Python 3.11+
+        except ImportError:  # pragma: no cover - Python 3.10
+            tomllib = None  # type: ignore[assignment]
+        if tomllib is not None:
+            try:
+                data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+                options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
+                lines += [str(m) for m in options.get("markers", []) or []]
+            except (OSError, ValueError):
+                pass
+    for name, section in (
+        ("pytest.ini", "pytest"),
+        ("tox.ini", "pytest"),
+        ("setup.cfg", "tool:pytest"),
+    ):
+        path = worktree / name
+        if not path.is_file():
+            continue
+        import configparser
+
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read(path, encoding="utf-8")
+            lines += parser.get(section, "markers", fallback="").splitlines()
+        except (configparser.Error, OSError, UnicodeDecodeError):
+            continue
+    names = []
+    for line in lines:
+        name = line.split(":", 1)[0].split("(", 1)[0].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def _quick_tier(worktree: Path) -> List[str]:
+    """``-m "not slow and not ..."`` for the heavy tiers the project declares,
+    or nothing when it declares none."""
+
+    heavy = [m for m in _declared_markers(worktree) if _HEAVY_MARKER.match(m)]
+    if not heavy:
+        return []
+    return ["-m", " and ".join(f"not {m}" for m in heavy)]
+
+
+def _source_path(worktree: Path) -> str:
+    """``PYTHONPATH`` with the worktree's source first: ``src/`` for a src
+    layout, and the worktree itself. Entries on ``PYTHONPATH`` come before
+    site-packages and before an editable install's import hook, so the tests
+    import the change, not the checkout an environment was installed from."""
+
+    roots = [worktree / "src"] if (worktree / "src").is_dir() else []
+    roots.append(worktree)
+    current = os.environ.get("PYTHONPATH", "")
+    return os.pathsep.join([str(r) for r in roots] + ([current] if current else []))
+
+
 def _in_virtualenv(program: str) -> bool:
     """Whether this interpreter is a checkout's own (``.venv`` or ``venv``)."""
 
@@ -163,8 +238,20 @@ def detect(
             # A new checkout often has no environment yet: uv can make one.
             program = _uv_pytest(worktree) or program
         return (
-            [*program, "-m", "pytest", "-q", "-p", "no:cacheprovider"],
-            {"PYTHONDONTWRITEBYTECODE": "1", "UV_NO_PROGRESS": "1"},
+            [
+                *program,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                *_quick_tier(worktree),
+            ],
+            {
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "UV_NO_PROGRESS": "1",
+                "PYTHONPATH": _source_path(worktree),
+            },
             "pytest",
         )
     return None
