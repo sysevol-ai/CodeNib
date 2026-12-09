@@ -6,8 +6,10 @@
 The desktop app shows it the way an agent editor's "Uncommitted" panel does:
 each changed file, and its hunks against the last commit, new files included.
 ``status`` is the cheap part (which files, how), for marks in the file tree;
-``changes`` adds the hunks. CodeNib's own folder (``.codenib/``) is left out.
-Nothing here writes to the checkout.
+``changes`` adds the hunks. ``branch_changes`` is the wider view: everything
+the branch changes since it left the default branch, uncommitted edits
+included. CodeNib's own folder (``.codenib/``) is left out. Nothing here
+writes to the checkout.
 """
 
 from __future__ import annotations
@@ -106,23 +108,31 @@ def _new_file_patch(repo_dir: str, path: str) -> Optional[str]:
     )
 
 
+def _diff(repo_dir: str, base: str) -> str:
+    return _git(
+        repo_dir,
+        "diff",
+        base,
+        "--no-color",
+        "--no-ext-diff",
+        "-M",
+        "--",
+        ".",
+        f":(exclude){_OWN}",
+    )
+
+
 def changes(repo_dir: str) -> Dict[str, object]:
     """The changed files and their hunks against the last commit."""
 
     state = status(repo_dir)
-    patch = ""
-    if _has_head(repo_dir):
-        patch = _git(
-            repo_dir,
-            "diff",
-            "HEAD",
-            "--no-color",
-            "--no-ext-diff",
-            "-M",
-            "--",
-            ".",
-            f":(exclude){_OWN}",
-        )
+    patch = _diff(repo_dir, "HEAD") if _has_head(repo_dir) else ""
+    return _with_hunks(repo_dir, state, patch)
+
+
+def _with_hunks(
+    repo_dir: str, state: Dict[str, object], patch: str
+) -> Dict[str, object]:
     truncated = len(patch) > MAX_PATCH_BYTES
     patch = patch[:MAX_PATCH_BYTES]
     new = [f["path"] for f in state["files"] if f["kind"] == "new"]  # type: ignore[index]
@@ -146,3 +156,104 @@ def changes(repo_dir: str) -> Dict[str, object]:
         "deleted": deleted,
         "truncated": truncated or len(new) > MAX_NEW_FILES,
     }
+
+
+def _verified(repo_dir: str, ref: str) -> bool:
+    try:
+        _git(repo_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        return True
+    except UncommittedError:
+        return False
+
+
+def default_branch(repo_dir: str) -> Optional[str]:
+    """The branch work goes back to: what origin's HEAD names, else the
+    usual names, remote first; None when there is none."""
+
+    names: List[str] = []
+    try:
+        ref = _git(repo_dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+        names.append(ref.strip().replace("refs/remotes/", "", 1))
+    except UncommittedError:
+        pass
+    names += ["origin/main", "origin/master", "main", "master"]
+    for name in names:
+        if name and _verified(repo_dir, name):
+            return name
+    return None
+
+
+#: How many of the branch's own commits are listed.
+MAX_COMMITS = 30
+
+
+def _name_status(repo_dir: str, base: str) -> List[Dict[str, str]]:
+    out = _git(
+        repo_dir,
+        "diff",
+        "--name-status",
+        "-z",
+        "-M",
+        base,
+        "--",
+        ".",
+        f":(exclude){_OWN}",
+    )
+    parts = out.split("\0")
+    files: List[Dict[str, str]] = []
+    i = 0
+    while i < len(parts):
+        code = parts[i]
+        i += 1
+        if not code:
+            continue
+        if code[0] in "RC":
+            path = parts[i + 1] if i + 1 < len(parts) else ""
+            i += 2
+        else:
+            path = parts[i] if i < len(parts) else ""
+            i += 1
+        if path:
+            files.append({"path": path, "kind": _KINDS.get(code[0], "modified")})
+    return files
+
+
+def branch_changes(repo_dir: str) -> Dict[str, object]:
+    """Everything the branch changes since it left the default branch, the
+    edits not committed yet included, with its own commits listed."""
+
+    if not _has_head(repo_dir):
+        raise UncommittedError("Nothing is committed yet.")
+    target = default_branch(repo_dir)
+    if target is None:
+        raise UncommittedError("No default branch (main or master) to compare with.")
+    base = _git(repo_dir, "merge-base", "HEAD", target).strip()
+    if not base:
+        raise UncommittedError(f"This branch shares no history with {target}.")
+    log = _git(
+        repo_dir,
+        "log",
+        f"--max-count={MAX_COMMITS}",
+        "--format=%h%x1f%s",
+        f"{base}..HEAD",
+    )
+    commits = [
+        {"sha": sha, "subject": subject}
+        for sha, _, subject in (line.partition("\x1f") for line in log.splitlines())
+        if sha
+    ]
+    ahead = int(_git(repo_dir, "rev-list", "--count", f"{base}..HEAD").strip() or 0)
+    here = status(repo_dir)
+    tracked = {f["path"]: f for f in _name_status(repo_dir, base)}
+    for f in here["files"]:  # type: ignore[union-attr]
+        if f["kind"] == "new":
+            tracked.setdefault(f["path"], f)
+    state = {
+        "branch": here["branch"],
+        "against": target,
+        "base": base[:12],
+        "ahead": ahead,
+        "commits": commits,
+        "files": sorted(tracked.values(), key=lambda f: f["path"]),
+    }
+    return _with_hunks(repo_dir, state, _diff(repo_dir, base))

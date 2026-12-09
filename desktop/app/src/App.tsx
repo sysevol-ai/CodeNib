@@ -192,7 +192,7 @@ function UncommittedScreen({ repo }: { repo: string }) {
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Uncommitted"]} />
+      <Toolbar parts={[entry.name, "Changes"]} />
       <ScrollArea className="main-scroll">
         <UncommittedView repo={repo} />
       </ScrollArea>
