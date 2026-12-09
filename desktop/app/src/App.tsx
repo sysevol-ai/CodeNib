@@ -30,6 +30,8 @@ import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
 import { stepZoom } from "@/lib/zoom";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
+import { UncommittedView } from "@/components/app/UncommittedView";
+import { useWikiPages } from "@/lib/wikiPages";
 
 function PageScreen({
   repo,
@@ -49,6 +51,9 @@ function PageScreen({
   const { repos, data, setPalette, go, checkouts, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
+  // With documents of its own, a repository opens on them, not on pages
+  // CodeNib wrote, unless the person asked for those.
+  const wiki = useWikiPages(repo, (d?.tree?.docs ?? []).length > 0);
   // Shown from last time without a service yet: start it.
   const needsStart = entry?.status === "stopped" && !!d?.snapshot;
   useEffect(() => {
@@ -68,7 +73,12 @@ function PageScreen({
   const docs = d.tree.docs ?? [];
   const pages = flattenPages(d.tree.pages);
   const pageId =
-    page || docs.find((doc) => doc.path === "README.md")?.id || pages.find((p) => p.id === "overview")?.id || pages[0]?.id || "";
+    page ||
+    docs.find((doc) => doc.path === "README.md")?.id ||
+    (!wiki && docs[0]?.id) ||
+    pages.find((p) => p.id === "overview")?.id ||
+    pages[0]?.id ||
+    "";
   const title =
     docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
   const isDoc = pageId.startsWith("doc--");
@@ -164,6 +174,27 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
       <Toolbar parts={[entry.name, "Review the change"]} />
       <ScrollArea className="main-scroll">
         <ReviewView key={task} repo={repo} taskId={task} />
+      </ScrollArea>
+    </>
+  );
+}
+
+function UncommittedScreen({ repo }: { repo: string }) {
+  const { repos, data } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  if (entry.status !== "ready" || !data[repo]?.notes)
+    return (
+      <>
+        <Toolbar parts={[entry.name]} />
+        <Opening repo={entry} />
+      </>
+    );
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Uncommitted"]} />
+      <ScrollArea className="main-scroll">
+        <UncommittedView repo={repo} />
       </ScrollArea>
     </>
   );
@@ -265,15 +296,17 @@ function Shell() {
   const warmRepo = "repo" in view ? view.repo : undefined;
   const warmTree = warmRepo ? data[warmRepo]?.tree : undefined;
   const warmId = warmRepo ? data[warmRepo]?.info?.id : undefined;
+  const warmWiki = useWikiPages(warmRepo ?? "", (warmTree?.docs ?? []).length > 0);
   useEffect(() => {
-    if (!warmRepo || !warmTree || !warmId) return;
+    // Pages CodeNib writes are not fetched while they are hidden.
+    if (!warmRepo || !warmTree || !warmId || !warmWiki) return;
     const d = data[warmRepo];
     const ids = ["overview", ...flattenPages(warmTree.pages ?? []).map((p) => p.id)].slice(0, 40);
     const paths = ids.map((id) => repoPath(d, `/wiki/${encodeURIComponent(id)}`)).filter((p): p is string => !!p);
     return warmPages(call, warmRepo, paths);
     // Once per repository and outline, not on every change of its data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warmRepo, warmTree, warmId, call]);
+  }, [warmRepo, warmTree, warmId, warmWiki, call]);
 
   const sidebar = useSidebarWidth();
 
@@ -307,6 +340,7 @@ function Shell() {
           )}
           {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
           {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
+          {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
           {view.kind === "revision" && (
             <>
               <Toolbar parts={["Inbox", "Improve this passage"]} />

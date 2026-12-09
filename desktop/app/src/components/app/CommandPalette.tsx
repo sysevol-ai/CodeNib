@@ -27,6 +27,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { useWikiPages } from "@/lib/wikiPages";
 import { prefetchOnHover } from "@/lib/pageCache";
 import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
@@ -85,6 +86,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
+  const wiki = useWikiPages(here ?? "", (d?.tree?.docs ?? []).length > 0);
   const filesOnly = palette.mode === "files";
   const onPage = view.kind === "page" && !filesOnly;
   const checkout = "checkout" in view ? view.checkout : undefined;
@@ -108,12 +110,12 @@ export function CommandPalette() {
         id: doc.id,
         title: doc.path === "README.md" ? "README" : doc.title,
       })),
-      ...flattenPages(d?.tree?.pages ?? []).map((p) => ({
+      ...(wiki ? flattenPages(d?.tree?.pages ?? []) : []).map((p) => ({
         id: p.id,
         title: p.title,
       })),
     ],
-    [d?.tree],
+    [d?.tree, wiki],
   );
   const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
   const annotations = d?.notes?.annotations ?? [];

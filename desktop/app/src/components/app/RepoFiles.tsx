@@ -1,7 +1,7 @@
-// A repository in the sidebar is one tree: its folders and files, with each
-// Wiki page in the folder whose code it explains and each doc where it is.
-// There is no separate Wiki view: a page opens beside the code it is about,
-// and a file opens with the pages that cite it.
+// A repository in the sidebar is one tree: its folders and files, each doc
+// where it is, and the files changed and not committed marked as editors mark
+// them. The pages CodeNib writes (the Wiki) join the tree, each in the folder
+// whose code it explains, only when the person chose to see them.
 
 import { BookOpen, ChevronRight, FileText, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +11,9 @@ import { agentName, flattenPages } from "@/lib/model";
 import { prefetchOnHover } from "@/lib/pageCache";
 import { repoPath, useStore } from "@/lib/store";
 import { buildTree, pageHomes, parentsOf, type Folder } from "@/lib/tree";
+import { KIND_LETTER, useUncommitted } from "@/lib/uncommitted";
 import { useAreas } from "@/lib/useAreas";
+import { useWikiPages } from "@/lib/wikiPages";
 
 const INDENT = 12;
 
@@ -29,10 +31,21 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
     if (repo.status === "ready" && d?.info && !files) void loadFiles(repo.path);
   }, [repo.status, repo.path, d?.info, files, loadFiles]);
 
+  const wiki = useWikiPages(repo.path, (d?.tree?.docs ?? []).length > 0);
   const all = useMemo(() => flattenPages(d?.tree?.pages ?? []), [d?.tree?.pages]);
-  const overview = all.find((p) => p.id === "overview");
+  const overview = wiki ? all.find((p) => p.id === "overview") : undefined;
   // Docs are files of the tree already; generated pages find their folder.
-  const pages = useMemo(() => all.filter((p) => p.id !== "overview" && !p.id.startsWith("doc--")), [all]);
+  const pages = useMemo(
+    () => (wiki ? all.filter((p) => p.id !== "overview" && !p.id.startsWith("doc--")) : []),
+    [all, wiki],
+  );
+  // What the person changed and has not committed, in the checkout shown.
+  const uncommitted = useUncommitted(repo.path);
+  const gitKind = useMemo(
+    () => new Map(shownCheckout ? [] : (uncommitted?.files ?? []).map((f) => [f.path, f.kind])),
+    [uncommitted, shownCheckout],
+  );
+  const changedUnder = (folder: string) => [...gitKind.keys()].some((p) => p.startsWith(`${folder}/`));
   const tree = useMemo(() => (files ? buildTree(files) : null), [files]);
   // A folder page sits in its folder; any other page where most of its code is.
   const homes = useMemo(() => {
@@ -116,6 +129,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
             <SidebarMenuSubButton className="rt-row rt-folder" onClick={() => toggle(f.path)} style={{ paddingLeft: 8 + depth * INDENT }}>
               <ChevronRight className="sb-chev rt-icon" data-open={isOpen ? "yes" : "no"} />
               <span>{f.name}</span>
+              {!isOpen && changedUnder(f.path) && <span className="rt-git-dot" aria-label="Has uncommitted changes" />}
               {inside > 0 && (
                 <span className="rt-count" title={`${inside} Wiki page${inside === 1 ? "" : "s"} inside`}>
                   <BookOpen /> {inside}
@@ -147,6 +161,11 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
               {doc && <FileText className="rt-icon" />}
               <span className={doc ? "" : "mono"}>{f.name}</span>
               {changed.has(f.path) && <RefreshCw className="rt-changed spin" aria-label="The Wiki is catching up with this file" />}
+              {gitKind.has(f.path) && (
+                <span className="rt-git" data-kind={gitKind.get(f.path)} title={`${gitKind.get(f.path)}, not committed`}>
+                  {KIND_LETTER[gitKind.get(f.path)!]}
+                </span>
+              )}
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>,
         ];
@@ -155,7 +174,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
 
   return (
     <>
-      <WritingNote repo={repo} />
+      {wiki && <WritingNote repo={repo} />}
       {overview && pageRow({ id: overview.id, title: "Overview" }, 0)}
       {strayDocs.map((doc) => (
         <SidebarMenuSubItem key={doc.id}>

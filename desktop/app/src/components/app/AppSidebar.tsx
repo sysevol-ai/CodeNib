@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsUpDown, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -29,6 +29,8 @@ import {
 import { backend, message, type RepoView } from "@/lib/backend";
 import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
+import { useUncommitted } from "@/lib/uncommitted";
+import { setWikiPages, useWikiPages } from "@/lib/wikiPages";
 import { CheckoutList } from "./Checkouts";
 import { onTreeKey } from "@/lib/treeKeys";
 import { RepoFiles } from "./RepoFiles";
@@ -36,7 +38,9 @@ import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
 
 function RepoActions({ repo }: { repo: RepoView }) {
-  const { removeRepository, restart } = useStore();
+  const { removeRepository, restart, data } = useStore();
+  const docs = (data[repo.path]?.tree?.docs ?? []).length > 0;
+  const wiki = useWikiPages(repo.path, docs);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -57,6 +61,9 @@ function RepoActions({ repo }: { repo: RepoView }) {
         )}
         <DropdownMenuItem onSelect={() => restart(repo.path).catch((e) => toast.error(message(e)))}>
           Restart CodeNib for it
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setWikiPages(repo.path, !wiki)}>
+          {wiki ? "Hide the pages CodeNib writes" : "Show pages CodeNib writes"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => removeRepository(repo.path).catch((e) => toast.error(message(e)))}>
@@ -195,12 +202,41 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   );
 }
 
+/** "3 uncommitted": the person's own edits in the checkout, shown when
+ *  there are any, opening them as a diff. */
+function RepoUncommitted({ repo }: { repo: RepoView }) {
+  const { view, go } = useStore();
+  const u = useUncommitted(repo.path);
+  const n = u?.files.length ?? 0;
+  if (repo.status !== "ready" || n === 0) return null;
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton
+        isActive={view.kind === "uncommitted" && view.repo === repo.path}
+        onClick={() => go({ kind: "uncommitted", repo: repo.path })}
+        className="sb-task sb-unc"
+        title={u?.files.map((f) => f.path).join("\n")}
+      >
+        <FileDiff className="sb-unc-icon" />
+        <span className="sb-task-name">{n} uncommitted</span>
+        {u?.branch && <span className="sb-task-age">{u.branch}</span>}
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
+}
+
 /** The Wiki and the files of a repository's checkouts, folded under one row
  *  so its threads lead; open while you are in the repository. */
 function RepoWiki({ repo }: { repo: RepoView }) {
   const { data, view } = useStore();
   const d = data[repo.path];
-  const isHere = "repo" in view && view.repo === repo.path && view.kind !== "task" && view.kind !== "review";
+  const wiki = useWikiPages(repo.path, (d?.tree?.docs ?? []).length > 0);
+  const isHere =
+    "repo" in view &&
+    view.repo === repo.path &&
+    view.kind !== "task" &&
+    view.kind !== "review" &&
+    view.kind !== "uncommitted";
   const [open, setOpen] = useState(isHere);
   // Going to a page or file of the repository opens its tree.
   useEffect(() => {
@@ -213,7 +249,7 @@ function RepoWiki({ repo }: { repo: RepoView }) {
       <li className="co-head sb-fold">
         <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
           <ChevronRight className="sb-chev" data-open={open ? "yes" : "no"} />
-          <span>Wiki and files</span>
+          <span>{wiki ? "Wiki and files" : "Docs and files"}</span>
         </button>
       </li>
       {open && repo.status === "ready" && <CheckoutList repo={repo} />}
@@ -283,6 +319,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
             )}
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
             <RepoThreads repo={repo} />
+            <RepoUncommitted repo={repo} />
             <RepoWiki repo={repo} />
           </SidebarMenuSub>
         </CollapsibleContent>

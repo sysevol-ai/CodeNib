@@ -35,6 +35,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
+import { refreshUncommitted } from "@/lib/uncommitted";
 import { repoPath, useStore } from "@/lib/store";
 
 /** Unsaved text from an earlier close, and the file it was typed over. */
@@ -427,6 +428,7 @@ export function FileEditor({
     try {
       await call(repo, "POST", path, { path: file, expect: opened, text: now });
       toast.success(`Saved ${file.split("/").pop()}`);
+      refreshUncommitted(repo);
       onClose(now);
     } catch (e) {
       toast.error(message(e));

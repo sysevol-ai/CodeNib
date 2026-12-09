@@ -32,6 +32,8 @@ export type View =
   /** A task as its own screen: its steps, what it changed, how to end it. */
   | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
+  /** The person's own edits in the checkout, not committed yet. */
+  | { kind: "uncommitted"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
