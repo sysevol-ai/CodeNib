@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
@@ -167,9 +167,13 @@ function Shell() {
     localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");
   }, [sidebarHidden]);
 
+  // A key the window handled may reach the menu bar too; its menu event is
+  // then the same action again (twice would undo a toggle), so it is skipped.
+  const keyAt = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
+      keyAt.current = Date.now();
       const key = e.key.toLowerCase();
       if (key === "k") {
         e.preventDefault();
@@ -220,8 +224,17 @@ function Shell() {
     let stop: (() => void) | undefined;
     let gone = false;
     void listen<string>("codenib://menu", (id) => {
+      if (Date.now() - keyAt.current < 400) return;
       if (id === "add-repository") openAdd();
       else if (id === "open-from-github") openFromGitHub();
+      else if (id === "new-task") setNewTask({});
+      else if (id === "search") setPalette({ open: true });
+      else if (id === "find-file") setPalette({ open: true, mode: "files" });
+      else if (id === "inbox") go({ kind: "inbox" });
+      else if (id === "go-back") goBack();
+      else if (id === "go-forward") goForward();
+      else if (id === "toggle-sidebar") setSidebarHidden((h) => !h);
+      else if (id === "shortcuts") setShortcutsOpen(true);
     })
       .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
       .catch(() => undefined);
@@ -229,7 +242,7 @@ function Shell() {
       gone = true;
       stop?.();
     };
-  }, [openAdd, openFromGitHub]);
+  }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen]);
 
   // Fetch the repository's pages while idle, so opening one is instant.
   const { data, call } = useStore();
