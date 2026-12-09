@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { FieldEngine, type FieldScene, type PlacedArea, type Rect, type RouteState } from "@/lib/pointField";
 import { planLabels } from "@/lib/pointFieldLabels";
@@ -17,19 +17,24 @@ export interface WikiFieldProps {
   top?: ReactNode;
   /** Shown while there is no scene yet. */
   placeholder?: ReactNode;
+  /** Follows an area link inside a single-page app; without it, a pick loads
+   *  the page. */
+  onNavigate?: (href: string) => void;
 }
 
 /**
  * A repository's map as a field of points, one per recorded symbol, with the
  * Overview's main path replaying across it. Names are links to each area's page.
  */
-export default function WikiField({ scene, layout, areaHref, top, placeholder }: WikiFieldProps) {
+export default function WikiField({ scene, layout, areaHref, top, placeholder, onNavigate }: WikiFieldProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FieldEngine | null>(null);
   const hrefRef = useRef(areaHref);
   hrefRef.current = areaHref;
+  const navigateRef = useRef(onNavigate);
+  navigateRef.current = onNavigate;
   const [placed, setPlaced] = useState<PlacedArea[]>([]);
   const [unit, setUnit] = useState(1);
   const [route, setRoute] = useState<RouteState | null>(null);
@@ -50,7 +55,9 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder }:
       onRoute: setRoute,
       onHover: setHover,
       onPick: (area) => {
-        window.location.href = hrefRef.current(area);
+        const href = hrefRef.current(area);
+        if (navigateRef.current) navigateRef.current(href);
+        else window.location.href = href;
       },
     });
     engineRef.current = engine;
@@ -87,11 +94,50 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder }:
   }, [scene]);
 
   const labels = useMemo(() => planLabels(placed, region, scene), [placed, region, scene]);
+  const stopRef = useRef<HTMLSpanElement>(null);
+  const [stopAt, setStopAt] = useState<{ left: number; top: number } | null>(null);
   const stops = scene?.stops ?? [];
   const stop = route && route.at >= 0 ? stops[route.at] : null;
   const role = scene?.routeKind === "architecture";
   const first = stops[0];
   const last = stops[stops.length - 1];
+  // The step's tag goes beside its point on whichever side leaves every shown
+  // area name readable: right, then left, below, above.
+  const tagKey = scene && stop && route && !route.moving ? `${scene.key}:${route.at}:${route.x}:${route.y}` : "";
+  useLayoutEffect(() => {
+    const tag = stopRef.current;
+    const root = rootRef.current;
+    if (!tag || !root || !route) {
+      setStopAt(null);
+      return;
+    }
+    const frame = root.getBoundingClientRect();
+    const w = tag.offsetWidth;
+    const h = tag.offsetHeight;
+    const names = [...root.querySelectorAll<HTMLElement>(".nf-area:not(.is-hidden)")].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { x: box.left - frame.left, y: box.top - frame.top, w: box.width, h: box.height };
+    });
+    const { x, y } = route;
+    const sides = [
+      { left: x + 14, top: y - h / 2 },
+      { left: x - 14 - w, top: y - h / 2 },
+      { left: x - w / 2, top: y + 12 },
+      { left: x - w / 2, top: y - 12 - h },
+    ];
+    const clear = (spot: { left: number; top: number }) =>
+      spot.left >= 0 &&
+      spot.left + w <= frame.width &&
+      names.every(
+        (name) =>
+          spot.left + w <= name.x - 2 ||
+          spot.left >= name.x + name.w + 2 ||
+          spot.top + h <= name.y - 2 ||
+          spot.top >= name.y + name.h + 2,
+      );
+    setStopAt(sides.find(clear) ?? sides[0]);
+  }, [tagKey, labels, hover]);
+
   const point = (area: string) => {
     setHover(area);
     engineRef.current?.setHover(area);
@@ -117,6 +163,11 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder }:
                 }${shown ? "" : " is-hidden"}`}
                 href={areaHref(area.id)}
                 style={spot ? { left: spot.x, top: spot.y, width: spot.w } : undefined}
+                onClick={(event) => {
+                  if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onNavigate(areaHref(area.id));
+                }}
                 onPointerEnter={() => point(area.id)}
                 onPointerLeave={unpoint}
                 onFocus={() => point(area.id)}
@@ -129,8 +180,9 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder }:
         {scene && stop && route && !route.moving ? (
           <span
             key={`${scene.key}:${route.at}`}
+            ref={stopRef}
             className={`nf-stop${role ? " is-role" : ""}`}
-            style={{ left: route.x + 14, top: route.y }}
+            style={stopAt ? { left: stopAt.left, top: stopAt.top, transform: "none" } : { left: route.x + 14, top: route.y }}
           >
             {stop.label}
           </span>

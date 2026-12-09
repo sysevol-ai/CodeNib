@@ -446,7 +446,7 @@ function HostedLanding({ browse = false }: { browse?: boolean }) {
         </section>
       ) : !staticRuntime ? (
         <div className="home-stage">
-          <section className="home-hero" aria-label="CodeNib Wiki">
+          <section className="home-hero has-field" aria-label="CodeNib Wiki">
             <div className="home-hero-intro">
               <div>
                 <h1>

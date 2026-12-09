@@ -157,10 +157,17 @@ body > header {
 /* The example fills the page on a darker well: the questions lead straight
    into the panel they control. */
 .example-band { padding-block: var(--section-lg); background: var(--well); border-block: 1px solid var(--line); }
+/* The hero's ground runs on under the example: its grid of dim points fades
+   out down the band, and the area the path runs in, Session Orchestration,
+   lights it in its colour, as each area lights the hero's canvas. */
+.example-band { position: relative; isolation: isolate; overflow: hidden; }
+.example-band::before, .example-band::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+.example-band::before { inset: 0; background: radial-gradient(circle, rgba(154, 160, 166, 0.16) 0.8px, transparent 1.3px) 5.5px 5.5px / 11px 11px; -webkit-mask-image: linear-gradient(to bottom, #000, rgba(0, 0, 0, 0.35) 40%, transparent 85%); mask-image: linear-gradient(to bottom, #000, rgba(0, 0, 0, 0.35) 40%, transparent 85%); }
+.example-band::after { left: -10%; top: 30%; width: 70%; height: 80%; background: radial-gradient(closest-side, rgba(217, 89, 38, 0.10), rgba(217, 89, 38, 0.03) 55%, transparent); }
 .example-tasks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 32px; }
 .example-tasks button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--h-line); border-radius: var(--r-ui); background: rgba(255, 255, 255, 0.03); color: var(--h-soft); font: inherit; font-size: 14px; line-height: 1.4; cursor: pointer; text-align: left; transition: border-color .15s, background .15s, color .15s; }
 .example-tasks button:hover { border-color: var(--h-line-strong); background: rgba(255, 255, 255, 0.05); color: #fff; }
-.example-tasks button[aria-pressed="true"] { border-color: var(--h-accent); background: rgba(138, 180, 248, 0.1); color: #fff; }
+.example-tasks button[aria-pressed="true"] { border-color: var(--h-accent); background: rgba(138, 180, 248, 0.1); color: #fff; box-shadow: 0 0 28px -10px rgba(138, 180, 248, 0.7); }
 .example-tasks button:focus-visible { outline: 3px solid var(--h-trace); outline-offset: 3px; }
 html:not(.js) .example-tasks { display: none; }
 .stage-evidence { min-width: 0; display: flex; flex-direction: column; margin-top: 12px; }
@@ -317,29 +324,37 @@ h1 .dim, h2 .dim { display: block; color: var(--ink-3); }
 .res-lede strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .res-panel code { font-family: "Geist Mono", ui-monospace, monospace; font-size: 0.92em; color: var(--ink); }
 .res-rows { list-style: none; margin-top: clamp(24px, 2.6vw, 36px); }
-.res-grid { --res-name: 220px; }
-.res-rows li { display: grid; grid-template-columns: var(--res-name) minmax(0, 1fr); column-gap: 24px; align-items: center; }
+/* Every row: what was measured, its mark, then its figure in a right-aligned
+   column, so the figures of both panels read down one edge like a table. */
+.res-grid { --res-name: 228px; --res-fig: 108px; }
+.res-rows li { display: grid; grid-template-columns: var(--res-name) minmax(0, 1fr) var(--res-fig); column-gap: 20px; align-items: center; }
 .res-name { color: var(--ink); font-size: 16px; font-weight: 560; line-height: 1.3; }
 .res-name span { display: block; color: var(--ink-3); font-size: 13.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.res-plot { position: relative; }
-.res-plot strong { font-weight: 620; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-/* Bars: a share of the tasks, from zero. */
-.res-bars li + li { margin-top: 12px; }
+.res-plot { position: relative; min-width: 0; }
+.res-fig { justify-self: end; color: #fff; font-size: clamp(1.75rem, 2.4vw, 2.375rem); font-weight: 600; letter-spacing: -0.035em; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.res-fig small { margin-left: 0.04em; color: var(--ink-3); font-size: 0.54em; font-weight: 500; letter-spacing: 0; }
+/* Bars, without script: a share of the tasks, from zero. */
+.res-bars li + li { margin-top: 14px; }
 .res-bars .res-plot { height: 40px; }
-.res-bars b { display: flex; align-items: center; justify-content: flex-end; width: calc(var(--at) * 1%); height: 100%; padding-right: 12px; border-radius: 5px; background: var(--accent); }
-.res-bars strong { color: var(--accent-ink); font-size: 16px; }
+.res-bars b { display: block; width: calc(var(--at) * 1%); height: 100%; border-radius: 5px; background: var(--accent); }
+/* With script, one point per task, lit when it was resolved: the hero's
+   one point per symbol, drawn the same way (assets/results-figures.js). */
+.has-points .res-bars .res-plot { height: auto; }
+.has-points .res-bars b { display: none; }
+.res-points { display: block; }
 /* Intervals: the scale runs from -70% on the left to no change on the right. */
 .res-intervals { --span: 70; }
 .res-intervals li { border-top: 1px solid var(--line); }
 .res-intervals li:last-child { border-bottom: 1px solid var(--line); }
-.res-intervals .res-plot { height: 84px; border-right: 1px solid var(--ink-3); background: repeating-linear-gradient(to left, transparent 0 calc(20% / var(--span) * 100 - 1px), var(--line) calc(20% / var(--span) * 100 - 1px) calc(20% / var(--span) * 100)); }
-.res-intervals i { position: absolute; top: 50px; right: calc(var(--hi) / var(--span) * 100%); left: calc(100% - var(--lo) / var(--span) * 100%); height: 6px; border-radius: 3px; background: var(--accent); opacity: 0.4; }
-.res-intervals b { position: absolute; top: 42px; right: calc(var(--at) / var(--span) * 100% - 11px); width: 22px; height: 22px; border: 3px solid var(--subtle); border-radius: 50%; background: var(--accent); }
-.res-intervals strong { position: absolute; top: 12px; right: calc(var(--at) / var(--span) * 100%); transform: translateX(50%); color: var(--accent); font-size: 22px; line-height: 1; }
-.res-axis { display: grid; grid-template-columns: var(--res-name) minmax(0, 1fr); column-gap: 24px; margin-top: 8px; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.res-intervals .res-plot { height: 80px; border-right: 1px solid var(--ink-3); background: repeating-linear-gradient(to left, transparent 0 calc(20% / var(--span) * 100 - 1px), var(--line) calc(20% / var(--span) * 100 - 1px) calc(20% / var(--span) * 100)); }
+/* The interval as a beam of light, the estimate as a lit point: the route
+   head of the hero, a white core in a ring of the accent. */
+.res-intervals i { position: absolute; top: calc(50% - 2px); right: calc(var(--hi) / var(--span) * 100%); left: calc(100% - var(--lo) / var(--span) * 100%); height: 4px; border-radius: 2px; background: rgba(138, 180, 248, 0.55); box-shadow: 0 0 14px rgba(138, 180, 248, 0.4); }
+.res-intervals b { position: absolute; top: calc(50% - 7px); right: calc(var(--at) / var(--span) * 100% - 7px); width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px var(--accent), 0 0 20px 6px rgba(138, 180, 248, 0.42); }
+.res-axis { display: grid; grid-template-columns: var(--res-name) minmax(0, 1fr) var(--res-fig); column-gap: 20px; margin-top: 8px; color: var(--ink-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 .res-axis div { position: relative; grid-column: 2; height: 20px; }
 .res-axis span { position: absolute; right: calc(var(--at) / 70 * 100%); transform: translateX(50%); white-space: nowrap; }
-.res-axis span:last-child { transform: none; }
+.res-axis span:last-child { transform: translateX(50%); }
 .res-note { margin-top: auto; padding-top: clamp(20px, 2.2vw, 28px); max-width: 64ch; color: var(--ink-2); font-size: 14.5px; }
 
 /* Languages on a slow strip. Icons stay one color until pointed at, so the strip
@@ -440,13 +455,14 @@ body > footer { border-top: 1px solid var(--line); }
   .replay-log { height: 460px; }
 }
 @media (max-width: 540px) {
-  .res-grid { --res-name: 0px; }
-  .res-rows li, .res-axis { column-gap: 0; }
-  .res-rows li { grid-template-columns: minmax(0, 1fr); }
+  .res-rows li { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
   .res-rows .res-name { padding-top: 12px; }
-  .res-bars .res-plot { margin-top: 6px; }
+  .res-rows .res-fig { padding-top: 12px; }
+  .res-rows .res-plot { grid-column: 1 / -1; grid-row: 2; }
+  .res-bars .res-plot { margin-top: 8px; }
   .res-intervals .res-plot { margin-inline: 22px; }
-  .res-axis div { margin-inline: 22px; }
+  .res-axis { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+  .res-axis div { grid-column: 1; margin-inline: 22px; }
   .wrap { padding-inline: 18px; }
   .stage-intro h1 { font-size: 34px; }
   .stage-sub { font-size: 16px; }
@@ -534,7 +550,7 @@ body > footer { border-top: 1px solid var(--line); }
           <button type="button" data-example-task="impact" aria-pressed="false" aria-controls="example-source">What could change if I edit rebuild_auth()?</button>
         </div>
         <div class="stage-evidence" id="example-source">
-          <codenib-explorer id="requests-auth"><a href="https://demo.codenib.ai/psf__requests?p=redirects">Explore how Requests handles redirects →</a></codenib-explorer>
+          <codenib-explorer id="requests-auth" lit><a href="https://demo.codenib.ai/psf__requests?p=redirects">Explore how Requests handles redirects →</a></codenib-explorer>
           <noscript><p class="stage-note">A redirect to a different hostname removes the Authorization header. <a href="https://github.com/psf/requests/blob/f361ead047be5cb873174218582f7d8b9fcd9f49/src/requests/sessions.py#L324-L327">Read the exact source on GitHub →</a></p></noscript>
         </div>
       </div>
@@ -554,15 +570,18 @@ body > footer { border-top: 1px solid var(--line); }
           <ol class="res-rows res-intervals">
             <li style="--at:21;--lo:27;--hi:14">
               <p class="res-name">Codex <span>gpt-6.1-sol · 76 pull requests</span></p>
-              <div class="res-plot"><i></i><b></b><strong>−21%</strong></div>
+              <div class="res-plot"><i></i><b></b></div>
+              <strong class="res-fig" data-value="-21">−21<small>%</small></strong>
             </li>
             <li style="--at:25;--lo:31;--hi:19">
               <p class="res-name">Codex <span>gpt-6.1-sol · 47 issues</span></p>
-              <div class="res-plot"><i></i><b></b><strong>−25%</strong></div>
+              <div class="res-plot"><i></i><b></b></div>
+              <strong class="res-fig" data-value="-25">−25<small>%</small></strong>
             </li>
             <li style="--at:45;--lo:57;--hi:30">
               <p class="res-name">Claude Code <span>Claude Opus 5.5 · 76 pull requests</span></p>
-              <div class="res-plot"><i></i><b></b><strong>−45%</strong></div>
+              <div class="res-plot"><i></i><b></b></div>
+              <strong class="res-fig" data-value="-45">−45<small>%</small></strong>
             </li>
           </ol>
           <div class="res-axis" aria-hidden="true"><div><span style="--at:60">−60%</span><span style="--at:40">−40%</span><span style="--at:20">−20%</span><span style="--at:0">0</span></div></div>
@@ -570,23 +589,27 @@ body > footer { border-top: 1px solid var(--line); }
         </article>
         <article class="res-panel" aria-labelledby="res-bench-title">
           <h3 id="res-bench-title">#1 in line recall and Pass@1 on ContextBench's Agent systems leaderboard</h3>
-          <p class="res-lede">Tasks resolved on the first attempt, by the benchmark each task comes from. Over all 500 tasks: <strong>77.60%</strong> Pass@1 and <strong>77.90%</strong> line recall.</p>
+          <p class="res-lede">Tasks resolved on the first attempt, by the benchmark each task comes from, one point per task. Over all 500 tasks: <strong>77.60%</strong> Pass@1 and <strong>77.90%</strong> line recall.</p>
           <ol class="res-rows res-bars">
-            <li style="--at:87.36">
+            <li style="--at:87.36" data-solved="152" data-tasks="174">
               <p class="res-name">SWE-Bench-Verified <span>152 of 174</span></p>
-              <div class="res-plot"><b><strong>87.4%</strong></b></div>
+              <div class="res-plot"><b></b></div>
+              <strong class="res-fig" data-value="87.4">87.4<small>%</small></strong>
             </li>
-            <li style="--at:79.31">
+            <li style="--at:79.31" data-solved="92" data-tasks="116">
               <p class="res-name">SWE-PolyBench <span>92 of 116</span></p>
-              <div class="res-plot"><b><strong>79.3%</strong></b></div>
+              <div class="res-plot"><b></b></div>
+              <strong class="res-fig" data-value="79.3">79.3<small>%</small></strong>
             </li>
-            <li style="--at:70.51">
+            <li style="--at:70.51" data-solved="110" data-tasks="156">
               <p class="res-name">Multi-SWE-Bench <span>110 of 156</span></p>
-              <div class="res-plot"><b><strong>70.5%</strong></b></div>
+              <div class="res-plot"><b></b></div>
+              <strong class="res-fig" data-value="70.5">70.5<small>%</small></strong>
             </li>
-            <li style="--at:62.96">
+            <li style="--at:62.96" data-solved="34" data-tasks="54">
               <p class="res-name">SWE-Bench-Pro <span>34 of 54</span></p>
-              <div class="res-plot"><b><strong>63.0%</strong></b></div>
+              <div class="res-plot"><b></b></div>
+              <strong class="res-fig" data-value="63.0">63.0<small>%</small></strong>
             </li>
           </ol>
           <p class="res-note">Official leaderboard as of October 23, 2026 (UTC). This is our research agent, not the Wiki or the code graph: it searches with glob, grep and reads. <a class="text-link" href="/blogs/contextbench-500-tasks/">Read how it works →</a></p>
@@ -833,6 +856,7 @@ codenib codegraph init /path/to/your/repo</code></pre>
 <script type="module" src="assets/explore/landing-entry.js"></script>
 <script type="module" src="assets/hero-map/hero-map.js"></script>
 <script type="module" src="assets/fill-headings.js"></script>
+<script type="module" src="assets/results-figures.js"></script>
 <script type="module" src="assets/demos/agent-replay.js"></script>
 <script type="module" src="assets/demos/thread-sim.js"></script>
 

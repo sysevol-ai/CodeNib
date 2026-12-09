@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import HeroGraph from "@/components/HeroGraph";
-import { navigate } from "@/lib/router";
+import WikiField from "@/components/WikiField";
+import { fieldScene, tracedRoute } from "@/lib/pointFieldScene";
+import { AppLink, navigate } from "@/lib/router";
 import "./HomeMap.css";
 import {
   fetchWikiAreaMap,
@@ -34,6 +35,8 @@ export interface Loaded {
 }
 
 type LoadedGraph = Pick<Loaded, "id" | "map" | "pages"> & { route: MapRoute | null };
+
+const fmt = new Intl.NumberFormat("en-US");
 
 const graphCache = new Map<string, Promise<LoadedGraph>>();
 
@@ -88,8 +91,9 @@ export function loadRepoMap(id: string): Promise<Loaded> {
   return pending;
 }
 
-/** The home page's live map: one indexed repository at a time, drawn the way
- *  its Wiki draws it. */
+/** The home page's live map: one indexed repository at a time, as a field of
+ *  points spanning the stage, one per recorded symbol, the way codenib.ai
+ *  draws its hero. Its Overview's main path replays across it. */
 export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
   // Only repositories this backend serves: a map is never requested for a
   // repository it does not have.
@@ -127,51 +131,72 @@ export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
 
   const repo = repos.find((item) => item.id === selected) ?? null;
   const showing = loaded && loaded.id === selected ? loaded : null;
+  // Keep the last map on screen while the next one loads, so a switch morphs
+  // from one map to the other instead of blanking the stage.
+  const drawn = showing ?? loaded;
+  const scene = useMemo(
+    () =>
+      drawn && drawn.map.areas.some((area) => area.symbols > 0)
+        ? fieldScene(drawn.id, drawn.map, tracedRoute(drawn.route))
+        : null,
+    [drawn],
+  );
 
   // Before the repository list arrives, or when none of the prepared maps is
   // served here, there is nothing to draw.
-  if (!selected) {
-    return repos.length ? null : (
-      <div className="home-map">
-        <div className="home-map-placeholder" role="status">
-          <span>Loading the map…</span>
-        </div>
-      </div>
-    );
-  }
+  if (!selected) return null;
+
+  const wiki = `/${encodeURIComponent(selected)}`;
+  const counts = showing
+    ? {
+        areas: showing.map.areas.length,
+        symbols: showing.map.areas.reduce((sum, area) => sum + area.symbols, 0),
+        references: showing.map.links.reduce((sum, link) => sum + link.weight, 0),
+      }
+    : null;
 
   return (
-    <div className="home-map">
-      <div className="home-map-tabs" role="tablist" aria-label="Choose a repository">
-        {available.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={item.id === selected}
-            className={`home-map-tab${item.id === selected ? " is-active" : ""}`}
-            onClick={() => setSelected(item.id)}
-          >
-            {item.label}
-            <span>{item.language}</span>
-          </button>
-        ))}
-      </div>
-      {showing && showing.map.areas.some((area) => area.symbols > 0) ? (
-        <HeroGraph
-          key={showing.id}
-          repoName={repo?.repo ?? showing.id.replace("__", "/")}
-          pages={showing.pages}
-          map={showing.map}
-          route={showing.route}
-          wikiHref={`/${encodeURIComponent(showing.id)}`}
-          onPick={(page) => navigate(`/${encodeURIComponent(showing.id)}?p=${encodeURIComponent(page)}`)}
-        />
-      ) : (
-        <div className="home-map-placeholder" role="status">
-          <span>{failed ? "This map could not be loaded. Pick another repository." : "Loading the map…"}</span>
-        </div>
-      )}
-    </div>
+    <WikiField
+      layout="hero"
+      scene={failed && !showing ? null : scene}
+      areaHref={(area) => `${wiki}?p=${encodeURIComponent(area)}`}
+      onNavigate={navigate}
+      placeholder={<span>{failed ? "This map could not be loaded. Pick another repository." : "Loading the map…"}</span>}
+      top={
+        <>
+          <div className="nf-bar">
+            <div className="nf-tabs" role="tablist" aria-label="Choose a repository">
+              {available.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={item.id === selected}
+                  className={`nf-tab${item.id === selected ? " is-active" : ""}`}
+                  onClick={() => setSelected(item.id)}
+                >
+                  {item.label}
+                  <span>{item.language}</span>
+                </button>
+              ))}
+            </div>
+            <AppLink className="nf-all" href="/browse">
+              All Wikis <span aria-hidden="true">→</span>
+            </AppLink>
+          </div>
+          <div className="nf-head">
+            <AppLink className="nf-repo" href={wiki}>
+              {repo?.repo ?? selected.replace("__", "/")} <span aria-hidden="true">→</span>
+            </AppLink>
+            {counts ? (
+              <span className="nf-count">
+                {counts.areas}&nbsp;areas · {fmt.format(counts.symbols)}&nbsp;symbols ·{" "}
+                {fmt.format(counts.references)}&nbsp;recorded references
+              </span>
+            ) : null}
+          </div>
+        </>
+      }
+    />
   );
 }
