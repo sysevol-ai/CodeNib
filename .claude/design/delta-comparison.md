@@ -91,7 +91,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 46. A repository's service starts once at launch, even when asked twice (a race left the window on "Opening…" with every request refused).
 47. A change's tests run in a checkout that is not a Python package (no editable install), and a failed set-up says why.
 48. A change's check runs only the tests near what it touched: one edited doc, 25 tests in 2 s instead of a 300 s time-out.
-49. The local Wiki's API is ready sooner: median 2.24 s -> 1.91 s on requests (the launcher no longer loads the annotation routes or every artifacts module).
+49. The local Wiki's API is ready sooner: median 2.24 s -> 1.76 s on requests (the start no longer loads the annotation routes, every artifacts module, or the artifact runtime).
 
 ## Speed: measured, not guessed
 
@@ -115,7 +115,7 @@ native Rust app:
 
 ## Still to do
 
-- Cold start: the Python service still needs ~1.9 s before notes, tasks
+- Cold start: the Python service still needs ~1.8 s before notes, tasks
   and search answer; the window shows the saved Wiki meanwhile.
 - Very large files: DOM rows, made lazily, against Delta's GPU-drawn text.
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
