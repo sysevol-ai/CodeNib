@@ -234,6 +234,21 @@ interface Blame {
   commits: Record<string, BlameCommit>;
 }
 
+/** An author's initials on a color of their own, made here (no picture is
+ *  fetched), so each person's lines read at a glance. */
+function Avatar({ name }: { name: string }) {
+  const words = name.trim().split(/[\s._-]+/).filter(Boolean);
+  const initials = ((words[0]?.[0] ?? "?") + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase();
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const style = { "--who": `${hash % 360}` } as CSSProperties;
+  return (
+    <span className="blame-avatar" style={style} aria-hidden="true">
+      {initials}
+    </span>
+  );
+}
+
 /** "Nov 28", or "Nov 28, 2025" for another year. */
 function shortDay(iso: string): string {
   const at = new Date(iso);
@@ -466,7 +481,9 @@ export function FileView({ repo, file }: { repo: string; file: string }) {
                                   title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
                                   onClick={() => setFocus(focus === at.sha ? null : at.sha)}
                                 >
+                                  <Avatar name={c.uncommitted ? "You" : c.author} />
                                   <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
+                                  <span className="blame-author">{c.uncommitted ? "You" : c.author}</span>
                                   <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
                                 </button>
                               )}
