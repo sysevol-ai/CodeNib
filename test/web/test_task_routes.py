@@ -591,3 +591,23 @@ def test_a_task_keeps_the_model_it_was_asked_with(client: TestClient) -> None:
     assert task.status_code == 200, task.text
     assert task.json()["model"] == "opus"
     assert _wait(client, task.json()["id"])["model"] == "opus"
+
+
+def test_a_file_reads_as_the_change_left_it(client: TestClient, repo: Path) -> None:
+    done = _run(client)
+    url = f"/api/repos/calc/tasks/{done['id']}/file"
+
+    read = client.get(url, params={"path": "calc.py"})
+
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert "a + b" in body["text"] and not body["binary"] and not body["truncated"]
+    assert "a - b" in (repo / "calc.py").read_text()  # the source is untouched
+    outside = client.get(url, params={"path": "../../../etc/hosts"})
+    assert outside.status_code == 400
+    assert client.get(url, params={"path": "nope.py"}).status_code == 404
+    (Path(done["worktree"]) / "blob.bin").write_bytes(b"\x00\x01\x02")
+    assert client.get(url, params={"path": "blob.bin"}).json()["binary"] is True
+    client.post(f"/api/repos/calc/tasks/{done['id']}/reject", json={})
+    gone = client.get(url, params={"path": "calc.py"})
+    assert gone.status_code == 404

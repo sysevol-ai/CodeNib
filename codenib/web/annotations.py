@@ -786,6 +786,46 @@ async def get_task_diff(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+#: The most of a file ``GET .../tasks/{id}/file`` returns.
+TASK_FILE_BYTES = 2_000_000
+
+
+def _read_in_worktree(worktree: Path, path: str) -> Dict[str, Any]:
+    """A text file in a change's worktree, for reading beside the task."""
+
+    root = worktree.resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or target == root:
+        raise HTTPException(status_code=400, detail="Not a file in the worktree")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="The change deleted this file")
+    with target.open("rb") as handle:
+        data = handle.read(TASK_FILE_BYTES + 1)
+    if b"\0" in data[:8000]:
+        return {"path": path, "binary": True, "text": "", "truncated": False}
+    truncated = len(data) > TASK_FILE_BYTES
+    text = data[:TASK_FILE_BYTES].decode("utf-8", errors="replace")
+    return {"path": path, "binary": False, "text": text, "truncated": truncated}
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/file")
+async def get_task_file(
+    repo_id: str, task_id: str, request: Request, path: str
+) -> dict:
+    """A file as the change left it in its worktree."""
+
+    space = await _space(request, repo_id)
+    try:
+        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not task.worktree or not Path(task.worktree).is_dir():
+        raise HTTPException(
+            status_code=404, detail="This change no longer has a worktree"
+        )
+    return await asyncio.to_thread(_read_in_worktree, Path(task.worktree), path)
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/patch")
 async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Response:
     """The change, without discarded hunks, as a file for ``git apply``."""
