@@ -1042,13 +1042,15 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             .catch(() => undefined);
         }
       })
-      .catch((e) => live && setError(message(e)));
+      // A saved page stays up while the service is still starting.
+      .catch((e) => live && !cachedPage(path) && setError(message(e)));
     return () => {
       live = false;
     };
-    // The repository's id arrives once; refetch on page changes only.
+    // The repository's id arrives once; refetch on page changes, and once
+    // the service is up after opening on the saved copy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, pageId, d?.info?.id, call]);
+  }, [repo, pageId, d?.info?.id, call, d?.snapshot]);
 
   // The background writer finished this page: swap the earlier version out.
   const writtenNow = Boolean(page?.stale && d?.progress?.written.includes(pageId));

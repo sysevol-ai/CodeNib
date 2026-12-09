@@ -9,11 +9,13 @@
     generate: false,
     writer: r.writer || null,
     remote: r.remote || null,
-    status: "ready",
+    // startDelayMs: the service is still starting for that long, as on a cold launch.
+    status: r.startDelayMs ? "starting" : "ready",
     error: "",
     line: "",
     port: r.port,
     session: r.session,
+    startDelayMs: r.startDelayMs || 0,
   }));
   const handlers = {};
   const usage = (window.__USAGE__ = Object.assign({ enabled: false, since: null, days: {} }, window.__MOCK_USAGE__ || {}));
@@ -24,6 +26,12 @@
     days: Object.keys(usage.days).length,
   });
   const emit = (event, payload) => (handlers[event] || []).forEach((h) => h({ payload }));
+  for (const r of repos)
+    if (r.startDelayMs)
+      setTimeout(() => {
+        r.status = "ready";
+        emit("codenib://status", view(r));
+      }, r.startDelayMs);
   const view = (r) => ({
     path: r.path,
     name: r.remote || r.name,

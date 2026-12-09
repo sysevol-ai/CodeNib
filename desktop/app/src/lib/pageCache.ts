@@ -8,8 +8,36 @@ type Call = <T>(repo: string, method: string, path: string, body?: unknown) => P
 const pages = new Map<string, Page>();
 const inFlight = new Map<string, Promise<Page>>();
 
+// The latest pages also stay on disk, so the next launch opens on them
+// before the service is up.
+const SAVED = "codenib.page:";
+const ORDER = "codenib.page-order";
+const KEEP = 60;
+
+function save(path: string, page: Page) {
+  try {
+    const order = (JSON.parse(localStorage.getItem(ORDER) ?? "[]") as string[]).filter((p) => p !== path);
+    order.push(path);
+    for (const old of order.splice(0, Math.max(0, order.length - KEEP))) localStorage.removeItem(SAVED + old);
+    localStorage.setItem(SAVED + path, JSON.stringify(page));
+    localStorage.setItem(ORDER, JSON.stringify(order));
+  } catch {
+    // A full store only costs the instant open.
+  }
+}
+
 export function cachedPage(path: string): Page | undefined {
-  return pages.get(path);
+  const held = pages.get(path);
+  if (held) return held;
+  try {
+    const raw = localStorage.getItem(SAVED + path);
+    if (!raw) return undefined;
+    const page = JSON.parse(raw) as Page;
+    pages.set(path, page);
+    return page;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Fetch a page (an earlier version or a draft when it is not written yet;
@@ -20,6 +48,7 @@ export function fetchPage(call: Call, repo: string, path: string): Promise<Page>
   const request = call<Page>(repo, "GET", `${path}?stale_ok=1`)
     .then((page) => {
       pages.set(path, page);
+      save(path, page);
       return page;
     })
     .finally(() => inFlight.delete(path));
@@ -30,6 +59,7 @@ export function fetchPage(call: Call, repo: string, path: string): Promise<Page>
 /** Keep a newer copy of a page, such as one the writer just finished. */
 export function rememberPage(path: string, page: Page): void {
   pages.set(path, page);
+  save(path, page);
 }
 
 let warming: { stop: boolean } | null = null;

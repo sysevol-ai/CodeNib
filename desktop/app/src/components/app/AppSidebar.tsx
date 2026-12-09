@@ -195,7 +195,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
             {repo.status === "ready" && <RepoTasks repo={repo} />}
             {repo.status === "ready" && <CheckoutList repo={repo} />}
-            {repo.status === "ready" && d?.tree && <RepoFiles repo={repo} />}
+            {(repo.status === "ready" || d?.snapshot) && d?.tree && <RepoFiles repo={repo} />}
           </SidebarMenuSub>
         </CollapsibleContent>
       </SidebarMenuItem>

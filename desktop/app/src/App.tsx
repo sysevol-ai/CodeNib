@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
@@ -54,11 +55,18 @@ function PageScreen({
   file?: string;
   checkout?: string;
 }) {
-  const { repos, data, setPalette, go, checkouts } = useStore();
+  const { repos, data, setPalette, go, checkouts, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
+  // Shown from last time without a service yet: start it.
+  const needsStart = entry?.status === "stopped" && !!d?.snapshot;
+  useEffect(() => {
+    if (needsStart) open(repo);
+  }, [needsStart, open, repo]);
   if (!entry) return <Welcome />;
-  if (entry.status !== "ready" || !d?.tree) {
+  // The outline seen last time opens at once while the service starts.
+  const fromLastTime = entry.status !== "ready" && !!d?.tree && entry.status !== "failed";
+  if ((entry.status !== "ready" && !fromLastTime) || !d?.tree) {
     return (
       <>
         <Toolbar parts={[entry.name]} />
@@ -100,6 +108,12 @@ function PageScreen({
           <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
         )}
       </Toolbar>
+      {fromLastTime && (
+        <div className="last-time" role="status">
+          <LoaderCircle className="status-spin" />
+          Starting CodeNib for {entry.name}; this is the Wiki as you last saw it.
+        </div>
+      )}
       {showFile ? (
         <PageScroll at={`file:${file}`}>
           {worktree}

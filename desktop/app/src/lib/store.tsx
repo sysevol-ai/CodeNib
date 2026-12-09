@@ -94,6 +94,48 @@ export interface RepoData {
    * while the agent still plans the pages; the poll asks again. */
   treePartial?: boolean;
   treeAt?: number;
+  /** Shown from the last session while the service starts: the outline
+   *  and drawings only, nothing that may have changed since (notes, tasks). */
+  snapshot?: boolean;
+}
+
+const SNAPSHOT = "codenib.snapshot:";
+
+/** What a repository's window showed last time, to open on at once. */
+function saveSnapshot(path: string, d: Partial<RepoData>) {
+  try {
+    const keep: RepoData = { ...loadSnapshot(path), ...d, snapshot: true };
+    // A very large file list is not worth the space; ⌘P waits for it then.
+    if (keep.files && JSON.stringify(keep.files).length > 600_000) delete keep.files;
+    localStorage.setItem(SNAPSHOT + path, JSON.stringify(keep));
+  } catch {
+    // A full store only costs the instant open.
+  }
+}
+
+function loadSnapshot(path: string): RepoData | undefined {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT + path);
+    return raw ? (JSON.parse(raw) as RepoData) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function loadSnapshots(): Record<string, RepoData> {
+  const all: Record<string, RepoData> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(SNAPSHOT)) continue;
+      const path = key.slice(SNAPSHOT.length);
+      const d = loadSnapshot(path);
+      if (d?.tree) all[path] = d;
+    }
+  } catch {
+    // Nothing saved: open as before.
+  }
+  return all;
 }
 
 interface Store {
@@ -212,7 +254,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const overlaysRef = useRef(overlays);
   overlaysRef.current = overlays;
   const [repos, setRepos] = useState<RepoView[]>([]);
-  const [data, setData] = useState<Record<string, RepoData>>({});
+  const [data, setData] = useState<Record<string, RepoData>>(loadSnapshots);
   const [lines, setLines] = useState<Record<string, string[]>>({});
   const [view, setView] = useState<View>(savedView);
   const [adding, setAdding] = useState<Adding | null>(null);
@@ -402,8 +444,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           progressAt: Date.now(),
           error: undefined,
           loadedAt: Date.now(),
+          snapshot: false,
+          // The saved file list served until now; the live one replaces it.
+          ...(dataRef.current[path]?.snapshot ? { files: undefined } : {}),
         });
         busyTries.current.delete(path);
+        if (!tree.partial) saveSnapshot(path, { info, tree: tree.full, mapAreas: map.available ? map.areas : null, fileAreas });
       } catch (error) {
         if (isBusy(error)) {
           // Still preparing (a cold open writes the Overview first): keep
@@ -430,8 +476,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const r = await backend.api<{ files: RepoFile[] }>(path, "GET", filesPath);
         patchData(path, { files: r.files });
+        saveSnapshot(path, { files: r.files });
       } catch {
-        patchData(path, { files: [] });
+        // While the service starts the saved list stays; it is asked again then.
+        if (!dataRef.current[path]?.snapshot) patchData(path, { files: [] });
       }
     },
     [patchData],
@@ -516,9 +564,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } else if (repo.status === "failed" || repo.status === "stopped") {
         // What the stopped service said is no longer true: its notes, tasks
         // and badges come back from the next service, not from before.
+        // The outline seen last time stays on screen, marked as such.
         setData((all) => {
           const next = { ...all };
-          delete next[repo.path];
+          const saved = loadSnapshot(repo.path);
+          if (saved?.tree) next[repo.path] = saved;
+          else delete next[repo.path];
           return next;
         });
         void refreshCheckouts(repo.path);
