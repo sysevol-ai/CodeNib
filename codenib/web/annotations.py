@@ -519,6 +519,7 @@ def _pages_citing(
         listed = {page.get("id") for page in pages}
         for page in [*pages, *(d for d in docs if d.get("id") not in listed)]:
             hits = set()
+            sections: List[str] = []
             # A design's planned file the change wrote: the page it builds.
             builds = sorted(set(page.get("plans") or ()) & set(changed))
             hits.update(builds)
@@ -532,8 +533,15 @@ def _pages_citing(
                 end = citation.get("end_line") or start
                 if not start:
                     continue
+                if citation.get("type") == "doc_link" and start <= 1:
+                    # A doc naming a whole module ("requests.models") is not
+                    # about the lines that changed in it.
+                    continue
                 if any(start <= b and a <= end for a, b in spans):
                     hits.add(citation["file"])
+                    section = citation.get("section")
+                    if section and section not in sections:
+                        sections.append(str(section))
             if hits:
                 found.append(
                     {
@@ -542,6 +550,11 @@ def _pages_citing(
                         "files": sorted(hits),
                         **({"builds": builds} if builds else {}),
                         **({"doc": True} if page.get("doc") else {}),
+                        **(
+                            {"sections": sections}
+                            if page.get("doc") and sections
+                            else {}
+                        ),
                     }
                 )
         return found
