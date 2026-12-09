@@ -113,7 +113,8 @@ function RepoTasks({ repo }: { repo: RepoView }) {
           <Plus />
         </button>
       </li>
-      {shown.length === 0 && (
+      {/* Before the list arrives, say nothing rather than "none". */}
+      {shown.length === 0 && d?.notes && (
         <li className="sb-note">
           <button type="button" className="sb-link" onClick={() => setNewTask({ repo: repo.path })}>
             Start one

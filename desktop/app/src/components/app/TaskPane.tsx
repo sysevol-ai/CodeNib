@@ -29,6 +29,7 @@ import { agentName, mergedNote, taskNeed, taskTitle, type Task, type TaskEvent }
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
+import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 
@@ -410,6 +411,9 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // Merging changes the person's own checkout: the button asks once more,
   // in place, instead of a dialog.
   const [armed, setArmed] = useState(false);
+  // Until the change has been looked at, reviewing it is the main action,
+  // not merging it.
+  const reviewed = wasReviewed(taskId);
   useEffect(() => {
     if (!armed) return;
     const t = setTimeout(() => setArmed(false), 4000);
@@ -674,7 +678,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           <div className="tv-actions">
             {task.status === "needs_review" && (
               <>
-                <Button size="sm" variant="outline" onClick={() => go({ kind: "review", repo, task: task.id })}>
+                <Button
+                  size="sm"
+                  variant={reviewed ? "outline" : "default"}
+                  onClick={() => go({ kind: "review", repo, task: task.id })}
+                >
                   Review the change
                 </Button>
                 {parentTask?.status === "needs_review" && parentTask.worktree && (
@@ -695,7 +703,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 )}
                 <Button
                   size="sm"
-                  variant={parentTask?.status === "needs_review" ? "outline" : "default"}
+                  variant={parentTask?.status === "needs_review" || !reviewed ? "outline" : "default"}
                   disabled={busy}
                   onClick={() => {
                     if (!armed) return setArmed(true);

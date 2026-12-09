@@ -94,6 +94,9 @@ function rowsOf(
 
 export function InboxView() {
   const { repos, data, go, checkouts, call, reload } = useStore();
+  // A running repository whose tasks have not arrived yet: say nothing
+  // rather than "nothing".
+  const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
   const rows = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
@@ -180,7 +183,9 @@ export function InboxView() {
             Inbox.{" "}
             <span className="two-tone">
               {rows.length === 0 && threadsWaiting === 0
-                ? "Nothing yet."
+                ? loading
+                  ? ""
+                  : "Nothing yet."
                 : `${count("needs")} need you, ${count("working")} working.`}
             </span>
           </h1>
@@ -196,7 +201,9 @@ export function InboxView() {
           </TabsList>
         </div>
         <p className="inbox-sub">
-          {rows.length === 0
+          {rows.length === 0 && loading
+            ? ""
+            : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
             : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
         </p>
