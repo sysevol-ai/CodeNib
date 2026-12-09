@@ -559,15 +559,26 @@ def _launch(space: Space, task_id: str, agent: Any) -> bool:
             _running.add(task_id)
             _waiting.setdefault(line, []).append((task_id, agent))
             return False
-    _start(space, task_id, agent)
+        # Take the slot with the check, so two requests at once cannot both
+        # find the repository idle and both start.
+        _running.add(task_id)
+        _busy[line] = _busy.get(line, 0) + 1
+    _start(space, task_id, agent, reserved=True)
     return True
 
 
 def _start(
-    space: Space, task_id: str, agent: Any, message: Optional[str] = None
+    space: Space,
+    task_id: str,
+    agent: Any,
+    message: Optional[str] = None,
+    reserved: bool = False,
 ) -> None:
     """Run the task, or continue it with ``message``, on a thread of its own;
-    when it ends, the next task waiting in its repository starts."""
+    when it ends, the next task waiting in its repository starts.
+
+    ``reserved``: the caller already counted this task in ``_busy``.
+    """
 
     assert _access is not None
     access = _access
@@ -606,17 +617,20 @@ def _start(
                 _running.discard(task_id)
                 waiting = _waiting.get(line) or []
                 following = waiting.pop(0) if waiting else None
-                _busy[line] = max(0, _busy.get(line, 0) - 1)
-                if not _busy[line]:
-                    del _busy[line]
                 if not waiting:
                     _waiting.pop(line, None)
+                # The next task takes over this slot; only an idle queue frees it.
+                if following is None:
+                    _busy[line] = max(0, _busy.get(line, 0) - 1)
+                    if not _busy[line]:
+                        del _busy[line]
             if following is not None:
-                _start(space, *following)
+                _start(space, *following, reserved=True)
 
     with _running_lock:
         _running.add(task_id)
-        _busy[line] = _busy.get(line, 0) + 1
+        if not reserved:
+            _busy[line] = _busy.get(line, 0) + 1
     threading.Thread(target=work, name=f"codenib-task-{task_id}", daemon=True).start()
 
 

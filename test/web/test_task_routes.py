@@ -541,3 +541,34 @@ def test_a_running_change_can_be_stopped(
     assert done["status"] == "failed" and done["error"] == "stopped by you"
     missing = client.post("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/stop")
     assert missing.status_code == 404
+
+
+def test_two_launches_at_once_cannot_both_find_the_repository_idle(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from codenib.web import annotations as routes
+
+    monkeypatch.setenv("CODENIB_TASK_PARALLEL", "1")
+    monkeypatch.setattr(routes, "_busy", {})
+    monkeypatch.setattr(routes, "_waiting", {})
+    monkeypatch.setattr(routes, "_running", set())
+    held, started = threading.Event(), []
+
+    def start(space, task_id, agent, message=None, reserved=False):
+        started.append((task_id, reserved))
+        held.wait(5)  # the first launch is still between its check and its run
+
+    monkeypatch.setattr(routes, "_start", start)
+    space = SimpleNamespace(repo="/repo", state=None, hosted=False)
+    first = threading.Thread(target=routes._launch, args=(space, "A", None))
+    first.start()
+    while not started:
+        pass
+    try:
+        assert routes._launch(space, "B", None) is False
+        assert [t for t, _ in routes._waiting[routes._line(space)]] == ["B"]
+    finally:
+        held.set()
+        first.join(5)
+    assert started == [("A", True)]
