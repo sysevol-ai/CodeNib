@@ -13,7 +13,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ._lazy import exported_dir, load_export
-from ._version import __version__
 
 if TYPE_CHECKING:  # pragma: no cover - imported only by static analyzers
     from codenib._captured_directory import PublishedWorkspaceReceiptOwner
@@ -32,6 +31,7 @@ if TYPE_CHECKING:  # pragma: no cover - imported only by static analyzers
     from codenib.search import CodeSearchEngine
 
 _EXPORTS = {
+    "__version__": ("codenib._version", "__version__"),
     "PublishedWorkspaceReceiptOwner": (
         "codenib._captured_directory",
         "PublishedWorkspaceReceiptOwner",
