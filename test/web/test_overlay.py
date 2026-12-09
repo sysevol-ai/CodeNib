@@ -210,8 +210,21 @@ def test_a_change_reaches_the_docs_that_link_to_its_lines(
         "id": "doc--docs-guide",
         "title": "Guide",
         "citations": [
-            {"file": "linkrot/scanner.py", "start_line": 40, "end_line": 60},
-            {"file": "linkrot/model.py", "start_line": 1, "end_line": 9},
+            {
+                "file": "linkrot/scanner.py",
+                "start_line": 40,
+                "end_line": 60,
+                "type": "doc_link",
+                "section": "scanning",
+            },
+            # The whole module, named: any edit to it would reach the doc.
+            {
+                "file": "linkrot/scanner.py",
+                "start_line": 1,
+                "end_line": 300,
+                "type": "doc_link",
+                "section": "overview",
+            },
         ],
     }
     monkeypatch.setattr(
@@ -234,6 +247,7 @@ def test_a_change_reaches_the_docs_that_link_to_its_lines(
             "title": "Guide",
             "files": ["linkrot/scanner.py"],
             "doc": True,
+            "sections": ["scanning"],
         }
     ]
     assert missed == []

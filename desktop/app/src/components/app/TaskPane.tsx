@@ -547,7 +547,13 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         call(repo, "POST", `${base}/messages`, {
           text:
             "Also bring these docs in line with your change, in this worktree: " +
-            staleDocs.map((p) => `${p.path} (it links to ${(p.files ?? []).join(", ")})`).join("; ") +
+            staleDocs
+              .map((p) =>
+                p.sections?.length
+                  ? `${p.path} (its ${p.sections.map((s) => `"${s}"`).join(", ")} ${p.sections.length === 1 ? "section links" : "sections link"} to ${(p.files ?? []).join(", ")})`
+                  : `${p.path} (it links to ${(p.files ?? []).join(", ")})`,
+              )
+              .join("; ") +
             ". Change only what your change made wrong; keep the rest as it is written.",
         }),
       `${agentName(task.agent)} is updating the docs`,
@@ -993,7 +999,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                       type="button"
                       className="tv-file"
                       onClick={() => go({ kind: "page", repo, page: p.id })}
-                      title={`${p.path} links to ${(p.files ?? []).join(", ")}, which this change edits`}
+                      title={`${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}, which this change edits`}
                     >
                       <span className="mono tv-path">{p.path}</span>
                       <span className="tv-count">{changedPaths.has(p.path) ? "updated" : "may be stale"}</span>
