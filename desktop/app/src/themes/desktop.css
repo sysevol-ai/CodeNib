@@ -3969,3 +3969,25 @@ mark.match {
   text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent);
   text-underline-offset: 3px;
 }
+
+/* Small icon buttons keep their look but take a click a few pixels around. */
+.co-add,
+[data-sidebar="menu-action"],
+.fe-find button,
+.tv-turn button {
+  position: relative;
+}
+
+.co-add::after,
+[data-sidebar="menu-action"]::after,
+.fe-find button::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* A merge waiting for its second click. */
+[data-armed="yes"] {
+  outline: 2px solid color-mix(in oklch, var(--primary) 55%, transparent);
+  outline-offset: 1px;
+}

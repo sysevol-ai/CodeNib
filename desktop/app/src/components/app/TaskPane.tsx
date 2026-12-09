@@ -405,6 +405,16 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // A message just sent shows at once, before the service records it.
+  const [pending, setPending] = useState<string | null>(null);
+  // Merging changes the person's own checkout: the button asks once more,
+  // in place, instead of a dialog.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
   const source = checkouts[repo]?.find((c) => c.kind === "source");
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   // Like a changes panel: everything the task changed, or only its last turn.
@@ -447,13 +457,25 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
-  const send = () =>
-    act(async () => {
-      const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
-      await call(repo, "POST", `${base}/messages`, { text: quoted + text });
-      setText("");
-      setQuote("");
-    }, `Sent to ${agentName(task.agent)}`);
+  const send = async () => {
+    const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
+    const message = quoted + text;
+    const was = { text, quote };
+    setPending(message);
+    setText("");
+    setQuote("");
+    const ok = await act(() => call(repo, "POST", `${base}/messages`, { text: message }), `Sent to ${agentName(task.agent)}`);
+    if (!ok) {
+      // Give the words back to edit and send again.
+      setText(was.text);
+      setQuote(was.quote);
+    }
+    setPending(null);
+  };
+  const shownEvents =
+    pending && !events.some((e) => e.kind === "you" && e.text === pending)
+      ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
+      : events;
 
   return (
     <section
@@ -513,7 +535,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         >
           <StepList
             className="tv-events"
-            events={events}
+            events={shownEvents}
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading the request`}
@@ -675,15 +697,19 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   size="sm"
                   variant={parentTask?.status === "needs_review" ? "outline" : "default"}
                   disabled={busy}
-                  onClick={() =>
+                  onClick={() => {
+                    if (!armed) return setArmed(true);
+                    setArmed(false);
                     void act(
                       () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
                       mergedNote(task, source?.branch),
-                    )
-                  }
+                    );
+                  }}
+                  aria-live="polite"
+                  data-armed={armed ? "yes" : undefined}
                 >
                   <GitMerge />
-                  Merge into {source?.branch ?? "main checkout"}
+                  {armed ? `Click again to merge into ${source?.branch ?? "main"}` : `Merge into ${source?.branch ?? "main checkout"}`}
                 </Button>
                 <Button
                   size="sm"

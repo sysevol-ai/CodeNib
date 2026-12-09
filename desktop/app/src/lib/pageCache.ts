@@ -88,3 +88,20 @@ export function warmPages(call: Call, repo: string, paths: string[]): () => void
     run.stop = true;
   };
 }
+
+const hoverTimers = new Map<string, number>();
+
+/** Fetch a page the pointer rests on (120 ms, so passing over a list costs
+ *  nothing), so the click that follows opens it at once. */
+export function prefetchOnHover(call: Call, repo: string, path: string | null): () => void {
+  if (!path || pages.has(path) || inFlight.has(path)) return () => {};
+  const timer = window.setTimeout(() => {
+    hoverTimers.delete(path);
+    void fetchPage(call, repo, path).catch(() => {});
+  }, 120);
+  hoverTimers.set(path, timer);
+  return () => {
+    window.clearTimeout(timer);
+    hoverTimers.delete(path);
+  };
+}

@@ -27,6 +27,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { agentName, flattenPages, taskNeed, taskTitle } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { prefetchOnHover } from "@/lib/pageCache";
 import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
 
@@ -279,6 +280,7 @@ export function CommandPalette() {
                 key={p.id}
                 value={`page ${p.id}`}
                 onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}
+                onPointerEnter={() => prefetchOnHover(call, here, repoPath(d, `/wiki/${encodeURIComponent(p.id)}`))}
               >
                 <FileText />
                 <span>
