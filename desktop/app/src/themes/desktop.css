@@ -3003,8 +3003,19 @@ button.sb-service:hover {
   transform: none;
 }
 
+/* The main action and a switch that is on: a soft fill, not a white block. */
 :is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"][data-variant="default"] {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--ink) 10%, transparent);
+  color: var(--ink);
   box-shadow: none;
+  transform: none;
+}
+
+:is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"][data-variant="default"]:hover {
+  background: color-mix(in oklab, var(--ink) 16%, transparent);
+  box-shadow: none;
+  transform: none;
 }
 
 .blame-bar {
