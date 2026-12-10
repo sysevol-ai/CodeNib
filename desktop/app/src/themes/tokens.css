@@ -38,7 +38,7 @@
   --sink: 2px;
   --code-bg: #f3f5f8;
   --code-hl: rgba(29, 79, 216, 0.07);
-  --radius: 8px;
+  --radius: 4px;
   --background: #fbfcfd;
   --foreground: #16191e;
   --card: #fbfcfd;
@@ -110,7 +110,7 @@
     --sink: 0px;
     --code-bg: #17181b;
     --code-hl: rgba(138, 180, 248, 0.10);
-    --radius: 8px;
+    --radius: 4px;
     --background: #121315;
     --foreground: #e8eaed;
     --card: #1a1b1e;
@@ -183,7 +183,7 @@
   --sink: 0px;
   --code-bg: #17181b;
   --code-hl: rgba(138, 180, 248, 0.10);
-  --radius: 8px;
+  --radius: 4px;
   --background: #121315;
   --foreground: #e8eaed;
   --card: #1a1b1e;
