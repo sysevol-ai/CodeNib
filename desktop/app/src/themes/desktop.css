@@ -2614,11 +2614,10 @@ button.sb-service:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--sheet);
+  margin: 0 0 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--paper, var(--background));
 }
 .file-ask-what {
   font-size: 13px;
@@ -2974,6 +2973,28 @@ button.sb-service:hover {
 }
 
 /* ---------- blame: who last changed each line of a file ---------- */
+/* Tools over a file (ask, edit, who changed it, the editor's own) are quiet
+   until pointed at, as an editor's toolbar: no frame, no shadow, a fill on
+   hover. The one filled button stays the main action. */
+:is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  color: var(--ink-2, var(--ink));
+}
+
+:is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):hover {
+  background: var(--hover);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+
+:is(.file-ask, .blame-bar, .fe-actions) [data-slot="button"][data-variant="default"] {
+  box-shadow: none;
+}
+
 .blame-bar {
   display: flex;
   flex-wrap: wrap;
