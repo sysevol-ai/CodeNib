@@ -1538,7 +1538,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 10] = [
+const MENU_ACTIONS: [&str; 14] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1548,6 +1548,10 @@ const MENU_ACTIONS: [&str; 10] = [
     "go-back",
     "go-forward",
     "toggle-sidebar",
+    "zoom-in",
+    "zoom-out",
+    "zoom-reset",
+    "toggle-look",
     "shortcuts",
 ];
 
@@ -1611,10 +1615,31 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             .find(|submenu| submenu.text().is_ok_and(|text| text == name))
             .cloned()
     };
-    let sidebar = item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?;
+    // View: the window's own keys for text size and the look, listed as
+    // an editor lists them.
+    let view_items = [
+        item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?,
+        item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
+        item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
+        item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
+        MenuItem::with_id(app, "toggle-look", "Toggle Light/Dark", true, None::<&str>)?,
+    ];
+    let line = PredefinedMenuItem::separator(app)?;
+    let line2 = PredefinedMenuItem::separator(app)?;
+    let line3 = PredefinedMenuItem::separator(app)?;
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 8] = [
+        &view_items[0],
+        &line,
+        &view_items[1],
+        &view_items[2],
+        &view_items[3],
+        &line2,
+        &view_items[4],
+        &line3,
+    ];
     match named("View") {
-        Some(view) => view.prepend(&sidebar)?,
-        None => menu.append(&Submenu::with_items(app, "View", true, &[&sidebar])?)?,
+        Some(view) => view.prepend_items(&ordered)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..7])?)?,
     }
     let at = submenus
         .iter()

@@ -1,19 +1,57 @@
 import { useEffect, useState } from "react";
 
-/** Light or dark, following the system as the app always does. It lands on
- *  <html> as .light or .dark so portalled menus and dialogs follow it too. */
-export function useSystemMode(): "light" | "dark" {
+type Mode = "light" | "dark";
+const KEY = "codenib.look";
+const CHANGED = "codenib:look";
+
+/** Light or dark as the person last chose it, if they did. */
+function chosen(): Mode | null {
+  try {
+    const value = localStorage.getItem(KEY);
+    return value === "light" || value === "dark" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Light or dark: the system's, unless the person switched it (View ▸ Toggle
+ *  Light/Dark, kept between launches). It lands on <html> as .light or .dark
+ *  so portalled menus and dialogs follow it too. */
+export function useSystemMode(): Mode {
   const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const [mode, setMode] = useState<"light" | "dark">(media.matches ? "dark" : "light");
+  const [system, setSystem] = useState<Mode>(media.matches ? "dark" : "light");
+  const [pick, setPick] = useState<Mode | null>(chosen);
   useEffect(() => {
-    const update = () => setMode(media.matches ? "dark" : "light");
+    const update = () => setSystem(media.matches ? "dark" : "light");
+    const picked = () => setPick(chosen());
     media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
+    window.addEventListener(CHANGED, picked);
+    return () => {
+      media.removeEventListener("change", update);
+      window.removeEventListener(CHANGED, picked);
+    };
   }, [media]);
+  const mode = pick ?? system;
   useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", mode === "dark");
     root.classList.toggle("light", mode === "light");
   }, [mode]);
   return mode;
+}
+
+/** Switch to the other look; the one switched to. Switching back to the
+ *  system's own look follows the system again. */
+export function toggleLook(): Mode {
+  const now: Mode = document.documentElement.classList.contains("dark") ? "dark" : "light";
+  const next: Mode = now === "dark" ? "light" : "dark";
+  const system: Mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  try {
+    if (next === system) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY, next);
+  } catch {
+    // Only the next launch's look depends on it.
+  }
+  window.dispatchEvent(new Event(CHANGED));
+  return next;
 }

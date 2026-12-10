@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  SunMoon,
   TextSearch,
   Braces,
   ArrowRight,
@@ -32,6 +33,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { useWikiPages } from "@/lib/wikiPages";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
+import { toggleLook } from "@/lib/look";
 import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
 
@@ -193,6 +195,13 @@ export function CommandPalette() {
       icon: <PanelLeft />,
       keys: ["⌘", "\\"],
       run: () => window.dispatchEvent(new Event("codenib:toggle-sidebar")),
+    },
+    {
+      id: "look",
+      title: "Toggle light/dark",
+      words: "theme dark light mode appearance",
+      icon: <SunMoon />,
+      run: () => void toggleLook(),
     },
     {
       id: "shortcuts",
