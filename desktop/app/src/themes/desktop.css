@@ -4902,3 +4902,18 @@ mark.match {
   background-color: #f59e0b;
   color: #111;
 }
+
+/* The path bar's parts can be chosen, quietly: a fill on hover only. */
+.crumb-pick {
+  padding: 2px 5px;
+  margin: 0 -1px;
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.crumb-pick:hover {
+  background: var(--hover);
+  color: var(--ink);
+}

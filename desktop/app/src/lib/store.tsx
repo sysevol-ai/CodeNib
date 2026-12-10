@@ -212,6 +212,8 @@ export interface Palette {
   open: boolean;
   ask?: string;
   mode?: "files";
+  /** Words to start with, as a folder from the path bar ("src/requests/"). */
+  query?: string;
 }
 
 export const ADD_TAB_KEY = "codenib.add-tab";
