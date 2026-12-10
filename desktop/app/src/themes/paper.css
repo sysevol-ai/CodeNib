@@ -71,6 +71,13 @@
   outline: none !important;
 }
 
+/* A field being typed in shows it with a thin accent edge on its own border,
+   as an editor's inputs do, not the offset ink ring buttons get. */
+:is(input:not([type="checkbox"]):not([type="radio"]), textarea):focus-visible {
+  outline: 1px solid var(--nib-line) !important;
+  outline-offset: -1px !important;
+}
+
 /* A comment typed in the editor sits in its own strip, whose caret shows
    where typing goes: no ring inside it. */
 .fe-comment textarea:focus-visible {
