@@ -204,10 +204,10 @@
 
 .app-sidebar [data-sidebar="menu-button"][data-active="true"],
 .app-sidebar [data-sidebar="menu-sub-button"][data-active="true"] {
-  background: var(--sheet);
+  /* The open item is a filled row, as in an editor's file list: no frame. */
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
   color: var(--ink);
   font-weight: 550;
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .app-sidebar [data-sidebar="menu-button"] svg,
