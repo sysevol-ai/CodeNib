@@ -6,7 +6,10 @@ SPDX-License-Identifier: Apache-2.0
 <!-- mcp-name: ai.codenib/codenib -->
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/codenib_logo.svg" alt="CodeNib" width="440">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/codenib_logo_dark.svg">
+    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/codenib_logo.svg" alt="CodeNib" width="440">
+  </picture>
   <h1>Understand unfamiliar code with evidence.</h1>
   <p>
     Read a Wiki of how a repository works, follow its call paths on a map,

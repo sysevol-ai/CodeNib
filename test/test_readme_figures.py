@@ -36,7 +36,7 @@ def test_each_drawn_figure_ships_in_both_themes_and_is_used() -> None:
 
 
 def test_each_picture_follows_the_reader_theme() -> None:
-    themed = [picture for picture in PICTURES if ".svg" in picture]
+    themed = [picture for picture in PICTURES if re.search(r"readme/.*\.svg", picture)]
     assert len(themed) == len(DRAWN) / 2
     for picture in themed:
         dark = re.search(
@@ -62,6 +62,18 @@ def test_drawn_figure_is_readable_at_the_column_width(path: Path) -> None:
     # No surface of its own: the figure sits on the reader's page.
     assert not re.search(r'<rect width="\d+" height="\d+" fill=', svg)
     assert "@font-face" in svg
+
+
+def test_the_logo_is_readable_in_both_themes() -> None:
+    assert (
+        '<source media="(prefers-color-scheme: dark)" '
+        f'srcset="{RAW}assets/codenib_logo_dark.svg">' in README
+    )
+    assert f'<img src="{RAW}assets/codenib_logo.svg"' in README
+    # The same drawing, with the letters lightened for a dark page.
+    light = (ROOT / "assets/codenib_logo.svg").read_text(encoding="utf-8")
+    dark = (ROOT / "assets/codenib_logo_dark.svg").read_text(encoding="utf-8")
+    assert dark == light.replace("#25292C", "#E8EAED") != light
 
 
 def test_each_moving_image_has_a_still_one() -> None:
