@@ -1538,7 +1538,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 20] = [
+const MENU_ACTIONS: [&str; 23] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1549,6 +1549,9 @@ const MENU_ACTIONS: [&str; 20] = [
     "go-forward",
     "previous-task",
     "next-task",
+    "pin-task",
+    "archive-task",
+    "tag-task",
     "toggle-sidebar",
     "zoom-in",
     "zoom-out",
@@ -1611,6 +1614,10 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &item("previous-task", "Previous Task", "Alt+CmdOrCtrl+Up")?,
             &item("next-task", "Next Task", "Alt+CmdOrCtrl+Down")?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "pin-task", "Pin or Unpin Task", true, None::<&str>)?,
+            &MenuItem::with_id(app, "tag-task", "Tag Task…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "archive-task", "Archive Task", true, None::<&str>)?,
         ],
     )?;
     let submenus: Vec<Submenu<_>> = menu

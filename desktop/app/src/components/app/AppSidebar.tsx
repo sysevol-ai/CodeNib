@@ -1,5 +1,5 @@
 import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties, type UIEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -199,6 +199,28 @@ function RepoThreads({ repo }: { repo: RepoView }) {
       action: { label: "Undo", onClick: () => change((m) => ({ ...m, archived: m.archived.filter((x) => x !== t.id) })) },
     });
   };
+  // File ▸ Pin Task, Archive Task and Tag Task act on the task in view,
+  // as Delta's thread commands do.
+  const actOn = useRef({ all, current, marks, change, archive, setTagging });
+  actOn.current = { all, current, marks, change, archive, setTagging };
+  useEffect(() => {
+    const onAction = (e: Event) => {
+      const { all, current, marks, change, archive, setTagging } = actOn.current;
+      const t = current ? all.find((x) => x.id === current) : undefined;
+      if (!t) return;
+      const id = (e as CustomEvent<string>).detail;
+      if (id === "pin-task") {
+        const pinned = marks.pinned.includes(t.id);
+        change((m) => ({ ...m, pinned: pinned ? m.pinned.filter((x) => x !== t.id) : [...m.pinned, t.id] }));
+        toast(pinned ? "Unpinned" : "Pinned to the top", { id: "pin", duration: 1500 });
+      } else if (id === "archive-task") {
+        if (ended(t)) archive(t);
+        else toast("A task can be archived once it ends", { id: "archive", duration: 2000 });
+      } else if (id === "tag-task") setTagging(t);
+    };
+    window.addEventListener("codenib:task-action", onAction);
+    return () => window.removeEventListener("codenib:task-action", onAction);
+  }, []);
   return (
     <>
       {live && all.length === 0 && (
