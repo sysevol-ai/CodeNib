@@ -1,4 +1,5 @@
 import {
+  AlignVerticalJustifyCenter,
   ArrowLeft,
   SunMoon,
   TextSearch,
@@ -33,7 +34,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { useWikiPages } from "@/lib/wikiPages";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
-import { toggleLook } from "@/lib/look";
+import { toggleLook, toggleTypewriter } from "@/lib/look";
 import { Marked } from "./Marked";
 import { StatusMark } from "./StatusMark";
 
@@ -213,6 +214,13 @@ export function CommandPalette() {
       words: "theme dark light mode appearance",
       icon: <SunMoon />,
       run: () => void toggleLook(),
+    },
+    {
+      id: "typewriter",
+      title: "Typewriter scrolling in the editor",
+      words: "center centre cursor line middle scroll",
+      icon: <AlignVerticalJustifyCenter />,
+      run: toggleTypewriter,
     },
     {
       id: "shortcuts",

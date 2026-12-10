@@ -24,7 +24,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { toggleLook, useSystemMode } from "@/lib/look";
+import { toggleLook, toggleTypewriter, useSystemMode } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
@@ -339,6 +339,7 @@ function Shell() {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       } else if (id === "toggle-look") toggleLook();
+      else if (id === "typewriter") toggleTypewriter();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
       else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
         window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));

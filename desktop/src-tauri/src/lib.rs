@@ -1538,7 +1538,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 23] = [
+const MENU_ACTIONS: [&str; 24] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1557,6 +1557,7 @@ const MENU_ACTIONS: [&str; 23] = [
     "zoom-out",
     "zoom-reset",
     "toggle-look",
+    "typewriter",
     "find",
     "find-next",
     "find-previous",
@@ -1639,11 +1640,12 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
         MenuItem::with_id(app, "toggle-look", "Toggle Light/Dark", true, None::<&str>)?,
+        MenuItem::with_id(app, "typewriter", "Typewriter Scrolling", true, None::<&str>)?,
     ];
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
     let line3 = PredefinedMenuItem::separator(app)?;
-    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 8] = [
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 9] = [
         &view_items[0],
         &line,
         &view_items[1],
@@ -1651,11 +1653,12 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         &view_items[3],
         &line2,
         &view_items[4],
+        &view_items[5],
         &line3,
     ];
     match named("View") {
         Some(view) => view.prepend_items(&ordered)?,
-        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..7])?)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..8])?)?,
     }
     let at = submenus
         .iter()

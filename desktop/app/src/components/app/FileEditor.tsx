@@ -29,7 +29,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { AlignVerticalJustifyCenter, MessageSquarePlus, MessageSquareText, NotebookPen, PencilLine, Save, Send, X } from "lucide-react";
+import { MessageSquarePlus, MessageSquareText, NotebookPen, PencilLine, Save, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -642,6 +642,22 @@ export function FileEditor({
     stopCommenting: () => setMode(false),
     sendComments: () => void sendComments("change"),
   };
+  // View ▸ Typewriter Scrolling and ⌘K switch it, as Delta lists its cursor
+  // position in View rather than on the editor's bar.
+  useEffect(() => {
+    const flip = () => {
+      setCentred((x) => {
+        toast(x ? "Typewriter scrolling off" : "Typewriter scrolling on: the line you type on stays in the middle", {
+          id: "typewriter",
+          duration: 1800,
+        });
+        return !x;
+      });
+      view.current?.focus();
+    };
+    window.addEventListener("codenib:typewriter", flip);
+    return () => window.removeEventListener("codenib:typewriter", flip);
+  }, []);
   useEffect(() => {
     view.current?.dispatch({ effects: centring.current.reconfigure(centred ? typewriter : []) });
     try {
@@ -687,21 +703,6 @@ export function FileEditor({
           >
             <MessageSquarePlus /> Comment
           </Button>
-        )}
-        {!commenting && (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="fe-toggle"
-          aria-pressed={centred}
-          title="Keep the line you type on in the middle"
-          onClick={() => {
-            setCentred((x) => !x);
-            view.current?.focus();
-          }}
-        >
-          <AlignVerticalJustifyCenter /> Typewriter
-        </Button>
         )}
         <span className="fe-actions">
           {commenting && commentLines.length > 0 && (
