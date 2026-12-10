@@ -61,7 +61,7 @@ try {
   const clip = { x: 0, y: 0, width: WIDTH, height: MAP_HEIGHT };
   // Start on the whole path, the moment the replay holds before it repeats.
   const says = (text) =>
-    map.waitForFunction((t) => document.querySelector(".nf-caption")?.textContent.includes(t), text, { timeout: 60000 });
+    map.waitForFunction((t) => document.querySelector(".nf-says > p")?.textContent.includes(t), text, { timeout: 60000 });
   await says("Step\u00a06");
   await says("steps traced");
   await map.clock.pauseAt(new Date((await map.evaluate(() => Date.now())) + 200));

@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { FieldEngine, type FieldScene, type PlacedArea, type Rect, type RouteState } from "@/lib/pointField";
+import { FieldEngine, type FieldScene, type FieldStop, type PlacedArea, type Rect, type RouteState } from "@/lib/pointField";
 import { planLabels } from "@/lib/pointFieldLabels";
 import "./WikiField.css";
 
@@ -24,6 +24,50 @@ export interface WikiFieldProps {
   onPickArea?: (areaId: string) => void;
   /** The area of the page being read, lit while nothing is pointed at. */
   focus?: string | null;
+}
+
+/** What the map says under it: the stop the replay is at, or the whole path. */
+function Caption({ scene, stop }: { scene: FieldScene; stop: FieldStop | null }) {
+  const role = scene.routeKind === "architecture";
+  const first = scene.stops[0];
+  const last = scene.stops[scene.stops.length - 1];
+  if (stop && role) {
+    return (
+      <>
+        <b>{stop.label}</b> Role&nbsp;{stop.index}&nbsp;of&nbsp;{scene.total} in the Overview&apos;s architecture
+      </>
+    );
+  }
+  if (stop) {
+    return (
+      <>
+        <code>{stop.label}</code> Step&nbsp;{stop.index}&nbsp;of&nbsp;{scene.total}
+        {stop.place ? (
+          <>
+            {" · "}
+            <code>{stop.place}</code>
+          </>
+        ) : null}
+      </>
+    );
+  }
+  if (first && last && role) {
+    return (
+      <>
+        From <b>{first.label}</b> to <b>{last.label}</b>, {scene.stops.length}&nbsp;of&nbsp;{scene.total}&nbsp;roles the
+        Overview&apos;s architecture names
+      </>
+    );
+  }
+  if (first && last) {
+    return (
+      <>
+        From <code>{first.label}</code> to <code>{last.label}</code>, {scene.stops.length}&nbsp;of&nbsp;{scene.total}
+        &nbsp;steps traced in the code index
+      </>
+    );
+  }
+  return <>Areas joined by the references the code index recorded</>;
 }
 
 /**
@@ -110,8 +154,6 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
   const stops = scene?.stops ?? [];
   const stop = route && route.at >= 0 ? stops[route.at] : null;
   const role = scene?.routeKind === "architecture";
-  const first = stops[0];
-  const last = stops[stops.length - 1];
   // The step's tag goes beside its point on whichever side leaves every shown
   // area name readable: right, then left, below, above.
   const tagKey = scene && stop && route && !route.moving ? `${scene.key}:${route.at}:${route.x}:${route.y}` : "";
@@ -208,35 +250,18 @@ export default function WikiField({ scene, layout, areaHref, top, placeholder, o
             {!scene && placeholder ? <div className="nf-placeholder">{placeholder}</div> : null}
           </div>
           <div className="nf-caption" aria-live="polite">
-            {!scene ? (
-              <p>&nbsp;</p>
-            ) : stop && role ? (
-              <p>
-                <b>{stop.label}</b> Role&nbsp;{stop.index}&nbsp;of&nbsp;{scene.total} in the Overview&apos;s architecture
-              </p>
-            ) : stop ? (
-              <p>
-                <code>{stop.label}</code> Step&nbsp;{stop.index}&nbsp;of&nbsp;{scene.total}
-                {stop.place ? (
-                  <>
-                    {" · "}
-                    <code>{stop.place}</code>
-                  </>
-                ) : null}
-              </p>
-            ) : first && last && role ? (
-              <p>
-                From <b>{first.label}</b> to <b>{last.label}</b>, {stops.length}&nbsp;of&nbsp;{scene.total}&nbsp;roles
-                the Overview&apos;s architecture names
-              </p>
-            ) : first && last ? (
-              <p>
-                From <code>{first.label}</code> to <code>{last.label}</code>, {stops.length}&nbsp;of&nbsp;
-                {scene.total}&nbsp;steps traced in the code index
-              </p>
-            ) : (
-              <p>Areas joined by the references the code index recorded</p>
-            )}
+            <div className="nf-says">
+              <p>{scene ? <Caption scene={scene} stop={stop} /> : "\u00a0"}</p>
+              {/* Every line the replay will show, unseen, so the tallest one sets
+                  the height and the map above never moves as they change. */}
+              {scene && stops.length
+                ? [null, ...stops].map((line, i) => (
+                    <p key={i} className="nf-spare" aria-hidden="true">
+                      <Caption scene={scene} stop={line} />
+                    </p>
+                  ))
+                : null}
+            </div>
             {scene ? (
               <p className="nf-legend">
                 {unit === 0
