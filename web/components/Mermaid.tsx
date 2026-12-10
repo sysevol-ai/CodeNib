@@ -84,9 +84,14 @@ export function mermaidConfig(dark: boolean) {
     darkMode: dark,
     themeVariables: themeVariables(),
     securityLevel: "strict" as const,
-    // Mermaid 11 reads the top-level flag; the flowchart-scoped one alone
-    // still emits HTML labels inside <foreignObject>, which the sanitizer
-    // above deletes, leaving every node box empty.
+    // Mermaid 12 defaults to the ELK layout and the "neo" look, which re-lay
+    // out and recolour every flow; keep the dagre layout and classic look the
+    // diagrams were designed with.
+    layout: "dagre",
+    look: "classic" as const,
+    // Mermaid reads the top-level flag; the flowchart-scoped one alone still
+    // emits HTML labels inside <foreignObject>, which the sanitizer above
+    // deletes, leaving every node box empty.
     htmlLabels: false,
     // Symbol names are single tokens; wrapping splits them mid-name.
     flowchart: { htmlLabels: false, wrappingWidth: 360 },
