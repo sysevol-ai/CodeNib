@@ -120,6 +120,17 @@ export function CommandPalette() {
   useEffect(() => {
     if (palette.open && here && !d?.files) void loadFiles(here);
   }, [palette.open, here, d?.files, loadFiles]);
+  // Opened from the path bar: start from the folder clicked.
+  useEffect(() => {
+    if (!palette.open || !palette.query) return;
+    setQuery(palette.query);
+    // The caret after the folder, so typing narrows it instead of replacing it.
+    const at = palette.query.length;
+    const frame = window.requestAnimationFrame(() =>
+      window.setTimeout(() => document.querySelector<HTMLInputElement>("[cmdk-input]")?.setSelectionRange(at, at), 0),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [palette.open, palette.query]);
 
   const close = () => {
     setPalette({ open: false });

@@ -4,13 +4,25 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-export function Crumbs({ parts }: { parts: string[] }) {
+/** Where the view is. With *onPick*, each part is a button, as an editor's
+ *  path bar is: the caller says what choosing one opens. */
+export function Crumbs({ parts, onPick }: { parts: string[]; onPick?: (index: number) => void }) {
   return (
     <nav className="crumbs" aria-label="Where you are">
       {parts.map((p, i) => (
         <span key={`${i}-${p}`} className="crumb">
           {i > 0 && <ChevronRight className="crumb-sep" aria-hidden="true" />}
-          <span className={i === parts.length - 1 ? "crumb-here" : undefined}>{p}</span>
+          {onPick ? (
+            <button
+              type="button"
+              className={cn("crumb-pick", i === parts.length - 1 && "crumb-here")}
+              onClick={() => onPick(i)}
+            >
+              {p}
+            </button>
+          ) : (
+            <span className={i === parts.length - 1 ? "crumb-here" : undefined}>{p}</span>
+          )}
         </span>
       ))}
     </nav>
@@ -49,10 +61,20 @@ export function ModeSwitch({ mode, modes, go }: { mode: Mode; modes: Mode[]; go:
   );
 }
 
-export function Toolbar({ parts, children, onAsk }: { parts: string[]; children?: ReactNode; onAsk?: () => void }) {
+export function Toolbar({
+  parts,
+  children,
+  onAsk,
+  onCrumb,
+}: {
+  parts: string[];
+  children?: ReactNode;
+  onAsk?: () => void;
+  onCrumb?: (index: number) => void;
+}) {
   return (
     <header className="toolbar" data-tauri-drag-region>
-      <Crumbs parts={parts} />
+      <Crumbs parts={parts} onPick={onCrumb} />
       <div className="toolbar-tools">
         {children}
         {onAsk && (

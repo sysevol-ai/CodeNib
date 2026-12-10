@@ -95,9 +95,23 @@ function PageScreen({
       : mode === "map"
         ? [...head, ...(isDoc || pageId === "overview" ? [] : [title]), "Architecture"]
         : [...head, title];
+  // The path bar, as an editor's: the repository opens its page; a folder,
+  // or the file, opens the file search on that folder; a page's title, the
+  // search for pages.
+  const pickCrumb = (i: number) => {
+    if (i === 0) return go({ kind: "page", repo, page: "", checkout });
+    if (i < head.length) return;
+    if (showFile) {
+      const segs = file!.split("/");
+      const at = i - head.length;
+      const folder = segs.slice(0, at === segs.length - 1 ? segs.length - 1 : at + 1).join("/");
+      return setPalette({ open: true, mode: "files", query: folder ? `${folder}/` : "" });
+    }
+    setPalette({ open: true });
+  };
   return (
     <>
-      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
+      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })} onCrumb={pickCrumb}>
         {modes.length > 0 && (
           <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
         )}
