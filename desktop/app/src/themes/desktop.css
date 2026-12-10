@@ -4819,3 +4819,74 @@ mark.match {
 .file-picture figcaption {
   margin-top: 8px;
 }
+
+/* Find in the open view (⌘F): a small bar at the top right, as an editor's. */
+.window-main {
+  position: relative;
+}
+
+.find-bar {
+  position: absolute;
+  top: 58px;
+  right: 18px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+  font-size: 12.5px;
+}
+
+.find-bar input {
+  width: 220px;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.find-count {
+  min-width: 64px;
+  padding: 0 6px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.find-bar button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 3px;
+  color: var(--ink-2);
+}
+
+.find-bar button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.find-bar button:disabled {
+  opacity: 0.4;
+}
+
+.find-bar svg {
+  width: 15px;
+  height: 15px;
+}
+
+::highlight(codenib-find) {
+  background-color: color-mix(in oklab, #f5c542 38%, transparent);
+  color: inherit;
+}
+
+::highlight(codenib-find-now) {
+  background-color: #f59e0b;
+  color: #111;
+}

@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
@@ -25,6 +25,7 @@ import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toggleLook, useSystemMode } from "@/lib/look";
+import { FindBar } from "@/components/app/FindBar";
 import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
@@ -229,6 +230,8 @@ function Shell() {
     useStore();
   // Back and Forward come back to where the page was scrolled.
   useEffect(() => showingView(JSON.stringify(view)), [view]);
+  const mainRef = useRef<HTMLElement>(null);
+  const findRoot = useCallback(() => mainRef.current, []);
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
   useEffect(() => {
     localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");
@@ -322,6 +325,7 @@ function Shell() {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       } else if (id === "toggle-look") toggleLook();
+      else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
       else if (id === "shortcuts") setShortcutsOpen(true);
     })
       .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
@@ -360,7 +364,8 @@ function Shell() {
             <SidebarResizer {...sidebar} />
           </>
         )}
-        <main className="window-main">
+        <main className="window-main" ref={mainRef}>
+          <FindBar root={findRoot} />
           {(view.kind === "page" || view.kind === "map" || view.kind === "files") && (
             <PageScreen
               repo={view.repo}
