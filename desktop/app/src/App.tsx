@@ -326,6 +326,11 @@ function Shell() {
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       } else if (id === "toggle-look") toggleLook();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
+      else if (id === "next-task" || id === "previous-task")
+        // The same step as ⌥⌘↓ and ⌥⌘↑, which knows the task in view.
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: id === "next-task" ? "ArrowDown" : "ArrowUp", metaKey: true, altKey: true }),
+        );
       else if (id === "shortcuts") setShortcutsOpen(true);
     })
       .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
