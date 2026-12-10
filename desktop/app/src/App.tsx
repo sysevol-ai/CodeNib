@@ -24,7 +24,7 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSystemMode } from "@/lib/look";
+import { toggleLook, useSystemMode } from "@/lib/look";
 import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
@@ -294,6 +294,10 @@ function Shell() {
       else if (id === "go-back") goBack();
       else if (id === "go-forward") goForward();
       else if (id === "toggle-sidebar") setSidebarHidden((h) => !h);
+      else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
+        const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
+        toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
+      } else if (id === "toggle-look") toggleLook();
       else if (id === "shortcuts") setShortcutsOpen(true);
     })
       .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
