@@ -71,6 +71,12 @@
   outline: none !important;
 }
 
+/* A comment typed in the editor sits in its own strip, whose caret shows
+   where typing goes: no ring inside it. */
+.fe-comment textarea:focus-visible {
+  outline: none !important;
+}
+
 /* Floating surfaces read as cards: a 2px ink box and a 6px hard shadow in light. */
 [data-slot="popover-content"],
 [data-slot="dropdown-menu-content"],

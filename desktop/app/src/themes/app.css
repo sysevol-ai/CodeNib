@@ -59,7 +59,7 @@
   display: flex;
   overflow: hidden;
   border: var(--frame) solid var(--frame-color);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--sheet);
   box-shadow: var(--shadow-window);
 }
@@ -169,7 +169,7 @@
   width: 100%;
   padding: 6px 8px;
   margin-bottom: 4px;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--ink);
   font-weight: 600;
   text-align: left;
@@ -328,7 +328,7 @@
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--muted-ink);
 }
 
@@ -437,7 +437,7 @@
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--muted-ink);
   opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease;
@@ -590,7 +590,7 @@ mark.anchor.is-focus {
   flex: none;
   display: inline-flex;
   padding: 3px;
-  border-radius: 5px;
+  border-radius: 3px;
   color: var(--muted-ink);
   cursor: pointer;
 }
@@ -787,7 +787,7 @@ mark.anchor.is-focus {
   padding: 24px 20px;
   overflow-x: auto;
   border: 1px solid var(--line-soft, var(--line));
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--sheet);
 }
 
@@ -1017,13 +1017,13 @@ mark.anchor.is-focus {
   padding: 1px;
   margin-right: 4px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
 }
 
 .agent-pick-option {
   white-space: nowrap;
   padding: 1px 7px;
-  border-radius: 5px;
+  border-radius: 3px;
   font: inherit;
   color: var(--muted-ink);
   background: transparent;
@@ -1613,7 +1613,7 @@ mark.anchor.is-focus {
 
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: 4px;
   background-clip: content-box;
   background-color: transparent;
 }
