@@ -21,7 +21,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
 | Blame | Avatar, author, age, colour bar; attribution to threads | Avatar, author, day, age colour bar; attribution to agent sessions | Close |
 | Comments | Type anywhere in transcript/file/diff, ⌘↩ sends, or turn into note | Notes on Wiki words; comment mode in the editor; quote from steps or diff lines | Close |
-| Command palette | Files, threads, commands, ask mode | ⌘K: pages, files, tasks, commands, task steps; ⌘P files | Close |
+| Command palette | Files, threads, commands, ask mode | ⌘K: pages, files, functions and classes, words inside files, tasks, commands, task steps; ⌘P files | Close |
 | Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘P, ⌘K, ⌘[ ⌘], ⌥⌘↑↓ tasks, ⌃Tab files, ⌘/ sheet | Close |
 | Inbox | Popover, Unread/All | Full view, list/board, expandable rows | Close (CodeNib's is richer) |
 | Overview | Searchable list of all threads with filters | Inbox: find box, tag filters, list or board | Close |
@@ -117,6 +117,13 @@ native Rust app:
 - Cold start: the service still takes seconds to start; the window now
   shows the saved Wiki meanwhile, but notes, tasks and search wait for it.
 - Typing and scrolling a large file: DOM rows (only those near the screen) vs GPU-drawn text.
+
+54. Opening a repository in the sidebar shows its README at once (~0.5 s), not an empty page.
+55. The GitHub list in Add a Repository is kept between openings, so the dialog no longer jumps while it loads.
+56. Pictures (png, jpg, gif, webp, svg, avif, bmp) show as pictures with their size, not as binary text.
+57. ⌘K lists functions, classes and methods from the symbol graph with kind and file:line (0.4-0.6 s); choosing one opens the file at that line.
+58. ⌘K searches words inside the checkout's files ("In files"), as an editor's project search: git grep over tracked and untracked files, ignored and binary files left out, five lines a file at most; ~0.3 s after the last key on requests.
+59. Looks closer to Zed and Claude Code: corners from 8 px to 4 px, a typed line comment is a flat strip under the line, tools over a file are frameless until pointed at, the open sidebar item is a filled row, and a field being typed in shows a 1 px accent edge instead of an offset ring. The light theme keeps its ink frame and main buttons.
 
 ## Still to do
 
