@@ -1538,7 +1538,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 14] = [
+const MENU_ACTIONS: [&str; 18] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1552,6 +1552,10 @@ const MENU_ACTIONS: [&str; 14] = [
     "zoom-out",
     "zoom-reset",
     "toggle-look",
+    "find",
+    "find-next",
+    "find-previous",
+    "find-selection",
     "shortcuts",
 ];
 
@@ -1646,6 +1650,19 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         .position(|submenu| submenu.text().is_ok_and(|text| text == "View"))
         .map_or(submenus.len(), |i| i + 1);
     menu.insert(&go, at)?;
+    // Edit: find in the open view, with the keys an editor uses.
+    let find_items = [
+        item("find", "Find…", "CmdOrCtrl+F")?,
+        item("find-next", "Find Next", "CmdOrCtrl+G")?,
+        item("find-previous", "Find Previous", "CmdOrCtrl+Shift+G")?,
+        item("find-selection", "Use Selection for Find", "CmdOrCtrl+E")?,
+    ];
+    if let Some(edit) = named("Edit") {
+        edit.append(&PredefinedMenuItem::separator(app)?)?;
+        for find in &find_items {
+            edit.append(find)?;
+        }
+    }
     let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
     match named("Help") {
         Some(help) => help.prepend(&shortcuts)?,
