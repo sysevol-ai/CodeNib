@@ -694,9 +694,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           ))}
           {updating && <span className="file-cited-label">Updating after your change…</span>}
         </div>
-      ) : (
-        d?.files && <p className="view-sub">No Wiki page cites this file yet.</p>
-      )}
+      ) : null}
       {threads.length > 0 && (
         <section className="file-threads" aria-label="Asked about this file">
           {threads.map((thread) => {

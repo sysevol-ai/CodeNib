@@ -131,13 +131,12 @@ export function InboxView() {
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
     rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
-  // A change opens as its own task view (a finished one, its review); a
-  // question opens where its thread is: the page it was asked on, or the
-  // file it was asked from. No page takes on a task's worktree by this.
+  // A task opens as its own view, as the sidebar opens it (a change that
+  // waits for review, its review); where it was asked, the page or the file,
+  // is the second button. No page takes on a task's worktree by this.
   const open = (row: Row) => {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
-    if (row.task.kind === "change") return go({ kind: "task", repo: row.repo, task: row.task.id });
-    return openPlace(row);
+    return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
   const openPlace = (row: Row) =>
     row.place.kind === "file"
@@ -420,7 +419,7 @@ function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onP
         <Button size="sm" onClick={onOpen}>
           {row.task.status === "needs_review" ? "Review the change" : row.task.kind === "change" ? "Open the task" : "Open the answer"}
         </Button>
-        {row.task.kind === "change" && row.placeTitle && (
+        {row.placeTitle && (
           <Button size="sm" variant="ghost" onClick={onPlace}>
             Open {row.place.kind === "file" ? "the file" : "its page"}
           </Button>
