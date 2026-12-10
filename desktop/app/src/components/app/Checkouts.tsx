@@ -182,7 +182,7 @@ function CheckoutMenu({
                       : `The Wiki is now built on ${checkoutLabel(c)}. Notes stay on the other machine, in its .codenib/.`,
                   );
                   await refreshRepos();
-                  go({ kind: "map", repo: r.path, page: "" });
+                  go({ kind: "page", repo: r.path, page: "" });
                 })
                 .catch((e) => toast.error(message(e)))
             }
@@ -200,7 +200,7 @@ function CheckoutMenu({
                   .then(() => {
                     toast(`Removed the worktree. The branch ${c.branch ?? ""} stays.`);
                     refresh();
-                    go({ kind: "map", repo: repo.path, page: "" });
+                    go({ kind: "page", repo: repo.path, page: "" });
                   })
                   .catch((e) => {
                     const text = message(e);
@@ -229,14 +229,14 @@ function CheckoutMenu({
 
 /** Above a page shown for another checkout: what it changed, and where. */
 export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
-  const { checkouts, overlays, loadOverlay, go, view } = useStore();
+  const { checkouts, overlays, loadOverlay, go } = useStore();
   const c = checkouts[repo]?.find((x) => x.key === checkout);
   const state = overlays[checkout];
   const [fetching, setFetching] = useState(false);
   const label = c ? (c.task ? "This task's worktree" : checkoutLabel(c)) : checkout;
   const where = c?.alias ? ` on ${c.alias}` : "";
   const goPage = (id: string) =>
-    go({ kind: view.kind === "map" ? "map" : "page", repo, page: id, checkout });
+    go({ kind: "page", repo, page: id, checkout });
   const actions = (
     <span className="cb-actions">
       <Button variant="ghost" size="sm" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>

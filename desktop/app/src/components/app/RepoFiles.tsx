@@ -14,7 +14,6 @@ import { repoPath, useStore } from "@/lib/store";
 import { buildTree, pageHomes, parentsOf, type Folder } from "@/lib/tree";
 import { KIND_LETTER, useUncommitted } from "@/lib/uncommitted";
 import { useAreas } from "@/lib/useAreas";
-import { useWikiPages } from "@/lib/wikiPages";
 
 const INDENT = 12;
 
@@ -32,7 +31,8 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
     if (repo.status === "ready" && d?.info && !files) void loadFiles(repo.path);
   }, [repo.status, repo.path, d?.info, files, loadFiles]);
 
-  const wiki = useWikiPages(repo.path, (d?.tree?.docs ?? []).length > 0);
+  // The pages CodeNib writes belong to the online product, not this app.
+  const wiki = false;
   const all = useMemo(() => flattenPages(d?.tree?.pages ?? []), [d?.tree?.pages]);
   const overview = wiki ? all.find((p) => p.id === "overview") : undefined;
   // Docs are files of the tree already; generated pages find their folder.

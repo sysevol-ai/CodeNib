@@ -4928,3 +4928,17 @@ mark.match {
   background: var(--hover);
   color: var(--ink);
 }
+
+/* A repository with no documents of its own. */
+.no-docs {
+  max-width: 640px;
+  margin: 72px auto;
+  padding: 0 32px;
+  color: var(--ink-2);
+}
+
+.no-docs h1 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 22px;
+}

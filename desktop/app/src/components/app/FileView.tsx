@@ -270,7 +270,7 @@ export function OpenInEditor({ repo, file, line }: { repo: string; file: string;
         const { path, alias } = fileOnDisk(repo, file);
         backend.openInEditor(path, line ?? 1, alias).catch((e) => toast.error(message(e)));
       }}
-      title={`Edit ${file} yourself in ${editor}; the Wiki follows your change`}
+      title={`Edit ${file} yourself in ${editor}`}
     >
       <ExternalLink />
       Open in {editor}

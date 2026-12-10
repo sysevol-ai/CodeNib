@@ -16,8 +16,7 @@ import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { FileView } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
-import { ArchitectureView } from "@/components/app/ArchitectureView";
-import { ModeSwitch, Toolbar, type Mode } from "@/components/app/Toolbar";
+import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -26,13 +25,11 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toggleLook, toggleTypewriter, useSystemMode } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
-import { flattenPages } from "@/lib/model";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
 import { stepZoom } from "@/lib/zoom";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
 import { UncommittedView } from "@/components/app/UncommittedView";
-import { useWikiPages } from "@/lib/wikiPages";
 
 /** The page's scroll. A new page starts at its top; the worktree's pane
  *  above it stays mounted, so its draft and open steps survive the move. */
@@ -66,9 +63,6 @@ function PageScreen({
   const { repos, data, setPalette, go, checkouts, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
-  // With documents of its own, a repository opens on them, not on pages
-  // CodeNib wrote, unless the person asked for those.
-  const wiki = useWikiPages(repo, (d?.tree?.docs ?? []).length > 0);
   // Shown from last time without a service yet: start it.
   const needsStart = entry?.status === "stopped" && !!d?.snapshot;
   useEffect(() => {
@@ -86,29 +80,21 @@ function PageScreen({
     );
   }
   const docs = d.tree.docs ?? [];
-  const pages = flattenPages(d.tree.pages);
+  // The desktop app shows the repository's own documents; the pages CodeNib
+  // writes (the Wiki) and its Architecture drawing belong to the online
+  // product. A bookmark or link to one of those opens the README instead.
   const pageId =
-    page ||
+    (page && docs.some((doc) => doc.id === page) ? page : "") ||
     docs.find((doc) => doc.path === "README.md")?.id ||
-    (!wiki && docs[0]?.id) ||
-    pages.find((p) => p.id === "overview")?.id ||
-    pages[0]?.id ||
+    docs[0]?.id ||
     "";
-  const title =
-    docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
-  const isDoc = pageId.startsWith("doc--");
+  const title = docs.find((doc) => doc.id === pageId)?.title ?? pageId;
   // A file is opened from the repository's tree in the sidebar, where the
   // Wiki's pages sit in the folders they explain; there is no Files view.
   const showFile = mode === "files" && !!file;
-  const modes: Mode[] = isDoc || showFile ? [] : ["map", "page"];
   const other = checkouts[repo]?.find((c) => c.key === checkout);
   const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
-  const parts =
-    showFile
-      ? [...head, ...file!.split("/")]
-      : mode === "map"
-        ? [...head, ...(isDoc || pageId === "overview" ? [] : [title]), "Architecture"]
-        : [...head, title];
+  const parts = showFile ? [...head, ...file!.split("/")] : pageId ? [...head, title] : head;
   // The path bar, as an editor's: the repository opens its page; a folder,
   // or the file, opens the file search on that folder; a page's title, the
   // search for pages.
@@ -133,15 +119,11 @@ function PageScreen({
   ) : null;
   return (
     <>
-      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })} onCrumb={pickCrumb}>
-        {modes.length > 0 && (
-          <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
-        )}
-      </Toolbar>
+      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })} onCrumb={pickCrumb} />
       {fromLastTime && (
         <div className="last-time" role="status">
           <LoaderCircle className="status-spin" />
-          Starting CodeNib for {entry.name}; this is the Wiki as you last saw it.
+          Starting CodeNib for {entry.name}; these are its docs and files as you last saw them.
         </div>
       )}
       {showFile ? (
@@ -153,17 +135,19 @@ function PageScreen({
       <PageScroll at={`${mode}:${pageId}`}>
         {worktree}
         <Fragment key={`${mode}:${pageId}`}>
-        {(mode === "page" || mode === "files") && (
+        {pageId ? (
           <WikiView
             key={`${repo}:${pageId}`}
             repo={repo}
             pageId={pageId}
             onReview={(task) => go({ kind: "review", repo, task })}
           />
-        )}
-        {mode === "map" && (
-          <div className="view">
-            <ArchitectureView key={`${repo}:${pageId}`} repo={repo} page={pageId} />
+        ) : (
+          <div className="no-docs">
+            <h1>{entry.name}</h1>
+            <p>
+              This repository has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
+            </p>
           </div>
         )}
         </Fragment>
@@ -358,22 +342,20 @@ function Shell() {
     };
   }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen]);
 
-  // Fetch the repository's pages while idle, so opening one is instant.
+  // Fetch the repository's documents while idle, so opening one is instant.
   const { data, call } = useStore();
   const warmRepo = "repo" in view ? view.repo : undefined;
   const warmTree = warmRepo ? data[warmRepo]?.tree : undefined;
   const warmId = warmRepo ? data[warmRepo]?.info?.id : undefined;
-  const warmWiki = useWikiPages(warmRepo ?? "", (warmTree?.docs ?? []).length > 0);
   useEffect(() => {
-    // Pages CodeNib writes are not fetched while they are hidden.
-    if (!warmRepo || !warmTree || !warmId || !warmWiki) return;
+    if (!warmRepo || !warmTree || !warmId) return;
     const d = data[warmRepo];
-    const ids = ["overview", ...flattenPages(warmTree.pages ?? []).map((p) => p.id)].slice(0, 40);
+    const ids = (warmTree.docs ?? []).map((doc) => doc.id).slice(0, 40);
     const paths = ids.map((id) => repoPath(d, `/wiki/${encodeURIComponent(id)}`)).filter((p): p is string => !!p);
     return warmPages(call, warmRepo, paths);
     // Once per repository and outline, not on every change of its data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warmRepo, warmTree, warmId, warmWiki, call]);
+  }, [warmRepo, warmTree, warmId, call]);
 
   const sidebar = useSidebarWidth();
 
@@ -388,7 +370,7 @@ function Shell() {
         )}
         <main className="window-main" ref={mainRef}>
           <FindBar root={findRoot} />
-          {(view.kind === "page" || view.kind === "map" || view.kind === "files") && (
+          {(view.kind === "page" || view.kind === "files") && (
             <PageScreen
               repo={view.repo}
               page={view.page}

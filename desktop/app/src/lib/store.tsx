@@ -38,7 +38,6 @@ export type View =
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
-  | { kind: "map"; repo: string; page: string; checkout?: string };
 
 /** How a checkout differs from the Wiki, as far as it is known. */
 export type OverlayState =
@@ -239,9 +238,12 @@ const TASK_AGENT = "codenib.task-agent";
 function savedView(): View {
   try {
     const raw = localStorage.getItem(LAST);
-    const view = raw ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough"; repo: string; page: string }) : null;
-    // Impact and Walkthrough are gone: their bookmarks open the page.
-    if (view && (view.kind === "impact" || view.kind === "walkthrough")) return { ...view, kind: "page" };
+    const view = raw
+      ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough" | "map"; repo: string; page: string })
+      : null;
+    // Impact, Walkthrough and Architecture are gone: their bookmarks open the page.
+    if (view && (view.kind === "impact" || view.kind === "walkthrough" || view.kind === "map"))
+      return { ...view, kind: "page" };
     if (view && view.kind !== "home") return view as View;
   } catch {
     // A missing or unreadable bookmark just starts at home.
@@ -653,8 +655,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
       // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
       const asked = launch ? list.find((r) => r.path === launch) : undefined;
-      if (asked) setView({ kind: "map", repo: asked.path, page: "" });
-      const shown: View = asked ? { kind: "map", repo: asked.path, page: "" } : savedView();
+      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
+      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at
@@ -790,7 +792,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
         void refreshCheckouts(added.path);
         toast(`${added.name} is already in CodeNib. This checkout joins it and shows how it differs from its Wiki.`);
-        go({ kind: "map", repo: added.path, page: "", checkout: path });
+        go({ kind: "page", repo: added.path, page: "", checkout: path });
         return;
       }
       setRepos((all) => [...all.filter((r) => r.path !== path), added]);
@@ -801,7 +803,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         delete next[path];
         return next;
       });
-      go({ kind: "map", repo: path, page: "" });
+      go({ kind: "page", repo: path, page: "" });
     },
     [go, refreshCheckouts],
   );

@@ -43,7 +43,6 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
-import { setWikiPages, useWikiPages } from "@/lib/wikiPages";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
 import { CheckoutList } from "./Checkouts";
 import { onTreeKey } from "@/lib/treeKeys";
@@ -52,9 +51,7 @@ import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
 
 function RepoActions({ repo }: { repo: RepoView }) {
-  const { removeRepository, restart, data } = useStore();
-  const docs = (data[repo.path]?.tree?.docs ?? []).length > 0;
-  const wiki = useWikiPages(repo.path, docs);
+  const { removeRepository, restart } = useStore();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -75,9 +72,6 @@ function RepoActions({ repo }: { repo: RepoView }) {
         )}
         <DropdownMenuItem onSelect={() => restart(repo.path).catch((e) => toast.error(message(e)))}>
           Restart CodeNib for it
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => setWikiPages(repo.path, !wiki)}>
-          {wiki ? "Hide the pages CodeNib writes" : "Show pages CodeNib writes"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => removeRepository(repo.path).catch((e) => toast.error(message(e)))}>
@@ -337,7 +331,6 @@ function RepoUncommitted({ repo }: { repo: RepoView }) {
 function RepoWiki({ repo }: { repo: RepoView }) {
   const { data, view } = useStore();
   const d = data[repo.path];
-  const wiki = useWikiPages(repo.path, (d?.tree?.docs ?? []).length > 0);
   const isHere =
     "repo" in view &&
     view.repo === repo.path &&
@@ -356,7 +349,7 @@ function RepoWiki({ repo }: { repo: RepoView }) {
       <li className="co-head sb-fold">
         <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
           <ChevronRight className="sb-chev" data-open={open ? "yes" : "no"} />
-          <span>{wiki ? "Wiki and files" : "Docs and files"}</span>
+          <span>Docs and files</span>
         </button>
       </li>
       {open && repo.status === "ready" && <CheckoutList repo={repo} />}
