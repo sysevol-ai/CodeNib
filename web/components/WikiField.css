@@ -206,6 +206,17 @@
   color: #bdc1c6;
   font-size: 13px;
 }
+/* The line shown and the unseen ones share one cell, as tall as the tallest. */
+.nf-says {
+  display: grid;
+  min-width: 0;
+}
+.nf-says > p {
+  grid-area: 1 / 1;
+}
+.nf-spare {
+  visibility: hidden;
+}
 .nf-stop.is-role {
   font-family: inherit;
   font-weight: 500;

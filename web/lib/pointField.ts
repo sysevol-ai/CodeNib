@@ -223,7 +223,9 @@ export class FieldEngine {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(width * this.dpr);
     this.canvas.height = Math.round(height * this.dpr);
-    if (this.scene) this.place(this.scene, false);
+    // Points still flying to their seats fly on to the new ones.
+    const flying = performance.now() - this.morphAt < MORPH_MS + MORPH_SPREAD_MS;
+    if (this.scene) this.place(this.scene, flying);
     this.wake();
   }
 
@@ -282,6 +284,7 @@ export class FieldEngine {
     const { region } = this;
     if (region.w < 10 || region.h < 10) return;
     const now = performance.now();
+    const first = !this.placed.length;
 
     // Where every point is right now becomes where it flies from.
     for (let i = 0; i < this.count; i += 1) {
@@ -403,7 +406,9 @@ export class FieldEngine {
 
     this.buildCurves(scene);
     this.buildAnchors(scene, counts);
-    this.routeAt = this.morphAt + (animate && !this.reduced ? MORPH_MS + 500 : 0);
+    // A resize moves the stops; the replay goes on from where it was.
+    if (animate) this.routeAt = this.morphAt + MORPH_MS + 500;
+    else if (first) this.routeAt = now + 300;
     this.previousBackdrop = animate ? this.backdrop : null;
     this.backdrop = this.paintBackdrop();
     this.events.onLayout?.(this.placed, symbolsPerPoint, { ...this.region });
