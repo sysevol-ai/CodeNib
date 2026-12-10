@@ -1197,21 +1197,33 @@ button.sb-service:hover {
   gap: 10px;
 }
 
+/* A question asked from the file: a flat strip like an editor's inline
+   note, the lines it is about at its top right, an accent at its left while
+   its answer waits for you. */
 .note.file-note {
-  position: static;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  position: relative;
+  padding: 10px 14px 8px;
+  border: 0;
+  border-left: 2px solid var(--line);
+  border-radius: 0;
+  background: color-mix(in oklab, var(--ink) 3%, transparent);
 }
 
 .note.file-note.is-needs {
-  box-shadow: inset 3px 0 0 var(--nib-line);
+  border-left-color: var(--nib);
+  box-shadow: none;
 }
 
 .file-note-where {
-  font-size: 12.5px;
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  font-size: 12px;
   color: var(--muted-ink);
-  margin-bottom: 4px;
+}
+
+.note.file-note .note-actions {
+  margin-left: -8px;
 }
 
 /* ---- History: the sessions and commits behind a file ------------------ */

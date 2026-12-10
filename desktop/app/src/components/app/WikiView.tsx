@@ -541,7 +541,7 @@ export function NoteThread({
         />
       ) : (
         <div className="note-actions">
-          {settled && (
+          {settled && page && (
             <Button
               variant="outline"
               size="sm"
