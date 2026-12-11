@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import SlowNote from "@/components/SlowNote";
 import WikiField from "@/components/WikiField";
 import { fieldScene, tracedRoute } from "@/lib/pointFieldScene";
 import { AppLink, navigate } from "@/lib/router";
@@ -161,7 +162,13 @@ export default function HomeMap({ repos }: { repos: RepoInfo[] }) {
       scene={failed && !showing ? null : scene}
       areaHref={(area) => `${wiki}?p=${encodeURIComponent(area)}`}
       onNavigate={navigate}
-      placeholder={<span>{failed ? "This map could not be loaded. Pick another repository." : "Loading the map…"}</span>}
+      placeholder={
+        failed ? (
+          <span>This map could not be loaded. Pick another repository.</span>
+        ) : (
+          <SlowNote>Loading the map…</SlowNote>
+        )
+      }
       top={
         <>
           <div className="nf-bar">
