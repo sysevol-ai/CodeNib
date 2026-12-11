@@ -25,7 +25,6 @@
   border-radius: var(--radius-lg, 10px);
   background: #0e0f11;
   color: #e8eaed;
-  color-scheme: dark;
 }
 .browse-field .nf {
   height: 100%;

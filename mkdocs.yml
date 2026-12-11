@@ -31,21 +31,11 @@ theme:
   # Use a versioned PNG so browsers do not retain the favicon served before
   # the GitHub Pages cutover. docs/favicon.ico remains the legacy fallback.
   favicon: assets/images/codenib-favicon-v2.png
+  # One dark scheme, like codenib.ai and the Wiki.
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: indigo
-      accent: indigo
-      toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
-      primary: indigo
-      accent: indigo
-      toggle:
-        icon: material/brightness-4
-        name: Switch to light mode
+    scheme: slate
+    primary: indigo
+    accent: indigo
   features:
     - navigation.instant
     - navigation.tabs

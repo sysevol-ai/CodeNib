@@ -72,6 +72,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   (`answer`). It keeps a note per thread and a log of every run, and a failed
   run marks nothing read, so the next pass tries again.
 
+### Changed
+
+- The Wiki, the Wikis it publishes and the documentation site are dark only.
+  The theme button is gone, and a light theme chosen before no longer applies.
+
 ### Fixed
 
 - The Mac app's folder field for a repository on a host lists the host's

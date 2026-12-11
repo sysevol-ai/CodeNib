@@ -15,43 +15,43 @@
   font-display: swap;
 }
 
-:root,
-[data-theme="light"] {
+:root {
+  color-scheme: dark;
   --font-geist-sans: "Geist";
   --font-geist-mono: "Geist Mono";
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Surfaces: a white page; grey only for fills, never for the page itself. */
-  --bg-page: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f3f4;
-  --bg-muted: #f8f9fa;
-  --border-subtle: #dadce0;    /* the 1px hairline that separates sections */
-  --border-strong: #bdc1c6;
+  /* Surfaces step up in brightness from the page. */
+  --bg-page: #121315;
+  --bg-surface: #1a1b1e;
+  --bg-subtle: #1f2023;
+  --bg-muted: #17181b;
+  --border-subtle: #2a2b2f;
+  --border-strong: #4a4c50;
   /* Framed surfaces in the reader (the main path, chapter cards). */
-  --panel-bg: #fbfbfc;
-  --panel-bg-hover: #f4f5f6;
-  --panel-line: #dfe1e5;
+  --panel-bg: #16171a;
+  --panel-bg-hover: #1b1c20;
+  --panel-line: rgba(232, 234, 237, 0.1);
 
-  /* Text: three greys, all readable on white. */
-  --text-primary: #1f1f1f;     /* 16.5:1 */
-  --text-secondary: #3c4043;   /* 10.5:1 */
-  --text-muted: #5f6368;       /* 6.1:1 */
-  --text-faint: #9aa0a6;       /* placeholders and decoration only, not body text */
+  /* Text: three greys, all readable on the page. */
+  --text-primary: #e8eaed;     /* 13.4:1 */
+  --text-secondary: #bdc1c6;   /* 8.9:1 */
+  --text-muted: #9aa0a6;       /* 6.1:1 */
+  --text-faint: #80868b;
 
   /* One accent. */
-  --accent: #0b57d0;           /* 6.4:1 */
-  --accent-soft: #e8f0fe;      /* selected rows, active code line */
-  --accent-border: #a8c7fa;
-  --accent-ink: #041e49;      /* text on --accent-soft, 14:1 */
-  --accent-contrast: #ffffff;
+  --accent: #8ab4f8;           /* 7.6:1 */
+  --accent-soft: rgba(138, 180, 248, 0.14);
+  --accent-border: rgba(138, 180, 248, 0.4);
+  --accent-ink: #d3e3fd;
+  --accent-contrast: #062e6f;  /* 6.1:1 on --accent */
   /* The filled primary button. It is neutral, like codenib.ai's, so blue stays
      for links and for what is selected. */
-  --action: #1f1f1f;
-  --action-hover: #000000;
-  --action-ink: #ffffff;
-  --focus-ring: 0 0 0 3px rgba(11, 87, 208, 0.15);
+  --action: #e8eaed;
+  --action-hover: #ffffff;
+  --action-ink: #121315;       /* 15.4:1 on --action */
+  --focus-ring: 0 0 0 3px rgba(138, 180, 248, 0.3);
 
   /* Folded into the accent family: one accent, no extra hues. */
   --indigo-soft: var(--accent-soft);
@@ -61,8 +61,8 @@
   --purple-border: var(--accent-border);
   --purple-text: var(--accent-ink);
 
-  --code-bg: #f8f9fa;
-  --code-line-active: #e8f0fe;
+  --code-bg: #17181b;
+  --code-line-active: rgba(138, 180, 248, 0.16);
 
   /* Type scale. */
   --fs-micro: 12px;            /* dense data only: graph chips, line numbers */
@@ -91,8 +91,8 @@
   --radius-pill: 999px;
 
   /* Two elevations; prefer a hairline first. */
-  --shadow-sm: 0 1px 4px rgba(32, 33, 36, 0.16), 0 0 0 1px rgba(32, 33, 36, 0.08);
-  --shadow-pop: 0 6px 18px rgba(32, 33, 36, 0.14);
+  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-pop: 0 6px 18px rgba(0, 0, 0, 0.5);
 
   --bg: var(--bg-page);
   --surface: var(--bg-subtle);
@@ -115,43 +115,6 @@
   --rail-right: 248px;
   --content-w: 768px;
   --wiki-gutter: clamp(20px, 4.2vw, 60px);
-}
-
-[data-theme="dark"] {
-  --bg-page: #121315;
-  --bg-surface: #1a1b1e;
-  --panel-bg: #16171a;
-  --panel-bg-hover: #1b1c20;
-  --panel-line: rgba(232, 234, 237, 0.1);
-  --bg-subtle: #1f2023;
-  --bg-muted: #17181b;
-  --border-subtle: #2a2b2f;
-  --border-strong: #4a4c50;
-  --text-primary: #e8eaed;     /* 13.4:1 */
-  --text-secondary: #bdc1c6;   /* 8.9:1 */
-  --text-muted: #9aa0a6;       /* 6.1:1 */
-  --text-faint: #80868b;
-  --accent: #8ab4f8;           /* 7.6:1 */
-  --accent-soft: rgba(138, 180, 248, 0.14);
-  --accent-border: rgba(138, 180, 248, 0.4);
-  --accent-ink: #d3e3fd;
-  --accent-contrast: #062e6f;  /* 6.1:1 on --accent */
-  --action: #e8eaed;
-  --action-hover: #ffffff;
-  --action-ink: #121315;       /* 15.4:1 on --action */
-  color-scheme: dark;
-  --focus-ring: 0 0 0 3px rgba(138, 180, 248, 0.3);
-  --code-bg: #17181b;
-  --code-line-active: rgba(138, 180, 248, 0.16);
-  --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06);
-  --shadow-pop: 0 6px 18px rgba(0, 0, 0, 0.5);
-  --bg: var(--bg-page);
-  --surface: var(--bg-subtle);
-  --surface-2: var(--bg-surface);
-  --border: var(--border-subtle);
-  --border-2: var(--border-strong);
-  --text: var(--text-primary);
-  --muted: var(--text-secondary);
 }
 
 * {
@@ -260,16 +223,13 @@ pre {
   /* Match the page gutter below so the brand aligns with the left rail. The
      top inset keeps the brand and buttons below an installed app's status bar. */
   padding: var(--safe-top) clamp(24px, 4vw, 80px) 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid rgba(232, 234, 237, 0.09);
   /* Sticky chrome can pass over prose and source while the page scrolls. It
      must be fully opaque or comments remain visible through its labels. */
   background: var(--bg-page);
   backdrop-filter: none;
 }
 /* The brand is the same logotype, at the same size, as codenib.ai's header. */
-[data-theme="dark"] .site-header {
-  border-bottom-color: rgba(232, 234, 237, 0.09);
-}
 .site-header .brand {
   display: flex;
   align-items: center;
@@ -280,13 +240,6 @@ pre {
   display: block;
   height: 40px;
   width: auto;
-}
-.site-header .brand .brand-logo.for-dark,
-[data-theme="dark"] .site-header .brand .brand-logo.for-light {
-  display: none;
-}
-[data-theme="dark"] .site-header .brand .brand-logo.for-dark {
-  display: block;
 }
 @media (max-width: 1180px) {
   .site-header .brand .brand-logo {
@@ -306,9 +259,7 @@ pre {
 /* On a phone, a Wiki's header gives the wordmark's room to the Notes and
    menu buttons; the home page has room and keeps it. */
 @media (max-width: 480px) {
-  .wiki-reading .site-header .brand .brand-logo.for-light,
-  .wiki-reading .site-header .brand .brand-logo.for-dark,
-  [data-theme="dark"] .wiki-reading .site-header .brand .brand-logo.for-dark {
+  .wiki-reading .site-header .brand .brand-logo {
     display: none;
   }
   .wiki-reading .site-header .brand .brand-mark {
@@ -572,12 +523,9 @@ pre {
 
 /* call-to-action "add repo" card */
 .repo-card.add-repo {
-  background: linear-gradient(135deg, #e8eaed 0%, #e8eaed 100%);
+  background: linear-gradient(135deg, #1b2230 0%, #232b3b 100%);
   border-style: solid;
   justify-content: flex-start;
-}
-[data-theme="dark"] .repo-card.add-repo {
-  background: linear-gradient(135deg, #1b2230 0%, #232b3b 100%);
 }
 .repo-card.add-repo .add-plus {
   font-size: 24px;
@@ -1245,13 +1193,6 @@ pre {
 .main-path-steps.is-armed .main-path-step.is-drawn::before {
   animation: main-path-down 0.42s cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: calc(var(--draw-delay, 0s) + 0.3s);
-}
-/* On white the lines take the area colour whole, to stay seen. */
-[data-theme="light"] .main-path-step:not(:last-child)::before {
-  background: var(--down, var(--line));
-}
-[data-theme="light"] .main-path-step:not(:first-child)::after {
-  border-color: var(--area, var(--line));
 }
 /* A wide column keeps every step at least 30 px right of its caller, so the
    stair reads as a fall, not an indent; tight rows set file:line under. */
@@ -2189,109 +2130,109 @@ pre {
   font-size: var(--fs-caption);
 }
 
-/* dark-theme syntax highlighting (github-dark token palette over github.css) */
-[data-theme="dark"] .markdown .hljs {
+/* Syntax highlighting: the github-dark palette over github.css. `:root` keeps
+   it above the code components' own rules, wherever they are declared. */
+:root .markdown .hljs {
   color: #c9d1d9;
 }
 /* github.css paints an interpolated expression (`{url!r}`) near-black. */
-[data-theme="dark"] .markdown .hljs-subst {
+:root .markdown .hljs-subst {
   color: #c9d1d9;
 }
-[data-theme="dark"] .markdown .hljs-doctag,
-[data-theme="dark"] .markdown .hljs-keyword,
-[data-theme="dark"] .markdown .hljs-meta .hljs-keyword,
-[data-theme="dark"] .markdown .hljs-template-tag,
-[data-theme="dark"] .markdown .hljs-template-variable,
-[data-theme="dark"] .markdown .hljs-type,
-[data-theme="dark"] .markdown .hljs-built_in {
+:root .markdown .hljs-doctag,
+:root .markdown .hljs-keyword,
+:root .markdown .hljs-meta .hljs-keyword,
+:root .markdown .hljs-template-tag,
+:root .markdown .hljs-template-variable,
+:root .markdown .hljs-type,
+:root .markdown .hljs-built_in {
   color: #ff7b72;
 }
-[data-theme="dark"] .markdown .hljs-title,
-[data-theme="dark"] .markdown .hljs-title.class_,
-[data-theme="dark"] .markdown .hljs-title.function_,
-[data-theme="dark"] .markdown .hljs-section {
+:root .markdown .hljs-title,
+:root .markdown .hljs-title.class_,
+:root .markdown .hljs-title.function_,
+:root .markdown .hljs-section {
   color: #d2a8ff;
 }
-[data-theme="dark"] .markdown .hljs-string,
-[data-theme="dark"] .markdown .hljs-meta .hljs-string,
-[data-theme="dark"] .markdown .hljs-regexp {
+:root .markdown .hljs-string,
+:root .markdown .hljs-meta .hljs-string,
+:root .markdown .hljs-regexp {
   color: #a5d6ff;
 }
-[data-theme="dark"] .markdown .hljs-number,
-[data-theme="dark"] .markdown .hljs-literal,
-[data-theme="dark"] .markdown .hljs-variable,
-[data-theme="dark"] .markdown .hljs-attr,
-[data-theme="dark"] .markdown .hljs-attribute {
+:root .markdown .hljs-number,
+:root .markdown .hljs-literal,
+:root .markdown .hljs-variable,
+:root .markdown .hljs-attr,
+:root .markdown .hljs-attribute {
   color: #79c0ff;
 }
-[data-theme="dark"] .markdown .hljs-comment,
-[data-theme="dark"] .markdown .hljs-quote {
+:root .markdown .hljs-comment,
+:root .markdown .hljs-quote {
   color: #8b949e;
 }
-[data-theme="dark"] .markdown .hljs-name,
-[data-theme="dark"] .markdown .hljs-symbol,
-[data-theme="dark"] .markdown .hljs-bullet {
+:root .markdown .hljs-name,
+:root .markdown .hljs-symbol,
+:root .markdown .hljs-bullet {
   color: #7ee787;
 }
 
-/* Dark theme for the standalone code component (.hl-code) — used by the Ask
-   citations pane and the codemap call-site peek. Mirrors the .markdown palette
-   above; additive, so the light defaults and wiki rules are untouched. */
-[data-theme="dark"] .hl-code,
-[data-theme="dark"] .hl-pre {
+/* The same palette for the standalone code component (.hl-code), used by the
+   Ask citations pane and the codemap call-site peek. */
+:root .hl-code,
+:root .hl-pre {
   background: #0d1117;
 }
-[data-theme="dark"] .hl-gutter {
+:root .hl-gutter {
   background: #0b0f15;
   color: #6e7681;
 }
-[data-theme="dark"] .hl-code .hljs {
+:root .hl-code .hljs {
   color: #c9d1d9;
 }
 /* github.css paints an interpolated expression near-black; keep it readable. */
-[data-theme="dark"] .hl-code .hljs-subst {
+:root .hl-code .hljs-subst {
   color: #c9d1d9;
 }
 /* One opaque tint for the cited fragment. The translucent token stacked on
    the fragment and again on its code, which washed the whole block out. */
-[data-theme="dark"] .frag.active,
-[data-theme="dark"] .frag.active .hl-code {
+:root .frag.active,
+:root .frag.active .hl-code {
   background: color-mix(in srgb, var(--accent) 9%, #0d1117);
 }
-[data-theme="dark"] .hl-code .hljs-doctag,
-[data-theme="dark"] .hl-code .hljs-keyword,
-[data-theme="dark"] .hl-code .hljs-meta .hljs-keyword,
-[data-theme="dark"] .hl-code .hljs-template-tag,
-[data-theme="dark"] .hl-code .hljs-template-variable,
-[data-theme="dark"] .hl-code .hljs-type,
-[data-theme="dark"] .hl-code .hljs-built_in {
+:root .hl-code .hljs-doctag,
+:root .hl-code .hljs-keyword,
+:root .hl-code .hljs-meta .hljs-keyword,
+:root .hl-code .hljs-template-tag,
+:root .hl-code .hljs-template-variable,
+:root .hl-code .hljs-type,
+:root .hl-code .hljs-built_in {
   color: #ff7b72;
 }
-[data-theme="dark"] .hl-code .hljs-title,
-[data-theme="dark"] .hl-code .hljs-title.class_,
-[data-theme="dark"] .hl-code .hljs-title.function_,
-[data-theme="dark"] .hl-code .hljs-section {
+:root .hl-code .hljs-title,
+:root .hl-code .hljs-title.class_,
+:root .hl-code .hljs-title.function_,
+:root .hl-code .hljs-section {
   color: #d2a8ff;
 }
-[data-theme="dark"] .hl-code .hljs-string,
-[data-theme="dark"] .hl-code .hljs-meta .hljs-string,
-[data-theme="dark"] .hl-code .hljs-regexp {
+:root .hl-code .hljs-string,
+:root .hl-code .hljs-meta .hljs-string,
+:root .hl-code .hljs-regexp {
   color: #a5d6ff;
 }
-[data-theme="dark"] .hl-code .hljs-number,
-[data-theme="dark"] .hl-code .hljs-literal,
-[data-theme="dark"] .hl-code .hljs-variable,
-[data-theme="dark"] .hl-code .hljs-attr,
-[data-theme="dark"] .hl-code .hljs-attribute {
+:root .hl-code .hljs-number,
+:root .hl-code .hljs-literal,
+:root .hl-code .hljs-variable,
+:root .hl-code .hljs-attr,
+:root .hl-code .hljs-attribute {
   color: #79c0ff;
 }
-[data-theme="dark"] .hl-code .hljs-comment,
-[data-theme="dark"] .hl-code .hljs-quote {
+:root .hl-code .hljs-comment,
+:root .hl-code .hljs-quote {
   color: #8b949e;
 }
-[data-theme="dark"] .hl-code .hljs-name,
-[data-theme="dark"] .hl-code .hljs-symbol,
-[data-theme="dark"] .hl-code .hljs-bullet {
+:root .hl-code .hljs-name,
+:root .hl-code .hljs-symbol,
+:root .hl-code .hljs-bullet {
   color: #7ee787;
 }
 
@@ -2828,19 +2769,14 @@ pre {
   gap: 5px 12px;
   margin: 10px 0;
   padding: 8px 10px;
-  border: 1px solid #fdba74;
+  border: 1px solid #9a5b2b;
   border-radius: var(--radius-md);
-  background: #fff7ed;
-  color: #9a3412;
+  background: #2a1b12;
+  color: #fdba74;
   font-size: var(--fs-caption);
 }
 .codemap-coverage-title {
   font-weight: var(--fw-strong);
-}
-[data-theme="dark"] .codemap-coverage {
-  border-color: #9a5b2b;
-  background: #2a1b12;
-  color: #fdba74;
 }
 
 /* High-level wiki system map: component cards first, code snippets on demand. */

@@ -445,7 +445,6 @@ def test_trial_export_pins_its_endpoint_csp_and_callback_assets(
     for name in (
         "openrouter-callback.html",
         "openrouter-callback.js",
-        "theme.js",
         "static-route.js",
     ):
         (setup.frontend / name).write_bytes((public / name).read_bytes())

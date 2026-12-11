@@ -325,13 +325,6 @@ try {
       return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
     });
     assert.ok((await contrastOf()) >= 4.5, "delayed status must remain legible");
-    await page.getByRole("button", { name: "Toggle color theme" }).click();
-    assert.ok((await contrastOf()) >= 4.5, "delayed status must remain legible in the other theme");
-    await page.screenshot({
-      path: `${output}/visitor-wiki-${mobile ? "mobile" : "desktop"}-other-theme-delayed.png`,
-      fullPage: true,
-    });
-    await page.getByRole("button", { name: "Toggle color theme" }).click();
     statusOffline = true;
     await strip.getByText("Connection interrupted", { exact: true }).waitFor();
     assert.equal(await strip.locator(".run-strip-mark").evaluate((element) => getComputedStyle(element).animationName), "none");

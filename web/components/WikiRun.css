@@ -5,11 +5,6 @@
    It uses the prepared Wiki's workspace; the map carries the progress, and
    this sheet styles the reader's side of it. */
 :root {
-  --own-error: #b3261e;
-  --own-wait: #8a5a00;
-  --own-ok: #1e8e3e;
-}
-[data-theme="dark"] {
   --own-error: #f2b8b5;
   --own-wait: #f6c26b;
   --own-ok: #81c995;

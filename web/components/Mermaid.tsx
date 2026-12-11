@@ -67,21 +67,21 @@ function themeVariables(): Record<string, string> {
   return {
     fontFamily: "\"Geist Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
     fontSize: "13px",
-    primaryColor: token("--accent-soft", "#eff6ff"),
-    primaryBorderColor: token("--accent-border", "#bfdbfe"),
-    primaryTextColor: token("--text-primary", "#0f172a"),
-    lineColor: token("--accent", "#2563eb"),
-    textColor: token("--text-secondary", "#475569"),
-    edgeLabelBackground: token("--bg-surface", "#ffffff"),
-    background: token("--bg-surface", "#ffffff"),
+    primaryColor: token("--accent-soft", "#1f2a3a"),
+    primaryBorderColor: token("--accent-border", "#41536e"),
+    primaryTextColor: token("--text-primary", "#e8eaed"),
+    lineColor: token("--accent", "#8ab4f8"),
+    textColor: token("--text-secondary", "#bdc1c6"),
+    edgeLabelBackground: token("--bg-surface", "#1a1b1e"),
+    background: token("--bg-surface", "#1a1b1e"),
   };
 }
 
-export function mermaidConfig(dark: boolean) {
+export function mermaidConfig() {
   return {
     startOnLoad: false,
     theme: "base" as const,
-    darkMode: dark,
+    darkMode: true,
     themeVariables: themeVariables(),
     securityLevel: "strict" as const,
     // Mermaid 12 defaults to the ELK layout and the "neo" look, which re-lay
@@ -105,8 +105,7 @@ export default function Mermaid({ chart }: { chart: string }) {
   useEffect(() => {
     let cancelled = false;
     const render = async () => {
-      const dark = document.documentElement.dataset.theme === "dark";
-      mermaid.initialize(mermaidConfig(dark));
+      mermaid.initialize(mermaidConfig());
       // Validate first: a failed mermaid.render() appends an error graphic to
       // the DOM as a side effect, so on invalid charts we fall back instead.
       let ok = true;
@@ -136,12 +135,8 @@ export default function Mermaid({ chart }: { chart: string }) {
       }
     };
     render();
-    // Re-render when the theme toggles.
-    const obs = new MutationObserver(render);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       cancelled = true;
-      obs.disconnect();
     };
   }, [chart]);
 
