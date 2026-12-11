@@ -6,6 +6,7 @@
 @import "./themes/app.css";
 @import "./themes/views.css";
 @import "./themes/desktop.css";
+@import "./themes/editor.css";
 
 @font-face {
   font-family: "Geist";

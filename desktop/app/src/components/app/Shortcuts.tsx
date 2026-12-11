@@ -9,6 +9,8 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "K"], what: "Search pages, files, tasks and commands" },
       { keys: ["⌘", "P"], what: "Go to a file" },
+      { keys: ["⌘", "J"], what: "Go to a symbol in the file shown" },
+      { keys: ["⌘", "L"], what: "Ask the agent (again to close it)" },
       { keys: ["⌘", "N"], what: "New task" },
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },

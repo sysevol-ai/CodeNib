@@ -10,6 +10,7 @@ import {
   FolderGit2,
   Inbox,
   Keyboard,
+  ListTree,
   MessageCircleQuestion,
   PanelLeft,
   Plus,
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
+import { askAgent } from "@/lib/agent";
 import { agentName, taskNeed, taskTitle } from "@/lib/model";
 import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
@@ -113,15 +115,11 @@ export function CommandPalette() {
   const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
   const filesOnly = palette.mode === "files";
-  // What a question typed here is about: the document or file shown.
-  const docsHere = (d?.tree?.docs ?? []).length > 0;
-  const askOn = filesOnly
-    ? null
-    : view.kind === "files" && view.file
-      ? "file"
-      : view.kind === "page" && docsHere
-        ? "page"
-        : null;
+  // The outline of the file shown is its own palette (OutlinePalette).
+  const isOpen = palette.open && palette.mode !== "outline";
+  const onFile = view.kind === "files" && !!view.file;
+  // Words that find nothing can go to the agent panel instead.
+  const askOn = !filesOnly && (view.kind === "files" || view.kind === "page");
   const checkout = "checkout" in view ? view.checkout : undefined;
   const { at } = useShown(here ?? "", checkout);
   const files = usePlaceFiles(here, at);
@@ -131,7 +129,7 @@ export function CommandPalette() {
   }, [palette.open, here, d?.files, loadFiles]);
   // Opened from the path bar: start from the folder clicked.
   useEffect(() => {
-    if (!palette.open || !palette.query) return;
+    if (!isOpen || !palette.query) return;
     setQuery(palette.query);
     // The caret after the folder, so typing narrows it instead of replacing it.
     const at = palette.query.length;
@@ -139,7 +137,7 @@ export function CommandPalette() {
       window.setTimeout(() => document.querySelector<HTMLInputElement>("[cmdk-input]")?.setSelectionRange(at, at), 0),
     );
     return () => window.cancelAnimationFrame(frame);
-  }, [palette.open, palette.query]);
+  }, [isOpen, palette.query]);
 
   const close = () => {
     setPalette({ open: false });
@@ -180,6 +178,18 @@ export function CommandPalette() {
       keys: ["⌘", "I"],
       run: () => go({ kind: "inbox" }),
     },
+    ...(onFile
+      ? [
+          {
+            id: "outline",
+            title: "Go to a symbol in this file",
+            words: "outline function class method definition jump",
+            icon: <ListTree />,
+            keys: ["⌘", "J"],
+            run: () => setPalette({ open: true, mode: "outline" }),
+          },
+        ]
+      : []),
     {
       id: "back",
       title: "Back",
@@ -340,7 +350,7 @@ export function CommandPalette() {
 
   return (
     <CommandDialog
-      open={palette.open}
+      open={isOpen}
       onOpenChange={(o) => (o ? setPalette({ open: true }) : close())}
       title="Search and run"
       description="Jump to a page, file or task, run a command, or ask your agent"
@@ -351,9 +361,10 @@ export function CommandPalette() {
       onSelectedChange={setSelected}
     >
       <CommandInput
-        placeholder={filesOnly ? "Go to a file" : "Search pages, files, symbols, code, tasks and commands"}
+        placeholder={filesOnly ? (onFile ? "Go to a file, or @ for this file's symbols" : "Go to a file") : "Search pages, files, symbols, code, tasks and commands"}
         value={query}
-        onValueChange={setQuery}
+        // "@" alone is the file's symbols, as in other editors.
+        onValueChange={(v) => (v === "@" && onFile ? (setQuery(""), setPalette({ open: true, mode: "outline" })) : setQuery(v))}
       />
       <CommandList>
         <CommandEmpty>
@@ -485,12 +496,13 @@ export function CommandPalette() {
             <CommandItem
               value={`ask ${query}`}
               onSelect={() => {
-                setPalette({ open: false, ask: query });
+                setPalette({ open: false });
                 setQuery("");
+                askAgent(query);
               }}
             >
               <MessageCircleQuestion />
-              Ask about this {askOn}: {query}
+              Ask: {query}
             </CommandItem>
           </CommandGroup>
         )}

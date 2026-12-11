@@ -3849,6 +3849,90 @@ button.sb-service:hover {
   font-size: 12.5px;
 }
 
+/* The symbols of the file shown: beside its code, which stays readable, as
+   each one highlighted is shown there. */
+.outline-overlay[data-slot="dialog-overlay"] {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.palette.outline-palette {
+  top: 60px;
+  left: auto;
+  right: 28px;
+  translate: none;
+  width: min(520px, calc(100vw - 56px));
+}
+
+.outline-list[data-slot="command-list"] {
+  max-height: min(640px, calc(100vh - 160px));
+  padding: 6px;
+}
+
+.palette .outline-row[cmdk-item] {
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 8px !important;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.outline-row:hover {
+  background: var(--hover);
+}
+
+.palette .outline-row[data-selected="true"] {
+  background: color-mix(in oklab, var(--ink) 11%, transparent);
+}
+
+/* A long start of a declaration is cut before the name is. */
+.outline-label {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.outline-head,
+.outline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outline-head {
+  flex-shrink: 20;
+  color: var(--hl-kw);
+}
+
+.outline-name.is-type {
+  color: var(--hl-type);
+}
+
+.outline-name.is-function {
+  color: var(--hl-fn);
+}
+
+.outline-line {
+  flex: none;
+  color: var(--muted-ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The highlighted symbol's lines in the file behind. */
+.file-code {
+  position: relative;
+}
+
+.peek-band {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--nib) 14%, transparent);
+}
+
 .palette-dir,
 .palette-wait {
   min-width: 0;

@@ -7,6 +7,7 @@ import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
+  isAnswer,
   taskNeed,
   taskPlace,
   taskTitle,
@@ -55,7 +56,7 @@ function what(task: Task, need: Need, annotations: Annotation[]): string {
   if (need === "needs") return "New answer";
   if (need === "working") return task.progress || (task.status === "queued" ? "Waiting" : "Working");
   if (need === "failed") return task.error ? task.error.slice(0, 60) : "Did not finish";
-  if (task.kind === "change") {
+  if (!isAnswer(task, annotations)) {
     const applied = annotations.some((a) => task.inputs.includes(a.id) && a.status === "applied");
     return applied ? "Applied" : "Closed";
   }
@@ -409,7 +410,7 @@ export function InboxView() {
 /** A task's steps, opened in place in the Inbox: the only place besides its
  *  own view that shows them. */
 function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
-  const { go } = useStore();
+  const { go, data } = useStore();
   const { events, missing, running } = useTaskEvents(row.repo, row.task.id);
   return (
     <div className="task-steps">
@@ -424,7 +425,7 @@ function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onP
       />
       <div className="task-steps-acts">
         <Button size="sm" onClick={onOpen}>
-          {row.task.status === "needs_review" ? "Review the change" : row.task.kind === "change" ? "Open the task" : "Open the answer"}
+          {row.task.status === "needs_review" ? "Review the change" : !isAnswer(row.task, data[row.repo]?.notes?.annotations ?? []) ? "Open the task" : "Open the answer"}
         </Button>
         {row.placeTitle && (
           <Button size="sm" variant="ghost" onClick={onPlace}>

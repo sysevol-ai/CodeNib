@@ -712,7 +712,8 @@ mark.anchor.is-focus {
    names carry the weight; strings, numbers and comments step back. The
    file editor uses the same palette, so a file looks alike read or edited. */
 .hljs,
-.file-editor {
+.file-editor,
+.outline-palette {
   --hl-kw: #8a2be2;
   --hl-fn: #1d4fd8;
   --hl-str: #0f7b4a;
@@ -723,7 +724,8 @@ mark.anchor.is-focus {
 }
 
 .dark .hljs,
-.dark .file-editor {
+.dark .file-editor,
+.dark .outline-palette {
   --hl-kw: #c79bff;
   --hl-fn: #8ab4f8;
   --hl-str: #7fd3a3;

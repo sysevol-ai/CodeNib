@@ -215,11 +215,11 @@ interface Store {
   setShortcutsOpen: (open: boolean) => void;
 }
 
-/** The command palette: `files` opens it on the repository's files (⌘P). */
+/** The command palette: `files` opens it on the repository's files (⌘P),
+ *  `outline` on the symbols of the file shown (⌘J, or the path bar). */
 export interface Palette {
   open: boolean;
-  ask?: string;
-  mode?: "files";
+  mode?: "files" | "outline";
   /** Words to start with, as a folder from the path bar ("src/requests/"). */
   query?: string;
 }
@@ -349,8 +349,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
-      // A question typed in ⌘K is for the view it was asked on.
-      setPaletteState((p) => (p.ask === undefined ? p : { open: false }));
       show(next);
     },
     [show],
