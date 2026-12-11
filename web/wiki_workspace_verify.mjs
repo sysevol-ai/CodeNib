@@ -160,6 +160,32 @@ try {
   assert.equal(await small.locator(".wiki-graph").count(), 0);
   await narrow.close();
 
+  // A slow map leaves the points' field empty: the page graph is never drawn
+  // first and then swapped for it.
+  const waiting = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await fixtures(waiting);
+  await waiting.route(/\/wiki-map$/, async route => {
+    await delay(1500);
+    await route.fulfill(json(areaMap)).catch(() => {});
+  });
+  const slow = await waiting.newPage();
+  await slow.addInitScript(() => {
+    window.graphFrames = 0;
+    const look = () => {
+      if (document.querySelector(".wg-node")) window.graphFrames += 1;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await slow.goto(`${base}/example__map?p=sessions`);
+  await slow.waitForSelector(".wiki-field-pane canvas");
+  await slow.waitForFunction(() => document.querySelector(".nf-placeholder")?.textContent.includes("Loading the map"));
+  assert.equal(await slow.locator(".nf-area").count(), 0);
+  await slow.waitForSelector(".nf-area");
+  assert.equal(await slow.locator(".nf-placeholder").count(), 0);
+  assert.equal(await slow.evaluate(() => window.graphFrames), 0, "the page graph showed before the points");
+  await waiting.close();
+
   // No code graph: the map shows the outline and says so, and claims no calls.
   const plain = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await fixtures(plain);

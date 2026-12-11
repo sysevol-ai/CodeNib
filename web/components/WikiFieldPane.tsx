@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import SlowNote from "@/components/SlowNote";
 import WikiField from "@/components/WikiField";
 import type { WikiAreaMap } from "@/lib/api";
 import { fieldScene, loadRoute, type FieldRoute } from "@/lib/pointFieldScene";
@@ -55,6 +56,9 @@ export function fieldReady(map: WikiAreaMap | null): map is WikiAreaMap {
  * home page draws it. The area of the page being read is lit; on the Overview
  * its main path replays. Pages under an area, open activity and the recorded
  * reference behind each line stay in the graph drawing.
+ *
+ * While the map is on its way the field is empty; its points fly in once it is
+ * here, so nothing is drawn that then has to give way.
  */
 export default function WikiFieldPane({
   repoId,
@@ -67,7 +71,8 @@ export default function WikiFieldPane({
   controls,
 }: {
   repoId: string;
-  map: WikiAreaMap;
+  /** Null while it loads. */
+  map: WikiAreaMap | null;
   graph: WikiGraph;
   activeId: string;
   onPick: (id: string) => void;
@@ -82,7 +87,7 @@ export default function WikiFieldPane({
   useEffect(() => {
     let cancelled = false;
     setRoute(null);
-    if (!overview) return;
+    if (!overview || !map) return;
     // Read only when the Overview is cached: a map never starts writing a page.
     loadRoute(repoId, map).then((found) => {
       if (!cancelled) setRoute(found);
@@ -92,7 +97,10 @@ export default function WikiFieldPane({
     };
   }, [repoId, map, overview]);
 
-  const scene = useMemo(() => fieldScene(repoId, map, overview ? route : null), [repoId, map, overview, route]);
+  const scene = useMemo(
+    () => (map ? fieldScene(repoId, map, overview ? route : null) : null),
+    [repoId, map, overview, route],
+  );
   const focus = graph.nodes.find((node) => node.id === activeId)?.areaId ?? null;
   const focusNode = focus ? graph.nodes.find((node) => node.id === focus && node.kind === "area") : undefined;
 
@@ -104,6 +112,7 @@ export default function WikiFieldPane({
         areaHref={(area) => `?p=${encodeURIComponent(area)}`}
         onPickArea={onPick}
         focus={focusNode ? focus : null}
+        placeholder={<SlowNote>Loading the map…</SlowNote>}
         top={
           <div className="wiki-field-bar">
             <span className="wiki-field-place">
@@ -113,12 +122,12 @@ export default function WikiFieldPane({
                   {focusNode.symbols ? <> · {number.format(focusNode.symbols)}&nbsp;symbols</> : null}
                   {focusNode.files ? <> · {number.format(focusNode.files)}&nbsp;files</> : null}
                 </>
-              ) : (
+              ) : map ? (
                 <>
                   {map.areas.length}&nbsp;areas · {number.format(map.areas.reduce((sum, area) => sum + area.symbols, 0))}
                   &nbsp;symbols
                 </>
-              )}
+              ) : null}
             </span>
             <div className="wiki-field-controls">
               {controls}

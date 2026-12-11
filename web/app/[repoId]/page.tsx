@@ -1123,6 +1123,9 @@ export default function WikiPageView({
   const walking = !!walkAt && (walkthroughs === undefined || !!walk);
   // Decided before the page list loads, so the reader never jumps on first paint.
   const workspace = wideEnough && !mapHidden && !walking;
+  // Points until the map turns out to hold none. Deciding only once it is here
+  // would draw the page graph first and then swap it for the points.
+  const drawPoints = mapView === "points" && (areaMap ? fieldReady(areaMap) : !areaMapError);
   const areaPath = useMemo(() => new Set(areaMap?.colour_first ?? []), [areaMap]);
   const wikiGraph = useMemo(
     () => buildWikiGraph(pages, areaMap),
@@ -1557,7 +1560,7 @@ export default function WikiPageView({
         </aside>
 
         {workspace &&
-          (mapView === "points" && fieldReady(areaMap) ? (
+          (drawPoints ? (
             <WikiFieldPane
               repoId={repoId}
               map={areaMap}
