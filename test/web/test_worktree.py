@@ -93,3 +93,84 @@ def test_a_failed_update_waits_for_the_next_change(repo: Path, tmp_path: Path) -
     follower.step()
     assert follower.step() is True
     assert follower.status()["state"] == "current"
+
+
+def _poll(follower: WorktreeFollower, updates: list) -> set:
+    follower.step()
+    assert follower.step() is True
+    return updates[-1]
+
+
+def _record(repo: Path, *args: str) -> None:
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", *args)
+
+
+@pytest.mark.parametrize(
+    "remove",
+    [
+        lambda repo: (repo / "calc.py").unlink(),
+        lambda repo: _git(repo, "rm", "-q", "calc.py"),
+    ],
+    ids=["rm", "git-rm"],
+)
+def test_a_deleted_file_is_named(repo: Path, tmp_path: Path, remove) -> None:
+    follower, updates = _follower(repo, tmp_path)
+    remove(repo)
+    assert _poll(follower, updates) == {"calc.py"}
+
+    _git(repo, "checkout", "-q", "HEAD", "--", "calc.py")
+    assert _poll(follower, updates) == {"calc.py"}  # and when it comes back
+
+
+@pytest.mark.parametrize("commit", [False, True], ids=["staged", "committed"])
+def test_a_rename_names_both_paths(repo: Path, tmp_path: Path, commit: bool) -> None:
+    follower, updates = _follower(repo, tmp_path)
+    _git(repo, "mv", "calc.py", "moved.py")
+    if commit:
+        _record(repo, "-qm", "move")
+    assert _poll(follower, updates) == {"calc.py", "moved.py"}
+
+
+@pytest.mark.parametrize("commit", [False, True], ids=["staged", "committed"])
+def test_a_case_only_rename_names_both_paths(
+    repo: Path, tmp_path: Path, commit: bool
+) -> None:
+    (repo / "calc.py").write_text("x = 2\n")  # not committed when indexed
+    follower, updates = _follower(repo, tmp_path)
+    _git(repo, "mv", "-f", "calc.py", "Calc.py")
+    if commit:
+        _record(repo, "-qam", "case")
+    assert _poll(follower, updates) == {"calc.py", "Calc.py"}
+
+
+def test_a_committed_non_ascii_path_is_not_quoted(repo: Path, tmp_path: Path) -> None:
+    (repo / "café.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _record(repo, "-qm", "add")
+    follower, updates = _follower(repo, tmp_path)
+    (repo / "café.py").write_text("x = 22\n")
+    _record(repo, "-qam", "edit")
+    assert _poll(follower, updates) == {"café.py"}
+
+
+def test_committing_what_was_indexed_names_nothing(repo: Path, tmp_path: Path) -> None:
+    follower, updates = _follower(repo, tmp_path)
+    (repo / "calc.py").write_text("x = 2\n")
+    (repo / "new.py").write_text("y = 1\n")
+    assert _poll(follower, updates) == {"calc.py", "new.py"}
+    _git(repo, "add", "-A")
+    _record(repo, "-qm", "save")
+    assert _poll(follower, updates) == set()
+
+    (repo / "calc.py").unlink()
+    assert _poll(follower, updates) == {"calc.py"}
+    _record(repo, "-qam", "drop")
+    assert _poll(follower, updates) == set()  # the deletion was indexed too
+
+
+def test_a_mode_only_commit_names_nothing(repo: Path, tmp_path: Path) -> None:
+    _git(repo, "config", "core.filemode", "false")
+    follower, updates = _follower(repo, tmp_path)
+    _git(repo, "update-index", "--chmod=+x", "calc.py")
+    _record(repo, "-qm", "mode")
+    assert _poll(follower, updates) == set()

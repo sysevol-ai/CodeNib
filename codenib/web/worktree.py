@@ -18,6 +18,7 @@ again.
 from __future__ import annotations
 
 import datetime as _dt
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -71,54 +72,88 @@ class WorktreeFollower:
         completed = subprocess.run(
             ["git", "-C", str(self.repo), *args],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
             errors="surrogateescape",
             check=False,
         )
         return completed.returncode, completed.stdout
+
+    def _stat(self, path: str) -> Optional[Tuple[int, int]]:
+        try:
+            stat = (self.repo / path).stat()
+        except OSError:
+            return None  # deleted
+        return stat.st_mtime_ns, stat.st_size
+
+    def _named_exactly(self, path: str, listed: Dict[Path, Set[str]]) -> bool:
+        """Whether the disk spells ``path`` this way, case included."""
+
+        # A case-insensitive file system also finds a file renamed in case only.
+        folder = self.repo
+        try:
+            for part in Path(path).parts:
+                if folder not in listed:
+                    listed[folder] = set(os.listdir(folder))
+                if part not in listed[folder]:
+                    return False
+                folder = folder / part
+        except OSError:
+            return False  # unreadable, so count the file as changed
+        return True
 
     def tree(self) -> Tree:
         """HEAD and every changed or new file with its time and size."""
 
         code, head = self._git("rev-parse", "HEAD")
         tree: Tree = {"HEAD": head.strip() if code == 0 else ""}
+        # Without rename detection a moved file is listed under both paths.
         code, status = self._git(
-            "status", "--porcelain=v1", "-z", "--untracked-files=all"
+            "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"
         )
         if code != 0:
             return tree
-        records = status.split("\0")
-        index = 0
-        while index < len(records):
-            record = records[index]
-            index += 1
-            if len(record) < 4:
-                continue
-            kind, path = record[:2], record[3:]
-            if kind[0] in "RC":
-                index += 1  # a rename names its old path next
-            if path.startswith(IGNORED_PREFIXES):
-                continue
-            try:
-                stat = (self.repo / path).stat()
-                tree[path] = (stat.st_mtime_ns, stat.st_size)
-            except OSError:
-                tree[path] = None
+        for record in status.split("\0"):
+            path = record[3:]
+            if path and not path.startswith(IGNORED_PREFIXES):
+                tree[path] = self._stat(path)
         return tree
 
-    def changed_between(self, old: Tree, new: Tree) -> Set[str]:
-        paths = {
+    def _committed_between(self, old: str, new: str) -> Set[str]:
+        """Paths whose content differs between two commits."""
+
+        code, diff = self._git(
+            "diff", "--raw", "--no-abbrev", "--no-renames", "-z", old, new
+        )
+        if code != 0:
+            return set()
+        # Each entry is ":mode mode blob blob status", then the path. The last
+        # separator leaves one unpaired empty field.
+        fields = diff.split("\0")
+        return {
             path
-            for path in set(old) | set(new)
-            if path != "HEAD" and old.get(path) != new.get(path)
+            for entry, path in zip(fields[::2], fields[1::2], strict=False)
+            if entry.split()[2] != entry.split()[3]  # not only the mode
         }
+
+    def changed_between(self, old: Tree, new: Tree) -> Set[str]:
+        """Files that may not be as they were when ``old`` was indexed."""
+
+        paths = set(old) | set(new)
         if old.get("HEAD") != new.get("HEAD") and old.get("HEAD") and new.get("HEAD"):
-            code, names = self._git(
-                "diff", "--name-only", str(old["HEAD"]), str(new["HEAD"])
-            )
-            if code == 0:
-                paths |= {name for name in names.splitlines() if name}
-        return {p for p in paths if not p.startswith(IGNORED_PREFIXES)}
+            paths |= self._committed_between(str(old["HEAD"]), str(new["HEAD"]))
+        changed = set()
+        listed: Dict[Path, Set[str]] = {}  # list each folder once
+        for path in paths - {"HEAD"}:
+            if path.startswith(IGNORED_PREFIXES):
+                continue
+            # A file listed in ``old`` is compared with that record, so
+            # committing it changes nothing. Any other path was clean then.
+            if path in old:
+                now = new[path] if path in new else self._stat(path)
+                if now == old[path] and (now is None or self._named_exactly(path, listed)):
+                    continue
+            changed.add(path)
+        return changed
 
     # -- updating ----------------------------------------------------------
 
