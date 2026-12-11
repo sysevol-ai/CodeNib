@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The homepage's agent and thread figures show recorded or stated values."""
+"""The homepage's agent and thread figures show recorded values."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pathlib import Path
 
 PAGE = Path("landing/index.html")
 RECORD = Path("landing/assets/demos/guard-requests.json")
+THREAD_RECORD = Path("landing/assets/demos/thread-caddy-8024.json")
 
 
 def _page() -> str:
@@ -93,18 +94,25 @@ def test_guard_figure_numbers_and_result_come_from_the_record():
     assert record["tag"] in figure
 
 
-def test_thread_figure_adds_up():
+def test_thread_figure_shows_the_recorded_run():
+    record = json.loads(THREAD_RECORD.read_text(encoding="utf-8"))
     figure = _section(_page(), "data-thread-read")
-    rows = [
-        int(n.replace(",", ""))
-        for n in re.findall(r'class="read-n"[^>]*>([\d,]+)<', figure)
-    ]
-    totals = [
-        int(n.replace(",", ""))
-        for n in re.findall(r"<b data-total>([\d,]+)</b>", figure)
-    ]
+    blocks = figure.split('<div class="read-block"')[1:]
+    number = lambda text: int(text.replace(",", ""))  # noqa: E731
 
-    # Six pieces of 1,000 tokens: call n sends n of them; the one read sends six.
-    assert rows == [1000, 2000, 3000, 4000, 5000, 6000, 6000]
-    assert totals == [sum(rows[:6]), rows[6]]
-    assert f"The grey {totals[0] - rows[6]:,} are pieces sent again" in _text(figure)
+    assert len(blocks) == 2
+    for block, arm in zip(blocks, ("gh", "codenib_threads"), strict=True):
+        turns = record[arm]["turns"]
+        rows = re.findall(r'class="read-n"[^>]*data-again="(\d+)">([\d,]+)<', block)
+        assert [(number(sent), int(again)) for again, sent in rows] == [
+            (turn["sent"], turn["again"]) for turn in turns
+        ]
+        (total,) = re.findall(r"<b data-total>([\d,]+)</b>", block)
+        assert number(total) == record[arm]["sent"]
+        assert record[arm]["sent"] == sum(turn["sent"] for turn in turns)
+        assert record[arm]["again"] == sum(turn["again"] for turn in turns)
+        assert f"--turns: {len(turns)}" in block
+    assert f"The grey {record['gh']['again']:,} had been sent before" in _text(figure)
+    assert record["pull_request"] in figure
+    # "For the same answer": both runs name the same place to change.
+    assert record["gh"]["answer"] == record["codenib_threads"]["answer"]

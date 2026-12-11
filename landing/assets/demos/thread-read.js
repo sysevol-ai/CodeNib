@@ -1,62 +1,51 @@
 // SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-// Draws the thread figure: one point per 100 tokens, in the dots of the results
-// figure. Columns are the six pieces of a thread, rows are tool calls. Reading
-// with gh, call n sends the n - 1 pieces before it again (grey) and one new
-// piece (blue); codenib threads sends all six in its one read. Both play on
-// one clock, so the one read is done while gh is still on its first call.
-// Readers who ask for less motion get the finished figure.
+// Draws the thread figure: one point per 500 tokens, in the dots of the results
+// figure. Each row is one turn of the recorded run. Its length is what the turn
+// sent to the model: what was sent before (grey), then what is new (blue). The
+// page's own numbers are the source. Both runs play on one clock, a turn at a
+// time. Readers who ask for less motion get the finished figure.
 const root = document.querySelector("[data-thread-read]");
 
 if (root) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const toggle = root.querySelector(".replay-toggle");
   const number = new Intl.NumberFormat("en-US");
-  const PIECES = 6;
-  const DOTS = 10; // 1,000 tokens at 100 a point, as 5 x 2.
+  const TOKENS = 500; // a point
+  const COLUMNS = 43; // of two points: the longest turn, 42,581 tokens
   const CALL = 700;
   const START = 450;
   const RISE = 200;
 
   // Each block lists its dots with the time they light and how.
   const blocks = [...root.querySelectorAll(".read-block")].map((block) => {
-    const gh = block.dataset.block === "gh";
+    const rows = [...block.querySelectorAll(".read-n")].map((cell) => ({
+      cell,
+      sent: Number(cell.textContent.replace(/,/g, "")),
+      again: Number(cell.dataset.again),
+    }));
     const dots = [];
-    for (let row = 0; row < PIECES; row += 1) {
-      for (let piece = 0; piece < PIECES; piece += 1) {
-        for (let k = 0; k < DOTS; k += 1) {
-          let kind = "ghost";
-          let at = Infinity;
-          if (gh && piece < row) {
-            kind = "again";
-            at = START + row * CALL + (piece * DOTS + k) * 5;
-          } else if (gh && piece === row) {
-            kind = "new";
-            at = START + row * CALL + row * DOTS * 5 + 80 + k * 12;
-          } else if (!gh && row === 0) {
-            kind = "new";
-            at = START + piece * 45 + k * 6;
-          }
-          dots.push({ row, piece, k, kind, at });
-        }
+    rows.forEach((row, turn) => {
+      const all = Math.round(row.sent / TOKENS);
+      const again = Math.round(row.again / TOKENS);
+      for (let k = 0; k < all; k += 1) {
+        const seen = k < again;
+        const wait = seen ? k * 3 : again * 3 + 80 + (k - again) * 9;
+        dots.push({ turn, k, kind: seen ? "again" : "new", at: START + turn * CALL + wait });
       }
-    }
-    const rows = [...block.querySelectorAll(".read-n")];
-    const rowAt = (row) => (gh ? START + row * CALL + row * DOTS * 5 + 80 : START + 300);
+      row.at = START + turn * CALL + again * 3 + 80;
+    });
     return {
-      gh,
-      grid: block.querySelector(".read-grid"),
       canvas: block.querySelector(".read-dots"),
       total: block.querySelector("[data-total]"),
       rows,
-      rowAt,
       dots,
       ctx: null,
       pitch: 9,
     };
   });
-  const DURATION = START + PIECES * CALL + 900;
+  const DURATION = START + Math.max(...blocks.map((block) => block.rows.length)) * CALL + 900;
 
   let elapsed = DURATION;
   let startedAt = 0;
@@ -64,10 +53,10 @@ if (root) {
   let started = false;
   let playing = false;
 
-  const seat = (pitch, dot) => {
-    const stride = pitch * 7; // a cluster of five, then a gap of two
-    const x = dot.piece * stride + (dot.k % 5) * pitch + pitch / 2;
-    const y = dot.row * pitch * 3.4 + pitch * 0.7 + Math.floor(dot.k / 5) * pitch + pitch / 2;
+  const seat = (block, dot) => {
+    const { pitch, rowHeight } = block;
+    const x = Math.floor(dot.k / 2) * pitch + pitch / 2;
+    const y = (dot.turn + 0.5) * rowHeight + (dot.k % 2 ? 0.5 : -0.5) * pitch;
     return [x, y];
   };
 
@@ -82,7 +71,7 @@ if (root) {
     const core = new Path2D();
     const flashes = [];
     for (const dot of block.dots) {
-      const [x, y] = seat(pitch, dot);
+      const [x, y] = seat(block, dot);
       const since = elapsed - dot.at;
       if (since < 0) {
         ghost.moveTo(x + r * 0.8, y);
@@ -118,11 +107,11 @@ if (root) {
 
   const count = (block) => {
     let sent = 0;
-    block.rows.forEach((row, index) => {
-      const on = elapsed >= block.rowAt(index);
-      row.classList.toggle("is-on", on);
-      if (on) sent += block.gh ? (index + 1) * 1000 : 6000;
-    });
+    for (const row of block.rows) {
+      const on = elapsed >= row.at;
+      row.cell.classList.toggle("is-on", on);
+      if (on) sent += row.sent;
+    }
     block.total.textContent = number.format(sent);
   };
 
@@ -136,14 +125,14 @@ if (root) {
 
   const layout = () => {
     for (const block of blocks) {
-      const pitch = parseFloat(getComputedStyle(block.grid).getPropertyValue("--pitch")) || 9;
       const box = block.canvas.getBoundingClientRect();
       const scale = Math.min(2, window.devicePixelRatio || 1);
       block.canvas.width = Math.round(box.width * scale);
       block.canvas.height = Math.round(box.height * scale);
       block.ctx = block.canvas.getContext("2d");
       block.ctx.setTransform(scale, 0, 0, scale, 0, 0);
-      block.pitch = pitch;
+      block.pitch = box.width / COLUMNS;
+      block.rowHeight = box.height / block.rows.length;
     }
     draw();
   };

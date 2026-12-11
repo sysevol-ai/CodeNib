@@ -211,8 +211,8 @@ no model. It is a preview in 0.2.6.
 
 Each dot is the change in input tokens over all the tasks when the agent is
 handed the prepared context, against reading the thread itself with `gh`, and
-each line is its 95% interval. An agent that reads a thread itself makes one
-call per piece, and every call sends the conversation so far again; the
+each line is its 95% interval. An agent that reads a thread itself takes
+several turns, and every turn sends the conversation so far again; the
 prepared document is read once. The agents found the files to change about as
 often either way: 0.75 against 0.74 and 0.85 against 0.82 with Codex, 0.80
 against 0.83 with Claude Code.

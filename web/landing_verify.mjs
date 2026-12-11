@@ -89,7 +89,7 @@ try {
     assert.equal(await page.locator("[data-guard] .guard-set li").count(), 10);
     assert.ok(await page.locator("[data-guard] li.is-fail").isVisible());
     assert.equal(await page.locator("[data-thread-read] canvas.read-dots").count(), 2);
-    assert.match(await page.locator("[data-thread-read]").innerText(), /21,000[\s\S]*6,000/);
+    assert.match(await page.locator("[data-thread-read]").innerText(), /188,857[\s\S]*89,450/);
     // One dark family: no section inverts to a light background.
     const lightest = await page.evaluate(() => Math.max(...[...document.querySelectorAll("main section, .cta-block")].map(section => {
       const [red, green, blue, alpha = 1] = getComputedStyle(section).backgroundColor.match(/[\d.]+/g).map(Number);
@@ -229,7 +229,7 @@ try {
   const reading = player.locator("[data-thread-read]");
   await reading.scrollIntoViewIfNeeded();
   await player.locator("[data-thread-read].is-done").waitFor({ timeout: 20000 });
-  assert.deepEqual(await reading.locator("[data-total]").allInnerTexts(), ["21,000", "6,000"]);
+  assert.deepEqual(await reading.locator("[data-total]").allInnerTexts(), ["188,857", "89,450"]);
   const strip = player.locator(".lang-track");
   assert.notEqual(await strip.evaluate(track => getComputedStyle(track).animationName), "none");
   await player.locator(".lang-toggle").click();
