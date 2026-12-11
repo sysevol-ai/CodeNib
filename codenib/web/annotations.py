@@ -36,6 +36,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -948,7 +949,8 @@ def _run_in_worktree(worktree: Path, command: str) -> dict:
         shell = "/bin/sh"
     started = time.monotonic()
     process = subprocess.Popen(
-        [shell, "-lc", command],
+        # A login profile may change folder before the command runs.
+        [shell, "-lc", f"cd {shlex.quote(str(worktree))}\n{command}"],
         cwd=worktree,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
