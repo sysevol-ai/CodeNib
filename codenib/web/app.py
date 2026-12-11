@@ -3123,6 +3123,40 @@ async def read_markdown_file(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/repos/{repo_id}/files/outline")
+async def outline_file(repo_id: str, body: dict, request: Request) -> dict:
+    """The types and functions of a file, in order: ``{path, at}``, and the
+    ``text`` of one being edited, read instead of the file on disk.
+
+    Parsed as it is asked for, so no index need be ready. A file in a language
+    without an outline answers ``available: false``.
+    """
+
+    from .file_outline import file_outline
+    from .line_edit import LineEditError
+    from .place_files import read_text
+
+    _require_local_session(request)
+    body = body or {}
+    path = str(body.get("path") or "")
+    place = await asyncio.to_thread(_place, repo_id, str(body.get("at") or ""))
+
+    def build() -> dict:
+        text = body.get("text")
+        if not isinstance(text, str):
+            text = str(read_text(place, path)["content"])
+        items = file_outline(path, text)
+        return {
+            "available": items is not None,
+            "items": [item.as_dict() for item in items or []],
+        }
+
+    try:
+        return await asyncio.to_thread(build)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/repos/{repo_id}/files/write")
 async def write_whole_file(repo_id: str, body: dict, request: Request) -> dict:
     """Save a file edited whole: ``{path, expect, text}``, *expect* being the
