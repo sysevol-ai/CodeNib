@@ -14,6 +14,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Iterable, List
 
+from ..text_words import word_count
 from .evidence import (
     describes_private_entry,
     evidence_matches_claim,
@@ -65,9 +66,35 @@ _PROTECTED_SENTENCE_FRAGMENT = re.compile(
     re.IGNORECASE,
 )
 _SENTENCE_LITERAL_TRANSLATION = str.maketrans(
-    {".": "\ue000", "!": "\ue001", "?": "\ue002"}
+    {
+        ".": "\ue000",
+        "!": "\ue001",
+        "?": "\ue002",
+        "\u3002": "\ue003",
+        "\uff01": "\ue004",
+        "\uff1f": "\ue005",
+    }
 )
-_SENTENCE_LITERAL_RESTORE = str.maketrans({"\ue000": ".", "\ue001": "!", "\ue002": "?"})
+_SENTENCE_LITERAL_RESTORE = str.maketrans(
+    {
+        "\ue000": ".",
+        "\ue001": "!",
+        "\ue002": "?",
+        "\ue003": "\u3002",
+        "\ue004": "\uff01",
+        "\ue005": "\uff1f",
+    }
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+# Chinese and Japanese end a sentence with a full-width stop, question or
+# exclamation mark and no space after it; a second mark, closing quote or
+# bracket stays with the sentence it closes.
+_SENTENCE_END_WITH_FULL_WIDTH = re.compile(
+    r"(?<=[.!?])\s+"
+    r"|(?<=[\u3002\uff01\uff1f])"
+    r"(?![\u3002\uff01\uff1f\u201d\u2019\u300d\u300f\uff09)])\s*"
+    r"|(?<=[\u3002\uff01\uff1f][\u201d\u2019\u300d\u300f\uff09)])\s*"
+)
 
 
 def sentence_boundary_count(text: str) -> int:
@@ -139,7 +166,16 @@ def _without_internal_wiki_navigation(
     return "\n\n".join(explanatory_blocks)
 
 
-def _prose_sentences(markdown: str, *, min_chars: int = 25) -> list[str]:
+def _prose_sentences(
+    markdown: str, *, min_chars: int = 25, full_width_stops: bool = False
+) -> list[str]:
+    """Split prose into sentences.
+
+    ``full_width_stops`` also ends a sentence at a Chinese or Japanese stop,
+    question or exclamation mark. Only the readability measures ask for it;
+    the other checks keep their measured behaviour.
+    """
+
     without_fences = strip_code_fences(_without_internal_wiki_navigation(markdown))
     without_headings = re.sub(
         r"^#{1,6}\s+.*$",
@@ -152,7 +188,8 @@ def _prose_sentences(markdown: str, *, min_chars: int = 25) -> list[str]:
         without_headings,
     )
     sentences = []
-    for sentence in re.split(r"(?<=[.!?])\s+", protected):
+    ends = _SENTENCE_END_WITH_FULL_WIDTH if full_width_stops else _SENTENCE_END
+    for sentence in ends.split(protected):
         sentence = sentence.translate(_SENTENCE_LITERAL_RESTORE)
         cleaned = _EVIDENCE_MARKER.sub("", sentence)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
@@ -827,10 +864,10 @@ def readability_report(markdown: str, *, overview: bool = False) -> dict[str, An
     measured = re.sub(r"^\*([^*\n]+)\*(?=\s|$)", r"\1", measured, flags=re.MULTILINE)
     # The other checks skip short fragments, but here a short sentence still
     # counts towards length and can be the opening a reader sees first.
-    sentences = _prose_sentences(measured, min_chars=1)
+    sentences = _prose_sentences(measured, min_chars=1, full_width_stops=True)
     first_section = re.search(r"^##\s+\S", measured, flags=re.MULTILINE)
     intro = measured[: first_section.start()] if first_section else measured
-    intro_sentences = _prose_sentences(intro, min_chars=1)
+    intro_sentences = _prose_sentences(intro, min_chars=1, full_width_stops=True)
     opening = (intro_sentences or sentences or [""])[0]
 
     code_spans = 0
@@ -840,7 +877,10 @@ def readability_report(markdown: str, *, overview: bool = False) -> dict[str, An
     longest = 0
     for sentence in sentences:
         spans = len(_CODE_SPAN.findall(sentence))
-        count = len(re.findall(r"\S+", _CODE_SPAN.sub("x", sentence)))
+        # Chinese and Japanese prose has no spaces between words; see
+        # ``word_count``. Without it a Chinese page read as a few dozen words,
+        # so its code spans looked dense and a short Overview looked empty.
+        count = word_count(_CODE_SPAN.sub("x", sentence))
         code_spans += spans
         words += count
         code_led += int(_starts_with_code(sentence))
