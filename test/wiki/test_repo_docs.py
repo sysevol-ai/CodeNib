@@ -12,7 +12,6 @@ from codenib.wiki.repo_docs import (
     RepoDoc,
     clean_markdown,
     doc_id,
-    clean_markdown,
     doc_page,
     find_conventions,
     find_docs,
@@ -217,3 +216,44 @@ def test_pictures_keep_dark_version_size_and_drop_the_rest() -> None:
     assert "run.sh" not in out and "x.png" not in out and "data:" not in out
     # The dark version belongs to its own <img> only.
     assert "![second](?img=docs/img/b.PNG)" in out
+
+
+def test_html_comments_go_but_code_keeps_them() -> None:
+    text = (
+        "<!--\nSPDX-License-Identifier: Apache-2.0\n\n```\n-->\n"
+        "<!-- mcp-name: x -->\n"
+        "Intro <!-- hidden --> text, and `<!-- shown -->` in code.\n"
+        "```html\n<!-- kept -->\n```"
+    )
+    assert clean_markdown(text, "README.md", {}) == (
+        "Intro  text, and `<!-- shown -->` in code.\n```html\n<!-- kept -->\n```"
+    )
+
+
+def test_an_html_header_reads_as_markdown_not_code() -> None:
+    text = (
+        '<div align="center">\n'
+        "  <picture>\n"
+        '    <img src="https://x.dev/logo.svg" alt="Tool" width="440">\n'
+        "  </picture>\n"
+        "  <h1>Understand code.</h1>\n"
+        '  <h2 align="center"><img src="https://x.dev/wordmark.svg" alt="Mark"></h2>\n'
+        "  <p>\n"
+        "    Read a Wiki,<br>\n"
+        "    then <code>ask</code>.\n"
+        "  </p>\n"
+        "</div>\n"
+        "\n"
+        "    indented code stays code\n"
+    )
+    assert clean_markdown(text, "README.md", {}).split("\n") == [
+        "![Tool](https://x.dev/logo.svg)",
+        "",
+        "# Understand code.",
+        "![Mark](https://x.dev/wordmark.svg)",
+        "",
+        "Read a Wiki,",
+        "then ask.",
+        "",
+        "    indented code stays code",
+    ]

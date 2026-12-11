@@ -134,6 +134,22 @@ _DARK_SOURCE = re.compile(
     r"<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>", re.IGNORECASE
 )
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+# CommonMark's HTML blocks: a line that opens one of these block tags, or holds
+# nothing but one tag after a blank line, starts raw HTML that runs to the next
+# blank line. Its indentation is layout, never an indented code block.
+_HTML_BLOCK_TAGS = (
+    "address|article|aside|base|basefont|blockquote|body|caption|center|col|"
+    "colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|"
+    "form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|"
+    "menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|"
+    "summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul"
+)
+_HTML_BLOCK_START = re.compile(
+    rf"^ {{0,3}}</?(?:{_HTML_BLOCK_TAGS})(?:\s|/?>|$)", re.IGNORECASE
+)
+_HTML_TAG_LINE = re.compile(r"^ {0,3}</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>\s*$")
+_HTML_HEADING = re.compile(r"^\s*<h([1-6])\b[^>]*>(.*?)</h\1\s*>\s*$", re.IGNORECASE)
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 
 #: Pictures a page shows from the repository, by file suffix.
 IMAGE_SUFFIXES = (
@@ -551,22 +567,70 @@ def _image(
     return f"![{alt}](?{urlencode(query, safe='/', quote_via=quote)})"
 
 
+def _drop_comments(line: str, open_: bool) -> tuple[str, bool]:
+    """*line* without its HTML comments, and whether one is still open at its
+    end (*open_*: one was open at its start). Inline code keeps its text."""
+
+    kept: List[str] = []
+    code = False
+    i = 0
+    while i < len(line):
+        if open_:
+            end = line.find("-->", i)
+            if end < 0:
+                break
+            i = end + 3
+            open_ = False
+            continue
+        if line[i] == "`":
+            code = not code
+        elif not code and line.startswith("<!--", i):
+            open_ = True
+            i += 4
+            continue
+        kept.append(line[i])
+        i += 1
+    return "".join(kept), open_
+
+
 def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> str:
-    """Markdown a Wiki page can show, with document links as page links."""
+    """Markdown a Wiki page can show, with document links as page links.
+
+    HTML is reduced to its words and pictures: comments go, an ``<h1>``-``<h6>``
+    on a line of its own becomes a heading, and lines of an HTML block lose the
+    indentation that would otherwise make them a code block.
+    """
 
     out: List[str] = []
     fenced = False
     in_admonition: Optional[str] = None
+    in_comment = False
+    in_html = False
+    after_blank = True
     # A <picture>'s dark version, for the <img> that follows it.
     dark = ""
     for line in text.replace("\r\n", "\n").splitlines():
+        if not fenced and (in_comment or "<!--" in line):
+            line, in_comment = _drop_comments(line, in_comment)
+            if not line.strip():
+                # Only a comment, which ends a paragraph as an HTML block does.
+                out.append("")
+                continue
         if _FENCE.match(line):
             fenced = not fenced
+            in_html = False
             out.append(line)
             continue
         if fenced:
             out.append(line)
             continue
+        if not line.strip():
+            in_html = False
+        elif _HTML_BLOCK_START.match(line) or (
+            after_blank and _HTML_TAG_LINE.match(line)
+        ):
+            in_html = True
+        after_blank = not line.strip()
         admonition = _ADMONITION.match(line)
         if admonition:
             label = admonition.group(4) or admonition.group(3).capitalize()
@@ -624,11 +688,19 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
             dark = ""
             return made
 
+        heading = _HTML_HEADING.match(line) if in_html else None
+        if heading:
+            line = heading.group(2)
         line = _IMG_TAG.sub(img_tag, line)
         if re.search(r"</picture>", line, flags=re.IGNORECASE):
             dark = ""
         line = _LINK.sub(link, line)
         line = _TAG.sub("", line).rstrip()
+        if in_html:
+            line = line.lstrip()
+        # A heading of words; one that only holds a logo stays a picture.
+        if heading and _MD_IMAGE.sub("", line).strip():
+            line = f"{'#' * int(heading.group(1))} {line}"
         out.append(line)
     cleaned = "\n".join(out)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
