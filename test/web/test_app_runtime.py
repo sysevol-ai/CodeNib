@@ -2661,3 +2661,244 @@ def test_files_list_the_pages_that_cite_them(monkeypatch, tmp_path) -> None:
     assert [c["page"] for c in files["pkg/a.py"]] == ["p1", "p2"]
     assert files["pkg/a.py"][1]["lines"] == [[3, 9]]
     assert files["pkg/b.py"] == []
+
+
+def test_a_page_not_written_for_this_prompt_shows_its_earlier_version(monkeypatch):
+    calls = []
+
+    class Builder:
+        def cached_page(self, _page_id):
+            return None
+
+        def earlier_page(self, page_id):
+            return {
+                "id": page_id,
+                "title": "Runtime",
+                "markdown": "# Runtime\n\nOld.",
+                "stale": True,
+            }
+
+        def page(self, page_id):
+            calls.append(page_id)
+            return {"id": page_id, "title": "Runtime", "markdown": "# Runtime\n\nNew."}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    earlier = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, stale_ok=True)
+    )
+    assert earlier["stale"] is True and "Old." in earlier["markdown"]
+    # Showing it wrote nothing; asking without stale_ok writes the page.
+    assert calls == []
+    fresh = asyncio.run(web_app.wiki_page("repo", "runtime", materialize_media=False))
+    assert "New." in fresh["markdown"] and calls == ["runtime"]
+
+
+def test_a_page_never_written_shows_a_draft_from_the_code(monkeypatch):
+    class Builder:
+        def cached_page(self, _page_id):
+            return None
+
+        def earlier_page(self, _page_id):
+            return None
+
+        def draft_page(self, page_id):
+            return {
+                "id": page_id,
+                "title": "Runtime",
+                "markdown": "# Runtime\n\nFiles.",
+                "stale": True,
+                "draft": True,
+            }
+
+        def page(self, _page_id):
+            raise AssertionError("a draft must not wait for the writer")
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    draft = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, stale_ok=True)
+    )
+    assert draft["draft"] is True and draft["stale"] is True
+
+
+def test_the_architecture_route_reports_a_drawn_map_or_its_state(monkeypatch):
+    drawn = {}
+
+    class Builder:
+        def cached_architecture(self):
+            return drawn.get("map")
+
+        def write_architecture(self):
+            return {}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    # A hosted Wiki never spends an agent unasked.
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: False)
+
+    state = asyncio.run(web_app.architecture_map("repo"))
+    assert state == {"status": "none", "available": True}
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 1.0}
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 1.0, "error": "timed out"}
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "failed",
+        "error": "timed out",
+    }
+    drawn["map"] = {"components": []}
+    # A failed redraw keeps the earlier map and says why.
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "ready",
+        "map": {"components": []},
+        "error": "timed out",
+    }
+    # Drawing again is reported over the earlier map.
+    web_app._ARCHITECTURE_JOBS[("repo", "")] = {"started": 2.0}
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "drawing",
+        "started": 2.0,
+    }
+    web_app._ARCHITECTURE_JOBS.pop(("repo", ""))
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "ready"
+
+
+def test_a_local_wiki_draws_its_architecture_unasked_once(monkeypatch):
+    import threading
+
+    calls = []
+    done = threading.Event()
+
+    class Builder:
+        def cached_architecture(self):
+            return None
+
+        def write_architecture(self):
+            calls.append(1)
+            done.set()
+            raise RuntimeError("Claude Code is signed out")
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: True)
+
+    assert asyncio.run(web_app.architecture_map("repo"))["status"] == "drawing"
+    assert done.wait(5)
+    for _ in range(100):
+        if web_app._ARCHITECTURE_JOBS[("repo", "")].get("error"):
+            break
+        threading.Event().wait(0.02)
+    # A failed drawing is not started again unasked: it waits for "Try again".
+    assert asyncio.run(web_app.architecture_map("repo")) == {
+        "status": "failed",
+        "error": "Claude Code is signed out",
+    }
+    assert calls == [1]
+
+
+def test_a_page_has_its_own_architecture_drawing(monkeypatch):
+    import threading
+
+    asked = []
+    done = threading.Event()
+
+    class Builder:
+        def cached_architecture(self, page=None):
+            return {"components": [], "scope": {"page": page}} if page == "a" else None
+
+        def write_architecture(self, runner=None, page=None):
+            asked.append(page)
+            done.set()
+            return {}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_ARCHITECTURE_JOBS", {})
+    monkeypatch.setattr(web_app, "_local_wiki", lambda: True)
+
+    ready = asyncio.run(web_app.architecture_map("repo", page="a"))
+    assert ready["status"] == "ready" and ready["map"]["scope"] == {"page": "a"}
+    # Opening another page's Architecture draws that page, not the repository.
+    assert asyncio.run(web_app.architecture_map("repo", page="b"))["status"] == (
+        "drawing"
+    )
+    assert done.wait(5) and asked == ["b"]
+    assert ("repo", "") not in web_app._ARCHITECTURE_JOBS
+
+
+def test_a_cached_only_read_never_writes_a_page(monkeypatch):
+    calls = []
+    written = {"runtime": {"id": "runtime", "title": "Runtime", "markdown": "# R\n"}}
+
+    class Builder:
+        def cached_page(self, page_id):
+            return written.get(page_id)
+
+        def earlier_page(self, page_id):
+            return {"id": page_id, "title": "Old", "markdown": "# Old\n"}
+
+        def page(self, page_id):
+            calls.append(page_id)
+            return {"id": page_id, "title": "New", "markdown": "# New\n"}
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=None))
+    monkeypatch.setattr(web_app, "_bundle", lambda _id: bundle)
+    monkeypatch.setattr(web_app, "_wiki", lambda *_args: Builder())
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: False)
+
+    page = asyncio.run(
+        web_app.wiki_page("repo", "runtime", materialize_media=False, cached_only=True)
+    )
+    assert page["markdown"] == "# R\n"
+    with pytest.raises(web_app.HTTPException) as unwritten:
+        asyncio.run(
+            web_app.wiki_page(
+                "repo", "cli", materialize_media=False, cached_only=True, stale_ok=True
+            )
+        )
+    assert unwritten.value.status_code == 404
+    assert calls == [], "measuring a Wiki writes nothing"
+
+
+def test_files_image_and_markdown_read_from_the_checkout(monkeypatch, tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n")
+    (tmp_path / "docs" / "a.png").write_bytes(b"\x89PNG")
+    (tmp_path / "ROADMAP.md").write_text(
+        "| A | B |\n| - | - |\n| 1 | 2 |\n\n![chart](docs/a.png) see [guide](docs/guide.md)\n"
+    )
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(tmp_path))
+    client = TestClient(web_app.app)
+
+    image = client.get("/api/repos/r/files/image", params={"path": "docs/a.png"})
+    assert image.status_code == 200
+    assert image.json() == {
+        "path": "docs/a.png",
+        "type": "image/png",
+        "data": "iVBORw==",
+    }
+    assert (
+        client.get(
+            "/api/repos/r/files/image", params={"path": "ROADMAP.md"}
+        ).status_code
+        == 400
+    )
+
+    page = client.get("/api/repos/r/files/markdown", params={"path": "ROADMAP.md"})
+    assert page.status_code == 200
+    markdown = page.json()["markdown"]
+    assert "| 1 | 2 |" in markdown
+    assert "![chart](?img=docs/a.png)" in markdown
+    assert "[guide](?p=doc--docs-guide)" in markdown

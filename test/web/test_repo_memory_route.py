@@ -343,3 +343,61 @@ def test_a_session_that_kept_its_folder_is_placed_by_it(tmp_path: Path) -> None:
     assert repo_memory._agent(rollout) == "Codex"
     assert repo_memory._agent("/claude/a/1234.jsonl") == "Claude Code"
     assert repo_memory._agent("/notes/decision.md") == "Transcript"
+
+
+def test_blame_says_which_commit_last_changed_each_line(
+    client: TestClient, shop: dict
+) -> None:
+    pricing = shop["repo"] / "shop" / "pricing.py"
+    # An edit not committed yet is its own run.
+    pricing.write_text(pricing.read_text() + "\n\nTAX = 0\n")
+    answer = client.get("/api/repos/shop/blame", params={"path": "./shop/pricing.py"})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["status"] == "ready"
+    by_line = {}
+    for run in body["runs"]:
+        for n in range(run["start"], run["end"] + 1):
+            by_line[n] = body["commits"][run["sha"]]
+    lines = pricing.read_text().splitlines()
+    assert sorted(by_line) == list(range(1, len(lines) + 1))
+    half = lines.index("        return total / 2") + 1
+    assert by_line[half]["subject"] == "fix: HALF means half"
+    assert by_line[1]["subject"] == "feat: prices"
+    assert by_line[1]["author"] == "t" and by_line[1]["date"].startswith("20")
+    assert by_line[len(lines)]["uncommitted"] is True
+    # Consecutive lines of one commit are one run.
+    assert len(body["runs"]) < len(lines)
+
+
+def test_blame_refuses_paths_outside_the_repository(client: TestClient) -> None:
+    assert (
+        client.get("/api/repos/shop/blame", params={"path": "../x"}).status_code == 400
+    )
+    assert (
+        client.get("/api/repos/shop/blame", params={"path": "/etc/hosts"}).status_code
+        == 400
+    )
+    assert (
+        client.get("/api/repos/shop/blame", params={"path": "nope.py"}).status_code
+        == 404
+    )
+
+
+def test_an_untracked_file_has_no_blame(client: TestClient, shop: dict) -> None:
+    (shop["repo"] / "new.py").write_text("x = 1\n")
+    body = client.get("/api/repos/shop/blame", params={"path": "new.py"}).json()
+    assert body["status"] == "untracked" and body["runs"] == []
+
+
+def test_a_task_session_is_titled_by_the_request_not_its_context():
+    from codenib.web.repo_memory import _asked
+
+    prompt = (
+        "This change builds on an earlier change, already committed.\n\n"
+        "## Annotation 01ABC (change)\nAbout the repository as a whole.\n\n"
+        "The change they ask for:\nName the hook loop.\nAnd test it."
+    )
+    assert _asked(prompt) == "Name the hook loop."
+    assert _asked("Their question:\nWhy two adapters?") == "Why two adapters?"
+    assert _asked("Fix the flaky test") == "Fix the flaky test"

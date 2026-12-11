@@ -1,11 +1,12 @@
-import { Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, List, Search, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
-  flattenPages,
   taskNeed,
   taskPlace,
   taskTitle,
@@ -17,7 +18,10 @@ import {
   type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
+import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
+import { StepList, useTaskEvents } from "./TaskPane";
+import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
@@ -68,7 +72,6 @@ function rowsOf(
   const annotations = d?.notes?.annotations ?? [];
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
-    ...flattenPages(d?.tree?.pages ?? []).map((p) => [p.id, p.title] as [string, string]),
   ]);
   return (d?.notes?.tasks ?? []).map((task) => {
     const need = taskNeed(task, annotations);
@@ -83,7 +86,8 @@ function rowsOf(
       need,
       title: taskTitle(task, annotations),
       place,
-      placeTitle: place.kind === "file" ? place.file : (titles.get(place.page) ?? place.page),
+      placeTitle:
+        place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
       what: what(task, need, annotations),
       age: ago(task.finished || task.created),
     };
@@ -92,9 +96,30 @@ function rowsOf(
 
 export function InboxView() {
   const { repos, data, go, checkouts, call, reload } = useStore();
-  const rows = repos
+  // A running repository whose tasks have not arrived yet: say nothing
+  // rather than "nothing".
+  const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
+  useMarksVersion();
+  const tagsOf = (r: Row) => readMarks(r.repo).tags[r.task.id] ?? [];
+  const [tag, setTag] = useState<string | null>(null);
+  const everyRow = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
+  const allTags = [...new Set(everyRow.flatMap(tagsOf))].sort();
+  // Filtered by a tag the person chose; a tag no longer used shows all.
+  const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
+  // Every word typed must appear somewhere on the row: its title, where it
+  // was asked, the repository, the agent, what it is doing, or a tag.
+  const [find, setFind] = useState("");
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = words.length
+    ? tagged.filter((r) => {
+        const hay = [r.title, r.placeTitle, r.repoName, r.what, r.where, agentName(r.task.agent), ...tagsOf(r).map((x) => `#${x}`)]
+          .join(" ")
+          .toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })
+    : tagged;
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
@@ -106,17 +131,25 @@ export function InboxView() {
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
     rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
-  // A change still at work opens on its worktree, to watch it; one done
-  // opens its review. Anything else opens where its thread is: the page it
-  // was asked on, or the file it was asked from.
+  // A task opens as its own view, as the sidebar opens it (a change that
+  // waits for review, its review); where it was asked, the page or the file,
+  // is the second button. No page takes on a task's worktree by this.
   const open = (row: Row) => {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
-    const checkout = row.checkout && (row.need === "working" || row.need === "failed") ? row.checkout : undefined;
-    const at = { repo: row.repo, ...(checkout ? { checkout } : {}) };
-    return row.place.kind === "file"
-      ? go({ kind: "files", ...at, page: "", file: row.place.file })
-      : go({ kind: "page", ...at, page: row.place.page });
+    return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
+  const openPlace = (row: Row) => {
+    if (row.place.kind === "file")
+      go({
+        kind: "files",
+        repo: row.repo,
+        page: "",
+        file: row.place.file,
+        checkout: checkoutOf(row.repo, row.place.at),
+      });
+    else if (row.place.kind === "page") go({ kind: "page", repo: row.repo, page: row.place.page });
+  };
+  const [expanded, setExpanded] = useState<string | null>(null);
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
     if (!path) return;
@@ -134,20 +167,38 @@ export function InboxView() {
     }
   };
 
-  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => (
-    <button type="button" className={dense ? "task-row is-dense" : "task-row"} onClick={() => open(row)}>
-      <StatusMark status={row.need} />
-      <span className="task-main">
-        <span className="task-title">{row.title}</span>
-        <span className="task-where">
-          {row.repoName}
-          {row.placeTitle ? ` · ${row.placeTitle}` : ""} · {row.where}
-        </span>
-      </span>
-      {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
-      <span className="task-age">{row.age}</span>
-    </button>
-  );
+  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => {
+    const key = `${row.repo}:${row.task.id}`;
+    const isOpen = !dense && expanded === key;
+    return (
+      <div key={key} className={isOpen ? "task-item is-open" : "task-item"}>
+        <button
+          type="button"
+          className={dense ? "task-row is-dense" : "task-row"}
+          aria-expanded={dense ? undefined : isOpen}
+          onClick={() => (dense ? open(row) : setExpanded(isOpen ? null : key))}
+        >
+          <StatusMark status={row.need} />
+          <span className="task-main">
+            <span className="task-title">{row.title}</span>
+            <span className="task-where">
+              {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
+              {row.repoName}
+              {row.placeTitle ? ` · ${row.placeTitle}` : ""}
+              {tagsOf(row).map((t) => (
+                <span key={t} className="task-tag">
+                  #{t}
+                </span>
+              ))}
+            </span>
+          </span>
+          <span className="task-age">{row.age}</span>
+          {!dense && <ChevronRight className="task-chev" aria-hidden="true" />}
+        </button>
+        {isOpen && <TaskSteps row={row} onOpen={() => open(row)} onPlace={() => openPlace(row)} />}
+      </div>
+    );
+  };
 
   const columns: { label: string; rows: Row[] }[] = [
     { label: "Needs you", rows: rows.filter((r) => r.need === "needs" || r.need === "failed") },
@@ -163,7 +214,9 @@ export function InboxView() {
             Inbox.{" "}
             <span className="two-tone">
               {rows.length === 0 && threadsWaiting === 0
-                ? "Nothing yet."
+                ? loading
+                  ? ""
+                  : "Nothing yet."
                 : `${count("needs")} need you, ${count("working")} working.`}
             </span>
           </h1>
@@ -179,10 +232,41 @@ export function InboxView() {
           </TabsList>
         </div>
         <p className="inbox-sub">
-          {rows.length === 0
+          {rows.length === 0 && words.length
+            ? `No task matches “${find.trim()}”.`
+            : rows.length === 0 && loading
+            ? ""
+            : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
             : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
         </p>
+
+        {(everyRow.length > 0 || find) && (
+          <div className="inbox-tags" role="group" aria-label="Find and filter tasks">
+            <label className="inbox-find">
+              <Search aria-hidden="true" />
+              <Input
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && find && (e.preventDefault(), setFind(""))}
+                placeholder="Find a task"
+                aria-label="Find a task"
+              />
+            </label>
+            {allTags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="inbox-tag"
+                aria-pressed={tag === t}
+                onClick={() => setTag(tag === t ? null : t)}
+              >
+                #{t}
+              </button>
+            ))}
+          </div>
+        )}
 
         <TabsContent value="list" className="inbox-list">
           {threadsWaiting > 0 && (
@@ -301,9 +385,7 @@ export function InboxView() {
                 <h2 className="inbox-group-head">
                   {g.label} <span className="inbox-n">{group.length}</span>
                 </h2>
-                {group.map((r) => (
-                  <Line key={`${r.repo}:${r.task.id}`} row={r} />
-                ))}
+                {group.map((r) => Line({ row: r }))}
               </section>
             );
           })}
@@ -315,13 +397,42 @@ export function InboxView() {
               <h2 className="inbox-group-head">
                 {c.label} <span className="inbox-n">{c.rows.length}</span>
               </h2>
-              {c.rows.map((r) => (
-                <Line key={`${r.repo}:${r.task.id}`} row={r} dense />
-              ))}
+              {c.rows.map((r) => Line({ row: r, dense: true }))}
             </section>
           ))}
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+/** A task's steps, opened in place in the Inbox: the only place besides its
+ *  own view that shows them. */
+function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
+  const { go } = useStore();
+  const { events, missing, running } = useTaskEvents(row.repo, row.task.id);
+  return (
+    <div className="task-steps">
+      <StepList
+        className="inbox-steps"
+        events={events}
+        missing={missing}
+        running={running}
+        waiting={`${agentName(row.task.agent)} is reading the request`}
+        since={row.task.started}
+        onPage={(page) => go({ kind: "page", repo: row.repo, page })}
+      />
+      <div className="task-steps-acts">
+        <Button size="sm" onClick={onOpen}>
+          {row.task.status === "needs_review" ? "Review the change" : row.task.kind === "change" ? "Open the task" : "Open the answer"}
+        </Button>
+        {row.placeTitle && (
+          <Button size="sm" variant="ghost" onClick={onPlace}>
+            Open {row.place.kind === "file" ? "the file" : "its page"}
+          </Button>
+        )}
+        <span className="task-steps-where">{row.where}</span>
+      </div>
     </div>
   );
 }

@@ -525,12 +525,13 @@ def _selected_languages(
     explicit: Iterable[str],
     *,
     source_selection: RepositorySourceSelection = (DEFAULT_REPOSITORY_SOURCE_SELECTION),
+    allow_none: bool = False,
 ) -> list[str]:
     languages = normalize_languages(explicit)
     if languages:
         return languages
     languages = detect_languages(repo_path, source_selection=source_selection)
-    if not languages:
+    if not languages and not allow_none:
         raise CLIError(
             "no supported source language was detected; pass --language explicitly"
         )
@@ -769,15 +770,18 @@ def _run_index(
 ) -> int:
     repo_path = resolve_repo_path(args.repo)
     resolved_selection = _resolve_repository_source_selection(repo_path, args)
-    languages = _selected_languages(
-        repo_path,
-        args.language,
-        source_selection=resolved_selection.selection,
-    )
     views = (
         list(selected_views)
         if selected_views is not None
         else _selected_views_for_args(args)
+    )
+    # A keyword index over no code is valid: the Wiki of a repository that
+    # has only its design docs so far reindexes this way.
+    languages = _selected_languages(
+        repo_path,
+        args.language,
+        source_selection=resolved_selection.selection,
+        allow_none=views == ["bm25"],
     )
     embedding_route = None
     if "vector" in views:
@@ -1797,6 +1801,7 @@ def _local_agent_wiki(local):
         api_key=config.wiki_generation_api_key,
         # The audit judges what readers get, so it runs the served reader review.
         story_review=True,
+        claim_check=True,
     )
     return bundle, model, builder
 
@@ -1962,6 +1967,18 @@ def _manifest_embedding_route(
         raise CLIError(str(exc)) from exc
 
 
+def _graph_is_built(repo_path: Path) -> bool:
+    """Whether this repository's index already holds a symbol graph."""
+
+    from .compiler.manifest import RepoManifest
+
+    try:
+        manifest = RepoManifest.load(resolve_manifest_path(str(repo_path)))
+    except Exception:  # noqa: BLE001 - no index yet, or an unreadable one
+        return False
+    return "symbol_graph" in (getattr(manifest, "indexes", None) or {})
+
+
 def _reindex_argv(
     repo_path: Path,
     views: Sequence[str],
@@ -2024,16 +2041,27 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "--exclude-dir and --clear-exclude-dirs require indexing; "
             "remove --no-index"
         )
+    # A repository with no code yet (only its README and design docs) still
+    # gets a Wiki: its docs are the pages, and code can follow them.
     languages = _selected_languages(
         repo_path,
         args.language,
         source_selection=resolved_selection.selection,
+        allow_none=True,
     )
     if args.no_index and args.preset == "auto" and not _split_values(args.view):
         views = list(_PRESET_VIEWS["fast"])
         print("Auto preset: reuse manifest capabilities")
     else:
         views = _selected_views_for_args(args)
+    if not languages:
+        # Nothing to build a symbol graph or embeddings from; keyword search
+        # over the docs is all an index can hold.
+        views = ["bm25"]
+        print(
+            "No source code found yet: the Wiki opens on the repository's "
+            "docs. Code you add later is indexed when the Wiki restarts."
+        )
     # Views the auto preset chose on its own are extras: if one cannot be
     # built here, the Wiki still opens without it. The Wiki's Map and Impact
     # read the symbol graph, so it is built by default when the graph extra
@@ -2046,6 +2074,19 @@ def _run_wiki(args: argparse.Namespace) -> int:
             views.append("symbol_graph")
             optional_views.add("symbol_graph")
             print("Auto preset: adding the symbol graph (graph extra available)")
+    # A first open waits only for keyword search over the docs and code. The
+    # symbol graph (minutes of language-server indexing on a big repository)
+    # is built in the background once the Wiki is up; Map and Impact appear
+    # when it lands, without a restart.
+    deferred_views: list[str] = []
+    if (
+        not args.no_index
+        and args.preset in ("auto", "graph")
+        and not _split_values(args.view)
+        and "symbol_graph" in views
+        and not _graph_is_built(repo_path)
+    ):
+        deferred_views = ["symbol_graph"]
     audit = bool(args.audit or args.audit_json)
     model_options = _model_options_for_args(args)
     visual_facts_backend = _visual_facts_backend_for_args(args)
@@ -2139,7 +2180,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
 
         index_kwargs = {
             "languages": languages,
-            "views": views,
+            "views": [view for view in views if view not in deferred_views],
             "source_selection": resolved_selection.selection,
             "rebuild": args.rebuild,
         }
@@ -2152,7 +2193,12 @@ def _run_wiki(args: argparse.Namespace) -> int:
                 embedding_credential_env=build_embedding_route.credential_env,
             )
         manifest, failed = index_repository(repo_path, **index_kwargs)
-        _print_index_summary(manifest, views)
+        _print_index_summary(manifest, index_kwargs["views"])
+        if deferred_views:
+            print(
+                "The symbol graph (Map and Impact) is built in the background; "
+                "the Wiki opens now and shows them when it is ready."
+            )
         skipped = [view for view in failed if view in optional_views]
         if skipped:
             # Open the Wiki without the extras rather than not at all.
@@ -2259,9 +2305,24 @@ def _run_wiki(args: argparse.Namespace) -> int:
             ),
             # Claude Code writes pages on the person's plan; have them ready
             # before they are opened instead of making each first visit wait.
-            prewarm=bool(args.agent_wiki and claude_pages and not audit),
+            # CODENIB_WIKI_PREWARM=0 leaves pages to be written when opened.
+            prewarm=bool(args.agent_wiki and claude_pages and not audit)
+            and os.environ.get("CODENIB_WIKI_PREWARM", "1").strip().lower()
+            not in {"0", "false", "no", "off"},
             # Follow the working tree: re-run this indexing when files change.
             reindex_argv=_reindex_argv(repo_path, views, languages, args),
+            reindex_now=bool(deferred_views) and not audit,
+            # If the graph cannot be built here, keep following without it.
+            reindex_fallback_argv=(
+                _reindex_argv(
+                    repo_path,
+                    [view for view in views if view not in deferred_views],
+                    languages,
+                    args,
+                )
+                if deferred_views
+                else ()
+            ),
         )
     except ValueError as exc:
         raise CLIError(str(exc)) from exc

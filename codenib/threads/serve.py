@@ -21,12 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .anchor import AnchorResolver, CodeAnchor, is_source_path
+from .defaults import DEFAULT_BUDGET, DEFAULT_CODE_BUDGET  # noqa: F401 - re-exported
 from .events import BODY_KINDS, FAILED_CONCLUSIONS, ThreadEvent, ThreadHeader
 from .extract import Mention, clean_body, elide, failing_lines, mentions, paragraphs
 from .log_store import ThreadStore
 
-DEFAULT_BUDGET = 3000
-DEFAULT_CODE_BUDGET = 1500
 MAX_LINKED_THREADS = 8
 _MAX_ANCHORS = 14
 _MAX_IN_FLIGHT = 5

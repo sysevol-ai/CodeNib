@@ -170,6 +170,22 @@ def _index(root: Path):
     return index, "ready"
 
 
+def warm(repo: Path) -> None:
+    """Build or refresh a checkout's index on the side, for the agents that are
+    about to read it; never waits, never raises."""
+
+    from ..work.git import toplevel
+
+    if _off():
+        return
+    try:
+        root = toplevel(repo)
+        if root is not None:
+            _index(root)
+    except Exception:  # noqa: BLE001 - an agent works without it
+        logger.debug("could not warm the memory of %s", repo, exc_info=True)
+
+
 def _status(root: Path) -> Dict[str, Any]:
     with _lock:
         return {
@@ -226,6 +242,19 @@ def _where_ran(entry, where: Dict[str, str]) -> Optional[str]:
     return where.get(str(Path(entry.source).parent))
 
 
+_TASK_ASK = re.compile(
+    r"^(?:The change they ask for|Their question):\n(.+)", re.MULTILINE
+)
+
+
+def _asked(prompt: str) -> str:
+    """The person's own request in a prompt CodeNib wrote for a task, which
+    opens with context (the page, a note about a fork) rather than it."""
+
+    found = _TASK_ASK.search(prompt or "")
+    return found.group(1) if found else prompt
+
+
 def _session_summary(entry, where: Dict[str, str], source: str) -> Dict[str, Any]:
     turns = entry.turns
     prompt = next((t.text for t in turns if t.role == "user" and _clean(t.text)), "")
@@ -239,7 +268,7 @@ def _session_summary(entry, where: Dict[str, str], source: str) -> Dict[str, Any
         "id": entry.id,
         "started": entry.started,
         "agent": _agent(entry.source),
-        "title": _line(entry.title or prompt),
+        "title": _line(entry.title or _asked(prompt)),
         "outcome": _clip(last, 500),
         "turns": len(turns),
         "checkout": ran,
@@ -351,6 +380,68 @@ def file_history(index, path: str, where: Dict[str, str]) -> Dict[str, Any]:
     }
 
 
+def commits_at(root: Path, ref: str, path: str, limit: int) -> tuple:
+    """``(commits, window)``: which of the newest ``limit`` commits reachable
+    from ``ref`` changed ``path``, newest first, and how many those were."""
+
+    from ..memory.history import CommitMemory
+    from ..work.git import git
+
+    log = git(
+        root,
+        "-c",
+        "core.quotepath=off",
+        "log",
+        f"-n{limit}",
+        "--no-merges",
+        "--name-only",
+        "--format=%x1e%H%x1f%aI%x1f%an%x1f%s%x1f%b%x1f",
+        ref,
+        "--",
+        timeout=60,
+    )
+    records = (log or "").split("\x1e")[1:]
+    found = []
+    for entry in records:
+        fields = entry.split("\x1f")
+        if len(fields) != 6:
+            continue
+        sha, date, author, subject, body, names = fields
+        if path in names.splitlines():
+            found.append(
+                CommitMemory(sha, date, author, subject, body.strip()[:4000], [path])
+            )
+    return found, len(records)
+
+
+def place_history(index, path: str, where: Dict[str, str], place) -> Dict[str, Any]:
+    """``file_history`` with the commits of another worktree or a branch. The
+    sessions stay the repository's: a conversation is about a file wherever
+    it ran. What later commits rewrote is known of the source only."""
+
+    from ..memory.history import DEFAULT_COMMITS
+    from ..work.git import git
+
+    answer = file_history(index, path, where)
+    root, ref = place.folder or place.repo, place.commit or "HEAD"
+    here = git(place.repo, "rev-parse", "HEAD")
+    if here is not None and git(root, "rev-parse", ref) == here:
+        return answer
+    limit = int(index.sources.get("commits") or DEFAULT_COMMITS)
+    commits, window = commits_at(root, ref, path, limit)
+    known = {c.sha: c for c in index.commits}
+    rows = [
+        {**_commit_summary(known.get(c.sha, c), known, path), "rewritten": []}
+        for c in commits[:_MAX_COMMITS]
+    ]
+    return {
+        **answer,
+        "commits": rows,
+        "more_commits": max(0, len(commits) - _MAX_COMMITS),
+        "window": window,
+    }
+
+
 def checkout_sessions(
     index, checkout: str, changed: Iterable[str], where: Dict[str, str]
 ) -> Dict[str, Any]:
@@ -426,18 +517,134 @@ def _answer(root: Path, make) -> Dict[str, Any]:
 
 @router.get("/api/repos/{repo_id}/memory/file")
 async def memory_of_file(
-    repo_id: str, request: Request, path: Annotated[str, Query(max_length=4096)]
+    repo_id: str,
+    request: Request,
+    path: Annotated[str, Query(max_length=4096)],
+    at: Annotated[str, Query(max_length=4096)] = "",
 ) -> dict:
-    """The agent sessions and commits about one file of the Wiki source."""
+    """The agent sessions and commits about one file of the Wiki source, or
+    of the worktree or branch ``at`` (see ``annotations.places``)."""
+
+    from ..annotations.places import PlaceError, resolve
 
     wiki_annotations._authorize(request)
     root = _checkout(repo_id)
+    try:
+        place = await asyncio.to_thread(resolve, root, at)
+    except PlaceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     rel = path.strip()
     while rel.startswith("./"):
         rel = rel[2:]
     return await asyncio.to_thread(
-        _answer, root, lambda index, where: file_history(index, rel, where)
+        _answer,
+        root,
+        lambda index, where: (
+            file_history(index, rel, where)
+            if place.is_source
+            else place_history(index, rel, where, place)
+        ),
     )
+
+
+_BLAME_TIMEOUT = 30.0
+_UNCOMMITTED = "0" * 40
+
+
+def file_blame(root: Path, rel: str, commit: str = "") -> Dict[str, Any]:
+    """Who last changed each line of ``rel`` in the working tree, or as it is
+    in ``commit``: ``git blame``.
+
+    Lines run together while one commit last changed them: ``runs`` are
+    ``{start, end, sha}`` (1-based, inclusive), ``commits`` describe each sha.
+    Lines changed since the last commit carry the all-zero sha.
+    """
+
+    import subprocess
+
+    parts = Path(rel).parts
+    if not rel or Path(rel).is_absolute() or ".." in parts:
+        raise HTTPException(status_code=400, detail="Not a file of the repository")
+    target = (root / rel).resolve()
+    if not commit and (root not in target.parents or not target.is_file()):
+        raise HTTPException(status_code=404, detail="No such file")
+    at = [commit] if commit else []
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "blame", "--porcelain", *at, "--", rel],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_BLAME_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"status": "failed", "error": str(exc), "runs": [], "commits": {}}
+    if done.returncode != 0:
+        # A file git does not track yet has no history to show.
+        return {
+            "status": "untracked",
+            "error": done.stderr.strip()[:300],
+            "runs": [],
+            "commits": {},
+        }
+    commits: Dict[str, Dict[str, Any]] = {}
+    runs: List[Dict[str, Any]] = []
+    current: Optional[str] = None
+    header = re.compile(r"\A([0-9a-f]{40}) \d+ (\d+)(?: \d+)?\Z")
+    for line in done.stdout.splitlines():
+        found = header.match(line)
+        if found:
+            current = found.group(1)
+            number = int(found.group(2))
+            commits.setdefault(current, {"sha": current})
+            last = runs[-1] if runs else None
+            if last and last["sha"] == current and last["end"] == number - 1:
+                last["end"] = number
+            else:
+                runs.append({"start": number, "end": number, "sha": current})
+            continue
+        if current is None or line.startswith("\t"):
+            continue
+        key, _, value = line.partition(" ")
+        meta = commits[current]
+        if key == "author":
+            meta["author"] = value
+        elif key == "author-time" and value.isdigit():
+            from datetime import datetime, timezone
+
+            meta["date"] = datetime.fromtimestamp(int(value), timezone.utc).isoformat()
+        elif key == "summary":
+            meta["subject"] = value
+    for sha, meta in commits.items():
+        meta["uncommitted"] = sha == _UNCOMMITTED
+        meta.setdefault("author", "")
+        meta.setdefault("date", "")
+        meta.setdefault("subject", "")
+    return {"status": "ready", "runs": runs, "commits": commits}
+
+
+@router.get("/api/repos/{repo_id}/blame")
+async def blame_of_file(
+    repo_id: str,
+    request: Request,
+    path: Annotated[str, Query(max_length=4096)],
+    at: Annotated[str, Query(max_length=4096)] = "",
+) -> dict:
+    """Who last changed each line of one file of the Wiki source, or of the
+    worktree or branch ``at`` (see ``annotations.places``)."""
+
+    from ..annotations.places import PlaceError, resolve
+
+    wiki_annotations._authorize(request)
+    try:
+        place = await asyncio.to_thread(resolve, _checkout(repo_id), at)
+    except PlaceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    root = _real(str(place.folder or place.repo))
+    rel = path.strip()
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return await asyncio.to_thread(file_blame, Path(root), rel, place.commit)
 
 
 class CheckoutIn(BaseModel):

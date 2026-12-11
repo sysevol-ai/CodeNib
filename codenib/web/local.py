@@ -116,6 +116,8 @@ def prepare_local_wiki(
     model_options: Mapping[str, Any] | None = None,
     prewarm: bool = False,
     reindex_argv: Sequence[str] = (),
+    reindex_now: bool = False,
+    reindex_fallback_argv: Sequence[str] = (),
 ) -> LocalWiki:
     """Write the registry and config consumed by the existing Wiki service."""
     repo_path = lexical_repository_path(repo_path)
@@ -138,10 +140,8 @@ def prepare_local_wiki(
     manifest = RepoManifest.load(str(manifest_path))
     if not is_secure_source_fingerprint_v2(manifest.source_fingerprint):
         raise ValueError("local wiki source reads require source fingerprint v2")
-    from ..artifacts.runtime import (
-        SourceBindingCleanupOwner,
-        _attach_source_cleanup_owner,
-    )
+    from .._contained_source import _attach_source_cleanup_owner
+    from .._source_cleanup import SourceBindingCleanupOwner
 
     cleanup_owner = SourceBindingCleanupOwner()
     try:
@@ -201,6 +201,8 @@ def prepare_local_wiki(
         "repo_docs": True,
         "wiki_doc_outline": doc_outline,
         "reindex_argv": list(reindex_argv),
+        "reindex_now": bool(reindex_now and reindex_argv),
+        "reindex_fallback_argv": list(reindex_fallback_argv),
         "cors_origins": [
             f"http://localhost:{frontend_port}",
             f"http://127.0.0.1:{frontend_port}",

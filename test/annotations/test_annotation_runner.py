@@ -175,6 +175,13 @@ def test_missing_results_are_asked_for_once_more(
 
     assert done.status == "done" and done.attempts == 2
     assert fake_agent.calls_path.read_text() == "2"
+    # The steps say why there was a second try.
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    log_path = TaskStore(git_repo).run_dir(task.id) / EVENTS_FILE
+    said = [e.get("text") or "" for e in EventLog(log_path).read()]
+    assert any("The first try left 1 without a result" in t for t in said)
     assert (
         "previous run returned no usable result" in fake_agent.prompt_path.read_text()
     )
@@ -221,6 +228,10 @@ def test_dispatch_refuses_notes_answers_and_a_second_task(git_repo: Path) -> Non
     dispatch(git_repo, [first.id])
     with pytest.raises(AnnotationError, match="already running"):
         dispatch(git_repo, [second.id])
+    # Asked to wait, the second is made all the same, queued behind the first.
+    waiting = dispatch(git_repo, [second.id], wait=True)
+    assert waiting.status == "queued" and waiting.inputs == [second.id]
+    assert store.get(second.id).status == "dispatched"
     with pytest.raises(AnnotationError, match="select at least one"):
         dispatch(git_repo, [])
 

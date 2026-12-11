@@ -71,6 +71,26 @@
   outline: none !important;
 }
 
+/* A field being typed in shows it with a thin accent edge on its own border,
+   as an editor's inputs do, not the offset ink ring buttons get. */
+/* Fields with no border of their own (the search panel's, the find bar's)
+   sit in a surface that already shows where typing goes: no edge on them. */
+:is(input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]), textarea):not(.find-bar *, .fe-comment *):focus-visible {
+  outline: 1px solid var(--nib-line) !important;
+  outline-offset: -1px !important;
+}
+
+[cmdk-input]:focus-visible,
+.find-bar input:focus-visible {
+  outline: none !important;
+}
+
+/* A comment typed in the editor sits in its own strip, whose caret shows
+   where typing goes: no ring inside it. */
+.fe-comment textarea:focus-visible {
+  outline: none !important;
+}
+
 /* Floating surfaces read as cards: a 2px ink box and a 6px hard shadow in light. */
 [data-slot="popover-content"],
 [data-slot="dropdown-menu-content"],

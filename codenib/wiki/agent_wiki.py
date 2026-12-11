@@ -24,13 +24,30 @@ import json
 import os
 import re
 import threading
+from collections import defaultdict
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 from time import perf_counter, time
-from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 
 from ..log_utils import get_logger
 from ..repository_summary import readme_summary
 from ..utils import is_test_file
+from .architecture_map import ARCH_VERSION
+from .architecture_map import SCHEMA as ARCHITECTURE_SCHEMA
+from .architecture_map import brief as architecture_brief
+from .architecture_map import check as check_architecture
+from .architecture_map import verify_links as verify_architecture_links
 from .builder import WikiBuilder
 from .context_evidence import (
     covering_test_blocks,
@@ -59,7 +76,15 @@ from .evidence import (
     relation_matches_claim,
     remove_promotional_sentences,
 )
+from .explore_writer import (
+    EXPLORE_VERSION,
+    page_prompt,
+    resolve_citations,
+    revise_prompt,
+)
 from .fences import fence_marker as _fence_marker
+from .folder_outline import folder_outline
+from .folder_outline import is_code as is_folder_code
 from .importance import (
     TIER_DETAIL,
     TIER_PRIMARY,
@@ -91,6 +116,7 @@ from .quality import duplicate_prose_blocks as _duplicate_prose_blocks
 from .quality import leading_code_subject as _leading_code_subject
 from .quality import narrative_density_report as _narrative_density_report
 from .quality import page_quality_report as _page_quality_report
+from .quality import readability_report
 from .quality import parse_story_review
 from .quality import prose_terms as _prose_terms
 from .quality import reader_review_valid, reader_review_weak
@@ -155,14 +181,24 @@ source disagree, say so in one sentence that cites both, such as "The
 documentation says X, but the code does Y [D1] [E2]"."""
 # A quoted body should carry an idea, not reproduce a file.
 _MAX_EXCERPT_LINES = 14
-_OUTLINE_PROMPT_VERSION = "13"
-_PAGE_PROMPT_VERSION = "130"
+_OUTLINE_PROMPT_VERSION = "14"
+_PAGE_PROMPT_VERSION = "145"
+#: Seconds an optional call (review, rewrite, claim check) may take. A hung
+#: call once held a page for the full 600 s; the page is fine without it.
+_OPTIONAL_CALL_TIMEOUT = 150.0
+#: Seconds a planning call may take. Plans take one to four minutes; one still
+#: running at this point has hung, and a second try usually answers.
+_PLANNING_CALL_TIMEOUT = 400.0
+# An agent that reads the repository before writing needs longer than a plan.
+_EXPLORE_TIMEOUT = 900.0
 _MAX_PLAN_REPAIRS = 3
 _MAX_FACT_PLAN_MODEL_CALLS = 3
 _MAX_COMPOSITION_PLAN_REPAIRS = 1
 _MAX_STYLE_REPAIRS = 2
 _MAX_DEGRADED_PAGE_RETRIES = 2
 _DEGRADED_PAGE_RETRY_COOLDOWN_SECONDS = 6 * 60 * 60
+#: The first retry comes sooner: one hung or dropped call is usually a one-off.
+_DEGRADED_PAGE_FIRST_RETRY_SECONDS = 15 * 60
 # Waiting requests must not occupy a Web worker forever when the request that
 # owns a generation lock is stuck in retrieval or a provider call.  This is a
 # waiter budget only: timing out never steals the lock or interrupts its owner.
@@ -322,6 +358,53 @@ def _slug(text: str) -> str:
 
 def _lang(file: str) -> str:
     return _EXT_LANG.get((file or "").rsplit(".", 1)[-1].lower(), "")
+
+
+def _path_prefixes(path: str) -> List[str]:
+    """``a/b/c.py`` -> ``a/b/c.py``, ``a/b``, ``a``: deepest first."""
+
+    parts = path.strip("/").split("/")
+    return ["/".join(parts[:n]) for n in range(len(parts), 0, -1)]
+
+
+def _short_endpoint(endpoint: str) -> str:
+    """``path/to/file.py:Thing.run()`` as a reader names it: ``Thing.run()``."""
+
+    return (endpoint or "").rsplit(":", 1)[-1].strip() or endpoint
+
+
+def _without_import_block(lines: List[str]) -> List[str]:
+    """A file's lines after its docstring, imports and blank lines."""
+
+    rest = list(lines)
+    if rest and re.match(r"^\s*[rRuU]?(\"\"\"|\'\'\')", rest[0]):
+        quote = re.match(r"^\s*[rRuU]?(\"\"\"|\'\'\')", rest[0]).group(1)
+        closed = rest[0].count(quote) >= 2
+        rest = rest[1:]
+        while rest and not closed:
+            closed = quote in rest[0]
+            rest = rest[1:]
+    skipping = re.compile(r"^\s*($|#|import\s|from\s+\S+\s+import\b)")
+    depth = 0
+    while rest and (depth or skipping.match(rest[0])):
+        depth = max(depth + rest[0].count("(") - rest[0].count(")"), 0)
+        rest = rest[1:]
+    return rest
+
+
+def _first_docstring_line(code: str) -> str:
+    """The first line of a definition's own docstring, or ``""``."""
+
+    match = re.search(
+        r"^\s*(?:[rRuU]?)(\"\"\"|\'\'\')\s*(.*?)\s*(?:\1|$)",
+        "\n".join((code or "").splitlines()[:8]),
+        re.MULTILINE,
+    )
+    line = match.group(2).strip() if match else ""
+    # A whole first sentence; not a field list (":param x:") or a cut line.
+    if line.startswith((":", "@", "Args", "Parameters")) or not line.endswith("."):
+        return ""
+    return line if len(line.split()) >= 3 else ""
 
 
 def _canonical_symbol(value: str) -> str:
@@ -837,7 +920,7 @@ def _supported_story_question(
 
     statement = _normalize_callable_command_labels(statement, cited_evidence)
     support_probe = re.sub(
-        r"^(?:how|why|what|where|when|which)\s+" r"(?:(?:does|do|is|are|can|will)\s+)?",
+        r"^(?:how|why|what|where|when|which)\s+(?:(?:does|do|is|are|can|will)\s+)?",
         "",
         statement.rstrip("?"),
         flags=re.IGNORECASE,
@@ -2262,6 +2345,50 @@ def _excerpt_window(
     return window, marked
 
 
+_ADDS_OPTIONS = re.compile(
+    r"\.add_argument\(|ArgumentParser\(|@click\.option\(|typer\.Option\("
+)
+
+
+def _option_parser(
+    item: EvidenceItem, evidence: Sequence[EvidenceItem]
+) -> EvidenceItem:
+    """The function that defines a command's options, in place of one calling it.
+
+    "Using it" shows how to start a command; ``main()`` that only calls
+    ``parse_args()`` shows a bare ``def main():``. Prefer a parser in the same
+    file, and keep *item* when it defines options itself or none is found.
+    """
+
+    if _ADDS_OPTIONS.search(item.content or ""):
+        return item
+    parsers = [
+        other
+        for other in evidence
+        if other.id.startswith("E") and _ADDS_OPTIONS.search(other.content or "")
+    ]
+    same_file = [other for other in parsers if other.file == item.file]
+    return (same_file or [item])[0]
+
+
+def _caption_fits_window(why: str, item: EvidenceItem, window: Sequence[str]) -> bool:
+    """Whether a "what to notice" note talks only about the lines shown.
+
+    A note checked against the whole body could point at a retry counter the
+    excerpt cut off; the reader then looks for lines that are not there.
+    """
+
+    shown = "\n".join(window)
+    lowered = shown.casefold()
+    own = item.symbol.rsplit(":", 1)[-1].casefold()
+    for span in re.findall(r"`([^`\n]+)`", why):
+        leaf = re.sub(r"\([^)]*\)$", "", span.strip()).rsplit(":", 1)[-1]
+        leaf = re.split(r"::|\.", leaf)[-1].strip().casefold()
+        if len(leaf) >= 3 and leaf not in lowered and leaf not in own:
+            return False
+    return _claim_has_local_support(why, [dataclasses.replace(item, content=shown)])
+
+
 def _symbol_owner(symbol: str) -> str:
     """``pkg/agents.py:Agent.run()`` -> ``Agent``; ``""`` for a free function."""
 
@@ -2605,6 +2732,19 @@ def _fact_plan_markdown(
         sentences = [
             display_statement(item).rstrip(".") + "." for item in purpose_statements
         ]
+        # The purpose explains the thesis for a newcomer; a sentence that only
+        # says the thesis (or an earlier purpose sentence) again is dropped.
+        # Of two that repeat each other, keep one that stands on its own.
+        kept: List[str] = []
+        for item in sorted(
+            sentences, key=lambda text: bool(LEANS_ON_EARLIER_SENTENCE.match(text))
+        ):
+            if intro is not None and _restates(item, intro[0]):
+                continue
+            if any(_restates(item, other) for other in kept):
+                continue
+            kept.append(item)
+        sentences = [item for item in sentences if item in kept]
         # A sentence with no code at all opens best; failing that, one that does
         # not lead with an identifier still beats a thesis that does. Either way
         # it must make sense first, so a later "It also ..." cannot open a page.
@@ -2757,17 +2897,25 @@ def _fact_plan_markdown(
         item = evidence_by_id.get(str(spec.get("evidence") or ""))
         if item is None or not (item.content or "").strip():
             return "", []
-        focus_terms = _excerpt_focus_terms(section, str(spec.get("why") or ""))
+        if str(section.get("title") or "").strip().casefold().startswith("using"):
+            item = _option_parser(item, evidence)
+        why = re.sub(r"\s+", " ", str(spec.get("why") or "")).strip()
+        focus_terms = _excerpt_focus_terms(section, why)
         window, _marked = _excerpt_window(item.content, focus_terms)
+        if why and not _caption_fits_window(why, item, window):
+            # The note was written before the body was cut to a window: try
+            # the window its own words point at before giving the note up.
+            noted, _ = _excerpt_window(item.content, _excerpt_focus_terms({}, why))
+            if _caption_fits_window(why, item, noted):
+                window = noted
         if len(window) < 2:
             return "", []
         # No ``hl=`` here: a line is marked only when the final caption names
         # what it uses, which anchoring decides (``source_excerpt``). Marks by
         # word overlap lit up comments and missed the lines the note was about.
         info = _lang(item.file)
-        why = re.sub(r"\s+", " ", str(spec.get("why") or "")).strip()
         caption = ""
-        if why and _claim_has_local_support(why, [item]):
+        if why and _caption_fits_window(why, item, window):
             candidate = _format_supported_literals(why).rstrip(".") + "."
             report = grounding_report(f"{candidate} [{item.id}]", evidence, relations)
             if not any(
@@ -3206,6 +3354,30 @@ def _drop_redundant_purpose_section(markdown: str, intro: str) -> str:
     return markdown
 
 
+_STOP_WORDS = frozenset(
+    "a an and are as at be by each for from has have in into is it its of on or "
+    "so that the their them then this to was were when which while with".split()
+)
+
+
+def _content_words(text: str) -> set:
+    return {
+        word
+        for word in re.findall(r"[a-z0-9_]+", text.lower())
+        if len(word) > 2 and word not in _STOP_WORDS
+    }
+
+
+def _restates(sentence: str, earlier: str) -> bool:
+    """Whether ``sentence`` mostly says again what ``earlier`` said."""
+
+    words, seen = _content_words(sentence), _content_words(earlier)
+    if len(words) < 4 or not seen:
+        return False
+    shared = len(words & seen)
+    return shared / len(words) >= 0.6 or shared / len(words | seen) >= 0.5
+
+
 _PLAN_PROMPT = """\
 You are planning one source-grounded page of a developer wiki for the {repo}
 codebase.
@@ -3409,8 +3581,9 @@ A page is a story only when it says why. Give every section one rationale
 claim whenever its evidence states a reason; when no evidence states one,
 omit it rather than inventing motivation. Evidence items of kind `test` list
 the tests that pin a behaviour and evidence of kind `history` lists the
-commits that last changed it: name the case a test covers or the change a
-commit made when it explains the code, and cite that item.
+commits that last changed it. Use them only for a reason the code alone does
+not give, such as why a check exists, and then say the reason, not the
+artifact: never write that "a test pins" or "a commit added" something.
 
 Write a system explanation, not a symbol catalog. Organize sections around a
 request path, lifecycle stage, state transition, decision boundary, or shared
@@ -3440,6 +3613,41 @@ corresponding evidence array.
 """
 
 
+#: Functions a person or caller starts from, and files that hold them.
+_ENTRY_NAME = re.compile(
+    r"main|cli|run|serve|start|review|execute|parse_args|(?:build|make|create)_parser"
+)
+_ENTRY_FILE = re.compile(r"(?:^|/)(?:__main__|cli|main)\.py$")
+
+_TRANSIENT_MODEL_ERROR = re.compile(
+    r"connection (?:lost|reset|error|closed)|overloaded|\b529\b|\b503\b"
+    r"|temporarily unavailable|ECONNRESET|socket hang up|did not answer within",
+    re.IGNORECASE,
+)
+
+
+def _transient_model_error(exc: BaseException) -> bool:
+    """A failure a second try may not meet: the network, a busy API, a hang."""
+
+    return bool(_TRANSIENT_MODEL_ERROR.search(str(exc)))
+
+
+def _overview_core_guidance(meta: Dict[str, Any]) -> str:
+    """Point a folder outline's Overview at the product, not its launcher."""
+
+    core = str(meta.get("core") or "").strip("/")
+    if not core:
+        return ""
+    return (
+        f" The product's own code is `{core}/`: the architecture is built "
+        f"around it, and the path follows what that code does to one input, "
+        f"each step tied to the function in `{core}/` that does it; the "
+        "user-visible entry is where that path starts, not a launch script. "
+        "Experiments, benchmarks and scripts get one claim in What is here: "
+        "their pages cover them."
+    )
+
+
 def _page_planning_guidance(meta: Dict[str, Any]) -> str:
     if meta.get("id") == "overview":
         major_topics = [
@@ -3448,29 +3656,34 @@ def _page_planning_guidance(meta: Dict[str, Any]) -> str:
             if isinstance(topic, dict) and str(topic.get("title") or "").strip()
         ]
         topic_guidance = (
-            " Treat these source-anchored outline areas as candidates, not a "
-            "coverage checklist: "
+            " The repository's areas, from its outline: "
             + ", ".join(major_topics)
-            + ". Select only the areas needed for the chosen through-line; leave "
-            "the rest to their child pages. Unused evidence is evidence of "
-            "editorial restraint, not a coverage failure."
+            + ". Name each of them once in What is here, grouping areas that "
+            "share one job (several extensions of one core, say), so a reader "
+            "sees the whole repository; their pages hold the details."
             if major_topics
             else ""
         )
         return (
-            "Build one repository-level mental model in two to four "
-            "sections, with one or two claims per section and no more than four "
-            "claims total. Synthesize one architecture plan that names the "
-            "system's semantic roles, layers, primary runtime path, external "
-            "dependencies, and meaningful boundaries. That architecture is a "
-            "higher-level explanation of ownership and control, not a static "
-            "call graph or a list of source subsystems. Choose a single path "
-            "from a real user-visible entry or input, through the central "
-            "mechanism, to the observable result or boundary. The reader "
-            "question must ask about that whole path; "
-            "do not frame it as an arbitrary pair of internal methods. The intro "
-            "thesis already states the repository purpose, so omit purpose, map, "
-            "flow, section leads, and code excerpts. Use relations only as "
+            "Build the repository's map for a newcomer in four or five "
+            "sections, with up to twelve claims in all. The first section is "
+            "What is here: each main part of the repository in one claim "
+            "apiece, by what it is for and how it relates to the core, so no "
+            "major area is left out. The second is How it fits together: the "
+            "architecture, naming the system's semantic roles, layers, which "
+            "part owns control, how the other parts plug into it "
+            "(registration, configuration, subclassing, a protocol), where "
+            "state lives, and its external dependencies and boundaries. That "
+            "architecture is a higher-level explanation of ownership and "
+            "control, not a static call graph or a list of source subsystems. "
+            "The third follows one path from a real user-visible entry or "
+            "input, through the central mechanism, to the observable result, "
+            "in three or four claims. The last is Where to start: the command "
+            "or call that runs it, and which page to read first for the "
+            "common goals. The reader question must ask about the whole "
+            "repository; do not frame it as an arbitrary pair of internal "
+            "methods. The intro thesis already states the repository purpose, "
+            "so omit purpose, section leads, and code excerpts. Use relations only as "
             "evidence beneath the architecture; do not expose them as the "
             "architecture itself or add prose call rows just to consume them. "
             "Anchor the semantic path to a real user-visible input and result "
@@ -3481,7 +3694,7 @@ def _page_planning_guidance(meta: Dict[str, Any]) -> str:
             "private helpers, and "
             "secondary capabilities as details for child pages unless one is "
             "essential to the selected path. Point to those pages instead of "
-            "summarizing them." + topic_guidance
+            "summarizing them." + topic_guidance + _overview_core_guidance(meta)
         )
     guidance = (
         "Start from the page's source-supported purpose, then explain the path "
@@ -3510,7 +3723,151 @@ def _page_planning_guidance(meta: Dict[str, Any]) -> str:
             "only in the intro does not establish coverage. Reserve detailed "
             "mechanics for: " + ", ".join(children) + "."
         )
+    folder = str(meta.get("folder") or "").strip("/")
+    if folder or meta.get("file"):
+        scope = (
+            f"the file `{meta['file']}`"
+            if meta.get("file")
+            else f"the code in the folder `{folder}/`"
+        )
+        guidance += _FOLDER_GUIDANCE.format(scope=scope)
+        parts = [
+            (
+                f"`{sub['file']}`"
+                if sub.get("file")
+                else f"`{str(sub.get('folder') or '').strip('/')}/`"
+            )
+            for sub in meta.get("subfolders") or []
+            if isinstance(sub, dict)
+            and (sub.get("file") or str(sub.get("folder") or "").strip("/"))
+        ]
+        if parts:
+            guidance += (
+                " " + ", ".join(parts) + " have pages of their own: say where "
+                "this code hands work to them, but do not explain their code here."
+            )
     return guidance
+
+
+def _is_folder_page(meta: Dict[str, Any]) -> bool:
+    """A page of a folder outline other than the Overview: a folder or a file."""
+
+    return bool(str(meta.get("folder") or "").strip("/") or meta.get("file"))
+
+
+def _as_folder_page(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """A folder page explains its own files; its subfolders have their own pages.
+
+    The parent-page rules (a few anchors per child, a section per child) were
+    made for model-planned chapters whose children share the parent's files.
+    A folder's subfolders hold other code, so under those rules the page
+    starved: four excerpts, mostly from the subfolders, and a section owed to
+    each. Here the subfolders become plain names the page may point to.
+    """
+
+    if not str(meta.get("folder") or "").strip("/") or not meta.get("children"):
+        return meta
+    subfolders = [
+        {
+            "id": child.get("id"),
+            "title": child.get("title"),
+            "folder": child.get("folder"),
+            **({"file": child["file"]} if child.get("file") else {}),
+        }
+        for child in meta.get("children") or []
+        if isinstance(child, dict)
+    ]
+    return {**meta, "children": [], "subfolders": subfolders}
+
+
+#: A folder page serves a developer about to work in that folder.
+_FOLDER_GUIDANCE = (
+    " This page explains {scope} to a developer who has to understand it "
+    "before working on it: its structure first, calls only as evidence. The "
+    "first section is The parts: each main part of this code (a subfolder, a "
+    "file, or a main class that does one job) in one claim apiece, saying "
+    "what it is for, what it holds or decides, and when a caller would use "
+    "it rather than its neighbours. Cover every file of this code that holds "
+    "real logic, the largest first; small helpers may share one claim. A "
+    "page that explains only one of several parts is wrong. The second "
+    "section is How they fit together: which part owns control and which "
+    "owns state, how the parts hand work and data to each other, and the one "
+    "path through them that matters most, each claim saying what one part "
+    "gives another and why. A call cited supports a claim; never list calls "
+    "for their own sake. Then choose from this order, each only where the "
+    "evidence supports it: Using it (the command a person runs or the call a "
+    "caller makes to start this code, its required arguments or options with "
+    "their defaults, and what it returns or writes where; its excerpt is "
+    "that entry's argument parser (the function that adds the options, not a "
+    "main() that only calls it) or signature. When the entry is a command, "
+    "one claim gives an example command line built only from the script's "
+    "path and options the cited parser shows, required ones first, such as "
+    "`python path/to/script.py --output-root DIR`); Changing it (where "
+    "options, configuration or extension points live, and what to edit to "
+    "add a variant); When it fails (each check and the error or exit status "
+    "it leads to, and what is recorded rather than raised). Name the file to "
+    "open first for each. Use three to five sections with two to five claims "
+    "each. State the code's actual rules: the condition and what follows "
+    "from it, with defaults, limits and thresholds as the code has them, "
+    "rather than listing helper names. Describe behaviour only from cited "
+    "function and class bodies: a module header or docstring says what was "
+    "intended, not what the code does."
+)
+
+
+_RAISES = re.compile(
+    r"\b(?:raise|throw\s+new|throw)\s+([A-Z][\w.]*)|\bpanic!\(|\bErr\(([A-Z]\w*)"
+)
+_CATCHES = re.compile(
+    r"\b(?:except|catch)\s*\(?\s*([A-Z][\w.]*(?:\s*,\s*[A-Z][\w.]*)*)"
+)
+_EXITS = re.compile(
+    r"\b(?:sys\.exit|os\._exit|exit|process\.exit|SystemExit)\(\s*(\d+)"
+)
+
+
+def _failure_paths(evidence: Sequence[EvidenceItem], *, limit: int = 8) -> str:
+    """Name what each evidence body raises, catches or exits with.
+
+    A page about a command or package is judged on its failure cases; listing
+    the ones the cited bodies actually contain lets the plan cover them from
+    source instead of guessing, and keeps it from calling a partial list whole.
+    """
+
+    rows: list[str] = []
+    for item in evidence:
+        if not item.id.startswith("E"):
+            continue
+        body = item.content or ""
+        raised = sorted(
+            {
+                name
+                for match in _RAISES.finditer(body)
+                for name in match.groups()
+                if name
+            }
+        )
+        caught = sorted(
+            {
+                name.strip()
+                for match in _CATCHES.finditer(body)
+                for name in match.group(1).split(",")
+                if name.strip() and name.strip() not in {"Exception", "BaseException"}
+            }
+        )
+        exits = sorted({match.group(1) for match in _EXITS.finditer(body)})
+        parts = []
+        if raised:
+            parts.append("raises " + ", ".join(f"`{name}`" for name in raised[:4]))
+        if caught:
+            parts.append("catches " + ", ".join(f"`{name}`" for name in caught[:3]))
+        if exits:
+            parts.append("exits with " + ", ".join(exits))
+        if parts:
+            rows.append(f"{item.id} " + "; ".join(parts))
+        if len(rows) >= limit:
+            break
+    return "; ".join(rows)
 
 
 def _plan_evidence_constraints(
@@ -3548,6 +3905,16 @@ def _plan_evidence_constraints(
                 + "; ".join(child_allocations)
                 + ". Every child topic must contribute at least one allocated "
                 "source fact in a section; intro evidence alone does not count."
+            )
+        failures = _failure_paths(evidence) if _is_folder_page(meta) else ""
+        if failures:
+            constraint += (
+                f" Failure paths in the evidence: {failures}. When it fails "
+                "covers the ones a caller meets, each with the condition that "
+                "triggers it and whether it is raised, caught, recorded or "
+                "turned into an exit status. Never call such a list complete "
+                "(only, otherwise, always) unless the cited body handles every "
+                "other case."
             )
         return constraint
 
@@ -4433,8 +4800,8 @@ Page:
 Answer each question with a score from 0 to 2 (0 = the page does not say,
 1 = partly or vaguely, 2 = clearly) and quote the page's words that support
 your score, or "" when the score is 0:
-- problem: what problem does this part of the code solve, or what would go
-  wrong without it?
+- problem: what does this part of the code do for whoever calls or runs it,
+  in plain words?
 - path: where does work or data enter this part, and where does it leave?
 - decision: what is the key decision, rule, or invariant the code enforces?
 - failure: what breaks, or which case is handled, when the rule is violated?
@@ -4452,6 +4819,54 @@ Return ONLY JSON:
 "jargon":false,"repetition":false,"notes":""}}"""
 
 
+def _symbol_owners(evidence: Sequence[EvidenceItem]) -> set[str]:
+    """The class and module names of the cited code (DockerSandboxSession,
+    docker_session), which a test of that code names."""
+
+    owners: set[str] = set()
+    for item in evidence:
+        stem = os.path.splitext(os.path.basename(item.file or ""))[0]
+        if stem and stem not in ("__init__", "index", "main", "mod", "lib"):
+            owners.add(stem)
+        name = str(item.symbol or "").rsplit(":", 1)[-1].replace("()", "")
+        parts = [part for part in name.split(".") if part]
+        if len(parts) > 1:
+            owners.add(parts[-2])
+        elif parts and item.kind == "class":
+            owners.add(parts[0])
+    return {owner for owner in owners if len(owner) > 3}
+
+
+def _names_an_owner(content: str, owners: set[str]) -> bool:
+    return any(re.search(rf"\b{re.escape(owner)}\b", content) for owner in owners)
+
+
+_CLAIM_CHECK_PROMPT = """\
+You are checking a developer wiki page about the {repo} codebase against the
+code it cites, so a reader is never told something the code does not do.
+
+Statements, each with the evidence ids it cites:
+{statements}
+
+Source evidence:
+{evidence}
+
+A statement is unsupported when the cited code contradicts it, or when what it
+says (an order of steps, a caller, a condition, a reason, a result) cannot be
+seen in the cited code: a name or a docstring alone does not show behaviour.
+These are unsupported unless the cited code shows them:
+- what would go wrong without this code ("without X, Y would happen");
+- an absolute: never, always, every, only, cannot;
+- one function calling, building or handling something, when no cited body
+  makes that call;
+- behaviour of a function whose body is not in the evidence (only its
+  signature, a header, or an import is).
+A statement that generalises fairly from code shown is supported.
+
+Return ONLY JSON: {{"unsupported":[{{"id":"...","why":"<under 20 words>"}}]}}
+Return {{"unsupported":[]}} when every statement holds."""
+
+
 # What each readability limit means, in words a model can act on.
 _READABILITY_PROBLEMS = {
     "opening_not_plain": (
@@ -4463,6 +4878,10 @@ _READABILITY_PROBLEMS = {
     "too_few_plain_sentences": "Too few sentences are free of code identifiers.",
     "sentence_too_long": "At least one sentence runs past 45 words.",
     "page_too_long": "The page is too long; each point should be made once.",
+    "too_little_prose": (
+        "The page says too little in plain sentences; explain what the code "
+        "does and why in at least a short paragraph."
+    ),
 }
 
 _READABILITY_REWRITE_PROMPT = """\
@@ -4523,6 +4942,8 @@ class AgentWiki:
         api_base: Optional[str] = None,
         api_key: Optional[str] = None,
         story_review: bool = False,
+        claim_check: bool = False,
+        folder_pages: bool = False,
         source_retriever: Optional[Callable[[str, int], List[Any]]] = None,
         retrieval_identity: str = "",
         progress: Optional[Callable[[str, str], None]] = None,
@@ -4531,14 +4952,25 @@ class AgentWiki:
         doc_outline: bool = False,
         doc_evidence: bool = False,
         repo_docs: Optional[Callable[[], Sequence[Any]]] = None,
+        explore: bool = False,
+        explore_runner: Optional[Callable[..., Dict[str, Any]]] = None,
     ) -> None:
         self._bundle = bundle
         self._model = model
         self._llm = llm
+        # Pages written by an agent that reads the repository itself
+        # (``explore_writer``); only a local Claude Code can do that.
+        self._explore = bool(explore) and (
+            explore_runner is not None or str(model).startswith("claude-code/")
+        )
+        self._explore_runner = explore_runner
+        self._enclosing: Dict[str, List[tuple]] = {}
         # One extra model call per generated page that grades the rendered
         # page as a reader would. Off by default so unit fixtures that count
         # model calls are unaffected; the web app turns it on.
         self._story_review_enabled = bool(story_review)
+        self._claim_check_enabled = bool(claim_check)
+        self._folder_outline_enabled = bool(folder_pages)
         self._tiers: Optional[Dict[str, str]] = None
         self._cache_llm_identity = getattr(llm, "cache_identity", "")
         self._api_base = api_base
@@ -4597,8 +5029,14 @@ class AgentWiki:
         digest = getattr(selection, "digest", None)
         return digest if isinstance(digest, str) else ""
 
-    def _cache_identity(self, suffix: str) -> str:
-        """Return the unhashed identity used by the Wiki store."""
+    def _cache_identity(
+        self, suffix: str, *, prompt_version: Optional[str] = None
+    ) -> str:
+        """Return the unhashed identity used by the Wiki store.
+
+        *prompt_version* names an earlier page prompt, to find what an older
+        CodeNib wrote for the same snapshot (``earlier_page``).
+        """
 
         entry = self._bundle.entry
         commit = getattr(entry, "commit_short", "") or getattr(entry, "base_commit", "")
@@ -4653,8 +5091,13 @@ class AgentWiki:
             or commit
         )
         source_selection_identity = self._source_selection_identity()
-        prompt_version = (
-            _OUTLINE_PROMPT_VERSION if suffix == "outline" else _PAGE_PROMPT_VERSION
+        # Every outline, the folder one too, follows the outline prompt: keyed
+        # by the page prompt, each page prompt change re-planned the folders,
+        # renamed them and so moved every page to a new key.
+        prompt_version = prompt_version or (
+            _OUTLINE_PROMPT_VERSION
+            if suffix.startswith("outline")
+            else _PAGE_PROMPT_VERSION
         )
         # Deliberately model-independent: the key identifies *what* was asked
         # (prompt version + repo snapshot + index state), not *who* answered.
@@ -4675,16 +5118,124 @@ class AgentWiki:
             + ("/doc-outline-v1" if self._doc_outline else "")
             + ("/doc-evidence-v1" if self._doc_evidence else "")
             + (
+                f"/explore-v{EXPLORE_VERSION}"
+                if self._explore and not suffix.startswith(("outline", "architecture"))
+                else ""
+            )
+            + (
                 f"/retrieval={self._retrieval_identity}"
                 if self._retrieval_identity
                 else ""
             )
         )
 
-    def _store_entry_id(self, suffix: str) -> str:
+    def _store_entry_id(
+        self, suffix: str, *, prompt_version: Optional[str] = None
+    ) -> str:
         """Return the collision-resistant primary key used by Wiki stores."""
 
-        return hashlib.sha256(self._cache_identity(suffix).encode()).hexdigest()
+        identity = self._cache_identity(suffix, prompt_version=prompt_version)
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def _carry_entry_id(self, page_id: str) -> str:
+        """The key of a page's latest good version, whatever the commit.
+
+        A page is keyed by its commit and index state, so each commit left
+        every page unwritten. This second key leaves those out: it names the
+        page and the prompt that wrote it, and the stored copy carries a hash
+        of each file it cites, so a later commit can tell whether the page
+        still explains the code on disk (``_carried``).
+        """
+
+        raw = self._cache_identity(f"page_{page_id}")
+        # Keep the prompt version and the options, drop the snapshot: the
+        # identity is ``stable-v3/<prompt>/<repo>@<commit>/<source>/<sel>/
+        # <views>/<suffix><options>``.
+        head, _, rest = raw.partition("@")
+        options = rest.split(f"/page_{page_id}", 1)[-1]
+        identity = f"carry-v1/{head}/{page_id}{options}"
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    def _page_fingerprint(self, page: Dict[str, Any]) -> Dict[str, str]:
+        """A hash of each file ``page`` cites, as the files are on disk now."""
+
+        repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "")
+        files = sorted(
+            {
+                str(c.get("file") or "")
+                for c in page.get("citations") or ()
+                if isinstance(c, dict) and c.get("file")
+            }
+        )
+        found: Dict[str, str] = {}
+        for file in files:
+            try:
+                with open(os.path.join(repo_dir, file), "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                found[file] = "missing"
+                continue
+            found[file] = hashlib.sha1(data).hexdigest()
+        return found
+
+    def _remember_page(self, page: Dict[str, Any]) -> None:
+        """Keep a good page under its commit-free key (``_carry_entry_id``)."""
+
+        if (
+            self._store is None
+            or not str(page.get("markdown") or "").strip()
+            or self._cached_page_is_degraded(page)
+            or (page.get("generation") or {}).get("mode") in {"degraded", "draft"}
+            or page.get("stale")
+        ):
+            return
+        entry = self._bundle.entry
+        commit = str(
+            getattr(entry, "commit_short", "") or getattr(entry, "base_commit", "")
+        )
+        try:
+            self._store.publish(
+                entry_id=self._carry_entry_id(str(page.get("id") or "")),
+                repository_id=self._repository_id(),
+                envelope={
+                    "model": self._model,
+                    "api_base": self._api_base or "",
+                    "llm_identity": self._cache_llm_identity,
+                    "data": {
+                        "page": page,
+                        "files": self._page_fingerprint(page),
+                        "commit": commit,
+                    },
+                },
+            )
+        except WikiStoreCorruptionError:
+            raise
+        except (WikiStoreError, TypeError, ValueError) as exc:
+            logger.warning("Could not keep the page for later commits: %s", exc)
+
+    def _carried(self, page_id: str) -> Optional[Tuple[Dict[str, Any], List[str], str]]:
+        """The page's latest good version, the files that changed since, its commit.
+
+        An empty list of changed files means every file it cites is as it was
+        when the page was written: the page still holds.
+        """
+
+        if self._store is None:
+            return None
+        try:
+            stored = self._store.read(self._carry_entry_id(page_id))
+            data = self._stored_data(stored) if stored is not None else None
+        except WikiStoreError:
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("page"), dict):
+            return None
+        page = data["page"]
+        if page.get("id") != page_id or not str(page.get("markdown") or "").strip():
+            return None
+        then = data.get("files") if isinstance(data.get("files"), dict) else {}
+        now = self._page_fingerprint(page)
+        changed = sorted(f for f in set(then) | set(now) if then.get(f) != now.get(f))
+        return copy.deepcopy(page), changed, str(data.get("commit") or "")
 
     def _repository_id(self) -> str:
         entry = self._bundle.entry
@@ -4694,6 +5245,61 @@ class AgentWiki:
         if not repository_id:
             raise ValueError("Wiki store requires a stable repository identity")
         return repository_id
+
+    def _read_repo(
+        self,
+        prompt: str,
+        repo_dir: str,
+        *,
+        json_schema: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Run the Wiki's own agent once in *repo_dir*, allowed to read it
+        and nothing else; ``{"text", "structured", ...}``.
+
+        Claude Code for a ``claude-code/*`` Wiki, Codex (in its read-only
+        sandbox) for a ``codex/*`` one, so each writer is handed a model it
+        knows.
+        """
+
+        from ..llm import codex_cli
+
+        if codex_cli.is_codex_model(self._model):
+            name = self._model[len(codex_cli.PREFIX) :]
+            answer = codex_cli.exec_codex(
+                prompt,
+                cwd=Path(repo_dir),
+                sandbox="read-only",
+                model=None if name in ("", "default") else name,
+                json_schema=(
+                    codex_cli.strict_schema(json_schema) if json_schema else None
+                ),
+                timeout=_EXPLORE_TIMEOUT,
+            )
+            if answer["error"]:
+                raise codex_cli.CodexError(f"Codex failed: {answer['error']}")
+            if isinstance(answer.get("structured"), dict):
+                answer["structured"] = codex_cli.drop_nulls(answer["structured"])
+            return answer
+        from ..llm.claude_code import run as claude_run
+
+        return claude_run(
+            prompt,
+            model=self._model,
+            read_dir=repo_dir,
+            json_schema=json_schema,
+            timeout=_EXPLORE_TIMEOUT,
+        )
+
+    def can_read_repo(self) -> bool:
+        """Whether the agent :meth:`_read_repo` runs is installed here."""
+
+        from ..llm import claude_code, codex_cli
+
+        if self._explore_runner is not None:
+            return True
+        if codex_cli.is_codex_model(self._model):
+            return codex_cli.available()
+        return claude_code.available()
 
     def _client(self):
         if self._llm is None:
@@ -4818,8 +5424,10 @@ class AgentWiki:
         now = time() if now_epoch is None else float(now_epoch)
         if retryable and attempts < _MAX_DEGRADED_PAGE_RETRIES:
             state = "scheduled"
-            next_attempt_epoch: Optional[float] = (
-                now + _DEGRADED_PAGE_RETRY_COOLDOWN_SECONDS
+            next_attempt_epoch: Optional[float] = now + (
+                _DEGRADED_PAGE_FIRST_RETRY_SECONDS
+                if attempts == 0
+                else _DEGRADED_PAGE_RETRY_COOLDOWN_SECONDS
             )
         elif retryable:
             state = "exhausted"
@@ -4867,11 +5475,21 @@ class AgentWiki:
         with _bounded_generation_lock(self._outline_generation_lock):
             if self._outline is not None:
                 return self._outline
-            with self._cache_generation_lock("outline"):
-                cached = self._read_cache("outline")
+            suffix = self._outline_suffix()
+            with self._cache_generation_lock(suffix):
+                cached = self._read_cache(suffix) or self._adopt_page_keyed_outline(
+                    suffix
+                )
                 if cached and cached.get("pages") and not cached.get("error"):
                     self._outline = cached
                     return cached
+                if self._folder_outline_enabled:
+                    data = self._folder_outline()
+                    if data.get("pages"):
+                        self._normalize(data["pages"], seen=set(), first=True)
+                        self._outline = data
+                        self._write_cache(suffix, data)
+                        return data
                 options: Dict[str, Any] = (
                     {"concise": True} if self._concise or self._focused else {}
                 )
@@ -4885,6 +5503,118 @@ class AgentWiki:
                 if data.get("pages") and not data.get("error"):
                     self._write_cache("outline", data)
                 return data
+
+    def _folder_map(self) -> str:
+        """The Overview's map of a folder outline: each folder, its page and
+        its largest files. Only facts read off the tree: a model's summary of
+        a folder here would be a claim nothing on the page supports."""
+
+        if not self._folder_outline_enabled or not self._outline:
+            return ""
+        rows: List[str] = []
+
+        def walk(pages: List[Dict[str, Any]], depth: int) -> None:
+            for page in pages:
+                folder = str(page.get("folder") or "")
+                if page.get("file"):
+                    rows.append(
+                        f"| `{page['file']}` | {'· ' * depth}"
+                        f"[{page.get('title') or page['id']}](?p={page['id']}) | |"
+                    )
+                elif folder and page.get("id") != "overview":
+                    files = ", ".join(
+                        f"`{str(path).rsplit('/', 1)[-1]}`"
+                        for path in (page.get("files") or [])[:3]
+                    )
+                    rows.append(
+                        f"| `{folder}/` | {'· ' * depth}"
+                        f"[{page.get('title') or page['id']}](?p={page['id']}) "
+                        f"| {files} |"
+                    )
+                walk(page.get("children") or [], depth + 1)
+
+        walk(self._outline.get("pages") or [], 0)
+        if not rows:
+            return ""
+        return (
+            "\n\n## Where things are\n\n"
+            "| Folder | Page | Files |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n"
+        )
+
+    def _stored_outline(self) -> Optional[Dict[str, Any]]:
+        """The stored outline, adopting one kept under the page prompt."""
+
+        suffix = self._outline_suffix()
+        return self._read_cache(suffix) or self._adopt_page_keyed_outline(suffix)
+
+    def _adopt_page_keyed_outline(self, suffix: str) -> Optional[Dict[str, Any]]:
+        """Keep the folder outline an older CodeNib stored under the page prompt.
+
+        Its pages are keyed by its folders; planning again would rename them
+        and leave every written page unreachable. Read once, moved to its key.
+        """
+
+        if suffix == "outline" or self._store is None:
+            return None
+        try:
+            stored = self._store.read(
+                self._store_entry_id(suffix, prompt_version=_PAGE_PROMPT_VERSION)
+            )
+            data = self._stored_data(stored) if stored is not None else None
+        except WikiStoreError:
+            return None
+        if not isinstance(data, dict) or not data.get("pages") or data.get("error"):
+            return None
+        self._write_cache(suffix, data)
+        return data
+
+    def _outline_suffix(self) -> str:
+        """The outline's cache entry: folder plans and model plans never mix."""
+
+        return "outline-folders" if self._folder_outline_enabled else "outline"
+
+    def _folder_outline(self) -> Dict[str, Any]:
+        """The outline read off the folders (``folder_outline``); never raises."""
+
+        try:
+            source_reader = getattr(self._bundle, "source_reader", None)
+            paths = getattr(source_reader, "file_paths", None)
+            symbols = list(self._wb._symbols())
+            if paths is None:
+                paths = {symbol.file for symbol in symbols if symbol.file}
+            repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "")
+
+            def lines_of(path: str) -> int:
+                try:
+                    # Size over a typical line length: close enough to weigh folders.
+                    return os.path.getsize(os.path.join(repo_dir, path)) // 40
+                except OSError:
+                    return 1
+
+            by_folder: Dict[str, List[str]] = {}
+            for symbol in symbols:
+                file = str(getattr(symbol, "file", "") or "")
+                name = str(getattr(symbol, "name", "") or "").split(".")[-1]
+                if file and name and not name.startswith("_"):
+                    by_folder.setdefault(os.path.dirname(file), []).append(name)
+                    # A large file may get its own page, named from its symbols.
+                    by_folder.setdefault(file, []).append(name)
+            readme = [
+                p for p in paths if p.lower() in ("readme.md", "readme.rst", "readme")
+            ]
+            return folder_outline(
+                str(getattr(self._bundle.entry, "repo", "") or ""),
+                sorted(paths),
+                lines_of,
+                symbols_in=lambda folder: list(
+                    dict.fromkeys(by_folder.get(folder, []))
+                ),
+                readme_files=readme[:1],
+                llm=self._client(),
+            )
+        except Exception as exc:  # noqa: BLE001 - the planned outline still serves
+            logger.warning("folder outline unavailable: %s", exc)
+            return {"pages": []}
 
     def _repo_docs(self) -> List[Any]:
         """The repository's grounded documents, read once per instance."""
@@ -4993,6 +5723,9 @@ class AgentWiki:
                         )
                     ),
                     "children": refs(p.get("children", []) or []),
+                    # A folder page names the folder it explains.
+                    **({"folder": p["folder"]} if "folder" in p else {}),
+                    **({"file": p["file"]} if p.get("file") else {}),
                 }
                 for p in pages
             ]
@@ -5007,7 +5740,7 @@ class AgentWiki:
         """Read outline metadata without generating pages or retrieving evidence."""
         outline = self._outline
         if outline is None:
-            outline = self._read_cache("outline")
+            outline = self._stored_outline()
         if not isinstance(outline, dict) or not isinstance(outline.get("pages"), list):
             return None
         return outline
@@ -5030,7 +5763,7 @@ class AgentWiki:
 
         outline = self._outline
         if outline is None:
-            outline = self._read_cache("outline")
+            outline = self._stored_outline()
         pages = outline.get("pages") if isinstance(outline, dict) else None
         if not isinstance(pages, list):
             return None
@@ -5042,6 +5775,11 @@ class AgentWiki:
         page = self._pages.get(page_id)
         if page is None:
             page = self._read_cache(self._page_cache_suffix(meta))
+        if page is None:
+            carried = self._carried(page_id)
+            if carried is not None and not carried[1]:
+                page = carried[0]
+                self._anchor_source_excerpts(page)
         if (
             not isinstance(page, dict)
             or page.get("id") != page_id
@@ -5052,6 +5790,196 @@ class AgentWiki:
         ):
             return None
         return page
+
+    def earlier_page(self, page_id: str) -> Optional[dict]:
+        """The page as an earlier page prompt wrote it for this same snapshot.
+
+        A new prompt version makes every page unwritten until its writer gets
+        to it, which takes an hour on a large repository. Until then a reader
+        gets the last good version, marked ``stale``, instead of a wait. Only
+        the same commit and index state count, so the code it explains is the
+        code on disk; a degraded page is never shown.
+        """
+
+        if self._store is None or not _PAGE_PROMPT_VERSION.isdigit():
+            return None
+        outline = self._outline or self._stored_outline()
+        pages = outline.get("pages") if isinstance(outline, dict) else None
+        if not isinstance(pages, list):
+            return None
+        meta = self._find(page_id, pages)
+        if meta is None:
+            return None
+        if page_id == "overview":
+            meta = self._overview_page_meta(meta, pages[1:])
+        suffix = self._page_cache_suffix(meta)
+        current = int(_PAGE_PROMPT_VERSION)
+        for version in range(current - 1, max(current - 6, 0), -1):
+            try:
+                stored = self._store.read(
+                    self._store_entry_id(suffix, prompt_version=str(version))
+                )
+                page = self._stored_data(stored) if stored is not None else None
+            except WikiStoreError:
+                continue
+            if (
+                isinstance(page, dict)
+                and page.get("id") == page_id
+                and str(page.get("markdown") or "").strip()
+                and not self._cached_page_is_degraded(page)
+                and (page.get("generation") or {}).get("mode") != "degraded"
+            ):
+                earlier = copy.deepcopy(page)
+                self._anchor_source_excerpts(earlier)
+                return {**earlier, "stale": True}
+        carried = self._carried(page_id)
+        if carried is not None:
+            # Written for an earlier commit; some files it cites changed since.
+            page, changed, commit = carried
+            self._anchor_source_excerpts(page)
+            return {
+                **page,
+                "stale": True,
+                "changed_files": changed,
+                "written_at": commit,
+            }
+        return None
+
+    def draft_page(self, page_id: str) -> Optional[dict]:
+        """A page read straight off the code while its writer is at work.
+
+        A written page takes one to three minutes of the person's agent; this
+        takes the seconds retrieval does. It names the page's files, shows the
+        code the writer was given and how those pieces call each other, and
+        says nothing a model would have to vouch for. It is never cached: the
+        written page replaces it as soon as it lands. ``None`` until the
+        outline exists.
+        """
+
+        outline = self._outline or self._stored_outline()
+        pages = outline.get("pages") if isinstance(outline, dict) else None
+        if not isinstance(pages, list):
+            return None
+        meta = self._find(page_id, pages)
+        if meta is None:
+            return None
+        if page_id == "overview":
+            meta = self._overview_page_meta(meta, pages[1:])
+        meta = _as_folder_page(meta)
+        try:
+            evidence = self._source_evidence(meta)
+            relations = self._relation_items(evidence, meta)
+        except Exception as exc:  # noqa: BLE001 - the wait screen still serves
+            logger.warning("Draft of %s unavailable: %s", page_id, exc)
+            return None
+        title = str(meta.get("title") or page_id)
+        parts = [f"# {title}"]
+        summary = str(meta.get("summary") or "").strip()
+        # The outline's stand-in ("What the code in pkg/ does.") says nothing.
+        if summary and not re.match(r"^What (the code in )?\S+ does\.$", summary):
+            parts.append(summary)
+        if page_id == "overview":
+            folder_map = self._folder_map().strip()
+            if folder_map:
+                parts.append(folder_map)
+        else:
+            files = self._draft_file_table(meta)
+            if files:
+                parts.append(files)
+        # Definitions first: a whole-file item opens with its imports.
+        shown = sorted(
+            (item for item in evidence if item.file and item.content),
+            key=lambda item: item.kind in {"header", "file", "module"},
+        )[:4]
+        if shown:
+            parts.append("## Main code")
+            for item in shown:
+                name = item.symbol.rsplit(":", 1)[-1] or item.file
+                whole_file = name == item.file
+                block = [f"### `{name}`"]
+                doc = _first_docstring_line(item.content)
+                if doc:
+                    block.append(doc)
+                lines = item.content.splitlines()
+                if whole_file:
+                    lines = _without_import_block(lines)
+                body = "\n".join(lines[:16])
+                if not body.strip():
+                    continue
+                fence = _fence_marker(body.splitlines())
+                language = _lang(item.file)
+                block.append(f"{fence}{language}\n{body}\n{fence}")
+                block.append(
+                    f"Source excerpt from `{item.file}`"
+                    + ("" if whole_file else f", `{name}`")
+                    + f". [{item.id}](#evidence-{item.id})"
+                )
+                parts.append("\n\n".join(block))
+        calls = [
+            f"- `{_short_endpoint(rel.source)}` calls "
+            f"`{_short_endpoint(rel.target)}`. [{rel.id}](#evidence-{rel.id})"
+            for rel in relations[:8]
+            if self._relation_is_invoked(rel)
+        ]
+        if calls:
+            parts.append("## How these pieces call each other\n\n" + "\n".join(calls))
+        page: Dict[str, Any] = {
+            "id": page_id,
+            "title": title,
+            "markdown": "\n\n".join(parts) + "\n",
+            "citations": self._citation_payload(evidence),
+            "diagram": "",
+            "media_slots": [],
+            "evidence": evidence_metadata(evidence, relations),
+            "generation": {"mode": "draft", "model": self._model, "reason": None},
+        }
+        self._anchor_source_excerpts(page)
+        return {**page, "stale": True, "draft": True}
+
+    def _draft_file_table(self, meta: Dict[str, Any]) -> str:
+        """The page's files, their length and what each defines (from the index)."""
+
+        files = [str(f) for f in (meta.get("only_files") or meta.get("files") or [])]
+        if not files:
+            return ""
+        wanted = set(files[:12])
+        found: Dict[str, List[tuple]] = {}
+        try:
+            graph = self._bundle.code_graph()
+            vertices = graph.get_graph().vs if graph is not None else ()
+        except Exception:  # noqa: BLE001 - the table still lists the files
+            vertices = ()
+        for vertex in vertices:
+            attrs = vertex.attributes()
+            file = attrs.get("file")
+            if file not in wanted or attrs.get("type") not in {"class", "function"}:
+                continue
+            label = str(attrs.get("unified_name") or "").rpartition(":")[2]
+            short = re.sub(r"\(\)$", "", label)
+            # Top-level public definitions; a class's methods are its own.
+            if short and "." not in short and not short.startswith("_"):
+                found.setdefault(file, []).append((attrs.get("start_line") or 0, short))
+        defines = {
+            file: list(dict.fromkeys(name for _, name in sorted(items)))
+            for file, items in found.items()
+        }
+        repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "")
+        rows = []
+        for path in files[:12]:
+            try:
+                with open(os.path.join(repo_dir, path), "rb") as handle:
+                    size = f"{sum(1 for _ in handle)} lines"
+            except OSError:
+                size = ""
+            names = ", ".join(f"`{n}`" for n in defines.get(path, [])[:6])
+            rows.append(f"| `{path}` | {size} | {names} |")
+        more = len(files) - 12
+        tail = f"\n\nAnd {more} more files." if more > 0 else ""
+        return (
+            "## Files\n\n| File | Size | Defines |\n| --- | --- | --- |\n"
+            + "\n".join(rows)
+            + tail
+        )
 
     def _page_cache_state(self, meta: Dict[str, Any]) -> str:
         """Return a reader-facing cache state without generating the page."""
@@ -5076,7 +6004,7 @@ class AgentWiki:
 
         outline = self._outline
         if outline is None:
-            outline = self._read_cache("outline")
+            outline = self._stored_outline()
         pages = (
             outline.get("pages", [])
             if isinstance(outline, dict) and isinstance(outline.get("pages"), list)
@@ -5132,10 +6060,19 @@ class AgentWiki:
                     top_k=(
                         _OVERVIEW_RETRIEVAL_LIMIT
                         if meta.get("id") == "overview"
-                        else 12
+                        # A folder page covers a whole folder's code.
+                        else 16 if _is_folder_page(meta) else 12
                     ),
                 )
-                evidence = self._evidence_items(nodes)
+                # A folder page states its code's rules (conditions,
+                # defaults, thresholds), which sit deep in function bodies:
+                # it reads more of each body than a 45-line excerpt.
+                folder_page = _is_folder_page(meta)
+                evidence = self._evidence_items(
+                    nodes,
+                    item_chars=4000 if folder_page else 1800,
+                    total_chars=30000 if folder_page else _MAX_CONTEXT_CHARS,
+                )
             self._page_evidence[cache_suffix] = evidence
             return evidence
 
@@ -5822,8 +6759,15 @@ class AgentWiki:
     def _context_evidence(
         self,
         evidence: Sequence[EvidenceItem],
+        *,
+        history: bool = True,
     ) -> List[EvidenceItem]:
-        """Add test-name and commit-subject items for the cited symbols."""
+        """Add test-name and commit-subject items for the cited symbols.
+
+        A folder page leaves commit subjects out (``history=False``): "a
+        refactor moved this" tells a developer about to work on the code
+        nothing, and the code itself cannot show it.
+        """
 
         if not evidence:
             return []
@@ -5837,10 +6781,21 @@ class AgentWiki:
         ]
         blocks: list[dict[str, Any]] = []
         try:
-            blocks.extend(covering_test_blocks(find_test_references(repo_dir, symbols)))
+            owners = _symbol_owners(evidence)
+            blocks.extend(
+                block
+                for block in covering_test_blocks(
+                    find_test_references(repo_dir, symbols)
+                )
+                # A bare method name (run, __init__) matches tests of anything;
+                # a test counts only when it names the class or module too.
+                if _names_an_owner(str(block.get("content") or ""), owners)
+            )
         except Exception as exc:  # noqa: BLE001 - optional evidence
             logger.debug("wiki test evidence unavailable: %s", exc)
         try:
+            if not history:
+                raise LookupError("history is left out of this page")
             spans = [
                 (item.file, item.start_line, item.end_line, item.symbol)
                 for item in evidence
@@ -5979,7 +6934,7 @@ class AgentWiki:
 
         from .lead import overview_lead
 
-        outline = self._outline or self._read_cache("outline")
+        outline = self._outline or self._stored_outline()
         pages = outline.get("pages") if isinstance(outline, dict) else None
         if not pages:
             return None
@@ -5998,7 +6953,7 @@ class AgentWiki:
 
         pages = None
         if cached_only:
-            outline = self._outline or self._read_cache("outline")
+            outline = self._outline or self._stored_outline()
             pages = outline.get("pages") if isinstance(outline, dict) else None
             if not isinstance(pages, list):
                 return None
@@ -6093,6 +7048,16 @@ class AgentWiki:
                         "Regenerating degraded Wiki page for %s",
                         page_id,
                     )
+                elif not force_retry:
+                    carried = self._carried(page_id)
+                    if carried is not None and not carried[1]:
+                        # Written for an earlier commit, and none of the files
+                        # it cites has changed since: it still holds.
+                        page = carried[0]
+                        self._anchor_source_excerpts(page)
+                        self._pages[page_id] = page
+                        self._write_cache(cache_suffix, page)
+                        return page
                 page = self._generate_page(meta)
                 if "media_slots" not in page:
                     page["media_slots"] = plan_media_slots(
@@ -6109,6 +7074,7 @@ class AgentWiki:
                 self._record_page_retry(page, previous=cached)
                 self._pages[page_id] = page
                 self._write_cache(cache_suffix, page)
+                self._remember_page(page)
                 return page
 
     def _serve_from_memory(self, page_id: str, retry_degraded_now: bool) -> bool:
@@ -6281,7 +7247,58 @@ class AgentWiki:
             routes,
             key=lambda node: candidate_key(node, self._node_attr),
         )
-        if not _page_allows_supporting_files(retrieval_meta):
+        folder = str(retrieval_meta.get("folder") or "").strip("/")
+        if folder or retrieval_meta.get("file"):
+            # A folder's page explains that folder's code: evidence comes from
+            # inside it, never from tests or other areas a search also matched.
+            # Subfolders with pages of their own are left to those pages.
+            elsewhere = tuple(
+                str(sub.get("folder") or "").strip("/") + "/"
+                for sub in retrieval_meta.get("subfolders") or []
+                if isinstance(sub, dict) and str(sub.get("folder") or "").strip("/")
+            )
+
+            only = {
+                self._norm_hint_path(str(path))
+                for path in retrieval_meta.get("only_files") or []
+            }
+
+            def own(path: str) -> bool:
+                if only:  # the outline names exactly the files this page covers
+                    return path in only and is_folder_code(path)
+                return (
+                    (path + "/").startswith(folder + "/")
+                    and is_folder_code(path)
+                    and not (elsewhere and path.startswith(elsewhere))
+                )
+
+            inside = [
+                item
+                for item in fused
+                if own(
+                    self._norm_hint_path(
+                        self._rel(self._node_attr(item[0], "file")) or ""
+                    )
+                )
+            ]
+            chosen = self._folder_evidence(inside, own, top_k)
+            if chosen:
+                return chosen
+            if inside:
+                # Whole functions explain more than signatures and headers:
+                # among what matched, a longer span ranks higher (to 80 lines).
+                def weight(item: Any) -> float:
+                    start = self._node_attr(item[0], "start_line")
+                    end = self._node_attr(item[0], "end_line")
+                    span = (
+                        end - start + 1
+                        if isinstance(start, int) and isinstance(end, int)
+                        else 1
+                    )
+                    return float(item[2]) * (1.0 + min(max(span, 1), 80) / 20.0)
+
+                fused = sorted(inside, key=weight, reverse=True)
+        elif not _page_allows_supporting_files(retrieval_meta):
             fused = [
                 item
                 for item in fused
@@ -6509,7 +7526,123 @@ class AgentWiki:
                 reverse=True,
             )
             selected_nodes = anchors if parent_page else anchors + remaining
+        core = str(retrieval_meta.get("core") or "").strip("/")
+        if overview and core:
+            # A folder outline's Overview walks the core package's path: its
+            # largest bodies come first, so that path can be explained.
+            core_nodes = self._folder_evidence(
+                [],
+                lambda path: path.rsplit("/", 1)[0] == core and is_folder_code(path),
+                6,
+                reset=False,
+            )
+
+            def span(node: Any) -> tuple:
+                return (
+                    self._norm_hint_path(
+                        self._rel(self._node_attr(node, "file")) or ""
+                    ),
+                    self._node_attr(node, "start_line"),
+                    self._node_attr(node, "end_line"),
+                )
+
+            spans = {span(node) for node in core_nodes}
+            selected_nodes = [
+                *core_nodes,
+                *(node for node in selected_nodes if span(node) not in spans),
+            ]
         return selected_nodes[:top_k]
+
+    def _folder_evidence(
+        self,
+        matched: Sequence[tuple[Any, tuple[str, ...], float]],
+        own: Callable[[str], bool],
+        top_k: int,
+        *,
+        reset: bool = True,
+    ) -> List[Any]:
+        """The folder's substantial function bodies, spread across its files.
+
+        Search ranks by name, so a folder page drew three-line property
+        getters while the methods doing the work went unread. Here every
+        function, method and small class in the folder's own files competes
+        on the length of its body (to 120 lines); a private helper counts for
+        less and a search match for more. Files take turns, a file's next pick
+        weighed down by what it already gave, and no span overlaps another.
+        """
+
+        if reset:
+            self._retrieval_routes = {}
+        routes = {
+            self._source_span_key(node): tuple(names) for node, names, _ in matched
+        }
+        try:
+            symbols = list(self._wb._symbols())
+        except Exception as exc:  # noqa: BLE001 - search results still serve
+            logger.debug("wiki folder symbols unavailable: %s", exc)
+            symbols = []
+        by_file: Dict[str, List[tuple[float, int, int, Any]]] = defaultdict(list)
+        seen: set = set()
+        for node in [*(node for node, _, _ in matched), *symbols]:
+            path = self._norm_hint_path(self._rel(self._node_attr(node, "file")) or "")
+            if not path or not own(path):
+                continue
+            start = self._node_attr(node, "start_line")
+            end = self._node_attr(node, "end_line")
+            if not isinstance(start, int) or not isinstance(end, int):
+                continue
+            span = end - start + 1
+            kind = str(self._node_attr(node, "type") or "").lower()
+            if span < 4 or kind in {"module", "file"}:
+                continue
+            if kind in {"class", "interface", "struct"} and span > 120:
+                continue  # its methods compete on their own
+            key = self._source_span_key(node)
+            if key in seen:
+                continue
+            seen.add(key)
+            name = str(
+                self._node_attr(node, "node_name")
+                or self._node_attr(node, "name")
+                or ""
+            )
+            terminal = re.split(r"[:.]", name)[-1].split("(", 1)[0]
+            private = terminal.startswith("_") and not terminal.startswith("__")
+            score = min(span, 120) * (0.6 if private else 1.0)
+            score *= 1.5 if key in routes else 1.0
+            # Where a person or caller starts: the page's "Using it" needs it.
+            if _ENTRY_NAME.fullmatch(terminal) or _ENTRY_FILE.search(path):
+                score *= 2.0
+            by_file[path].append((score, start, end, node))
+        if not by_file:
+            return []
+        for candidates in by_file.values():
+            candidates.sort(key=lambda item: -item[0])
+        taken: Dict[str, List[tuple[int, int]]] = defaultdict(list)
+        chosen: List[Any] = []
+        while len(chosen) < top_k:
+            best = None
+            for path, candidates in by_file.items():
+                while candidates and any(
+                    candidates[0][1] <= e and s <= candidates[0][2]
+                    for s, e in taken[path]
+                ):
+                    candidates.pop(0)
+                if candidates:
+                    weight = candidates[0][0] / (1 + len(taken[path]))
+                    if best is None or weight > best[0]:
+                        best = (weight, path)
+            if best is None:
+                break
+            _, start, end, node = by_file[best[1]].pop(0)
+            taken[best[1]].append((start, end))
+            chosen.append(node)
+            key = candidate_key(node, self._node_attr)
+            self._retrieval_routes[key] = (
+                "folder",
+                *routes.get(self._source_span_key(node), ()),
+            )
+        return chosen
 
     @staticmethod
     def _norm_hint_path(path: str) -> str:
@@ -6616,11 +7749,18 @@ class AgentWiki:
             for file in base_files
             if os.path.basename(file).lower().startswith("readme")
         ][:1]
-        documented_entries = [
-            file
-            for file in base_files
-            if file not in readmes and _is_supporting_file(file)
-        ][:2]
+        core = str(meta.get("core") or "").strip("/")
+        # A folder outline names the product's core package: its largest
+        # files come first, and launch scripts take no slot of their own.
+        documented_entries = (
+            [file for file in base_files if file.startswith(core + "/")][:3]
+            if core
+            else [
+                file
+                for file in base_files
+                if file not in readmes and _is_supporting_file(file)
+            ][:2]
+        )
         topic_file_set = set(topic_files)
         entry_files = sorted(
             (
@@ -6848,7 +7988,13 @@ class AgentWiki:
             return node.get(key, default)
         return getattr(node, key, default)
 
-    def _evidence_items(self, nodes: List[Any]) -> List[EvidenceItem]:
+    def _evidence_items(
+        self,
+        nodes: List[Any],
+        *,
+        item_chars: int = 1800,
+        total_chars: int = _MAX_CONTEXT_CHARS,
+    ) -> List[EvidenceItem]:
         items: List[EvidenceItem] = []
         by_identity: Dict[tuple[str, str], int] = {}
         total = 0
@@ -6890,7 +8036,7 @@ class AgentWiki:
                     end_line = source.get("end_line", end_line)
             if not content:
                 content = self._node_attr(node, "content") or ""
-            content = _prepare_evidence_content(file, content)
+            content = _prepare_evidence_content(file, content, limit=item_chars)
             if not content:
                 continue
             symbol = (
@@ -6940,7 +8086,7 @@ class AgentWiki:
                 routes=routes,
             )
             block_size = len(item.prompt_block())
-            if items and total + block_size > _MAX_CONTEXT_CHARS:
+            if items and total + block_size > total_chars:
                 break
             items.append(item)
             by_identity[identity] = len(items) - 1
@@ -7324,14 +8470,22 @@ class AgentWiki:
             elif phase == "repair":
                 metrics["repair_attempts"] += 1
             try:
-                return self._client().complete(
-                    [{"role": "user", "content": content}],
-                    max_tokens=max_tokens,
-                    temperature=0.0,
-                )
-            except Exception:
-                metrics["model_failures"] += 1
-                raise
+                for attempt in (1, 2):
+                    try:
+                        return self._client().complete(
+                            [{"role": "user", "content": content}],
+                            max_tokens=max_tokens,
+                            temperature=0.0,
+                            timeout=_PLANNING_CALL_TIMEOUT,
+                        )
+                    except Exception as exc:
+                        metrics["model_failures"] += 1
+                        # A dropped connection is not the page's fault: one
+                        # more try, then the page degrades as before.
+                        if attempt == 2 or not _transient_model_error(exc):
+                            raise
+                        logger.info("wiki planning retrying after: %s", exc)
+                raise AssertionError("unreachable")
             finally:
                 metrics["model_call_ms"] += (perf_counter() - call_started) * 1000
 
@@ -7984,6 +9138,7 @@ class AgentWiki:
                 [{"role": "user", "content": prompt}],
                 max_tokens=600,
                 temperature=0.0,
+                timeout=_OPTIONAL_CALL_TIMEOUT,
             )
         except Exception as exc:  # noqa: BLE001 - review is optional
             logger.debug("wiki story review unavailable: %s", exc)
@@ -8071,6 +9226,7 @@ class AgentWiki:
                 [{"role": "user", "content": prompt}],
                 max_tokens=2400,
                 temperature=0.0,
+                timeout=_OPTIONAL_CALL_TIMEOUT,
             )
         except Exception as exc:  # noqa: BLE001 - the original plan still stands
             logger.debug("wiki readability rewrite unavailable: %s", exc)
@@ -8118,6 +9274,130 @@ class AgentWiki:
             changed = True
         return rewritten if changed else None
 
+    def _check_claims(
+        self,
+        plan: Dict[str, Any],
+        evidence: List[EvidenceItem],
+    ) -> tuple[Optional[Dict[str, Any]], List[Dict[str, str]]]:
+        """Drop the plan's statements that the code they cite does not support.
+
+        The reader review only reads the page; this reads each statement beside
+        its cited code. Returns the trimmed plan (``None`` when nothing was
+        dropped) and what was dropped and why. Never raises.
+        """
+
+        by_id = {item.id: item for item in evidence}
+        targets: Dict[str, tuple[Any, Any]] = {}
+        statements: List[Dict[str, Any]] = []
+
+        def add(key: str, holder: Any, field: Any, ids: List[str], text: Any) -> None:
+            cited = [i for i in ids if i in by_id]
+            if text and cited:
+                targets[key] = (holder, field)
+                statements.append(
+                    {"id": key, "statement": str(text), "evidence": cited}
+                )
+
+        def add_block(prefix: str, block: Any) -> None:
+            if not isinstance(block, dict) or not isinstance(
+                block.get("statements"), list
+            ):
+                return
+            ids = [str(item) for item in block.get("evidence") or []]
+            for index, text in enumerate(block["statements"]):
+                add(f"{prefix}.{index}", block["statements"], index, ids, text)
+
+        thesis = plan.get("thesis")
+        if isinstance(thesis, dict):
+            add(
+                "t.0",
+                thesis,
+                "statement",
+                [str(item) for item in thesis.get("evidence") or []],
+                thesis.get("statement"),
+            )
+        add_block("p", plan.get("purpose"))
+        for section_index, section in enumerate(plan.get("sections") or []):
+            add_block(f"l{section_index}", section.get("lead"))
+            for claim_index, claim in enumerate(section.get("claims") or []):
+                if claim.get("role") == "flow":
+                    continue
+                add(
+                    f"c{section_index}.{claim_index}",
+                    section["claims"],
+                    claim_index,
+                    [str(item) for item in claim.get("evidence") or []],
+                    claim.get("statement"),
+                )
+        if not statements:
+            return None, []
+        used = {i for st in statements for i in st["evidence"]}
+        prompt = _CLAIM_CHECK_PROMPT.format(
+            repo=str(getattr(self._bundle.entry, "repo", "") or ""),
+            statements=json.dumps(statements, indent=1),
+            evidence=self._evidence_context([e for e in evidence if e.id in used]),
+        )
+        try:
+            text = self._client().complete(
+                [{"role": "user", "content": prompt}],
+                max_tokens=1200,
+                temperature=0.0,
+                timeout=_OPTIONAL_CALL_TIMEOUT,
+            )
+            match = re.search(r"\{.*\}", text or "", re.DOTALL)
+            payload = json.loads(match.group(0)) if match else {}
+        except Exception as exc:  # noqa: BLE001 - the plan stands unchecked
+            logger.debug("wiki claim check unavailable: %s", exc)
+            return None, []
+        dropped = [
+            {"id": str(item.get("id")), "why": str(item.get("why") or "")}
+            for item in payload.get("unsupported") or []
+            if isinstance(item, dict) and str(item.get("id")) in targets
+        ]
+        # Never empty a page: keep it when the check would take most of it.
+        if not dropped or len(dropped) > max(2, len(statements) // 2):
+            return None, dropped
+        trimmed = copy.deepcopy(plan)
+        remap: Dict[str, tuple[Any, Any]] = {}
+        # Re-find the holders in the copy, by the same walk.
+        for key in targets:
+            kind, _, rest = key.partition(".")
+            if kind == "t":
+                continue
+            if kind == "p":
+                remap[key] = (trimmed["purpose"]["statements"], int(rest))
+            elif kind.startswith("l"):
+                remap[key] = (
+                    trimmed["sections"][int(kind[1:])]["lead"]["statements"],
+                    int(rest),
+                )
+            else:
+                remap[key] = (trimmed["sections"][int(kind[1:])]["claims"], int(rest))
+        # Delete from the end of each list so earlier indexes stay right.
+        if any(d["id"] == "t.0" for d in dropped):
+            # The opening sentence goes; the first purpose statement that
+            # holds opens the page instead. With none, the opening stays.
+            purpose = trimmed.get("purpose") or {}
+            kept = [
+                text
+                for index, text in enumerate(purpose.get("statements") or [])
+                if f"p.{index}" not in {d["id"] for d in dropped}
+            ]
+            if kept:
+                trimmed["thesis"] = {
+                    "statement": kept[0],
+                    "evidence": list(purpose.get("evidence") or []),
+                }
+        for key in sorted(
+            (d["id"] for d in dropped if d["id"] != "t.0"),
+            key=lambda k: remap[k][1],
+            reverse=True,
+        ):
+            holder, index = remap[key]
+            if 0 <= index < len(holder):
+                del holder[index]
+        return trimmed, dropped
+
     def _repair_style(
         self,
         draft: str,
@@ -8142,6 +9422,9 @@ class AgentWiki:
 
     def _generate_page(self, meta: Dict[str, Any]) -> dict:
         generation_started = perf_counter()
+        meta = _as_folder_page(meta)
+        if self._explore:
+            return self._explore_page(meta)
         self._progress("retrieving", meta["id"])
         repo_dir = str(getattr(self._bundle.entry, "repo_dir", "") or "").rstrip(os.sep)
         # The project's own name is the last segment of ``owner/name``; a
@@ -8218,7 +9501,10 @@ class AgentWiki:
                 "path": entry_path,
             }
             plan_meta = {**meta, "entry_path": entry_path}
-        evidence = [*evidence, *self._context_evidence(evidence)]
+        evidence = [
+            *evidence,
+            *self._context_evidence(evidence, history="folder" not in meta),
+        ]
         if self._doc_evidence:
             # Last, so E# ids keep matching citation positions.
             evidence = [*evidence, *self._document_evidence(evidence)]
@@ -8693,8 +9979,48 @@ class AgentWiki:
                     story_review = candidate_review
                     repaired = True
                     linked_markdown = _link_evidence_markers(markdown)
+        claims_dropped: List[Dict[str, str]] = []
+        if can_rewrite and self._claim_check_enabled:
+            self._progress("checking", str(meta.get("id") or ""))
+            trimmed, claims_dropped = self._check_claims(plan, evidence)
+            if trimmed is not None:
+                candidate = _fact_plan_markdown(
+                    trimmed,
+                    evidence,
+                    relations,
+                    overview_context=overview_context,
+                    concise_overview=dense_sections,
+                )
+                candidate = _remove_orphan_headings(candidate)
+                candidate = _ensure_cited_intro(
+                    candidate,
+                    evidence,
+                    canonical_readme=dense_sections,
+                    repository_name=repository_name,
+                )
+                candidate_report = grounding_report(candidate, evidence, relations)
+                candidate_quality = _page_quality_report(
+                    candidate, trimmed, **quality_requirements
+                )
+                # A shorter true page beats a longer one, as long as it still
+                # passes the structural checks.
+                if candidate_report["valid"] and candidate_quality["valid"]:
+                    plan, markdown, report, quality = (
+                        trimmed,
+                        candidate,
+                        candidate_report,
+                        candidate_quality,
+                    )
+                    linked_markdown = _link_evidence_markers(markdown)
+                    repaired = True
+                else:
+                    claims_dropped = [
+                        {**d, "kept": "page checks"} for d in claims_dropped
+                    ]
         markdown = linked_markdown
         review_ms = (perf_counter() - review_started) * 1000
+        if claims_dropped:
+            quality = {**quality, "claims_dropped": claims_dropped}
         if story_review is not None:
             quality = {**quality, "story_review": story_review}
             if not reader_review_valid(story_review, overview=dense_sections):
@@ -8738,7 +10064,8 @@ class AgentWiki:
         return {
             "id": meta["id"],
             "title": meta.get("title", meta["id"]),
-            "markdown": f"# {meta.get('title', '')}\n\n{markdown}",
+            "markdown": f"# {meta.get('title', '')}\n\n{markdown}"
+            + (self._folder_map() if meta.get("id") == "overview" else ""),
             "citations": citations,
             "diagram": "",
             "media_slots": plan_media_slots(
@@ -8788,6 +10115,452 @@ class AgentWiki:
             "grounding": report,
             "quality": quality,
         }
+
+    # -- the architecture map ---------------------------------------------
+
+    def _architecture_entry(self, scope: Optional[str] = None) -> str:
+        suffix = f"architecture/{scope}" if scope else "architecture"
+        return self._store_entry_id(suffix, prompt_version=f"arch{ARCH_VERSION}")
+
+    def _latest_architecture_entry(self, scope: Optional[str] = None) -> str:
+        """The latest drawing, whatever the commit (see ``cached_architecture``)."""
+
+        identity = f"carry-arch-v1/arch{ARCH_VERSION}/{self._repository_id()}"
+        if scope:
+            identity += f"/page/{scope}"
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+    @staticmethod
+    def _architecture_scope(page_id: Optional[str]) -> Optional[str]:
+        """The page a drawing is of; the Overview's is the repository's."""
+
+        page_id = str(page_id or "").strip()
+        return None if page_id in ("", "overview") else page_id
+
+    def _scope_page(self, page_id: str) -> Dict[str, Any]:
+        """The outline page *page_id*, for a drawing of its own code."""
+
+        def find(pages: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+            for page in pages:
+                if page.get("id") == page_id:
+                    return page
+                hit = find(page.get("children") or [])
+                if hit is not None:
+                    return hit
+            return None
+
+        page = find(self.outline().get("pages") or [])
+        if page is None:
+            raise KeyError(f"No page {page_id!r} in this Wiki")
+        return page
+
+    def cached_architecture(self, page: Optional[str] = None) -> Optional[dict]:
+        """The checked architecture map, if one was drawn.
+
+        The one drawn for this snapshot, else the latest one: a repository's
+        parts change far more slowly than its commits, so a drawing is kept
+        across them, with the commit it was drawn at (``commit``), until the
+        person draws it again.
+        """
+
+        if self._store is None:
+            return None
+        scope = self._architecture_scope(page)
+        for entry_id in (
+            self._architecture_entry(scope),
+            self._latest_architecture_entry(scope),
+        ):
+            try:
+                stored = self._store.read(entry_id)
+            except WikiStoreError:
+                continue
+            data = self._stored_data(stored) if stored is not None else None
+            if data:
+                return data
+        return None
+
+    def write_architecture(
+        self,
+        runner: Optional[Callable[[str, str], Dict[str, Any]]] = None,
+        page: Optional[str] = None,
+    ) -> dict:
+        """Have the agent draw the architecture, check it, and store it.
+
+        One agent run that reads the repository (read-only tools), answering
+        with ``architecture_map.SCHEMA``. ``runner(prompt, repo_dir)`` stands
+        in for Claude Code in tests. With ``page`` (other than the Overview)
+        it draws that page's own code: the parts inside its folder or file.
+        """
+
+        scope = self._architecture_scope(page)
+
+        started = perf_counter()
+        entry = self._bundle.entry
+        repo_dir = str(getattr(entry, "repo_dir", "") or "")
+        repo = str(getattr(entry, "repo", "") or "") or os.path.basename(repo_dir)
+        source_reader = getattr(self._bundle, "source_reader", None)
+        known = getattr(source_reader, "file_paths", None)
+        if known is None:
+            known = {s.file for s in self._wb._symbols() if s.file}
+        files = sorted(str(f) for f in known)
+        file_set = set(files)
+
+        outline = self.outline()
+        folders: List[Dict[str, Any]] = []
+
+        def walk(pages: List[Dict[str, Any]]) -> None:
+            for page in pages:
+                folder = page.get("folder")
+                if folder and not page.get("file") and page.get("id") != "overview":
+                    folders.append(
+                        {
+                            "path": folder,
+                            "page": page.get("id"),
+                            "summary": page.get("summary"),
+                            "files": len(page.get("only_files") or []),
+                        }
+                    )
+                walk(page.get("children") or [])
+
+        walk(outline.get("pages") or [])
+        folders.sort(key=lambda f: -int(f["files"] or 0))
+        try:
+            graph = self._bundle.code_graph()
+        except Exception:  # noqa: BLE001 - every link is then inferred
+            graph = None
+
+        def under(path: str) -> List[str]:
+            return [
+                f
+                for f in files
+                if f.startswith(path.rstrip("/") + "/") and is_folder_code(f)
+            ]
+
+        def recorded(groups: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            if graph is None or not groups:
+                return []
+            from ..web.codemap import build_area_map
+
+            try:
+                return build_area_map(
+                    graph, groups, repo_dir=repo_dir, source_reader=source_reader
+                ).get("links", [])
+            except Exception as exc:  # noqa: BLE001 - links stay unverified
+                logger.warning("Architecture links not checked: %s", exc)
+                return []
+
+        inside: Optional[set] = None
+        scope_note: Optional[Dict[str, Any]] = None
+        if scope is not None:
+            meta = self._scope_page(scope)
+            path = str(meta.get("file") or meta.get("folder") or "").strip("/")
+            if meta.get("file"):
+                inside = {path} & file_set
+            elif path:
+                inside = set(under(path))
+            else:  # a planned chapter: the files it was given
+                inside = {
+                    str(f)
+                    for f in (meta.get("only_files") or meta.get("files") or [])
+                    if str(f) in file_set
+                }
+                path = os.path.commonpath(sorted(inside)) if inside else ""
+            if not inside:
+                raise ValueError(f"The page {scope!r} has no code of its own to draw")
+            title = str(meta.get("title") or path)
+            scope_note = {"page": scope, "title": title, "path": path}
+            rows = [
+                f
+                for f in folders
+                if f["path"].startswith(path + "/") and f["page"] != scope
+            ]
+            covered = {f for row in rows for f in under(row["path"])}
+            own = []
+            for name in sorted(inside - covered):
+                try:
+                    with open(os.path.join(repo_dir, name), "rb") as handle:
+                        own.append((name, handle.read().count(b"\n")))
+                except OSError:
+                    continue
+            own.sort(key=lambda item: -item[1])
+            rows += [{"path": f, "lines": n, "summary": ""} for f, n in own[:20]]
+            hints = recorded(
+                [
+                    {
+                        "id": row["path"],
+                        "title": row["path"],
+                        "files": (
+                            [row["path"]] if "lines" in row else under(row["path"])
+                        ),
+                    }
+                    for row in rows[:14]
+                ]
+            )
+            prompt = architecture_brief(
+                repo, rows, hints, scope={"path": path or ".", "title": title}
+            )
+        else:
+            tops = [f for f in folders if "/" not in f["path"]] or folders[:8]
+            hints = recorded(
+                [
+                    {"id": f["path"], "title": f["path"], "files": under(f["path"])}
+                    for f in tops
+                ]
+            )
+            prompt = architecture_brief(repo, folders, hints)
+        if runner is not None:
+            answer = runner(prompt, repo_dir)
+        else:
+            answer = self._read_repo(prompt, repo_dir, json_schema=ARCHITECTURE_SCHEMA)
+        spec = answer.get("structured")
+        if not isinstance(spec, dict):
+            text = str(answer.get("text") or "")
+            start, end = text.find("{"), text.rfind("}")
+            spec = json.loads(text[start : end + 1]) if start >= 0 else {}
+
+        symbols: Dict[str, List[tuple]] = {}
+        for vertex in graph.get_graph().vs if graph is not None else ():
+            attrs = vertex.attributes()
+            if attrs.get("type") not in {"class", "function", "method"}:
+                continue
+            label = str(attrs.get("unified_name") or "").rpartition(":")[2]
+            line = attrs.get("start_line")
+            if label and isinstance(line, int):
+                key = re.sub(r"\(\)$", "", label).lower()
+                record = (re.sub(r"\(\)$", "", label), attrs.get("file"), line + 1)
+                symbols.setdefault(key, []).append(record)
+                symbols.setdefault(key.rsplit(".", 1)[-1], []).append(record)
+
+        def find_symbol(name: str, within: List[str]) -> Optional[Dict[str, Any]]:
+            key = re.sub(r"\(\)$", "", name.strip().rpartition(":")[2]).lower()
+            hits = symbols.get(key) or symbols.get(key.rsplit(".", 1)[-1]) or []
+            if not hits:
+                return None
+            # Only a definition in the component's own files is its own: a
+            # third-party library's "Session" is not this repository's.
+            inside = [h for h in hits if h[1] in within]
+            if not inside:
+                return None
+            label, file, line = inside[0]
+            return {"name": label, "file": file, "line": line}
+
+        def in_scope(path: str) -> bool:
+            return inside is None or path in inside
+
+        checked = check_architecture(
+            spec,
+            is_file=lambda path: path in file_set and in_scope(path),
+            files_under=lambda path: [f for f in under(path) if in_scope(f)],
+            find_symbol=find_symbol,
+        )
+        verify_architecture_links(
+            checked,
+            recorded(
+                [
+                    {"id": c["id"], "title": c["name"], "files": c["files"]}
+                    for c in checked["components"]
+                    if c["files"]
+                ]
+            ),
+        )
+        by_path = {f["path"]: f["page"] for f in folders}
+        for component in checked["components"]:
+            component["page"] = next(
+                (
+                    by_path[prefix]
+                    for path in component["paths"]
+                    for prefix in _path_prefixes(path)
+                    if prefix in by_path
+                ),
+                None,
+            )
+            component["files"] = len(component["files"])
+        checked.update(
+            model=self._model,
+            commit=str(getattr(entry, "commit_short", "") or ""),
+            seconds=round(perf_counter() - started, 1),
+        )
+        if scope_note is not None:
+            checked["scope"] = scope_note
+        if self._store is not None:
+            for entry_id in (
+                self._architecture_entry(scope),
+                self._latest_architecture_entry(scope),
+            ):
+                try:
+                    self._store.publish(
+                        entry_id=entry_id,
+                        repository_id=self._repository_id(),
+                        envelope={"model": self._model, "data": checked},
+                    )
+                except (WikiStoreError, TypeError, ValueError) as exc:
+                    logger.warning("Could not store the architecture map: %s", exc)
+        return checked
+
+    # -- pages an agent writes by reading the repository -------------------
+
+    def _explore_page(self, meta: Dict[str, Any]) -> dict:
+        """Have the agent read the repository and write *meta*'s page."""
+
+        started = perf_counter()
+        page_id = str(meta.get("id") or "")
+        entry = self._bundle.entry
+        repo_dir = str(getattr(entry, "repo_dir", "") or "")
+        repo = str(getattr(entry, "repo", "") or "") or os.path.basename(repo_dir)
+        self._progress("writing", page_id)
+        failure = None
+        ask = self._explore_runner or (
+            lambda prompt, folder: self._read_repo(prompt, folder)
+        )
+        try:
+            text = str(ask(page_prompt(meta, repo), repo_dir).get("text") or "")
+        except Exception as exc:  # noqa: BLE001 - a degraded page, retried later
+            logger.warning("Explore writer failed for %s: %s", page_id, exc)
+            text, failure = "", str(exc)
+        model_calls = 1
+
+        def line_count(path: str) -> Optional[int]:
+            try:
+                with open(os.path.join(repo_dir, path), "rb") as handle:
+                    return sum(1 for _ in handle)
+            except OSError:
+                return None
+
+        written = resolve_citations(text, line_count) if text else None
+        overview = page_id == "overview"
+        # How a page reads is a publication gate (AGENTS.md): a page that
+        # fails gets one rewrite by the same agent, told what failed.
+        readability = (
+            readability_report(written.markdown, overview=overview)
+            if written and written.markdown.strip()
+            else None
+        )
+        if readability and readability["readability_failures"]:
+            problems = [
+                _READABILITY_PROBLEMS.get(f, f)
+                for f in readability["readability_failures"]
+            ]
+            try:
+                model_calls += 1
+                again = str(
+                    ask(revise_prompt(text, problems, repo), repo_dir).get("text") or ""
+                )
+                rewritten = resolve_citations(again, line_count) if again else None
+                if rewritten and rewritten.citations:
+                    better = readability_report(rewritten.markdown, overview=overview)
+                    if len(better["readability_failures"]) < len(
+                        readability["readability_failures"]
+                    ):
+                        written, readability = rewritten, better
+            except Exception as exc:  # noqa: BLE001 - the first draft stands
+                logger.warning("Explore rewrite failed for %s: %s", page_id, exc)
+        readable = bool(readability and not readability["readability_failures"])
+        evidence: List[EvidenceItem] = []
+        for cited in written.citations if written else []:
+            source = self._wb.source(cited.file, cited.start_line, cited.end_line)
+            symbol, kind = self._enclosing_symbol(
+                cited.file, cited.start_line, cited.end_line
+            )
+            evidence.append(
+                EvidenceItem(
+                    id=cited.id,
+                    file=cited.file,
+                    start_line=cited.start_line,
+                    end_line=cited.end_line,
+                    symbol=symbol,
+                    kind=kind,
+                    content=str((source or {}).get("content") or ""),
+                    routes=("agent",),
+                )
+            )
+        ok = bool(written and written.markdown.strip() and evidence)
+        # A page that still reads badly is published (a withheld page is
+        # worse than an imperfect one) but not called generated.
+        generated = ok and readable
+        markdown = (
+            written.markdown
+            if ok
+            else (
+                f"# {meta.get('title') or page_id}\n\n"
+                "_The writer did not finish this page; it is tried again later._\n"
+            )
+        )
+        if ok and page_id == "overview":
+            markdown = markdown.rstrip("\n") + self._folder_map()
+        total_ms = (perf_counter() - started) * 1000
+        page: Dict[str, Any] = {
+            "id": page_id,
+            "title": meta.get("title", page_id),
+            "markdown": markdown,
+            "citations": self._citation_payload(evidence),
+            "diagram": "",
+            "evidence": evidence_metadata(evidence, []),
+            "quality": dict(readability or {}),
+            "generation": {
+                "mode": "generated" if generated else "degraded",
+                "model": self._model,
+                "renderer": "explore",
+                "reason": (
+                    None
+                    if generated
+                    else "quality_guard" if ok else "model_unavailable"
+                ),
+                "fallback": None,
+                "metrics": {
+                    "total_ms": round(total_ms, 1),
+                    "model_call_ms": round(total_ms, 1),
+                    "model_calls": model_calls,
+                    "model_failures": 0 if failure is None else 1,
+                    "citations_dropped": len(written.dropped) if written else 0,
+                },
+            },
+            "grounding": {
+                "valid": ok,
+                "grounded": ok,
+                "evidence_count": len(evidence),
+                "unknown_citations": (written.dropped if written else [])[:20],
+            },
+        }
+        return page
+
+    def _enclosing_symbol(self, file: str, start: int, end: int) -> tuple:
+        """The smallest definition holding lines *start*-*end* (1-based)."""
+
+        if file not in self._enclosing:
+            spans: List[tuple] = []
+            try:
+                graph = self._bundle.code_graph()
+                vertices = graph.get_graph().vs if graph is not None else ()
+            except Exception:  # noqa: BLE001 - the file names the item then
+                vertices = ()
+            for vertex in vertices:
+                attrs = vertex.attributes()
+                first, last = attrs.get("start_line"), attrs.get("end_line")
+                if (
+                    attrs.get("file") == file
+                    and attrs.get("type") in {"class", "function", "method"}
+                    and isinstance(first, int)
+                    and isinstance(last, int)
+                ):
+                    # The graph counts lines from zero.
+                    spans.append(
+                        (
+                            first + 1,
+                            last + 1,
+                            str(attrs.get("unified_name") or ""),
+                            str(attrs.get("type")),
+                        )
+                    )
+            self._enclosing[file] = spans
+        holding = [
+            span
+            for span in self._enclosing[file]
+            if span[0] <= start and end <= span[1]
+        ]
+        if not holding:
+            return file, "file"
+        first, last, name, kind = min(holding, key=lambda span: span[1] - span[0])
+        return (name if ":" in name else f"{file}:{name}"), kind
 
     # -- passthrough -------------------------------------------------------
 

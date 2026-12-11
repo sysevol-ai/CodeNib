@@ -102,6 +102,29 @@ def test_a_document_belongs_to_the_area_its_links_reach() -> None:
     assert coverage["undocumented_files"] == ["src/disk.py"]
 
 
+def test_a_page_lists_the_documents_most_about_it_first() -> None:
+    # A guide that also covers storage comes first by file order, but the doc
+    # that is only about dispatch is more about this page.
+    docs = [
+        {"id": "doc--guide", "path": "docs/guide.md"},
+        {"id": "doc--dispatch", "path": "docs/dispatch.md"},
+    ]
+    groundings = {
+        "doc--guide": _grounding(
+            _symbol("src/router.py", 12, 18, "Router.dispatch"),
+            _symbol("src/store.py", 2, 4, "Store"),
+            _symbol("src/disk.py", 2, 4, "Disk"),
+        ),
+        "doc--dispatch": _grounding(
+            _symbol("src/router.py", 12, 18, "Router.dispatch")
+        ),
+    }
+
+    placed = doc_coverage(docs, groundings, PAGES, TREE)
+
+    assert placed["pages"]["dispatch"] == ["doc--dispatch", "doc--guide"]
+
+
 def test_annotated_tree_lists_related_documents_on_every_page() -> None:
     tree = annotate_tree(TREE, {"dispatch": ["doc--a"]})
 

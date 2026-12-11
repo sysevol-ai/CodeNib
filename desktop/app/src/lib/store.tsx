@@ -2,9 +2,11 @@
 // from its local service, and what the window shows.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { markHistoryNav } from "./scrollMemory";
 import { toast } from "sonner";
 import {
   backend,
+  isBusy,
   listen,
   message,
   type AgentStatus,
@@ -18,20 +20,25 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import type { NotesState, RepoInfo, Revision, ThreadsInbox, Tree } from "./model";
+import { isDocPage, recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
-/** `checkout`: another checkout of the repository (a key), whose changes
- *  the Wiki shows; absent for the Wiki source itself. */
+/** `checkout`: another checkout of the repository (a key) or a branch
+ *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
   | { kind: "inbox" }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
+  /** A task as its own screen: its steps, what it changed, how to end it. */
+  | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
+  /** The person's own edits in the checkout, not committed yet. */
+  | { kind: "uncommitted"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
-  | { kind: "files"; repo: string; page: string; file?: string; checkout?: string }
-  | { kind: "map" | "impact" | "walkthrough"; repo: string; page: string; checkout?: string };
+  | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
+  /** The repository's architecture (the page is where the person came from). */
 
 /** How a checkout differs from the Wiki, as far as it is known. */
 export type OverlayState =
@@ -39,6 +46,14 @@ export type OverlayState =
   | { status: "ready"; overlay: Overlay; files: number; truncated: boolean; at: number }
   | { status: "need_fetch"; base: string }
   | { status: "error"; error: string };
+
+/** A worktree to make: of which clone, and what to start the form with. */
+export interface NewWorktree {
+  repo: string;
+  clone?: string;
+  branch?: string;
+  base?: string;
+}
 
 /** The checkout a view shows: another checkout, else none (the source). */
 export function viewCheckout(view: View): string | undefined {
@@ -54,6 +69,10 @@ export interface WikiProgress {
   writing: boolean;
   pages: string[];
   written: string[];
+  /** Every page is being written in the background ("write all pages"). */
+  write_all?: boolean;
+  /** A coding agent writes this Wiki's pages, so a page can be asked for. */
+  can_write?: boolean;
 }
 
 /** True while an agent is still writing some of a repository's pages. */
@@ -80,6 +99,59 @@ export interface RepoData {
   progressAt?: number;
   error?: string;
   loadedAt?: number;
+  /** When the checkouts were last listed (worktrees come and go outside the app). */
+  checkoutsAt?: number;
+  /** The tree shown is the cached one (docs and pages already written)
+   * while the agent still plans the pages; the poll asks again. */
+  treePartial?: boolean;
+  treeAt?: number;
+  /** Shown from the last session while the service starts: the outline
+   *  and drawings, and the threads as last seen; notes and tasks themselves
+   *  come only from the service. */
+  snapshot?: boolean;
+  /** The threads listed last time, until the service gives the live ones. */
+  recent?: RecentThread[];
+}
+
+const SNAPSHOT = "codenib.snapshot:";
+/** How many threads a repository's snapshot keeps for the next launch. */
+const RECENT_KEPT = 12;
+
+/** What a repository's window showed last time, to open on at once. */
+function saveSnapshot(path: string, d: Partial<RepoData>) {
+  try {
+    const keep: RepoData = { ...loadSnapshot(path), ...d, snapshot: true };
+    // A very large file list is not worth the space; ⌘P waits for it then.
+    if (keep.files && JSON.stringify(keep.files).length > 600_000) delete keep.files;
+    localStorage.setItem(SNAPSHOT + path, JSON.stringify(keep));
+  } catch {
+    // A full store only costs the instant open.
+  }
+}
+
+function loadSnapshot(path: string): RepoData | undefined {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT + path);
+    return raw ? (JSON.parse(raw) as RepoData) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function loadSnapshots(): Record<string, RepoData> {
+  const all: Record<string, RepoData> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(SNAPSHOT)) continue;
+      const path = key.slice(SNAPSHOT.length);
+      const d = loadSnapshot(path);
+      if (d?.tree) all[path] = d;
+    }
+  } catch {
+    // Nothing saved: open as before.
+  }
+  return all;
 }
 
 interface Store {
@@ -94,8 +166,8 @@ interface Store {
   refreshHosts: () => Promise<void>;
   probeHost: (alias: string) => Promise<void>;
   /** The new-worktree dialog, when it is open: for which repository. */
-  newWorktree: { repo: string; clone?: string } | null;
-  setNewWorktree: (open: { repo: string; clone?: string } | null) => void;
+  newWorktree: NewWorktree | null;
+  setNewWorktree: (open: NewWorktree | null) => void;
   refreshRepos: () => Promise<RepoView[]>;
   repos: RepoView[];
   data: Record<string, RepoData>;
@@ -105,6 +177,8 @@ interface Store {
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
   refreshNotes: (path: string) => Promise<void>;
+  /** Turn writing every page in the background on or off. */
+  setWriteAll: (path: string, on: boolean) => Promise<void>;
   loadFiles: (path: string) => Promise<void>;
   call: <T>(path: string, method: string, apiPath: string, body?: unknown) => Promise<T>;
   /** The add-a-repository dialog, when it is open. */
@@ -114,6 +188,8 @@ interface Store {
   chooseFolder: () => Promise<void>;
   /** Show the dialog on its GitHub side, with a name or address filled in. */
   openFromGitHub: (input?: string) => void;
+  /** Add a repository: the one dialog, on the tab used last. */
+  openAdd: () => void;
   addRepository: (path: string, analysis: boolean, writer: WriterId | null) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
@@ -127,9 +203,28 @@ interface Store {
   setTaskAgent: (id: WriterId) => void;
   removeRepository: (path: string) => Promise<void>;
   restart: (path: string) => Promise<void>;
-  palette: { open: boolean; ask?: string };
-  setPalette: (palette: { open: boolean; ask?: string }) => void;
+  palette: Palette;
+  setPalette: (palette: Palette) => void;
+  /** Back and forward through the views shown, as ⌘[ and ⌘] do. */
+  goBack: () => void;
+  goForward: () => void;
+  /** The new-task dialog, when it is open: for which repository. */
+  newTask: { repo?: string; parent?: string } | null;
+  setNewTask: (open: { repo?: string; parent?: string } | null) => void;
+  shortcutsOpen: boolean;
+  setShortcutsOpen: (open: boolean) => void;
 }
+
+/** The command palette: `files` opens it on the repository's files (⌘P). */
+export interface Palette {
+  open: boolean;
+  ask?: string;
+  mode?: "files";
+  /** Words to start with, as a folder from the path bar ("src/requests/"). */
+  query?: string;
+}
+
+export const ADD_TAB_KEY = "codenib.add-tab";
 
 export type Adding =
   | { tab: "folder"; folder: string | null }
@@ -152,8 +247,13 @@ const TASK_AGENT = "codenib.task-agent";
 function savedView(): View {
   try {
     const raw = localStorage.getItem(LAST);
-    const view = raw ? (JSON.parse(raw) as View) : null;
-    if (view && view.kind !== "home") return view;
+    const view = raw
+      ? (JSON.parse(raw) as View | { kind: "impact" | "walkthrough" | "map"; repo: string; page: string })
+      : null;
+    // Impact, Walkthrough and Architecture are gone: their bookmarks open the page.
+    if (view && (view.kind === "impact" || view.kind === "walkthrough" || view.kind === "map"))
+      return { ...view, kind: "page" };
+    if (view && view.kind !== "home") return view as View;
   } catch {
     // A missing or unreadable bookmark just starts at home.
   }
@@ -171,11 +271,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [checkouts, setCheckouts] = useState<Record<string, CheckoutView[]>>({});
   const [overlays, setOverlays] = useState<Record<string, OverlayState>>({});
   const [hosts, setHosts] = useState<HostView[]>([]);
-  const [newWorktree, setNewWorktree] = useState<{ repo: string; clone?: string } | null>(null);
+  const [newWorktree, setNewWorktree] = useState<NewWorktree | null>(null);
   const overlaysRef = useRef(overlays);
   overlaysRef.current = overlays;
   const [repos, setRepos] = useState<RepoView[]>([]);
-  const [data, setData] = useState<Record<string, RepoData>>({});
+  const [data, setData] = useState<Record<string, RepoData>>(loadSnapshots);
   const [lines, setLines] = useState<Record<string, string[]>>({});
   const [view, setView] = useState<View>(savedView);
   const [adding, setAdding] = useState<Adding | null>(null);
@@ -201,12 +301,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // The choice still holds until the app quits.
     }
   }, []);
-  const [palette, setPalette] = useState<{ open: boolean; ask?: string }>({ open: false });
+  const [palette, setPaletteState] = useState<Palette>({ open: false });
+  // What had focus when the palette opened, to give it back on close.
+  const opener = useRef<HTMLElement | null>(null);
+  const setPalette = useCallback((next: Palette) => {
+    if (next.open) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && !active.closest("[role=dialog]")) opener.current = active;
+    } else {
+      const back = opener.current;
+      opener.current = null;
+      // After the dialog's own focus handling, put focus where it was.
+      if (back) setTimeout(() => back.isConnected && back.focus({ preventScroll: true }), 0);
+    }
+    setPaletteState(next);
+  }, []);
+  const [newTask, setNewTask] = useState<{ repo?: string; parent?: string } | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The views behind and ahead of the one shown; the list is kept short.
+  const behind = useRef<View[]>([]);
+  const ahead = useRef<View[]>([]);
+  const viewRef = useRef<View | null>(null);
+  viewRef.current = view;
   const loading = useRef(new Set<string>());
+  // How many times each repository's Wiki answered "busy" in a row.
+  const busyTries = useRef(new Map<string, number>());
+  const reloadRef = useRef<(path: string) => Promise<void>>(async () => {});
   const dataRef = useRef(data);
+  // The threads last saved per repository, so an unchanged list is not saved again.
+  const savedRecent = useRef<Record<string, string>>({});
   dataRef.current = data;
 
-  const go = useCallback((next: View) => {
+  const show = useCallback((next: View) => {
     setView(next);
     track(viewEvent(next));
     try {
@@ -215,6 +341,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Remembering the last page is a convenience only.
     }
   }, []);
+
+  const go = useCallback(
+    (next: View) => {
+      const now = viewRef.current;
+      if (now && JSON.stringify(now) !== JSON.stringify(next)) {
+        behind.current = [...behind.current.slice(-49), now];
+        ahead.current = [];
+      }
+      // A question typed in ⌘K is for the view it was asked on.
+      setPaletteState((p) => (p.ask === undefined ? p : { open: false }));
+      show(next);
+    },
+    [show],
+  );
+  const goBack = useCallback(() => {
+    const prev = behind.current.pop();
+    if (!prev) return;
+    markHistoryNav();
+    if (viewRef.current) ahead.current.push(viewRef.current);
+    show(prev);
+  }, [show]);
+  const goForward = useCallback(() => {
+    const next = ahead.current.pop();
+    if (!next) return;
+    markHistoryNav();
+    if (viewRef.current) behind.current.push(viewRef.current);
+    show(next);
+  }, [show]);
 
   const call = useCallback(<T,>(path: string, method: string, apiPath: string, body?: unknown) => {
     const event = apiEvent(method, apiPath, body);
@@ -227,6 +381,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setData((all) => ({ ...all, [path]: { ...all[path], ...patch } }));
   }, []);
 
+  const setWriteAll = useCallback(
+    async (path: string, on: boolean) => {
+      const d = dataRef.current[path];
+      const write = repoPath(d, "/wiki/write-all");
+      const progressPath = repoPath(d, "/wiki-progress");
+      if (!write || !progressPath) return;
+      await backend.api(path, "POST", write, { on });
+      const progress = await backend.api<WikiProgress>(path, "GET", progressPath);
+      patchData(path, { progress, progressAt: Date.now() });
+    },
+    [patchData],
+  );
+
   const refreshNotes = useCallback(
     async (path: string) => {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
@@ -236,10 +403,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<NotesState>(path, "GET", notesPath),
           backend
             .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
-            .then((r) => r.revisions)
+            // One about a page this app does not show has nowhere to go.
+            .then((r) => r.revisions.filter((x) => isDocPage(x.page)))
             .catch(() => undefined),
         ]);
         patchData(path, { notes, ...(revisions ? { revisions } : {}) });
+        // The threads, as the sidebar lists them, for the next launch.
+        const recent = recentThreads(notes).slice(0, RECENT_KEPT);
+        const key = JSON.stringify(recent);
+        if (savedRecent.current[path] !== key) {
+          savedRecent.current[path] = key;
+          saveSnapshot(path, { recent });
+        }
       } catch {
         // The next poll tries again.
       }
@@ -269,14 +444,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
           .then((threads) => patchData(path, { threads, threadsAt: Date.now() }))
           .catch(() => patchData(path, { threadsAt: Date.now() }));
-        const [tree, notes, map, progress] = await Promise.all([
-          backend.api<Tree>(path, "GET", `${base}/wiki`),
+        // Planning the pages takes a writing agent a minute or more; the
+        // cached tree (the repository's docs, pages already written) comes at
+        // once, so the window opens on it instead of waiting.
+        const shown = dataRef.current[path]?.tree;
+        const cached = shown
+          ? null
+          : await backend.api<Tree>(path, "GET", `${base}/wiki?cached_only=true`).catch(() => null);
+        if (cached && (cached.pages.length || cached.docs?.length)) {
+          patchData(path, { info, tree: cached, treePartial: true, treeAt: Date.now(), error: undefined });
+        }
+        const early = cached && (cached.pages.length || cached.docs?.length) ? cached : shown;
+        const [listed, notes, map, progress] = await Promise.all([
+          backend.api<Tree>(path, "GET", `${base}/wiki`).then(
+            (full) => ({ full, partial: false }),
+            // Still preparing: show what is cached, or keep it opening.
+            (error: unknown) => (early ? { full: early, partial: true } : { error }),
+          ),
           backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
             .catch(() => ({ available: false, areas: [] })),
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
+        if ("error" in listed) {
+          // Its questions and answers still reach the Inbox meanwhile.
+          if (notes) patchData(path, { notes });
+          throw listed.error;
+        }
+        const tree = listed;
         let fileAreas: FileAreas | null = null;
         if (!map.available) {
           const modules = await backend
@@ -287,7 +483,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         void refreshCheckouts(path);
         patchData(path, {
           info,
-          tree,
+          tree: tree.full,
+          treePartial: tree.partial,
+          treeAt: Date.now(),
           notes,
           mapAreas: map.available ? map.areas : null,
           fileAreas,
@@ -295,15 +493,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           progressAt: Date.now(),
           error: undefined,
           loadedAt: Date.now(),
+          snapshot: false,
+          // The saved file list served until now; the live one replaces it.
+          ...(dataRef.current[path]?.snapshot ? { files: undefined } : {}),
         });
+        busyTries.current.delete(path);
+        if (!tree.partial) saveSnapshot(path, { info, tree: tree.full, mapAreas: map.available ? map.areas : null, fileAreas });
       } catch (error) {
-        patchData(path, { error: message(error) });
+        if (isBusy(error)) {
+          // Still preparing (a cold open writes the Overview first): keep
+          // showing it opening, and ask again, less often the longer it takes.
+          const tries = (busyTries.current.get(path) ?? 0) + 1;
+          busyTries.current.set(path, tries);
+          patchData(path, { error: undefined });
+          window.setTimeout(() => void reloadRef.current(path), Math.min(2000 * 2 ** (tries - 1), 15000));
+        } else {
+          patchData(path, { error: message(error) });
+        }
       } finally {
         loading.current.delete(path);
       }
     },
     [patchData, refreshCheckouts],
   );
+  reloadRef.current = reload;
 
   const loadFiles = useCallback(
     async (path: string) => {
@@ -312,14 +525,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const r = await backend.api<{ files: RepoFile[] }>(path, "GET", filesPath);
         patchData(path, { files: r.files });
+        saveSnapshot(path, { files: r.files });
       } catch {
-        patchData(path, { files: [] });
+        // While the service starts the saved list stays; it is asked again then.
+        if (!dataRef.current[path]?.snapshot) patchData(path, { files: [] });
       }
     },
     [patchData],
   );
 
   const loadOverlay = useCallback(async (repo: string, checkout: string) => {
+    if (branchOf(checkout) !== null) return;
     const d = dataRef.current[repo];
     const base = d?.info?.base_commit || d?.info?.commit_short || "";
     const path = repoPath(d, "/overlay");
@@ -392,7 +608,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unlisten: (() => void)[] = [];
     void listen<RepoView>("codenib://status", (repo) => {
       setRepos((all) => all.map((r) => (r.path === repo.path ? repo : r)));
-      if (repo.status === "ready") void reload(repo.path);
+      if (repo.status === "ready") {
+        void reload(repo.path);
+        void refreshCheckouts(repo.path);
+      } else if (repo.status === "failed" || repo.status === "stopped") {
+        // What the stopped service said is no longer true: its notes, tasks
+        // and badges come back from the next service, not from before.
+        // The outline seen last time stays on screen, marked as such.
+        setData((all) => {
+          const next = { ...all };
+          const saved = loadSnapshot(repo.path);
+          if (saved?.tree) next[repo.path] = saved;
+          else delete next[repo.path];
+          return next;
+        });
+        void refreshCheckouts(repo.path);
+      }
     }).then((u) => (stop ? u() : unlisten.push(u)));
     void listen<string>("codenib://checkouts", (repo) => {
       void refreshCheckouts(repo);
@@ -434,12 +665,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // First load: what is installed, which repositories, and open the one shown.
   useEffect(() => {
     void backend.setup().then(setSetup).catch(() => setSetup(null));
-    void refreshRepos().then((list) => {
-      const shown = savedView();
+    void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
+      // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
+      const asked = launch ? list.find((r) => r.path === launch) : undefined;
+      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
+      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
-      const target = first ?? list[0];
-      // Nothing saved, or the saved repository is gone: show the first one.
-      if (!first && list[0] && shown.kind !== "inbox") setView({ kind: "page", repo: list[0].path, page: "" });
+      // Only the repository the person last had open starts by itself (the
+      // Inbox, which spans them, still needs one); otherwise the app waits at
+      // home, so launching it never indexes or writes a Wiki unasked.
+      const target = first ?? (shown.kind === "inbox" ? list[0] : undefined);
+      if (!first && "repo" in shown) setView({ kind: "home" });
       if (target) {
         if (target.status === "ready") void reload(target.path);
         else void backend.start(target.path).then((r) => setRepos((all) => all.map((x) => (x.path === r.path ? r : x))));
@@ -457,6 +693,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const busy =
           d.notes?.tasks.some((t) => t.status === "queued" || t.status === "running") ||
           d.revisions?.some((r) => r.status === "working");
+        // The window opened on the cached tree: ask for the planned one again.
+        if (d.treePartial && Date.now() - (d.treeAt ?? 0) > 10000) {
+          patchData(repo.path, { treeAt: Date.now() });
+          void reload(repo.path);
+        }
+        if (Date.now() - (d.checkoutsAt ?? 0) > 60000) {
+          patchData(repo.path, { checkoutsAt: Date.now() });
+          void refreshCheckouts(repo.path);
+        }
         const age = Date.now() - (d.loadedAt ?? 0);
         if (busy || age > 15000) {
           patchData(repo.path, { loadedAt: Date.now() });
@@ -483,7 +728,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [repos, patchData, refreshNotes]);
+  }, [repos, patchData, refreshNotes, reload, refreshCheckouts]);
 
   const chooseFolder = useCallback(async () => {
     const folder = await backend.pickFolder();
@@ -491,6 +736,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openFromGitHub = useCallback((input = "") => setAdding({ tab: "github", input }), []);
+
+  // One way in: the dialog opens on the tab used last (GitHub at first).
+  const openAdd = useCallback(() => {
+    const last = window.localStorage.getItem(ADD_TAB_KEY);
+    if (last === "host") setAdding({ tab: "host", host: "", path: "" });
+    else if (last === "folder") setAdding({ tab: "folder", folder: null });
+    else setAdding({ tab: "github", input: "" });
+  }, []);
 
   const refreshAccounts = useCallback(async () => {
     await Promise.all([
@@ -605,12 +858,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      setWriteAll,
       loadFiles,
       call,
       adding,
       setAdding,
       chooseFolder,
       openFromGitHub,
+      openAdd,
       addRepository,
       agents,
       github,
@@ -624,6 +879,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       restart,
       palette,
       setPalette,
+      goBack,
+      goForward,
+      newTask,
+      setNewTask,
+      shortcutsOpen,
+      setShortcutsOpen,
     }),
     [
       setup,
@@ -644,11 +905,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      setWriteAll,
       loadFiles,
       call,
       adding,
       chooseFolder,
       openFromGitHub,
+      openAdd,
       addRepository,
       agents,
       github,
@@ -659,6 +922,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeRepository,
       restart,
       palette,
+      goBack,
+      goForward,
+      newTask,
+      shortcutsOpen,
     ],
   );
 

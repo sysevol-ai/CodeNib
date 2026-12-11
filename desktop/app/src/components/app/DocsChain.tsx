@@ -3,7 +3,7 @@
 // generated page names the docs about its code, or that none covers it, and
 // can become a doc itself. Docs are the skeleton; generated pages fill gaps.
 
-import { FileText, FileWarning, FilePlus2 } from "lucide-react";
+import { FileText, FileWarning, FilePlus2, Hammer } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,67 @@ const KIND_WORDS: Record<DocBreak["kind"], string> = {
   member: "No such name",
   link: "Broken link",
 };
+
+/** On a design doc: the code it describes that is not built yet, each
+ *  offered as a change for the agent to build as the section says. */
+export function DesignPlanCallout({ repo, page }: { repo: string; page: Page }) {
+  const { taskAgent } = useStore();
+  const annotate = useAnnotate(repo);
+  const [sent, setSent] = useState<Set<string>>(new Set());
+  const planned = page.doc_health?.planned ?? [];
+  if (!page.doc_health?.design || !planned.length) return null;
+  const keyOf = (b: DocBreak) => `${b.text}:${b.doc_line ?? ""}`;
+  const build = async (items: DocBreak[]) => {
+    try {
+      // One change for several: the agent builds them together, as one design.
+      const request =
+        items.length === 1
+          ? items[0].request
+          : `Build what this design describes and the repository lacks:\n${items.map((b) => `- \`${b.text}\` (${b.section ?? "this page"})`).join("\n")}`;
+      await annotate("change", request, items.length === 1 ? items[0].anchor : { page: items[0].anchor.page });
+      setSent((all) => {
+        const next = new Set(all);
+        items.forEach((b) => next.add(keyOf(b)));
+        return next;
+      });
+      toast(`Sent to ${agentName(taskAgent)}. It builds in a worktree of its own; the change waits in the Inbox.`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const waiting = planned.filter((b) => !sent.has(keyOf(b)));
+  return (
+    <section className="doc-health design-plan" aria-label="Not built yet">
+      <h2>
+        <Hammer />
+        {planned.length === 1 ? "One part of this design is" : `${planned.length} parts of this design are`} not built yet
+      </h2>
+      <ul>
+        {planned.map((b) => {
+          const key = keyOf(b);
+          return (
+            <li key={key}>
+              <span className="dh-what">
+                <code>{b.text}</code>
+                {b.doc_line ? <span className="dh-where"> · line {b.doc_line}{b.section ? ` in ${b.section}` : ""}</span> : null}
+              </span>
+              <Button size="sm" variant="outline" disabled={sent.has(key)} onClick={() => void build([b])}>
+                {sent.has(key) ? "Sent" : `Build with ${agentName(taskAgent)}`}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {waiting.length > 1 && (
+        <div className="design-plan-all">
+          <Button size="sm" onClick={() => void build(waiting)}>
+            Build all {waiting.length} with {agentName(taskAgent)}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** On a repository doc: references to code that no longer exist. */
 export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
@@ -64,21 +125,30 @@ export function DocHealthCallout({ repo, page }: { repo: string; page: Page }) {
 }
 
 /** On a generated page: the repository docs about the same code. */
+/** How many of the repository's docs a page names before "+N more". */
+const SHOWN_DOCS = 3;
+
 export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) {
   const { data, go, view } = useStore();
+  const [all, setAll] = useState(false);
   const tree = data[repo]?.tree;
   if (!tree) return null;
   const node = findPage(tree.pages, pageId);
-  const docs = (tree.docs ?? []).filter((d) => node?.docs?.includes(d.id) || d.area === pageId);
+  // The page's docs come ranked, the ones most about it first; docs placed in
+  // this area follow.
+  const byId = new Map((tree.docs ?? []).map((d) => [d.id, d]));
+  const ranked = (node?.docs ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+  const docs = [...ranked, ...(tree.docs ?? []).filter((d) => d.area === pageId && !ranked.includes(d))];
   const undocumented = tree.coverage?.undocumented_areas.includes(pageId);
   if (!docs.length && !undocumented) return null;
+  const shown = all ? docs : docs.slice(0, SHOWN_DOCS);
   return (
     <p className="related-docs">
       {docs.length > 0 ? (
         <>
           <FileText />
           <span>The repository&apos;s own {docs.length === 1 ? "doc" : "docs"} on this:</span>
-          {docs.map((d) => (
+          {shown.map((d) => (
             <button
               key={d.id}
               type="button"
@@ -88,6 +158,11 @@ export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) 
               {d.title}
             </button>
           ))}
+          {docs.length > SHOWN_DOCS && (
+            <button type="button" className="related-more" onClick={() => setAll(!all)}>
+              {all ? "Fewer" : `+${docs.length - SHOWN_DOCS} more`}
+            </button>
+          )}
         </>
       ) : (
         <span className="related-none">No doc in the repository covers this area yet.</span>
@@ -107,22 +182,23 @@ function findPage(pages: { id: string; docs?: string[]; children?: unknown[] }[]
 
 /** Ask the agent to write this generated page into the repository's docs. */
 export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }) {
-  const { data, call, taskAgent, refreshNotes } = useStore();
+  const { data, call, go, taskAgent, refreshNotes } = useStore();
   const [busy, setBusy] = useState(false);
   const promote = async () => {
     const path = repoPath(data[repo], `/pages/${encodeURIComponent(pageId)}/promote`);
     if (!path || busy) return;
     setBusy(true);
     try {
-      const r = await call<{ path: string; task: unknown; detail?: string }>(repo, "POST", path, {
+      const r = await call<{ path: string; task: { id: string } | null; detail?: string }>(repo, "POST", path, {
         agent: taskAgent,
         send: true,
       });
-      toast(
-        r.task
-          ? `${agentName(taskAgent)} is writing ${r.path}. It waits in the Inbox for you to review.`
-          : `Saved as a draft for ${r.path}${r.detail ? `: ${r.detail}` : ""}.`,
-      );
+      const task = r.task?.id;
+      if (task)
+        toast(`${agentName(taskAgent)} is writing ${r.path}. It waits in the Inbox for you to review.`, {
+          action: { label: "Watch it", onClick: () => go({ kind: "task", repo, task }) },
+        });
+      else toast(`Saved as a draft for ${r.path}${r.detail ? `: ${r.detail}` : ""}.`);
       await refreshNotes(repo);
     } catch (e) {
       toast.error(message(e));
@@ -131,9 +207,15 @@ export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }
     }
   };
   return (
-    <Button size="sm" variant="outline" disabled={busy} onClick={() => void promote()}>
+    <button
+      type="button"
+      className="rail-link"
+      disabled={busy}
+      title="Have your agent write this page into the repository's docs, for you to review"
+      onClick={() => void promote()}
+    >
       <FilePlus2 />
       Make it a repository doc
-    </Button>
+    </button>
   );
 }
