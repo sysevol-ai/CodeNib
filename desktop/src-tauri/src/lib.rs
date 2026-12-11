@@ -1939,8 +1939,8 @@ mod editor_tests {
             "vscode://file/Users/me/my%20repo/a.py:12"
         );
         assert_eq!(
-            editor_url("cursor", "/home/u/r/b.rs", 0, Some("soyorin")),
-            "cursor://vscode-remote/ssh-remote+soyorin/home/u/r/b.rs"
+            editor_url("cursor", "/home/u/r/b.rs", 0, Some("build-box")),
+            "cursor://vscode-remote/ssh-remote+build-box/home/u/r/b.rs"
         );
     }
 }

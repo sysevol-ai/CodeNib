@@ -11,8 +11,8 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type AgentStatus, type WriterId } from "@/lib/backend";
-import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task, flattenPages } from "@/lib/model";
-import { cachedPage, fetchPage, rememberPage, warmPages } from "@/lib/pageCache";
+import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
+import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Markdown, splitBlocks, type MdBlock } from "./markdown";
@@ -62,8 +62,9 @@ export function agentProblem(agents: AgentStatus[] | null, id: WriterId): string
   return null;
 }
 
-/** Save an annotation and, for a question or a change, send it to the chosen agent. */
-export function useAnnotate(repo: string) {
+/** Save an annotation and, for a question or a change, send it to the chosen
+ *  agent, which works on the worktree or branch `at` ("" for the Wiki's). */
+export function useAnnotate(repo: string, at = "") {
   const { data, call, refreshNotes, agents, taskAgent, setAccountsOpen } = useStore();
   return useCallback(
     async (kind: Kind, text: string, on: Anchor, replyTo?: string, agent: WriterId = taskAgent) => {
@@ -78,7 +79,7 @@ export function useAnnotate(repo: string) {
       const created = await call<Annotation>(repo, "POST", `${base}/annotations`, {
         kind: KIND[kind].api,
         text,
-        on,
+        on: at && !on.at ? { ...on, at } : on,
         reply_to: replyTo ?? null,
       });
       if (kind !== "note") {
@@ -98,7 +99,7 @@ export function useAnnotate(repo: string) {
       await refreshNotes(repo);
       return created;
     },
-    [repo, data, call, refreshNotes, agents, taskAgent, setAccountsOpen],
+    [repo, at, data, call, refreshNotes, agents, taskAgent, setAccountsOpen],
   );
 }
 
@@ -1073,19 +1074,6 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     // the service is up after opening on the saved copy.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, pageId, d?.info?.id, call, d?.snapshot]);
-
-  // Every page already written comes down in the background, one at a time,
-  // so a first visit opens as fast as a second.
-  const treePages = d?.tree?.pages;
-  useEffect(() => {
-    if (!treePages) return;
-    const paths = flattenPages(treePages)
-      .map((p) => repoPath(d, `/wiki/${encodeURIComponent(p.id)}`))
-      .filter((p): p is string => !!p);
-    return warmPages(call, repo, paths);
-    // Once per repository and page list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, treePages, d?.info?.id]);
 
   // The background writer finished this page: swap the earlier version out.
   const writtenNow = Boolean(page?.stale && d?.progress?.written.includes(pageId));

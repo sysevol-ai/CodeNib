@@ -2707,29 +2707,46 @@ async def threads_overlay(repo_id: str) -> dict:
 
 @app.get("/api/repos/{repo_id}/search-text")
 async def search_checkout_text(
-    repo_id: str, request: Request, q: str = "", limit: int = 50
+    repo_id: str, request: Request, q: str = "", limit: int = 50, at: str = ""
 ) -> dict:
     """Lines of the checkout's files that hold *q*, for the search palette."""
 
     from .code_search import CodeSearchError, search_text
 
     _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
     try:
         return await asyncio.to_thread(
-            search_text, _checkout_dir(repo_id), q[:200], limit
+            search_text,
+            str(place.folder or place.repo),
+            q[:200],
+            limit,
+            place.commit,
         )
     except CodeSearchError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.get("/api/repos/{repo_id}/symbols")
-async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
+async def search_symbols(
+    repo_id: str,
+    q: str = "",
+    limit: int = 20,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
+) -> dict:
     """Functions, methods and classes whose name matches *q*.
 
     For the Wiki's jump palette: each result is a definition the index
     recorded, with its file and 1-based first line, so it opens in the source
-    view. A repository without a graph answers ``available: false``.
+    view. A repository without a graph answers ``available: false``. The
+    index is of the Wiki's checkout: with ``at``, each definition is placed
+    on the line that names it there, or left out with its file.
     """
+    place = None
+    if at:
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
     with _pinned_bundle(repo_id) as bundle:
         graph = await _run_pinned_thread(bundle.code_graph)
         if graph is None:
@@ -2740,7 +2757,20 @@ async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
             places = await _run_pinned_thread(_symbol_pages, repo_id)
             for item in found:
                 item["page"] = places.get(item["file"])
+    if place is not None and not place.is_source:
+        found = await asyncio.to_thread(_symbols_at, place, found)
     return {"available": True, "symbols": found}
+
+
+def _symbols_at(place, found: list[dict]) -> list[dict]:
+    from .place_files import line_of
+
+    there = []
+    for item in found:
+        line = line_of(place, item["file"], str(item["name"]), int(item["line"] or 1))
+        if line is not None:
+            there.append({**item, "line": line})
+    return there
 
 
 def _outline_areas(repo_id: str, bundle) -> list[dict]:
@@ -2914,42 +2944,41 @@ def _files_with_pages(repo_id: str, bundle) -> dict:
 
 
 @app.get("/api/repos/{repo_id}/files")
-async def list_repository_files(repo_id: str) -> dict:
+async def list_repository_files(
+    repo_id: str,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
+) -> dict:
+    """The repository's files; with ``at``, those of another worktree or of a
+    branch (see ``annotations.places``), which no Wiki page cites."""
+
+    if at:
+        from ..annotations.places import PlaceError, files
+
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
+        try:
+            paths = await asyncio.to_thread(files, place)
+        except PlaceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        visible = [p for p in paths if repository_path_is_visible(p)][:20000]
+        return {"files": [{"path": p, "cited_by": []} for p in visible]}
     with _pinned_bundle(repo_id) as bundle:
         return await _run_pinned_thread(_files_with_pages, repo_id, bundle)
 
 
-@app.post("/api/repos/{repo_id}/files/edit")
-async def edit_file_lines(repo_id: str, body: dict, request: Request) -> dict:
-    """Replace selected lines of a file in the checkout with the person's edit.
+@app.get("/api/repos/{repo_id}/branches")
+async def list_branches(repo_id: str, request: Request) -> dict:
+    """The repository's branches, to look at one without checking it out."""
 
-    ``{path, start_line, end_line, expect, text}``: *expect* is what those
-    lines held when the person read them; a file changed since is left alone
-    (409). Only a local Wiki's session may write.
-    """
-
-    from .line_edit import LineEditConflict, LineEditError, replace_lines
+    from ..annotations.places import PlaceError, branches
 
     _require_local_session(request)
-    body = body or {}
-    with _pinned_bundle(repo_id) as bundle:
-        repo_dir = str(getattr(bundle.entry, "repo_dir", "") or "")
-    if not repo_dir:
-        raise HTTPException(status_code=409, detail="This Wiki has no checkout")
     try:
-        return await asyncio.to_thread(
-            replace_lines,
-            repo_dir,
-            str(body.get("path") or ""),
-            int(body.get("start_line") or 0),
-            int(body.get("end_line") or 0),
-            str(body.get("expect") or ""),
-            str(body.get("text") or ""),
-        )
-    except LineEditConflict as exc:
+        found = await asyncio.to_thread(branches, _checkout_dir(repo_id))
+    except PlaceError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (LineEditError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"branches": found}
 
 
 def _checkout_dir(repo_id: str) -> str:
@@ -2960,35 +2989,58 @@ def _checkout_dir(repo_id: str) -> str:
     return repo_dir
 
 
+def _place(repo_id: str, at: str = ""):
+    """The worktree or branch a request reads; "" is the Wiki's checkout."""
+
+    from ..annotations.places import PlaceError, resolve
+
+    try:
+        return resolve(_checkout_dir(repo_id), at)
+    except PlaceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/repos/{repo_id}/files/raw")
-async def read_whole_file(repo_id: str, path: str, request: Request) -> dict:
+async def read_whole_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
     """A file as it is on disk now, to edit whole in the file view."""
 
-    from .line_edit import LineEditError, read_file
+    from .line_edit import LineEditError
+    from .place_files import read_text
 
     _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
     try:
-        return await asyncio.to_thread(read_file, _checkout_dir(repo_id), path)
+        return await asyncio.to_thread(read_text, place, path)
     except (LineEditError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/repos/{repo_id}/files/image")
-async def read_image_file(repo_id: str, path: str, request: Request) -> dict:
+async def read_image_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
     """A picture of the checkout (base64), for a page or a Markdown file."""
 
-    from .line_edit import LineEditError, read_image
+    from .line_edit import LineEditError
+    from .place_files import read_picture
 
     _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
     try:
-        return await asyncio.to_thread(read_image, _checkout_dir(repo_id), path)
+        return await asyncio.to_thread(read_picture, place, path)
     except (LineEditError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/repos/{repo_id}/uncommitted")
 async def uncommitted_changes(
-    repo_id: str, request: Request, hunks: bool = False, against: str = "head"
+    repo_id: str,
+    request: Request,
+    hunks: bool = False,
+    against: str = "head",
+    at: str = "",
 ) -> dict:
     """What the person changed in the checkout and has not committed: the
     files (for marks in the tree), and with ``hunks`` their diff. With
@@ -2998,7 +3050,11 @@ async def uncommitted_changes(
     from .uncommitted import UncommittedError, branch_changes, changes, status
 
     _require_local_session(request)
-    repo_dir = _checkout_dir(repo_id)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    if place.folder is None:
+        # A branch read from git holds only what was committed.
+        return {"branch": place.branch, "files": []}
+    repo_dir = str(place.folder)
     read = branch_changes if against == "branch" else changes if hunks else status
     try:
         return await asyncio.to_thread(read, repo_dir)
@@ -3043,19 +3099,22 @@ async def uncommitted_docs(
 
 
 @app.get("/api/repos/{repo_id}/files/markdown")
-async def read_markdown_file(repo_id: str, path: str, request: Request) -> dict:
+async def read_markdown_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
     """Any Markdown file of the checkout, cleaned as a document page is: its
     links to other documents open them, its pictures read from the checkout."""
 
     from ..wiki.repo_docs import clean_markdown
-    from .line_edit import LineEditError, read_file
+    from .line_edit import LineEditError
+    from .place_files import read_text
 
     _require_local_session(request)
-    repo_dir = _checkout_dir(repo_id)
+    place = await asyncio.to_thread(_place, repo_id, at)
 
     def build() -> dict:
-        text = str(read_file(repo_dir, path)["content"])
-        docs = {doc.path: doc for doc in find_docs(Path(repo_dir))}
+        text = str(read_text(place, path)["content"])
+        docs = {doc.path: doc for doc in find_docs(place.folder or place.repo)}
         return {"path": path, "markdown": clean_markdown(text, path, docs)}
 
     try:
@@ -3070,13 +3129,15 @@ async def write_whole_file(repo_id: str, body: dict, request: Request) -> dict:
     file as it was opened; a file changed on disk since is left alone (409)."""
 
     from .line_edit import LineEditConflict, LineEditError, write_file
+    from .place_files import writable
 
     _require_local_session(request)
     body = body or {}
+    place = await asyncio.to_thread(_place, repo_id, str(body.get("at") or ""))
     try:
         return await asyncio.to_thread(
             write_file,
-            _checkout_dir(repo_id),
+            writable(place),
             str(body.get("path") or ""),
             str(body.get("expect") or ""),
             str(body.get("text") or ""),
@@ -3095,12 +3156,25 @@ async def source(
     end: int | None = None,
     commit: str | None = None,
     definition: bool = True,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
 ) -> dict:
     """Read source from the commit that produced the active graph payload.
 
     A slice that starts inside a function also carries that function's
-    signature as ``definition``, so a cropped window never loses it.
+    signature as ``definition``, so a cropped window never loses it. With
+    ``at``, the file is another worktree's or a branch's instead (see
+    ``annotations.places``), which only a local Wiki's session may read.
     """
+    if at:
+        from .place_files import source_slice
+
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
+        found = await asyncio.to_thread(source_slice, place, file, start, end)
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"File not found: {file!r}")
+        return found
     with _pinned_bundle(repo_id) as bundle:
         result = None
         current = False

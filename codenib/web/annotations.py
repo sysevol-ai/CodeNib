@@ -58,6 +58,7 @@ from ..annotations.edits import (
 )
 from ..annotations.events import EVENTS_FILE, EventLog, search_logs
 from ..annotations.model import HUMAN_KINDS
+from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.runner import (
     accept,
     attach_change,
@@ -399,6 +400,25 @@ async def list_annotations(
     return await asyncio.to_thread(_state, space, page)
 
 
+def _asked_in(space: Space, on: Dict[str, Any]) -> Place:
+    """The worktree or branch an annotation is made in, which ``on["at"]``
+    names; the Wiki's own checkout is written as no ``at`` at all."""
+
+    at = on.pop("at", "") or ""
+    if not isinstance(at, str):
+        raise AnnotationError("on.at must be text")
+    if at and space.hosted:
+        raise AnnotationError("The hosted Wiki has only its own checkout")
+    try:
+        place = resolve(space.repo, at)
+    except PlaceError as exc:
+        raise AnnotationError(str(exc)) from exc
+    if not place.is_source:
+        # As the window spelled it, which is how it finds the annotation again.
+        on["at"] = at.strip()
+    return place
+
+
 @router.post("/api/repos/{repo_id}/annotations")
 async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) -> dict:
     space = await _space(request, repo_id)
@@ -413,10 +433,16 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
             )
         on = dict(body.on)
         state = ""
-        if on.get("path"):
+        place = _asked_in(space, on)
+        if on.get("path") and place.folder is None:
+            # A branch read from git: its code is as committed there.
+            on["commit"] = place.commit
+            state = "current"
+        elif on.get("path"):
             # The panel shows the indexed code; anchor to the working tree.
-            on["commit"] = head_commit(repo)
-            found = locate(repo, on)
+            root = place.folder
+            on["commit"] = head_commit(root)
+            found = locate(root, on)
             if found is not None and found.state != "detached":
                 on.update(
                     path=found.path,
@@ -424,7 +450,7 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
                     end_line=found.end_line,
                 )
                 # Remember the neighbours, to tell this code from copies of it.
-                source = (repo / found.path).read_text(
+                source = (root / found.path).read_text(
                     encoding="utf-8", errors="replace"
                 )
                 on["before"], on["after"] = context(
@@ -643,6 +669,12 @@ def _start(
     line = _line(space)
 
     def work() -> None:
+        if not space.hosted:
+            from .repo_memory import warm
+
+            threading.Thread(
+                target=warm, args=(repo,), name="codenib-warm", daemon=True
+            ).start()
         try:
             if message is not None:
                 follow_up(

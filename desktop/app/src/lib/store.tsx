@@ -20,11 +20,12 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
-/** `checkout`: another checkout of the repository (a key), whose changes
- *  the Wiki shows; absent for the Wiki source itself. */
+/** `checkout`: another checkout of the repository (a key) or a branch
+ *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
   | { kind: "inbox" }
@@ -45,6 +46,14 @@ export type OverlayState =
   | { status: "ready"; overlay: Overlay; files: number; truncated: boolean; at: number }
   | { status: "need_fetch"; base: string }
   | { status: "error"; error: string };
+
+/** A worktree to make: of which clone, and what to start the form with. */
+export interface NewWorktree {
+  repo: string;
+  clone?: string;
+  branch?: string;
+  base?: string;
+}
 
 /** The checkout a view shows: another checkout, else none (the source). */
 export function viewCheckout(view: View): string | undefined {
@@ -157,8 +166,8 @@ interface Store {
   refreshHosts: () => Promise<void>;
   probeHost: (alias: string) => Promise<void>;
   /** The new-worktree dialog, when it is open: for which repository. */
-  newWorktree: { repo: string; clone?: string } | null;
-  setNewWorktree: (open: { repo: string; clone?: string } | null) => void;
+  newWorktree: NewWorktree | null;
+  setNewWorktree: (open: NewWorktree | null) => void;
   refreshRepos: () => Promise<RepoView[]>;
   repos: RepoView[];
   data: Record<string, RepoData>;
@@ -262,7 +271,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [checkouts, setCheckouts] = useState<Record<string, CheckoutView[]>>({});
   const [overlays, setOverlays] = useState<Record<string, OverlayState>>({});
   const [hosts, setHosts] = useState<HostView[]>([]);
-  const [newWorktree, setNewWorktree] = useState<{ repo: string; clone?: string } | null>(null);
+  const [newWorktree, setNewWorktree] = useState<NewWorktree | null>(null);
   const overlaysRef = useRef(overlays);
   overlaysRef.current = overlays;
   const [repos, setRepos] = useState<RepoView[]>([]);
@@ -340,6 +349,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
+      // A question typed in ⌘K is for the view it was asked on.
+      setPaletteState((p) => (p.ask === undefined ? p : { open: false }));
       show(next);
     },
     [show],
@@ -392,7 +403,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<NotesState>(path, "GET", notesPath),
           backend
             .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
-            .then((r) => r.revisions)
+            // One about a page this app does not show has nowhere to go.
+            .then((r) => r.revisions.filter((x) => isDocPage(x.page)))
             .catch(() => undefined),
         ]);
         patchData(path, { notes, ...(revisions ? { revisions } : {}) });
@@ -523,6 +535,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const loadOverlay = useCallback(async (repo: string, checkout: string) => {
+    if (branchOf(checkout) !== null) return;
     const d = dataRef.current[repo];
     const base = d?.info?.base_commit || d?.info?.commit_short || "";
     const path = repoPath(d, "/overlay");

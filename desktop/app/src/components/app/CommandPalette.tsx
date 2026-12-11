@@ -29,6 +29,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { agentName, taskNeed, taskTitle } from "@/lib/model";
+import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
@@ -112,8 +113,18 @@ export function CommandPalette() {
   const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
   const filesOnly = palette.mode === "files";
-  const onPage = view.kind === "page" && !filesOnly;
+  // What a question typed here is about: the document or file shown.
+  const docsHere = (d?.tree?.docs ?? []).length > 0;
+  const askOn = filesOnly
+    ? null
+    : view.kind === "files" && view.file
+      ? "file"
+      : view.kind === "page" && docsHere
+        ? "page"
+        : null;
   const checkout = "checkout" in view ? view.checkout : undefined;
+  const { at } = useShown(here ?? "", checkout);
+  const files = usePlaceFiles(here, at);
 
   useEffect(() => {
     if (palette.open && here && !d?.files) void loadFiles(here);
@@ -148,7 +159,7 @@ export function CommandPalette() {
     ],
     [d?.tree],
   );
-  const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
+  const paths = useMemo(() => (files ?? []).map((f) => f.path), [files]);
   const annotations = d?.notes?.annotations ?? [];
   const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
 
@@ -256,7 +267,7 @@ export function CommandPalette() {
         ? `task ${taskHits[0].id}`
         : commandHits[0]
           ? `command ${commandHits[0].id}`
-          : onPage && q
+          : askOn && q
             ? `ask ${query}`
             : "";
   // Words in what tasks' agents said, ran, read or edited, and in the
@@ -280,7 +291,7 @@ export function CommandPalette() {
   // Definitions (functions, classes, methods) whose name matches, from the
   // symbol graph: as an editor's go-to-symbol, beside the files.
   const [symbolHits, setSymbolHits] = useState<SymbolHit[]>([]);
-  const symbolPath = here ? repoPath(d, "/symbols") : null;
+  const symbolPath = here ? repoPath(d, withPlace("/symbols", at)) : null;
   useEffect(() => {
     setSymbolHits([]);
     if (filesOnly || q.length < 2 || !symbolPath || !here) return;
@@ -289,7 +300,7 @@ export function CommandPalette() {
       call<{ available: boolean; symbols: SymbolHit[] }>(
         here,
         "GET",
-        `${symbolPath}?q=${encodeURIComponent(q)}&limit=8`,
+        `${symbolPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}&limit=8`,
       )
         .then((r) => live && setSymbolHits(r.available ? (r.symbols ?? []) : []))
         .catch(() => undefined);
@@ -301,13 +312,13 @@ export function CommandPalette() {
   }, [q, filesOnly, symbolPath, here, call]);
   // Lines of the files that hold the words, as an editor's project search.
   const [textHits, setTextHits] = useState<TextHit[]>([]);
-  const textPath = here ? repoPath(d, "/search-text") : null;
+  const textPath = here ? repoPath(d, withPlace("/search-text", at)) : null;
   useEffect(() => {
     setTextHits([]);
     if (filesOnly || q.length < 3 || !textPath || !here) return;
     let live = true;
     const timer = window.setTimeout(() => {
-      call<{ hits: TextHit[] }>(here, "GET", `${textPath}?q=${encodeURIComponent(q)}&limit=30`)
+      call<{ hits: TextHit[] }>(here, "GET", `${textPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}&limit=30`)
         .then((r) => live && setTextHits(r.hits ?? []))
         .catch(() => undefined);
     }, 200);
@@ -346,15 +357,15 @@ export function CommandPalette() {
       />
       <CommandList>
         <CommandEmpty>
-          {onPage ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
+          {askOn ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
         </CommandEmpty>
         {pageHits.length > 0 && here && (
-          <CommandGroup heading={`Pages in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
+          <CommandGroup heading={`Docs in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
             {pageHits.map((p) => (
               <CommandItem
                 key={p.id}
                 value={`page ${p.id}`}
-                onSelect={run(() => go({ kind: "page", repo: here, page: p.id }))}
+                onSelect={run(() => go({ kind: "page", repo: here, page: p.id, checkout }))}
                 onPointerEnter={() => prefetchOnHover(call, here, repoPath(d, `/wiki/${encodeURIComponent(p.id)}`))}
               >
                 <FileText />
@@ -421,7 +432,7 @@ export function CommandPalette() {
             ))}
           </CommandGroup>
         )}
-        {filesOnly && !d?.files && <p className="palette-wait">Listing the files…</p>}
+        {filesOnly && !files && <p className="palette-wait">Listing the files…</p>}
         {taskHits.length > 0 && here && (
           <CommandGroup heading="Tasks">
             {taskHits.map((t) => (
@@ -469,7 +480,7 @@ export function CommandPalette() {
             ))}
           </CommandGroup>
         )}
-        {onPage && q && (
+        {askOn && q && (
           <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
             <CommandItem
               value={`ask ${query}`}
@@ -479,7 +490,7 @@ export function CommandPalette() {
               }}
             >
               <MessageCircleQuestion />
-              Ask about this page: {query}
+              Ask about this {askOn}: {query}
             </CommandItem>
           </CommandGroup>
         )}

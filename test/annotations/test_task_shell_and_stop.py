@@ -108,6 +108,7 @@ def test_a_change_gets_the_parallel_agent_hooks(monkeypatch: pytest.MonkeyPatch)
     }
     command = hooks["PostToolUse"][0]["hooks"][0]["command"]
     assert "-m codenib work hook post-tool --agent claude" in command
+    assert "CODENIB_MEMORY_READ_ONLY=1" in command  # the Wiki keeps the index
     assert "Read" in hooks["PostToolUse"][0]["matcher"]
     assert "--settings" not in question
 

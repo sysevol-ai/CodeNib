@@ -4,7 +4,8 @@ import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
-import type { Page } from "@/lib/model";
+import { isDocPage, type Page } from "@/lib/model";
+import { withPlace } from "@/lib/places";
 import { SourceMark } from "./SourceMark";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
@@ -161,7 +162,7 @@ const pictures = new Map<string, Promise<string>>();
 
 /** A picture of the repository (a ``?img=`` link from the Wiki), read
  *  through the app, in its dark version on a dark window when it has one. */
-function RepoImage({ repo, src, alt }: { repo: string; src: string; alt: string }) {
+function RepoImage({ repo, src, alt, at }: { repo: string; src: string; alt: string; at: string }) {
   const { data, call } = useStore();
   const d = data[repo];
   const query = new URLSearchParams(src.slice(1));
@@ -171,10 +172,10 @@ function RepoImage({ repo, src, alt }: { repo: string; src: string; alt: string 
   const height = Number(query.get("h")) || undefined;
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const api = repoPath(d, `/files/image?path=${encodeURIComponent(path)}`);
+  const api = repoPath(d, withPlace(`/files/image?path=${encodeURIComponent(path)}`, at));
   useEffect(() => {
     if (!api || !path) return;
-    const key = `${repo}\0${path}`;
+    const key = `${repo}\0${at}\0${path}`;
     let made = pictures.get(key);
     if (!made) {
       made = call<{ type: string; data: string }>(repo, "GET", api).then((r) => `data:${r.type};base64,${r.data}`);
@@ -188,7 +189,7 @@ function RepoImage({ repo, src, alt }: { repo: string; src: string; alt: string 
     };
     // The path names the picture; the API path only changes with the service.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, path, !!api]);
+  }, [repo, at, path, !!api]);
   if (failed || !path) return alt ? <span className="md-img-alt">{alt}</span> : null;
   if (!url)
     return <span className="md-img is-loading" style={{ width: width ?? 160, height: height ?? 90 }} aria-label={alt} />;
@@ -200,6 +201,7 @@ export function Markdown({
   onPage,
   repo,
   evidence,
+  at = "",
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -207,6 +209,8 @@ export function Markdown({
   /** With the page's evidence, citations open the code they name. */
   repo?: string;
   evidence?: Page["evidence"];
+  /** The worktree or branch its pictures are read from. */
+  at?: string;
 }) {
   // One map for the life of these props: a new map each render would make
   // react-markdown remount every link, closing a citation's open code.
@@ -243,6 +247,8 @@ export function Markdown({
         );
       }
       const page = /^\?p=([^&#]+)/.exec(target)?.[1];
+      // A link to a page only the online Wiki has says its words here.
+      if (page && !isDocPage(decodeURIComponent(page))) return <>{children}</>;
       if (page && onPage) {
         return (
           <a
@@ -277,7 +283,7 @@ export function Markdown({
     // machine, so the Wiki shows its words.
     img: ({ src, alt }) =>
       repo && src?.startsWith("?img=") ? (
-        <RepoImage repo={repo} src={src} alt={alt ?? ""} />
+        <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />
       ) : alt ? (
         <span className="md-img-alt">{alt}</span>
       ) : null,
@@ -299,7 +305,7 @@ export function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [onPage, repo, evidence]);
+  }), [onPage, repo, evidence, at]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
       {compactCitations(text)}

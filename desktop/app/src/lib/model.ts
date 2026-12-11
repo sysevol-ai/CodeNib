@@ -131,6 +131,8 @@ export interface Anchor {
   path?: string;
   start_line?: number;
   end_line?: number;
+  /** The worktree or branch it was asked in; absent for the Wiki's checkout. */
+  at?: string;
 }
 
 export interface Annotation {
@@ -245,7 +247,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given";
   path?: string;
   command?: string;
   text?: string;
@@ -399,23 +401,37 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
     .map((x) => x.thread);
 }
 
-/** Where a task's thread is shown: on a Wiki page, or, for one asked from a
- *  file's code, on that file in Files. */
-export type TaskPlace = { kind: "page"; page: string } | { kind: "file"; file: string; line?: number };
+/** One of the repository's own documents, which this app opens as a page.
+ *  The pages CodeNib writes (Overview, Architecture, a folder's) belong to
+ *  the online Wiki: the service still names them, and nothing here shows
+ *  them. */
+export function isDocPage(id: string | null | undefined): boolean {
+  return !!id?.startsWith("doc--");
+}
+
+/** Where a task's thread is shown: on a document, or, for one asked from a
+ *  file's code, on that file in Files; nowhere for one about the repository,
+ *  or asked on a page this app no longer has. */
+export type TaskPlace =
+  | { kind: "none" }
+  | { kind: "page"; page: string }
+  | { kind: "file"; file: string; line?: number; at?: string };
 
 export function taskPlace(task: Task, annotations: Annotation[]): TaskPlace {
   const on = taskInput(task, annotations)?.on;
-  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line };
-  return { kind: "page", page: on?.page ?? "" };
+  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line, at: on.at };
+  return on?.page && isDocPage(on.page) ? { kind: "page", page: on.page } : { kind: "none" };
 }
 
-/** The threads asked from one file's code, as Files shows them. */
-export function fileThreadRoots(annotations: Annotation[], file: string): Annotation[] {
+/** The threads asked from one file's code, as Files shows them: those of
+ *  the worktree or branch it is read from. */
+export function fileThreadRoots(annotations: Annotation[], file: string, at = ""): Annotation[] {
   return annotations.filter(
     (a) =>
       !a.reply_to &&
       !a.on.page &&
       a.on.path === file &&
+      (a.on.at ?? "") === at &&
       ["question", "change", "note"].includes(a.kind) &&
       a.status !== "resolved",
   );
@@ -438,14 +454,14 @@ export function ago(iso: string): string {
   return days === 1 ? "Yesterday" : `${days} days`;
 }
 
-/** What a merge says: where it went, and which Wiki pages it reaches, since
- *  the Wiki now writes those again from the merged code. */
+/** What a merge says: where it went, and the documents that link to the code
+ *  it changed, which may now say something wrong. */
 export function mergedNote(task: Task | undefined, branch: string | null | undefined): string {
   const into = `Merged into ${branch ?? "the Wiki source"}`;
-  const pages = (task?.diff?.pages ?? []).map((p) => p.title || p.id).filter(Boolean);
+  const pages = (task?.diff?.pages ?? []).filter((p) => isDocPage(p.id)).map((p) => p.title || p.id);
   if (!pages.length) return into;
   const named = pages.length > 3 ? `${pages.slice(0, 3).join(", ")} and ${pages.length - 3} more` : pages.join(", ");
-  return `${into}. Updating the pages it reaches: ${named}.`;
+  return `${into}. These docs may now be out of date: ${named}.`;
 }
 
 /** One exchange of a past agent session that names the code in question. */

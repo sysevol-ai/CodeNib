@@ -16,7 +16,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``text``: it said something on the way (``text``);
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
-- ``you``: the person sent this follow-up message (``text``).
+- ``you``: the person sent this follow-up message (``text``);
+- ``given``: what CodeNib sent the agent along with the request (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
 streams, so a running task can be followed live by asking for the events
@@ -40,7 +41,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from .model import utc_now
 
 EVENTS_FILE = "events.jsonl"
-EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you")
+EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
 

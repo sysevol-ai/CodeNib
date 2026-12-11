@@ -107,10 +107,17 @@ def work_hooks_settings() -> Optional[str]:
     import shlex
     import sys
 
-    prefix = [sys.executable, "-m", "codenib", "work", "hook"]
+    from ..memory.hooks import READ_ONLY_ENV
+
+    # The Wiki keeps the repository's memory index; building one for each
+    # task's worktree would hold up every tool call until the hook gave up.
+    # The hook runs in the worktree: PYTHONSAFEPATH keeps the modules there
+    # (CodeNib's own source, when that is the repository) out of its way.
+    prefix = ["env", f"{READ_ONLY_ENV}=1", "PYTHONSAFEPATH=1"]
     path = os.environ.get("PYTHONPATH")
     if path:
-        prefix = ["env", f"PYTHONPATH={path}"] + prefix
+        prefix.append(f"PYTHONPATH={path}")
+    prefix += [sys.executable, "-m", "codenib", "work", "hook"]
     hooks: Dict[str, Any] = {}
     for name, (event, matcher) in _WORK_HOOKS.items():
         command = shlex.join(prefix + [event, "--agent", "claude"])

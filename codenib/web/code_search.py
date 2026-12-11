@@ -42,8 +42,11 @@ def _is_git(repo_dir: str) -> bool:
     return done.returncode == 0 and done.stdout.strip() == "true"
 
 
-def search_text(repo_dir: str, query: str, limit: int = MAX_HITS) -> Dict[str, object]:
-    """Lines holding *query* (as written, any case), at most *limit*.
+def search_text(
+    repo_dir: str, query: str, limit: int = MAX_HITS, commit: str = ""
+) -> Dict[str, object]:
+    """Lines holding *query* (as written, any case), at most *limit*; those
+    of the files on disk, or with *commit*, of the files in that commit.
 
     Each hit is ``{"file", "line", "text", "column"}``: the path from the
     checkout's root, the 1-based line, the line's text (cut to MAX_LINE
@@ -55,7 +58,10 @@ def search_text(repo_dir: str, query: str, limit: int = MAX_HITS) -> Dict[str, o
     if len(words) < MIN_QUERY:
         return {"hits": [], "truncated": False}
     limit = max(1, min(limit, 200))
-    scope = ["--untracked"] if _is_git(repo_dir) else ["--no-index"]
+    if commit:
+        scope = []
+    else:
+        scope = ["--untracked"] if _is_git(repo_dir) else ["--no-index"]
     command = [
         "git",
         "-C",
@@ -71,6 +77,7 @@ def search_text(repo_dir: str, query: str, limit: int = MAX_HITS) -> Dict[str, o
         "--no-color",
         "-e",
         words,
+        *([commit] if commit else []),
         "--",
         ".",
     ]
@@ -99,6 +106,8 @@ def search_text(repo_dir: str, query: str, limit: int = MAX_HITS) -> Dict[str, o
             if len(parts) != 3:
                 continue
             file = parts[0].decode("utf-8", errors="replace")
+            if commit:
+                file = file[len(commit) + 1 :]  # git names it "<commit>:<path>"
             if per_file.get(file, 0) >= PER_FILE:
                 truncated = True
                 continue

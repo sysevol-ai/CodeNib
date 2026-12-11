@@ -255,6 +255,20 @@ def locate(repo: Path, on: Dict[str, object]) -> Optional[Found]:
     return Found("moved", current_path, new_start, new_end)
 
 
+def _code_root(repo: Path | str, at: str) -> Optional[Path]:
+    """The folder of the code an annotation sits on: the Wiki's checkout, or
+    the worktree it was asked in. None when that is a branch read from git
+    or a worktree since removed: the annotation then stays as it was asked.
+    """
+
+    if not at:
+        return Path(repo)
+    from .places import BRANCH
+
+    folder = Path(at)
+    return folder if not at.startswith(BRANCH) and folder.is_dir() else None
+
+
 def follow(store, annotations, cache: Optional[Dict[str, tuple]] = None) -> List:
     """Re-locate the code each annotation sits on; save what moved.
 
@@ -267,10 +281,11 @@ def follow(store, annotations, cache: Optional[Dict[str, tuple]] = None) -> List
     result = []
     for annotation in annotations:
         on = annotation.on
-        if not on.get("path"):
+        root = _code_root(store.repo, str(on.get("at") or ""))
+        if not on.get("path") or root is None:
             result.append(annotation)
             continue
-        file = Path(store.repo) / str(on["path"])
+        file = root / str(on["path"])
         try:
             stat = file.stat()
             signature = (stat.st_mtime_ns, stat.st_size)
@@ -286,10 +301,10 @@ def follow(store, annotations, cache: Optional[Dict[str, tuple]] = None) -> List
         if cache is not None and cache.get(annotation.id) == key:
             result.append(annotation)
             continue
-        found = locate(store.repo, on)
+        found = locate(root, on)
         fresh: Dict[str, object] = {}
         if found is not None and found.state != "detached":
-            lines = _read_lines(Path(store.repo) / found.path) or []
+            lines = _read_lines(root / found.path) or []
             above, below = context(lines, found.start_line, found.end_line)
             fresh = {"before": above, "after": below}
         if found is not None and (
@@ -314,7 +329,7 @@ def follow(store, annotations, cache: Optional[Dict[str, tuple]] = None) -> List
                 pass
         if cache is not None:
             try:
-                stat = (Path(store.repo) / str(annotation.on["path"])).stat()
+                stat = (root / str(annotation.on["path"])).stat()
                 signature = (stat.st_mtime_ns, stat.st_size)
             except OSError:
                 signature = None

@@ -15,10 +15,13 @@ import {
 } from "@/components/ui/context-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
-import { taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
-import { useStore, viewCheckout } from "@/lib/store";
+import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
+import { ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
+import { repoPath, useStore, viewCheckout } from "@/lib/store";
 import { StatusMark } from "./StatusMark";
 
 /** "feat/x", or the short commit when detached; a task worktree by its
@@ -58,22 +61,37 @@ export function CheckoutList({ repo }: { repo: RepoView }) {
   const isHere = "repo" in view && view.repo === repo.path;
   const shown = viewCheckout(view);
   const page = view.kind === "page" && isHere ? view.page : "";
+  const shownBranch = isHere ? branchOf(shown) : null;
+  // The same file or page, in another checkout: comparing the two is why
+  // one is chosen.
+  const show = (checkout?: string) =>
+    go(
+      isHere && view.kind === "files"
+        ? { ...view, checkout, line: undefined }
+        : { kind: "page", repo: repo.path, page, checkout },
+    );
+  const buttons = (
+    <span className="co-adds">
+      <BranchPicker repo={repo} onPick={(b) => show(b.worktree === null ? branchKey(b.name) : b.worktree)} />
+      <button
+        type="button"
+        className="co-add"
+        title="New worktree"
+        aria-label="New worktree"
+        onClick={() => setNewWorktree({ repo: repo.path })}
+      >
+        <Plus />
+      </button>
+    </span>
+  );
 
-  if (!list || list.length <= 1) {
+  if ((!list || list.length <= 1) && shownBranch === null) {
     // One checkout: nothing to choose between; offer a worktree.
     return (
       <li className="co-head">
         <span>{list?.[0] ? checkoutLabel(list[0]) : "Checkouts"}</span>
         {list?.[0]?.alias && <span className="co-host">{list[0].alias}</span>}
-        <button
-          type="button"
-          className="co-add"
-          title="New worktree"
-          aria-label="New worktree"
-          onClick={() => setNewWorktree({ repo: repo.path })}
-        >
-          <Plus />
-        </button>
+        {buttons}
       </li>
     );
   }
@@ -81,24 +99,11 @@ export function CheckoutList({ repo }: { repo: RepoView }) {
     <>
       <li className="co-head">
         <span>Checkouts</span>
-        <button
-          type="button"
-          className="co-add"
-          title="New worktree"
-          aria-label="New worktree"
-          onClick={() => setNewWorktree({ repo: repo.path })}
-        >
-          <Plus />
-        </button>
+        {buttons}
       </li>
-      {list.map((c) => {
+      {(list ?? []).map((c) => {
         const active = isHere && (c.kind === "source" ? !shown : shown === c.key);
-        const open = () =>
-          go(
-            c.kind === "source"
-              ? { kind: "page", repo: repo.path, page }
-              : { kind: "page", repo: repo.path, page, checkout: c.key },
-          );
+        const open = () => show(c.kind === "source" ? undefined : c.key);
         return (
           <SidebarMenuSubItem key={c.key}>
             <CheckoutMenu repo={repo} c={c} refresh={() => void refreshCheckouts(repo.path)}>
@@ -130,7 +135,96 @@ export function CheckoutList({ repo }: { repo: RepoView }) {
           </SidebarMenuSubItem>
         );
       })}
+      {shownBranch !== null && (
+        <SidebarMenuSubItem>
+          <SidebarMenuSubButton isActive className="co-row" data-kind="branch" title="Read from git; no worktree is made">
+            <GitBranch />
+            <span className="co-name">{shownBranch}</span>
+            <span className="co-right">
+              <span className="co-tag">Read-only</span>
+            </span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      )}
     </>
+  );
+}
+
+interface Branch {
+  name: string;
+  commit: string;
+  date: string;
+  subject: string;
+  worktree: string;
+}
+
+/** Choose a branch to look at. One that a worktree has checked out opens
+ *  that worktree; any other is read from git, and nothing is checked out. */
+function BranchPicker({
+  repo,
+  onPick,
+}: {
+  repo: RepoView;
+  onPick: (branch: { name: string; worktree: string | null | undefined }) => void;
+}) {
+  const { data, call, checkouts } = useStore();
+  const [open, setOpen] = useState(false);
+  const [branches, setBranches] = useState<Branch[] | null>(null);
+  const [error, setError] = useState("");
+  const path = repoPath(data[repo.path], "/branches");
+  useEffect(() => {
+    if (!open || !path) return;
+    let live = true;
+    setError("");
+    call<{ branches: Branch[] }>(repo.path, "GET", path)
+      .then((r) => live && setBranches(r.branches))
+      .catch((e) => live && setError(message(e)));
+    return () => {
+      live = false;
+    };
+  }, [open, path, repo.path, call]);
+  const list = checkouts[repo.path] ?? [];
+  // The checkout, by the key the window knows it by, that has the branch.
+  const checkedOut = (b: Branch) => {
+    if (!b.worktree) return null;
+    const c = list.find((x) => x.branch === b.name && !x.error && placeOf(repo.path, x.key, list) !== null);
+    return c ? (c.kind === "source" ? undefined : c.key) : null;
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" className="co-add" title="Look at a branch" aria-label="Look at a branch">
+          <GitBranch />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="picker-menu branch-menu" align="start">
+        <Command>
+          <CommandInput placeholder="Find a branch" />
+          <CommandList>
+            <CommandEmpty>{error || (branches ? "No branch matches." : "Listing the branches…")}</CommandEmpty>
+            {(branches ?? []).map((b) => {
+              const worktree = checkedOut(b);
+              return (
+                <CommandItem
+                  key={b.name}
+                  value={b.name}
+                  title={b.subject}
+                  onSelect={() => {
+                    setOpen(false);
+                    onPick({ name: b.name, worktree });
+                  }}
+                >
+                  <span className="picker-label mono">{b.name}</span>
+                  <span className="branch-age">
+                    {worktree === undefined ? "Wiki" : worktree ? "Worktree" : ago(b.date)}
+                  </span>
+                </CommandItem>
+              );
+            })}
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -227,8 +321,49 @@ function CheckoutMenu({
   );
 }
 
-/** Above a page shown for another checkout: what it changed, and where. */
+/** Above a file or a page shown for another checkout or a branch: what it
+ *  changed, and whether its files can be read at all. */
 export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
+  const { setNewWorktree } = useStore();
+  const branch = branchOf(checkout);
+  const { unread } = useShown(repo, checkout);
+  if (branch !== null) {
+    // "origin/x" becomes a local branch x that starts from it.
+    const remote = /^(origin|upstream)\/(.+)$/.exec(branch);
+    return (
+      <div className="checkout-banner" role="status">
+        <span>
+          Reading <strong>{branch}</strong> from git. Nothing is checked out, so its files are read-only.
+        </span>
+        <span className="cb-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setNewWorktree({ repo, branch: remote?.[2] ?? branch, base: remote ? branch : undefined })}
+          >
+            <Plus />
+            Make a worktree
+          </Button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <>
+      {unread && (
+        <div className="checkout-banner is-warn" role="status">
+          <span>
+            This is a separate clone, whose files CodeNib cannot read from here. The files below are the Wiki's own; to
+            read this clone's, right-click it and choose Build the Wiki here.
+          </span>
+        </div>
+      )}
+      <ChangesBanner repo={repo} checkout={checkout} page={page} />
+    </>
+  );
+}
+
+function ChangesBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
   const { checkouts, overlays, loadOverlay, go } = useStore();
   const c = checkouts[repo]?.find((x) => x.key === checkout);
   const state = overlays[checkout];
@@ -293,7 +428,8 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
       </div>
     );
   const { overlay, files, truncated } = state;
-  const here = overlay.pages.find((p) => p.id === page);
+  const docs = overlay.pages.filter((p) => isDocPage(p.id));
+  const here = docs.some((p) => p.id === page);
   if (files === 0)
     return (
       <div className="checkout-banner" role="status">
@@ -310,43 +446,43 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
         <span>
           <strong>{label}</strong>
           {where} changed {files} {files === 1 ? "file" : "files"}
-          {overlay.pages.length > 0 ? (
+          {docs.length > 0 ? (
             <>
               {" "}
-              that {overlay.pages.length === 1 ? "one page explains" : `${overlay.pages.length} pages explain`}
+              that {docs.length === 1 ? "one document describes" : `${docs.length} documents describe`}
               {here ? ", this one included" : ""}:
             </>
           ) : (
-            <>; no page explains that code yet.</>
+            "."
           )}
           {truncated && " (too large to place line by line; matched by file)"}
         </span>
-        {overlay.pages.length > 0 && (
+        {docs.length > 0 && (
           <span className="cb-pages">
-            {overlay.pages.slice(0, 8).map((p) => (
+            {docs.slice(0, 8).map((p) => (
               <button
                 key={p.id}
                 type="button"
                 className="cb-chip"
-                data-doc={p.doc ? "yes" : undefined}
+                data-doc="yes"
                 data-here={p.id === page ? "yes" : undefined}
                 onClick={() => goPage(p.id)}
-                title={p.doc ? `A repository doc: ${p.files.join(", ")}` : p.files.join(", ")}
+                title={`Links to ${p.files.join(", ")}`}
               >
-                {p.doc && <FileText />}
+                <FileText />
                 {p.title}
               </button>
             ))}
-            {overlay.pages.length > 8 && <span className="cb-more">+{overlay.pages.length - 8}</span>}
+            {docs.length > 8 && <span className="cb-more">+{docs.length - 8}</span>}
           </span>
         )}
-        {overlay.unplaced.length > 0 && (
+        {overlay.files.length > 0 && (
           <details className="cb-unplaced">
             <summary>
-              {overlay.unplaced.length} changed {overlay.unplaced.length === 1 ? "file" : "files"} no page cites
+              {overlay.files.length === 1 ? "The changed file" : `The ${overlay.files.length} changed files`}
             </summary>
             <ul>
-              {overlay.unplaced.slice(0, 40).map((f) => (
+              {overlay.files.slice(0, 40).map((f) => (
                 <li key={f} className="mono">
                   {f}
                 </li>
@@ -381,8 +517,8 @@ export function NewWorktreeDialog() {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (newWorktree) {
-      setBranch("");
-      setBase("");
+      setBranch(newWorktree.branch ?? "");
+      setBase(newWorktree.base ?? "");
       setClone(newWorktree.clone ?? newWorktree.repo);
     }
   }, [newWorktree]);

@@ -7,7 +7,6 @@ import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
-  flattenPages,
   taskNeed,
   taskPlace,
   taskTitle,
@@ -19,6 +18,7 @@ import {
   type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
+import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
 import { StepList, useTaskEvents } from "./TaskPane";
 import { readMarks, useMarksVersion } from "@/lib/threadMarks";
@@ -72,7 +72,6 @@ function rowsOf(
   const annotations = d?.notes?.annotations ?? [];
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
-    ...flattenPages(d?.tree?.pages ?? []).map((p) => [p.id, p.title] as [string, string]),
   ]);
   return (d?.notes?.tasks ?? []).map((task) => {
     const need = taskNeed(task, annotations);
@@ -87,7 +86,8 @@ function rowsOf(
       need,
       title: taskTitle(task, annotations),
       place,
-      placeTitle: place.kind === "file" ? place.file : (titles.get(place.page) ?? place.page),
+      placeTitle:
+        place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
       what: what(task, need, annotations),
       age: ago(task.finished || task.created),
     };
@@ -138,10 +138,17 @@ export function InboxView() {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
     return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
-  const openPlace = (row: Row) =>
-    row.place.kind === "file"
-      ? go({ kind: "files", repo: row.repo, page: "", file: row.place.file })
-      : go({ kind: "page", repo: row.repo, page: row.place.page });
+  const openPlace = (row: Row) => {
+    if (row.place.kind === "file")
+      go({
+        kind: "files",
+        repo: row.repo,
+        page: "",
+        file: row.place.file,
+        checkout: checkoutOf(row.repo, row.place.at),
+      });
+    else if (row.place.kind === "page") go({ kind: "page", repo: row.repo, page: row.place.page });
+  };
   const [expanded, setExpanded] = useState<string | null>(null);
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);

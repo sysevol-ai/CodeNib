@@ -1,5 +1,5 @@
-import { BookOpen, Code2, ExternalLink, FileText, GitCommitHorizontal, MessageSquareText, PencilLine, RefreshCw, TextCursorInput, X } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Code2, ExternalLink, FileText, GitCommitHorizontal, MessageSquareText, PencilLine, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message } from "@/lib/backend";
@@ -23,6 +23,7 @@ import {
   readPages,
   touchFile,
 } from "@/lib/fileCache";
+import { useShown, withPlace, type Shown } from "@/lib/places";
 import { Markdown } from "./markdown";
 
 /** The line a node of the code sits on, from its row's number. */
@@ -33,30 +34,35 @@ function lineOf(node: Node | null): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Ask about, or change, the selected lines of a file — or the whole file —
- *  from the code itself. Near requests join one open change (see routing). */
+/** Ask about the file, or have the agent change it. The agent reads the whole
+ *  file; what is selected goes along as a hint of what is meant. Near requests
+ *  join one open change (see routing). */
 function FileAsk({
   repo,
   file,
+  shown,
   pick,
-  onEdit,
   asking = null,
+  initial = "",
 }: {
   repo: string;
   file: string;
+  /** The worktree or branch the file is read from, and asked about. */
+  shown: Shown;
   pick: Pick | null;
-  onEdit?: () => void;
   /** Open with the question box ready, as when asked from the editor. */
   asking?: "ask" | "change" | null;
+  /** The question, when it was typed in ⌘K. */
+  initial?: string;
 }) {
-  const annotate = useAnnotate(repo);
+  const annotate = useAnnotate(repo, shown.at);
   const [kind, setKind] = useState<"ask" | "change" | null>(asking);
-  const lines = pick ? (pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`) : "this file";
   return (
     <div className="file-ask">
       {kind ? (
         <Composer
           kind={kind}
+          initial={initial}
           onClose={() => setKind(null)}
           onSend={async (text, agent) => {
             await annotate(
@@ -73,19 +79,14 @@ function FileAsk({
         />
       ) : (
         <>
-          <span className="file-ask-what">{pick ? `Selected ${lines}` : "Select lines to ask about them, or"}</span>
+          <span className="file-ask-what">{pick ? "Your selection goes along" : ""}</span>
           <Button size="sm" variant="outline" onClick={() => setKind("ask")}>
-            <MessageSquareText /> Ask about {lines}
+            <MessageSquareText /> Ask about this file
           </Button>
-          {pick && onEdit && (
-            <Button size="sm" variant="outline" onClick={onEdit} title="Edit these lines yourself, here">
-              <TextCursorInput /> Edit {lines}
-            </Button>
-          )}
           <Button size="sm" onClick={() => setKind("change")}>
-            <PencilLine /> Have the agent change {lines}
+            <PencilLine /> Have the agent change it
           </Button>
-          <OpenInEditor repo={repo} file={file} line={pick?.start} />
+          {shown.disk && <OpenInEditor repo={shown.disk} file={file} line={pick?.start} />}
         </>
       )}
     </div>
@@ -97,116 +98,6 @@ interface Pick {
   end: number;
   quote: string;
 }
-
-/** Edit selected lines in place, as in an editor: Apply writes them to the
- *  file on disk (⌘S); "Send to the agent" asks the agent to make the edit,
- *  with the person's note (⌘↩). */
-function LineEditor({
-  repo,
-  file,
-  pick,
-  original,
-  onDone,
-  onApplied,
-}: {
-  repo: string;
-  file: string;
-  pick: Pick;
-  original: string;
-  onDone: () => void;
-  onApplied: (text: string) => void;
-}) {
-  const { data, call, taskAgent } = useStore();
-  const annotate = useAnnotate(repo);
-  const [text, setText] = useState(original);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const lines = pick.start === pick.end ? `line ${pick.start}` : `lines ${pick.start}–${pick.end}`;
-  const changed = text !== original;
-  const apply = async () => {
-    const path = repoPath(data[repo], "/files/edit");
-    if (!path || busy || !changed) return;
-    setBusy(true);
-    try {
-      await call(repo, "POST", path, { path: file, start_line: pick.start, end_line: pick.end, expect: original, text });
-      onApplied(text);
-      toast(`Saved ${lines} of ${file.split("/").pop()}`);
-      onDone();
-    } catch (e) {
-      toast.error(message(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const send = async () => {
-    if (busy || (!changed && !note.trim())) return;
-    setBusy(true);
-    try {
-      const ask = [
-        note.trim() || `Make this edit to ${lines}.`,
-        changed ? `\nThe edit I want for ${lines}:\n\n\`\`\`\n${text}\n\`\`\`` : "",
-      ].join("\n");
-      await annotate(
-        "change",
-        ask,
-        { path: file, start_line: pick.start, end_line: pick.end, quote: original.slice(0, 400) },
-        undefined,
-        taskAgent,
-      );
-      toast("Sent. Review the change from the Inbox.");
-      onDone();
-    } catch (e) {
-      toast.error(message(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const keys = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onDone();
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-      e.preventDefault();
-      void apply();
-    } else if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault();
-      void send();
-    }
-  };
-  return (
-    <div className="line-editor" onKeyDown={keys}>
-      <div className="le-head">Editing {lines}</div>
-      <textarea
-        className="le-code mono"
-        value={text}
-        spellCheck={false}
-        autoFocus
-        rows={Math.min(24, Math.max(2, text.split("\n").length + 1))}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <input
-        className="le-note"
-        placeholder="Add a note for the agent (optional)"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      <div className="le-acts">
-        <Button size="sm" variant="ghost" onClick={onDone} disabled={busy}>
-          Cancel
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => void send()} disabled={busy || (!changed && !note.trim())}>
-          Send to the agent <kbd className="le-kbd">⌘↩</kbd>
-        </Button>
-        <Button size="sm" onClick={() => void apply()} disabled={busy || !changed}>
-          Apply <kbd className="le-kbd">⌘S</kbd>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** One empty list, so a file no page cites keeps the same marks each render. */
-const NO_PAGES: never[] = [];
 
 /** Calls ``onNear`` once when its content comes within a screen of view, so
  *  a long file keeps loading as you scroll; the button inside stays for the
@@ -329,13 +220,13 @@ function longAgo(iso: string): string {
 }
 
 /** Who last changed each line of a file, asked when blame is turned on. */
-function useBlame(repo: string, file: string, on: boolean) {
+function useBlame(repo: string, file: string, at: string, on: boolean) {
   const { data, call } = useStore();
   const d = data[repo];
   const [blame, setBlame] = useState<Blame | null>(null);
   useEffect(() => {
     setBlame(null);
-    const path = on ? repoPath(d, `/blame?path=${encodeURIComponent(file)}`) : null;
+    const path = on ? repoPath(d, withPlace(`/blame?path=${encodeURIComponent(file)}`, at)) : null;
     if (!path) return;
     let live = true;
     call<Blame>(repo, "GET", path)
@@ -346,7 +237,7 @@ function useBlame(repo: string, file: string, on: boolean) {
     };
     // Ask again when the file, or the Wiki's view of the tree, changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, on, d?.info?.id, d?.notes?.worktree?.state]);
+  }, [repo, file, at, on, d?.info?.id, d?.notes?.worktree?.state]);
   const view = useMemo(() => {
     if (!blame || blame.status !== "ready") return null;
     const byLine = new Map<number, { sha: string; first: boolean }>();
@@ -366,8 +257,6 @@ function useBlame(repo: string, file: string, on: boolean) {
   return { blame, view };
 }
 
-/** One file of the repository, as it is on this Mac, with the Wiki pages
- *  that cite it: the code-to-Wiki side of the mapping. */
 /** The identifier under a point of the page, if any. */
 function wordAt(x: number, y: number): string {
   const range = document.caretRangeFromPoint?.(x, y);
@@ -399,16 +288,16 @@ const MARKDOWN_FILE = /\.(md|mdx|markdown)$/i;
 const PICTURE_FILE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 const pictures = new Map<string, Promise<{ url: string; bytes: number }>>();
 
-function PictureFile({ repo, file }: { repo: string; file: string }) {
+function PictureFile({ repo, file, at }: { repo: string; file: string; at: string }) {
   const { data, call } = useStore();
   const d = data[repo];
-  const api = repoPath(d, `/files/image?path=${encodeURIComponent(file)}`);
+  const api = repoPath(d, withPlace(`/files/image?path=${encodeURIComponent(file)}`, at));
   const [shown, setShown] = useState<{ url: string; bytes: number } | null>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!api) return;
-    const key = `${repo}\0${file}`;
+    const key = `${repo}\0${at}\0${file}`;
     let made = pictures.get(key);
     if (!made) {
       made = call<{ type: string; data: string }>(repo, "GET", api).then((r) => ({
@@ -428,7 +317,7 @@ function PictureFile({ repo, file }: { repo: string; file: string }) {
     };
     // The file names the picture; the API path only changes with the service.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, !!api]);
+  }, [repo, file, at, !!api]);
   if (error) return <p className="file-error">{error}</p>;
   const kb = shown ? (shown.bytes < 1024 ? `${shown.bytes} B` : `${Math.round(shown.bytes / 1024)} KB`) : "";
   return (
@@ -449,12 +338,12 @@ function PictureFile({ repo, file }: { repo: string; file: string }) {
   );
 }
 
-function MarkdownFile({ repo, file }: { repo: string; file: string }) {
+function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string; at: string; checkout?: string }) {
   const { data, call, go } = useStore();
   const d = data[repo];
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const path = repoPath(d, `/files/markdown?path=${encodeURIComponent(file)}`);
+  const path = repoPath(d, withPlace(`/files/markdown?path=${encodeURIComponent(file)}`, at));
   useEffect(() => {
     if (!path) return;
     let live = true;
@@ -468,20 +357,33 @@ function MarkdownFile({ repo, file }: { repo: string; file: string }) {
     };
     // Read again when the file or the Wiki's view of the tree changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, !!path, d?.info?.id]);
+  }, [repo, file, at, !!path, d?.info?.id]);
   if (error) return <p className="file-error">{error}</p>;
   if (text === null) return <p className="file-note-where">Reading {file.split("/").pop()}…</p>;
   return (
     <article className="article md-file">
-      <Markdown text={text} repo={repo} onPage={(page) => go({ kind: "page", repo, page })} />
+      <Markdown text={text} repo={repo} at={at} onPage={(page) => go({ kind: "page", repo, page, checkout })} />
     </article>
   );
 }
 
-export function FileView({ repo, file, line }: { repo: string; file: string; line?: number }) {
-  const { data, call, go, loadFiles } = useStore();
+export function FileView({
+  repo,
+  file,
+  line,
+  checkout,
+}: {
+  repo: string;
+  file: string;
+  line?: number;
+  /** The worktree or branch it is read from; absent for the Wiki source. */
+  checkout?: string;
+}) {
+  const { data, call, go, loadFiles, palette, setPalette } = useStore();
   const d = data[repo];
-  const annotate = useAnnotate(repo);
+  const shown = useShown(repo, checkout);
+  const { at } = shown;
+  const annotate = useAnnotate(repo, at);
   /** Comments typed in the editor's comment mode: one change request with
    *  all of them, or each kept as a note on its line. */
   const sendComments = async (comments: LineComment[], want: "change" | "note") => {
@@ -503,10 +405,10 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   };
   const id = d?.info?.id ?? "";
   const base = id ? `/api/repos/${encodeURIComponent(id)}` : null;
-  const key = fileKey(repo, file, id);
+  const key = fileKey(repo, file, id, at);
   // A file read before (or under the pointer a moment ago) shows at once.
   const [source, setSource] = useState<Source | null>(() =>
-    cachedSource(key, base, file, Math.max(WHOLE_LINES, (line ?? 0) + 200)),
+    cachedSource(key, base, file, Math.max(WHOLE_LINES, (line ?? 0) + 200), at),
   );
   const [error, setError] = useState("");
   // Most files are read whole at once: in WebKit a page of lines joining a
@@ -518,7 +420,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const [choices, setChoices] = useState<{ word: string; found: Definition[] } | null>(null);
   const goToDefinition = async (x: number, y: number) => {
     const word = wordAt(x, y);
-    const path = word ? repoPath(d, `/symbols?q=${encodeURIComponent(word)}&limit=20`) : null;
+    const path = word ? repoPath(d, withPlace(`/symbols?q=${encodeURIComponent(word)}&limit=20`, at)) : null;
     if (!path) return;
     try {
       const r = await call<{ available: boolean; symbols: Definition[] }>(repo, "GET", path);
@@ -535,10 +437,9 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   };
   const jump = (to: Definition) => {
     setChoices(null);
-    go({ kind: "files", repo, page: "", file: to.file, line: to.line });
+    go({ kind: "files", repo, page: "", file: to.file, line: to.line, checkout });
   };
   const [pick, setPick] = useState<Pick | null>(null);
-  const [editing, setEditing] = useState<Pick | null>(null);
   const [blameOn, setBlameOn] = useState(false);
   // While editing, the blame button shows or hides the note on the current
   // line (the editor has no blame column); the choice is kept.
@@ -556,11 +457,24 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   const picture = PICTURE_FILE.test(file);
   // A pick made in the editor opens the question box at once.
   const [askNow, setAskNow] = useState<"ask" | "change" | null>(null);
+  // "Ask about this file" in ⌘K opens it with the question typed there.
+  const [asked, setAsked] = useState("");
+  // Counts those, so each opens the question box anew; selecting other lines
+  // does not, and keeps what is being written.
+  const [askings, setAskings] = useState(0);
+  useEffect(() => {
+    if (palette.ask === undefined || palette.open) return;
+    setAsked(palette.ask);
+    setAskNow("ask");
+    setAskings((n) => n + 1);
+    setPalette({ open: false });
+    window.requestAnimationFrame(() => document.querySelector(".file-ask")?.scrollIntoView({ block: "center" }));
+  }, [palette, setPalette]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
-  const { blame, view: blamed } = useBlame(repo, file, blameOn);
+  const { blame, view: blamed } = useBlame(repo, file, at, blameOn);
   // While the whole file is edited: who last changed the current line.
-  const { blame: lineBlame } = useBlame(repo, file, whole && lineBlameOn);
+  const { blame: lineBlame } = useBlame(repo, file, at, whole && lineBlameOn);
   const blameAt = useMemo(() => {
     if (!lineBlame || lineBlame.status !== "ready") return undefined;
     const shaOf = new Map<number, string>();
@@ -610,19 +524,19 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
   }, [focus, blame]);
   useEffect(() => {
     setFocus(null);
+    setPick(null);
     setBlameOn(false);
-    setEditing(null);
     setWhole(false);
     setAsSource(false);
   }, [file]);
   const choose = () => {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !card.current?.contains(selection.anchorNode)) return;
+    if (!selection || selection.isCollapsed) return setPick(null);
+    if (!card.current?.contains(selection.anchorNode)) return;
     const a = lineOf(selection.anchorNode);
     const b = lineOf(selection.focusNode);
     if (a == null || b == null) return;
     setPick({ start: Math.min(a, b), end: Math.max(a, b), quote: selection.toString() });
-    setAskNow(null);
   };
 
   useEffect(() => {
@@ -636,7 +550,7 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     // The server reads at most PAGE lines a request, so lines 1..upTo come
     // as pages, asked for at once and joined; a short page is the file's end.
     if (!base || picture) return;
-    const paths = pagePaths(base, file, upTo);
+    const paths = pagePaths(base, file, upTo, at);
     const got = filePages(key);
     const again = !fresh(key);
     // A file opened afresh shows its first page at once and the rest just
@@ -667,43 +581,18 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
     };
     // Reload when the file or the amount shown changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file, upTo, id]);
+  }, [repo, file, at, upTo, id]);
 
-  const citedBy = d?.files?.find((f) => f.path === file)?.cited_by ?? NO_PAGES;
-  // A change to this file (yours, or a merged task's) reaches these pages:
-  // while the Wiki catches up they say so.
-  const follow = d?.notes?.worktree;
-  const updating = follow?.state === "updating" && (follow.changed ?? []).includes(file);
   // Questions and changes asked from this file's code live here, as a page's
   // live beside it: the Inbox opens them on this file.
   const annotations = d?.notes?.annotations ?? [];
-  const threads = threadsOf(fileThreadRoots(annotations, file), annotations, d?.notes?.tasks ?? []);
-  const marked = useMemo(() => {
-    const lines = new Set<number>();
-    for (const page of citedBy)
-      for (const [start, end] of page.lines) for (let n = start; n <= Math.min(end, start + 2000); n++) lines.add(n);
-    return [...lines];
-  }, [citedBy]);
-
+  const threads = threadsOf(fileThreadRoots(annotations, file, at), annotations, d?.notes?.tasks ?? []);
   return (
     <div className="view file-view">
       <h1 className="view-title file-title">
         <span className="mono">{file.split("/").pop()}</span>{" "}
         <span className="two-tone mono">{file.split("/").slice(0, -1).join("/")}</span>
       </h1>
-      {citedBy.length > 0 ? (
-        <div className="file-cited">
-          <span className="file-cited-label">Cited by</span>
-          {citedBy.map((c) => (
-            <button key={c.page} type="button" className="file-cited-page" onClick={() => go({ kind: "page", repo, page: c.page })}>
-              {updating ? <RefreshCw className="spin" /> : <BookOpen />}
-              {c.title}
-              <span className="rail-count">{c.lines.length}</span>
-            </button>
-          ))}
-          {updating && <span className="file-cited-label">Updating after your change…</span>}
-        </div>
-      ) : null}
       {threads.length > 0 && (
         <section className="file-threads" aria-label="Asked about this file">
           {threads.map((thread) => {
@@ -724,21 +613,22 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           })}
         </section>
       )}
-      <FileHistory repo={repo} file={file} onCommit={showCommit} />
-      {picture && <PictureFile repo={repo} file={file} />}
+      <FileHistory repo={repo} file={file} at={at} onCommit={showCommit} />
+      {picture && <PictureFile repo={repo} file={file} at={at} />}
       {!picture && (
         <FileAsk
-          key={pick ? `${pick.start}-${pick.end}-${askNow ?? ""}` : "file"}
+          key={`${file}\0${askings}`}
           repo={repo}
           file={file}
+          shown={shown}
           pick={pick}
           asking={askNow}
-          onEdit={source && !whole ? () => setEditing(pick) : undefined}
+          initial={asked}
         />
       )}
       <div className="blame-bar" style={picture ? { display: "none" } : undefined}>
-        {!whole && (
-          <Button size="sm" variant="outline" onClick={() => (setWhole(true), setEditing(null))}>
+        {!whole && shown.disk && (
+          <Button size="sm" variant="outline" onClick={() => setWhole(true)}>
             <PencilLine /> Edit file
           </Button>
         )}
@@ -814,18 +704,21 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
           ))}
         </div>
       )}
-      {rendered && <MarkdownFile repo={repo} file={file} />}
+      {rendered && <MarkdownFile repo={repo} file={file} at={at} checkout={checkout} />}
       {whole && (
         <FileEditor
           repo={repo}
           file={file}
+          at={at}
           draft={draft}
           blame={blameAt}
           lineNote={lineBlameOn}
           onComments={sendComments}
           onPick={({ want, ...p }) => {
             setPick(p);
+            setAsked("");
             setAskNow(want);
+            setAskings((n) => n + 1);
             window.requestAnimationFrame(() =>
               document.querySelector(".file-ask")?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
             );
@@ -883,74 +776,40 @@ export function FileView({ repo, file, line }: { repo: string; file: string; lin
         hidden={whole || rendered || picture}
       >
         {source ? (
-          (editing ? [
-            { from: source.start_line, to: editing.end },
-            { from: editing.end + 1, to: source.end_line },
-          ] : [{ from: source.start_line, to: source.end_line }])
-            .filter((part) => part.from <= part.to)
-            .map((part, i) => (
-              <Fragment key={i}>
-                <CodeLines
-                  text={source.content}
-                  start={source.start_line}
-                  from={part.from}
-                  to={part.to}
-                  highlight={marked}
-                  ready={readyLines}
-                  file={file}
-                  rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
-                  gutter={
-                    blamed
-                      ? (n) => {
-                          const at = blamed.byLine.get(n);
-                          const c = at ? blame!.commits[at.sha] : null;
-                          const style = { "--age": at ? blamed.age(at.sha) : 0 } as CSSProperties;
-                          if (!at || !c) return <span className="blame-cell" style={style} aria-hidden="true" />;
-                          return (
-                            <span className={cn("blame-cell", !at.first && "is-cont")} style={style} aria-hidden={!at.first}>
-                              {at.first && (
-                                <button
-                                  type="button"
-                                  className="blame-who"
-                                  title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
-                                  onClick={() => setFocus(focus === at.sha ? null : at.sha)}
-                                >
-                                  <Avatar name={c.uncommitted ? "You" : c.author} />
-                                  <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
-                                  <span className="blame-author">{c.uncommitted ? "You" : c.author}</span>
-                                  <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
-                                </button>
-                              )}
-                            </span>
-                          );
-                        }
-                      : undefined
+          <CodeLines
+            text={source.content}
+            start={source.start_line}
+            ready={readyLines}
+            file={file}
+            rowClass={blamed && focus ? (n) => blamed.byLine.get(n)?.sha === focus && "is-from-commit" : undefined}
+            gutter={
+              blamed
+                ? (n) => {
+                    const at = blamed.byLine.get(n);
+                    const c = at ? blame!.commits[at.sha] : null;
+                    const style = { "--age": at ? blamed.age(at.sha) : 0 } as CSSProperties;
+                    if (!at || !c) return <span className="blame-cell" style={style} aria-hidden="true" />;
+                    return (
+                      <span className={cn("blame-cell", !at.first && "is-cont")} style={style} aria-hidden={!at.first}>
+                        {at.first && (
+                          <button
+                            type="button"
+                            className="blame-who"
+                            title={`${c.subject}\n${c.author} · ${c.date ? new Date(c.date).toLocaleString() : ""} · ${c.sha.slice(0, 10)}`}
+                            onClick={() => setFocus(focus === at.sha ? null : at.sha)}
+                          >
+                            <Avatar name={c.uncommitted ? "You" : c.author} />
+                            <span className="blame-day">{c.uncommitted ? "Now" : shortDay(c.date)}</span>
+                            <span className="blame-author">{c.uncommitted ? "You" : c.author}</span>
+                            <span className="blame-subject">{c.uncommitted ? "Not committed yet" : c.subject}</span>
+                          </button>
+                        )}
+                      </span>
+                    );
                   }
-                />
-                {i === 0 && editing && (
-                  <LineEditor
-                    repo={repo}
-                    file={file}
-                    pick={editing}
-                    original={source.content
-                      .split("\n")
-                      .slice(editing.start - source.start_line, editing.end - source.start_line + 1)
-                      .join("\n")}
-                    onDone={() => setEditing(null)}
-                    onApplied={(text) =>
-                      (forgetFile(key), true) &&
-                      setSource((was) => {
-                        if (!was) return was;
-                        const rows = was.content.split("\n");
-                        rows.splice(editing.start - was.start_line, editing.end - editing.start + 1, ...(text ? text.split("\n") : []));
-                        const content = rows.join("\n");
-                        return { ...was, content, end_line: was.start_line + rows.length - 1 };
-                      })
-                    }
-                  />
-                )}
-              </Fragment>
-            ))
+                : undefined
+            }
+          />
         ) : (
           <p className="src-pop-wait">{error || "Reading the file…"}</p>
         )}

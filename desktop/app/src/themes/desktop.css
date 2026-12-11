@@ -1152,44 +1152,6 @@ button.sb-service:hover {
   font-size: 0.8em;
 }
 
-.file-cited {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.file-cited-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  color: var(--muted-ink);
-  margin-right: 4px;
-}
-
-.file-cited-page {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  font-size: 13px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.file-cited-page:hover {
-  border-color: var(--nib-line);
-  color: var(--nib);
-}
-
-.file-cited-page svg {
-  width: 13px;
-  height: 13px;
-}
-
 /* Threads asked from a file's code: in the flow above it, not in a margin. */
 .file-threads {
   display: flex;
@@ -1479,11 +1441,6 @@ button.sb-service:hover {
   overflow-wrap: anywhere;
 }
 
-.file-code .code-row.is-hl {
-  background: transparent;
-  box-shadow: inset 3px 0 0 var(--nib-line);
-}
-
 /* ---- Checkouts: one repository, many working copies -------------------- */
 
 .co-head {
@@ -1522,6 +1479,30 @@ button.sb-service:hover {
 .co-add svg {
   width: 14px;
   height: 14px;
+}
+
+.co-adds {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+
+/* Wider than its small button, which the other pickers are as wide as. */
+.picker-menu.branch-menu {
+  width: 320px;
+}
+
+.branch-menu [cmdk-item] {
+  display: flex;
+  gap: 12px;
+}
+
+.branch-age {
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  color: var(--muted-ink);
 }
 
 .sb-sub .co-row > .co-name {
@@ -2617,7 +2598,7 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
-/* Ask about or change a file's lines, from the code. */
+/* Ask about a file, or have it changed, from the code. */
 .file-ask {
   position: sticky;
   top: 0;
@@ -3215,7 +3196,9 @@ button.sb-service:hover {
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
+  container: task / inline-size;
 }
 
 .tv-head {
@@ -3258,10 +3241,35 @@ button.sb-service:hover {
   grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr) 280px;
 }
 
+/* Too narrow for three columns: what the task says and its buttons stack,
+   and the file keeps the other half. */
+@container task (max-width: 880px) {
+  .tv-body.has-file {
+    grid-template: "log file" minmax(0, 1fr) "side file" minmax(0, auto) / minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  .tv-body.has-file > :first-child {
+    grid-area: log;
+  }
+
+  .tv-body.has-file > .tv-file-pane {
+    grid-area: file;
+  }
+
+  .tv-body.has-file > .tv-side {
+    grid-area: side;
+    max-height: 210px;
+    border-top: 1px solid var(--line-soft);
+    border-left: 0;
+  }
+}
+
 .tv-file-pane {
   min-width: 0;
   min-height: 0;
   display: grid;
+  /* One column the pane's width: a long path never widens it. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   border-left: 1px solid var(--line-soft);
 }
@@ -3348,10 +3356,9 @@ button.sb-service:hover {
 .tv-file-path {
   min-width: 0;
   margin-right: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 13px;
+  line-height: 18px;
 }
 
 .tv-file-body {
@@ -3607,69 +3614,6 @@ button.sb-service:hover {
 .note-working .note-watch {
   margin-left: auto;
   font-size: 12px;
-}
-
-/* ---- Edit selected lines in place, under them ---- */
-.line-editor {
-  display: grid;
-  gap: 8px;
-  margin: 6px 10px 10px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--nib-line);
-  border-radius: 4px;
-  background: var(--sheet);
-  font-family: var(--font-sans, inherit);
-  white-space: normal;
-}
-
-.le-head {
-  font-size: 12.5px;
-  color: var(--muted-ink);
-}
-
-.le-code {
-  width: 100%;
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--code-bg);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 20px;
-  tab-size: 4;
-  white-space: pre;
-  overflow: auto;
-}
-
-.le-code:focus,
-.le-note:focus {
-  outline: 2px solid var(--nib-line);
-  outline-offset: -1px;
-}
-
-.le-note {
-  width: 100%;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  background: var(--sheet);
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.le-acts {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.le-kbd {
-  margin-left: 4px;
-  font: inherit;
-  font-size: 11px;
-  opacity: 0.7;
 }
 
 .tp-empty-note {
@@ -4652,17 +4596,17 @@ mark.match {
 .tv-facts dd {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
 }
 
-.tv-where {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* A path too long for the panel goes on to a second line, and sits on the
+   same line as its label (.sb-link centres its parts and drops 4px). */
+.sb-link.tv-where {
+  display: inline;
+  margin: 0;
+  line-height: inherit;
+  text-align: left;
 }
 
 /* The model a task runs on and its effort, beside the agent's name. */

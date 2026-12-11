@@ -35,6 +35,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { message } from "@/lib/backend";
+import { withPlace } from "@/lib/places";
 import { refreshUncommitted } from "@/lib/uncommitted";
 import { repoPath, useStore } from "@/lib/store";
 
@@ -394,9 +395,12 @@ export function FileEditor({
   onComments,
   blame,
   lineNote = true,
+  at = "",
 }: {
   repo: string;
   file: string;
+  /** The worktree it is in; "" for the Wiki's own checkout. */
+  at?: string;
   /** Edits closed without saving, brought back by Undo. */
   draft?: Draft | null;
   /** The saved text, or null; closing with edits unsaved passes them as `left`. */
@@ -439,7 +443,7 @@ export function FileEditor({
   });
 
   useEffect(() => {
-    const path = repoPath(d, `/files/raw?path=${encodeURIComponent(file)}`);
+    const path = repoPath(d, withPlace(`/files/raw?path=${encodeURIComponent(file)}`, at));
     if (!path) return;
     let live = true;
     call<{ content: string }>(repo, "GET", path)
@@ -454,7 +458,7 @@ export function FileEditor({
     };
     // Opened once per file.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, file]);
+  }, [repo, file, at]);
 
   // The editor, made once the file is read.
   useEffect(() => {
@@ -585,9 +589,9 @@ export function FileEditor({
     if (!path) return;
     setSaving(true);
     try {
-      await call(repo, "POST", path, { path: file, expect: opened, text: now });
+      await call(repo, "POST", path, { path: file, expect: opened, text: now, at });
       toast.success(`Saved ${file.split("/").pop()}`);
-      refreshUncommitted(repo);
+      refreshUncommitted(repo, at);
       onClose(now);
     } catch (e) {
       toast.error(message(e));

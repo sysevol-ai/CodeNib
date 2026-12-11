@@ -15,6 +15,7 @@ import re
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .model import Annotation, AnnotationStore
+from .places import BRANCH
 
 PageLookup = Callable[[str], Optional[Dict[str, Any]]]
 
@@ -267,7 +268,11 @@ def build_prompt(
     *,
     repo_name: str = "",
     retry_note: str = "",
+    context: str = "",
 ) -> str:
+    """The prompt for these annotations. ``context`` is what CodeNib found to
+    go along with them (see ``context.gather``)."""
+
     parts: List[str] = []
     if retry_note:
         parts.append(retry_note)
@@ -275,6 +280,18 @@ def build_prompt(
         f"Annotations on the CodeNib Wiki of {repo_name or 'this repository'}: "
         f"{len(annotations)} in this task."
     )
+    at = next((str(a.on["at"]) for a in annotations if a.on.get("at")), "")
+    if at:
+        what = (
+            f"the branch {at[len(BRANCH):]}"
+            if at.startswith(BRANCH)
+            else "another worktree of the repository"
+        )
+        parts.append(
+            f"They are reading {what}, not the checkout the Wiki was built "
+            "from: your working directory holds that code. The Wiki's pages "
+            "may describe the code differently."
+        )
     pages_seen: Dict[str, Optional[Dict[str, Any]]] = {}
     cited_files: set = set()
     designs: List[str] = []
@@ -315,6 +332,7 @@ def build_prompt(
         if annotation.on.get("path"):
             span = annotation.on.get("start_line")
             end = annotation.on.get("end_line")
+            cited_files.add(str(annotation.on["path"]))
             lines.append(
                 f"On the code {annotation.on['path']}"
                 + (f":{span}-{end}" if span and end else "")
@@ -386,6 +404,8 @@ def build_prompt(
     notes = standing_notes(store, pages_seen, cited_files)
     if notes:
         parts.append("## Standing notes\n" + "\n".join(notes))
+    if context:
+        parts.append(context)
     ids = ", ".join(a.id for a in annotations)
     parts.append(f"Return one result for each of: {ids}.")
     return "\n\n".join(parts) + "\n"

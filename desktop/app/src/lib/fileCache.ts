@@ -1,4 +1,5 @@
 import type { MemoryAnswer, Source } from "./model";
+import { withPlace } from "./places";
 
 type Call = <T>(repo: string, method: string, path: string, body?: unknown) => Promise<T>;
 
@@ -13,8 +14,8 @@ export const WHOLE_LINES = 5 * PAGE;
 const files = new Map<string, Map<string, Source>>();
 const KEEP_FILES = 40;
 
-export function fileKey(repo: string, file: string, id: string): string {
-  return `${repo}\u0000${file}\u0000${id}`;
+export function fileKey(repo: string, file: string, id: string, at = ""): string {
+  return `${repo}\u0000${file}\u0000${id}\u0000${at}`;
 }
 
 /** The pages kept for a file, made the most recent. */
@@ -47,11 +48,11 @@ export function fresh(key: string): boolean {
 }
 
 /** The API paths of a file's first ``upTo`` lines, a page each. */
-export function pagePaths(base: string, file: string, upTo: number): string[] {
+export function pagePaths(base: string, file: string, upTo: number, at = ""): string[] {
   const paths: string[] = [];
   for (let start = 1; start <= upTo; start += PAGE) {
     const end = Math.min(start + PAGE - 1, upTo);
-    paths.push(`${base}/source?file=${encodeURIComponent(file)}&start=${start}&end=${end}&definition=false`);
+    paths.push(withPlace(`${base}/source?file=${encodeURIComponent(file)}&start=${start}&end=${end}&definition=false`, at));
   }
   return paths;
 }
@@ -79,11 +80,11 @@ function isLast(page: Source, path: string): boolean {
 
 /** What is kept of a file's first ``upTo`` lines: every page up to the
  *  file's end, or nothing. */
-export function cachedSource(key: string, base: string | null, file: string, upTo: number): Source | null {
+export function cachedSource(key: string, base: string | null, file: string, upTo: number, at = ""): Source | null {
   const got = files.get(key);
   if (!got || !base) return null;
   const pages: Source[] = [];
-  for (const path of pagePaths(base, file, upTo)) {
+  for (const path of pagePaths(base, file, upTo, at)) {
     const page = got.get(path);
     if (!page) return null;
     pages.push(page);

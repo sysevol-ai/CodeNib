@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { hostOf, message, pathOf } from "@/lib/backend";
 import type { MemoryAnswer, MemoryCommit, MemoryRecord, MemorySession } from "@/lib/model";
 import { cachedHistory, rememberHistory } from "@/lib/fileCache";
+import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
 const SHOWN = 4;
@@ -82,14 +83,17 @@ const OPEN_KEY = "codenib.history-open";
 export function FileHistory({
   repo,
   file,
+  at = "",
   onCommit,
 }: {
   repo: string;
   file: string;
+  /** The worktree or branch whose commits these are. */
+  at?: string;
   /** Show the lines a commit last changed, in the file's code. */
   onCommit?: (sha: string) => void;
 }) {
-  const answer = useMemory(repo, "GET", `/memory/file?path=${encodeURIComponent(file)}`);
+  const answer = useMemory(repo, "GET", withPlace(`/memory/file?path=${encodeURIComponent(file)}`, at));
   const [open, setOpen] = useState<MemoryRecord["key"] | null>(null);
   const [all, setAll] = useState(false);
   const [shown, setShown] = useState(() => {

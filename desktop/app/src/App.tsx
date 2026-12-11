@@ -28,6 +28,7 @@ import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
 import { stepZoom } from "@/lib/zoom";
+import { branchOf, useShown } from "@/lib/places";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
 import { UncommittedView } from "@/components/app/UncommittedView";
 
@@ -63,6 +64,7 @@ function PageScreen({
   const { repos, data, setPalette, go, checkouts, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
+  const { unread } = useShown(repo, checkout);
   // Shown from last time without a service yet: start it.
   const needsStart = entry?.status === "stopped" && !!d?.snapshot;
   useEffect(() => {
@@ -88,21 +90,30 @@ function PageScreen({
     docs.find((doc) => doc.path === "README.md")?.id ||
     docs[0]?.id ||
     "";
-  const title = docs.find((doc) => doc.id === pageId)?.title ?? pageId;
-  // A file is opened from the repository's tree in the sidebar, where the
-  // Wiki's pages sit in the folders they explain; there is no Files view.
-  const showFile = mode === "files" && !!file;
+  const doc = docs.find((x) => x.id === pageId);
+  const title = doc?.title ?? pageId;
+  // A file is opened from the repository's tree in the sidebar; there is no
+  // Files view.
+  // In another checkout a document is that checkout's own file, too.
+  const shown =
+    mode === "files" && file
+      ? file
+      : checkout && !unread && doc && doc.source !== "github_wiki"
+        ? doc.path
+        : undefined;
   const other = checkouts[repo]?.find((c) => c.key === checkout);
-  const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
-  const parts = showFile ? [...head, ...file!.split("/")] : pageId ? [...head, title] : head;
+  const head = checkout
+    ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
+    : [entry.name];
+  const parts = shown ? [...head, ...shown.split("/")] : pageId ? [...head, title] : head;
   // The path bar, as an editor's: the repository opens its page; a folder,
   // or the file, opens the file search on that folder; a page's title, the
   // search for pages.
   const pickCrumb = (i: number) => {
     if (i === 0) return go({ kind: "page", repo, page: "", checkout });
     if (i < head.length) return;
-    if (showFile) {
-      const segs = file!.split("/");
+    if (shown) {
+      const segs = shown.split("/");
       const at = i - head.length;
       const folder = segs.slice(0, at === segs.length - 1 ? segs.length - 1 : at + 1).join("/");
       return setPalette({ open: true, mode: "files", query: folder ? `${folder}/` : "" });
@@ -113,7 +124,11 @@ function PageScreen({
   // moves them out of the way instead of leaving it a strip below them.
   const worktree = checkout ? (
     <>
-      <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />
+      <CheckoutBanner
+        repo={repo}
+        checkout={checkout}
+        page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
+      />
       {other?.task && <TaskLine repo={repo} taskId={other.task} />}
     </>
   ) : null;
@@ -126,10 +141,10 @@ function PageScreen({
           Starting CodeNib for {entry.name}; these are its docs and files as you last saw them.
         </div>
       )}
-      {showFile ? (
-        <PageScroll at={`file:${file}`}>
+      {shown ? (
+        <PageScroll at={`file:${shown}`}>
           {worktree}
-          <FileView key={`file:${file}`} repo={repo} file={file!} line={line} />
+          <FileView key={`file:${checkout ?? ""}:${shown}`} repo={repo} file={shown} line={line} checkout={checkout} />
         </PageScroll>
       ) : (
       <PageScroll at={`${mode}:${pageId}`}>

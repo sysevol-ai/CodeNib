@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { message } from "@/lib/backend";
 import { highlightLines } from "@/lib/highlight";
+import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +48,7 @@ export function FileBeside({
   repo,
   path,
   task,
+  at = "",
   marked,
   mark = "is-add",
   stamp = "",
@@ -54,6 +56,8 @@ export function FileBeside({
   repo: string;
   path: string;
   task?: string;
+  /** Without a task: the worktree or branch it is read from. */
+  at?: string;
   marked: Set<number>;
   mark?: "is-add" | "is-asked";
   /** Changes when the agent changes the file again, to read it afresh. */
@@ -73,7 +77,10 @@ export function FileBeside({
       for (let start = 1; start <= SOURCE_LINES; start += SOURCE_PAGE) {
         const url = repoPath(
           d,
-          `/source?file=${encodeURIComponent(path)}&start=${start}&end=${start + SOURCE_PAGE - 1}&definition=false`,
+          withPlace(
+            `/source?file=${encodeURIComponent(path)}&start=${start}&end=${start + SOURCE_PAGE - 1}&definition=false`,
+            at,
+          ),
         );
         if (!url) throw new Error("The repository is not open");
         const page = await call<Source>(repo, "GET", url);
@@ -92,7 +99,7 @@ export function FileBeside({
     return () => void (alive = false);
     // The repository's id, not its whole data, says where to read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [call, repo, task, path, stamp, d?.info?.id]);
+  }, [call, repo, task, at, path, stamp, d?.info?.id]);
   const text = useMemo(() => {
     if (!body || body.binary) return "";
     return body.text.endsWith("\n") ? body.text.slice(0, -1) : body.text;

@@ -188,7 +188,7 @@ print(json.dumps([
     {"name": "3-doc-page", "local": {"kind": "page", "repo": repo, "page": "doc--docs-pricing"}, "reload": True,
      "wait": ".doc-health", "settle": 1000},
     {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner.is-warn", "settle": 800},
-    {"name": "5-new-worktree", "click": ".co-add", "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
+    {"name": "5-new-worktree", "click": '[aria-label="New worktree"]', "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
     {"name": "6-close", "press": "Escape", "settle": 300},
     {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800},
     {"name": "7b-usage-on", "click": 'section[aria-label="Usage log"] [data-slot="switch"]',

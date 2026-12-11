@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
-import { agentName, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLine } from "./CodeLines";
@@ -146,7 +147,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   );
 
   const worktree = checkouts[repo]?.find((c) => c.task && c.task === taskId.toUpperCase());
-  const source = checkouts[repo]?.find((c) => c.kind === "source");
+  const target = mergeTarget(repo, asked?.on.at, checkouts[repo]);
   // The whole change at once: merged on its branch, or pushed for review.
   const finish = useCallback(
     async (mode: "merge" | "pull_request") => {
@@ -155,13 +156,14 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
       try {
         const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode });
         if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
-        toast(mode === "merge" ? mergedNote(task, source?.branch) : "Pushed the branch");
+        toast(mode === "merge" ? mergedNote(task, target) : "Pushed the branch");
         await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
         // A Wiki opened on a design before its code indexes only the docs; once
-        // a merge brings code, start it again so Map and Impact can draw it.
+        // a merge brings code, start it again so it can be searched.
+        // One into another worktree brings the Wiki none.
         const code = (hunks ?? []).some((h) => !/\.(md|mdx|markdown|rst|txt)$/i.test(h.path));
-        if (mode === "merge" && code && !d?.info?.capabilities?.symbol_navigation) {
-          toast("Code arrived: indexing it for Map and Impact");
+        if (mode === "merge" && code && !asked?.on.at && !d?.info?.capabilities?.symbol_navigation) {
+          toast("Code arrived: indexing it");
           await restart(repo);
         }
       } catch (e) {
@@ -170,7 +172,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         setBusy(false);
       }
     },
-    [base, busy, call, repo, source, load, refreshNotes, refreshCheckouts, d, hunks, restart],
+    [base, busy, call, repo, target, asked, load, refreshNotes, refreshCheckouts, d, hunks, restart],
   );
 
   const next = hunks?.find((h) => h.state === "open");
@@ -198,7 +200,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
 
   const open = hunks?.filter((h) => h.state === "open") ?? [];
   // Design pages whose planned files this change wrote.
-  const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length);
+  const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length && isDocPage(p.id));
   const files = new Set((hunks ?? []).map((h) => h.path));
   return (
     <section className="review review-page" aria-label="Review the change">
@@ -211,13 +213,13 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         <p className="review-sub">
           {agentName(task?.agent)} changed {files.size} {files.size === 1 ? "file" : "files"} in a separate worktree. Your working
           tree stays as it is until you apply.
-          {asked?.on.page && (
+          {isDocPage(asked?.on.page) && (
             <>
               {" "}
               <button
                 type="button"
                 className="sb-link"
-                onClick={() => go({ kind: "page", repo, page: asked.on.page ?? "" })}
+                onClick={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}
               >
                 Open the page it was asked on
               </button>
@@ -260,7 +262,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               Push and open a pull request
             </Button>
             <Button size="sm" disabled={busy} onClick={() => void finish("merge")}>
-              Merge into {source?.branch ?? "the main checkout"}
+              Merge into {target ?? "the main checkout"}
             </Button>
           </div>
         )}
@@ -334,8 +336,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               <Copy />
               Copy this hunk
             </ContextMenuItem>
-            {asked?.on.page && (
-              <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked.on.page ?? "" })}>
+            {isDocPage(asked?.on.page) && (
+              <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}>
                 <MessageCircleQuestion />
                 Ask about it on its page
               </ContextMenuItem>

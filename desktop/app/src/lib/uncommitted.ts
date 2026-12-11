@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { withPlace } from "./places";
 import { repoPath, useStore } from "./store";
 
 /** A file changed in the checkout and not committed yet. */
@@ -64,36 +65,38 @@ function watch(repo: string, ask: () => void): () => void {
 }
 
 /** Ask the checkout again now (after a save, a commit). */
-export function refreshUncommitted(repo: string) {
-  watchers.get(repo)?.ask();
+export function refreshUncommitted(repo: string, at = "") {
+  watchers.get(`${repo}\0${at}`)?.ask();
 }
 
-/** The repository's uncommitted files, asked when shown and every few
- *  seconds while the window is in front; null until first known. */
-export function useUncommitted(repo: string): Uncommitted | null {
+/** The uncommitted files of the repository, or of another worktree of it
+ *  (`at`), asked when shown and every few seconds while the window is in
+ *  front; null until first known. */
+export function useUncommitted(repo: string, at = ""): Uncommitted | null {
   const { data, call, repos } = useStore();
   const d = data[repo];
   const ready = repos.find((r) => r.path === repo)?.status === "ready";
-  const path = ready ? repoPath(d, "/uncommitted") : null;
-  const now = useSyncExternalStore(subscribe, () => known.get(repo) ?? null);
+  const path = ready ? repoPath(d, withPlace("/uncommitted", at)) : null;
+  const key = `${repo}\0${at}`;
+  const now = useSyncExternalStore(subscribe, () => known.get(key) ?? null);
   useEffect(() => {
     if (!path) return;
     const ask = () => {
-      if (document.visibilityState !== "visible" || asking.has(repo)) return;
-      asking.add(repo);
+      if (document.visibilityState !== "visible" || asking.has(key)) return;
+      asking.add(key);
       call<Uncommitted>(repo, "GET", path)
         .then((u) => {
-          if (JSON.stringify(known.get(repo)) !== JSON.stringify(u)) {
-            known.set(repo, u);
+          if (JSON.stringify(known.get(key)) !== JSON.stringify(u)) {
+            known.set(key, u);
             tell();
           }
         })
         .catch(() => {
           // Not a git checkout, or the service is restarting: no marks.
         })
-        .finally(() => asking.delete(repo));
+        .finally(() => asking.delete(key));
     };
-    return watch(repo, ask);
+    return watch(key, ask);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path]);
   return now;

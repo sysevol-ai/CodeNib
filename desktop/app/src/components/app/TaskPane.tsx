@@ -15,6 +15,7 @@ import {
   GitMerge,
   GitPullRequest,
   MessageSquare,
+  Paperclip,
   PencilLine,
   Square,
   TerminalSquare,
@@ -23,7 +24,7 @@ import {
   X,
   Quote,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +32,7 @@ import { backend, message } from "@/lib/backend";
 import {
   agentName,
   ago,
-  flattenPages,
+  isDocPage,
   mergedNote,
   planWaits,
   taskInput,
@@ -42,6 +43,7 @@ import {
   type Task,
   type TaskEvent,
 } from "@/lib/model";
+import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -80,6 +82,7 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   text: <MessageSquare />,
   result: <CircleCheck />,
   error: <AlertTriangle />,
+  given: <Paperclip />,
   you: <UserRound />,
 };
 
@@ -90,6 +93,7 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   text: "Said",
   result: "Finished",
   error: "Failed",
+  given: "Sent along",
   you: "You",
 };
 
@@ -178,6 +182,7 @@ function stepTarget(e: TaskEvent): string {
 }
 
 function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
+  const docs = (e.pages ?? []).filter((p) => isDocPage(p.id));
   return (
     <li className="tp-event" data-kind={e.kind}>
       <span className="tp-icon" aria-hidden="true">
@@ -188,9 +193,9 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
         {e.path && <span className="mono">{e.path}</span>}
         {e.command && <span className="mono">{e.command}</span>}
         {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
-        {(e.pages ?? []).length > 0 && (
+        {docs.length > 0 && (
           <span className="tp-pages">
-            {(e.pages ?? []).slice(0, 3).map((p) => (
+            {docs.slice(0, 3).map((p) => (
               <button key={p.id} type="button" className="cb-chip" onClick={() => onPage(p.id)}>
                 {p.title}
               </button>
@@ -284,6 +289,8 @@ export function StepList({
     return <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks.</p>;
   }
   const items = groupSteps(events);
+  // What was sent along with the request is not yet a step of the agent's.
+  const started = events.some((e) => e.kind !== "given");
   return (
     <ol
       className={cn("tp-events", className)}
@@ -293,7 +300,21 @@ export function StepList({
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
     >
-      {events.length === 0 && (
+      {items.map((item, i) =>
+        "group" in item ? (
+          <StepGroup
+            key={item.group[0].seq}
+            group={item.group}
+            live={running && i === items.length - 1}
+            onPage={onPage}
+          />
+        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
+          <StepSay key={item.one.seq} e={item.one} />
+        ) : (
+          <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
+        ),
+      )}
+      {!started && (
         <li className="tp-empty">
           {running ? (
             <>
@@ -311,21 +332,7 @@ export function StepList({
           )}
         </li>
       )}
-      {items.map((item, i) =>
-        "group" in item ? (
-          <StepGroup
-            key={item.group[0].seq}
-            group={item.group}
-            live={running && i === items.length - 1}
-            onPage={onPage}
-          />
-        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
-          <StepSay key={item.one.seq} e={item.one} />
-        ) : (
-          <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
-        ),
-      )}
-      {running && items.length > 0 && !("group" in items[items.length - 1]) && (
+      {running && started && !("group" in items[items.length - 1]) && (
         <li className="tp-thinking">Working…</li>
       )}
     </ol>
@@ -459,7 +466,6 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     const t = setTimeout(() => setArmed(false), 4000);
     return () => clearTimeout(t);
   }, [armed]);
-  const source = checkouts[repo]?.find((c) => c.kind === "source");
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   // Like a changes panel: everything the task changed, or only its last turn.
   const hasTurn = !running && !!task?.diff?.turn;
@@ -549,18 +555,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);
+  const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
   const pageTitle =
-    place.kind === "page"
-      ? place.page === "" || place.page === "overview"
-        ? "Overview"
-        : ([...(d?.tree?.docs ?? []), ...flattenPages(d?.tree?.pages ?? [])].find((p) => p.id === place.page)?.title ?? place.page)
-      : "";
+    place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The repository";
   const placeLabel =
-    place.kind === "file" ? `${place.file}${place.line ? `:${place.line}` : ""}` : pageTitle;
-  const openPlace = () =>
     place.kind === "file"
-      ? go({ kind: "files", repo, page: "", file: place.file, line: place.line })
-      : go({ kind: "page", repo, page: place.page });
+      ? `${place.file}${place.line ? `:${place.line}` : ""}${place.at ? ` in ${placeName(place.at)}` : ""}`
+      : pageTitle;
+  const openPlace = () => {
+    if (place.kind === "file")
+      go({ kind: "files", repo, page: "", file: place.file, line: place.line, checkout: checkoutOf(repo, place.at) });
+    else if (place.kind === "page") go({ kind: "page", repo, page: place.page });
+  };
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -974,7 +980,12 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </Button>
             </header>
             <div className="tv-file-body">
-              <FileBeside key={beside.file} repo={repo} path={beside.file} marked={askedLines} mark="is-asked" />
+              <FileBeside
+                key={beside.file}
+                repo={repo}
+                path={beside.file}
+                at={place.kind === "file" ? place.at : undefined}
+                marked={askedLines} mark="is-asked" />
             </div>
           </section>
         )}
@@ -985,15 +996,25 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <dl className="tv-facts">
                 <dt>Where</dt>
                 <dd>
-                  <button
+                  {place.kind === "none" ? placeLabel : <button
                     type="button"
                     className="sb-link tv-where"
                     onClick={showPlace}
                     aria-pressed={place.kind === "file" ? !!beside : undefined}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
-                    {placeLabel}
-                  </button>
+                    {/* A long path breaks after a slash. */}
+                    {placeLabel.split("/").map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && (
+                          <>
+                            /<wbr />
+                          </>
+                        )}
+                        {part}
+                      </Fragment>
+                    ))}
+                  </button>}
                 </dd>
                 <dt>Agent</dt>
                 <dd>
@@ -1116,7 +1137,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 Mark as read
               </Button>
             )}
-            {task.kind === "question" && (
+            {task.kind === "question" && place.kind !== "none" && (
               <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside : undefined}>
                 {place.kind === "file" ? <FileText /> : <BookOpen />}
                 {place.kind === "file" ? (beside ? "Hide the file" : "Show the file") : "Open the page"}
@@ -1167,14 +1188,14 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                     setArmed(false);
                     void act(
                       () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
-                      mergedNote(task, source?.branch),
+                      mergedNote(task, target),
                     );
                   }}
                   aria-live="polite"
                   data-armed={armed ? "yes" : undefined}
                 >
                   <GitMerge />
-                  {armed ? `Click again to merge into ${source?.branch ?? "main"}` : `Merge into ${source?.branch ?? "main checkout"}`}
+                  {armed ? `Click again to merge into ${target ?? "main"}` : `Merge into ${target ?? "main checkout"}`}
                 </Button>
                 <Button
                   size="sm"
@@ -1214,7 +1235,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 size="sm"
                 variant="ghost"
                 onClick={() => go({ kind: "page", repo, page: "", checkout })}
-                title="The Wiki and files of the task's worktree"
+                title="The files of the task's worktree"
               >
                 <BookOpen />
                 Browse its worktree

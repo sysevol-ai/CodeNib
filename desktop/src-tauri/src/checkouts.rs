@@ -998,9 +998,9 @@ mod tests {
 
     #[test]
     fn says_an_ssh_failure_in_plain_words() {
-        let said = plain_ssh("soyorin", "CodeNib did not start on soyorin: Connection closed by UNKNOWN port 65535");
-        assert!(said.starts_with("soyorin is unreachable: the connection was closed"), "{said}");
-        assert!(said.contains("ssh soyorin"));
+        let said = plain_ssh("build-box", "CodeNib did not start on build-box: Connection closed by UNKNOWN port 65535");
+        assert!(said.starts_with("build-box is unreachable: the connection was closed"), "{said}");
+        assert!(said.contains("ssh build-box"));
         assert_eq!(plain_ssh("box", "CodeNib stopped on box: done"), "CodeNib stopped on box: done");
     }
 
@@ -1023,9 +1023,9 @@ mod tests {
 
     #[test]
     fn says_an_old_claude_code_cannot_report_its_sign_in() {
-        // paladin: Claude Code 2.0.76 has no `auth status --json`.
+        // lab-a: Claude Code 2.0.76 has no `auth status --json`.
         let out = "#cn:hello\n#cn:claude\nerror: unknown option '--json'\n#cn:claude-version\n2.0.76 (Claude Code)\n#cn:end\n";
-        let view = read_probe("paladin", None, true, out, "");
+        let view = read_probe("lab-a", None, true, out, "");
         let claude = &view.agents[0];
         assert!(claude.installed && !claude.signed_in);
         assert_eq!(claude.version.as_deref(), Some("2.0.76 (Claude Code)"));
@@ -1033,9 +1033,9 @@ mod tests {
             claude.problem.as_deref(),
             Some("2.0.76 (Claude Code) is too old to report its sign-in; update it")
         );
-        // wolverine: signed in, and nothing to say.
+        // lab-b: signed in, and nothing to say.
         let out = "#cn:hello\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}\n#cn:claude-version\n2.1.337 (Claude Code)\n#cn:end\n";
-        let view = read_probe("wolverine", None, true, out, "");
+        let view = read_probe("lab-b", None, true, out, "");
         assert!(view.agents[0].signed_in && view.agents[0].problem.is_none());
     }
 
