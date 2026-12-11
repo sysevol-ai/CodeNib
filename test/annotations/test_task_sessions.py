@@ -32,8 +32,7 @@ from codenib.annotations.runner import (
 PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
-FAKE_CLAUDE = textwrap.dedent(
-    """
+FAKE_CLAUDE = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -83,12 +82,10 @@ FAKE_CLAUDE = textwrap.dedent(
              "input": structured})
         result["structured_output"] = structured
     emit(result)
-    """
-)
+    """)
 
 # Codex's ``exec --json`` events, canned.
-FAKE_CODEX = textwrap.dedent(
-    """
+FAKE_CODEX = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -125,8 +122,7 @@ FAKE_CODEX = textwrap.dedent(
     emit({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}})
     out = Path(argv[argv.index("--output-last-message") + 1])
     out.write_text(final)
-    """
-)
+    """)
 
 
 def _launcher(tmp_path: Path, name: str, source: str) -> Path:
@@ -250,9 +246,7 @@ def test_the_last_turn_is_shown_apart_from_the_whole_change(
     assert review(git_repo, done.id, turn=True)["hunks"] == []
 
     start_follow_up(git_repo, done.id, "Also note that it was checked.")
-    again = follow_up(
-        git_repo, done.id, "Also note that it was checked.", agent=claude
-    )
+    again = follow_up(git_repo, done.id, "Also note that it was checked.", agent=claude)
 
     assert again.diff.get("turn") is True
     turn = task_patch(git_repo, done.id, turn=True)

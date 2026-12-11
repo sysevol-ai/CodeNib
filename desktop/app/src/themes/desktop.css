@@ -1180,7 +1180,7 @@ button.sb-service:hover {
   position: absolute;
   top: 10px;
   right: 14px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -1923,7 +1923,7 @@ button.sb-service:hover {
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 20px;
   border: 1px solid var(--ink);
   border-radius: 999px;
@@ -1939,7 +1939,7 @@ button.sb-service:hover {
 
 .tp-lost {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -2337,7 +2337,7 @@ button.sb-service:hover {
   background: none;
   color: var(--muted-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -2452,7 +2452,7 @@ button.sb-service:hover {
 .thread-steps-toggle {
   margin-left: auto;
   color: var(--muted-ink);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .thread-steps .tp-events {
@@ -2483,7 +2483,7 @@ button.sb-service:hover {
 
 .thread-steps-quiet {
   color: var(--danger);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 /* Sources: the name keeps its width; a long path gives way, cut at its start
@@ -2530,7 +2530,7 @@ button.sb-service:hover {
   overflow-wrap: anywhere;
 }
 .tp-say-who {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--muted-ink);
 }
@@ -2652,7 +2652,7 @@ button.sb-service:hover {
 }
 .sb-sub .rt-row .mono {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--ink-2);
 }
 .sb-sub .rt-icon {
@@ -2676,7 +2676,7 @@ button.sb-service:hover {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -2726,7 +2726,7 @@ button.sb-service:hover {
   background: var(--hover);
 }
 .add-git {
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--muted-ink);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -2737,7 +2737,7 @@ button.sb-service:hover {
   padding: 8px;
   max-height: 140px;
   overflow: auto;
-  font-size: 11px;
+  font-size: 12.5px;
   white-space: pre-wrap;
   background: var(--hover);
   border-radius: 3px;
@@ -3446,7 +3446,7 @@ button.sb-service:hover {
 
 .tv-files h3 {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -3483,7 +3483,7 @@ button.sb-service:hover {
 .tv-count {
   margin-left: auto;
   flex: none;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .tv-count .is-add {
@@ -3604,7 +3604,7 @@ button.sb-service:hover {
 
 .task-steps-where {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3613,13 +3613,13 @@ button.sb-service:hover {
 
 .note-working .note-watch {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .tp-empty-note {
   display: block;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -3645,7 +3645,7 @@ button.sb-service:hover {
 
 .sb-task-age {
   flex: none;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -3791,7 +3791,7 @@ button.sb-service:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-ink);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .btn-keys {
@@ -3828,7 +3828,7 @@ button.sb-service:hover {
 .shortcuts-group {
   grid-column: 1 / -1;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -3855,7 +3855,7 @@ button.sb-service:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -4030,7 +4030,7 @@ button.sb-service:hover {
 
 /* The editor's own keys, said once where they are used. */
 .fe-hint {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted-ink);
 }
 
@@ -4299,7 +4299,7 @@ mark.match {
   margin-left: auto;
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--warn);
 }
@@ -4414,7 +4414,7 @@ mark.match {
   border-radius: 4px;
   background: var(--nib-soft);
   color: var(--nib);
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 16px;
 }
 
@@ -4434,7 +4434,7 @@ mark.match {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 20px;
 }
 
@@ -4468,7 +4468,7 @@ mark.match {
 
 .unc-docs h3 {
   margin: 6px 8px 0;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -4480,7 +4480,7 @@ mark.match {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-ink);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .rt-git.is-stale {
@@ -4507,7 +4507,7 @@ mark.match {
 .unc-sha {
   flex: none;
   color: var(--muted-ink);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .unc-subject {
@@ -4625,7 +4625,7 @@ mark.match {
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .model-pick:hover {
@@ -4710,7 +4710,7 @@ mark.match {
   align-items: baseline;
   padding: 5px 8px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .tv-run-cmd {
@@ -4737,7 +4737,7 @@ mark.match {
   overflow: auto;
   border-top: 1px solid var(--line);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 18px;
   white-space: pre-wrap;
 }

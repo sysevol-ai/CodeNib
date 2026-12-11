@@ -101,6 +101,7 @@ can check every arrow against the source.
 | Read one now | Open a [ready Wiki](https://demo.codenib.ai/browse) for requests, scikit-learn, sympy, fmt, redis, caddy, gin, hugo and more. No account or API key. |
 | Map a public GitHub repository | Paste its URL on [demo.codenib.ai](https://demo.codenib.ai), or replace `github.com` with `demo.codenib.ai` in the URL. A new Wiki uses your OpenRouter account, with a $0.25–$5 spending limit you set before it starts. |
 | Map your own checkout | Run the Wiki locally, as below. |
+| Work in a Mac app | Download [CodeNib for macOS](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0) (beta, Apple silicon). Read and edit a repository's files and docs, and have your own Claude Code or Codex answer questions and make changes. |
 | Share it | Publish the Wiki, with its source citations, to GitHub Pages: add the [CodeNib Wiki action](https://github.com/marketplace/actions/codenib-wiki) to a workflow. [Pages guide](https://docs.codenib.ai/github_pages/) |
 
 To build a Wiki with the map on your machine:

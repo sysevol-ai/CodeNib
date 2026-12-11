@@ -4,8 +4,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import codenib.web.app as web_app
-from codenib.web.uncommitted import (UncommittedError, branch_changes, changes,
-                                     default_branch, status)
+from codenib.web.uncommitted import (
+    UncommittedError,
+    branch_changes,
+    changes,
+    default_branch,
+    status,
+)
 
 
 def _git(repo, *args):

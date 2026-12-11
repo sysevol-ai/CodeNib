@@ -97,6 +97,19 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   you: "You",
 };
 
+/** Pages of steps read back to back before the list waits for its timer: a
+ *  long finished task arrives whole at once, not a page per tick. */
+const CATCH_UP = 40;
+
+interface EventsPage {
+  events: TaskEvent[];
+  done: boolean;
+  /** The `after` to ask with next (newer CodeNib). */
+  next?: number;
+  /** The page stopped short; ask again at once (newer CodeNib). */
+  more?: boolean;
+}
+
 /** A task's steps, polled while it runs: what the agent read, edited, ran. */
 export function useTaskEvents(repo: string, taskId: string | undefined) {
   const { data, call } = useStore();
@@ -107,26 +120,44 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   const [events, setEvents] = useState<TaskEvent[]>([]);
   const [missing, setMissing] = useState(false);
   const last = useRef(0);
+  const polling = useRef(false);
+  const generation = useRef(0);
 
   const poll = useCallback(async () => {
-    if (!base) return;
+    // One request at a time: over SSH a reply can take longer than the
+    // timer, and two polls from the same cursor showed steps twice.
+    if (!base || polling.current) return;
+    polling.current = true;
+    const mine = generation.current;
     try {
-      const r = await call<{ events: TaskEvent[]; done: boolean }>(repo, "GET", `${base}/events?after=${last.current}`);
-      if (r.events.length) {
-        last.current = r.events[r.events.length - 1].seq;
-        setEvents((all) => [...all, ...r.events].slice(-400));
+      for (let page = 0; page < CATCH_UP; page++) {
+        const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}`);
+        if (generation.current !== mine) return; // another task is shown now
+        const fresh = r.events.filter((e) => e.seq > last.current);
+        const tail = r.events.length ? r.events[r.events.length - 1].seq : last.current;
+        last.current = Math.max(last.current, r.next ?? tail);
+        if (fresh.length) setEvents((all) => [...all, ...fresh]);
+        setMissing(false);
+        // An older CodeNib sends no `more`; a full page meant there was.
+        if (!(r.more ?? r.events.length >= 500)) break;
       }
-      setMissing(false);
-    } catch {
-      // An older CodeNib keeps no events; the pane still offers the rest.
-      setMissing(true);
+    } catch (e) {
+      // An older CodeNib keeps no events; anything else is a lost
+      // connection, which the next tick retries from the same step.
+      if (generation.current === mine && /HTTP 404/.test(message(e))) setMissing(true);
+    } finally {
+      if (generation.current === mine) polling.current = false;
     }
   }, [base, call, repo]);
 
   useEffect(() => {
+    // Before the poll effect below, so a new task starts from its first step.
+    generation.current += 1;
+    polling.current = false;
     last.current = 0;
     setEvents([]);
-  }, [taskId]);
+    setMissing(false);
+  }, [repo, taskId]);
 
   useEffect(() => {
     void poll();

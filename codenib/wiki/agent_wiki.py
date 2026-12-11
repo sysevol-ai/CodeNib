@@ -10311,9 +10311,7 @@ class AgentWiki:
         if runner is not None:
             answer = runner(prompt, repo_dir)
         else:
-            answer = self._read_repo(
-                prompt, repo_dir, json_schema=ARCHITECTURE_SCHEMA
-            )
+            answer = self._read_repo(prompt, repo_dir, json_schema=ARCHITECTURE_SCHEMA)
         spec = answer.get("structured")
         if not isinstance(spec, dict):
             text = str(answer.get("text") or "")
@@ -10445,8 +10443,7 @@ class AgentWiki:
             try:
                 model_calls += 1
                 again = str(
-                    ask(revise_prompt(text, problems, repo), repo_dir).get("text")
-                    or ""
+                    ask(revise_prompt(text, problems, repo), repo_dir).get("text") or ""
                 )
                 rewritten = resolve_citations(again, line_count) if again else None
                 if rewritten and rewritten.citations:

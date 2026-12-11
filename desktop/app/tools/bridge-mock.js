@@ -99,20 +99,14 @@
     install_on_host: () => null,
     // Folders on a host, as the listing script would answer: the subfolders
     // of the typed path's parent whose names start with its last part.
-    host_folders: ({ typed }) => {
+    list_host_folders: ({ dir }) => {
       const tree = window.__MOCK_FOLDERS__ || { home: "/home/dev", folders: [], git: [] };
-      let t = typed || "~";
-      if (t === "~") t = `${tree.home}/`;
-      else if (t.startsWith("~/")) t = `${tree.home}/${t.slice(2)}`;
-      else if (!t.startsWith("/")) t = `${tree.home}/${t}`;
-      const base = t.slice(0, t.lastIndexOf("/") + 1);
-      const part = t.slice(t.lastIndexOf("/") + 1);
-      const folders = tree.folders
-        .filter((f) => f.startsWith(base) && !f.slice(base.length).includes("/"))
-        .filter((f) => f.slice(base.length).startsWith(part) && (part.startsWith(".") || !f.slice(base.length).startsWith(".")))
-        .sort()
-        .map((f) => ({ path: f, git: tree.git.includes(f) }));
-      return { home: tree.home, base, folders, more: false };
+      const at = !dir || dir === "~" ? tree.home : dir.replace(/^~\//, `${tree.home}/`);
+      const entries = tree.folders
+        .filter((f) => f.startsWith(`${at}/`) && !f.slice(at.length + 1).includes("/"))
+        .map((f) => [f.slice(at.length + 1), tree.git.includes(f)]);
+      if (tree.git.includes(at)) entries.push([".git", false]);
+      return { dir: at, entries };
     },
     setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true, herdr: window.__MOCK_HERDR__ ?? "/opt/homebrew/bin/herdr" }),
     open_in_herdr: () => null,

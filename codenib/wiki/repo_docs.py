@@ -130,11 +130,23 @@ _HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 _LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
 _IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
-_DARK_SOURCE = re.compile(r"<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>", re.IGNORECASE)
+_DARK_SOURCE = re.compile(
+    r"<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>", re.IGNORECASE
+)
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 #: Pictures a page shows from the repository, by file suffix.
-IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp", ".ico")
+IMAGE_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".avif",
+    ".bmp",
+    ".ico",
+)
 _ADMONITION = re.compile(r'^(\s*)(!!!|\?\?\?\+?)\s+(\w+)(?:\s+"([^"]*)")?\s*$')
 
 
@@ -510,11 +522,15 @@ def _resolve(base: str, target: str) -> Optional[str]:
 
 
 def _attr(tag: str, name: str) -> str:
-    found = re.search(rf"\b{name}\s*=\s*([\"'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL)
+    found = re.search(
+        rf"\b{name}\s*=\s*([\"'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL
+    )
     return found.group(2).strip() if found else ""
 
 
-def _image(alt: str, src: str, path: str, *, dark: str = "", width: str = "", height: str = "") -> str:
+def _image(
+    alt: str, src: str, path: str, *, dark: str = "", width: str = "", height: str = ""
+) -> str:
     """A picture as Markdown: remote ones as they are (the window shows only
     their words), a repository file as a ``?img=`` link, else nothing."""
 
@@ -566,7 +582,11 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
         def link(match: re.Match) -> str:
             image, label, target = match.groups()
             if image:
-                return match.group(0) if target.startswith("?img=") else _image(label, target, path)
+                return (
+                    match.group(0)
+                    if target.startswith("?img=")
+                    else _image(label, target, path)
+                )
             if _SCHEME.match(target):
                 return match.group(0)
             resolved = _resolve(path, target)

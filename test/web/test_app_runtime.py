@@ -2884,8 +2884,17 @@ def test_files_image_and_markdown_read_from_the_checkout(monkeypatch, tmp_path):
 
     image = client.get("/api/repos/r/files/image", params={"path": "docs/a.png"})
     assert image.status_code == 200
-    assert image.json() == {"path": "docs/a.png", "type": "image/png", "data": "iVBORw=="}
-    assert client.get("/api/repos/r/files/image", params={"path": "ROADMAP.md"}).status_code == 400
+    assert image.json() == {
+        "path": "docs/a.png",
+        "type": "image/png",
+        "data": "iVBORw==",
+    }
+    assert (
+        client.get(
+            "/api/repos/r/files/image", params={"path": "ROADMAP.md"}
+        ).status_code
+        == 400
+    )
 
     page = client.get("/api/repos/r/files/markdown", params={"path": "ROADMAP.md"})
     assert page.status_code == 200
