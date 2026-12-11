@@ -183,3 +183,14 @@ def test_injected_memory_is_not_read_back_as_a_session(memory_repo):
     built = build_index(memory_repo.repo, extra_sessions=[memory_repo.sessions])
     echo = next(s for s in built.sessions if s.id == "echo")
     assert "MAX_ATTEMPTS" not in echo.text
+
+
+def test_a_commit_read_before_is_not_read_again(memory_repo, monkeypatch):
+    from codenib.memory import history
+
+    first = read_history(memory_repo.repo)
+    monkeypatch.setattr(
+        history, "_diff_of", lambda root, sha: pytest.fail(f"read {sha} again")
+    )
+    again = read_history(memory_repo.repo, known=first)
+    assert [c.to_json() for c in again] == [c.to_json() for c in first]

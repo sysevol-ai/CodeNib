@@ -25,7 +25,15 @@ from typing import Any, Optional
 
 from ..work.git import toplevel
 from . import DEFAULT_COMMITS
-from .index import MemoryIndex, build_index, index_dir, is_stale, load_index, save_index
+from .index import (
+    MemoryIndex,
+    build_index,
+    index_dir,
+    is_stale,
+    load_index,
+    nearest_index,
+    save_index,
+)
 from .recall import file_anchors, recall, render, task_anchors
 from .sessions import tool_paths
 from .symbols import Anchors
@@ -36,6 +44,9 @@ SHELL_TOOLS = ("Bash", "shell", "exec_command")
 #: Above this, a tool output's records would crowd out the work itself.
 FILE_BUDGET = 6_000
 _LOCK_TIMEOUT = 120
+#: Set to 1 by a program that keeps the repository's index itself: hooks then
+#: read the nearest index and never build one.
+READ_ONLY_ENV = "CODENIB_MEMORY_READ_ONLY"
 
 
 def _state_path(root: Path, session: str) -> Optional[Path]:
@@ -89,13 +100,14 @@ def ensure_index(cwd: Path | str, *, refresh: bool = True) -> Optional[MemoryInd
             index = load_index(root)  # another hook may have just built it
             if index is not None and not is_stale(index):
                 return index
-            sources = index.sources if index is not None else {}
+            previous = index or nearest_index(root)
+            sources = previous.sources if previous is not None else {}
             commits = sources.get("commits")
             index = build_index(
                 root,
                 extra_sessions=sources.get("extra") or [],
                 commits=DEFAULT_COMMITS if commits is None else commits,
-                previous=index,
+                previous=previous,
             )
             save_index(index)
             return index
@@ -114,7 +126,13 @@ def _own(session: str, index: Optional[MemoryIndex] = None) -> set[str]:
     return own
 
 
+def _read_only() -> bool:
+    return os.environ.get(READ_ONLY_ENV, "").strip() == "1"
+
+
 def session_start(payload: dict[str, Any]) -> tuple[str, str]:
+    if _read_only():
+        return "", "memory: index kept elsewhere"
     index = ensure_index(str(payload.get("cwd") or os.getcwd()))
     if index is None:
         return "", "memory: no repository"
@@ -124,7 +142,9 @@ def session_start(payload: dict[str, Any]) -> tuple[str, str]:
 def prompt(payload: dict[str, Any]) -> tuple[str, str]:
     cwd = str(payload.get("cwd") or os.getcwd())
     # SessionStart refreshed it; build it here only if it was never built
-    index = ensure_index(cwd, refresh=False) or ensure_index(cwd)
+    index = nearest_index(cwd)
+    if index is None and not _read_only():
+        index = ensure_index(cwd)
     if index is None:
         return "", "memory: no index"
     session = str(payload.get("session_id") or "")
@@ -170,7 +190,9 @@ def post_tool(payload: dict[str, Any]) -> tuple[str, str]:
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):
         return "", "memory: no tool input"
-    index = ensure_index(str(payload.get("cwd") or os.getcwd()), refresh=False)
+    # Never built here: an agent waits for this after every tool call, and a
+    # large repository takes longer than the hook is given.
+    index = nearest_index(str(payload.get("cwd") or os.getcwd()))
     if index is None:
         return "", "memory: no index"
     files = _tool_files(index, tool, tool_input)
