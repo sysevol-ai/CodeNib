@@ -184,10 +184,13 @@ numbers equal to that record. The whole list is in the page;
 `assets/demos/guard-figure.js` only draws the lines and reveals what is already
 there, and does nothing for reduced motion.
 
-The thread figure is a worked example with stated numbers, six pieces of 1,000
-tokens, and says so; the same test checks that its rows and totals add up.
-`assets/demos/thread-read.js` draws its points. Keep the measured savings next
-to it, not in it.
+The thread figure is one recorded run: Claude Code taking over a Caddy pull
+request, with `gh` and with the `codenib threads` context.
+`assets/demos/thread-caddy-8024.json` has every turn's tokens and calls, and
+says how it was recorded; the same test keeps the figure equal to it, and the
+thread article's first figure is drawn from it.
+`assets/demos/thread-read.js` draws the points. Keep the savings measured over
+many tasks next to the figure: one run is not a result.
 
 The README and docs still use the rendered video. With the Web dev dependencies,
 Playwright Chromium and ffmpeg installed, regenerate the GIF, WebM, MP4 and poster
