@@ -17,10 +17,10 @@ directory asks for. Render it again when the icon changes.
 `codenib_wiki.png` is the release Quickstart screenshot generated from the
 default static Wiki over a clean CodeNib checkout.
 
-`readme/` holds the images on the repository README. The two `wiki-*`
-screenshots come from the hosted demo at a 1440×900 viewport (2× scale),
-downscaled to 1760 px wide and reduced to a 256-color palette. The SVG figures
-are drawn by `scripts/render_readme_figures.py`, once for each GitHub theme;
-the rules they follow are in `AGENTS.md` under "Figures and Images".
+`readme/` holds the images on the repository README. The `wiki-*` images are
+captured from the hosted demo by `web/scripts/capture-readme.mjs`; run it again
+when the Wiki's map or Overview changes. The SVG figures are drawn by
+`scripts/render_readme_figures.py`, once for each GitHub theme; the rules they
+follow are in `AGENTS.md` under "Figures and Images".
 
 Update a canonical file, sync its mirrors, then run the check before committing.

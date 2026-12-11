@@ -138,8 +138,9 @@ try {
           assert.ok(Math.abs(before.y - after.y) < 1, `${scenario}: a late visual displaced readable prose`);
           if (overview) {
             await page.getByRole("button", { name: "Retry map" }).click();
-            // Wide windows show the map beside the reader; narrow ones keep the poster.
-            await page.locator(width >= 1200 ? ".wiki-graph .wg-edge.is-references" : ".repo-poster").first().waitFor();
+            // Wide windows show the map beside the reader, drawn as points
+            // once it records symbols; narrow ones keep the poster.
+            await page.locator(width >= 1200 ? ".wiki-field-pane canvas" : ".repo-poster").first().waitFor();
           }
         }
         if (stalled) await page.clock.runFor(250);

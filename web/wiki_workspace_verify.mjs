@@ -63,7 +63,14 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(`${base}/example__map?p=sessions`);
+
+  // A map that records symbols opens as points; the graph drawing is one click away.
+  await page.waitForSelector(".wiki-field-pane canvas");
+  assert.equal(await page.getByRole("button", { name: "Points" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".wg-node").count(), 0);
+  await page.getByRole("button", { name: "Graph" }).click();
   await page.waitForSelector(".wiki-graph .wg-node");
+  assert.equal(await page.getByRole("button", { name: "Graph" }).getAttribute("aria-pressed"), "true");
 
   // Layout: the map and reader fill the window, and every page but Overview is a node.
   assert.equal(await page.locator(".wiki-grid.is-workspace").count(), 1);

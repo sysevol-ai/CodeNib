@@ -5670,7 +5670,11 @@ a.codepanel-name:hover {
 .browse-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .browse-tabs a { padding: 9px 14px; color: var(--text-secondary); border-radius: var(--radius-md); font-size: var(--fs-small); }
 .browse-tabs a[aria-current="page"] { color: var(--accent); background: var(--accent-subtle); font-weight: var(--fw-strong); }
-.landing-catalog > .repo-grid { max-width: none; padding: 0; margin-top: 22px; }
+/* The catalog's grid runs the full width of the section, edge to edge with
+   its heading. On the home it sits in .catalog-list, which adds no box. */
+.catalog-list { display: contents; }
+.landing-catalog > .repo-grid,
+.landing-catalog > .catalog-list > .repo-grid { max-width: none; padding: 0; margin-top: 22px; }
 .wiki-continue { margin-bottom: 36px; }
 .wiki-continue .repo-card { min-height: 142px; }
 .wiki-community-label { color: var(--accent); }
@@ -5883,6 +5887,61 @@ a.codepanel-name:hover {
 .home-entry .browse-entry {
   margin-top: 6px;
   color: var(--h-accent);
+}
+/* The live map is a field of points spanning the whole stage, as on
+   codenib.ai: the canvas runs edge to edge behind the intro, and the areas
+   sit in the right column of the same split. */
+.home-hero.has-field {
+  position: static;
+  min-height: clamp(560px, calc(100svh - 64px - clamp(80px, 8.5vw, 128px)), 780px);
+}
+.home-hero.has-field .home-hero-intro {
+  position: relative;
+  z-index: 1;
+  justify-content: center;
+  gap: 48px;
+}
+/* A soft dark ground under the copy, so points drifting left never sit
+   behind the words. */
+.home-hero.has-field .home-hero-intro::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -40px -60px;
+  background: radial-gradient(closest-side, rgba(18, 19, 21, 0.72), rgba(18, 19, 21, 0));
+  pointer-events: none;
+}
+.home-stage .nf.is-hero .nf-grid {
+  max-width: none;
+  padding: clamp(32px, 4vw, 56px) var(--wiki-gutter) clamp(48px, 4.5vw, 72px);
+  column-gap: clamp(32px, 4.5vw, 72px);
+}
+@media (min-width: 1600px) {
+  .landing .home-stage .nf.is-hero .nf-grid {
+    padding-inline: var(--home-edge);
+  }
+}
+/* One column: the field follows the intro, still edge to edge. */
+@media (max-width: 1000px) {
+  .home-hero.has-field {
+    min-height: 0;
+  }
+  .home-stage .nf.is-hero {
+    position: relative;
+    inset: auto;
+    height: 640px;
+    margin-inline: calc(-1 * var(--wiki-gutter));
+  }
+  .home-stage .nf.is-hero .nf-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px var(--wiki-gutter) 16px;
+  }
+  .home-stage .nf.is-hero .nf-region {
+    grid-column: 1;
+  }
+  .home-stage .nf.is-hero .nf-stage {
+    margin-top: 14px;
+  }
 }
 .home-map-placeholder {
   display: grid;
