@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -60,7 +62,8 @@ FAKE_CLAUDE = textwrap.dedent("""
          "input": {"file_path": os.path.join(cwd, "calc.py")}},
         {"type": "tool_use", "id": "2", "name": "Grep",
          "input": {"pattern": "def add"}})
-    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+    asked = re.search(r"How does add work", prompt)
+    if os.environ.get("CODENIB_TASK_EDIT") == "1" and not asked:
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# checked" + chr(10))
@@ -338,6 +341,70 @@ def test_follow_ups_are_refused_when_they_cannot_continue(
         start_follow_up(git_repo, done.id, "and?")
 
 
+def _request(repo: Path, agent, text: str):
+    asked = AnnotationStore(repo).create(
+        kind="request", text=text, on={"path": "calc.py"}
+    )
+    task = dispatch(repo, [asked.id])
+    done = run_task(repo, task.id, agent=agent, page_lookup=lambda _id: dict(PAGE))
+    return asked, done
+
+
+def test_a_request_that_changes_code_waits_for_review(git_repo: Path, claude) -> None:
+    asked, task = _request(git_repo, claude, "Fix the sign in add")
+    assert (task.kind, task.status) == ("change", "needs_review")
+    store = AnnotationStore(git_repo)
+    assert store.get(asked.id).status == "needs_review"
+    assert store.get(task.results[0]).kind == "summary"
+    assert Path(task.worktree).is_dir()
+
+
+def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
+    git_repo: Path, claude
+) -> None:
+    (git_repo / "calc.py").write_text("def add(a, b):\n    return b - a\n")
+    asked, task = _request(git_repo, claude, "How does add work?")
+    store = AnnotationStore(git_repo)
+    assert task.status == "done"
+    assert store.get(asked.id).status == "answered"
+    assert store.get(task.results[0]).kind == "answer"
+    assert (task.worktree, task.branch) == ("", "")
+    assert _worktrees(git_repo) == 1
+    prompt = _calls()[-1]["prompt"]
+    assert "Their message:\nHow does add work?" in prompt
+    # The worktree starts from the commit; the edit they see is told instead.
+    assert "+    return b - a" in prompt
+
+    # A question on it goes on in the same session and leaves nothing either.
+    start_follow_up(git_repo, task.id, "How does add work with strings?")
+    task = follow_up(git_repo, task.id, "How does add work with strings?", agent=claude)
+    assert (task.status, task.worktree) == ("done", "")
+    first, second = _calls()
+    assert first["cwd"] == second["cwd"]
+    assert "--resume" in second["argv"]
+
+    # And one that asks for a change makes it there.
+    start_follow_up(git_repo, task.id, "Now fix it")
+    task = follow_up(git_repo, task.id, "Now fix it", agent=claude)
+    assert task.status == "needs_review"
+    assert store.get(asked.id).status == "needs_review"
+    assert Path(task.worktree).is_dir()
+
+
+def _calls():
+    return json.loads(Path(os.environ["FAKE_CLAUDE_LOG"]).read_text())
+
+
+def _worktrees(repo: Path) -> int:
+    listed = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return len(listed.splitlines())
+
+
 def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> None:
     done, _ = _change(git_repo, codex)
 
@@ -367,7 +434,7 @@ def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> N
     assert argv[-2:] == ["th-1", "-"]
     assert "--output-schema" not in argv
     assert resumed["cwd"] == done.worktree
-    assert resumed["prompt"].startswith("The person reviewing your change")
+    assert resumed["prompt"].startswith("The person you are working for")
     # The last words are the result; they are not repeated as text.
     assert [(e["kind"], e.get("text")) for e in _events(git_repo, done.id)][-3:] == [
         ("edit", None),

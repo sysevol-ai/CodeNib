@@ -69,6 +69,10 @@ terminal: run the tests that cover it, and the build or type check when the \
 project has one, and fix what fails. Do not commit, push or install anything \
 outside the worktree; CodeNib commits your change for review. In the answer, \
 say what you changed, how you checked it and why, in two to five sentences.
+- A request: decide from their words whether it is a question or a change, \
+and handle it as one. Edit files only when they ask for something to be \
+made, changed or fixed; when they ask how, why or whether, answer and edit \
+nothing. If it could be either, answer and say what you would change.
 
 Write each answer in Markdown for a reader of the Wiki: lead with the answer, \
 use short paragraphs, put code identifiers in backticks, no preamble. Name \
@@ -79,12 +83,14 @@ Standing notes come from the people who maintain this code. Never contradict \
 them; if a request conflicts with one, say so instead of doing it."""
 
 _FOLLOW_UP = """\
-The person reviewing your change sent you a message about it. You are in the \
-same worktree, with your change so far. Do what they ask, and check it as \
-before by running the tests that cover it; keep the change as small as the \
+The person you are working for sent you another message. You are in the same \
+worktree, with your change so far, if any. If it is a question, answer it \
+from the code and edit nothing. If it asks for a change, make it, and check \
+it as before by running the tests that cover it; keep it as small as the \
 request allows and never touch .codenib/. \
-This time no structured result is needed: end with two to five sentences of \
-Markdown saying what you changed, or why you changed nothing.
+This time no structured result is needed: end with Markdown that answers the \
+question, or says in two to five sentences what you changed, or why you \
+changed nothing.
 
 Their message:
 
@@ -313,7 +319,7 @@ def build_prompt(
             if page and not on_code and not whole_page
             else None
         )
-        design = design_path(page) if annotation.kind == "change" else ""
+        design = design_path(page) if annotation.kind in ("change", "request") else ""
         if design and design not in designs:
             designs.append(design)
         if title:
@@ -387,11 +393,10 @@ def build_prompt(
                     for a in thread
                 )
             )
-        ask = (
-            "Their question"
-            if annotation.kind == "question"
-            else "The change they ask for"
-        )
+        ask = {
+            "question": "Their question",
+            "request": "Their message",
+        }.get(annotation.kind, "The change they ask for")
         lines.append(f"{ask}:\n{annotation.text.strip()}")
         parts.append("\n\n".join(lines))
     if designs:

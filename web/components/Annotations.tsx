@@ -48,6 +48,7 @@ import "./Annotations.css";
 const KIND_LABEL: Record<string, string> = {
   question: "Question",
   change: "Change request",
+  request: "Request",
   note: "Note",
   answer: "Answer",
   summary: "Change made",

@@ -208,7 +208,7 @@ def _files(cwd: Path, annotations: Sequence[Annotation]) -> List[Tuple[str, str]
             lines.pop()
         spans = _spans(path, text)
         parts = [f"## The file {path}", f"{len(lines)} lines."]
-        question = all(a.kind == "question" for a in on)
+        question = all(a.kind in ("question", "request") for a in on)
         whole = question and 0 < len(text) <= MAX_FILE_CHARS
         if whole:
             parts.append(
