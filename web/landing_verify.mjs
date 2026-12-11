@@ -37,9 +37,10 @@ try {
     await page.goto(base, { waitUntil: "networkidle" });
     const explorer = page.locator("codenib-explorer");
     await explorer.locator(".node").first().waitFor();
-    // The interactive map replaces its stand-in, and draws from bundled data.
-    await page.locator("#codenib-hero-map .wg-node").first().waitFor();
-    assert.equal(await page.locator("#codenib-hero-map .stage-map-preview").count(), 0);
+    // The point field replaces its stand-in, and draws from bundled data.
+    await page.locator("#codenib-hero-field .nf-canvas").waitFor();
+    await page.locator("#codenib-hero-field .nf-area:not(.is-hidden)").first().waitFor();
+    assert.equal(await page.locator("#codenib-hero-field .stage-map-preview").count(), 0);
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.title(), "CodeNib: Understand Unfamiliar Code with Evidence.");
     assert.equal(await page.locator(".stage-ctas .btn-primary").count(), 1);
@@ -53,26 +54,28 @@ try {
     const heading = await page.locator(".example-band .section-head").boundingBox();
     assert.ok(questions.y - (heading.y + heading.height) < 48, "no gap between the heading and the questions");
     if (width > 860) {
-      const map = await page.locator("#codenib-hero-map").boundingBox();
+      // The canvas spans the hero; the areas sit in the right column, beside the copy.
+      const map = await page.locator("#codenib-hero-field .nf-stage").boundingBox();
       assert.ok(map.y + map.height <= 900, "the map must be visible in the desktop hero");
       assert.ok(card.x < map.x && card.width > map.width, "the example fills the page, not one column");
       const copy = await page.locator(".stage-copy").boundingBox();
-      assert.ok(Math.abs((copy.y - map.y) - (map.y + map.height - copy.y - copy.height)) < 2, "the hero copy sits level with the map");
+      assert.ok(copy.x + copy.width <= map.x, "the hero copy stays clear of the map's areas");
+      assert.ok(copy.y > map.y && copy.y + copy.height < map.y + map.height, "the hero copy sits beside the map");
     } else {
-      const map = await page.locator("#codenib-hero-map").boundingBox();
+      const map = await page.locator("#codenib-hero-field").boundingBox();
       assert.ok(map.y < 620, "the map should follow a compact mobile introduction");
       assert.ok(card.y > map.y + map.height, "the example follows the map");
     }
     // One repository selector, and every map label keeps its whole name.
     assert.equal(await page.locator(".stage-ready").count(), 0);
     assert.equal(await page.locator('.stage a[href$="/browse"]').count(), 1);
-    for (const tab of await page.locator(".home-map-tab").all()) {
+    for (const tab of await page.locator("#codenib-hero-field .nf-tab").all()) {
       await tab.click();
-      await page.locator("#codenib-hero-map .wg-label").first().waitFor();
-      const labels = await page.locator("#codenib-hero-map .wg-label").allTextContents();
+      await page.locator("#codenib-hero-field .nf-area:not(.is-hidden)").first().waitFor();
+      const labels = await page.locator("#codenib-hero-field .nf-area").allTextContents();
       assert.ok(labels.length && labels.every(label => !label.includes("…")), "map labels must not be cut");
     }
-    await page.locator(".home-map-tab").first().click();
+    await page.locator("#codenib-hero-field .nf-tab").first().click();
     // Every language has its own icon, and the heading counts them. The strip's
     // second copy exists only to make the loop seamless.
     const languages = page.locator('.lang-list:not([aria-hidden="true"]) .lang-item');
@@ -81,10 +84,12 @@ try {
     for (const href of await languages.locator("use").evaluateAll(uses => uses.map(use => use.getAttribute("href")))) {
       assert.equal(await page.locator(href).count(), 1, `${href} must exist`);
     }
-    // The recorded session replaces the video, in full for reduced motion.
+    // The agent and thread figures are in the page, in full for reduced motion.
     assert.equal(await page.locator("video").count(), 0);
-    assert.ok(await page.locator(".replay-log .line").first().isVisible());
-    assert.ok(await page.locator(".replay-log .line.stats").count() === 1);
+    assert.equal(await page.locator("[data-guard] .guard-set li").count(), 10);
+    assert.ok(await page.locator("[data-guard] li.is-fail").isVisible());
+    assert.equal(await page.locator("[data-thread-read] canvas.read-dots").count(), 2);
+    assert.match(await page.locator("[data-thread-read]").innerText(), /21,000[\s\S]*6,000/);
     // One dark family: no section inverts to a light background.
     const lightest = await page.evaluate(() => Math.max(...[...document.querySelectorAll("main section, .cta-block")].map(section => {
       const [red, green, blue, alpha = 1] = getComputedStyle(section).backgroundColor.match(/[\d.]+/g).map(Number);
@@ -202,29 +207,29 @@ try {
     await context.close();
   }
 
-  // The replay plays once it is reached, can be stopped, and can jump to a step.
+  // The figures play once they are reached and can be stopped.
   // The strip moves until it is stopped.
   const moving = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   moving.setDefaultTimeout(10000);
   const player = await moving.newPage();
   await player.goto(base, { waitUntil: "networkidle" });
-  const replay = player.locator("[data-replay]");
-  assert.equal(await player.locator(".replay-log .line.is-on").count(), 0, "the replay waits to be reached");
-  await replay.scrollIntoViewIfNeeded();
-  await player.locator(".replay-log .line.is-on").first().waitFor();
-  await player.locator(".replay-toggle").click();
-  assert.equal(await player.locator(".replay-toggle").innerText(), "Play");
-  const stopped = await player.locator(".replay-log .line.is-on").count();
+  const guard = player.locator("[data-guard]");
+  assert.equal(await guard.locator("li.is-reached").count(), 0, "the guard figure waits to be reached");
+  await guard.scrollIntoViewIfNeeded();
+  await guard.locator("li.is-reached").first().waitFor();
+  await guard.locator(".replay-toggle").click();
+  assert.equal(await guard.locator(".replay-toggle").innerText(), "Play");
+  const stopped = await guard.locator("li.is-reached").count();
   await player.waitForTimeout(1500);
-  assert.equal(await player.locator(".replay-log .line.is-on").count(), stopped, "pause must stop the replay");
-  await player.locator('[data-seek="2"]').click();
-  await player.locator(".replay-toggle", { hasText: "Replay" }).waitFor({ timeout: 20000 });
-  assert.equal(await player.locator(".replay-log .line:not(.is-on)").count(), 0, "the session must finish");
-  assert.equal(await player.locator(".g-item:not(.is-on)").count(), 0, "the whole graph must be drawn");
-  const logBox = await player.locator(".replay-log").evaluate(log => log.scrollHeight - log.scrollTop - log.clientHeight);
-  assert.ok(logBox < 2, "the transcript follows its last line");
-  await player.locator(".replay-toggle").click();
-  assert.equal(await player.locator(".replay-toggle").innerText(), "Pause");
+  assert.equal(await guard.locator("li.is-reached").count(), stopped, "pause must stop the figure");
+  await guard.locator(".replay-toggle").click();
+  await guard.locator(".replay-toggle", { hasText: "Replay" }).waitFor({ timeout: 20000 });
+  assert.equal(await guard.locator("li:not(.is-reached)").count(), 0, "every listed test must be reached");
+  assert.equal(await guard.locator("li.is-fail.has-result").count(), 1);
+  const reading = player.locator("[data-thread-read]");
+  await reading.scrollIntoViewIfNeeded();
+  await player.locator("[data-thread-read].is-done").waitFor({ timeout: 20000 });
+  assert.deepEqual(await reading.locator("[data-total]").allInnerTexts(), ["21,000", "6,000"]);
   const strip = player.locator(".lang-track");
   assert.notEqual(await strip.evaluate(track => getComputedStyle(track).animationName), "none");
   await player.locator(".lang-toggle").click();

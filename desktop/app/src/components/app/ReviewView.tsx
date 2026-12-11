@@ -1,3 +1,4 @@
+import { markReviewed } from "@/lib/reviewed";
 import { Check, Copy, MessageCircleQuestion, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -12,14 +13,15 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
-import { agentName, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CodeLine } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
 
-interface Hunk {
+export interface Hunk {
   id: string;
   path: string;
   header: string;
@@ -40,14 +42,71 @@ function numbered(header: string, lines: string[]) {
   });
 }
 
+export interface DiffLine {
+  path: string;
+  /** The line's number on the new side; empty for a removed line. */
+  n: string;
+  sign: string;
+  text: string;
+}
+
+/** One hunk as a diff, numbered on the new side. With onLine, a line's
+ *  number is a button that comments on that line. */
+export function HunkDiff({
+  hunk,
+  onLine,
+}: {
+  hunk: Pick<Hunk, "header" | "lines" | "path">;
+  onLine?: (line: DiffLine) => void;
+}) {
+  return (
+    <pre className="diff">
+      <code>
+        <span className="diff-row is-meta">
+          <span className="diff-n" aria-hidden="true" />
+          <span className="diff-sign" aria-hidden="true" />
+          <span className="diff-t">{hunk.header}</span>
+        </span>
+        {numbered(hunk.header, hunk.lines).map((l, i) => (
+          <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
+            {onLine ? (
+              <button
+                type="button"
+                className="diff-n diff-n-pick"
+                title={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
+                aria-label={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
+                onClick={() => onLine({ path: hunk.path, ...l })}
+              >
+                {l.n}
+              </button>
+            ) : (
+              <span className="diff-n" aria-hidden="true">
+                {l.n}
+              </span>
+            )}
+            <span className="diff-sign" aria-hidden="true">
+              {l.sign === " " ? "" : l.sign}
+            </span>
+            <span className="diff-t">
+              <CodeLine text={l.text} lang={hunk.path} />
+            </span>
+          </span>
+        ))}
+      </code>
+    </pre>
+  );
+}
+
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
 export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts } = useStore();
+  const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts, restart } = useStore();
   const d = data[repo];
   const [hunks, setHunks] = useState<Hunk[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const annotations = d?.notes?.annotations ?? [];
+  // Opening the review makes merging the task's main action.
+  useEffect(() => markReviewed(taskId), [taskId]);
   const task = d?.notes?.tasks.find((t) => t.id === taskId);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
   const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);
@@ -88,7 +147,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   );
 
   const worktree = checkouts[repo]?.find((c) => c.task && c.task === taskId.toUpperCase());
-  const source = checkouts[repo]?.find((c) => c.kind === "source");
+  const target = mergeTarget(repo, asked?.on.at, checkouts[repo]);
   // The whole change at once: merged on its branch, or pushed for review.
   const finish = useCallback(
     async (mode: "merge" | "pull_request") => {
@@ -97,15 +156,23 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
       try {
         const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode });
         if (mode === "pull_request" && r?.pull_request) void backend.openExternal(r.pull_request);
-        toast(mode === "merge" ? `Merged into ${source?.branch ?? "the Wiki source"}` : "Pushed the branch");
+        toast(mode === "merge" ? mergedNote(task, target) : "Pushed the branch");
         await Promise.all([load(), refreshNotes(repo), refreshCheckouts(repo)]);
+        // A Wiki opened on a design before its code indexes only the docs; once
+        // a merge brings code, start it again so it can be searched.
+        // One into another worktree brings the Wiki none.
+        const code = (hunks ?? []).some((h) => !/\.(md|mdx|markdown|rst|txt)$/i.test(h.path));
+        if (mode === "merge" && code && !asked?.on.at && !d?.info?.capabilities?.symbol_navigation) {
+          toast("Code arrived: indexing it");
+          await restart(repo);
+        }
       } catch (e) {
         toast.error(message(e));
       } finally {
         setBusy(false);
       }
     },
-    [base, busy, call, repo, source, load, refreshNotes, refreshCheckouts],
+    [base, busy, call, repo, target, asked, load, refreshNotes, refreshCheckouts, d, hunks, restart],
   );
 
   const next = hunks?.find((h) => h.state === "open");
@@ -132,6 +199,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   }
 
   const open = hunks?.filter((h) => h.state === "open") ?? [];
+  // Design pages whose planned files this change wrote.
+  const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length && isDocPage(p.id));
   const files = new Set((hunks ?? []).map((h) => h.path));
   return (
     <section className="review review-page" aria-label="Review the change">
@@ -144,19 +213,39 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         <p className="review-sub">
           {agentName(task?.agent)} changed {files.size} {files.size === 1 ? "file" : "files"} in a separate worktree. Your working
           tree stays as it is until you apply.
-          {asked?.on.page && (
+          {isDocPage(asked?.on.page) && (
             <>
               {" "}
               <button
                 type="button"
                 className="sb-link"
-                onClick={() => go({ kind: "page", repo, page: asked.on.page ?? "" })}
+                onClick={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}
               >
                 Open the page it was asked on
               </button>
             </>
           )}
         </p>
+        {designs.length > 0 && (
+          <p className="review-sub review-builds">
+            Builds what {designs.length === 1 ? "the design" : "the designs"}{" "}
+            {designs.map((p, index) => (
+              <span key={p.id}>
+                {index > 0 && (index === designs.length - 1 ? " and " : ", ")}
+                <button type="button" className="sb-link" onClick={() => go({ kind: "page", repo, page: p.id })}>
+                  {p.title || p.id}
+                </button>
+              </span>
+            ))}{" "}
+            {designs.length === 1 ? "plans" : "plan"}: {[...new Set(designs.flatMap((p) => p.builds ?? []))].map((f, index) => (
+              <span key={f}>
+                {index > 0 && ", "}
+                <code>{f}</code>
+              </span>
+            ))}
+            .
+          </p>
+        )}
         {summary && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />
@@ -173,7 +262,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               Push and open a pull request
             </Button>
             <Button size="sm" disabled={busy} onClick={() => void finish("merge")}>
-              Merge into {source?.branch ?? "the main checkout"}
+              Merge into {target ?? "the main checkout"}
             </Button>
           </div>
         )}
@@ -218,28 +307,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                   )}
                 </span>
               </div>
-              <pre className="diff">
-                <code>
-                  <span className="diff-row is-meta">
-                    <span className="diff-n" aria-hidden="true" />
-                    <span className="diff-sign" aria-hidden="true" />
-                    <span className="diff-t">{hunk.header}</span>
-                  </span>
-                  {numbered(hunk.header, hunk.lines).map((l, i) => (
-                    <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
-                      <span className="diff-n" aria-hidden="true">
-                        {l.n}
-                      </span>
-                      <span className="diff-sign" aria-hidden="true">
-                        {l.sign === " " ? "" : l.sign}
-                      </span>
-                      <span className="diff-t">
-                        <CodeLine text={l.text} lang={hunk.path} />
-                      </span>
-                    </span>
-                  ))}
-                </code>
-              </pre>
+              <HunkDiff hunk={hunk} />
             </div>
           </ContextMenuTrigger>
           <ContextMenuContent className="w-64">
@@ -268,8 +336,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               <Copy />
               Copy this hunk
             </ContextMenuItem>
-            {asked?.on.page && (
-              <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked.on.page ?? "" })}>
+            {isDocPage(asked?.on.page) && (
+              <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}>
                 <MessageCircleQuestion />
                 Ask about it on its page
               </ContextMenuItem>

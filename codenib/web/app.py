@@ -32,6 +32,7 @@ from functools import partial
 from html import escape
 from pathlib import Path, PurePosixPath
 from time import monotonic, perf_counter
+from time import time as wall_time
 from urllib.parse import quote, unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -50,6 +51,7 @@ from ..wiki.doc_grounding import (
     DocGrounder,
     doc_health,
     doc_link_citations,
+    is_design_doc,
     read_repository_file,
     repository_file_exists,
     walk_files,
@@ -85,7 +87,6 @@ from .journey_areas import (
     sync_journey_title,
     trim_path_tail,
 )
-from .native_authority import authorize_local_manifest_vector
 from .overview_lead import replace_unfit_lead
 from .ports import argparse_tcp_port
 from .prerender import (
@@ -121,6 +122,17 @@ from .symbol_search import symbol_index
 from .visitor_wikis import router as visitor_wiki_router
 from .walkthroughs import load_walkthroughs, walkthrough_path
 from .worktree import WorktreeFollower
+
+
+def authorize_local_manifest_vector(*args: object, **kwargs: object) -> object:
+    """``native_authority``'s check, imported when a vector view is first
+    authorized: it pulls in the artifact archive code (about a quarter of a
+    second), which a Wiki serving BM25 and the graph never needs."""
+
+    from .native_authority import authorize_local_manifest_vector as authorize
+
+    return authorize(*args, **kwargs)
+
 
 _WIKI_MEDIA_TYPES = {
     ".jpeg": "image/jpeg",
@@ -250,6 +262,9 @@ def _start_worktree_follower(config, registry):
         on_updated=publish,
         before_update=save_pages,
         log_path=data_dir / "reindex.log",
+        # The first open skipped the slow views: build them now.
+        stale=bool(getattr(config, "reindex_now", False)),
+        fallback_argv=list(getattr(config, "reindex_fallback_argv", None) or []),
     )
     wiki_annotations.set_worktree(follower)
     logger.info("Following the working tree of %s", repo_dir)
@@ -638,11 +653,19 @@ def _wiki(repo_id: str, bundle=None):
                 api_key=config.wiki_generation_api_key,
                 story_review=os.environ.get("CODENIB_WIKI_STORY_REVIEW", "1").strip()
                 not in {"0", "false", "no", "off"},
+                claim_check=os.environ.get("CODENIB_WIKI_CLAIM_CHECK", "1").strip()
+                not in {"0", "false", "no", "off"},
+                folder_pages=os.environ.get("CODENIB_WIKI_FOLDER_PAGES", "1").strip()
+                not in {"0", "false", "no", "off"},
                 doc_outline=docs_on
                 and bool(getattr(config, "wiki_doc_outline", False)),
                 doc_evidence=docs_on
                 and bool(getattr(config, "wiki_doc_evidence", False)),
                 repo_docs=partial(_grounded_docs, repo_id, bundle),
+                # ``explore``: an agent reads the repository and writes each
+                # page itself (codenib/wiki/explore_writer.py).
+                explore=os.environ.get("CODENIB_WIKI_WRITER", "").strip().lower()
+                == "explore",
             )
         return WikiBuilder(bundle, narrator=getattr(app.state, "narrator", None))
 
@@ -1293,6 +1316,8 @@ def _docs_health(repo_id: str, bundle) -> dict:
                 "hash": health["hash"],
                 "links": health["links"],
                 "broken": health["broken"],
+                "design": health["design"],
+                "planned": health["planned"],
                 "sections": health["sections"],
             }
         )
@@ -1300,6 +1325,7 @@ def _docs_health(repo_id: str, bundle) -> dict:
         "available": True,
         "docs": reports,
         "broken": sum(len(report["broken"]) for report in reports),
+        "planned": sum(len(report["planned"]) for report in reports),
     }
 
 
@@ -1430,7 +1456,8 @@ def _annotation_pages(repo_id: str) -> list[dict]:
                 {"id": ref["id"], "title": ref.get("title"), "citations": cited}
             )
         if _repo_docs_enabled():
-            # A document cites itself whole, so a change to it reaches its page.
+            # A document cites itself whole, so a change to it reaches its page;
+            # a design also reaches the change that builds what it plans.
             for doc in find_docs(Path(bundle.entry.repo_dir)):
                 found.append(
                     {
@@ -1439,10 +1466,23 @@ def _annotation_pages(repo_id: str) -> list[dict]:
                         "citations": [
                             {"file": doc.path, "start_line": 1, "end_line": 10**9}
                         ],
+                        "plans": _doc_plans(repo_id, bundle, doc),
                     }
                 )
         _share_pages_with_checkouts(Path(bundle.entry.repo_dir), found)
         return found
+
+
+def _doc_plans(repo_id: str, bundle, doc) -> list[str]:
+    """The files a design document names that the repository lacks."""
+
+    if not is_design_doc(doc.path):
+        return []
+    text = _doc_text(bundle, doc)
+    if text is None:
+        return []
+    planned = doc_health(_ground_doc(repo_id, bundle, doc, text))["planned"]
+    return sorted({item["file"] for item in planned if item.get("file")})
 
 
 def _share_pages_with_checkouts(repo_dir: Path, pages: list[dict]) -> None:
@@ -1806,11 +1846,113 @@ def _written_pages(builder) -> dict:
     return {"writing": True, "pages": ids, "written": written}
 
 
+_PAGE_WRITER = None
+
+
+def _page_writer():
+    global _PAGE_WRITER
+    if _PAGE_WRITER is None:
+        from .page_writer import PageWriter
+
+        _PAGE_WRITER = PageWriter()
+    return _PAGE_WRITER
+
+
+def _wiki_state_dir(bundle) -> "Path | None":
+    """The repository's own state directory, for its Wiki settings."""
+
+    repo_dir = getattr(getattr(bundle, "entry", None), "repo_dir", None)
+    if not repo_dir:
+        return None
+    from ..paths import repo_state_dir
+
+    return repo_state_dir(repo_dir)
+
+
+def _start_page_writer(repo_id: str) -> bool:
+    """Write every unwritten page of the repository in the background."""
+
+    from .page_writer import page_order
+
+    def pages() -> list:
+        with _pinned_bundle(repo_id) as bundle:
+            builder = _wiki(repo_id, bundle)
+            tree_of = getattr(builder, "cached_page_tree", None)
+            tree = (tree_of() if callable(tree_of) else None) or builder.page_tree()
+            return page_order(tree)
+
+    def written(page_id: str) -> bool:
+        with _pinned_bundle(repo_id) as bundle:
+            builder = _wiki(repo_id, bundle)
+            cached = getattr(builder, "cached_page", None)
+            return callable(cached) and cached(page_id) is not None
+
+    def write(page_id: str) -> None:
+        with _pinned_bundle(repo_id) as bundle:
+            _wiki(repo_id, bundle).page(page_id)
+
+    return _page_writer().start(repo_id, pages, written, write)
+
+
+def _agent_writes_pages(builder) -> bool:
+    """Whether a coding agent writes this Wiki's pages, so they can be asked for."""
+
+    return callable(getattr(builder, "cached_page", None)) and callable(
+        getattr(builder, "earlier_page", None)
+    )
+
+
 @app.get("/api/repos/{repo_id}/wiki-progress")
 async def wiki_progress(repo_id: str) -> dict:
+    """Which pages are written, and whether all of them are being written.
+
+    Pages are written when the person asks for one; with ``write_all`` on, a
+    writer works through the rest in the background (``page_writer``).
+    """
+
+    from .page_writer import write_all_enabled
+
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-        return await _run_pinned_thread(_written_pages, builder)
+        progress = await _run_pinned_thread(_written_pages, builder)
+        state = _wiki_state_dir(bundle)
+    write_all = bool(state is not None and write_all_enabled(state))
+    if write_all and _agent_writes_pages(builder):
+        # Resume after a restart; a running writer is left alone.
+        _start_page_writer(repo_id)
+    return {
+        **progress,
+        "write_all": write_all,
+        "writing": bool(progress.get("writing"))
+        and (write_all or _page_writer().running(repo_id)),
+        "can_write": _agent_writes_pages(builder),
+    }
+
+
+@app.post("/api/repos/{repo_id}/wiki/write-all")
+async def wiki_write_all(repo_id: str, body: dict, request: Request) -> dict:
+    """Turn on or off writing every page in the background.
+
+    It spends the person's own agent, so only a local Wiki's session may ask.
+    """
+
+    from .page_writer import save_write_all
+
+    _require_local_session(request)
+    on = bool((body or {}).get("on"))
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+        state = _wiki_state_dir(bundle)
+    if state is None or not _agent_writes_pages(builder):
+        raise HTTPException(
+            status_code=409, detail="No coding agent writes this Wiki's pages"
+        )
+    save_write_all(state, on)
+    if on:
+        _start_page_writer(repo_id)
+    else:
+        _page_writer().stop(repo_id)
+    return {"write_all": on}
 
 
 @app.get("/api/repos/{repo_id}/wiki/{page_id}")
@@ -1820,10 +1962,43 @@ async def wiki_page(
     request: Request = None,  # type: ignore[assignment] - FastAPI passes it
     materialize_media: bool = True,
     retry: bool = False,
+    stale_ok: bool = False,
+    cached_only: bool = False,
 ) -> dict:
+    """A Wiki page, written on first request. ``cached_only`` only reads:
+    a page not written yet is a 404, and nothing is written (for measuring
+    a Wiki without spending the person's agent or changing it)."""
+
     with _pinned_bundle(repo_id) as bundle:
         builder = await _run_pinned_thread(_wiki, repo_id, bundle)
-        if is_doc_id(page_id) and _repo_docs_enabled():
+        earlier = None
+        if (
+            stale_ok
+            and not cached_only
+            and not retry
+            and not is_doc_id(page_id)
+            and callable(getattr(builder, "earlier_page", None))
+            and await _run_pinned_thread(builder.cached_page, page_id) is None
+        ):
+            # Not written for this prompt yet: the last version now, while the
+            # writer gets to it, instead of minutes of "Opening the page".
+            earlier = await _run_pinned_thread(builder.earlier_page, page_id)
+            if earlier is None and callable(getattr(builder, "draft_page", None)):
+                # Nothing written yet at all: the page's files and code, read
+                # off the index in seconds, until the writer's page lands.
+                earlier = await _run_pinned_thread(builder.draft_page, page_id)
+        if cached_only and not is_doc_id(page_id):
+            cached = getattr(builder, "cached_page", None)
+            page = (
+                await _run_pinned_thread(cached, page_id) if callable(cached) else None
+            )
+            if page is None:
+                raise HTTPException(
+                    status_code=404, detail="This page is not written yet"
+                )
+        elif earlier is not None:
+            page = earlier
+        elif is_doc_id(page_id) and _repo_docs_enabled():
             page = await _run_pinned_thread(
                 _grounded_doc_page, repo_id, bundle, page_id
             )
@@ -2311,6 +2486,122 @@ async def wiki_area_map(repo_id: str) -> dict:
         return result
 
 
+# Architecture maps being drawn: (repo id, page or "") -> {"started": epoch,
+# "error": str}. The Overview's drawing is the repository's ("").
+_ARCHITECTURE_JOBS: dict[tuple, dict] = {}
+_ARCHITECTURE_LOCK = threading.Lock()
+
+
+def _architecture_key(repo_id: str, page: str | None) -> tuple:
+    page = str(page or "").strip()
+    return (repo_id, "" if page in ("", "overview") else page)
+
+
+@app.get("/api/repos/{repo_id}/architecture")
+async def architecture_map(repo_id: str, page: str | None = None) -> dict:
+    """The checked architecture map of the repository or one page, or how
+    drawing it goes.
+
+    ``page`` (other than the Overview) asks for that page's own drawing: the
+    parts inside its folder. ``status`` is ``ready`` (with ``map``),
+    ``drawing`` (with ``started``), ``failed`` (with ``error``) or ``none``.
+    """
+
+    key = _architecture_key(repo_id, page)
+    # A drawing under way (a first one, or "Draw it again") is reported
+    # before an earlier map, so the person sees it running.
+    with _ARCHITECTURE_LOCK:
+        job = dict(_ARCHITECTURE_JOBS.get(key) or {})
+    if job and not job.get("error"):
+        return {"status": "drawing", "started": job["started"]}
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+        cached = getattr(builder, "cached_architecture", None)
+        found = None
+        if callable(cached):
+            found = await _run_pinned_thread(
+                (lambda: cached(page=key[1])) if key[1] else cached
+            )
+    if found:
+        # A failed redraw keeps the earlier map and says what went wrong.
+        if job.get("error"):
+            return {"status": "ready", "map": found, "error": job["error"]}
+        return {"status": "ready", "map": found}
+    if job.get("error"):
+        return {"status": "failed", "error": job["error"]}
+    # Drawing needs the Wiki's own agent (Claude Code or Codex) installed.
+    can_read = getattr(builder, "can_read_repo", None)
+    available = callable(getattr(builder, "write_architecture", None)) and (
+        not callable(can_read) or bool(can_read())
+    )
+    if available and _local_wiki():
+        # The Architecture is the repository's first view, and a page's is
+        # asked for by opening it: draw it unasked, once, on the person's
+        # agent. A failed drawing waits for "Try again".
+        return _start_architecture(key, _architecture_writer(builder, key[1]))
+    return {"status": "none", "available": available}
+
+
+def _architecture_writer(builder, page: str):
+    write = builder.write_architecture
+    return (lambda: write(page=page)) if page else write
+
+
+def _local_wiki() -> bool:
+    """A Wiki the person runs for themself, whose agent it may use."""
+
+    return wiki_annotations.enabled() and not wiki_annotations.hosted_enabled()
+
+
+def _start_architecture(key: tuple, write) -> dict:
+    """Draw the map in the background; one drawing per page at a time."""
+
+    with _ARCHITECTURE_LOCK:
+        job = _ARCHITECTURE_JOBS.get(key)
+        if job and not job.get("error"):
+            return {"status": "drawing", "started": job["started"]}
+        started = wall_time()
+        _ARCHITECTURE_JOBS[key] = {"started": started}
+
+    def draw() -> None:
+        try:
+            write()
+            with _ARCHITECTURE_LOCK:
+                _ARCHITECTURE_JOBS.pop(key, None)
+        except Exception as exc:  # noqa: BLE001 - shown to the person
+            logger.warning("Architecture map for %s failed: %s", key, exc)
+            with _ARCHITECTURE_LOCK:
+                _ARCHITECTURE_JOBS[key] = {"started": started, "error": str(exc)}
+
+    threading.Thread(target=draw, name="codenib-architecture", daemon=True).start()
+    return {"status": "drawing", "started": started}
+
+
+@app.post("/api/repos/{repo_id}/architecture")
+async def draw_architecture_map(
+    repo_id: str, request: Request, page: str | None = None
+) -> dict:
+    """Have the person's agent read the repository and draw its map.
+
+    It runs in the background on their own plan, so only a local Wiki's
+    session may start it; one drawing per repository at a time.
+    """
+
+    _require_local_session(request)
+    with _pinned_bundle(repo_id) as bundle:
+        builder = await _run_pinned_thread(_wiki, repo_id, bundle)
+    if not callable(getattr(builder, "write_architecture", None)):
+        raise HTTPException(status_code=409, detail="This Wiki cannot draw a map")
+    can_read = getattr(builder, "can_read_repo", None)
+    if callable(can_read) and not can_read():
+        raise HTTPException(
+            status_code=409,
+            detail="The Wiki's agent is not installed on this machine",
+        )
+    key = _architecture_key(repo_id, page)
+    return _start_architecture(key, _architecture_writer(builder, key[1]))
+
+
 def _card_line(bundle) -> str:
     """The repository's one-line purpose, as its card shows it."""
     try:
@@ -2414,14 +2705,48 @@ async def threads_overlay(repo_id: str) -> dict:
     return overlay
 
 
+@app.get("/api/repos/{repo_id}/search-text")
+async def search_checkout_text(
+    repo_id: str, request: Request, q: str = "", limit: int = 50, at: str = ""
+) -> dict:
+    """Lines of the checkout's files that hold *q*, for the search palette."""
+
+    from .code_search import CodeSearchError, search_text
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    try:
+        return await asyncio.to_thread(
+            search_text,
+            str(place.folder or place.repo),
+            q[:200],
+            limit,
+            place.commit,
+        )
+    except CodeSearchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/repos/{repo_id}/symbols")
-async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
+async def search_symbols(
+    repo_id: str,
+    q: str = "",
+    limit: int = 20,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
+) -> dict:
     """Functions, methods and classes whose name matches *q*.
 
     For the Wiki's jump palette: each result is a definition the index
     recorded, with its file and 1-based first line, so it opens in the source
-    view. A repository without a graph answers ``available: false``.
+    view. A repository without a graph answers ``available: false``. The
+    index is of the Wiki's checkout: with ``at``, each definition is placed
+    on the line that names it there, or left out with its file.
     """
+    place = None
+    if at:
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
     with _pinned_bundle(repo_id) as bundle:
         graph = await _run_pinned_thread(bundle.code_graph)
         if graph is None:
@@ -2432,7 +2757,20 @@ async def search_symbols(repo_id: str, q: str = "", limit: int = 20) -> dict:
             places = await _run_pinned_thread(_symbol_pages, repo_id)
             for item in found:
                 item["page"] = places.get(item["file"])
+    if place is not None and not place.is_source:
+        found = await asyncio.to_thread(_symbols_at, place, found)
     return {"available": True, "symbols": found}
+
+
+def _symbols_at(place, found: list[dict]) -> list[dict]:
+    from .place_files import line_of
+
+    there = []
+    for item in found:
+        line = line_of(place, item["file"], str(item["name"]), int(item["line"] or 1))
+        if line is not None:
+            there.append({**item, "line": line})
+    return there
 
 
 def _outline_areas(repo_id: str, bundle) -> list[dict]:
@@ -2606,9 +2944,208 @@ def _files_with_pages(repo_id: str, bundle) -> dict:
 
 
 @app.get("/api/repos/{repo_id}/files")
-async def list_repository_files(repo_id: str) -> dict:
+async def list_repository_files(
+    repo_id: str,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
+) -> dict:
+    """The repository's files; with ``at``, those of another worktree or of a
+    branch (see ``annotations.places``), which no Wiki page cites."""
+
+    if at:
+        from ..annotations.places import PlaceError, files
+
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
+        try:
+            paths = await asyncio.to_thread(files, place)
+        except PlaceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        visible = [p for p in paths if repository_path_is_visible(p)][:20000]
+        return {"files": [{"path": p, "cited_by": []} for p in visible]}
     with _pinned_bundle(repo_id) as bundle:
         return await _run_pinned_thread(_files_with_pages, repo_id, bundle)
+
+
+@app.get("/api/repos/{repo_id}/branches")
+async def list_branches(repo_id: str, request: Request) -> dict:
+    """The repository's branches, to look at one without checking it out."""
+
+    from ..annotations.places import PlaceError, branches
+
+    _require_local_session(request)
+    try:
+        found = await asyncio.to_thread(branches, _checkout_dir(repo_id))
+    except PlaceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"branches": found}
+
+
+def _checkout_dir(repo_id: str) -> str:
+    with _pinned_bundle(repo_id) as bundle:
+        repo_dir = str(getattr(bundle.entry, "repo_dir", "") or "")
+    if not repo_dir:
+        raise HTTPException(status_code=409, detail="This Wiki has no checkout")
+    return repo_dir
+
+
+def _place(repo_id: str, at: str = ""):
+    """The worktree or branch a request reads; "" is the Wiki's checkout."""
+
+    from ..annotations.places import PlaceError, resolve
+
+    try:
+        return resolve(_checkout_dir(repo_id), at)
+    except PlaceError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/repos/{repo_id}/files/raw")
+async def read_whole_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
+    """A file as it is on disk now, to edit whole in the file view."""
+
+    from .line_edit import LineEditError
+    from .place_files import read_text
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    try:
+        return await asyncio.to_thread(read_text, place, path)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/repos/{repo_id}/files/image")
+async def read_image_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
+    """A picture of the checkout (base64), for a page or a Markdown file."""
+
+    from .line_edit import LineEditError
+    from .place_files import read_picture
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    try:
+        return await asyncio.to_thread(read_picture, place, path)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/repos/{repo_id}/uncommitted")
+async def uncommitted_changes(
+    repo_id: str,
+    request: Request,
+    hunks: bool = False,
+    against: str = "head",
+    at: str = "",
+) -> dict:
+    """What the person changed in the checkout and has not committed: the
+    files (for marks in the tree), and with ``hunks`` their diff. With
+    ``against=branch``, everything the branch changes since it left the
+    default branch."""
+
+    from .uncommitted import UncommittedError, branch_changes, changes, status
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    if place.folder is None:
+        # A branch read from git holds only what was committed.
+        return {"branch": place.branch, "files": []}
+    repo_dir = str(place.folder)
+    read = branch_changes if against == "branch" else changes if hunks else status
+    try:
+        return await asyncio.to_thread(read, repo_dir)
+    except UncommittedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.get("/api/repos/{repo_id}/commands")
+async def commands(repo_id: str, request: Request) -> dict:
+    """The repository's own slash commands (``.claude/commands``), offered
+    when a task starts with ``/``."""
+
+    from .repo_commands import repo_commands
+
+    _require_local_session(request)
+    repo_dir = _checkout_dir(repo_id)
+    return {"commands": await asyncio.to_thread(repo_commands, repo_dir)}
+
+
+@app.get("/api/repos/{repo_id}/uncommitted/docs")
+async def uncommitted_docs(
+    repo_id: str, request: Request, against: str = "head"
+) -> dict:
+    """The repository's docs whose sections link to lines the person changed
+    and has not committed (or, ``against=branch``, the branch changed): each
+    may now say something wrong."""
+
+    from ..annotations.runner import changed_ranges
+    from .uncommitted import changed_patch
+
+    _require_local_session(request)
+    repo_dir = _checkout_dir(repo_id)
+
+    def find() -> list:
+        ranges = changed_ranges(changed_patch(repo_dir, against))
+        if not ranges:
+            return []
+        reached = wiki_annotations._pages_citing(repo_id)(ranges)
+        return [page for page in reached if page.get("doc")]
+
+    return {"docs": await asyncio.to_thread(find)}
+
+
+@app.get("/api/repos/{repo_id}/files/markdown")
+async def read_markdown_file(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
+    """Any Markdown file of the checkout, cleaned as a document page is: its
+    links to other documents open them, its pictures read from the checkout."""
+
+    from ..wiki.repo_docs import clean_markdown
+    from .line_edit import LineEditError
+    from .place_files import read_text
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+
+    def build() -> dict:
+        text = str(read_text(place, path)["content"])
+        docs = {doc.path: doc for doc in find_docs(place.folder or place.repo)}
+        return {"path": path, "markdown": clean_markdown(text, path, docs)}
+
+    try:
+        return await asyncio.to_thread(build)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/repos/{repo_id}/files/write")
+async def write_whole_file(repo_id: str, body: dict, request: Request) -> dict:
+    """Save a file edited whole: ``{path, expect, text}``, *expect* being the
+    file as it was opened; a file changed on disk since is left alone (409)."""
+
+    from .line_edit import LineEditConflict, LineEditError, write_file
+    from .place_files import writable
+
+    _require_local_session(request)
+    body = body or {}
+    place = await asyncio.to_thread(_place, repo_id, str(body.get("at") or ""))
+    try:
+        return await asyncio.to_thread(
+            write_file,
+            writable(place),
+            str(body.get("path") or ""),
+            str(body.get("expect") or ""),
+            str(body.get("text") or ""),
+        )
+    except LineEditConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (LineEditError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/repos/{repo_id}/source")
@@ -2619,12 +3156,25 @@ async def source(
     end: int | None = None,
     commit: str | None = None,
     definition: bool = True,
+    at: str = "",
+    request: Request = None,  # type: ignore[assignment]
 ) -> dict:
     """Read source from the commit that produced the active graph payload.
 
     A slice that starts inside a function also carries that function's
-    signature as ``definition``, so a cropped window never loses it.
+    signature as ``definition``, so a cropped window never loses it. With
+    ``at``, the file is another worktree's or a branch's instead (see
+    ``annotations.places``), which only a local Wiki's session may read.
     """
+    if at:
+        from .place_files import source_slice
+
+        _require_local_session(request)
+        place = await asyncio.to_thread(_place, repo_id, at)
+        found = await asyncio.to_thread(source_slice, place, file, start, end)
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"File not found: {file!r}")
+        return found
     with _pinned_bundle(repo_id) as bundle:
         result = None
         current = False

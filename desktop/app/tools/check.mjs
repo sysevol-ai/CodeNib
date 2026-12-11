@@ -73,7 +73,9 @@ for (const name of engines) {
   const engine = { chromium, webkit }[name];
   const browser = await engine.launch();
   for (const scheme of schemes) {
-    const context = await browser.newContext({ viewport: { width: 1320, height: 860 }, colorScheme: scheme });
+    // VIEWPORT=1000x650 checks a smaller window.
+    const [vw, vh] = (process.env.VIEWPORT || "1320x860").split("x").map(Number);
+    const context = await browser.newContext({ viewport: { width: vw, height: vh }, colorScheme: scheme });
     await context.addInitScript(`window.__MOCK_REPOS__ = ${JSON.stringify(repos)}; window.__MOCK_PICK__ = "/Users/me/code/new-repo";`);
     // MOCK_EXTRA: a script that sets more mock data (checkouts, changes, hosts).
     if (process.env.MOCK_EXTRA) await context.addInitScript(readFileSync(process.env.MOCK_EXTRA, "utf8"));
@@ -91,6 +93,8 @@ for (const name of engines) {
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
+      // run: a script to run in the page first, e.g. to select some text.
+      if (step.run) await page.evaluate(step.run);
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
       if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });

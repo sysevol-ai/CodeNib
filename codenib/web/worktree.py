@@ -46,9 +46,13 @@ class WorktreeFollower:
         interval: float = 2.0,
         log_path: Optional[Path] = None,
         timeout: float = 3600.0,
+        stale: bool = False,
+        fallback_argv: Sequence[str] = (),
     ):
         self.repo = Path(repo)
         self.argv = list(argv)
+        #: Run once instead when ``argv`` fails, and from then on.
+        self.fallback_argv = list(fallback_argv)
         self.on_updated = on_updated
         self.before_update = before_update
         self.interval = interval
@@ -59,7 +63,9 @@ class WorktreeFollower:
         self.error = ""
         self.updated_at = ""
         self.changed: Set[str] = set()
-        self._indexed: Tree = self.tree()
+        # Stale: the index lacks views it should have, so the first poll
+        # brings it up to date even though no file changed.
+        self._indexed: Tree = {} if stale else self.tree()
         self._pending: Optional[Tree] = None
         self._failed: Optional[Tree] = None
         self._stop = threading.Event()
@@ -142,19 +148,16 @@ class WorktreeFollower:
         try:
             if self.before_update is not None:
                 self.before_update()
-            log = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
-            try:
-                completed = subprocess.run(
-                    self.argv,
-                    cwd=str(self.repo),
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    timeout=self.timeout,
-                    check=False,
+            completed = self._run(self.argv)
+            if completed.returncode != 0 and self.fallback_argv:
+                # An optional view (the symbol graph) could not be built
+                # here: keep following the tree without it.
+                logger.warning(
+                    "Indexing failed (exit %d); following without the optional views",
+                    completed.returncode,
                 )
-            finally:
-                if self.log_path:
-                    log.close()  # type: ignore[union-attr]
+                self.argv, self.fallback_argv = self.fallback_argv, []
+                completed = self._run(self.argv)
             if completed.returncode != 0:
                 raise RuntimeError(
                     f"updating the index failed (exit {completed.returncode})"
@@ -169,6 +172,21 @@ class WorktreeFollower:
         self.state, self.error, self.updated_at = "current", "", _now()
         logger.info("Wiki updated for %d changed file(s)", len(changed))
         return True
+
+    def _run(self, argv: Sequence[str]) -> "subprocess.CompletedProcess[bytes]":
+        log = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
+        try:
+            return subprocess.run(
+                list(argv),
+                cwd=str(self.repo),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=self.timeout,
+                check=False,
+            )
+        finally:
+            if self.log_path:
+                log.close()  # type: ignore[union-attr]
 
     def status(self) -> Dict[str, object]:
         return {

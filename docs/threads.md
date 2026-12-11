@@ -183,7 +183,10 @@ On the same 126 duplicates, and as many issues nobody marked as a duplicate,
 Claude Sonnet 5.5 named the original of 53% of the duplicates, against 23% for
 search's first result. When it said "likely a duplicate", its pick matched the
 maintainers' mark in 68% of 63 claims, and it said so of 7% of the unmarked
-issues. A verdict cost about two cents.
+issues. A verdict cost about two cents. Jev 1.14 named nearly as many
+originals, 51%, for about a hundredth of the cost, but is sure less often: it
+said "likely a duplicate" only 37 times, 70% of them right, and said it of 3%
+of the unmarked issues.
 
 ??? note "How this was measured"
     Duplicate pairs come from GitHub's "marked as duplicate" events and from
@@ -214,7 +217,13 @@ issues. A verdict cost about two cents.
     the maintainers had not linked, so 68% understates how often it is
     right. Claude Haiku 5.5 named 49% of the originals for a twentieth of
     the cost, but called 9% of the unmarked issues likely duplicates, and 35%
-    at least possible ones. Other judges, Jev among them, were not measured.
+    at least possible ones. Jev answers with a probability for each earlier
+    issue and for none; its pick is called likely from a probability of 0.95
+    and possible from 0.7, the floors at which its claims were right and
+    wrong about as often as Sonnet's. The floors were chosen on these same
+    issues; from 0.9 it would have said likely 50 times, 62% of them right.
+    The share of originals Jev named differed from Sonnet's by −8 to +3
+    points (95% bootstrap interval).
 
 ### When an agent comes back
 

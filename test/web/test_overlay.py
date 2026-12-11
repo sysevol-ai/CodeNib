@@ -152,3 +152,111 @@ def test_docs_are_reached_through_the_code_their_sections_link(
     assert doc["doc"] is True
     assert doc["sections"] == ["discounts"]
     assert next(p for p in found["pages"] if p["id"] == "math")["doc"] is False
+
+
+def test_a_change_that_writes_a_planned_file_reaches_its_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    design = {
+        "id": "doc--docs-design-scanner",
+        "title": "Scanner",
+        "citations": [
+            {"file": "docs/design/scanner.md", "start_line": 1, "end_line": 10**9}
+        ],
+        "plans": ["linkrot/model.py", "linkrot/scanner.py"],
+    }
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (Path("."), "t/linkrot"),
+            page=lambda repo_id, page_id: None,
+            pages=lambda repo_id: [*PAGES, design],
+        ),
+    )
+
+    found = routes._pages_citing("linkrot")(
+        {"linkrot/scanner.py": [(1, 272)], "tests/test_scanner.py": [(1, 185)]}
+    )
+
+    assert found == [
+        {
+            "id": "doc--docs-design-scanner",
+            "title": "Scanner",
+            "files": ["linkrot/scanner.py"],
+            "builds": ["linkrot/scanner.py"],
+        }
+    ]
+
+
+def test_a_checkout_that_adds_a_planned_file_reaches_its_design() -> None:
+    design = {
+        "id": "doc--docs-design-scanner",
+        "title": "Scanner",
+        "citations": [],
+        "plans": ["linkrot/scanner.py"],
+    }
+    found = overlay([*PAGES, design], "", ["linkrot/scanner.py", "new.py"], [])
+
+    assert [p["id"] for p in found["pages"]] == ["doc--docs-design-scanner"]
+    assert found["pages"][0]["builds"] == ["linkrot/scanner.py"]
+    assert found["unplaced"] == ["new.py"]
+
+
+def test_a_change_reaches_the_docs_that_link_to_its_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    guide = {
+        "id": "doc--docs-guide",
+        "title": "Guide",
+        "citations": [
+            {
+                "file": "linkrot/scanner.py",
+                "start_line": 40,
+                "end_line": 60,
+                "type": "doc_link",
+                "section": "scanning",
+            },
+            # The whole module, named: any edit to it would reach the doc.
+            {
+                "file": "linkrot/scanner.py",
+                "start_line": 1,
+                "end_line": 300,
+                "type": "doc_link",
+                "section": "overview",
+            },
+        ],
+    }
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (Path("."), "t/linkrot"),
+            page=lambda repo_id, page_id: None,
+            # The doc is a page too, citing only itself, as the app lists it.
+            pages=lambda repo_id: [
+                {
+                    "id": "doc--docs-guide",
+                    "title": "Guide",
+                    "citations": [
+                        {"file": "docs/guide.md", "start_line": 1, "end_line": 10**9}
+                    ],
+                }
+            ],
+            doc_links=lambda repo_id: [guide],
+        ),
+    )
+
+    found = routes._pages_citing("linkrot")({"linkrot/scanner.py": [(50, 52)]})
+    missed = routes._pages_citing("linkrot")({"linkrot/scanner.py": [(90, 95)]})
+
+    assert found == [
+        {
+            "id": "doc--docs-guide",
+            "title": "Guide",
+            "files": ["linkrot/scanner.py"],
+            "doc": True,
+            "sections": ["scanning"],
+        }
+    ]
+    assert missed == []

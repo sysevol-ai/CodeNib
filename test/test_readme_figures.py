@@ -17,7 +17,12 @@ MIN_TEXT = 13
 WIDTH_ATTR = 'width="830"'
 
 PICTURES = re.findall(r"<picture>(.*?)</picture>", README, re.S)
-DRAWN = sorted((ROOT / "assets" / "readme").glob("*.svg"))
+# The README of the v0.2.7 tag, which its PyPI page shows, still links to these.
+# Delete them once a later release is out.
+KEPT = {"caller-path-dark.svg", "caller-path-light.svg"}
+DRAWN = sorted(
+    path for path in (ROOT / "assets/readme").glob("*.svg") if path.name not in KEPT
+)
 
 
 def test_each_drawn_figure_ships_in_both_themes_and_is_used() -> None:
@@ -31,8 +36,9 @@ def test_each_drawn_figure_ships_in_both_themes_and_is_used() -> None:
 
 
 def test_each_picture_follows_the_reader_theme() -> None:
-    assert PICTURES
-    for picture in PICTURES:
+    themed = [picture for picture in PICTURES if ".svg" in picture]
+    assert len(themed) == len(DRAWN) / 2
+    for picture in themed:
         dark = re.search(
             r'<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)"',
             picture,
@@ -58,29 +64,42 @@ def test_drawn_figure_is_readable_at_the_column_width(path: Path) -> None:
     assert "@font-face" in svg
 
 
+def test_each_moving_image_has_a_still_one() -> None:
+    moving = re.findall(r'src="([^"]+)\.webp"', README)
+    assert moving
+    for name in moving:
+        assert (
+            '<source media="(prefers-reduced-motion: reduce)" '
+            f'srcset="{name}.png">' in README
+        )
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_caller_path_shows_the_recorded_session(theme: str) -> None:
+def test_change_impact_shows_the_recorded_guard_report(theme: str) -> None:
     record = json.loads(
-        (ROOT / "landing/assets/demos/codegraph-claude.json").read_text("utf-8")
+        (ROOT / "landing/assets/demos/guard-requests.json").read_text("utf-8")
     )
-    svg = (ROOT / f"assets/readme/caller-path-{theme}.svg").read_text("utf-8")
-    drawn = set(re.findall(r">([\w.]+\.py:\d+)<", svg))
-    result = record["dependency_result"]
-    deepest = max(node["depth"] for node in result["nodes"])
-    path = {
-        f"{Path(node['file']).name}:{node['line']}"
-        for node in result["nodes"]
-        if node["depth"] < deepest
-    }
-    root = next(a for a in record["source_anchors"] if a["symbol"] == result["root"])
-    path.add(f"{Path(root['file']).name}:{root['start_line']}")
-    assert drawn == path
-    for node in result["nodes"]:
-        if node["depth"] == deepest:
-            assert f"{node['name'].rpartition(':')[2]}<" in svg
+    svg = (ROOT / f"assets/readme/change-impact-{theme}.svg").read_text("utf-8")
+    tests = record["guard"]["tests"]
+    names = {test["path"][0].rpartition(".")[2] for test in tests}
+    assert set(re.findall(r">(test_\w+)</text>", svg)) == names
+    (failed,) = record["run"]["listed"]["failed"]
+    assert re.search(rf'class="failed">{failed.rpartition("::")[2]}</text>', svg)
+    for hop in {name for test in tests for name in test["path"][1:]}:
+        assert f">{hop.rpartition('.')[2]}()</text>" in svg
+    run = record["run"]
+    for shown in (
+        f">{len(tests)}</text>",
+        f">of {record['guard']['total_tests']} test functions reach the change<",
+        f">{run['listed']['seconds']:.1f} s</text>",
+        f">to find the failure, not {run['full_suite']['seconds']:.0f} s</text>",
+    ):
+        assert shown in svg
+    # The same failure, and no other, in the whole suite.
+    assert run["full_suite"]["failed"] == [failed]
 
 
-def test_readme_images_are_the_two_wiki_screenshots_and_drawn_figures() -> None:
+def test_readme_images_are_the_two_wiki_captures_and_drawn_figures() -> None:
     used = set(re.findall(rf"{re.escape(RAW)}assets/readme/([\w.-]+)", README))
     shipped = {path.name for path in (ROOT / "assets" / "readme").iterdir()}
-    assert used == shipped
+    assert used == shipped - KEPT

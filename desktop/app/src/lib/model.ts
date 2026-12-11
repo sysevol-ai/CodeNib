@@ -6,6 +6,10 @@ export interface PageRef {
   children?: PageRef[];
   /** Repository docs about this page's code. */
   docs?: string[];
+  /** The folder a folder page explains ("" for the top level). */
+  folder?: string;
+  /** A large file's own page: it sits beside that file. */
+  file?: string;
 }
 
 /** A document the repository's people wrote: the Wiki's skeleton. */
@@ -40,6 +44,8 @@ export interface Tree {
 export interface DocBreak {
   kind: "path" | "member" | "link";
   text: string;
+  /** The file it names, for a missing path or member. */
+  file?: string;
   reason: string;
   doc_line?: number;
   section?: string;
@@ -52,7 +58,11 @@ export interface DocHealth {
   checked: boolean;
   links: number;
   broken: DocBreak[];
-  sections?: { id: string; title: string; links: number; broken: number }[];
+  /** A design doc: what it names may not be built yet. */
+  design?: boolean;
+  /** In a design doc, code it names that does not exist yet. */
+  planned?: DocBreak[];
+  sections?: { id: string; title: string; links: number; broken: number; planned?: number }[];
 }
 
 export interface RepoInfo {
@@ -64,6 +74,7 @@ export interface RepoInfo {
   base_commit?: string;
   description?: string;
   file_count?: number;
+  capabilities?: { symbol_navigation?: boolean };
 }
 
 export interface Citation {
@@ -99,6 +110,14 @@ export interface Page {
   generation?: { mode?: string; model?: string | null; renderer?: string | null; reason?: string | null; source?: string };
   /** A repository doc: its links to code, and what no longer holds. */
   doc_health?: DocHealth;
+  /** Written by an earlier CodeNib for this same code, shown while it is rewritten. */
+  stale?: boolean;
+  /** Read straight off the code while the writer works; also `stale`. */
+  draft?: boolean;
+  /** For a page written at an earlier commit: the cited files changed since. */
+  changed_files?: string[];
+  /** The commit an earlier version was written at. */
+  written_at?: string;
 }
 
 export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";
@@ -112,6 +131,8 @@ export interface Anchor {
   path?: string;
   start_line?: number;
   end_line?: number;
+  /** The worktree or branch it was asked in; absent for the Wiki's checkout. */
+  at?: string;
 }
 
 export interface Annotation {
@@ -131,15 +152,30 @@ export interface Task {
   id: string;
   /** The agent that ran it: "claude-code" or "codex". */
   agent?: string;
+  /** The model it ran on ("opus"…); "" or absent for the agent's default. */
+  model?: string;
+  /** How hard it thinks, as the agent takes it; absent for its default. */
+  effort?: string;
+  /** "plan": its first turn only planned; it edits once told to. */
+  mode?: string;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
   created: string;
+  /** When it began running ("" while queued). */
+  started?: string;
   finished: string;
   error: string;
   results: string[];
   progress: string;
-  diff?: { files?: string[]; stat?: string };
+  diff?: {
+    files?: string[];
+    stat?: string;
+    /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
+    pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
+    /** The last follow-up changed something of its own, shown apart. */
+    turn?: boolean;
+  };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
   branch?: string;
@@ -148,6 +184,16 @@ export interface Task {
   session?: string;
   /** Set once the change was pushed and a pull request opened. */
   pull_request?: string;
+  /** The change this one was forked from. */
+  parent?: string;
+  /** The repository's tests, run in the worktree after the agent. */
+  checks?: {
+    command?: string;
+    status?: "passed" | "failed" | "error" | "timeout" | "none";
+    summary?: string;
+    output?: string;
+    seconds?: number;
+  };
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */
@@ -201,7 +247,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given";
   path?: string;
   command?: string;
   text?: string;
@@ -240,11 +286,21 @@ export interface Revision {
   finished?: number;
 }
 
+/** The local Wiki following the working tree: re-indexing after a change,
+ *  then writing again the pages that cite the changed files. */
+export interface FollowState {
+  state: "current" | "updating" | "failed";
+  error?: string;
+  updated_at?: string;
+  changed?: string[];
+}
+
 export interface NotesState {
   annotations: Annotation[];
   tasks: Task[];
   agents: Agent[];
   mode: string;
+  worktree?: FollowState | null;
 }
 
 export interface Source {
@@ -280,10 +336,18 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
   return at;
 }
 
+/** A plan-first change whose plan is written and waits for a go-ahead. */
+export function planWaits(task: Task): boolean {
+  return (
+    task.kind === "change" && task.mode === "plan" && task.status === "done" && !!task.worktree && !task.diff?.files?.length
+  );
+}
+
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
+  if (planWaits(task)) return "needs";
   if (task.status === "done" && task.kind === "question") {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's
@@ -301,23 +365,73 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 
-/** Where a task's thread is shown: on a Wiki page, or, for one asked from a
- *  file's code, on that file in Files. */
-export type TaskPlace = { kind: "page"; page: string } | { kind: "file"; file: string; line?: number };
+/** A thread (a question or a change) as the sidebar lists it. Saved with a
+ *  repository's snapshot, so its threads show at launch, as last seen,
+ *  before its service is up. */
+export interface RecentThread {
+  id: string;
+  kind: Task["kind"];
+  title: string;
+  need: Need;
+  /** When it began, or was asked. */
+  at: string;
+  /** The thread it was forked from: listed under it, as a subthread. */
+  parent?: string;
+}
+
+const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
+
+/** A repository's threads the way an agent workspace lists them: working
+ *  and waiting for you first, then the latest. */
+export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">): RecentThread[] {
+  return notes.tasks
+    .filter((t) => t.status !== "rejected")
+    .map((t) => ({
+      thread: {
+        id: t.id,
+        kind: t.kind,
+        title: taskTitle(t, notes.annotations),
+        need: taskNeed(t, notes.annotations),
+        at: t.started || t.created,
+        ...(t.parent ? { parent: t.parent } : {}),
+      },
+      created: t.created,
+    }))
+    .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
+    .map((x) => x.thread);
+}
+
+/** One of the repository's own documents, which this app opens as a page.
+ *  The pages CodeNib writes (Overview, Architecture, a folder's) belong to
+ *  the online Wiki: the service still names them, and nothing here shows
+ *  them. */
+export function isDocPage(id: string | null | undefined): boolean {
+  return !!id?.startsWith("doc--");
+}
+
+/** Where a task's thread is shown: on a document, or, for one asked from a
+ *  file's code, on that file in Files; nowhere for one about the repository,
+ *  or asked on a page this app no longer has. */
+export type TaskPlace =
+  | { kind: "none" }
+  | { kind: "page"; page: string }
+  | { kind: "file"; file: string; line?: number; at?: string };
 
 export function taskPlace(task: Task, annotations: Annotation[]): TaskPlace {
   const on = taskInput(task, annotations)?.on;
-  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line };
-  return { kind: "page", page: on?.page ?? "" };
+  if (!on?.page && on?.path) return { kind: "file", file: on.path, line: on.start_line, at: on.at };
+  return on?.page && isDocPage(on.page) ? { kind: "page", page: on.page } : { kind: "none" };
 }
 
-/** The threads asked from one file's code, as Files shows them. */
-export function fileThreadRoots(annotations: Annotation[], file: string): Annotation[] {
+/** The threads asked from one file's code, as Files shows them: those of
+ *  the worktree or branch it is read from. */
+export function fileThreadRoots(annotations: Annotation[], file: string, at = ""): Annotation[] {
   return annotations.filter(
     (a) =>
       !a.reply_to &&
       !a.on.page &&
       a.on.path === file &&
+      (a.on.at ?? "") === at &&
       ["question", "change", "note"].includes(a.kind) &&
       a.status !== "resolved",
   );
@@ -338,6 +452,16 @@ export function ago(iso: string): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.round(hours / 24);
   return days === 1 ? "Yesterday" : `${days} days`;
+}
+
+/** What a merge says: where it went, and the documents that link to the code
+ *  it changed, which may now say something wrong. */
+export function mergedNote(task: Task | undefined, branch: string | null | undefined): string {
+  const into = `Merged into ${branch ?? "the Wiki source"}`;
+  const pages = (task?.diff?.pages ?? []).filter((p) => isDocPage(p.id)).map((p) => p.title || p.id);
+  if (!pages.length) return into;
+  const named = pages.length > 3 ? `${pages.slice(0, 3).join(", ")} and ${pages.length - 3} more` : pages.join(", ");
+  return `${into}. These docs may now be out of date: ${named}.`;
 }
 
 /** One exchange of a past agent session that names the code in question. */

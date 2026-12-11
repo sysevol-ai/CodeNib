@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from codenib.annotations import agents
-from codenib.annotations.agents import Codex, agent_for, detect_agents
+from codenib.annotations.agents import ClaudeCode, Codex, agent_for, detect_agents
 
 FAKE = """
 import json, os, sys
@@ -157,3 +157,63 @@ def test_sign_in_checks_are_cached(fake_codex: Path, monkeypatch: pytest.MonkeyP
     assert agents._signed_in("codex", launcher) is True
     assert agents._signed_in("codex", launcher) is True
     assert len(calls) == 1
+
+
+def test_a_task_s_model_wins_over_the_service_setting(
+    fake_codex: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("CODENIB_TASK_MODEL", "sonnet")
+    monkeypatch.setenv("CODENIB_TASK_CODEX_MODEL", "gpt-5")
+    assert agent_for("claude-code").model == "sonnet"
+    assert agent_for("claude-code", "opus").model == "opus"
+    assert agent_for("codex").model == "gpt-5"
+    assert agent_for("codex", "gpt-5-codex").model == "gpt-5-codex"
+    monkeypatch.delenv("CODENIB_TASK_MODEL")
+    assert agent_for("claude-code").model is None
+    with pytest.raises(ValueError, match="not a model name"):
+        agent_for("claude-code", "--dangerously-skip-permissions")
+
+
+def test_a_task_s_effort_reaches_the_agent(fake_codex: Path, tmp_path: Path):
+    assert agent_for("claude-code", effort="xhigh").effort == "xhigh"
+    assert agent_for("claude-code").effort is None
+    with pytest.raises(ValueError, match="takes no effort"):
+        agent_for("codex", effort="max")
+    claude = ClaudeCode(effort="high")._argv(system="", schema=None, edit=False)
+    assert claude[claude.index("--effort") + 1] == "high"
+    assert "--effort" not in ClaudeCode()._argv(system="", schema=None, edit=False)
+
+    agent_for("codex", effort="low").run(
+        "Clearer error",
+        cwd=tmp_path,
+        system="",
+        schema=SCHEMA,
+        edit=False,
+        log_dir=tmp_path / "log",
+    )
+
+    argv = json.loads(fake_codex.read_text())["argv"]
+    assert 'model_reasoning_effort="low"' in argv
+
+
+def test_a_plan_first_turn_only_reads(fake_codex: Path, tmp_path: Path):
+    plain = ClaudeCode()._argv(system="Be brief.", schema=None, edit=True)
+    claude = ClaudeCode(plan=True)._argv(system="Be brief.", schema=None, edit=True)
+    assert "--permission-mode" in plain and "--permission-mode" not in claude
+    assert claude[claude.index("--tools") + 1] == agents.READ_TOOLS
+    system = claude[claude.index("--append-system-prompt") + 1]
+    assert system.startswith("Be brief.") and agents.PLAN_FIRST in system
+    assert agent_for("claude-code", plan=True).plan is True
+
+    agent_for("codex", plan=True).run(
+        "Clearer error",
+        cwd=tmp_path,
+        system="",
+        schema=SCHEMA,
+        edit=True,
+        log_dir=tmp_path / "log",
+    )
+
+    call = json.loads(fake_codex.read_text())
+    assert call["argv"][call["argv"].index("--sandbox") + 1] == "read-only"
+    assert agents.PLAN_FIRST in call["prompt"]

@@ -367,6 +367,56 @@ fn stop(mut child: Child) {
     let _ = child.wait();
 }
 
+/// `codenib wiki` services this app started and then lost: the app was
+/// killed (not quit), so their parent is now launchd. Each leads its own
+/// process group; the pids of those groups.
+fn orphaned_services(ps_output: &str, python: &str) -> Vec<libc::pid_t> {
+    ps_output
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let pid: libc::pid_t = fields.next()?.parse().ok()?;
+            let ppid: libc::pid_t = fields.next()?.parse().ok()?;
+            let pgid: libc::pid_t = fields.next()?.parse().ok()?;
+            let command: Vec<&str> = fields.collect();
+            let ours = command.first() == Some(&python)
+                && command.windows(3).any(|w| w == ["-m", "codenib", "wiki"]);
+            (ours && ppid == 1 && pgid == pid).then_some(pid)
+        })
+        .collect()
+}
+
+/// Stop services left behind by an earlier run of this app, so a repository
+/// never has two Wikis (and two writers) at once.
+fn sweep_orphaned_services(app: &AppHandle) {
+    let Some(python) = bundled_python(app) else {
+        return;
+    };
+    let python = python.to_string_lossy().into_owned();
+    thread::spawn(move || {
+        let Ok(out) = std::process::Command::new("/bin/ps")
+            .args(["-axo", "pid=,ppid=,pgid=,command="])
+            .output()
+        else {
+            return;
+        };
+        let groups = orphaned_services(&String::from_utf8_lossy(&out.stdout), &python);
+        for group in &groups {
+            eprintln!("CodeNib: stopping a Wiki service left by an earlier run (pid {group})");
+            // SAFETY: each is the leader of its own process group.
+            unsafe { libc::killpg(*group, libc::SIGINT) };
+        }
+        if groups.is_empty() {
+            return;
+        }
+        thread::sleep(Duration::from_secs(8));
+        for group in groups {
+            // SAFETY: as above; a group that already exited is ignored.
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
+    });
+}
+
 fn repo_name(path: &str) -> String {
     Path::new(path)
         .file_name()
@@ -374,11 +424,29 @@ fn repo_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_owned())
 }
 
+/// Set to a folder to keep the app's saved settings there instead of the
+/// person's own, as a test of the app does.
+const CONFIG_DIR_ENV: &str = "CODENIB_CONFIG_DIR";
+/// Set to a folder to write the services' logs there instead of
+/// ~/Library/Logs/CodeNib.
+const LOG_DIR_ENV: &str = "CODENIB_LOG_DIR";
+/// Set to a saved repository's path to open it at launch, as a test of the
+/// app does; otherwise only the repository last open starts by itself.
+const OPEN_REPO_ENV: &str = "CODENIB_OPEN_REPO";
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where the app keeps its saved repositories and hosts.
+pub(crate) fn config_dir(app: &AppHandle) -> Option<PathBuf> {
+    env_dir(CONFIG_DIR_ENV).or_else(|| app.path().app_config_dir().ok())
+}
+
 fn config_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|folder| folder.join("repositories.json"))
+    config_dir(app).map(|folder| folder.join("repositories.json"))
 }
 
 fn load_repos(app: &AppHandle) -> Vec<RepoConfig> {
@@ -456,8 +524,12 @@ fn announce(app: &AppHandle, path: &str) {
 /// Start the repository's service unless it is running or starting.
 fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
     let state = app.state::<State>();
-    {
-        let backends = state
+    // The check and the claim are one step: two calls at once (the app's
+    // own start and the window asking for the repository it shows) used to
+    // both pass the check and start two services, and the window then held
+    // one's port with the other's session key, every request refused.
+    let generation = {
+        let mut backends = state
             .backends
             .lock()
             .map_err(|_| "app state is unavailable")?;
@@ -466,19 +538,27 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
                 return Ok(());
             }
         }
-    }
-    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    if workbench::parse_key(&config.path).is_some_and(|l| l.host != workbench::Host::Local) {
-        {
-            let mut backends = state
-                .backends
-                .lock()
-                .map_err(|_| "app state is unavailable")?;
-            let mut backend = Backend::stopped();
-            backend.status = Status::Starting;
-            backend.generation = generation;
-            backends.insert(config.path.clone(), backend);
+        let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut backend = Backend::stopped();
+        backend.status = Status::Starting;
+        backend.generation = generation;
+        backends.insert(config.path.clone(), backend);
+        generation
+    };
+    // A start that fails before its service runs gives the slot back.
+    let fail = |error: String| -> Result<(), String> {
+        if let Ok(mut backends) = state.backends.lock() {
+            if let Some(backend) = backends.get_mut(&config.path) {
+                if backend.generation == generation {
+                    backend.status = Status::Failed;
+                    backend.error = error.clone();
+                }
+            }
         }
+        announce(app, &config.path);
+        Err(error)
+    };
+    if workbench::parse_key(&config.path).is_some_and(|l| l.host != workbench::Host::Local) {
         begin_log(&config.path, "codenib wiki (on an SSH host)");
         announce(app, &config.path);
         checkouts::start_remote(app, config, generation);
@@ -486,12 +566,20 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
     }
     let repo = PathBuf::from(&config.path);
     if !repo.is_dir() {
-        return Err(format!("{} is not a folder any more", config.path));
+        return fail(format!("{} is not a folder any more", config.path));
     }
     let search = search_path();
-    let runner = runner(app, &search).ok_or("CodeNib is not available in this app")?;
-    let (port, api_port) = (free_port()?, free_port()?);
+    let Some(runner) = runner(app, &search) else {
+        return fail("CodeNib is not available in this app".to_owned());
+    };
+    let (port, api_port) = match (free_port(), free_port()) {
+        (Ok(port), Ok(api_port)) => (port, api_port),
+        (Err(error), _) | (_, Err(error)) => return fail(error),
+    };
     let mut command = runner.command(&search);
+    // Pages are written when the person asks for one, or all of them once
+    // they turn on "write all pages" (the API's switch), not at every start.
+    command.env("CODENIB_WIKI_PREWARM", "0");
     command
         .arg("wiki")
         .arg(&repo)
@@ -504,14 +592,17 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         command.args(["--writer", writer]);
     }
     begin_log(&config.path, &format!("{:?}", command).replace('"', ""));
-    let mut child = command
+    let mut child = match command
         .current_dir(&repo)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()
-        .map_err(|error| format!("could not start CodeNib: {error}"))?;
+    {
+        Ok(child) => child,
+        Err(error) => return fail(format!("could not start CodeNib: {error}")),
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     {
@@ -519,25 +610,35 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
             .backends
             .lock()
             .map_err(|_| "app state is unavailable")?;
-        let mut backend = Backend::stopped();
-        backend.status = Status::Starting;
-        backend.generation = generation;
-        backend.child = Some(child);
-        backend.api_port = api_port;
-        backends.insert(config.path.clone(), backend);
+        match backends.get_mut(&config.path) {
+            // Still this start's slot: the service is its own.
+            Some(backend) if backend.generation == generation => {
+                backend.child = Some(child);
+                backend.api_port = api_port;
+            }
+            // Stopped or started again meanwhile: this service is not wanted.
+            _ => {
+                thread::spawn(move || stop(child));
+                return Ok(());
+            }
+        }
     }
     announce(app, &config.path);
-    watch(app.clone(), config.path.clone(), stdout);
-    watch(app.clone(), config.path.clone(), stderr);
-    supervise(app.clone(), config.path.clone());
+    watch(app.clone(), config.path.clone(), generation, stdout);
+    watch(app.clone(), config.path.clone(), generation, stderr);
+    supervise(app.clone(), config.path.clone(), generation);
     Ok(())
 }
 
 /// Where a repository's service output is kept:
-/// ~/Library/Logs/CodeNib/<folder>-<hash>.log, one file per repository.
+/// ~/Library/Logs/CodeNib/<folder>-<hash>.log, one file per repository
+/// (or in `CODENIB_LOG_DIR` when that is set).
 fn log_file(path: &str) -> Option<PathBuf> {
     use std::hash::{Hash, Hasher};
-    let home = std::env::var("HOME").ok()?;
+    let folder = match env_dir(LOG_DIR_ENV) {
+        Some(folder) => folder,
+        None => Path::new(&std::env::var("HOME").ok()?).join("Library/Logs/CodeNib"),
+    };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     path.hash(&mut hasher);
     let name: String = repo_name(path)
@@ -550,11 +651,7 @@ fn log_file(path: &str) -> Option<PathBuf> {
             }
         })
         .collect();
-    Some(
-        Path::new(&home)
-            .join("Library/Logs/CodeNib")
-            .join(format!("{name}-{:08x}.log", hasher.finish() as u32)),
-    )
+    Some(folder.join(format!("{name}-{:08x}.log", hasher.finish() as u32)))
 }
 
 /// A line as it goes into the log: never with the session key in it.
@@ -601,7 +698,12 @@ fn append_log(path: &str, line: &str) {
 }
 
 /// Read a service's output: progress lines while it starts, and its address.
-fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<R>) {
+fn watch<R: Read + Send + 'static>(
+    app: AppHandle,
+    path: String,
+    generation: u64,
+    stream: Option<R>,
+) {
     let Some(stream) = stream else { return };
     thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -614,7 +716,12 @@ fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<
             {
                 let state = app.state::<State>();
                 let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(backend) = backends.get_mut(&path) {
+                // Another start's service (stopped, or replaced) never
+                // changes this one's record.
+                if let Some(backend) = backends
+                    .get_mut(&path)
+                    .filter(|backend| backend.generation == generation)
+                {
                     if let Some(key) = ready_url(&line).and_then(session_key) {
                         if backend.status == Status::Starting {
                             backend.session = key.to_owned();
@@ -645,13 +752,16 @@ fn watch<R: Read + Send + 'static>(app: AppHandle, path: String, stream: Option<
 }
 
 /// Notice when a service stops on its own, and say why.
-fn supervise(app: AppHandle, path: String) {
+fn supervise(app: AppHandle, path: String, generation: u64) {
     thread::spawn(move || loop {
         thread::sleep(Duration::from_millis(500));
         let ended = {
             let state = app.state::<State>();
             let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(backend) = backends.get_mut(&path) else {
+            let Some(backend) = backends
+                .get_mut(&path)
+                .filter(|backend| backend.generation == generation)
+            else {
                 return;
             };
             let Some(child) = backend.child.as_mut() else {
@@ -729,6 +839,15 @@ fn find_repo(app: &AppHandle, path: &str) -> Result<RepoConfig, String> {
         .ok_or_else(|| format!("{path} is not in CodeNib"))
 }
 
+/// Zoom the window's page, as a browser's View > Zoom does: text and layout
+/// grow together, and menus and popovers stay where they belong.
+#[tauri::command]
+fn set_zoom(window: tauri::WebviewWindow, level: f64) -> Result<(), String> {
+    window
+        .set_zoom(level.clamp(0.5, 2.0))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn setup_status(app: AppHandle) -> Setup {
     let search = search_path();
@@ -756,6 +875,14 @@ async fn setup_status(app: AppHandle) -> Setup {
         bundled: runner.bundled,
         herdr: find_program(&search, "herdr"),
     }
+}
+
+/// The repository to open at launch in place of the one last open, if any.
+#[tauri::command]
+fn launch_repository() -> Option<String> {
+    std::env::var(OPEN_REPO_ENV)
+        .ok()
+        .filter(|path| !path.is_empty())
 }
 
 #[tauri::command]
@@ -1285,6 +1412,82 @@ fn open_external(url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// The editors a file can open in, most preferred first: (name, app, URL scheme).
+const EDITORS: [(&str, &str, &str); 3] = [
+    ("Cursor", "/Applications/Cursor.app", "cursor"),
+    ("VS Code", "/Applications/Visual Studio Code.app", "vscode"),
+    (
+        "VS Code Insiders",
+        "/Applications/Visual Studio Code - Insiders.app",
+        "vscode-insiders",
+    ),
+];
+
+/// The installed editor a file opens in, if any: its name and URL scheme.
+fn installed_editor() -> Option<(&'static str, &'static str)> {
+    EDITORS
+        .iter()
+        .find(|(_, app, _)| Path::new(app).exists())
+        .map(|(name, _, scheme)| (*name, *scheme))
+}
+
+/// Percent-encode a path for an editor URL, keeping its slashes.
+fn url_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// The URL that opens `path` at `line` in an editor: a file here, or one on
+/// an SSH host through the editor's Remote - SSH.
+fn editor_url(scheme: &str, path: &str, line: u32, alias: Option<&str>) -> String {
+    let at = if line > 0 {
+        format!(":{line}")
+    } else {
+        String::new()
+    };
+    match alias {
+        Some(alias) => format!(
+            "{scheme}://vscode-remote/ssh-remote+{}{}{at}",
+            url_path(alias),
+            url_path(path)
+        ),
+        None => format!("{scheme}://file{}{at}", url_path(path)),
+    }
+}
+
+/// The editor a file would open in ("Cursor", "VS Code"), or none.
+#[tauri::command]
+fn code_editor() -> Option<String> {
+    installed_editor().map(|(name, _)| name.to_owned())
+}
+
+/// Open a repository file at a line in Cursor or VS Code. `alias` names the
+/// SSH host for a repository there.
+#[tauri::command]
+fn open_in_editor(path: String, line: u32, alias: Option<String>) -> Result<String, String> {
+    if !path.starts_with('/') {
+        return Err(format!("{path} is not a full path"));
+    }
+    if alias.is_none() && !Path::new(&path).exists() {
+        return Err(format!("{path} is not on this Mac"));
+    }
+    let (name, scheme) =
+        installed_editor().ok_or_else(|| "Install Cursor or VS Code to edit files".to_owned())?;
+    Command::new("open")
+        .arg(editor_url(scheme, &path, line, alias.as_deref()))
+        .spawn()
+        .map(|_| name.to_owned())
+        .map_err(|error| error.to_string())
+}
+
 /// Show a repository folder in Finder.
 #[tauri::command]
 fn show_in_finder(path: String) -> Result<(), String> {
@@ -1334,6 +1537,156 @@ fn fill_identities(app: AppHandle) {
     });
 }
 
+/// Menu items the window acts on, sent to it as `codenib://menu` events.
+const MENU_ACTIONS: [&str; 24] = [
+    "add-repository",
+    "open-from-github",
+    "new-task",
+    "search",
+    "find-file",
+    "inbox",
+    "go-back",
+    "go-forward",
+    "previous-task",
+    "next-task",
+    "pin-task",
+    "archive-task",
+    "tag-task",
+    "toggle-sidebar",
+    "zoom-in",
+    "zoom-out",
+    "zoom-reset",
+    "toggle-look",
+    "typewriter",
+    "find",
+    "find-next",
+    "find-previous",
+    "find-selection",
+    "shortcuts",
+];
+
+/// The default menu with the ways to add a repository at the top of File,
+/// where a Mac app keeps them (the sidebar's buttons sit below its pages).
+fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+    let menu = Menu::default(app)?;
+    let item =
+        |id: &str, text: &str, keys: &str| MenuItem::with_id(app, id, text, true, Some(keys));
+    let new_task = item("new-task", "New Task…", "CmdOrCtrl+N")?;
+    let add = MenuItem::with_id(
+        app,
+        "add-repository",
+        "Add a Repository…",
+        true,
+        Some("CmdOrCtrl+O"),
+    )?;
+    let github = MenuItem::with_id(
+        app,
+        "open-from-github",
+        "Open from GitHub…",
+        true,
+        Some("CmdOrCtrl+Shift+O"),
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let file = menu
+        .items()?
+        .into_iter()
+        .filter_map(|item| item.as_submenu().cloned())
+        .find(|submenu| submenu.text().is_ok_and(|text| text == "File"));
+    match file {
+        Some(file) => file.prepend_items(&[&new_task, &add, &github, &separator])?,
+        None => {
+            let file = Submenu::with_items(app, "File", true, &[&new_task, &add, &github])?;
+            menu.insert(&file, 1)?;
+        }
+    }
+    // Go: the ways around the app, with the keys the window also takes.
+    let go = Submenu::with_items(
+        app,
+        "Go",
+        true,
+        &[
+            &item("search", "Search…", "CmdOrCtrl+K")?,
+            &item("find-file", "Find a File…", "CmdOrCtrl+P")?,
+            &item("inbox", "Inbox", "CmdOrCtrl+I")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("go-back", "Back", "CmdOrCtrl+[")?,
+            &item("go-forward", "Forward", "CmdOrCtrl+]")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("previous-task", "Previous Task", "Alt+CmdOrCtrl+Up")?,
+            &item("next-task", "Next Task", "Alt+CmdOrCtrl+Down")?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "pin-task", "Pin or Unpin Task", true, None::<&str>)?,
+            &MenuItem::with_id(app, "tag-task", "Tag Task…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "archive-task", "Archive Task", true, None::<&str>)?,
+        ],
+    )?;
+    let submenus: Vec<Submenu<_>> = menu
+        .items()?
+        .into_iter()
+        .filter_map(|item| item.as_submenu().cloned())
+        .collect();
+    let named = |name: &str| {
+        submenus
+            .iter()
+            .find(|submenu| submenu.text().is_ok_and(|text| text == name))
+            .cloned()
+    };
+    // View: the window's own keys for text size and the look, listed as
+    // an editor lists them.
+    let view_items = [
+        item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?,
+        item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
+        item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
+        item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
+        MenuItem::with_id(app, "toggle-look", "Toggle Light/Dark", true, None::<&str>)?,
+        MenuItem::with_id(app, "typewriter", "Typewriter Scrolling", true, None::<&str>)?,
+    ];
+    let line = PredefinedMenuItem::separator(app)?;
+    let line2 = PredefinedMenuItem::separator(app)?;
+    let line3 = PredefinedMenuItem::separator(app)?;
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 9] = [
+        &view_items[0],
+        &line,
+        &view_items[1],
+        &view_items[2],
+        &view_items[3],
+        &line2,
+        &view_items[4],
+        &view_items[5],
+        &line3,
+    ];
+    match named("View") {
+        Some(view) => view.prepend_items(&ordered)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..8])?)?,
+    }
+    let at = submenus
+        .iter()
+        .position(|submenu| submenu.text().is_ok_and(|text| text == "View"))
+        .map_or(submenus.len(), |i| i + 1);
+    menu.insert(&go, at)?;
+    // Edit: find in the open view, with the keys an editor uses.
+    let find_items = [
+        item("find", "Find…", "CmdOrCtrl+F")?,
+        item("find-next", "Find Next", "CmdOrCtrl+G")?,
+        item("find-previous", "Find Previous", "CmdOrCtrl+Shift+G")?,
+        item("find-selection", "Use Selection for Find", "CmdOrCtrl+E")?,
+    ];
+    if let Some(edit) = named("Edit") {
+        edit.append(&PredefinedMenuItem::separator(app)?)?;
+        for find in &find_items {
+            edit.append(find)?;
+        }
+    }
+    let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
+    match named("Help") {
+        Some(help) => help.prepend(&shortcuts)?,
+        None => menu.append(&Submenu::with_items(app, "Help", true, &[&shortcuts])?)?,
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1350,10 +1703,22 @@ pub fn run() {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
             fill_identities(app.handle().clone());
+            sweep_orphaned_services(app.handle());
+            if let Err(error) = add_repository_menu(app.handle()) {
+                eprintln!("CodeNib: could not add the File menu items: {error}");
+            }
             Ok(())
         })
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            if MENU_ACTIONS.contains(&id) {
+                let _ = app.emit("codenib://menu", id);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
+            set_zoom,
             setup_status,
+            launch_repository,
             repositories,
             pick_folder,
             add_repository,
@@ -1363,6 +1728,8 @@ pub fn run() {
             api,
             open_external,
             show_in_finder,
+            code_editor,
+            open_in_editor,
             agents_status,
             agent_sign_in,
             agent_install,
@@ -1389,6 +1756,9 @@ pub fn run() {
             checkouts::add_host,
             checkouts::remove_host,
             checkouts::install_on_host,
+            checkouts::install_codenib_on_host,
+            checkouts::list_host_folders,
+            checkouts::agent_on_host,
             usage_status,
             usage_set,
             usage_record,
@@ -1555,5 +1925,39 @@ mod tests {
             serde_json::from_str(r#"[{"path": "/Users/me/code/x"}]"#).unwrap();
         assert!(repos[0].analysis);
         assert!(!repos[0].generate);
+    }
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::editor_url;
+
+    #[test]
+    fn opens_a_file_here_or_on_a_host_at_its_line() {
+        assert_eq!(
+            editor_url("vscode", "/Users/me/my repo/a.py", 12, None),
+            "vscode://file/Users/me/my%20repo/a.py:12"
+        );
+        assert_eq!(
+            editor_url("cursor", "/home/u/r/b.rs", 0, Some("build-box")),
+            "cursor://vscode-remote/ssh-remote+build-box/home/u/r/b.rs"
+        );
+    }
+}
+
+#[cfg(test)]
+mod orphan_tests {
+    use super::orphaned_services;
+
+    #[test]
+    fn only_lost_services_of_this_app_are_swept() {
+        let py = "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12";
+        let ps = format!(
+            "  188   101   188 {py} -m codenib wiki /r/linkrot --no-open\n\
+             94611     1 94611 {py} -m codenib wiki /r/requests --no-open\n\
+             94612 94611 94611 {py} -m uvicorn app\n\
+             500     1   500 /usr/bin/python3 -m codenib wiki /r/other\n"
+        );
+        assert_eq!(orphaned_services(&ps, py), vec![94611]);
     }
 }

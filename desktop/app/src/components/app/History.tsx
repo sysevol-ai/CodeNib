@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { hostOf, message, pathOf } from "@/lib/backend";
 import type { MemoryAnswer, MemoryCommit, MemoryRecord, MemorySession } from "@/lib/model";
+import { cachedHistory, rememberHistory } from "@/lib/fileCache";
+import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
 const SHOWN = 4;
@@ -30,9 +32,13 @@ function useMemory(repo: string, method: "GET" | "POST", rest: string | null, bo
   const { data, call } = useStore();
   const path = rest ? repoPath(data[repo], rest) : null;
   const key = JSON.stringify(body ?? null);
-  const [answer, setAnswer] = useState<MemoryAnswer | { status: "error"; error: string } | null>(null);
+  // A GET answered before (this session, or on hover) shows at once and is
+  // asked again quietly.
+  const kept = method === "GET" ? cachedHistory(path) : undefined;
+  const [answer, setAnswer] = useState<MemoryAnswer | { status: "error"; error: string } | null>(kept ?? null);
   useEffect(() => {
-    setAnswer(null);
+    const held = method === "GET" ? cachedHistory(path) : undefined;
+    setAnswer(held ?? null);
     if (!path) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,10 +46,11 @@ function useMemory(repo: string, method: "GET" | "POST", rest: string | null, bo
       call<MemoryAnswer>(repo, method, path, method === "POST" ? JSON.parse(key) : undefined)
         .then((a) => {
           if (!live) return;
+          if (method === "GET") rememberHistory(path, a);
           setAnswer(a);
           if (a.status === "building") timer = setTimeout(ask, 2500);
         })
-        .catch((e) => live && setAnswer({ status: "error", error: message(e) }));
+        .catch((e) => live && !held && setAnswer({ status: "error", error: message(e) }));
     void ask();
     return () => {
       live = false;
@@ -68,45 +75,97 @@ function Waiting({ answer, what }: { answer: ReturnType<typeof useMemory>; what:
 }
 
 /** A file's history: who discussed it with an agent, and which commits wrote it. */
-export function FileHistory({ repo, file }: { repo: string; file: string }) {
-  const answer = useMemory(repo, "GET", `/memory/file?path=${encodeURIComponent(file)}`);
+const OPEN_KEY = "codenib.history-open";
+
+/** A file's history: who discussed it with an agent, and which commits wrote
+ *  it. One line until opened, the same while it is read, so the code below
+ *  never moves when the history arrives. Open or shut is remembered. */
+export function FileHistory({
+  repo,
+  file,
+  at = "",
+  onCommit,
+}: {
+  repo: string;
+  file: string;
+  /** The worktree or branch whose commits these are. */
+  at?: string;
+  /** Show the lines a commit last changed, in the file's code. */
+  onCommit?: (sha: string) => void;
+}) {
+  const answer = useMemory(repo, "GET", withPlace(`/memory/file?path=${encodeURIComponent(file)}`, at));
   const [open, setOpen] = useState<MemoryRecord["key"] | null>(null);
   const [all, setAll] = useState(false);
-  const waiting = <Waiting answer={answer} what="This happens once per repository." />;
-  if (!answer || answer.status !== "ready") return <section className="hist">{waiting}</section>;
-  const sessions = answer.sessions ?? [];
-  const commits = answer.commits ?? [];
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(OPEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () =>
+    setShown((was) => {
+      try {
+        localStorage.setItem(OPEN_KEY, was ? "0" : "1");
+      } catch {
+        // Only the choice is lost.
+      }
+      return !was;
+    });
+  const ready = answer?.status === "ready" ? answer : null;
+  const sessions = ready?.sessions ?? [];
+  const commits = ready?.commits ?? [];
   const shownSessions = all ? sessions : sessions.slice(0, SHOWN);
   const shownCommits = all ? commits : commits.slice(0, SHOWN);
   const hidden = sessions.length - shownSessions.length + (commits.length - shownCommits.length);
+  const sessionCount = sessions.length + (ready?.more_sessions ?? 0);
+  const commitCount = commits.length + (ready?.more_commits ?? 0);
   return (
-    <section className="hist" aria-label="History">
+    <section className="hist" aria-label="History" data-open={shown ? "yes" : "no"}>
       <h2 className="hist-head">
-        <HistoryIcon />
-        History
-        <span className="hist-count">
-          {sessions.length + (answer.more_sessions ?? 0)} agent {sessions.length === 1 ? "session" : "sessions"} ·{" "}
-          {commits.length + (answer.more_commits ?? 0)} {commits.length === 1 ? "commit" : "commits"}
-        </span>
+        <button type="button" className="hist-toggle" aria-expanded={shown} onClick={toggle}>
+          <ChevronRight className="sb-chev" data-open={shown ? "yes" : "no"} />
+          <HistoryIcon />
+          History
+          <span className="hist-count">
+            {ready ? (
+              `${sessionCount} agent ${sessionCount === 1 ? "session" : "sessions"} · ${commitCount} ${
+                commitCount === 1 ? "commit" : "commits"
+              }`
+            ) : !answer || answer.status === "building" ? (
+              <LoaderCircle className="status-spin" aria-label="Reading the history" />
+            ) : (
+              ""
+            )}
+          </span>
+        </button>
       </h2>
-      {sessions.length === 0 && commits.length === 0 && (
-        <p className="hist-note">
-          No agent session on this machine discussed this file, and none of the latest {answer.window ?? 0} commits changed it.
-        </p>
-      )}
-      <ul className="hist-list">
-        {shownSessions.map((s) => (
-          <SessionRow key={s.key} session={s} onOpen={() => setOpen(s.key)} />
+      {shown &&
+        (!ready ? (
+          <Waiting answer={answer} what="This happens once per repository." />
+        ) : (
+          <>
+            {sessions.length === 0 && commits.length === 0 && (
+              <p className="hist-note">
+                No agent session on this machine discussed this file, and none of the latest {ready.window ?? 0} commits
+                changed it.
+              </p>
+            )}
+            <ul className="hist-list">
+              {shownSessions.map((s) => (
+                <SessionRow key={s.key} session={s} onOpen={() => setOpen(s.key)} />
+              ))}
+              {shownCommits.map((c) => (
+                <CommitRow key={c.key} commit={c} onLines={onCommit && (() => onCommit(c.sha))} />
+              ))}
+            </ul>
+            {hidden > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+                Show {hidden} more
+              </Button>
+            )}
+          </>
         ))}
-        {shownCommits.map((c) => (
-          <CommitRow key={c.key} commit={c} />
-        ))}
-      </ul>
-      {hidden > 0 && (
-        <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
-          Show {hidden} more
-        </Button>
-      )}
       <RecordDialog repo={repo} recordKey={open} onClose={() => setOpen(null)} />
     </section>
   );
@@ -143,12 +202,21 @@ function SessionRow({ session, onOpen }: { session: MemorySession; onOpen: () =>
   );
 }
 
-function CommitRow({ commit }: { commit: MemoryCommit }) {
+function CommitRow({ commit, onLines }: { commit: MemoryCommit; onLines?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const rewritten = commit.rewritten.length > 0;
   return (
     <li className="hist-row" data-open={expanded ? "yes" : "no"}>
-      <button type="button" className="hist-sum" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+      <button
+        type="button"
+        className="hist-sum"
+        aria-expanded={expanded}
+        onClick={() => {
+          // Opening a commit shows the lines it wrote that are still there.
+          if (!expanded) onLines?.();
+          setExpanded((x) => !x);
+        }}
+      >
         <ChevronRight className="sb-chev" data-open={expanded ? "yes" : "no"} />
         <GitCommitHorizontal className="hist-kind" />
         <span className="hist-title">{commit.subject}</span>
@@ -159,7 +227,10 @@ function CommitRow({ commit }: { commit: MemoryCommit }) {
       </button>
       {expanded && (
         <div className="hist-body">
-          <p className="hist-line">{commit.author}</p>
+          <p className="hist-line">
+            {commit.author} · {new Date(commit.date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ·{" "}
+            <span className="mono">{commit.sha.slice(0, 10)}</span>
+          </p>
           {commit.body && <p className="hist-turn">{commit.body}</p>}
           {commit.wrote.length > 0 && (
             <p className="hist-line">

@@ -17,12 +17,14 @@ instructions are picked up. Tool calls are not supported.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
@@ -34,11 +36,29 @@ PROVIDER = "claude-code"
 PREFIX = f"{PROVIDER}/"
 DEFAULT_MODEL = f"{PREFIX}sonnet"
 DEFAULT_TIMEOUT_SECONDS = 600.0
+# What an agent may use to read a repository; nothing that writes or runs.
+_READ_TOOLS = ("Read", "Grep", "Glob")
 _SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
 _DEFAULT_SYSTEM = (
     "You are a writing model called through an API. Answer the request "
     "exactly as asked, in the format it asks for, with no preamble."
 )
+
+
+# Calls still running. A server that stops while pages are being written
+# must not leave its agents running on the person's plan (and, with read
+# tools, still reading the repository) with no one to take their answer.
+_LIVE: "set[subprocess.Popen]" = set()
+_LIVE_LOCK = threading.Lock()
+
+
+@atexit.register
+def _stop_live_calls() -> None:
+    with _LIVE_LOCK:
+        live = list(_LIVE)
+    for process in live:
+        if process.poll() is None:
+            process.kill()
 
 
 class ClaudeCodeError(RuntimeError):
@@ -101,8 +121,14 @@ def run(
     system: str = "",
     json_schema: Optional[Dict[str, Any]] = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    read_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run one completion; return ``{"text", "structured", "usage"}``."""
+    """Run one completion; return ``{"text", "structured", "usage"}``.
+
+    With ``read_dir`` the agent runs in that directory and may read it
+    (``Read``, ``Grep``, ``Glob``) before it answers; every other tool,
+    writes and commands included, is refused without asking.
+    """
 
     executable = os.environ.get("CODENIB_CLAUDE_EXECUTABLE", "claude")
     name = model[len(PREFIX) :] if is_claude_code_model(model) else model
@@ -112,7 +138,12 @@ def run(
         "--output-format",
         "json",
         "--tools",
-        "",
+        ",".join(_READ_TOOLS) if read_dir else "",
+        *(
+            ["--allowedTools", *_READ_TOOLS, "--permission-mode", "dontAsk"]
+            if read_dir
+            else []
+        ),
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
@@ -129,24 +160,35 @@ def run(
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="codenib-claude-") as empty:
         try:
-            completed = subprocess.run(
+            process = subprocess.Popen(
                 argv,
-                input=prompt,
-                cwd=empty,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=read_dir or empty,
                 env=env,
-                capture_output=True,
                 text=True,
-                timeout=timeout,
-                check=False,
             )
         except FileNotFoundError as exc:
             raise ClaudeCodeError(
                 f"{executable} is not installed; install Claude Code and sign in"
             ) from exc
+        with _LIVE_LOCK:
+            _LIVE.add(process)
+        try:
+            stdout, stderr = process.communicate(prompt, timeout=timeout)
         except subprocess.TimeoutExpired as exc:
+            process.kill()
+            process.communicate()
             raise ClaudeCodeError(
                 f"Claude Code did not answer within {int(timeout)} s"
             ) from exc
+        finally:
+            with _LIVE_LOCK:
+                _LIVE.discard(process)
+        completed = subprocess.CompletedProcess(
+            argv, process.returncode, stdout, stderr
+        )
     try:
         data = json.loads(completed.stdout)
     except ValueError:
@@ -219,9 +261,14 @@ class ClaudeCodeChat:
             json.dumps({"model": self.model}, sort_keys=True).encode()
         ).hexdigest()[:20]
 
-    def complete(self, messages: List[Dict[str, Any]], **_overrides: Any) -> str:
+    def complete(self, messages: List[Dict[str, Any]], **overrides: Any) -> str:
+        """``timeout`` (seconds) bounds the call; other overrides are ignored."""
+
         system, prompt = render_prompt(messages)
-        return run(prompt, model=self.model, system=system)["text"].strip()
+        timeout = float(overrides.get("timeout") or DEFAULT_TIMEOUT_SECONDS)
+        return run(prompt, model=self.model, system=system, timeout=timeout)[
+            "text"
+        ].strip()
 
     def invoke(self, messages: List[Any]) -> str:
         return self.complete([{"role": m.role, "content": m.content} for m in messages])

@@ -14,6 +14,7 @@ from codenib.threads.catalog import Catalog, entry_from_item
 from codenib.threads.judge import (
     DEFAULT_JUDGE,
     SYSTEM,
+    jev_confidence,
     jev_question,
     judge_duplicate,
     render_prompt,
@@ -127,8 +128,8 @@ def test_jev_picks_one_issue_or_none_with_a_probability(tmp_path, monkeypatch):
         sent.update(model=self.model, key=self.api_key, state=state)
         return DecisionResult.model_validate({
             "answers": {"duplicate": {
-                "type": "choice", "choice": "issue_7", "confidence": 0.9,
-                "probabilities": {"issue_7": 0.86, "issue_9": 0.04, "none": 0.10}}},
+                "type": "choice", "choice": "issue_7", "confidence": 0.95,
+                "probabilities": {"issue_7": 0.97, "issue_9": 0.01, "none": 0.02}}},
             "model": self.model, "usage": {"cost": 0.0002}})  # fmt: skip
 
     monkeypatch.setattr(auth, "require_key", lambda: "sk-or-test")
@@ -137,10 +138,12 @@ def test_jev_picks_one_issue_or_none_with_a_probability(tmp_path, monkeypatch):
         REPO, entries[12], [entries[7], entries[9]], model="typesafe/jev-1.14"
     )
     assert (verdict.original, verdict.confidence, verdict.probability) == (
-        7, "high", 0.86,
+        7, "high", 0.97,
     )  # fmt: skip
     assert verdict.cost_usd == 0.0002 and sent["key"] == "sk-or-test"
     assert sent["model"] == "typesafe/jev-1.14" and sent["state"] == state
+    bands = [jev_confidence(p) for p in (0.95, 0.94, 0.7, 0.69)]
+    assert bands == ["high", "medium", "medium", "low"]
 
 
 def _call(store, capsys, *args):
