@@ -90,7 +90,7 @@ def session_brief(board: Board) -> str:
         return ""
     lines = ["CodeNib work: other checkouts of this repository are changing code."]
     for other in others:
-        lines.append(f"- `{other.label}` at {other.path}{_who(other)}")
+        lines.append(f"- `{other.label}` at {other.where}{_who(other)}")
         if other.intent:
             lines.append(f"  Working on: {quoted(other.intent)}")
         lines.append(f"  It {_what(other)}.")
@@ -114,6 +114,12 @@ def session_brief(board: Board) -> str:
         "To see another checkout's change, run `git -C <its path> diff <its base>`. "
         "If you are about to edit code another checkout is changing, you will be told then."
     )
+    if any(o.remote for o in others):
+        lines.append(
+            "A `<machine>:<branch>` checkout is on another machine. Leave it a message "
+            "with `codenib work send <machine>:<branch> <text>`; it arrives within "
+            "about a minute, while that agent works."
+        )
     return "\n".join(lines)
 
 
@@ -155,8 +161,13 @@ def edit_warning(
                     "  Your edits and theirs are on different lines, so git will merge "
                     "them; check that the two still fit together."
                 )
-            base = hit.base[:12] if hit.base else "HEAD"
-            lines.append(f"  Its change: `git -C {hit.path} diff {base} -- {file}`")
+            if hit.show:
+                lines.append(f"  Its change: `{hit.show}`")
+            else:
+                lines.append(
+                    f"  It is on another machine; ask about it with "
+                    f"`codenib work send {hit.label} <question>`."
+                )
         else:
             trunk = board.trunk[0] if board is not None and board.trunk else "the trunk"
             lines.append(
@@ -195,7 +206,7 @@ def status_text(board: Board) -> str:
         if not checkout.busy:
             continue
         marker = "*" if checkout.here else " "
-        lines.append(f"{marker} {checkout.label}  {checkout.path}{_who(checkout)}")
+        lines.append(f"{marker} {checkout.label}  {checkout.where}{_who(checkout)}")
         if checkout.intent:
             lines.append(f"    {quoted(checkout.intent)}")
         lines.append(f"    {_what(checkout)}")

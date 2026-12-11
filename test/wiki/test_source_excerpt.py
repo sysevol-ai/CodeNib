@@ -12,6 +12,7 @@ from codenib.wiki.source_excerpt import (
     anchor_excerpts,
     focus_window,
     notice_terms,
+    notice_words,
     prose_lines,
     segments,
     signature_end,
@@ -300,13 +301,12 @@ def test_a_notice_marks_the_code_it_names_and_the_window_follows_it():
     )
     out = anchor_excerpts(markdown, PY_EVIDENCE, read_py)
     head, *body = out.split("\n```", 1)[0].split("\n")
-    # The first two raises are marked; the comment between them is not.
-    assert head == "```python at=483,494 hl=497,501 cite=E3"
+    # All three raises are marked; the comment between them is not.
+    assert head == "```python at=483,494 hl=497,501,507 cite=E3"
     assert body[0] == "def prepare_url(self, url, params):"
     assert body[1] == GAP
-    # Three lines of context around the marks, from `try:` to the `)`.
-    assert body[2:] == PY[11:22]
-    assert body[-1] == "        )"
+    # One window holds them all, with three lines of context after the last.
+    assert body[2:] == PY[11:26]
 
 
 def test_a_name_on_many_lines_marks_none_of_them():
@@ -352,3 +352,120 @@ def test_anchoring_twice_changes_nothing():
     once = anchor_excerpts(markdown, PY_EVIDENCE, read_py)
     assert once != markdown
     assert anchor_excerpts(once, PY_EVIDENCE, read_py) == once
+
+
+SEND = [
+    "def send(",
+    "    self,",
+    "    request,",
+    "    stream=False,",
+    "    timeout=None,",
+    "    verify=True,",
+    "):",
+    '    """Sends PreparedRequest object.',
+    "",
+    "    :param request: The request being sent.",
+    '    """',
+    "    conn = self.get_connection(request, verify)",
+    "    self.cert_verify(conn, request.url, verify)",
+    "    return conn.urlopen(request)",
+]
+SEND_ITEM = [
+    {
+        "id": "E1",
+        "file": "tree.go",
+        "start_line": 288,
+        "end_line": 301,
+        "kind": "method",
+    }
+]
+
+
+def test_a_note_about_the_signature_shows_all_of_it():
+    markdown = (
+        "```python\n    conn = self.get_connection(request, verify)\n"
+        "    self.cert_verify(conn, request.url, verify)\n```\n\n"
+        "*What to notice:* the signature makes only `request` required, with "
+        "`verify` on by default. [E1](#evidence-E1)\n"
+    )
+    out = anchor_excerpts(markdown, SEND_ITEM, read_from(SEND))
+    # A long signature would otherwise collapse to `def send(` and a gap; the
+    # body the note's names point at still follows it.
+    fence = out.split("\n```\n", 1)[0]
+    assert fence.startswith("```python at=288")
+    assert "\n".join(SEND[:7]) in fence
+    assert "conn = self.get_connection(request, verify)" in fence
+
+
+def test_a_note_about_the_body_moves_past_the_docstring():
+    markdown = (
+        '```python\n    """Sends PreparedRequest object.\n\n'
+        "    :param request: The request being sent.\n" + '    """\n```\n\n'
+        "*What to notice:* the connection is checked before it is opened. "
+        "[E1](#evidence-E1)\n"
+    )
+    out = anchor_excerpts(markdown, SEND_ITEM, read_from(SEND))
+    assert "conn = self.get_connection(request, verify)" in out
+    assert ":param request:" not in out
+
+
+PARSER = [
+    "def parse_args(argv):",
+    "    parser = argparse.ArgumentParser()",
+    "    parser.add_argument('--jobs', type=int, default=4)",
+    "    parser.add_argument('--model', default='sonnet')",
+    "    parser.add_argument('--preview', action='store_true')",
+    "    parser.add_argument('--retries', type=int, default=2)",
+    "    parser.add_argument('--timeout', type=float, default=600)",
+    "    parser.add_argument('--platform', default='linux/amd64')",
+    "    parser.add_argument('--docker-host', default='unix:///var/run/docker.sock')",
+    "    parser.add_argument('--log-level', default='info')",
+    "    parser.add_argument('--seed', type=int, default=0)",
+    "    parser.add_argument('--limit', type=int)",
+    "    parser.add_argument('--dry-run', action='store_true')",
+    "    parser.add_argument('--resume', action='store_true')",
+    "    parser.add_argument('--tag')",
+    "    parser.add_argument('--notes')",
+    "    parser.add_argument('--output-root', required=True)",
+    "    parser.add_argument('--source-root', required=True)",
+    "    return parser.parse_args(argv)",
+]
+
+
+def test_a_note_about_options_shows_the_required_ones_not_a_bare_signature():
+    markdown = (
+        "```python\ndef parse_args(argv):\n```\n\n"
+        "*What to notice:* the options a run needs and their defaults. "
+        "[E1](#evidence-E1)\n"
+    )
+    item = [{**SEND_ITEM[0], "end_line": 288 + len(PARSER) - 1}]
+    out = anchor_excerpts(markdown, item, read_from(PARSER))
+    # A one-line signature is not the point of a note about options.
+    assert "--output-root', required=True" in out
+    assert "--source-root', required=True" in out
+
+
+def test_a_window_left_on_the_signature_moves_to_the_body():
+    # An earlier anchoring kept only the signature of this function.
+    markdown = (
+        "```python at=288 cite=E1\n" + "\n".join(SEND[:7]) + "\n```\n\n"
+        "*What to notice:* the copy and the condition. [E1](#evidence-E1)\n"
+    )
+    out = anchor_excerpts(markdown, SEND_ITEM, read_from(SEND))
+    assert "return conn.urlopen(request)" in out
+
+
+def test_plain_words_in_a_note_place_the_window_but_mark_nothing():
+    lines = ["def bypass(url):"] + [f"    step{i}()" for i in range(20)]
+    lines += ["    if is_ipv4_address(host):", "        return True"]
+    begin, end, marks = focus_window(
+        lines,
+        1,
+        15,
+        [],
+        body=1,
+        hints=notice_words(
+            "*What to notice:* the IPv4 matching rule. [E1](#evidence-E1)"
+        ),
+    )
+    assert begin <= 21 < end and marks == []

@@ -10,7 +10,10 @@ pages it builds or writes: they are what the people behind the code wrote for
 readers, and they are there from the first second, before any page is
 generated. Markdown, MDX and reStructuredText are read. Each document is one
 page, read from the checkout, cleaned of what a Wiki page cannot show (raw
-HTML, relative images), with links between documents turned into page links.
+HTML), with links between documents turned into page links. Pictures stay:
+an image of the repository, written as Markdown or as an HTML ``<img>`` (a
+``<picture>``'s dark version too), becomes a ``?img=`` link the window reads
+from the checkout.
 
 ``AGENTS.md`` and ``CLAUDE.md`` are instructions for coding agents, not pages
 for readers: ``find_conventions`` returns them for agent prompts instead.
@@ -25,6 +28,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Optional
+from urllib.parse import quote, urlencode
 
 import yaml
 
@@ -70,6 +74,24 @@ _SKIP_PARTS = {
     "_static",
     "_templates",
 }
+# Folders of documents kept for the record, not about the code as it is now:
+# an archive of old experiments, a deprecated design. They never become pages.
+_ARCHIVE_PARTS = {
+    "archive",
+    "archived",
+    "archives",
+    "attic",
+    "deprecated",
+    "legacy",
+    "obsolete",
+    "old",
+}
+# A dated file name (``results_20260916.md``, ``2026-09-16-notes.md``) is a
+# record of one run or meeting: a few may be pages, after every real doc.
+_DATED = re.compile(
+    r"(?<!\d)(?:19|20)\d\d-?(?:0[1-9]|1[0-2])-?(?:0[1-9]|[12]\d|3[01])(?!\d)"
+)
+MAX_RECORDS = 8
 # Directories whose READMEs describe fixtures or tests, not the code.
 _NOT_PACKAGES = {"test", "tests", "testdata", "testing", "fixtures", "__snapshots__"}
 _PACKAGE_MARKERS = {
@@ -107,6 +129,24 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^#\s+(.+?)\s*#*\s*$")
 _LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"</?[A-Za-z][^>]*>")
+_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_DARK_SOURCE = re.compile(
+    r"<source\b[^>]*prefers-color-scheme:\s*dark[^>]*>", re.IGNORECASE
+)
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+#: Pictures a page shows from the repository, by file suffix.
+IMAGE_SUFFIXES = (
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".svg",
+    ".avif",
+    ".bmp",
+    ".ico",
+)
 _ADMONITION = re.compile(r'^(\s*)(!!!|\?\?\?\+?)\s+(\w+)(?:\s+"([^"]*)")?\s*$')
 
 
@@ -249,6 +289,17 @@ def _is_convention(path: Path) -> bool:
     return path.name.lower() in _CONVENTIONS
 
 
+def _archived(path: Path, root: Path) -> bool:
+    parts = path.relative_to(root).parts[:-1]
+    return any(part.lower() in _ARCHIVE_PARTS for part in parts)
+
+
+def _record(path: Path) -> bool:
+    """A dated record of one run or meeting, not a doc about the code."""
+
+    return any(_DATED.search(part) for part in (*path.parent.parts[-3:], path.stem))
+
+
 def _document_file(path: Path, root: Path) -> bool:
     try:
         return (
@@ -256,6 +307,7 @@ def _document_file(path: Path, root: Path) -> bool:
             and path.suffix.lower() in DOC_SUFFIXES
             and not _is_convention(path)
             and _visible(path, root)
+            and not _archived(path, root)
             and path.stat().st_size <= MAX_BYTES
         )
     except OSError:
@@ -365,24 +417,36 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
     def rank(path: Path) -> tuple:
         rel = path.relative_to(root).as_posix()
         if path == readme:
-            return (0, 0, "")
+            return (0, 0, 0, "")
         if rel in order:
-            return (1, order[rel], rel)
+            return (1, order[rel], 0, rel)
         if path in guide_order:
-            return (2, guide_order[path], rel)
+            return (2, guide_order[path], 0, rel)
         if path in package_set:
-            return (4, 0, rel)
+            return (4, 0, 0, rel)
+        if _record(path):
+            return (5, 0, 0, rel)
         is_index = (
             path.stem.lower() in ("index", "readme") and path.parent.name in DOC_DIRS
         )
-        return (3, 0 if is_index else 1, rel)
+        # Shallow docs (docs/launching.md) before deep folders of them; a
+        # folder's index or README stands at its folder's depth.
+        depth = len(path.relative_to(root).parts)
+        if path.stem.lower() in ("index", "readme"):
+            depth -= 1
+        return (3, 0 if is_index else 1, min(depth, 3), rel)
 
     docs: List[RepoDoc] = []
     seen = set()
+    records = 0
     for path in sorted(found, key=rank):
         if len(docs) >= limit:
             break
         rel = path.relative_to(root).as_posix()
+        if rel not in order and path != readme and _record(path):
+            records += 1
+            if records > MAX_RECORDS:
+                continue
         page_id = doc_id(rel)
         if page_id in seen:
             continue
@@ -457,12 +521,44 @@ def _resolve(base: str, target: str) -> Optional[str]:
     return "/".join(parts)
 
 
+def _attr(tag: str, name: str) -> str:
+    found = re.search(
+        rf"\b{name}\s*=\s*([\"'])(.*?)\1", tag, flags=re.IGNORECASE | re.DOTALL
+    )
+    return found.group(2).strip() if found else ""
+
+
+def _image(
+    alt: str, src: str, path: str, *, dark: str = "", width: str = "", height: str = ""
+) -> str:
+    """A picture as Markdown: remote ones as they are (the window shows only
+    their words), a repository file as a ``?img=`` link, else nothing."""
+
+    alt = " ".join(re.sub(r"[\[\]]", " ", alt).split())
+    src = src.split()[0] if src.split() else ""
+    if _SCHEME.match(src):
+        return f"![{alt}]({src})" if src.startswith(("http://", "https://")) else ""
+    resolved = _resolve(path, src)
+    if not resolved or not resolved.lower().endswith(IMAGE_SUFFIXES):
+        return ""
+    query = {"img": resolved}
+    dark_path = _resolve(path, dark.split()[0]) if dark.split() else None
+    if dark_path and dark_path.lower().endswith(IMAGE_SUFFIXES):
+        query["dark"] = dark_path
+    for key, value in (("w", width), ("h", height)):
+        if value.isdigit():
+            query[key] = value
+    return f"![{alt}](?{urlencode(query, safe='/', quote_via=quote)})"
+
+
 def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> str:
     """Markdown a Wiki page can show, with document links as page links."""
 
     out: List[str] = []
     fenced = False
     in_admonition: Optional[str] = None
+    # A <picture>'s dark version, for the <img> that follows it.
+    dark = ""
     for line in text.replace("\r\n", "\n").splitlines():
         if _FENCE.match(line):
             fenced = not fenced
@@ -485,10 +581,14 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
 
         def link(match: re.Match) -> str:
             image, label, target = match.groups()
-            if re.match(r"^[a-z][a-z0-9+.-]*:", target, flags=re.IGNORECASE):
-                return "" if image and not target.startswith("http") else match.group(0)
             if image:
-                return ""  # relative images are not served
+                return (
+                    match.group(0)
+                    if target.startswith("?img=")
+                    else _image(label, target, path)
+                )
+            if _SCHEME.match(target):
+                return match.group(0)
             resolved = _resolve(path, target)
             if resolved is None:
                 return label
@@ -506,6 +606,27 @@ def clean_markdown(text: str, path: str, docs_by_path: Dict[str, RepoDoc]) -> st
             doc = docs_by_path.get(resolved)
             return f"[{label}](?p={doc.id})" if doc else label
 
+        source = _DARK_SOURCE.search(line)
+        if source:
+            dark = _attr(source.group(0), "srcset")
+
+        def img_tag(match: re.Match) -> str:
+            nonlocal dark
+            tag = match.group(0)
+            made = _image(
+                _attr(tag, "alt"),
+                _attr(tag, "src"),
+                path,
+                dark=dark,
+                width=_attr(tag, "width"),
+                height=_attr(tag, "height"),
+            )
+            dark = ""
+            return made
+
+        line = _IMG_TAG.sub(img_tag, line)
+        if re.search(r"</picture>", line, flags=re.IGNORECASE):
+            dark = ""
         line = _LINK.sub(link, line)
         line = _TAG.sub("", line).rstrip()
         out.append(line)

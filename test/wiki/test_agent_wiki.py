@@ -555,7 +555,7 @@ def test_parent_page_guidance_reserves_child_implementation_details():
     assert "BM25 Indexing, Vector Indexing" in guidance
 
 
-def test_overview_guidance_treats_outline_as_candidate_evidence():
+def test_overview_guidance_names_every_area_of_the_outline():
     guidance = _page_planning_guidance(
         {
             "id": "overview",
@@ -568,11 +568,12 @@ def test_overview_guidance_treats_outline_as_candidate_evidence():
     )
 
     assert "Indexing, Wiki Serving, Agent Runtime" in guidance
-    assert "candidates, not a coverage checklist" in guidance
-    assert "two to four sections" in guidance
-    assert "semantic roles, layers, primary runtime path" in guidance
+    # A map of the whole repository first, then how it fits, then one path.
+    assert "Name each of them once in What is here" in guidance
+    assert "The first section is What is here" in guidance
+    assert "semantic roles, layers" in guidance
     assert "not a static call graph" in guidance
-    assert "Unused evidence is evidence of editorial restraint" in guidance
+    assert "Where to start" in guidance
 
 
 def test_overview_meta_uses_parent_level_files_from_each_major_topic():
@@ -9351,3 +9352,719 @@ def test_the_readme_command_picks_the_subcommand_the_path_follows(tmp_path):
 
     assert plain[2]["symbol"].endswith(":linter()")
     assert path[2]["symbol"].endswith(":audit()")
+
+
+def test_a_purpose_sentence_that_restates_the_thesis_is_recognised() -> None:
+    from codenib.wiki.agent_wiki import _restates
+
+    thesis = (
+        "Sandbox creation rejects unapproved images and unsafe source "
+        "directories, then prepares a baseline copy of the source for isolated work."
+    )
+    again = (
+        "Sandbox creation rejects unapproved images and unsafe source directories "
+        "before preparing a baseline copy of the source."
+    )
+    new = (
+        "Callers get a session whose commands run in Docker containers under "
+        "timeout and resource limits."
+    )
+
+    assert _restates(again, thesis)
+    assert not _restates(new, thesis)
+    assert not _restates("It runs.", thesis)  # too short to judge
+
+
+def test_claim_check_drops_statements_the_cited_code_does_not_support():
+    class LLM:
+        cache_identity = "fake"
+
+        def __init__(self):
+            self.prompts = []
+
+        def complete(self, messages, **_kwargs):
+            self.prompts.append(messages[0]["content"])
+            return json.dumps(
+                {"unsupported": [{"id": "c0.0", "why": "no retry in the code"}]}
+            )
+
+    evidence = [
+        EvidenceItem(
+            id="E1",
+            file="pkg/fetch.py",
+            start_line=1,
+            end_line=3,
+            symbol="pkg/fetch.py:fetch()",
+            kind="function",
+            content="def fetch(url):\n    return get(url)",
+        )
+    ]
+    plan = {
+        "thesis": {"statement": "Fetching reads a URL.", "evidence": ["E1"]},
+        "purpose": {"statements": ["It returns the body."], "evidence": ["E1"]},
+        "sections": [
+            {
+                "lead": {"statements": ["One call does it."], "evidence": ["E1"]},
+                "claims": [
+                    {"statement": "fetch() retries three times.", "evidence": ["E1"]},
+                    {"statement": "fetch() calls get().", "evidence": ["E1"]},
+                ],
+            }
+        ],
+    }
+    llm = LLM()
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="owner/repo", language="python")),
+        model="fake-model",
+        llm=llm,
+        claim_check=True,
+    )
+
+    trimmed, dropped = wiki._check_claims(plan, evidence)
+
+    assert dropped == [{"id": "c0.0", "why": "no retry in the code"}]
+    assert [c["statement"] for c in trimmed["sections"][0]["claims"]] == [
+        "fetch() calls get()."
+    ]
+    # The original plan is not touched, and the code went to the checker.
+    assert len(plan["sections"][0]["claims"]) == 2
+    assert "def fetch(url)" in llm.prompts[0]
+
+
+def test_claim_check_keeps_a_page_it_would_mostly_empty():
+    class LLM:
+        cache_identity = "fake"
+
+        def complete(self, _messages, **_kwargs):
+            return json.dumps(
+                {"unsupported": [{"id": f"p.{i}", "why": "x"} for i in range(4)]}
+            )
+
+    evidence = [
+        EvidenceItem(
+            id="E1",
+            file="a.py",
+            start_line=1,
+            end_line=2,
+            symbol="a.py:f()",
+            kind="function",
+            content="def f(): pass",
+        )
+    ]
+    plan = {
+        "purpose": {"statements": ["A.", "B.", "C.", "D."], "evidence": ["E1"]},
+        "sections": [],
+    }
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="o/r", language="python")),
+        model="fake-model",
+        llm=LLM(),
+        claim_check=True,
+    )
+
+    trimmed, dropped = wiki._check_claims(plan, evidence)
+
+    assert trimmed is None
+    assert len(dropped) == 4
+
+
+def test_a_test_counts_as_evidence_only_when_it_names_the_codes_class_or_module():
+    from codenib.wiki.agent_wiki import _names_an_owner, _symbol_owners
+
+    evidence = [
+        EvidenceItem(
+            id="E1",
+            file="sandboxes/docker_session.py",
+            start_line=1,
+            end_line=9,
+            symbol="sandboxes/docker_session.py:DockerSandboxSession.run()",
+            kind="method",
+            content="def run(self): ...",
+        )
+    ]
+    owners = _symbol_owners(evidence)
+    assert {"docker_session", "DockerSandboxSession"} <= owners
+    assert _names_an_owner("session = DockerSandboxSession(); session.run()", owners)
+    assert not _names_an_owner("runner = CodexRunner(); runner.run()", owners)
+
+
+def test_a_folder_outline_overview_maps_each_folder_to_its_page():
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="o/r", language="python")),
+        model="fake-model",
+        llm=None,
+        folder_pages=True,
+    )
+    wiki._outline = {
+        "pages": [
+            {"id": "overview", "title": "Overview", "folder": "", "children": []},
+            {
+                "id": "pkg",
+                "title": "Core package",
+                "folder": "pkg",
+                "summary": "Read and write | files.",
+                "files": ["pkg/agent.py", "pkg/run.py", "pkg/a.py", "pkg/b.py"],
+                "children": [
+                    {"id": "pkg-io", "title": "IO", "folder": "pkg/io", "children": []}
+                ],
+            },
+        ]
+    }
+
+    table = wiki._folder_map()
+
+    assert "## Where things are" in table
+    # Facts off the tree, not a model's summary.
+    assert "| `pkg/` | [Core package](?p=pkg) | `agent.py`, `run.py`, `a.py` |" in table
+    assert "Read and write" not in table
+    assert "| `pkg/io/` | · [IO](?p=pkg-io) |" in table
+
+
+def test_a_folder_page_explains_its_own_files_and_points_to_its_subfolders():
+    from codenib.wiki.agent_wiki import _as_folder_page
+
+    meta = {
+        "id": "pkg",
+        "title": "Core package",
+        "folder": "pkg",
+        "files": ["pkg/agent.py", "pkg/__init__.py"],
+        "children": [
+            {
+                "id": "pkg-io",
+                "title": "IO",
+                "folder": "pkg/io",
+                "files": ["pkg/io/read.py"],
+            }
+        ],
+    }
+
+    page = _as_folder_page(meta)
+
+    # No parent-page rules: no section owed to the subfolder, no boundary file.
+    assert page["children"] == []
+    assert page["subfolders"] == [{"id": "pkg-io", "title": "IO", "folder": "pkg/io"}]
+    assert AgentWiki._page_retrieval_files(page) == ["pkg/agent.py", "pkg/__init__.py"]
+    guidance = _page_planning_guidance(page)
+    assert "`pkg/io/` have pages of their own" in guidance
+    assert "This is a parent page" not in guidance
+    # A model-planned chapter keeps its parent-page rules.
+    chapter = {**meta, "folder": ""}
+    assert _as_folder_page(chapter) is chapter
+
+
+def test_claim_check_replaces_an_unsupported_opening_with_a_purpose_that_holds():
+    class LLM:
+        cache_identity = "fake"
+
+        def complete(self, messages, **_kwargs):
+            assert "Without a copy" in messages[0]["content"]
+            return json.dumps(
+                {"unsupported": [{"id": "t.0", "why": "a counterfactual"}]}
+            )
+
+    evidence = [
+        EvidenceItem(
+            id="E1",
+            file="pkg/box.py",
+            start_line=1,
+            end_line=3,
+            symbol="pkg/box.py:Box.copy()",
+            kind="method",
+            content="def copy(self):\n    return clone(self.repo)",
+        )
+    ]
+    plan = {
+        "thesis": {
+            "statement": "Without a copy, tasks overwrite each other.",
+            "evidence": ["E1"],
+        },
+        "purpose": {"statements": ["Each box copies the repo."], "evidence": ["E1"]},
+        "sections": [
+            {
+                "lead": {"statements": ["One call does it."], "evidence": ["E1"]},
+                "claims": [{"statement": "copy() clones.", "evidence": ["E1"]}],
+            }
+        ],
+    }
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="o/r", language="python")),
+        model="fake-model",
+        llm=LLM(),
+        claim_check=True,
+    )
+
+    trimmed, dropped = wiki._check_claims(plan, evidence)
+
+    assert [d["id"] for d in dropped] == ["t.0"]
+    assert trimmed["thesis"] == {
+        "statement": "Each box copies the repo.",
+        "evidence": ["E1"],
+    }
+    assert trimmed["sections"][0]["claims"][0]["statement"] == "copy() clones."
+
+
+def test_a_folder_page_reads_substantial_bodies_not_getters():
+    def node(file, name, start, end, kind="method"):
+        return {
+            "file": file,
+            "node_name": f"{file}:{name}",
+            "type": kind,
+            "start_line": start,
+            "end_line": end,
+        }
+
+    symbols = [
+        node("box/session.py", "Session.sandbox_id()", 10, 12),  # a getter
+        node("box/session.py", "Session.run()", 20, 120),
+        node("box/session.py", "Session._poison()", 130, 140),
+        node("box/session.py", "Session", 1, 400, kind="class"),  # too big
+        node("box/provider.py", "Provider.create()", 5, 90),
+        node("box/provider.py", "Provider", 1, 95, kind="class"),  # holds create()
+        node("box/sub/deep.py", "deep()", 1, 200, kind="function"),  # subfolder
+        node("other/x.py", "x()", 1, 200, kind="function"),  # elsewhere
+    ]
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="o/r", language="python")),
+        model="fake-model",
+        llm=None,
+        folder_pages=True,
+    )
+    wiki._wb = SimpleNamespace(_symbols=lambda: symbols)
+    wiki._rel = lambda file: file
+
+    def own(path):
+        return path.startswith("box/") and not path.startswith("box/sub/")
+
+    chosen = wiki._folder_evidence([], own, top_k=3)
+    names = [n["node_name"].split(":")[1] for n in chosen]
+
+    # The largest body first, then the other file's turn (its small class,
+    # create() inside it, never both), then the rest.
+    assert names == ["Session.run()", "Provider", "Session._poison()"]
+
+
+def test_a_dropped_connection_counts_as_transient_but_a_bad_request_does_not():
+    from codenib.wiki.agent_wiki import _transient_model_error
+
+    assert _transient_model_error(
+        RuntimeError(
+            "Claude Code failed: API Error: Connection lost mid-response. "
+            "The response above may be incomplete."
+        )
+    )
+    assert _transient_model_error(RuntimeError("Error 529: Overloaded"))
+    assert _transient_model_error(
+        RuntimeError("Claude Code did not answer within 400 s")
+    )
+    assert not _transient_model_error(RuntimeError("invalid model name"))
+
+
+def test_a_folder_page_reaches_its_entry_point_before_a_larger_helper():
+    def node(file, name, start, end):
+        return {
+            "file": file,
+            "node_name": f"{file}:{name}",
+            "type": "function",
+            "start_line": start,
+            "end_line": end,
+        }
+
+    symbols = [
+        node("tool/build.py", "collect_rows()", 1, 90),
+        node("tool/build.py", "main()", 100, 150),
+        node("tool/build.py", "format_cell()", 160, 220),
+    ]
+    wiki = AgentWiki(
+        SimpleNamespace(entry=SimpleNamespace(repo="o/r", language="python")),
+        model="fake-model",
+        llm=None,
+        folder_pages=True,
+    )
+    wiki._wb = SimpleNamespace(_symbols=lambda: symbols)
+    wiki._rel = lambda file: file
+
+    chosen = wiki._folder_evidence([], lambda p: p.startswith("tool/"), top_k=1)
+
+    # main() is shorter than collect_rows(), but a reader starts there.
+    assert chosen[0]["node_name"] == "tool/build.py:main()"
+    assert "The first section is The parts" in _page_planning_guidance(
+        {"id": "tool", "folder": "tool"}
+    )
+
+
+def test_a_file_page_reads_only_its_file_and_names_it():
+    from codenib.wiki.agent_wiki import _as_folder_page
+
+    guidance = _page_planning_guidance(
+        {"id": "pkg-models", "folder": "pkg", "file": "pkg/models.py"}
+    )
+    assert "This page explains the file `pkg/models.py`" in guidance
+    parent = _as_folder_page(
+        {
+            "id": "pkg",
+            "folder": "pkg",
+            "children": [{"id": "m", "folder": "pkg", "file": "pkg/models.py"}],
+        }
+    )
+    assert "`pkg/models.py` have pages of their own" in _page_planning_guidance(parent)
+
+
+def test_a_degraded_page_retries_sooner_the_first_time():
+    from codenib.wiki.agent_wiki import (
+        _DEGRADED_PAGE_FIRST_RETRY_SECONDS,
+        _DEGRADED_PAGE_RETRY_COOLDOWN_SECONDS,
+    )
+
+    degraded = {
+        "generation": {"mode": "degraded", "fallback": "fact_plan"},
+        "quality": {"valid": False},
+    }
+    AgentWiki._record_page_retry(degraded, now_epoch=1000.0)
+    first = degraded["generation"]["retry"]
+    assert first["next_attempt_epoch"] == 1000.0 + _DEGRADED_PAGE_FIRST_RETRY_SECONDS
+
+    again = {
+        "generation": {"mode": "degraded", "fallback": "fact_plan"},
+        "quality": {"valid": False},
+    }
+    AgentWiki._record_page_retry(again, previous=degraded, now_epoch=2000.0)
+    second = again["generation"]["retry"]
+    assert second["attempts"] == 1
+    assert second["next_attempt_epoch"] == (
+        2000.0 + _DEGRADED_PAGE_RETRY_COOLDOWN_SECONDS
+    )
+
+
+def test_an_excerpt_note_must_talk_about_the_lines_shown():
+    from codenib.wiki.agent_wiki import _caption_fits_window
+    from codenib.wiki.evidence import EvidenceItem
+
+    body = [
+        "def handle_401(self, r, **kwargs):",
+        "    if not 400 <= r.status_code < 500:",
+        "        return r",
+        "    s_auth = r.headers.get('www-authenticate', '')",
+        "    if 'digest' in s_auth.lower() and self._thread_local.num_401_calls < 2:",
+        "        self._thread_local.num_401_calls += 1",
+        "        r.request.body.seek(self._thread_local.pos)",
+    ]
+    item = EvidenceItem(
+        id="E1",
+        file="auth.py",
+        start_line=1,
+        end_line=7,
+        symbol="auth.py:HTTPDigestAuth.handle_401()",
+        kind="method",
+        content="\n".join(body),
+    )
+    why = "the digest branch bumps `num_401_calls` and rewinds the body with `seek`"
+
+    # The window cut before the counter and the rewind: the note would point
+    # at lines the reader cannot see.
+    assert not _caption_fits_window(why, item, body[:4])
+    assert _caption_fits_window(why, item, body)
+
+
+def test_a_folder_page_plan_lists_the_failure_paths_its_evidence_contains():
+    from codenib.wiki.agent_wiki import _failure_paths, _plan_evidence_constraints
+    from codenib.wiki.evidence import EvidenceItem
+
+    def item(id_, body):
+        return EvidenceItem(
+            id=id_,
+            file="cli.py",
+            start_line=1,
+            end_line=9,
+            symbol=f"cli.py:{id_}",
+            kind="function",
+            content=body,
+        )
+
+    evidence = [
+        item(
+            "E1",
+            "def main():\n    try:\n        run()\n"
+            "    except DiagnosticError as exc:\n        return 1\n",
+        ),
+        item(
+            "E2",
+            "def prepare_url(url):\n    if not scheme:\n"
+            "        raise MissingSchema(url)\n    raise InvalidURL(url)\n",
+        ),
+        item("E3", "def helper():\n    return 2\n"),
+    ]
+
+    assert _failure_paths(evidence) == (
+        "E1 catches `DiagnosticError`; E2 raises `InvalidURL`, `MissingSchema`"
+    )
+    folder = _plan_evidence_constraints({"id": "cli", "folder": "cli"}, evidence)
+    assert "Failure paths in the evidence: E1 catches" in folder
+    # A topic page without a folder keeps its constraints as they were.
+    assert "Failure paths" not in _plan_evidence_constraints({"id": "x"}, evidence)
+
+
+def test_using_it_shows_the_option_parser_not_a_main_that_calls_it():
+    from codenib.wiki.agent_wiki import _option_parser
+    from codenib.wiki.evidence import EvidenceItem
+
+    def item(id_, file, body):
+        return EvidenceItem(
+            id=id_,
+            file=file,
+            start_line=1,
+            end_line=5,
+            symbol=f"{file}:{id_}",
+            kind="function",
+            content=body,
+        )
+
+    main = item("E1", "run.py", "def main():\n    args = parse_args()\n    run(args)\n")
+    parser = item(
+        "E2",
+        "run.py",
+        "def parse_args():\n    p = argparse.ArgumentParser()\n"
+        "    p.add_argument('--out', required=True)\n",
+    )
+    other = item("E3", "elsewhere.py", "def cli():\n    p.add_argument('--x')\n")
+
+    assert _option_parser(main, [main, other, parser]) is parser
+    assert _option_parser(parser, [main, parser]) is parser
+    # A parser from another file is not this command's.
+    assert _option_parser(main, [main, other]) is main
+
+
+def test_an_earlier_prompts_page_is_shown_while_this_one_is_unwritten(tmp_path):
+    from codenib.wiki import agent_wiki as module
+
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path),
+            instance_id="owner__repo-1",
+            commit_short="abc123",
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+    )
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    wiki = AgentWiki(bundle, model="fake-model", store=store)
+    meta = {"id": "runtime", "title": "Runtime", "children": []}
+    wiki._write_cache("outline", {"pages": [meta]})
+    suffix = wiki._page_cache_suffix(meta)
+    previous = str(int(module._PAGE_PROMPT_VERSION) - 1)
+
+    def publish(page):
+        store.publish(
+            entry_id=wiki._store_entry_id(suffix, prompt_version=previous),
+            repository_id=wiki._repository_id(),
+            envelope={"data": page},
+        )
+
+    assert wiki.cached_page("runtime") is None
+    assert wiki.earlier_page("runtime") is None
+
+    publish({"id": "runtime", "title": "Runtime", "markdown": "# Runtime\n\nOld."})
+    earlier = wiki.earlier_page("runtime")
+    assert earlier["stale"] is True and "Old." in earlier["markdown"]
+    # It is not the current page: the writer still has to write that.
+    assert wiki.cached_page("runtime") is None
+
+    publish(
+        {
+            "id": "runtime",
+            "title": "Runtime",
+            "markdown": "# Runtime\n\nIndexed facts.",
+            "generation": {"mode": "degraded", "fallback": "fact_plan"},
+        }
+    )
+    assert wiki.earlier_page("runtime") is None
+
+
+def test_a_draft_shows_a_pages_files_and_code_until_it_is_written(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "run.py").write_text(
+        "def start(job):\n"
+        '    """Start the job and wait for it."""\n'
+        "    return job.wait()\n"
+    )
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path),
+            instance_id="owner__repo-1",
+            commit_short="abc123",
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+    )
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    wiki = AgentWiki(bundle, model="claude-code/sonnet", store=store)
+    assert wiki.draft_page("pkg") is None, "no outline yet: the wait screen"
+    meta = {
+        "id": "pkg",
+        "title": "Jobs",
+        "summary": "Starts jobs.",
+        "folder": "pkg",
+        "files": ["pkg/run.py"],
+        "only_files": ["pkg/run.py"],
+        "children": [],
+    }
+    wiki._write_cache(wiki._outline_suffix(), {"pages": [meta]})
+    item = EvidenceItem(
+        id="E1",
+        file="pkg/run.py",
+        start_line=1,
+        end_line=3,
+        symbol="pkg/run.py:start()",
+        kind="function",
+        content=(tmp_path / "pkg" / "run.py").read_text().rstrip("\n"),
+    )
+    monkeypatch.setattr(wiki, "_source_evidence", lambda _meta: [item])
+    monkeypatch.setattr(wiki, "_relation_items", lambda *_args: [])
+    vertex = lambda **attrs: SimpleNamespace(attributes=lambda: attrs)  # noqa: E731
+    vertices = [
+        vertex(unified_name="pkg/run.py:Job.wait()", type="method", file="pkg/run.py"),
+        vertex(
+            unified_name="pkg/run.py:start()",
+            type="function",
+            file="pkg/run.py",
+            start_line=0,
+        ),
+        vertex(unified_name="pkg/run.py:_helper()", type="function", file="pkg/run.py"),
+    ]
+    graph = SimpleNamespace(get_graph=lambda: SimpleNamespace(vs=vertices))
+    bundle.code_graph = lambda: graph
+
+    draft = wiki.draft_page("pkg")
+
+    assert draft["draft"] is True and draft["stale"] is True
+    assert draft["generation"]["mode"] == "draft"
+    text = draft["markdown"]
+    assert text.startswith("# Jobs\n\nStarts jobs.")
+    # What each file defines comes from the graph: public, top-level only.
+    assert "| `pkg/run.py` | 3 lines | `start` |" in text
+    assert "### `start()`" in text and "Start the job and wait for it." in text
+    assert "def start(job):" in text and "[E1](#evidence-E1)" in text
+    # Never stored: the writer's page is the one that gets cached.
+    assert wiki.cached_page("pkg") is None
+
+
+def test_a_page_prompt_change_keeps_the_folder_outline_and_its_page_keys(
+    tmp_path, monkeypatch
+):
+    from codenib.wiki import agent_wiki as module
+
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path),
+            instance_id="owner__repo-1",
+            commit_short="abc123",
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+    )
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    wiki = AgentWiki(bundle, model="fake-model", store=store)
+    wiki._folder_outline_enabled = True
+    outline = {"pages": [{"id": "runtime", "title": "Review Stages", "children": []}]}
+    # An older CodeNib keyed the folder outline by the page prompt.
+    store.publish(
+        entry_id=wiki._store_entry_id(
+            "outline-folders", prompt_version=module._PAGE_PROMPT_VERSION
+        ),
+        repository_id=wiki._repository_id(),
+        envelope={"data": outline},
+    )
+
+    assert wiki.cached_outline() == outline
+    # Adopted under its own key: a new page prompt no longer re-plans it.
+    later = str(int(module._PAGE_PROMPT_VERSION) + 1)
+    monkeypatch.setattr(module, "_PAGE_PROMPT_VERSION", later)
+    fresh = AgentWiki(bundle, model="fake-model", store=store)
+    fresh._folder_outline_enabled = True
+    assert fresh.cached_outline() == outline
+
+
+def _carry_wiki(tmp_path, commit):
+    bundle = SimpleNamespace(
+        entry=SimpleNamespace(
+            repo="owner/repo",
+            repo_dir=str(tmp_path / "repo"),
+            instance_id="owner__repo-1",
+            commit_short=commit,
+            language="python",
+        ),
+        vector_store=None,
+        bm25=None,
+        manifest=SimpleNamespace(languages=["python"], indexes={}),
+    )
+    wiki = AgentWiki(
+        bundle, model="fake-model", store=SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    )
+    wiki._write_cache("outline", {"pages": [{"id": "runtime", "title": "Runtime"}]})
+    return wiki
+
+
+def test_a_page_written_for_one_commit_holds_while_its_files_do(tmp_path):
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / "loop.py").write_text("def run():\n    return 1\n")
+    page = {
+        "id": "runtime",
+        "title": "Runtime",
+        "markdown": "# Runtime\n\n`run` returns 1.",
+        "citations": [{"file": "loop.py", "start_line": 1, "end_line": 2}],
+        "generation": {"mode": "agent"},
+    }
+    _carry_wiki(tmp_path, "aaa111")._remember_page(page)
+
+    # A later commit that did not touch loop.py: the page is ready as it was.
+    later = _carry_wiki(tmp_path, "bbb222")
+    held = later.cached_page("runtime")
+    assert held is not None and "`run` returns 1." in held["markdown"]
+    assert not held.get("stale")
+
+    # loop.py changed: the old page shows, marked, until it is written again.
+    (tmp_path / "repo" / "loop.py").write_text("def run():\n    return 2\n")
+    changed = _carry_wiki(tmp_path, "ccc333")
+    assert changed.cached_page("runtime") is None
+    earlier = changed.earlier_page("runtime")
+    assert earlier["stale"] is True
+    assert earlier["changed_files"] == ["loop.py"]
+    assert earlier["written_at"] == "aaa111"
+
+
+def test_a_draft_or_degraded_page_is_not_kept_for_later_commits(tmp_path):
+    (tmp_path / "repo").mkdir()
+    wiki = _carry_wiki(tmp_path, "aaa111")
+    for mode in ("draft", "degraded"):
+        wiki._remember_page(
+            {"id": "runtime", "markdown": "# Runtime", "generation": {"mode": mode}}
+        )
+    assert _carry_wiki(tmp_path, "bbb222")._carried("runtime") is None
+
+
+def test_the_latest_architecture_is_kept_across_commits(tmp_path):
+    (tmp_path / "repo").mkdir()
+    first = _carry_wiki(tmp_path, "aaa111")
+    drawing = {"components": [{"name": "Loop"}], "commit": "aaa111"}
+    for entry_id in (
+        first._architecture_entry(),
+        first._latest_architecture_entry(),
+    ):
+        first._store.publish(
+            entry_id=entry_id,
+            repository_id=first._repository_id(),
+            envelope={"data": drawing},
+        )
+
+    later = _carry_wiki(tmp_path, "bbb222")
+    assert later.cached_architecture() == drawing

@@ -1,0 +1,78 @@
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Kbd } from "@/components/ui/kbd";
+import { useStore } from "@/lib/store";
+
+/** The app's keyboard shortcuts, as the ⌘/ sheet and the palette show them. */
+export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }[] }[] = [
+  {
+    group: "Anywhere",
+    items: [
+      { keys: ["⌘", "K"], what: "Search pages, files, tasks and commands" },
+      { keys: ["⌘", "P"], what: "Go to a file" },
+      { keys: ["⌘", "N"], what: "New task" },
+      { keys: ["⌘", "["], what: "Back" },
+      { keys: ["⌘", "]"], what: "Forward" },
+      { keys: ["⌘", "I"], what: "Inbox" },
+      { keys: ["⌥", "⌘", "↓"], what: "Next task (⌥⌘↑ previous)" },
+      { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
+      { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
+      { keys: ["⌘", "O"], what: "Add a repository" },
+      { keys: ["⌘", ","], what: "Accounts" },
+      { keys: ["⌘", "="], what: "Larger text (⌘- smaller, ⌘0 actual size)" },
+    ],
+  },
+  {
+    group: "In the sidebar",
+    items: [
+      { keys: ["↑", "↓"], what: "Move between rows" },
+      { keys: ["→", "←"], what: "Open or close a folder" },
+      { keys: ["a–z"], what: "Jump to the next row starting with what you type" },
+    ],
+  },
+  {
+    group: "In a task",
+    items: [
+      { keys: ["⌘", "↩"], what: "Send" },
+      { keys: ["Esc"], what: "Close the file, or stop the agent" },
+      { keys: ["⌃", "Tab"], what: "Next file beside the task (⌃⇧Tab previous)" },
+    ],
+  },
+  {
+    group: "Reviewing a change",
+    items: [
+      { keys: ["A"], what: "Apply the next hunk" },
+      { keys: ["X"], what: "Discard the next hunk" },
+    ],
+  },
+];
+
+export function ShortcutsDialog() {
+  const { shortcutsOpen, setShortcutsOpen } = useStore();
+  return (
+    <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
+      <DialogContent className="shortcuts">
+        <DialogHeader>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogDescription>Everything here also works from ⌘K.</DialogDescription>
+        </DialogHeader>
+        <dl className="shortcuts-list">
+          {SHORTCUTS.map((g) => (
+            <div key={g.group} style={{ display: "contents" }}>
+              <div className="shortcuts-group">{g.group}</div>
+              {g.items.map((s) => (
+                <div key={s.what} style={{ display: "contents" }}>
+                  <dt>{s.what}</dt>
+                  <dd>
+                    {s.keys.map((k) => (
+                      <Kbd key={k}>{k}</Kbd>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}

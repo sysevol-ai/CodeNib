@@ -322,7 +322,7 @@ def _run_status(args: argparse.Namespace) -> int:
 
 
 def add_agent_parser(commands, formatter) -> None:
-    from .agent import DEFAULT_MAX_RUNS
+    from .defaults import DEFAULT_MAX_RUNS
     from .cli import _common
 
     agent = commands.add_parser(

@@ -32,5 +32,4 @@ max-complexity = 12
 per-file-ignores =
     codenib/wiki/media_generation.py:B907,B950
     scripts/blog_figure_theme.py:B907
-    scripts/render_agent_replay.py:B907
     test/test_blog_figure_theme.py:B907

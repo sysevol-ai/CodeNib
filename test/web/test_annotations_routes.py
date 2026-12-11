@@ -19,8 +19,7 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent(
-    """
+AGENT = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -31,8 +30,7 @@ AGENT = textwrap.dedent(
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """
-)
+    """)
 
 
 @pytest.fixture
@@ -231,7 +229,12 @@ def test_an_interrupted_task_is_marked_failed(client: TestClient, repo: Path) ->
     question = AnnotationStore(repo).create(
         kind="question", text="Why?", on={"page": "math"}
     )
-    task = dispatch(repo, [question.id])  # dispatched, never started: a restart
+    task = dispatch(repo, [question.id])
+    # Running when the server stopped: a question has no session to resume.
+    # (A task still waiting starts again; a change resumes its session.)
+    from codenib.annotations.tasks import TaskStore
+
+    TaskStore(repo).update(task.id, status="running")
     state = client.get("/api/repos/calc/annotations").json()
     (stale,) = [t for t in state["tasks"] if t["id"] == task.id]
     assert stale["status"] == "failed" and "interrupted" in stale["error"]
@@ -340,3 +343,35 @@ def test_a_generated_page_is_promoted_to_a_repository_doc(
     assert client.post("/api/repos/calc/pages/nope/promote").status_code == 404
     bad = client.post("/api/repos/calc/pages/math/promote", json={"path": "../x.md"})
     assert bad.status_code == 400
+
+
+def test_an_annotation_in_another_worktree_or_branch_stays_there(
+    client: TestClient, repo: Path, tmp_path: Path
+) -> None:
+    git = ["git", "-C", str(repo), "-c", "maintenance.auto=false"]
+    tree = tmp_path / "tree"
+    subprocess.run([*git, "worktree", "add", "-q", "-b", "feat", str(tree)], check=True)
+    subprocess.run([*git, "branch", "parked"], check=True)
+    (tree / "calc.py").write_text("# feat\ndef add(a, b):\n    return a - b\n")
+
+    def note(at: str):
+        on = {"path": "calc.py", "start_line": 1, "end_line": 1}
+        return client.post(
+            "/api/repos/calc/annotations",
+            json={
+                "kind": "note",
+                "text": "here",
+                "on": {**on, "quote": "def add(a, b):", "at": at},
+            },
+        )
+
+    there = note(str(tree)).json()
+    assert Path(there["on"]["at"]).resolve() == tree.resolve()
+    assert there["on"]["start_line"] == 2 and there["anchor_state"] == "current"
+    branch = note("branch:parked").json()
+    assert branch["on"]["at"] == "branch:parked"
+    assert branch["on"]["start_line"] == 1 and branch["anchor_state"] == "current"
+    # The Wiki's own checkout is no other place.
+    assert "at" not in note(str(repo)).json()["on"]
+    for bad in (str(tmp_path), "branch:none"):
+        assert note(bad).status_code == 400

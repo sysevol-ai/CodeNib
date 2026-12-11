@@ -47,7 +47,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..annotations import AnnotationError, AnnotationStore, TaskStore
-from ..annotations.agents import AGENTS, agent_for, detect_agents
+from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.edits import (
     apply_edit,
@@ -56,27 +56,33 @@ from ..annotations.edits import (
     revert_page,
     save_page,
 )
-from ..annotations.events import EVENTS_FILE, EventLog
+from ..annotations.events import EVENTS_FILE, EventLog, search_logs
 from ..annotations.model import HUMAN_KINDS
+from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.runner import (
     accept,
+    attach_change,
+    detach_change,
     dispatch,
     drop_worktree,
     follow_up,
     kept_patch,
+    own_worktree,
     reject,
     review,
+    route_change,
     run_task,
     start_follow_up,
+    stop_task,
 )
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..wiki.repo_docs import is_doc_id
+from .tokens import TOKEN_ENV
 
 log = logging.getLogger(__name__)
 
-TOKEN_ENV = "CODENIB_LOCAL_SESSION_TOKEN"
 HEADER = "x-codenib-session"
 HOSTED_ENV = "CODENIB_HOSTED_ANNOTATIONS"
 VISITOR_HEADER = "x-codenib-visitor"
@@ -127,8 +133,14 @@ class Space:
 
 
 _access: Optional[RepoAccess] = None
+#: Tasks this process holds: running, or waiting for the one running in their
+#: repository (a task it does not hold was cut off by a restart).
 _running: set = set()
 _running_lock = threading.Lock()
+#: Per repository (see ``_line``), how many tasks run now, each on a thread.
+_busy: Dict[str, int] = {}
+#: Per repository, the tasks waiting for a free place, oldest first.
+_waiting: Dict[str, List[tuple]] = {}
 #: Annotations already located against unchanged files (see anchoring.follow).
 _anchor_cache: Dict[str, tuple] = {}
 #: The local Wiki's working-tree follower, when there is one.
@@ -231,11 +243,49 @@ def _fail(exc: AnnotationError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
-def _recover(repo: Path, state: Optional[Path] = None) -> None:
-    """A task this process is not running was cut off by a restart."""
+#: What a change's agent is told when CodeNib restarted under it.
+RESUME_MESSAGE = (
+    "CodeNib restarted while you were working on this, so your last run was cut "
+    "off. Your edits so far are in this worktree. Check where you got to, then "
+    "carry on and finish the requests."
+)
 
+
+def _resumable(repo: Path, tasks: TaskStore, task: Any) -> bool:
+    """A local change cut off mid-run that can go on in its own session, once."""
+
+    if task.kind != "change" or task.status != "running" or not task.session:
+        return False
+    worktree = own_worktree(repo, task)
+    if worktree is None or not worktree.is_dir():
+        return False
+    said = EventLog(tasks.run_dir(task.id) / EVENTS_FILE)._records()
+    return not any(
+        r.get("kind") == "you" and r.get("text") == RESUME_MESSAGE for r in said
+    )
+
+
+def _recover(
+    repo: Path, state: Optional[Path] = None, space: Optional[Space] = None
+) -> None:
+    """A task this process is not running was cut off by a restart.
+
+    On a local Wiki a change that was running goes on where it stopped: its
+    agent session resumes in its worktree. A task still waiting starts again.
+    Anything else is marked interrupted.
+    """
+
+    with _recover_lock:
+        _recover_locked(repo, state, space)
+
+
+_recover_lock = threading.Lock()
+
+
+def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -> None:
     tasks = TaskStore(repo, state)
     store = AnnotationStore(repo, state)
+    local = space is not None and not space.hosted
     for task in tasks.list():
         if task.status not in ("queued", "running"):
             continue
@@ -243,6 +293,30 @@ def _recover(repo: Path, state: Optional[Path] = None) -> None:
             alive = task.id in _running
         if alive:
             continue
+        if local and task.status == "queued":
+            try:
+                _launch(
+                    space,
+                    task.id,
+                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
+                )
+                continue
+            except Exception:  # noqa: BLE001 - fall through to interrupted
+                log.exception("could not restart waiting task %s", task.id)
+        if local and _resumable(repo, tasks, task):
+            try:
+                tasks.update(task.id, status="failed", error="")
+                start_follow_up(repo, task.id, RESUME_MESSAGE, state=state)
+                tasks.update(task.id, progress="Resuming after a restart")
+                _start(
+                    space,
+                    task.id,
+                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
+                    message=RESUME_MESSAGE,
+                )
+                continue
+            except Exception:  # noqa: BLE001 - fall through to interrupted
+                log.exception("could not resume task %s", task.id)
         tasks.update(task.id, status="failed", error="interrupted: the server stopped")
         for annotation_id in task.inputs:
             try:
@@ -268,6 +342,18 @@ class AnnotationPatch(BaseModel):
 class TaskIn(BaseModel):
     annotations: List[str] = Field(min_length=1, max_length=50)
     agent: str = "claude-code"
+    # The model the agent runs with; "" for its default.
+    model: str = Field(
+        default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
+    )
+    # How hard the agent thinks; "" for its default.
+    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    # "plan": a change's agent plans first and edits only once told to.
+    mode: Literal["", "plan"] = ""
+    # A change request near an open change joins it unless this is set.
+    separate: bool = False
+    # Fork: a new change that starts on this change's branch.
+    parent: str = ""
 
 
 def _hosted_agents() -> List[Dict[str, Any]]:
@@ -284,7 +370,7 @@ def _hosted_agents() -> List[Dict[str, Any]]:
 
 def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     repo = space.repo
-    _recover(repo, space.state)
+    _recover(repo, space.state, space)
     store, tasks = AnnotationStore(repo, space.state), TaskStore(repo, space.state)
     # Code moves under its annotations; follow it before showing them.
     annotations = follow(store, store.list(page), _anchor_cache)
@@ -314,6 +400,25 @@ async def list_annotations(
     return await asyncio.to_thread(_state, space, page)
 
 
+def _asked_in(space: Space, on: Dict[str, Any]) -> Place:
+    """The worktree or branch an annotation is made in, which ``on["at"]``
+    names; the Wiki's own checkout is written as no ``at`` at all."""
+
+    at = on.pop("at", "") or ""
+    if not isinstance(at, str):
+        raise AnnotationError("on.at must be text")
+    if at and space.hosted:
+        raise AnnotationError("The hosted Wiki has only its own checkout")
+    try:
+        place = resolve(space.repo, at)
+    except PlaceError as exc:
+        raise AnnotationError(str(exc)) from exc
+    if not place.is_source:
+        # As the window spelled it, which is how it finds the annotation again.
+        on["at"] = at.strip()
+    return place
+
+
 @router.post("/api/repos/{repo_id}/annotations")
 async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) -> dict:
     space = await _space(request, repo_id)
@@ -328,10 +433,16 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
             )
         on = dict(body.on)
         state = ""
-        if on.get("path"):
+        place = _asked_in(space, on)
+        if on.get("path") and place.folder is None:
+            # A branch read from git: its code is as committed there.
+            on["commit"] = place.commit
+            state = "current"
+        elif on.get("path"):
             # The panel shows the indexed code; anchor to the working tree.
-            on["commit"] = head_commit(repo)
-            found = locate(repo, on)
+            root = place.folder
+            on["commit"] = head_commit(root)
+            found = locate(root, on)
             if found is not None and found.state != "detached":
                 on.update(
                     path=found.path,
@@ -339,7 +450,7 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
                     end_line=found.end_line,
                 )
                 # Remember the neighbours, to tell this code from copies of it.
-                source = (repo / found.path).read_text(
+                source = (root / found.path).read_text(
                     encoding="utf-8", errors="replace"
                 )
                 on["before"], on["after"] = context(
@@ -422,8 +533,38 @@ def _pages_citing(
     def find(changed: Dict[str, List[tuple]]) -> List[Dict[str, Any]]:
         assert _access is not None
         found = []
-        for page in _access.pages(repo_id):
+        # The repository's own docs too, by the code their sections link to:
+        # a change there may leave a doc wrong, to update in the same change.
+        docs: List[Dict[str, Any]] = []
+        if _access.doc_links is not None:
+            try:
+                docs = [{**d, "doc": True} for d in _access.doc_links(repo_id)]
+            except Exception:  # noqa: BLE001 - the Wiki's pages still count
+                log.exception("could not read the doc links of %s", repo_id)
+        # A doc is often a page already, citing only itself: its links to
+        # code join that page rather than being dropped as a second copy.
+        pages = list(_access.pages(repo_id))
+        at = {page.get("id"): n for n, page in enumerate(pages)}
+        for doc in docs:
+            n = at.get(doc.get("id"))
+            if n is None:
+                pages.append(doc)
+                continue
+            page = pages[n]
+            pages[n] = {
+                **page,
+                "doc": True,
+                "citations": [
+                    *(page.get("citations") or []),
+                    *(doc.get("citations") or []),
+                ],
+            }
+        for page in pages:
             hits = set()
+            sections: List[str] = []
+            # A design's planned file the change wrote: the page it builds.
+            builds = sorted(set(page.get("plans") or ()) & set(changed))
+            hits.update(builds)
             for citation in page.get("citations") or []:
                 if citation.get("type") in _WHOLE_FILE_TYPES:
                     continue
@@ -434,14 +575,28 @@ def _pages_citing(
                 end = citation.get("end_line") or start
                 if not start:
                     continue
+                if citation.get("type") == "doc_link" and start <= 1:
+                    # A doc naming a whole module ("requests.models") is not
+                    # about the lines that changed in it.
+                    continue
                 if any(start <= b and a <= end for a, b in spans):
                     hits.add(citation["file"])
+                    section = citation.get("section")
+                    if section and section not in sections:
+                        sections.append(str(section))
             if hits:
                 found.append(
                     {
                         "id": page["id"],
                         "title": page.get("title"),
                         "files": sorted(hits),
+                        **({"builds": builds} if builds else {}),
+                        **({"doc": True} if page.get("doc") else {}),
+                        **(
+                            {"sections": sections}
+                            if page.get("doc") and sections
+                            else {}
+                        ),
                     }
                 )
         return found
@@ -449,16 +604,77 @@ def _pages_citing(
     return find
 
 
+def _line(space: Space) -> str:
+    """The queue a task waits in: one per repository (and hosted visitor)."""
+
+    return f"{space.repo}\0{space.state or ''}"
+
+
+def _capacity(space: Space) -> int:
+    """How many tasks of one repository run at once.
+
+    Each change has a worktree of its own, so a local Wiki runs several, as a
+    person runs several agents in several worktrees (``CODENIB_TASK_PARALLEL``,
+    3 by default). A hosted visitor's run one at a time.
+    """
+
+    if space.hosted:
+        return 1
+    try:
+        return max(1, int(os.environ.get("CODENIB_TASK_PARALLEL", "") or 3))
+    except ValueError:
+        return 3
+
+
+def _full(space: Space) -> bool:
+    return _busy.get(_line(space), 0) >= _capacity(space)
+
+
+def _launch(space: Space, task_id: str, agent: Any) -> bool:
+    """Run a queued task now, or once a task of its repository ends.
+
+    True when it started now.
+    """
+
+    line = _line(space)
+    with _running_lock:
+        if _full(space):
+            _running.add(task_id)
+            _waiting.setdefault(line, []).append((task_id, agent))
+            return False
+        # Take the slot with the check, so two requests at once cannot both
+        # find the repository idle and both start.
+        _running.add(task_id)
+        _busy[line] = _busy.get(line, 0) + 1
+    _start(space, task_id, agent, reserved=True)
+    return True
+
+
 def _start(
-    space: Space, task_id: str, agent: Any, message: Optional[str] = None
+    space: Space,
+    task_id: str,
+    agent: Any,
+    message: Optional[str] = None,
+    reserved: bool = False,
 ) -> None:
-    """Run the task, or continue it with ``message``, on a thread of its own."""
+    """Run the task, or continue it with ``message``, on a thread of its own;
+    when it ends, the next task waiting in its repository starts.
+
+    ``reserved``: the caller already counted this task in ``_busy``.
+    """
 
     assert _access is not None
     access = _access
     repo, repo_id = space.repo, space.repo_id
+    line = _line(space)
 
     def work() -> None:
+        if not space.hosted:
+            from .repo_memory import warm
+
+            threading.Thread(
+                target=warm, args=(repo,), name="codenib-warm", daemon=True
+            ).start()
         try:
             if message is not None:
                 follow_up(
@@ -488,9 +704,22 @@ def _start(
                 forget()
             with _running_lock:
                 _running.discard(task_id)
+                waiting = _waiting.get(line) or []
+                following = waiting.pop(0) if waiting else None
+                if not waiting:
+                    _waiting.pop(line, None)
+                # The next task takes over this slot; only an idle queue frees it.
+                if following is None:
+                    _busy[line] = max(0, _busy.get(line, 0) - 1)
+                    if not _busy[line]:
+                        del _busy[line]
+            if following is not None:
+                _start(space, *following, reserved=True)
 
     with _running_lock:
         _running.add(task_id)
+        if not reserved:
+            _busy[line] = _busy.get(line, 0) + 1
     threading.Thread(target=work, name=f"codenib-task-{task_id}", daemon=True).start()
 
 
@@ -547,17 +776,44 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise HTTPException(
             status_code=400, detail=f"No adapter for {body.agent!r} yet"
         )
+    if body.effort and body.effort not in EFFORTS.get(body.agent, ()):
+        raise HTTPException(
+            status_code=422, detail=f"{body.agent} takes no effort {body.effort!r}"
+        )
     agent: Any = None
     if space.hosted:
         agent = await asyncio.to_thread(_hosted_agent, request)
 
     def begin() -> dict:
-        _recover(repo, space.state)
-        task = dispatch(repo, body.annotations, agent=body.agent, state=space.state)
+        _recover(repo, space.state, space)
+        routed = _route(space, body)
+        if routed is not None:
+            return routed
+        # A local Wiki keeps a task sent while another runs, to run next; a
+        # hosted visitor's waits for nothing and is refused.
+        task = dispatch(
+            repo,
+            body.annotations,
+            agent=body.agent,
+            state=space.state,
+            wait=not space.hosted,
+            parent="" if space.hosted else body.parent,
+            model="" if space.hosted else body.model,
+            effort="" if space.hosted else body.effort,
+            mode="" if space.hosted else body.mode,
+        )
         if space.hosted:
             with _running_lock:
                 _hosted_runs.append(time.monotonic())
-        _start(space, task.id, agent or agent_for(body.agent))
+            _start(space, task.id, agent)
+        else:
+            _launch(
+                space,
+                task.id,
+                agent_for(
+                    body.agent, body.model, body.effort, plan=task.mode == "plan"
+                ),
+            )
         return task.to_json()
 
     try:
@@ -566,6 +822,47 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         if agent is not None:
             agent.forget_key()
         raise _fail(exc) from exc
+
+
+def _plans(task: Any) -> bool:
+    """A plan-first change whose plan is not written yet: run it again so."""
+
+    return task.mode == "plan" and not task.finished
+
+
+def _route(space: Space, body: TaskIn) -> Optional[dict]:
+    """Send one change request to the open change it is near, continuing that
+    change's agent session in its worktree; None to make a task of its own."""
+
+    if (
+        space.hosted
+        or body.separate
+        or body.parent
+        or body.mode
+        or len(body.annotations) != 1
+    ):
+        return None
+    target = route_change(space.repo, body.annotations[0], state=space.state)
+    if target is None or target.agent != body.agent:
+        return None
+    agent = agent_for(target.agent, target.model, target.effort)
+    with _running_lock:
+        if _full(space):
+            return None
+        _running.add(target.id)
+    message = attach_change(
+        space.repo, target.id, body.annotations[0], state=space.state
+    )
+    try:
+        task = start_follow_up(space.repo, target.id, message, state=space.state)
+    except AnnotationError:
+        # It could not continue after all: the request gets a task of its own.
+        detach_change(space.repo, target.id, body.annotations[0], state=space.state)
+        with _running_lock:
+            _running.discard(target.id)
+        return None
+    _start(space, task.id, agent, message=message)
+    return {**task.to_json(), "routed": True}
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}")
@@ -580,14 +877,131 @@ async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/diff")
-async def get_task_diff(repo_id: str, task_id: str, request: Request) -> dict:
-    """The diff, and each hunk with whether it was accepted or discarded."""
+async def get_task_diff(
+    repo_id: str, task_id: str, request: Request, turn: bool = False
+) -> dict:
+    """The diff, and each hunk with whether it was accepted or discarded;
+    with ``turn``, only what the last follow-up changed."""
 
     space = await _space(request, repo_id)
     try:
-        return await asyncio.to_thread(review, space.repo, task_id, space.state)
+        return await asyncio.to_thread(review, space.repo, task_id, space.state, turn)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+#: The most of a file ``GET .../tasks/{id}/file`` returns.
+TASK_FILE_BYTES = 2_000_000
+
+
+def _read_in_worktree(worktree: Path, path: str) -> Dict[str, Any]:
+    """A text file in a change's worktree, for reading beside the task."""
+
+    root = worktree.resolve()
+    target = (root / path).resolve()
+    if not target.is_relative_to(root) or target == root:
+        raise HTTPException(status_code=400, detail="Not a file in the worktree")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="The change deleted this file")
+    with target.open("rb") as handle:
+        data = handle.read(TASK_FILE_BYTES + 1)
+    if b"\0" in data[:8000]:
+        return {"path": path, "binary": True, "text": "", "truncated": False}
+    truncated = len(data) > TASK_FILE_BYTES
+    text = data[:TASK_FILE_BYTES].decode("utf-8", errors="replace")
+    return {"path": path, "binary": False, "text": text, "truncated": truncated}
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/file")
+async def get_task_file(
+    repo_id: str, task_id: str, request: Request, path: str
+) -> dict:
+    """A file as the change left it in its worktree."""
+
+    space = await _space(request, repo_id)
+    try:
+        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not task.worktree or not Path(task.worktree).is_dir():
+        raise HTTPException(
+            status_code=404, detail="This change no longer has a worktree"
+        )
+    return await asyncio.to_thread(_read_in_worktree, Path(task.worktree), path)
+
+
+RUN_SECONDS = 120
+RUN_BYTES = 100_000
+
+
+class RunIn(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)
+
+
+def _run_in_worktree(worktree: Path, command: str) -> dict:
+    """``command`` in the person's login shell, in the change's worktree: its
+    exit code and output (the last RUN_BYTES of it), stopped after
+    RUN_SECONDS."""
+
+    shell = os.environ.get("SHELL") or "/bin/sh"
+    if not Path(shell).is_file():
+        shell = "/bin/sh"
+    started = time.monotonic()
+    process = subprocess.Popen(
+        [shell, "-lc", command],
+        cwd=worktree,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    timed_out = False
+    try:
+        raw, _ = process.communicate(timeout=RUN_SECONDS)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(process.pid, 9)
+        except OSError:
+            process.kill()
+        raw, _ = process.communicate()
+    truncated = len(raw) > RUN_BYTES
+    output = raw[-RUN_BYTES:].decode("utf-8", errors="replace")
+    return {
+        "command": command,
+        "exit": process.returncode,
+        "output": output,
+        "truncated": truncated,
+        "timed_out": timed_out,
+        "seconds": round(time.monotonic() - started, 2),
+    }
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/run")
+async def run_in_task(
+    repo_id: str, task_id: str, body: RunIn, request: Request
+) -> dict:
+    """Run a shell command in the change's worktree, as Delta's ``!command``:
+    on this machine only, and not while the agent is editing there."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Commands run only in the app on your machine"
+        )
+    try:
+        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not task.worktree or not Path(task.worktree).is_dir():
+        raise HTTPException(
+            status_code=404, detail="This change no longer has a worktree"
+        )
+    if task.status in ("queued", "running"):
+        raise HTTPException(
+            status_code=409, detail="The agent is working in this worktree"
+        )
+    return await asyncio.to_thread(_run_in_worktree, Path(task.worktree), body.command)
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/patch")
@@ -635,6 +1049,21 @@ def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
     return found
 
 
+@router.get("/api/repos/{repo_id}/task-search")
+async def search_task_steps(repo_id: str, request: Request, q: str = "") -> dict:
+    """Tasks whose steps (what the agent said, ran, read or edited, and the
+    person's messages) mention every word of ``q``, newest first."""
+
+    space = await _space(request, repo_id)
+
+    def search() -> dict:
+        tasks = TaskStore(space.repo, space.state)
+        logs = {t.id: tasks.run_dir(t.id) / EVENTS_FILE for t in tasks.list()}
+        return {"hits": search_logs(logs, q[:200])}
+
+    return await asyncio.to_thread(search)
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/events")
 async def get_task_events(
     repo_id: str, task_id: str, request: Request, after: int = 0
@@ -652,7 +1081,7 @@ async def get_task_events(
     space = await _space(request, repo_id)
 
     def read() -> dict:
-        _recover(space.repo, space.state)
+        _recover(space.repo, space.state, space)
         tasks = TaskStore(space.repo, space.state)
         # The status first: events written before it ended are then all read.
         task = tasks.get(task_id)
@@ -713,9 +1142,10 @@ async def send_task_message(
         )
 
     def begin() -> dict:
-        _recover(space.repo, space.state)
+        _recover(space.repo, space.state, space)
         # 404 when there is no such task.
-        agent = agent_for(TaskStore(space.repo, space.state).get(task_id).agent)
+        task = TaskStore(space.repo, space.state).get(task_id)
+        agent = agent_for(task.agent, task.model, task.effort)
         # Counted as running before it is marked so, or a concurrent
         # ``_recover`` would take it for one a restart cut off.
         with _running_lock:
@@ -733,6 +1163,18 @@ async def send_task_message(
         return await asyncio.to_thread(begin)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/stop")
+async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
+    """Stop the agent working on a change, as Esc does in a terminal."""
+
+    space = await _space(request, repo_id)
+    try:
+        stopped = await asyncio.to_thread(stop_task, space.repo, task_id, space.state)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"stopped": stopped}
 
 
 @router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")
@@ -760,8 +1202,9 @@ async def drop_task_worktree(
 
 class HunksIn(BaseModel):
     hunks: List[str] = Field(default_factory=list, max_length=500)
-    #: accept: ``apply`` (the default), ``merge`` or ``pull_request``.
-    mode: Optional[Literal["apply", "merge", "pull_request"]] = None
+    #: accept: ``apply`` (the default), ``merge``, ``pull_request`` or, for a
+    #: fork, ``parent``.
+    mode: Optional[Literal["apply", "merge", "pull_request", "parent"]] = None
     #: reject: keep the task's branch after its worktree is removed.
     keep_branch: bool = False
 
@@ -885,14 +1328,22 @@ async def promote_page(
         )
         result: Dict[str, Any] = {"path": target, "task": None}
         if body.send:
-            _recover(repo, space.state)
+            _recover(repo, space.state, space)
             try:
-                task = dispatch(repo, [annotation.id], agent=body.agent)
+                task = dispatch(
+                    repo,
+                    [annotation.id],
+                    agent=body.agent,
+                    wait=not space.hosted,
+                )
             except AnnotationError as exc:
-                # A task is already running: the request waits as a draft.
+                # A hosted Wiki with a task running: the request waits as a draft.
                 result["detail"] = str(exc)
             else:
-                _start(space, task.id, agent_for(body.agent))
+                if space.hosted:
+                    _start(space, task.id, agent_for(body.agent))
+                else:
+                    _launch(space, task.id, agent_for(body.agent))
                 result["task"] = task.to_json()
                 annotation = store.get(annotation.id)
         result["annotation"] = annotation.to_json()

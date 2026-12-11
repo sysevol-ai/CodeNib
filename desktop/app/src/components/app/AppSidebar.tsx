@@ -1,7 +1,21 @@
-import { ChevronRight, ChevronsUpDown, FileText, Github, Inbox, MoreHorizontal, Plus, RotateCw, Search, UserRound } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  ContextMenu,
+  ContextMenuCheckboxItem,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,10 +40,13 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
-import { useAreas } from "@/lib/useAreas";
-import { agentName, flattenPages, taskNeed, taskPlace, taskTitle, threadNeeds, type Task } from "@/lib/model";
-import { stillWriting, useStore } from "@/lib/store";
+import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
+import { useStore } from "@/lib/store";
+import { useUncommitted } from "@/lib/uncommitted";
+import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
 import { CheckoutList } from "./Checkouts";
+import { onTreeKey } from "@/lib/treeKeys";
+import { RepoFiles } from "./RepoFiles";
 import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
 
@@ -43,9 +60,16 @@ function RepoActions({ repo }: { repo: RepoView }) {
         </SidebarMenuAction>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start">
-        <DropdownMenuItem onSelect={() => backend.showInFinder(repo.path).catch((e) => toast.error(message(e)))}>
-          Show in Finder
-        </DropdownMenuItem>
+        {repo.alias ? (
+          // A folder on a host is not on this Mac: Finder cannot show it.
+          <DropdownMenuItem onSelect={() => backend.openTerminal(repo.path).catch((e) => toast.error(message(e)))}>
+            Open in Terminal on {repo.alias}
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={() => backend.showInFinder(repo.path).catch((e) => toast.error(message(e)))}>
+            Show in Finder
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => restart(repo.path).catch((e) => toast.error(message(e)))}>
           Restart CodeNib for it
         </DropdownMenuItem>
@@ -73,37 +97,285 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
   return null;
 }
 
-function RepoTree({ repo }: { repo: RepoView }) {
-  const { data, view, go, open, lines, restart, checkouts } = useStore();
+/** How many threads the sidebar lists under a repository before "All in Inbox". */
+const THREADS_SHOWN = 5;
+
+/** Name a new tag and put it on a thread. */
+function NewTag({ repo, thread, onClose }: { repo: string; thread: RecentThread; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const tag = cleanTag(text);
+  const save = () => {
+    if (!tag) return;
+    toggleTag(repo, thread.id, tag);
+    onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="add-dialog tag-dialog">
+        <DialogHeader>
+          <DialogTitle>New tag</DialogTitle>
+          <DialogDescription>
+            For “{thread.title.slice(0, 60)}”. Tags stay on this Mac; filter by them in the Inbox.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <Input
+            autoFocus
+            value={text}
+            placeholder="e.g. bug, docs, later"
+            onChange={(e) => setText(e.target.value)}
+            aria-label="Tag"
+          />
+          <DialogFooter className="tag-foot">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!tag}>
+              {tag ? `Add #${tag}` : "Add"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A thread that ended: only these leave the list when archived, so nothing
+ *  working or waiting for you is ever hidden. */
+const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
+
+/** A repository's threads (its questions and changes) right under it, the
+ *  way an agent workspace lists them: working or waiting for you first, then
+ *  the latest; each opens its steps, changes and worktree. Before the service
+ *  is up, the threads seen last time show, dimmed, so nothing waits on it. */
+function RepoThreads({ repo }: { repo: RepoView }) {
+  const { data, view, go, setNewTask } = useStore();
   const d = data[repo.path];
-  const withWorktree = new Set((checkouts[repo.path] ?? []).map((c) => c.task).filter(Boolean));
+  const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
+  const all = live ?? d?.recent ?? [];
+  const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
+  const [marks, change] = useThreadMarks(repo.path);
+  const tags = tagsIn(marks);
+  const [tagging, setTagging] = useState<RecentThread | null>(null);
+  const kept = all.filter((t) => t.id === current || !(ended(t) && marks.archived.includes(t.id)));
+  // A fork is a subthread: listed under the thread it came from, as long as
+  // that one is listed; otherwise, or once pinned, on its own.
+  const keptIds = new Set(kept.map((t) => t.id));
+  const isSub = (t: RecentThread) =>
+    !!t.parent && t.parent !== t.id && keptIds.has(t.parent) && !marks.pinned.includes(t.id);
+  const subs = new Map<string, RecentThread[]>();
+  for (const t of kept) if (isSub(t)) subs.set(t.parent!, [...(subs.get(t.parent!) ?? []), t]);
+  const top = kept.filter((t) => !isSub(t));
+  const pinned = top.filter((t) => marks.pinned.includes(t.id));
+  const rest = top.filter((t) => !marks.pinned.includes(t.id));
+  const firsts = [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
+  // The thread in view stays listed, with the thread it belongs to.
+  const rootOf = (id: string): string => {
+    const t = kept.find((x) => x.id === id);
+    return t && isSub(t) ? rootOf(t.parent!) : id;
+  };
+  const here = current ? top.find((t) => t.id === rootOf(current)) : undefined;
+  if (here && !firsts.includes(here)) firsts.push(here);
+  const rows: { t: RecentThread; depth: number }[] = [];
+  const add = (t: RecentThread, depth: number) => {
+    rows.push({ t, depth });
+    if (depth < 3) for (const s of subs.get(t.id) ?? []) add(s, depth + 1);
+  };
+  for (const t of firsts) add(t, 0);
+  const archive = (t: RecentThread) => {
+    change((m) => ({ ...m, pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
+    toast("Archived; it stays in the Inbox", {
+      action: { label: "Undo", onClick: () => change((m) => ({ ...m, archived: m.archived.filter((x) => x !== t.id) })) },
+    });
+  };
+  // File ▸ Pin Task, Archive Task and Tag Task act on the task in view,
+  // as Delta's thread commands do.
+  const actOn = useRef({ all, current, marks, change, archive, setTagging });
+  actOn.current = { all, current, marks, change, archive, setTagging };
+  useEffect(() => {
+    const onAction = (e: Event) => {
+      const { all, current, marks, change, archive, setTagging } = actOn.current;
+      const t = current ? all.find((x) => x.id === current) : undefined;
+      if (!t) return;
+      const id = (e as CustomEvent<string>).detail;
+      if (id === "pin-task") {
+        const pinned = marks.pinned.includes(t.id);
+        change((m) => ({ ...m, pinned: pinned ? m.pinned.filter((x) => x !== t.id) : [...m.pinned, t.id] }));
+        toast(pinned ? "Unpinned" : "Pinned to the top", { id: "pin", duration: 1500 });
+      } else if (id === "archive-task") {
+        if (ended(t)) archive(t);
+        else toast("A task can be archived once it ends", { id: "archive", duration: 2000 });
+      } else if (id === "tag-task") setTagging(t);
+    };
+    window.addEventListener("codenib:task-action", onAction);
+    return () => window.removeEventListener("codenib:task-action", onAction);
+  }, []);
+  return (
+    <>
+      {live && all.length === 0 && (
+        <li className="sb-note">
+          <button type="button" className="sb-link" onClick={() => setNewTask({ repo: repo.path })}>
+            <Plus /> New task
+          </button>
+        </li>
+      )}
+      {rows.map(({ t, depth }) => {
+        const isPinned = marks.pinned.includes(t.id);
+        return (
+          <SidebarMenuSubItem key={t.id}>
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <SidebarMenuSubButton
+                  isActive={current === t.id}
+                  onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
+                  className="sb-task"
+                  data-task={t.id}
+                  data-repo={repo.path}
+                  data-stale={live ? undefined : "yes"}
+                  data-pinned={isPinned ? "yes" : undefined}
+                  data-depth={depth || undefined}
+                  style={depth ? ({ "--depth": depth } as CSSProperties) : undefined}
+                  title={live ? t.title : `${t.title} (as last seen)`}
+                >
+                  <StatusMark status={t.need} />
+                  <span className="sb-task-name">{t.title}</span>
+                  {(marks.tags[t.id] ?? []).slice(0, 1).map((tag) => (
+                    <span key={tag} className="sb-tag" title={(marks.tags[t.id] ?? []).map((x) => `#${x}`).join(" ")}>
+                      #{tag}
+                      {(marks.tags[t.id] ?? []).length > 1 && ` +${(marks.tags[t.id] ?? []).length - 1}`}
+                    </span>
+                  ))}
+                  {isPinned && <Pin className="sb-pin" aria-label="Pinned" />}
+                  <span className="sb-task-age">{ago(t.at)}</span>
+                </SidebarMenuSubButton>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem
+                  onSelect={() =>
+                    change((m) => ({
+                      ...m,
+                      pinned: isPinned ? m.pinned.filter((x) => x !== t.id) : [...m.pinned, t.id],
+                    }))
+                  }
+                >
+                  {isPinned ? "Unpin" : "Pin to top"}
+                </ContextMenuItem>
+                <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
+                  {ended(t) ? "Archive" : "Archive once it ends"}
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>Tags</ContextMenuSubTrigger>
+                  <ContextMenuSubContent>
+                    {tags.map((tag) => (
+                      <ContextMenuCheckboxItem
+                        key={tag}
+                        checked={(marks.tags[t.id] ?? []).includes(tag)}
+                        onSelect={(e) => e.preventDefault()}
+                        onCheckedChange={() => toggleTag(repo.path, t.id, tag)}
+                      >
+                        #{tag}
+                      </ContextMenuCheckboxItem>
+                    ))}
+                    {tags.length > 0 && <ContextMenuSeparator />}
+                    <ContextMenuItem onSelect={() => setTagging(t)}>New tag…</ContextMenuItem>
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
+              </ContextMenuContent>
+            </ContextMenu>
+          </SidebarMenuSubItem>
+        );
+      })}
+      {tagging && <NewTag repo={repo.path} thread={tagging} onClose={() => setTagging(null)} />}
+      {live && all.length > THREADS_SHOWN && (
+        <li className="sb-note">
+          <button type="button" className="sb-link" onClick={() => go({ kind: "inbox" })}>
+            All {all.length} in Inbox
+          </button>
+        </li>
+      )}
+    </>
+  );
+}
+
+/** "3 uncommitted": the person's own edits in the checkout, shown when
+ *  there are any, opening them as a diff. */
+function RepoUncommitted({ repo }: { repo: RepoView }) {
+  const { view, go } = useStore();
+  const u = useUncommitted(repo.path);
+  const n = u?.files.length ?? 0;
+  if (repo.status !== "ready" || n === 0) return null;
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton
+        isActive={view.kind === "uncommitted" && view.repo === repo.path}
+        onClick={() => go({ kind: "uncommitted", repo: repo.path })}
+        className="sb-task sb-unc"
+        title={u?.files.map((f) => f.path).join("\n")}
+      >
+        <FileDiff className="sb-unc-icon" />
+        <span className="sb-task-name">{n} uncommitted</span>
+        {u?.branch && <span className="sb-task-age">{u.branch}</span>}
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
+  );
+}
+
+/** The Wiki and the files of a repository's checkouts, folded under one row
+ *  so its threads lead; open while you are in the repository. */
+function RepoWiki({ repo }: { repo: RepoView }) {
+  const { data, view } = useStore();
+  const d = data[repo.path];
+  const isHere =
+    "repo" in view &&
+    view.repo === repo.path &&
+    view.kind !== "task" &&
+    view.kind !== "review" &&
+    view.kind !== "uncommitted";
+  const [open, setOpen] = useState(isHere);
+  // Going to a page or file of the repository opens its tree.
+  useEffect(() => {
+    if (isHere) setOpen(true);
+  }, [isHere]);
+  const hasTree = (repo.status === "ready" || d?.snapshot) && d?.tree;
+  if (repo.status !== "ready" && !hasTree) return null;
+  return (
+    <>
+      <li className="co-head sb-fold">
+        <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+          <ChevronRight className="sb-chev" data-open={open ? "yes" : "no"} />
+          <span>Docs and files</span>
+        </button>
+      </li>
+      {open && repo.status === "ready" && <CheckoutList repo={repo} />}
+      {open && hasTree && <RepoFiles repo={repo} />}
+    </>
+  );
+}
+
+function RepoTree({ repo }: { repo: RepoView }) {
+  const { data, view, go, open, lines, restart, setNewTask } = useStore();
+  const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
-  const [expanded, setExpanded] = useState(isHere);
+  // Open when it has threads to show, as an agent workspace lists every
+  // project's threads; opening it does not start its service.
+  const [expanded, setExpanded] = useState(isHere || !!d?.recent?.length || !!d?.notes?.tasks.length);
   const tasks = d?.notes?.tasks ?? [];
   const annotations = d?.notes?.annotations ?? [];
   const needs = tasks.filter((t) => taskNeed(t, annotations) === "needs").length;
-  const pages = flattenPages(d?.tree?.pages ?? []);
-  const { ofPage } = useAreas(repo.path);
-  const currentPage = view.kind === "page" && isHere ? view.page : null;
-  // Pages keep showing the checkout chosen above them.
-  const shownCheckout = isHere && "checkout" in view ? view.checkout : undefined;
-  // A task with its own worktree is listed with the checkouts.
-  const shownTasks = [...tasks]
-    .filter((t) => !withWorktree.has(t.id.toUpperCase()))
-    .sort((a, b) => (a.created < b.created ? 1 : -1))
-    .slice(0, 6);
-
+  // Opening a repository shows it, as a project opens in an editor: its
+  // README (or first page) fills the main area, with "Opening…" and its
+  // progress there while the service starts.
   const toggle = (next: boolean) => {
     setExpanded(next);
-    if (next) open(repo.path);
-  };
-
-  // Where the task's thread is: the page it was asked on, or its file.
-  const openTask = (task: Task) => {
-    const place = taskPlace(task, annotations);
-    return place.kind === "file"
-      ? go({ kind: "files", repo: repo.path, page: "", file: place.file })
-      : go({ kind: "page", repo: repo.path, page: place.page });
+    if (!next) return;
+    open(repo.path);
+    if (!isHere) go({ kind: "page", repo: repo.path, page: "" });
   };
 
   return (
@@ -117,6 +389,15 @@ function RepoTree({ repo }: { repo: RepoView }) {
             <span className="sb-right">{repoMark(repo, tasks, needs)}</span>
           </SidebarMenuButton>
         </CollapsibleTrigger>
+        <SidebarMenuAction
+          showOnHover
+          className="sb-new"
+          title="New task (⌘N)"
+          aria-label={`New task in ${repo.name}`}
+          onClick={() => setNewTask({ repo: repo.path })}
+        >
+          <Plus />
+        </SidebarMenuAction>
         <RepoActions repo={repo} />
         <CollapsibleContent>
           <SidebarMenuSub className="sb-sub">
@@ -142,80 +423,9 @@ function RepoTree({ repo }: { repo: RepoView }) {
               </li>
             )}
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
-            {repo.status === "ready" && <CheckoutList repo={repo} />}
-            {repo.status === "ready" && (d?.tree?.docs?.length || pages.length) ? (
-              <li className="co-head">
-                <span>Wiki</span>
-              </li>
-            ) : null}
-            {stillWriting(d?.progress) && (
-              <li className="sb-note" aria-live="polite">
-                {agentName(repo.writer)} is writing pages · {d!.progress!.written.length} of {d!.progress!.pages.length}
-              </li>
-            )}
-            {(d?.tree?.docs ?? []).filter((doc) => !doc.area || !pages.some((p) => p.id === doc.area)).map((doc) => (
-              <SidebarMenuSubItem key={doc.id}>
-                <SidebarMenuSubButton
-                  isActive={currentPage === doc.id}
-                  onClick={() => go({ kind: "page", repo: repo.path, page: doc.id, checkout: shownCheckout })}
-                >
-                  <FileText />
-                  <span>{doc.path === "README.md" ? "README" : doc.title}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            ))}
-            {pages.flatMap((p) => [
-              <SidebarMenuSubItem key={p.id}>
-                <SidebarMenuSubButton
-                  isActive={currentPage === p.id}
-                  onClick={() => go({ kind: "page", repo: repo.path, page: p.id, checkout: shownCheckout })}
-                  style={{ paddingLeft: 8 + p.depth * 14 }}
-                  data-unwritten={
-                    stillWriting(d?.progress) && !d!.progress!.written.includes(p.id) ? "yes" : undefined
-                  }
-                  title={
-                    stillWriting(d?.progress) && !d!.progress!.written.includes(p.id)
-                      ? `Not written yet; ${agentName(repo.writer)} writes it when you open it`
-                      : undefined
-                  }
-                >
-                  <span className="sb-page-pad" aria-hidden="true">
-                    <span className="area-mark" style={{ background: ofPage(p.id) }} />
-                  </span>
-                  <span>{p.title}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>,
-              ...(d?.tree?.docs ?? [])
-                .filter((doc) => doc.area === p.id)
-                .map((doc) => (
-                  <SidebarMenuSubItem key={doc.id}>
-                    <SidebarMenuSubButton
-                      isActive={currentPage === doc.id}
-                      onClick={() => go({ kind: "page", repo: repo.path, page: doc.id, checkout: shownCheckout })}
-                      style={{ paddingLeft: 22 + p.depth * 14 }}
-                      title={`A repository doc about ${p.title}: ${doc.path}`}
-                    >
-                      <FileText />
-                      <span>{doc.title}</span>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                )),
-            ])}
-            {shownTasks.map((task) => (
-              <SidebarMenuSubItem key={task.id}>
-                <SidebarMenuSubButton
-                  onClick={() =>
-                    task.status === "needs_review"
-                      ? go({ kind: "review", repo: repo.path, task: task.id })
-                      : openTask(task)
-                  }
-                  isActive={view.kind === "review" && view.task === task.id}
-                >
-                  <StatusMark status={taskNeed(task, annotations)} />
-                  <span>{taskTitle(task, annotations)}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            ))}
+            <RepoThreads repo={repo} />
+            <RepoUncommitted repo={repo} />
+            <RepoWiki repo={repo} />
           </SidebarMenuSub>
         </CollapsibleContent>
       </SidebarMenuItem>
@@ -223,8 +433,22 @@ function RepoTree({ repo }: { repo: RepoView }) {
   );
 }
 
+/** The sidebar's scrollbar shows only while it scrolls, then hides again. */
+const scrollTimers = new WeakMap<HTMLElement, number>();
+function showScrollbar(e: UIEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.dataset.scrolling = "yes";
+  window.clearTimeout(scrollTimers.get(el));
+  scrollTimers.set(
+    el,
+    window.setTimeout(() => {
+      delete el.dataset.scrolling;
+    }, 900),
+  );
+}
+
 export function AppSidebar() {
-  const { repos, data, view, go, chooseFolder, openFromGitHub, setPalette, setup, agents, github, taskAgent, setAccountsOpen } =
+  const { repos, data, view, go, openAdd, setPalette, setup, agents, github, taskAgent, setAccountsOpen } =
     useStore();
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
@@ -249,7 +473,7 @@ export function AppSidebar() {
   const ready = !!(agent?.installed && agent.signed_in);
 
   return (
-    <Sidebar collapsible="none" className="app-sidebar">
+    <Sidebar collapsible="none" className="app-sidebar" onKeyDown={onTreeKey}>
       <SidebarHeader className="sb-head">
         <div className="titlebar-room" data-tauri-drag-region />
         <DropdownMenu>
@@ -261,8 +485,7 @@ export function AppSidebar() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem onSelect={() => openFromGitHub()}>Open from GitHub…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void chooseFolder()}>Add a folder…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openAdd()}>Add a repository…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setAccountsOpen(true)}>Accounts…</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled>{setup?.version ?? "CodeNib"}</DropdownMenuItem>
@@ -294,7 +517,7 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent className="sb-content">
+      <SidebarContent className="sb-content" onScroll={showScrollbar}>
         <SidebarGroup>
           <SidebarGroupLabel className="sb-label">Repositories</SidebarGroupLabel>
           <SidebarMenu>
@@ -302,15 +525,9 @@ export function AppSidebar() {
               <RepoTree key={repo.path} repo={repo} />
             ))}
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={() => openFromGitHub()} className="sb-quiet">
-                <Github />
-                <span>Open from GitHub</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton onClick={() => void chooseFolder()} className="sb-quiet">
+              <SidebarMenuButton onClick={() => openAdd()} className="sb-quiet">
                 <Plus />
-                <span>Add a folder</span>
+                <span>Add a repository</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

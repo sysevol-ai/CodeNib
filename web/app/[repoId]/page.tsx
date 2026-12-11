@@ -24,6 +24,7 @@ import MainPath from "@/components/MainPath";
 import ReadNext from "@/components/ReadNext";
 import WikiToc from "@/components/WikiToc";
 import WikiGraphPane from "@/components/WikiGraphPane";
+import WikiFieldPane, { MapViewSwitch, fieldReady, storeMapView, storedMapView, type MapView } from "@/components/WikiFieldPane";
 import Walkthrough, { WalkthroughList } from "@/components/Walkthrough";
 import type { WalkthroughSet } from "@/lib/walkthrough";
 import { buildWikiGraph, NEUTRAL_COLOR } from "@/lib/wikiGraph";
@@ -624,6 +625,13 @@ export default function WikiPageView({
   const [codeActivity, setCodeActivity] = useState<CodeActivityOverlay | null>(null);
   const [boundaryReadyFor, setBoundaryReadyFor] = useState<string | null>(null);
   const [areaMap, setAreaMap] = useState<WikiAreaMap | null>(null);
+  // The map pane draws points by default; the graph keeps pages, activity and
+  // each line's recorded reference. The reader's choice is remembered.
+  const [mapView, setMapView] = useState<MapView>(() => storedMapView());
+  const chooseMapView = (view: MapView) => {
+    setMapView(view);
+    storeMapView(view);
+  };
   const [wideEnough, setWideEnough] = useState(
     () => typeof window !== "undefined" && window.matchMedia(WORKSPACE_MEDIA).matches,
   );
@@ -1548,27 +1556,42 @@ export default function WikiPageView({
           )}
         </aside>
 
-        {workspace && (
-          <WikiGraphPane
-            graph={wikiGraph}
-            activeId={activeId}
-            hasReferences={wikiGraph.edges.some((edge) => edge.kind === "references")}
-            note={mapNote}
-            onRetry={
-              areaMapError || areaMap?.reason === "outline_pending"
-                ? () => {
-                    setAreaMapError(false);
-                    setAreaMapAttempt((attempt) => attempt + 1);
-                  }
-                : undefined
-            }
-            onPick={pick}
-            onOpenReference={openRecordedReference}
-            onHide={() => setMapPreference(true)}
-            onResizeReader={resizeReader}
-            activity={activityMarksByPage}
-          />
-        )}
+        {workspace &&
+          (mapView === "points" && fieldReady(areaMap) ? (
+            <WikiFieldPane
+              repoId={repoId}
+              map={areaMap}
+              graph={wikiGraph}
+              activeId={activeId}
+              onPick={pick}
+              onHide={() => setMapPreference(true)}
+              onResizeReader={resizeReader}
+              controls={<MapViewSwitch view={mapView} onChange={chooseMapView} />}
+            />
+          ) : (
+            <WikiGraphPane
+              graph={wikiGraph}
+              activeId={activeId}
+              hasReferences={wikiGraph.edges.some((edge) => edge.kind === "references")}
+              note={mapNote}
+              onRetry={
+                areaMapError || areaMap?.reason === "outline_pending"
+                  ? () => {
+                      setAreaMapError(false);
+                      setAreaMapAttempt((attempt) => attempt + 1);
+                    }
+                  : undefined
+              }
+              onPick={pick}
+              onOpenReference={openRecordedReference}
+              onHide={() => setMapPreference(true)}
+              onResizeReader={resizeReader}
+              activity={activityMarksByPage}
+              extraControls={
+                fieldReady(areaMap) ? <MapViewSwitch view={mapView} onChange={chooseMapView} /> : undefined
+              }
+            />
+          ))}
 
         {walking ? (
           <main className="wiki-main wiki-walk-main" aria-busy={!walk}>

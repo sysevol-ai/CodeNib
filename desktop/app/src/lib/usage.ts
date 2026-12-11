@@ -16,8 +16,6 @@ export type UsageEvent =
   | "view.files"
   | "view.files.checkout"
   | "view.map"
-  | "view.impact"
-  | "view.walkthrough"
   | "view.review"
   | "view.revision"
   | "note.add"

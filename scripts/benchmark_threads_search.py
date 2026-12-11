@@ -8,7 +8,8 @@
     benchmark_threads_search.py fetch OWNER/REPO --data D
     benchmark_threads_search.py duplicates --data D OWNER/REPO...
     benchmark_threads_search.py fixes --data D --clones C OWNER/REPO...
-    benchmark_threads_search.py judge --data D --model M [--answers A] OWNER/REPO...
+    benchmark_threads_search.py judge --data D --model M [--against M2]
+        [--answers A] OWNER/REPO...
 
 ``fetch`` reads every issue with the merged pull requests that close it and
 the files they changed, and, for each issue closed as a duplicate, the marks
@@ -33,9 +34,12 @@ seed in the order the repositories are given. It reads the top ten earlier
 issues by words and meaning. It reports how often the judge names the
 original (or another issue closed as a duplicate of the same one), how often
 search alone put it first, and, for claims at each confidence, how many are
-right and how many fall on the unmarked issues. ``--answers`` keeps each
-verdict, so an interrupted run resumes and a finished one is scored again
-for free.
+right and how many fall on the unmarked issues. For a judge that gives a
+probability (Jev), it also counts the claims at each floor of that
+probability, which is how ``JEV_BANDS`` in ``codenib/threads/judge.py`` was
+set. ``--against M`` compares, on the same duplicates, how often the judge and
+a second judge ``M`` name the original. ``--answers`` keeps each verdict, so
+an interrupted run resumes and a finished one is scored again for free.
 
 All searches go through :class:`codenib.threads.search.ThreadSearch`.
 """
@@ -58,6 +62,8 @@ from codenib.threads.catalog import Catalog, CatalogEntry
 from codenib.threads.extract import clean_body
 from codenib.threads.judge import (
     CANDIDATES,
+    is_jev,
+    jev_confidence,
     jev_question,
     judge_duplicate,
     render_prompt,
@@ -503,9 +509,23 @@ def _verdict(query: dict, model: str, answers: Path | None) -> dict:
 
     import hashlib
 
-    if model.removeprefix("openrouter/").lstrip("~").startswith("typesafe/jev"):
-        state, _ = jev_question(query["repo"], query["issue"], query["candidates"])
-        asked = json.dumps(state, sort_keys=True)
+    if is_jev(model):
+        # Everything sent is part of what Jev was asked: the question's
+        # wording, and the order of the earlier issues, which sorted keys lose.
+        state, questions = jev_question(
+            query["repo"], query["issue"], query["candidates"]
+        )
+        asked = json.dumps(
+            {
+                "state": state,
+                "order": [entry.number for entry in query["candidates"]],
+                "questions": {
+                    name: question.model_dump(exclude_none=True)
+                    for name, question in questions.items()
+                },
+            },
+            sort_keys=True,
+        )
     else:
         asked = render_prompt(query["repo"], query["issue"], query["candidates"])
     digest = hashlib.sha256(asked.encode()).hexdigest()[:16]
@@ -516,7 +536,11 @@ def _verdict(query: dict, model: str, answers: Path | None) -> dict:
         if path.exists():
             kept = json.loads(path.read_text())
             if kept.get("asked") == digest:
-                return kept["verdict"]
+                verdict = kept["verdict"]
+                if verdict.get("probability") is not None:
+                    # Score a kept Jev verdict with today's bands.
+                    verdict["confidence"] = jev_confidence(verdict["probability"])
+                return verdict
     verdict = judge_duplicate(
         query["repo"], query["issue"], query["candidates"], model=model
     ).to_json()
@@ -526,6 +550,21 @@ def _verdict(query: dict, model: str, answers: Path | None) -> dict:
     return verdict
 
 
+def _is_right(query: dict, pick: int | None) -> bool:
+    """The judge named the marked original, or another duplicate of it."""
+
+    target = query["original"]
+    return (
+        target is not None
+        and pick is not None
+        and (pick == target or pick in query["also_right"])
+    )
+
+
+# Floors for the probability Jev gives its pick, to set JEV_BANDS from.
+SWEEP = tuple(round(0.3 + 0.05 * step, 2) for step in range(14))
+
+
 def judge(args: argparse.Namespace) -> int:
     from concurrent.futures import ThreadPoolExecutor
 
@@ -533,6 +572,11 @@ def judge(args: argparse.Namespace) -> int:
     answers = Path(args.answers) if args.answers else None
     with ThreadPoolExecutor(args.workers) as pool:
         verdicts = list(pool.map(lambda q: _verdict(q, args.model, answers), queries))
+        others = (
+            list(pool.map(lambda q: _verdict(q, args.against, answers), queries))
+            if args.against
+            else None
+        )
     rows = []
     for query, verdict in zip(queries, verdicts, strict=True):
         target, pick = query["original"], verdict["original"]
@@ -542,9 +586,8 @@ def judge(args: argparse.Namespace) -> int:
                 "marked": target is not None,
                 "pick": pick,
                 "confidence": verdict["confidence"],
-                "right": target is not None
-                and pick is not None
-                and (pick == target or pick in query["also_right"]),
+                "probability": verdict.get("probability"),
+                "right": _is_right(query, pick),
                 "in_top": target in ranked,
                 "first": ranked[:1] == [target] if target else False,
                 "cost": verdict.get("cost_usd"),
@@ -557,9 +600,18 @@ def judge(args: argparse.Namespace) -> int:
     def share(part: int, whole: int) -> str:
         return f"{part}/{whole} = {part / whole:.0%}" if whole else "-"
 
+    def claimed(claims: list[dict]) -> str:
+        return (
+            f"{len(claims):3d}: right {share(sum(r['right'] for r in claims), len(claims))}"
+            f", on unmarked issues {share(sum(not r['marked'] for r in claims), len(unmarked))}"
+        )
+
     print(f"judge {args.model}: {len(dups)} duplicates, {len(unmarked)} unmarked")
     if spent:
-        print(f"  reported cost ${sum(spent):.2f} for {len(spent)} verdicts")
+        print(
+            f"  reported cost ${sum(spent):.2f} for {len(spent)} verdicts, "
+            f"${sum(spent) / len(spent):.4f} each"
+        )
     in_top = sum(r["in_top"] for r in dups)
     print(f"  original in search's top {CANDIDATES}: {share(in_top, len(dups))}")
     print(
@@ -572,17 +624,31 @@ def judge(args: argparse.Namespace) -> int:
         claims = [
             r for r in rows if r["pick"] is not None and r["confidence"] in levels
         ]
-        print(
-            f"  claims at {'/'.join(levels):18s} {len(claims):3d}: right "
-            f"{share(sum(r['right'] for r in claims), len(claims))}, on unmarked "
-            f"issues {share(sum(not r['marked'] for r in claims), len(unmarked))}"
-        )
+        print(f"  claims at {'/'.join(levels):18s} {claimed(claims)}")
     diffs = [float(r["right"]) - float(r["first"]) for r in dups]
     low, high = bootstrap(diffs)
     print(
         f"  judge minus search's first: {sum(diffs) / len(diffs):+.3f} "
         f"[{low:+.3f}, {high:+.3f}]"
     )
+    scored = [r for r in rows if r["pick"] is not None and r["probability"] is not None]
+    if scored:
+        print("  claims by the probability of the pick:")
+        for floor in SWEEP:
+            claims = [r for r in scored if r["probability"] >= floor]
+            print(f"    {floor:.2f} or more {claimed(claims)}")
+    if others is not None:
+        diffs = [
+            float(_is_right(query, verdict["original"]))
+            - float(_is_right(query, other["original"]))
+            for query, verdict, other in zip(queries, verdicts, others, strict=True)
+            if query["original"] is not None
+        ]
+        low, high = bootstrap(diffs)
+        print(
+            f"  names it, minus {args.against}: {sum(diffs) / len(diffs):+.3f} "
+            f"[{low:+.3f}, {high:+.3f}]"
+        )
     return 0
 
 
@@ -610,6 +676,9 @@ def main() -> int:
     judging.add_argument("--answers", help="directory that keeps each verdict")
     judging.add_argument("--workers", type=int, default=8)
     judging.add_argument("--embed-model")
+    judging.add_argument(
+        "--against", help="a second judge to compare on the same duplicates"
+    )
     judging.set_defaults(handler=judge)
     args = parser.parse_args()
     return args.handler(args)

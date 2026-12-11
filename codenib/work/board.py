@@ -13,6 +13,7 @@ fixtures and generated files never make two changes overlap.
 
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -113,6 +114,10 @@ class Checkout:
     here: bool = False
     #: Its committed work is already in the trunk (a squash or rebase merge).
     merged: bool = False
+    #: The peer machine it is on (see ``peers``); "" for this machine's own.
+    remote: str = ""
+    #: How to reach that machine over ssh, when this machine syncs with it.
+    host: str = ""
     _uncommitted: Optional[set[str]] = field(default=None, repr=False)
 
     def uncommitted(self) -> set[str]:
@@ -129,7 +134,25 @@ class Checkout:
 
     @property
     def label(self) -> str:
+        if self.remote:
+            return f"{self.remote}:{self.worktree.label}"
         return self.worktree.label
+
+    @property
+    def where(self) -> str:
+        """Its path, with the machine for a peer's checkout."""
+
+        return f"{self.remote}:{self.path}" if self.remote else str(self.path)
+
+    def git_command(self, args: str) -> str:
+        """The shell command that runs ``git <args>`` in this checkout."""
+
+        command = f"git -C {self.path} {args}"
+        if not self.remote:
+            return command
+        if self.host:
+            return f"ssh {self.host} {shlex.quote(command)}"
+        return ""
 
     @property
     def busy(self) -> bool:
@@ -154,6 +177,7 @@ class Checkout:
             "label": self.label,
             "main": self.worktree.main,
             "here": self.here,
+            "remote": self.remote,
             "head": self.worktree.head,
             "base": self.base,
             "intent": self.intent,
@@ -200,6 +224,8 @@ class EditHit:
     conflict_line: Optional[int] = None
     #: Whether the two sides' lines were compared (only on a common base).
     compared: bool = False
+    #: The command that shows the other change to this file; "" if none can.
+    show: str = ""
 
     @property
     def _owner(self) -> str:
@@ -407,7 +433,7 @@ class Board:
                 EditHit(
                     "in_progress",
                     other.label,
-                    str(other.path),
+                    other.where,
                     file,
                     shared,
                     other.intent,
@@ -415,6 +441,9 @@ class Board:
                     other.active,
                     conflict_line=line,
                     compared=compared,
+                    show=other.git_command(
+                        f"diff {other.base[:12] if other.base else 'HEAD'} -- {file}"
+                    ),
                 )
             )
         head = here.worktree.head
@@ -500,6 +529,10 @@ def load_board(cwd: Path | str, *, record: bool = True) -> Optional[Board]:
                 ranges=checkout.changes.ranges,
                 seen=now,
             )
+    # Checkouts on other machines, as the last sync brought them; read only.
+    from .peers import remote_checkouts
+
+    board.checkouts.extend(remote_checkouts(store))
     return board
 
 

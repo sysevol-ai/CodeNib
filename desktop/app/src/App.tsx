@@ -1,46 +1,79 @@
-import { useEffect } from "react";
+import { toast } from "sonner";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
+import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
-import { TaskPane } from "@/components/app/TaskPane";
+import { TaskLine, TaskView } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
+import { NewTaskDialog } from "@/components/app/NewTask";
+import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
-import { FilesView } from "@/components/app/FileView";
+import { FileView } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
-import { ImpactView, MapView, WalkthroughView } from "@/components/app/AnalysisViews";
-import { ModeSwitch, Toolbar, type Mode } from "@/components/app/Toolbar";
+import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSystemMode } from "@/lib/look";
-import { flattenPages } from "@/lib/model";
-import { StoreProvider, useStore } from "@/lib/store";
+import { toggleLook, toggleTypewriter, useSystemMode } from "@/lib/look";
+import { FindBar } from "@/components/app/FindBar";
+import { warmPages } from "@/lib/pageCache";
+import { showingView } from "@/lib/scrollMemory";
+import { stepZoom } from "@/lib/zoom";
+import { branchOf, useShown } from "@/lib/places";
+import { StoreProvider, repoPath, useStore } from "@/lib/store";
+import { UncommittedView } from "@/components/app/UncommittedView";
+
+/** The page's scroll. A new page starts at its top; the worktree's pane
+ *  above it stays mounted, so its draft and open steps survive the move. */
+function PageScroll({ at, children }: { at: string; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    root.current?.querySelector("[data-slot=scroll-area-viewport]")?.scrollTo(0, 0);
+  }, [at]);
+  return (
+    <ScrollArea ref={root} className="main-scroll">
+      {children}
+    </ScrollArea>
+  );
+}
 
 function PageScreen({
   repo,
   page,
   mode,
   file,
+  line,
   checkout,
 }: {
   repo: string;
   page: string;
   mode: Mode;
   file?: string;
+  line?: number;
   checkout?: string;
 }) {
-  const { repos, data, setPalette, go, checkouts } = useStore();
+  const { repos, data, setPalette, go, checkouts, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
+  const { unread } = useShown(repo, checkout);
+  // Shown from last time without a service yet: start it.
+  const needsStart = entry?.status === "stopped" && !!d?.snapshot;
+  useEffect(() => {
+    if (needsStart) open(repo);
+  }, [needsStart, open, repo]);
   if (!entry) return <Welcome />;
-  if (entry.status !== "ready" || !d?.tree) {
+  // The outline seen last time opens at once while the service starts.
+  const fromLastTime = entry.status !== "ready" && !!d?.tree && entry.status !== "failed";
+  if ((entry.status !== "ready" && !fromLastTime) || !d?.tree) {
     return (
       <>
         <Toolbar parts={[entry.name]} />
@@ -49,43 +82,116 @@ function PageScreen({
     );
   }
   const docs = d.tree.docs ?? [];
-  const pages = flattenPages(d.tree.pages);
+  // The desktop app shows the repository's own documents; the pages CodeNib
+  // writes (the Wiki) and its Architecture drawing belong to the online
+  // product. A bookmark or link to one of those opens the README instead.
   const pageId =
-    page || docs.find((doc) => doc.path === "README.md")?.id || pages.find((p) => p.id === "overview")?.id || pages[0]?.id || "";
-  const title =
-    docs.find((doc) => doc.id === pageId)?.title ?? pages.find((p) => p.id === pageId)?.title ?? pageId;
-  const label = { page: "", map: "Map", impact: "Impact", walkthrough: "Walkthrough", files: "Files" }[mode];
-  const isDoc = pageId.startsWith("doc--");
-  // Files is about the repository, so it stays reachable from a doc page too.
-  const modes: Mode[] = isDoc ? ["page", "files"] : ["page", "map", "impact", "walkthrough", "files"];
+    (page && docs.some((doc) => doc.id === page) ? page : "") ||
+    docs.find((doc) => doc.path === "README.md")?.id ||
+    docs[0]?.id ||
+    "";
+  const doc = docs.find((x) => x.id === pageId);
+  const title = doc?.title ?? pageId;
+  // A file is opened from the repository's tree in the sidebar; there is no
+  // Files view.
+  // In another checkout a document is that checkout's own file, too.
+  const shown =
+    mode === "files" && file
+      ? file
+      : checkout && !unread && doc && doc.source !== "github_wiki"
+        ? doc.path
+        : undefined;
   const other = checkouts[repo]?.find((c) => c.key === checkout);
-  const head = checkout ? [entry.name, other ? checkoutLabel(other, d.notes) : "Checkout"] : [entry.name];
-  const parts =
-    mode === "files" ? [...head, "Files", ...(file ? file.split("/") : [])] : label ? [...head, title, label] : [...head, title];
+  const head = checkout
+    ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
+    : [entry.name];
+  const parts = shown ? [...head, ...shown.split("/")] : pageId ? [...head, title] : head;
+  // The path bar, as an editor's: the repository opens its page; a folder,
+  // or the file, opens the file search on that folder; a page's title, the
+  // search for pages.
+  const pickCrumb = (i: number) => {
+    if (i === 0) return go({ kind: "page", repo, page: "", checkout });
+    if (i < head.length) return;
+    if (shown) {
+      const segs = shown.split("/");
+      const at = i - head.length;
+      const folder = segs.slice(0, at === segs.length - 1 ? segs.length - 1 : at + 1).join("/");
+      return setPalette({ open: true, mode: "files", query: folder ? `${folder}/` : "" });
+    }
+    setPalette({ open: true });
+  };
+  // A worktree's banner and task scroll with the page, so reading the page
+  // moves them out of the way instead of leaving it a strip below them.
+  const worktree = checkout ? (
+    <>
+      <CheckoutBanner
+        repo={repo}
+        checkout={checkout}
+        page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
+      />
+      {other?.task && <TaskLine repo={repo} taskId={other.task} />}
+    </>
+  ) : null;
   return (
     <>
-      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })}>
-        <ModeSwitch mode={mode} modes={modes} go={(next) => go({ kind: next, repo, page: pageId, checkout })} />
-      </Toolbar>
-      {checkout && <CheckoutBanner repo={repo} checkout={checkout} page={pageId} />}
-      {checkout && other?.task && <TaskPane repo={repo} taskId={other.task} checkout={checkout} />}
-      {mode === "files" ? (
-        <FilesView repo={repo} page={pageId} file={file} />
+      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })} onCrumb={pickCrumb} />
+      {fromLastTime && (
+        <div className="last-time" role="status">
+          <LoaderCircle className="status-spin" />
+          Starting CodeNib for {entry.name}; these are its docs and files as you last saw them.
+        </div>
+      )}
+      {shown ? (
+        <PageScroll at={`file:${shown}`}>
+          {worktree}
+          <FileView key={`file:${checkout ?? ""}:${shown}`} repo={repo} file={shown} line={line} checkout={checkout} />
+        </PageScroll>
       ) : (
-      <ScrollArea className="main-scroll" key={`${mode}:${pageId}`}>
-        {mode === "page" && (
+      <PageScroll at={`${mode}:${pageId}`}>
+        {worktree}
+        <Fragment key={`${mode}:${pageId}`}>
+        {pageId ? (
           <WikiView
             key={`${repo}:${pageId}`}
             repo={repo}
             pageId={pageId}
             onReview={(task) => go({ kind: "review", repo, task })}
           />
+        ) : (
+          <div className="no-docs">
+            <h1>{entry.name}</h1>
+            <p>
+              This repository has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
+            </p>
+          </div>
         )}
-        {mode === "map" && <MapView repo={repo} pageId={pageId} />}
-        {mode === "impact" && <ImpactView repo={repo} pageId={pageId} />}
-        {mode === "walkthrough" && <WalkthroughView repo={repo} pageId={pageId} />}
-      </ScrollArea>
+        </Fragment>
+      </PageScroll>
       )}
+    </>
+  );
+}
+
+function TaskScreen({ repo, task }: { repo: string; task: string }) {
+  const { repos, data, open } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  // A thread chosen from last time's list: start its repository.
+  const needsStart = entry?.status === "stopped";
+  useEffect(() => {
+    if (needsStart) open(repo);
+  }, [needsStart, open, repo]);
+  if (!entry) return <Welcome />;
+  if (entry.status !== "ready" || !data[repo]?.notes)
+    return (
+      <>
+        <Toolbar parts={[entry.name]} />
+        <Opening repo={entry} />
+      </>
+    );
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Inbox", "Task"]} />
+      <TaskView key={task} repo={repo} taskId={task} />
     </>
   );
 }
@@ -111,49 +217,181 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
   );
 }
 
-function Shell() {
-  const { view, setPalette, palette, chooseFolder, openFromGitHub, setAccountsOpen } = useStore();
+function UncommittedScreen({ repo }: { repo: string }) {
+  const { repos, data } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  if (entry.status !== "ready" || !data[repo]?.notes)
+    return (
+      <>
+        <Toolbar parts={[entry.name]} />
+        <Opening repo={entry} />
+      </>
+    );
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Changes"]} />
+      <ScrollArea className="main-scroll">
+        <UncommittedView repo={repo} />
+      </ScrollArea>
+    </>
+  );
+}
 
+function Shell() {
+  const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen } =
+    useStore();
+  // Back and Forward come back to where the page was scrolled.
+  useEffect(() => showingView(JSON.stringify(view)), [view]);
+  const mainRef = useRef<HTMLElement>(null);
+  const findRoot = useCallback(() => mainRef.current, []);
+  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
+  useEffect(() => {
+    localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");
+  }, [sidebarHidden]);
+
+  // A key the window handled may reach the menu bar too; its menu event is
+  // then the same action again (twice would undo a toggle), so it is skipped.
+  const keyAt = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
+      keyAt.current = Date.now();
       const key = e.key.toLowerCase();
+      if (e.altKey && (key === "arrowdown" || key === "arrowup")) {
+        // The next or previous task as the sidebar lists them, as Delta
+        // steps between threads.
+        e.preventDefault();
+        const rows = [...document.querySelectorAll<HTMLElement>(".sb-task[data-task]")];
+        if (!rows.length) return;
+        const at = view.kind === "task" ? rows.findIndex((r) => r.dataset.task === view.task) : -1;
+        const step = key === "arrowdown" ? 1 : -1;
+        const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
+        go({ kind: "task", repo: next.dataset.repo ?? "", task: next.dataset.task ?? "" });
+        next.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });
+      } else if (key === "p" && !e.shiftKey) {
+        e.preventDefault();
+        setPalette({ open: true, mode: "files" });
+      } else if (key === "n" && !e.shiftKey) {
+        e.preventDefault();
+        setNewTask({});
+      } else if (key === "[") {
+        e.preventDefault();
+        goBack();
+      } else if (key === "]") {
+        e.preventDefault();
+        goForward();
+      } else if (key === "i" && !e.shiftKey) {
+        e.preventDefault();
+        go({ kind: "inbox" });
+      } else if (key === "\\") {
+        e.preventDefault();
+        setSidebarHidden((h) => !h);
+      } else if (key === "/") {
+        e.preventDefault();
+        setShortcutsOpen(true);
       } else if (key === "o" && e.shiftKey) {
         e.preventDefault();
         openFromGitHub();
       } else if (key === "o") {
         e.preventDefault();
-        void chooseFolder();
+        openAdd();
       } else if (key === ",") {
         e.preventDefault();
         setAccountsOpen(true);
+      } else if (key === "=" || key === "+" || key === "-" || key === "0") {
+        e.preventDefault();
+        const level = stepZoom(key === "0" ? 0 : key === "-" ? -1 : 1);
+        toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, chooseFolder, openFromGitHub, setAccountsOpen]);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward, view]);
+  useEffect(() => {
+    const toggle = () => setSidebarHidden((h) => !h);
+    window.addEventListener("codenib:toggle-sidebar", toggle);
+    return () => window.removeEventListener("codenib:toggle-sidebar", toggle);
+  }, []);
+
+  // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void listen<string>("codenib://menu", (id) => {
+      if (Date.now() - keyAt.current < 400) return;
+      if (id === "add-repository") openAdd();
+      else if (id === "open-from-github") openFromGitHub();
+      else if (id === "new-task") setNewTask({});
+      else if (id === "search") setPalette({ open: true });
+      else if (id === "find-file") setPalette({ open: true, mode: "files" });
+      else if (id === "inbox") go({ kind: "inbox" });
+      else if (id === "go-back") goBack();
+      else if (id === "go-forward") goForward();
+      else if (id === "toggle-sidebar") setSidebarHidden((h) => !h);
+      else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
+        const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
+        toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
+      } else if (id === "toggle-look") toggleLook();
+      else if (id === "typewriter") toggleTypewriter();
+      else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
+      else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
+        window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));
+      else if (id === "next-task" || id === "previous-task")
+        // The same step as ⌥⌘↓ and ⌥⌘↑, which knows the task in view.
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: id === "next-task" ? "ArrowDown" : "ArrowUp", metaKey: true, altKey: true }),
+        );
+      else if (id === "shortcuts") setShortcutsOpen(true);
+    })
+      .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen]);
+
+  // Fetch the repository's documents while idle, so opening one is instant.
+  const { data, call } = useStore();
+  const warmRepo = "repo" in view ? view.repo : undefined;
+  const warmTree = warmRepo ? data[warmRepo]?.tree : undefined;
+  const warmId = warmRepo ? data[warmRepo]?.info?.id : undefined;
+  useEffect(() => {
+    if (!warmRepo || !warmTree || !warmId) return;
+    const d = data[warmRepo];
+    const ids = (warmTree.docs ?? []).map((doc) => doc.id).slice(0, 40);
+    const paths = ids.map((id) => repoPath(d, `/wiki/${encodeURIComponent(id)}`)).filter((p): p is string => !!p);
+    return warmPages(call, warmRepo, paths);
+    // Once per repository and outline, not on every change of its data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmRepo, warmTree, warmId, call]);
 
   const sidebar = useSidebarWidth();
 
   return (
     <div className="app-window">
       <SidebarProvider className="window-body" style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}>
-        <AppSidebar />
-        <SidebarResizer {...sidebar} />
-        <main className="window-main">
-          {(view.kind === "page" ||
-            view.kind === "map" ||
-            view.kind === "impact" ||
-            view.kind === "walkthrough" ||
-            view.kind === "files") && (
+        {!sidebarHidden && (
+          <>
+            <AppSidebar />
+            <SidebarResizer {...sidebar} />
+          </>
+        )}
+        <main className="window-main" ref={mainRef}>
+          <FindBar root={findRoot} />
+          {(view.kind === "page" || view.kind === "files") && (
             <PageScreen
               repo={view.repo}
               page={view.page}
               mode={view.kind}
               file={view.kind === "files" ? view.file : undefined}
+              line={view.kind === "files" ? view.line : undefined}
               checkout={view.checkout}
             />
           )}
@@ -166,6 +404,8 @@ function Shell() {
             </>
           )}
           {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
+          {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
+          {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
           {view.kind === "revision" && (
             <>
               <Toolbar parts={["Inbox", "Improve this passage"]} />
@@ -193,6 +433,8 @@ export default function App() {
       <TooltipProvider delayDuration={400}>
         <Shell />
         <CommandPalette />
+        <NewTaskDialog />
+        <ShortcutsDialog />
         <AddRepoDialog />
         <NewWorktreeDialog />
         <AccountsDialog />

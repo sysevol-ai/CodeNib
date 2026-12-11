@@ -98,6 +98,7 @@ _ON_TEXT_KEYS = {
     "before": 600,  # the lines above annotated code, to tell repeated code apart
     "after": 600,  # the lines below it
     "scope": 20,  # "page": the annotation is about the whole page
+    "at": 4096,  # another worktree or branch it was asked in (see places.py)
 }
 MAX_TEXT = 20_000
 

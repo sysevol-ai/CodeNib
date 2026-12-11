@@ -480,6 +480,7 @@ export default function WikiGraphPane({
   routeLegend,
   onRoute,
   retryAreaLabels = false,
+  extraControls,
 }: {
   graph: WikiGraph;
   activeId: string;
@@ -525,6 +526,8 @@ export default function WikiGraphPane({
   onRoute?: () => void;
   /** Area labels try other sides before they are left out (the free map). */
   retryAreaLabels?: boolean;
+  /** Shown before Fit: the switch to the field drawing. */
+  extraControls?: ReactNode;
 }) {
   const paneRef = useRef<HTMLElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -1268,6 +1271,7 @@ export default function WikiGraphPane({
       )}
       {!embedded && (
         <div className="wiki-graph-controls">
+          {extraControls}
           <button type="button" onClick={() => setMovedView(null)}>
             Fit
           </button>

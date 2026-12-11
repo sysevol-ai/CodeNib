@@ -268,6 +268,10 @@ class QAConfig:
     # A local Wiki follows its working tree: when files change it runs this
     # `codenib index` command and publishes a new generation. Empty: off.
     reindex_argv: List[str] = field(default_factory=list)
+    # Run it once right after start: the first open built only the fast views.
+    reindex_now: bool = False
+    # Run instead when reindex_argv fails (an optional view cannot be built).
+    reindex_fallback_argv: List[str] = field(default_factory=list)
     # Show short LLM-written dependency phrases on graph edges (hover/click).
     # Off by default: each first-seen edge costs one small LLM call (then cached).
     edge_labels: bool = False
@@ -480,6 +484,10 @@ def load_config(
         github_wiki=bool(data.get("github_wiki", defaults.github_wiki)),
         github_wiki_path=data.get("github_wiki_path", defaults.github_wiki_path),
         reindex_argv=[str(part) for part in (data.get("reindex_argv") or [])],
+        reindex_now=bool(data.get("reindex_now", False)),
+        reindex_fallback_argv=[
+            str(part) for part in (data.get("reindex_fallback_argv") or [])
+        ],
         cors_origins=data.get(
             "cors_origins",
             defaults.cors_origins,

@@ -176,19 +176,18 @@ sessions, privacy controls and blocked requests omit visits, and reopening a
 saved Wiki can produce a read without a generation event. A ready first chapter
 is a browser observation, not proof of a successful coding-agent query.
 
-The agent replay is generated from selected fields of
-`assets/demos/codegraph-claude.json`, an actual CodeGraph/Claude Code run, so it
-adds no output of its own. It condenses waits and does not imitate the interactive
-Claude UI. Keep the recorded source commit and the cost basis intact. To refresh it
-without any model call:
+The agent figure shows a real change to Requests and the guard's report on it.
+`assets/demos/guard-requests.json` records the diff, the tests and call paths
+that the Stop hook sent the agent, and both test runs;
+`test/test_landing_guard_figure.py` keeps the figure's tests, call chain and
+numbers equal to that record. The whole list is in the page;
+`assets/demos/guard-figure.js` only draws the lines and reveals what is already
+there, and does nothing for reduced motion.
 
-```bash
-python scripts/render_agent_replay.py --write landing/index.html
-```
-
-The whole transcript and graph are in the page; `assets/demos/agent-replay.js` only
-hides what it has not reached yet, and does nothing for reduced motion. At phone
-width the graph is hidden because the transcript lists each hop.
+The thread figure is a worked example with stated numbers, six pieces of 1,000
+tokens, and says so; the same test checks that its rows and totals add up.
+`assets/demos/thread-read.js` draws its points. Keep the measured savings next
+to it, not in it.
 
 The README and docs still use the rendered video. With the Web dev dependencies,
 Playwright Chromium and ffmpeg installed, regenerate the GIF, WebM, MP4 and poster

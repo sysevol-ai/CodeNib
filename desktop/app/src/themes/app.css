@@ -59,7 +59,7 @@
   display: flex;
   overflow: hidden;
   border: var(--frame) solid var(--frame-color);
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--sheet);
   box-shadow: var(--shadow-window);
 }
@@ -169,7 +169,7 @@
   width: 100%;
   padding: 6px 8px;
   margin-bottom: 4px;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--ink);
   font-weight: 600;
   text-align: left;
@@ -204,10 +204,10 @@
 
 .app-sidebar [data-sidebar="menu-button"][data-active="true"],
 .app-sidebar [data-sidebar="menu-sub-button"][data-active="true"] {
-  background: var(--sheet);
+  /* The open item is a filled row, as in an editor's file list: no frame. */
+  background: color-mix(in oklab, var(--ink) 9%, transparent);
   color: var(--ink);
   font-weight: 550;
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .app-sidebar [data-sidebar="menu-button"] svg,
@@ -328,7 +328,7 @@
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--muted-ink);
 }
 
@@ -437,7 +437,7 @@
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 3px;
   color: var(--muted-ink);
   opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease;
@@ -590,7 +590,7 @@ mark.anchor.is-focus {
   flex: none;
   display: inline-flex;
   padding: 3px;
-  border-radius: 5px;
+  border-radius: 3px;
   color: var(--muted-ink);
   cursor: pointer;
 }
@@ -689,6 +689,13 @@ mark.anchor.is-focus {
   transition: background-color 120ms ease;
 }
 
+/* A block of a long file's rows: skipped by layout and paint while off screen.
+   Its height is reserved (20 px a row) so the scrollbar does not jump. */
+.code-chunk {
+  display: block;
+  content-visibility: auto;
+}
+
 .code-row.is-hl {
   background: var(--hover);
   box-shadow: inset 1px 0 0 var(--ink-2);
@@ -702,8 +709,10 @@ mark.anchor.is-focus {
 }
 
 /* Syntax colour: restrained, from the Paper & Ink palette. Keywords and
-   names carry the weight; strings, numbers and comments step back. */
-.hljs {
+   names carry the weight; strings, numbers and comments step back. The
+   file editor uses the same palette, so a file looks alike read or edited. */
+.hljs,
+.file-editor {
   --hl-kw: #8a2be2;
   --hl-fn: #1d4fd8;
   --hl-str: #0f7b4a;
@@ -713,7 +722,8 @@ mark.anchor.is-focus {
   --hl-attr: #0e6e8a;
 }
 
-.dark .hljs {
+.dark .hljs,
+.dark .file-editor {
   --hl-kw: #c79bff;
   --hl-fn: #8ab4f8;
   --hl-str: #7fd3a3;
@@ -777,7 +787,7 @@ mark.anchor.is-focus {
   padding: 24px 20px;
   overflow-x: auto;
   border: 1px solid var(--line-soft, var(--line));
-  border-radius: 12px;
+  border-radius: 4px;
   background: var(--sheet);
 }
 
@@ -991,10 +1001,14 @@ mark.anchor.is-focus {
 
 .composer-hint {
   margin-right: auto;
+  min-width: 0;
   color: var(--muted-ink);
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  /* Words and names stay whole; the hint wraps between them instead. */
+  white-space: nowrap;
 }
 
 /* Which agent a question or change goes to. */
@@ -1003,12 +1017,13 @@ mark.anchor.is-focus {
   padding: 1px;
   margin-right: 4px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 3px;
 }
 
 .agent-pick-option {
+  white-space: nowrap;
   padding: 1px 7px;
-  border-radius: 5px;
+  border-radius: 3px;
   font: inherit;
   color: var(--muted-ink);
   background: transparent;
@@ -1021,9 +1036,18 @@ mark.anchor.is-focus {
   box-shadow: 0 0 0 1px var(--nib-line);
 }
 
+/* An agent that is not set up says so in words, not by a strike. */
 .agent-pick-option.is-off {
-  text-decoration: line-through;
-  text-decoration-color: var(--muted-ink);
+  color: var(--muted-ink);
+}
+
+.agent-pick-why {
+  margin-left: 5px;
+  opacity: 0.8;
+}
+
+.agent-pick-why::before {
+  content: "· ";
 }
 
 /* ---------- status marks ---------- */
@@ -1057,7 +1081,19 @@ mark.anchor.is-focus {
 }
 
 .status-spin {
-  animation: spin 1.1s linear infinite;
+  /* Shown only if the wait lasts: a quick load never flashes a spinner. */
+  animation:
+    spin 1.1s linear infinite,
+    late-in 120ms ease-out 300ms both;
+}
+
+.late-in {
+  animation: late-in 150ms ease-out 300ms both;
+}
+
+@keyframes late-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @keyframes spin {
@@ -1559,4 +1595,41 @@ mark.anchor.is-focus {
     display: block;
     color: var(--ink);
   }
+}
+
+/* Scrollbars: thin and out of the way, as in a native editor. A scroller
+   shows its bar while the pointer is over it; the sidebar only while it is
+   being scrolled, so the tree does not carry a grey bar beside it. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 4px;
+  background-clip: content-box;
+  background-color: transparent;
+}
+
+:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--ink) 38%, transparent);
+}
+
+[data-sidebar="content"]:hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+[data-sidebar="content"][data-scrolling]::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink) 22%, transparent);
 }

@@ -39,6 +39,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Protocol
 
+from .defaults import DEFAULT_MAX_RUNS  # noqa: F401 - re-exported
 from .events import FAILED_CONCLUSIONS
 from .in_flight import read_index
 from .mailbox import LOCAL_POSITION, Mailbox, close_mail
@@ -68,7 +69,6 @@ from .tickets import (
 # A run that failed this many times on the same news is not tried again until
 # something changes, so a broken thread cannot spend the budget pass after pass.
 MAX_FAILURES = 3
-DEFAULT_MAX_RUNS = 10
 DEFAULT_TIMEOUT_SECONDS = 10 * 60
 MAX_FOLLOW_UP_HOURS = 24 * 14
 MAX_NOTES_CHARS = 4000

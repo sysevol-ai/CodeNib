@@ -11,7 +11,7 @@ SPDX-License-Identifier: Apache-2.0
   <p>
     Read a Wiki of how a repository works, follow its call paths on a map,
     and open the source behind every explanation.<br>
-    Then give your coding agent the same index.
+    Then let the same index tell your coding agent what its change can break.
   </p>
   <p>
     <a href="https://demo.codenib.ai"><strong>Browse a Wiki</strong></a>
@@ -44,14 +44,17 @@ SPDX-License-Identifier: Apache-2.0
 </div>
 
 <p align="center">
-  <a href="https://demo.codenib.ai/psf__requests?p=redirects">
-    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/wiki-map-requests.png" alt="The CodeNib Wiki for psf/requests: the page list on the left, a map of the Wiki's areas joined by recorded references in the middle, and the Redirect Resolution page on the right, which traces Session.send() to resolve_redirects() to get_redirect_target() with a file and line for each step" width="100%">
+  <a href="https://demo.codenib.ai/psf__requests">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/wiki-map-requests.png">
+      <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/wiki-map-requests.webp" alt="The map of psf/requests: 468 points, one per symbol in its code index, gathered into five areas such as Session Orchestration and Request Lifecycle. A line of light follows one path through them in six steps, from get() to HTTPAdapter.send(), naming the file and line of each." width="830">
+    </picture>
   </a>
 </p>
 <p align="center"><sub>
-  The <a href="https://demo.codenib.ai/psf__requests?p=redirects">Requests Wiki</a>.
-  Each node on the map is a page, and the heavy lines are references the code
-  index recorded between areas. The page cites a file and line range for each claim.
+  <a href="https://demo.codenib.ai/psf__requests">psf/requests</a>, drawn from
+  its code index: one point per symbol, following the path from
+  <code>get()</code> to <code>HTTPAdapter.send()</code>.
 </sub></p>
 
 New in **0.2.7**: a local Wiki is where you work with your coding agent. Select
@@ -68,9 +71,10 @@ CodeNib indexes a repository, groups its code into areas, and writes a Wiki
 page for each one. The map and the call paths come from the code index, so you
 can check every arrow against the source.
 
-- **Start from the map.** Pages are nodes. Drag to pan, scroll to zoom, and
-  click a node to read its page. Click a heavy line to read an example of the
-  references behind it.
+- **Start from the map.** Each point is a symbol in the code index, gathered
+  into the area it belongs to, and light runs along the references between
+  areas. Click an area to read its page. *Graph* draws the pages as nodes
+  instead; click a line there to read an example of the references behind it.
 - **Follow one path through the code.** The Overview opens on the main path
   through the repository, one sentence per recorded call. The most important
   detail pages draw their longest recorded call path. No model chooses the
@@ -82,7 +86,7 @@ can check every arrow against the source.
 
 <p align="center">
   <a href="https://demo.codenib.ai/gin-gonic__gin">
-    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/wiki-callpath-gin.png" alt="The CodeNib Wiki for gin-gonic/gin: a map of eight areas such as Radix Routing Tree and Engine Lifecycle, beside the Overview, which follows one recorded path from GET() through RouterGroup.handle and Engine.addRoute() to node.addRoute, citing the file and line of each call" width="100%">
+    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/wiki-callpath-gin.png" alt="The main path of gin-gonic/gin as its Wiki writes it: six steps from GET() through RouterGroup.GET(), RouterGroup.handle(), Engine.addRoute() and node.addRoute() to node.insertChild(). Each step says what the function does, names its file and line, and takes the colour of the area it is in." width="830">
   </a>
 </p>
 <p align="center"><sub>
@@ -97,6 +101,7 @@ can check every arrow against the source.
 | Read one now | Open a [ready Wiki](https://demo.codenib.ai/browse) for requests, scikit-learn, sympy, fmt, redis, caddy, gin, hugo and more. No account or API key. |
 | Map a public GitHub repository | Paste its URL on [demo.codenib.ai](https://demo.codenib.ai), or replace `github.com` with `demo.codenib.ai` in the URL. A new Wiki uses your OpenRouter account, with a $0.25–$5 spending limit you set before it starts. |
 | Map your own checkout | Run the Wiki locally, as below. |
+| Work in a Mac app | Download [CodeNib for macOS](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0) (beta, Apple silicon). Read and edit a repository's files and docs, and have your own Claude Code or Codex answer questions and make changes. |
 | Share it | Publish the Wiki, with its source citations, to GitHub Pages: add the [CodeNib Wiki action](https://github.com/marketplace/actions/codenib-wiki) to a workflow. [Pages guide](https://docs.codenib.ai/github_pages/) |
 
 To build a Wiki with the map on your machine:
@@ -115,38 +120,50 @@ Add `--generate --model <provider/model>` for model-written pages.
 
 ## Use it with your coding agent
 
-Build the same index for Claude Code or Codex. Your agent can then find
-definitions, follow callers and read the source in your own checkout.
+When your agent is about to finish, CodeNib tells it which tests reach the
+code it changed, the calls that connect them, and the command that runs them.
+It runs on your machine and calls no model.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/caller-path-dark.svg">
-    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/caller-path-light.svg" width="830" alt="The callers of rebuild_auth() in Requests, as one dependency_subgraph call returned them. Eight public entry points, api.request() and Session.get(), options(), head(), post(), put(), patch() and delete(), each reach Session.request() at sessions.py:500. From there one path leads through Session.send() at sessions.py:673 and resolve_redirects() at sessions.py:159 to rebuild_auth() at sessions.py:282.">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/change-impact-dark.svg">
+    <img src="https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/assets/readme/change-impact-light.svg" width="830" alt="The tests that reach a change to should_strip_auth() in Requests: 10 of 338 test functions. Five call it directly, and one of those, test_should_strip_auth_https_upgrade, fails. The other five call it through resolve_redirects() and rebuild_auth(). Running the ten takes 0.7 seconds and finds the failure; the full suite takes 77 seconds.">
   </picture>
 </p>
 
-One recorded Claude Code session on Requests. Asked where Requests strips
-authentication on a redirect to another host, and which public methods reach
-that code, the agent found `rebuild_auth()` with `explore_context`. One
-`dependency_subgraph` call then returned the path above, each step with its
-file and line. The session took 14.1 s, 3 turns and 2 CodeNib tool calls.
-[▶ Watch it replay](https://codenib.ai/#get-started)
-· [Pinned source, transcript and setup details](https://docs.codenib.ai/codegraph/#recorded-agent-session)
+The example is an edit to Requests 2.32.5 that removes a special case from
+`should_strip_auth()`. Ten tests reach it, and the one that fails among them is
+the only failure in the full suite.
 
-Requires Python 3.10+, Git, and Claude Code or Codex. Initialization accepts
-uncommitted edits and preserves the checkout.
+```bash
+python -m pip install "codenib[graph]"
+cd /path/to/your/repo
+codenib guard install --agent claude    # or --agent codex
+```
+
+Requires Python 3.10+, Git, and Claude Code or Codex. The guard is a preview,
+measured on Python: on 68 agent patches that broke other tests, it listed a
+broken test for 42.
+[How it works, and how well](https://docs.codenib.ai/guard/)
+
+### Let your agent query the graph
+
+Your agent can also ask the index itself, over MCP: find a definition, follow
+its callers, and read the source in your own checkout.
 
 ```bash
 python -m pip install "codenib[graph,mcp]"
 codenib codegraph init /path/to/your/repo
 ```
 
-Then ask your agent: **“Use CodeNib's `explore_context` to find where request
-retry behavior is implemented. Cite the files and lines.”**
+Then ask your agent: **“Use CodeNib's `dependency_subgraph` to list everything
+that reaches this function, with files and lines.”**
+[A recorded session](https://docs.codenib.ai/codegraph/#recorded-agent-session)
 
 This builds local search and a typed symbol graph, then connects installed
-agent clients. CodeNib needs no model, API key, or GPU of its own; your agent
-uses its own model. Language toolchain and project prerequisites vary.
+agent clients. It accepts uncommitted edits and preserves the checkout.
+CodeNib needs no model, API key, or GPU of its own; your agent uses its own
+model. Language toolchain and project prerequisites vary.
 
 In Claude Code you can install the plugin instead. It connects every Git
 checkout you open and adds `/codenib:explain`, `/codenib:impact`,
@@ -174,7 +191,6 @@ dsh plugin --profile web add "git+https://github.com/sysevol-ai/CodeNib.git#main
 [Setup and troubleshooting](https://docs.codenib.ai/codegraph/)
 · [Source exclusions](https://docs.codenib.ai/codegraph/#select-the-repository-source-surface)
 · [All MCP tools](https://docs.codenib.ai/mcp/)
-· [Change guard](https://docs.codenib.ai/guard/) (preview, Python: lists the tests a change reaches before your agent finishes)
 
 ## Hand your agent the whole thread
 

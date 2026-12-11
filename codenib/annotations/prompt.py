@@ -12,9 +12,10 @@ result per annotation, checked against ``RESULT_SCHEMA``.
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .model import Annotation, AnnotationStore
+from .places import BRANCH
 
 PageLookup = Callable[[str], Optional[Dict[str, Any]]]
 
@@ -62,9 +63,12 @@ annotation, with its exact 26-character id in the annotation field.
 
 - A question: answer it from the code. Read the files you need. Do not edit \
 any file.
-- A change: make the requested change in the working tree with the file \
-tools. Keep it as small as the request allows and never touch .codenib/. In \
-the answer, say what you changed and why in two to five sentences.
+- A change: make the requested change in the working tree. Keep it as small \
+as the request allows and never touch .codenib/. Check it as you would in a \
+terminal: run the tests that cover it, and the build or type check when the \
+project has one, and fix what fails. Do not commit, push or install anything \
+outside the worktree; CodeNib commits your change for review. In the answer, \
+say what you changed, how you checked it and why, in two to five sentences.
 
 Write each answer in Markdown for a reader of the Wiki: lead with the answer, \
 use short paragraphs, put code identifiers in backticks, no preamble. Name \
@@ -76,8 +80,9 @@ them; if a request conflicts with one, say so instead of doing it."""
 
 _FOLLOW_UP = """\
 The person reviewing your change sent you a message about it. You are in the \
-same worktree, with your change so far. Do what they ask with the file tools: \
-keep the change as small as the request allows and never touch .codenib/. \
+same worktree, with your change so far. Do what they ask, and check it as \
+before by running the tests that cover it; keep the change as small as the \
+request allows and never touch .codenib/. \
 This time no structured result is needed: end with two to five sentences of \
 Markdown saying what you changed, or why you changed nothing.
 
@@ -222,6 +227,40 @@ def standing_notes(
     return notes
 
 
+#: For a change asked on a design document: the code follows the design, the
+#: design records what building it decided, and the change proves itself.
+DESIGN_CHANGE = """\
+## Building from a design
+
+{designs} {verb} a design: the code follows it, and the design is where the \
+project records what the code should be. For each change asked on one:
+
+- When they ask only to write decisions into the design, change only the \
+design document and build nothing; the rest of this list is for building.
+- Build what the design describes. Where it is silent and you had to choose \
+(a format, an edge case, a name, a limit), choose, and write each choice into \
+the design document itself, in the section it belongs to and in the design's \
+own voice, so the design stays true to the code. Change no other text of it. \
+If the design is wrong or cannot be built as written, do not quietly depart \
+from it: build the closest thing it allows and say what is wrong in the answer.
+- Write tests for what you build and run them until they pass. CodeNib \
+also runs the repository's tests in your worktree when you finish and shows \
+the result beside your change.
+- In the answer, list the choices you wrote into the design."""
+
+
+def design_path(page: Optional[Mapping[str, Any]]) -> str:
+    """The repository path of a design document page, or ""."""
+
+    generation = (page or {}).get("generation") or {}
+    path = str(generation.get("path") or "")
+    if generation.get("mode") != "document" or not path:
+        return ""
+    from ..wiki.doc_grounding import is_design_doc
+
+    return path if is_design_doc(path) else ""
+
+
 def build_prompt(
     annotations: Sequence[Annotation],
     store: AnnotationStore,
@@ -229,7 +268,11 @@ def build_prompt(
     *,
     repo_name: str = "",
     retry_note: str = "",
+    context: str = "",
 ) -> str:
+    """The prompt for these annotations. ``context`` is what CodeNib found to
+    go along with them (see ``context.gather``)."""
+
     parts: List[str] = []
     if retry_note:
         parts.append(retry_note)
@@ -237,8 +280,21 @@ def build_prompt(
         f"Annotations on the CodeNib Wiki of {repo_name or 'this repository'}: "
         f"{len(annotations)} in this task."
     )
+    at = next((str(a.on["at"]) for a in annotations if a.on.get("at")), "")
+    if at:
+        what = (
+            f"the branch {at[len(BRANCH):]}"
+            if at.startswith(BRANCH)
+            else "another worktree of the repository"
+        )
+        parts.append(
+            f"They are reading {what}, not the checkout the Wiki was built "
+            "from: your working directory holds that code. The Wiki's pages "
+            "may describe the code differently."
+        )
     pages_seen: Dict[str, Optional[Dict[str, Any]]] = {}
     cited_files: set = set()
+    designs: List[str] = []
     for annotation in annotations:
         page_id = annotation.page
         if page_id and page_id not in pages_seen:
@@ -257,7 +313,18 @@ def build_prompt(
             if page and not on_code and not whole_page
             else None
         )
-        where = f"Page {title!r}" if title else "The Wiki"
+        design = design_path(page) if annotation.kind == "change" else ""
+        if design and design not in designs:
+            designs.append(design)
+        if title:
+            where = f"Page {title!r}"
+        elif on_code:
+            where = "The Wiki"
+        else:
+            # Started as a new task, not from a page or lines of a file.
+            where = "About the repository as a whole, not one page"
+        if design:
+            where += f" (the design document {design})"
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
             where += f", section {heading!r}"
@@ -265,6 +332,7 @@ def build_prompt(
         if annotation.on.get("path"):
             span = annotation.on.get("start_line")
             end = annotation.on.get("end_line")
+            cited_files.add(str(annotation.on["path"]))
             lines.append(
                 f"On the code {annotation.on['path']}"
                 + (f":{span}-{end}" if span and end else "")
@@ -314,7 +382,8 @@ def build_prompt(
                 "Earlier in this thread:\n"
                 + "\n".join(
                     f"- {'agent' if a.author == 'agent' else 'person'} ({a.kind}): "
-                    + _clip(_squash(a.text), 800)
+                    # An answer is what a later change builds on: keep it whole.
+                    + _clip(_squash(a.text), 4000 if a.author == "agent" else 800)
                     for a in thread
                 )
             )
@@ -325,9 +394,18 @@ def build_prompt(
         )
         lines.append(f"{ask}:\n{annotation.text.strip()}")
         parts.append("\n\n".join(lines))
+    if designs:
+        named = ", ".join(designs)
+        parts.append(
+            DESIGN_CHANGE.format(
+                designs=named, verb="is" if len(designs) == 1 else "are"
+            )
+        )
     notes = standing_notes(store, pages_seen, cited_files)
     if notes:
         parts.append("## Standing notes\n" + "\n".join(notes))
+    if context:
+        parts.append(context)
     ids = ", ".join(a.id for a in annotations)
     parts.append(f"Return one result for each of: {ids}.")
     return "\n\n".join(parts) + "\n"

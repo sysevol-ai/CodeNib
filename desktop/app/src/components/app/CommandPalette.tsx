@@ -1,5 +1,22 @@
-import { FileText, FolderGit2, Github, Inbox, MessageCircleQuestion, Plus, UserRound } from "lucide-react";
-import { useState } from "react";
+import {
+  AlignVerticalJustifyCenter,
+  ArrowLeft,
+  SunMoon,
+  TextSearch,
+  Braces,
+  ArrowRight,
+  FileCode2,
+  FileText,
+  FolderGit2,
+  Inbox,
+  Keyboard,
+  MessageCircleQuestion,
+  PanelLeft,
+  Plus,
+  SquarePen,
+  UserRound,
+} from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -7,40 +24,463 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandSeparator,
+  CommandShortcut,
 } from "@/components/ui/command";
-import { agentName, flattenPages } from "@/lib/model";
-import { useStore } from "@/lib/store";
+import { Kbd } from "@/components/ui/kbd";
+import { rankBy } from "@/lib/fileMatch";
+import { agentName, taskNeed, taskTitle } from "@/lib/model";
+import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
+import { repoPath, useStore } from "@/lib/store";
+import { prefetchFile } from "@/lib/fileCache";
+import { prefetchOnHover } from "@/lib/pageCache";
+import { toggleLook, toggleTypewriter } from "@/lib/look";
+import { Marked } from "./Marked";
+import { StatusMark } from "./StatusMark";
+
+interface Command {
+  id: string;
+  title: string;
+  /** More words it is found by. */
+  words?: string;
+  icon: ReactNode;
+  keys?: string[];
+  run: () => void;
+}
+
+function Keys({ keys }: { keys?: string[] }) {
+  if (!keys) return null;
+  return (
+    <CommandShortcut className="palette-keys">
+      {keys.map((k) => (
+        <Kbd key={k}>{k}</Kbd>
+      ))}
+    </CommandShortcut>
+  );
+}
+
+/** ⌘K: pages, files, tasks and commands of the repository in view, ranked
+ *  together as a file finder ranks; ⌘P opens it on files alone. On a page,
+ *  what matches nothing can be asked of the agent instead. */
+/** A line of the checkout holding the typed words, as /search-text answers it. */
+type TextHit = { file: string; line: number; text: string; column: number };
+
+/** A found line without its indent, the words marked where they start. */
+function FoundLine({ hit, length }: { hit: TextHit; length: number }) {
+  const indent = hit.text.length - hit.text.trimStart().length;
+  const text = hit.text.slice(indent);
+  const at = hit.column - indent;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="match">{text.slice(at, at + length)}</mark>
+      {text.slice(at + length)}
+    </>
+  );
+}
+
+/** A definition the symbol graph recorded, as /symbols answers it. */
+type SymbolHit = { name: string; kind: string; file: string; line: number };
+
+interface StepHit {
+  task: string;
+  seq: number;
+  kind: string;
+  snippet: string;
+}
 
 export function CommandPalette() {
-  const { palette, setPalette, view, repos, data, go, open, chooseFolder, openFromGitHub, setAccountsOpen, taskAgent } =
-    useStore();
+  const {
+    palette,
+    setPalette,
+    view,
+    repos,
+    data,
+    go,
+    goBack,
+    goForward,
+    open,
+    openAdd,
+    openFromGitHub,
+    setAccountsOpen,
+    setNewTask,
+    setShortcutsOpen,
+    loadFiles,
+    taskAgent,
+    call,
+  } = useStore();
   const [query, setQuery] = useState("");
-  const here = "repo" in view ? view.repo : repos[0]?.path;
+  const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
-  const pages = [
-    ...(d?.tree?.docs ?? []).map((doc) => ({ id: doc.id, title: doc.path === "README.md" ? "README" : doc.title, doc: true })),
-    ...flattenPages(d?.tree?.pages ?? []).map((p) => ({ id: p.id, title: p.title, doc: false })),
-  ];
-  const onPage = view.kind === "page";
+  const filesOnly = palette.mode === "files";
+  // What a question typed here is about: the document or file shown.
+  const docsHere = (d?.tree?.docs ?? []).length > 0;
+  const askOn = filesOnly
+    ? null
+    : view.kind === "files" && view.file
+      ? "file"
+      : view.kind === "page" && docsHere
+        ? "page"
+        : null;
+  const checkout = "checkout" in view ? view.checkout : undefined;
+  const { at } = useShown(here ?? "", checkout);
+  const files = usePlaceFiles(here, at);
+
+  useEffect(() => {
+    if (palette.open && here && !d?.files) void loadFiles(here);
+  }, [palette.open, here, d?.files, loadFiles]);
+  // Opened from the path bar: start from the folder clicked.
+  useEffect(() => {
+    if (!palette.open || !palette.query) return;
+    setQuery(palette.query);
+    // The caret after the folder, so typing narrows it instead of replacing it.
+    const at = palette.query.length;
+    const frame = window.requestAnimationFrame(() =>
+      window.setTimeout(() => document.querySelector<HTMLInputElement>("[cmdk-input]")?.setSelectionRange(at, at), 0),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [palette.open, palette.query]);
+
   const close = () => {
     setPalette({ open: false });
     setQuery("");
   };
+  const run = (work: () => void) => () => {
+    close();
+    work();
+  };
+
+  const pages = useMemo(
+    () => [
+      ...(d?.tree?.docs ?? []).map((doc) => ({
+        id: doc.id,
+        title: doc.path === "README.md" ? "README" : doc.title,
+      })),
+    ],
+    [d?.tree],
+  );
+  const paths = useMemo(() => (files ?? []).map((f) => f.path), [files]);
+  const annotations = d?.notes?.annotations ?? [];
+  const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
+
+  const commands: Command[] = [
+    {
+      id: "new-task",
+      title: "New task",
+      words: "agent change ask start",
+      icon: <SquarePen />,
+      keys: ["⌘", "N"],
+      run: () => setNewTask({ repo: here }),
+    },
+    {
+      id: "inbox",
+      title: "Inbox",
+      words: "tasks review",
+      icon: <Inbox />,
+      keys: ["⌘", "I"],
+      run: () => go({ kind: "inbox" }),
+    },
+    {
+      id: "back",
+      title: "Back",
+      icon: <ArrowLeft />,
+      keys: ["⌘", "["],
+      run: goBack,
+    },
+    {
+      id: "forward",
+      title: "Forward",
+      icon: <ArrowRight />,
+      keys: ["⌘", "]"],
+      run: goForward,
+    },
+    {
+      id: "sidebar",
+      title: "Show or hide the sidebar",
+      icon: <PanelLeft />,
+      keys: ["⌘", "\\"],
+      run: () => window.dispatchEvent(new Event("codenib:toggle-sidebar")),
+    },
+    {
+      id: "look",
+      title: "Toggle light/dark",
+      words: "theme dark light mode appearance",
+      icon: <SunMoon />,
+      run: () => void toggleLook(),
+    },
+    {
+      id: "typewriter",
+      title: "Typewriter scrolling in the editor",
+      words: "center centre cursor line middle scroll",
+      icon: <AlignVerticalJustifyCenter />,
+      run: toggleTypewriter,
+    },
+    {
+      id: "shortcuts",
+      title: "Keyboard shortcuts",
+      icon: <Keyboard />,
+      keys: ["⌘", "/"],
+      run: () => setShortcutsOpen(true),
+    },
+    {
+      id: "add",
+      title: "Add a repository…",
+      words: "folder open github clone host ssh",
+      icon: <Plus />,
+      keys: ["⌘", "O"],
+      run: () => (query.includes("/") ? openFromGitHub(query) : openAdd()),
+    },
+    {
+      id: "accounts",
+      title: "Accounts…",
+      words: "github claude codex sign in",
+      icon: <UserRound />,
+      keys: ["⌘", ","],
+      run: () => setAccountsOpen(true),
+    },
+    ...repos
+      .filter((r) => r.path !== here)
+      .map((r) => ({
+        id: `repo:${r.path}`,
+        title: `Open ${r.name}`,
+        words: `repository ${r.path}`,
+        icon: <FolderGit2 />,
+        run: () => {
+          open(r.path);
+          go({ kind: "page", repo: r.path, page: "" });
+        },
+      })),
+  ];
+
+  const q = query.trim();
+  const fileHits = q || filesOnly ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
+  const pageHits = filesOnly ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
+  const taskHits = filesOnly ? [] : rankBy(tasks, (t) => taskTitle(t, annotations), q, q ? 5 : 4);
+  const commandHits = filesOnly ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
+  // The first result is highlighted as the query changes, and the list
+  // starts at the top, so ↩ takes the best match.
+  const first = pageHits[0]
+    ? `page ${pageHits[0].id}`
+    : fileHits[0]
+      ? `file ${fileHits[0]}`
+      : taskHits[0]
+        ? `task ${taskHits[0].id}`
+        : commandHits[0]
+          ? `command ${commandHits[0].id}`
+          : askOn && q
+            ? `ask ${query}`
+            : "";
+  // Words in what tasks' agents said, ran, read or edited, and in the
+  // person's messages: asked of the service as the query settles.
+  const [stepHits, setStepHits] = useState<StepHit[]>([]);
+  const searchPath = here ? repoPath(d, "/task-search") : null;
+  useEffect(() => {
+    setStepHits([]);
+    if (filesOnly || q.length < 3 || !searchPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ hits: StepHit[] }>(here, "GET", `${searchPath}?q=${encodeURIComponent(q)}`)
+        .then((r) => live && setStepHits(r.hits ?? []))
+        .catch(() => undefined);
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, searchPath, here, call]);
+  // Definitions (functions, classes, methods) whose name matches, from the
+  // symbol graph: as an editor's go-to-symbol, beside the files.
+  const [symbolHits, setSymbolHits] = useState<SymbolHit[]>([]);
+  const symbolPath = here ? repoPath(d, withPlace("/symbols", at)) : null;
+  useEffect(() => {
+    setSymbolHits([]);
+    if (filesOnly || q.length < 2 || !symbolPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ available: boolean; symbols: SymbolHit[] }>(
+        here,
+        "GET",
+        `${symbolPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}&limit=8`,
+      )
+        .then((r) => live && setSymbolHits(r.available ? (r.symbols ?? []) : []))
+        .catch(() => undefined);
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, symbolPath, here, call]);
+  // Lines of the files that hold the words, as an editor's project search.
+  const [textHits, setTextHits] = useState<TextHit[]>([]);
+  const textPath = here ? repoPath(d, withPlace("/search-text", at)) : null;
+  useEffect(() => {
+    setTextHits([]);
+    if (filesOnly || q.length < 3 || !textPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ hits: TextHit[] }>(here, "GET", `${textPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}&limit=30`)
+        .then((r) => live && setTextHits(r.hits ?? []))
+        .catch(() => undefined);
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, filesOnly, textPath, here, call]);
+  const shownTasks = new Set(taskHits.map((t) => t.id));
+  const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
+
+  const [selected, setSelected] = useState("");
+  useEffect(() => {
+    setSelected(first);
+    document.querySelector(".palette [cmdk-list]")?.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, filesOnly, palette.open]);
+  const openFile = (file: string) => here && go({ kind: "files", repo: here, page: "", file, checkout });
 
   return (
     <CommandDialog
       open={palette.open}
       onOpenChange={(o) => (o ? setPalette({ open: true }) : close())}
       title="Search and run"
-      description="Jump to a page, open a repository, or ask your agent"
+      description="Jump to a page, file or task, run a command, or ask your agent"
       className="palette"
       showCloseButton={false}
+      shouldFilter={false}
+      selected={selected}
+      onSelectedChange={setSelected}
     >
-      <CommandInput placeholder="Jump to a page, or ask a question" value={query} onValueChange={setQuery} />
+      <CommandInput
+        placeholder={filesOnly ? "Go to a file" : "Search pages, files, symbols, code, tasks and commands"}
+        value={query}
+        onValueChange={setQuery}
+      />
       <CommandList>
-        <CommandEmpty>{onPage ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}</CommandEmpty>
-        {onPage && (
+        <CommandEmpty>
+          {askOn ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
+        </CommandEmpty>
+        {pageHits.length > 0 && here && (
+          <CommandGroup heading={`Docs in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
+            {pageHits.map((p) => (
+              <CommandItem
+                key={p.id}
+                value={`page ${p.id}`}
+                onSelect={run(() => go({ kind: "page", repo: here, page: p.id, checkout }))}
+                onPointerEnter={() => prefetchOnHover(call, here, repoPath(d, `/wiki/${encodeURIComponent(p.id)}`))}
+              >
+                <FileText />
+                <span>
+                  <Marked text={p.title} query={q} />
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {fileHits.length > 0 && (
+          <CommandGroup heading="Files">
+            {fileHits.map((path) => (
+              <CommandItem
+                key={path}
+                value={`file ${path}`}
+                onSelect={run(() => openFile(path))}
+                onPointerEnter={checkout ? undefined : () => here && prefetchFile(call, here, d?.info?.id, path)}
+              >
+                <FileCode2 />
+                <span className="palette-file">
+                  <Marked text={path.split("/").pop() ?? path} query={q} />
+                </span>
+                <span className="palette-dir">{path.split("/").slice(0, -1).join("/")}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {symbolHits.length > 0 && here && (
+          <CommandGroup heading="Symbols">
+            {symbolHits.map((s) => (
+              <CommandItem
+                key={`${s.file}:${s.line}:${s.name}`}
+                value={`symbol ${s.file}:${s.line}:${s.name}`}
+                onSelect={run(() => go({ kind: "files", repo: here, page: "", file: s.file, line: s.line, checkout }))}
+              >
+                <Braces />
+                <span className="palette-file">
+                  <Marked text={s.name} query={q} />
+                </span>
+                <span className="palette-dir">
+                  {s.kind} · {s.file}:{s.line}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {textHits.length > 0 && here && (
+          <CommandGroup heading="In files">
+            {textHits.map((h) => (
+              <CommandItem
+                key={`${h.file}:${h.line}`}
+                value={`text ${h.file}:${h.line}`}
+                onSelect={run(() => go({ kind: "files", repo: here, page: "", file: h.file, line: h.line, checkout }))}
+              >
+                <TextSearch />
+                <span className="palette-line">
+                  <FoundLine hit={h} length={q.length} />
+                </span>
+                <span className="palette-dir">
+                  {h.file.split("/").pop()}:{h.line}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {filesOnly && !files && <p className="palette-wait">Listing the files…</p>}
+        {taskHits.length > 0 && here && (
+          <CommandGroup heading="Tasks">
+            {taskHits.map((t) => (
+              <CommandItem
+                key={t.id}
+                value={`task ${t.id}`}
+                onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
+              >
+                <StatusMark status={taskNeed(t, annotations)} />
+                <span className="palette-task">
+                  <Marked text={taskTitle(t, annotations)} query={q} />
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {steps.length > 0 && here && (
+          <CommandGroup heading="In tasks' steps">
+            {steps.map((h) => {
+              const t = tasks.find((x) => x.id === h.task)!;
+              return (
+                <CommandItem
+                  key={h.task}
+                  value={`step ${h.task}`}
+                  onSelect={run(() => go({ kind: "task", repo: here, task: h.task }))}
+                >
+                  <StatusMark status={taskNeed(t, annotations)} />
+                  <span className="palette-step">
+                    <span className="palette-task">{taskTitle(t, annotations)}</span>
+                    <span className="palette-snippet">{h.snippet}</span>
+                  </span>
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
+        {commandHits.length > 0 && (
+          <CommandGroup heading="Commands">
+            {commandHits.map((c) => (
+              <CommandItem key={c.id} value={`command ${c.id}`} onSelect={run(c.run)}>
+                {c.icon}
+                {c.title}
+                <Keys keys={c.keys} />
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {askOn && q && (
           <CommandGroup heading={`Ask ${agentName(taskAgent)}`}>
             <CommandItem
               value={`ask ${query}`}
@@ -50,86 +490,10 @@ export function CommandPalette() {
               }}
             >
               <MessageCircleQuestion />
-              {query ? `Ask about this page: ${query}` : "Ask about this page"}
+              Ask about this {askOn}: {query}
             </CommandItem>
           </CommandGroup>
         )}
-        {here && pages.length > 0 && (
-          <CommandGroup heading={`Pages in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
-            {pages.map((p) => (
-              <CommandItem
-                key={p.id}
-                value={`${p.title} ${p.id}`}
-                onSelect={() => {
-                  close();
-                  go({ kind: "page", repo: here, page: p.id });
-                }}
-              >
-                <FileText />
-                {p.title}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
-        <CommandSeparator />
-        <CommandGroup heading="Go to">
-          {repos
-            .filter((r) => r.path !== here)
-            .map((r) => (
-              <CommandItem
-                key={r.path}
-                value={`repository ${r.name} ${r.path}`}
-                onSelect={() => {
-                  close();
-                  open(r.path);
-                  go({ kind: "page", repo: r.path, page: "" });
-                }}
-              >
-                <FolderGit2 />
-                {r.name}
-              </CommandItem>
-            ))}
-          <CommandItem
-            value="inbox"
-            onSelect={() => {
-              close();
-              go({ kind: "inbox" });
-            }}
-          >
-            <Inbox />
-            Inbox
-          </CommandItem>
-          <CommandItem
-            value="add a repository"
-            onSelect={() => {
-              close();
-              void chooseFolder();
-            }}
-          >
-            <Plus />
-            Add a folder…
-          </CommandItem>
-          <CommandItem
-            value="open from github clone"
-            onSelect={() => {
-              close();
-              openFromGitHub(query.includes("/") ? query : "");
-            }}
-          >
-            <Github />
-            Open from GitHub…
-          </CommandItem>
-          <CommandItem
-            value="accounts github claude codex sign in"
-            onSelect={() => {
-              close();
-              setAccountsOpen(true);
-            }}
-          >
-            <UserRound />
-            Accounts…
-          </CommandItem>
-        </CommandGroup>
       </CommandList>
     </CommandDialog>
   );

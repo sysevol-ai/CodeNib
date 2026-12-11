@@ -1,0 +1,138 @@
+# Delta 0.31.3 vs CodeNib desktop
+
+Working notes for the desktop app's parity work with Zed's Delta, kept
+up to date as each item lands (2026-12-07 to 2026-12-09).
+
+Delta (Zed Industries) is an agent workspace: every piece of work is a
+**thread** (an agent conversation with its own worktree), listed under its
+project in the sidebar. Files, diffs and a browser open in panes beside the
+thread, and comments typed anywhere (transcript, file, diff) go to the agent.
+
+## Side by side
+
+| Area | Delta | CodeNib today | Gap |
+|---|---|---|---|
+| Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
+| Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
+| Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
+| Watching work | Transcript as a document, live tool calls | Task view: steps, changed files, actions | Close |
+| Files beside the work | File pane splits next to the thread, tabs, breadcrumb | Files beside a task, as tabs; changes or whole file | Close |
+| Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
+| Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
+| Blame | Avatar, author, age, colour bar; attribution to threads | Avatar, author, day, age colour bar; attribution to agent sessions | Close |
+| Comments | Type anywhere in transcript/file/diff, ⌘↩ sends, or turn into note | Notes on Wiki words; comment mode in the editor; quote from steps or diff lines | Close |
+| Command palette | Files, threads, commands, ask mode | ⌘K: pages, files, functions and classes, words inside files, tasks, commands, task steps; ⌘P files | Close |
+| Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘P, ⌘K, ⌘[ ⌘], ⌥⌘↑↓ tasks, ⌃Tab files, ⌘/ sheet | Close |
+| Inbox | Popover, Unread/All | Full view, list/board, expandable rows | Close (CodeNib's is richer) |
+| Overview | Searchable list of all threads with filters | Inbox: find box, tag filters, list or board | Close |
+| Sharing | Cloud: share, invite, org, runners | Peers over ssh | Different model |
+
+## What only CodeNib has (keep)
+
+- The Wiki: pages written from the code, citing exact lines; repository docs.
+- Architecture drawings, repository-wide and per page.
+- Notes anchored to Wiki words that route to an agent.
+- Choice of agent (Claude Code, Codex) on the person's own plan.
+- Cross-machine worktrees over ssh.
+
+## Built in this round
+
+1. Tasks under each repository in the sidebar, working and waiting ones
+   first; a task opens its steps, changes and worktree.
+2. New task from anywhere (⌘N), about the whole repository, @ to name files.
+3. ⌘K ranks pages, files, tasks and commands together; ⌘P finds files.
+4. Task view: a changed file's diff opens beside the steps.
+5. Selecting words in a task's steps quotes them in the next message.
+6. ⌘[ ⌘] back and forward, ⌘I Inbox, ⌘\ sidebar, ⌘/ shortcuts sheet.
+7. Pages open from memory and are fetched while idle.
+8. Launch opens on the Wiki saved last time while CodeNib starts.
+9. Task view: All changes / Last turn, like Delta's changes panel.
+10. Fork a change: a new task on the parent's branch, linked to it.
+11. Menu bar: New Task, a Go menu, Toggle Sidebar, Keyboard Shortcuts.
+12. Blame: each author's initials avatar and name beside their lines.
+13. ⌘K searches every task's steps (Delta's Overview search).
+14. Edit a whole file in place, ⌘S to save, over the same syntax colour.
+15. Merge a fork back into the change it came from.
+16. ⌘-click a name to go to its definition, from CodeNib's symbol graph.
+17. ⌘F find and replace in the file editor.
+18. The file editor is CodeMirror 6: colour while typing, several cursors,
+    folding, find panel at the top; "Ask about lines" from a selection.
+19. Each project's threads directly under it in the sidebar, shown at launch
+    from the snapshot (dimmed until live); + New task on the project row;
+    the Wiki and files folded under "Wiki and files".
+20. Inline blame on the cursor's line, "You · not saved" for edits.
+21. Pin and archive threads (archive only once ended, with Undo).
+22. Markdown files render (tables, pictures, SVG/PNG/WebP via the bridge).
+23. Typewriter mode; scrollbars show only while scrolling.
+24. Docs first: a repository with its own docs opens on its README and
+    hides the pages CodeNib writes (per repository, from its menu).
+25. Uncommitted: "N uncommitted" under the project, M/A/D/R in the tree,
+    and a read-only diff of your own edits.
+26. Forks listed under the thread they came from, as subthreads.
+27. Tags on threads (sidebar menu), shown on rows; the Inbox filters by tag.
+28. Changes: "This branch vs main" beside Uncommitted, with the branch's commits.
+29. Comment mode in the editor: comments on lines, sent as one change or saved as notes.
+30. Task panel fits the window; a question's panel shows where, agent, times, actions.
+31. Pick the model a task runs on (Opus, Sonnet, Haiku); follow-ups keep it.
+32. A file beside the task: Changes or the whole file from the worktree; a question's file with the asked lines marked.
+33. Several files open as tabs beside a task.
+34. Effort beside the model (Claude Code --effort, Codex reasoning effort).
+35. Plan first: a change's first turn only plans; "Carry out the plan" goes ahead.
+36. Docs a change reaches (by their links to code), with "Update the docs too".
+37. Changes view: docs your own edits may have made stale, by section.
+38. Large files: read whole up to 5,000 lines; a fast scroll through 3,094 lines has 2 slow frames, not 9-11; opens in 0.37 s.
+39. Start-up: the public Wiki writer and the version load on first use; service ready median 2.79 s -> 2.55 s.
+40. Comment on a change's diff lines: click line numbers, they are quoted, one message to the agent.
+41. ⌥⌘↓/⌥⌘↑ next/previous task in sidebar order; ⌃Tab/⌃⇧Tab between files beside a task.
+42. Inbox find box: every word must match a task's title, place, repo, agent, status or tags.
+43. /commands from the repository's .claude/commands in the new-task composer, expanded with $ARGUMENTS.
+44. ! in a change's reply box runs a command in its worktree; the output is shown and quoted to the agent.
+45. Long files make 100-row blocks only as they come near; jumps and copy unchanged; slow frames ~55 ms not ~120 ms.
+46. A repository's service starts once at launch, even when asked twice (a race left the window on "Opening…" with every request refused).
+47. A change's tests run in a checkout that is not a Python package (no editable install), and a failed set-up says why.
+48. A change's check runs only the tests near what it touched: one edited doc, 25 tests in 2 s instead of a 300 s time-out.
+49. The local Wiki's API is ready sooner: median 2.24 s -> 1.76 s on requests (the start no longer loads the annotation routes, every artifacts module, or the artifact runtime).
+50. Every command's parser builds without loading the threads server: 0.20 s -> 0.17 s.
+51. Files open without the "Reading the file" flash: kept files and hovered ones show in 50-130 ms (250-300 ms before, every time); History is one line above the code, so nothing moves when it arrives.
+52. A file's later pages are read only when its first 1,000 lines are full (the service answers one request at a time): a new file opens in ~145 ms, was ~300 ms.
+53. Long files keep only the rows near the screen (25-row blocks, exact-height stand-ins), as a native editor draws only what is visible: a 12,788-line file holds 100-200 rows instead of up to 5,200, a light/dark switch takes 12 ms instead of 145 ms, and a fast scroll has no frame over 50 ms.
+
+## Speed: measured, not guessed
+
+WebKit (the engine of the Mac app) on a requests checkout:
+
+| Action | Before | After |
+|---|---|---|
+| Open a Wiki page | 450–1000 ms | ~100 ms |
+| Open a file | ~55 ms | ~55–140 ms |
+| Open a file in the app (click to code, live service) | 250–300 ms, every time, with a waiting line | 70–130 ms kept or hovered, ~145 ms new; no waiting line |
+| Relaunch to a Wiki page (service starting) | seconds | ~280 ms |
+| Service ready (requests, from launch) | 3.4–4.2 s | 2.3–2.5 s |
+
+Opening a page was slow because the Python service rebuilt it on every
+visit (370–950 ms of the request); drawing it took ~70 ms. So the gap
+was the data path, not the webview. What still separates CodeNib from a
+native Rust app:
+
+- Cold start: the service still takes seconds to start; the window now
+  shows the saved Wiki meanwhile, but notes, tasks and search wait for it.
+- Typing and scrolling a large file: DOM rows (only those near the screen) vs GPU-drawn text.
+
+54. Opening a repository in the sidebar shows its README at once (~0.5 s), not an empty page.
+55. The GitHub list in Add a Repository is kept between openings, so the dialog no longer jumps while it loads.
+56. Pictures (png, jpg, gif, webp, svg, avif, bmp) show as pictures with their size, not as binary text.
+57. ⌘K lists functions, classes and methods from the symbol graph with kind and file:line (0.4-0.6 s); choosing one opens the file at that line.
+58. ⌘K searches words inside the checkout's files ("In files"), as an editor's project search: git grep over tracked and untracked files, ignored and binary files left out, five lines a file at most; ~0.3 s after the last key on requests.
+59. Looks closer to Zed and Claude Code: corners from 8 px to 4 px, a typed line comment is a flat strip under the line, tools over a file are frameless until pointed at, the open sidebar item is a filled row, and a field being typed in shows a 1 px accent edge instead of an offset ring. The light theme keeps its ink frame and main buttons.
+60. The menu bar lists what Delta's lists: View has Zoom In, Zoom Out, Actual Size and Toggle Light/Dark (a chosen look is kept between launches); Edit has Find, Find Next, Find Previous and Use Selection for Find; Go has Previous and Next Task and Pin, Tag and Archive for the task in view.
+61. ⌘F finds in the open view (a page, a file, a task, the Inbox), the matches marked with the CSS highlight API and stepped with ⌘G; the code editor keeps its own find.
+62. The path bar over a file can be clicked, as Zed's: a folder or the file's name opens the file search on that folder; the repository opens its page.
+63. "Open the answer" in the Inbox opens the task; "Add to the page" shows only where there is a page.
+
+## Still to do
+
+- Cold start: the Python service still needs ~1.8 s before notes, tasks
+  and search answer; the window shows the saved Wiki meanwhile.
+- Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
+- Sharing stays CodeNib's own model (peers over ssh, the person's own
+  agent plans) rather than Delta's cloud.

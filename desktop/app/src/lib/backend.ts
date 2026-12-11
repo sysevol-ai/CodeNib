@@ -88,6 +88,8 @@ export interface OverlayPage {
   /** A repository doc, reached through the code its sections link to. */
   doc?: boolean;
   sections?: string[];
+  /** Files a design plans that these changes wrote. */
+  builds?: string[];
 }
 
 /** The Wiki pages a checkout's changes reach. */
@@ -104,6 +106,22 @@ export interface HostAgent {
   installed: boolean;
   signed_in: boolean;
   detail: string | null;
+  /** Why the sign-in could not be read (a version too old to report it). */
+  problem?: string | null;
+  version?: string | null;
+}
+
+export interface HostInstall {
+  ok: boolean;
+  /** The install's last lines, for a failure. */
+  log: string;
+}
+
+export interface HostFolder {
+  /** The folder listed, absolute. */
+  dir: string;
+  /** Its subfolders: [name, is a git checkout]. */
+  entries: [string, boolean][];
 }
 
 /** An SSH host: added to CodeNib, or only named in ~/.ssh/config. */
@@ -158,6 +176,8 @@ export interface AgentStatus {
   signed_in: boolean;
   /** How it is signed in, in a few words. */
   detail: string | null;
+  /** Why its sign-in could not be read, when that is the trouble. */
+  problem?: string | null;
   path: string | null;
   install: string;
   docs: string;
@@ -227,6 +247,7 @@ export interface UsageStatus {
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
+  launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
   add: (path: string, analysis: boolean, writer: WriterId | null) =>
     invoke<RepoView>("add_repository", { path, analysis, writer }),
@@ -236,6 +257,11 @@ export const backend = {
   api: <T>(repo: string, method: string, path: string, body?: unknown) => callApi<T>(repo, method, path, body),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   showInFinder: (path: string) => invoke<void>("show_in_finder", { path }),
+  /** "Cursor" or "VS Code", whichever is installed, or null. */
+  codeEditor: () => invoke<string | null>("code_editor"),
+  /** Open a file at a line in that editor; `alias` for a file on an SSH host. */
+  openInEditor: (path: string, line: number, alias: string | null) =>
+    invoke<string>("open_in_editor", { path, line, alias }),
   agents: () => invoke<AgentStatus[]>("agents_status"),
   agentSignIn: (id: WriterId) => invoke<void>("agent_sign_in", { id }),
   agentInstall: (id: WriterId) => invoke<void>("agent_install", { id }),
@@ -264,6 +290,10 @@ export const backend = {
   addHost: (alias: string, codenib: string | null) => invoke<HostView[]>("add_host", { alias, codenib }),
   removeHost: (alias: string) => invoke<HostView[]>("remove_host", { alias }),
   installOnHost: (alias: string) => invoke<void>("install_on_host", { alias }),
+  installCodenibOnHost: (alias: string) => invoke<HostInstall>("install_codenib_on_host", { alias }),
+  listHostFolders: (alias: string, dir: string) => invoke<HostFolder>("list_host_folders", { alias, dir }),
+  agentOnHost: (alias: string, agent: WriterId, action: "sign-in" | "update") =>
+    invoke<void>("agent_on_host", { alias, agent, action }),
   usageStatus: () => invoke<UsageStatus>("usage_status"),
   usageSet: (enabled: boolean, day: string) => invoke<UsageStatus>("usage_set", { enabled, day }),
   usageRecord: (day: string, event: string) => invoke<void>("usage_record", { day, event }),
