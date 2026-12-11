@@ -614,20 +614,25 @@ def test_a_file_reads_as_the_change_left_it(client: TestClient, repo: Path) -> N
 
 
 def test_a_command_runs_in_the_change_s_worktree(
-    client: TestClient, repo: Path, monkeypatch
+    client: TestClient, repo: Path, monkeypatch, tmp_path: Path
 ) -> None:
     import codenib.web.annotations as routes
 
     monkeypatch.setenv("SHELL", "/bin/sh")
     done = _run(client)
+    # A login profile that changes folder does not move the command.
+    home = tmp_path / "login-home"
+    home.mkdir()
+    (home / ".profile").write_text("cd /\n")
+    monkeypatch.setenv("HOME", str(home))
     url = f"/api/repos/calc/tasks/{done['id']}/run"
 
     ran = client.post(url, json={"command": "pwd; grep -c 'a + b' calc.py"})
 
     assert ran.status_code == 200, ran.text
     body = ran.json()
-    assert body["exit"] == 0 and not body["timed_out"]
-    lines = body["output"].split()
+    assert body["exit"] == 0 and not body["timed_out"], body
+    lines = body["output"].split()[-2:]
     assert Path(lines[0]).resolve() == Path(done["worktree"]).resolve()
     assert lines[1] == "1"
     failed = client.post(url, json={"command": "echo oops >&2; exit 3"}).json()
