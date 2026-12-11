@@ -10,20 +10,6 @@ SPDX-License-Identifier: Apache-2.0
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Incremental Graph Update</title>
-<script>
-(() => {
-  let scheme = '';
-  try {
-    scheme = window.parent.document.body.dataset.mdColorScheme || '';
-  } catch (_) {
-    // Direct access or a cross-origin embed falls back to the OS preference.
-  }
-  const dark = scheme
-    ? scheme === 'slate'
-    : window.matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-})();
-</script>
 <style>
 @font-face {
   font-family: "Geist";
@@ -42,52 +28,10 @@ SPDX-License-Identifier: Apache-2.0
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   --demo-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
   --demo-serif: var(--demo-sans);
   --demo-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --demo-bg: #fbfbfc;
-  --demo-surface: #ffffff;
-  --demo-surface-strong: #ffffff;
-  --demo-soft: #f1f3f4;
-  --demo-soft-strong: #e8eaed;
-  --demo-line: #dadce0;
-  --demo-line-strong: #bdc1c6;
-  --demo-ink: #1a1b1e;
-  --demo-ink-soft: #3c4043;
-  --demo-muted: #5f6368;
-  --demo-neutral: #70757a;
-  --demo-accent: #1a56c4;
-  --demo-accent-strong: #123f92;
-  --demo-accent-soft: #e3ecfb;
-  --demo-on-accent: #ffffff;
-  --demo-added: #2f7d4d;
-  --demo-added-soft: #e0eee5;
-  --demo-added-node: #d3e8da;
-  --demo-added-text: #205a38;
-  --demo-shifted: #8a5c08;
-  --demo-shifted-soft: #f4ead3;
-  --demo-shifted-node: #ead9ae;
-  --demo-shifted-text: #674300;
-  --demo-affected: #aa5128;
-  --demo-affected-soft: #f6e4da;
-  --demo-affected-node: #f0d7c8;
-  --demo-affected-text: #7d3518;
-  --demo-deleted: #a6403d;
-  --demo-deleted-soft: #f5e2e0;
-  --demo-class: #6f4d96;
-  --demo-class-soft: #ede6f4;
-  --demo-class-node: #dfd1ec;
-  --demo-class-text: #533573;
-  --demo-file: #316986;
-  --demo-file-soft: #e1edf2;
-  --demo-file-node: #d4e6ee;
-  --demo-file-text: #244f68;
-  --demo-shadow: 0 14px 42px rgba(42, 34, 23, 0.08);
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
   --demo-bg: #121315;
   --demo-surface: #1a1b1e;
   --demo-surface-strong: #212327;
@@ -661,31 +605,6 @@ function themeInlineStyles(root = document) {
     const style = element.getAttribute('style');
     element.setAttribute('style', themedMarkup(style));
   });
-}
-
-function syncThemeFromParent() {
-  let scheme = '';
-  try {
-    scheme = window.parent.document.body.dataset.mdColorScheme || '';
-  } catch (_) {
-    // Direct access or a cross-origin embed uses the OS preference below.
-  }
-  const dark = scheme
-    ? scheme === 'slate'
-    : window.matchMedia('(prefers-color-scheme: dark)').matches;
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-}
-
-syncThemeFromParent();
-try {
-  if (window.parent === window) throw new Error('standalone');
-  new MutationObserver(syncThemeFromParent).observe(window.parent.document.body, {
-    attributes: true,
-    attributeFilter: ['data-md-color-scheme'],
-  });
-} catch (_) {
-  window.matchMedia('(prefers-color-scheme: dark)')
-    .addEventListener('change', syncThemeFromParent);
 }
 
 // ══════════════════════════════════════════

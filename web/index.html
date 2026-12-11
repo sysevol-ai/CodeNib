@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -17,10 +17,11 @@
     />
     <link rel="icon" href="/codenib-icon.svg" />
     <!-- Installable app: the manifest names it and its icons; sw.js only
-         answers when the device is offline. theme.js keeps theme-color on the
-         chosen theme. -->
+         answers when the device is offline. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#121315" />
+    <!-- Dark before the styles arrive, so a slow load never flashes white. -->
+    <meta name="color-scheme" content="dark" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -33,7 +34,6 @@
     <meta property="og:image" content="https://codenib.ai/assets/explore/requests-card.png" />
     <meta property="og:image:alt" content="CodeNib's interactive Requests example with indexed calls and source code." />
     <meta name="twitter:card" content="summary_large_image" />
-    <script src="/theme.js"></script>
     <script src="/runtime-config.js"></script>
   </head>
   <body>

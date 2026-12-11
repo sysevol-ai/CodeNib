@@ -950,7 +950,6 @@ def _copy_frontend(
         if trial_api_base and not {
             "openrouter-callback.html",
             "openrouter-callback.js",
-            "theme.js",
             "static-route.js",
         }.issubset({record.path for record in reader.file_records()}):
             raise ValueError(

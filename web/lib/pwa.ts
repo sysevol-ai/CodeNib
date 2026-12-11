@@ -3,18 +3,9 @@
 
 /// <reference types="vite/client" />
 
-/** The installed app: its title bar colour and its service worker. */
+/** The installed app's service worker. */
 
 import { assetUrl } from "@/lib/runtime";
-
-const THEME_COLORS = { light: "#ffffff", dark: "#121315" } as const;
-
-/** Paint the installed app's title bar in the page colour of a theme. */
-export function syncThemeColor(theme: "light" | "dark"): void {
-  document
-    .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", THEME_COLORS[theme]);
-}
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 

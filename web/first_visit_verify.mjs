@@ -123,10 +123,6 @@ try {
       assert.match(await explorer.locator(".share-status").innerText(), /copied/);
       await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
       await page.screenshot({ path: `${output}/${site}-${width}.png` });
-      if (site === "wiki" && width === 390) {
-        await page.getByRole("button", { name: "Toggle color theme" }).click();
-        await page.screenshot({ path: `${output}/wiki-dark-390.png` });
-      }
       assert.deepEqual(errors, []);
       assert.deepEqual(remote, []);
       assert.deepEqual(writes, []);

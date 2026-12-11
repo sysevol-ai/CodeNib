@@ -82,7 +82,19 @@ async function installable() {
     const { installabilityErrors } = await cdp.send("Page.getInstallabilityErrors");
     assert.deepEqual(installabilityErrors, [], "Chromium can install the app");
     const color = await page.locator('meta[name="theme-color"]').getAttribute("content");
-    assert.equal(color, "#121315", "the title bar takes the dark page colour");
+    assert.equal(color, "#121315", "the title bar takes the page colour");
+
+    // One dark theme: neither a light system nor a light theme chosen before
+    // it was removed turns the page white.
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.evaluate(() => localStorage.setItem("cm-theme", "light"));
+    await page.reload({ waitUntil: "load" });
+    await page.locator(".wiki-main").waitFor();
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+      "rgb(18, 19, 21)",
+      "the page stays dark",
+    );
 
     // Online, a page load under the worker is the server's own page.
     await page.goto(`${base}/${repo.id}?p=overview`, { waitUntil: "domcontentloaded" });

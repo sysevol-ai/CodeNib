@@ -21,3 +21,6 @@
   measured from its tallest step, so no step clips or moves the controls.
   After changing the view, run `npm run build` and `node walkthrough_verify.mjs`
   (provider-free fixtures, four widths).
+- The Wiki is dark only, like codenib.ai and the docs: there is no theme to
+  choose and the system's setting is ignored. Put a colour in a rule once,
+  with no light variant.

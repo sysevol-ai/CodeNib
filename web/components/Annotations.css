@@ -169,9 +169,6 @@
   color: #f28b82;
   font-size: var(--fs-caption);
 }
-:root:not([data-theme="dark"]) .cn-error {
-  color: #b3261e;
-}
 
 /* --- Header button ------------------------------------------------------- */
 
@@ -490,12 +487,6 @@
 }
 .cn-del {
   color: #f28b82;
-}
-:root:not([data-theme="dark"]) .cn-add {
-  color: #137333;
-}
-:root:not([data-theme="dark"]) .cn-del {
-  color: #b3261e;
 }
 
 .cn-diff {
