@@ -9,7 +9,7 @@
     benchmark_threads_search.py duplicates --data D OWNER/REPO...
     benchmark_threads_search.py fixes --data D --clones C OWNER/REPO...
     benchmark_threads_search.py judge --data D --model M [--against M2]
-        [--answers A] OWNER/REPO...
+        [--against-words] [--answers A] OWNER/REPO...
 
 ``fetch`` reads every issue with the merged pull requests that close it and
 the files they changed, and, for each issue closed as a duplicate, the marks
@@ -38,8 +38,10 @@ right and how many fall on the unmarked issues. For a judge that gives a
 probability (Jev), it also counts the claims at each floor of that
 probability, which is how ``JEV_BANDS`` in ``codenib/threads/judge.py`` was
 set. ``--against M`` compares, on the same duplicates, how often the judge and
-a second judge ``M`` name the original. ``--answers`` keeps each verdict, so
-an interrupted run resumes and a finished one is scored again for free.
+a second judge ``M`` name the original. ``--against-words`` also gives the
+judge the top ten by words alone, to see how many originals it names only
+because search matched by meaning. ``--answers`` keeps each verdict, so an
+interrupted run resumes and a finished one is scored again for free.
 
 All searches go through :class:`codenib.threads.search.ThreadSearch`.
 """
@@ -445,8 +447,14 @@ def fixes(args: argparse.Namespace) -> int:
 # ------------------------------------------------------------------ judge ---
 
 
-def judge_queries(data: Path, repos: list[str], embed_model: str | None) -> list:
-    """Duplicates with a named original, then as many unmarked completed issues."""
+def judge_queries(
+    data: Path, repos: list[str], embed_model: str | None, by_words: bool = False
+) -> list:
+    """Duplicates with a named original, then as many unmarked completed issues.
+
+    Each query carries the top earlier issues by words and meaning; with
+    ``by_words``, also the top ones by words alone. The sample is the same.
+    """
 
     embedder = load_embedder(embed_model)
     if embedder is None:
@@ -459,6 +467,7 @@ def judge_queries(data: Path, repos: list[str], embed_model: str | None) -> list
         catalog = catalog_for(data, repo, load_nodes(data, repo))
         entries = catalog.entries()
         search = ThreadSearch(catalog, embedder)
+        words = ThreadSearch(catalog)
         marks = json.loads((data / f"{name_of(repo)}.dups.json").read_text())
         originals = {}
         for mark in marks.values():
@@ -491,15 +500,21 @@ def judge_queries(data: Path, repos: list[str], embed_model: str | None) -> list
             }
             if target in originals:
                 siblings.add(originals[target])
-            queries.append(
-                {
-                    "repo": repo,
-                    "issue": entries[number],
-                    "original": target,
-                    "also_right": siblings,
-                    "candidates": [hit.entry for hit in hits],
-                }
-            )
+            query = {
+                "repo": repo,
+                "issue": entries[number],
+                "original": target,
+                "also_right": siblings,
+                "candidates": [hit.entry for hit in hits],
+            }
+            if by_words:
+                query["by_words"] = [
+                    hit.entry
+                    for hit in words.search(
+                        like=number, before=entries[number].created_at, limit=CANDIDATES
+                    )
+                ]
+            queries.append(query)
         print(f"{repo}: {len(pairs)} duplicates, as many unmarked", file=sys.stderr)
     return queries
 
@@ -568,13 +583,23 @@ SWEEP = tuple(round(0.3 + 0.05 * step, 2) for step in range(14))
 def judge(args: argparse.Namespace) -> int:
     from concurrent.futures import ThreadPoolExecutor
 
-    queries = judge_queries(Path(args.data), args.repos, args.embed_model)
+    queries = judge_queries(
+        Path(args.data), args.repos, args.embed_model, args.against_words
+    )
     answers = Path(args.answers) if args.answers else None
     with ThreadPoolExecutor(args.workers) as pool:
         verdicts = list(pool.map(lambda q: _verdict(q, args.model, answers), queries))
         others = (
             list(pool.map(lambda q: _verdict(q, args.against, answers), queries))
             if args.against
+            else None
+        )
+        # Kept apart: the same issue, shown other candidates, is another question.
+        by_words = [{**q, "candidates": q.get("by_words", [])} for q in queries]
+        apart = answers / "words-only" if answers else None
+        word_verdicts = (
+            list(pool.map(lambda q: _verdict(q, args.model, apart), by_words))
+            if args.against_words
             else None
         )
     rows = []
@@ -649,6 +674,33 @@ def judge(args: argparse.Namespace) -> int:
             f"  names it, minus {args.against}: {sum(diffs) / len(diffs):+.3f} "
             f"[{low:+.3f}, {high:+.3f}]"
         )
+    if word_verdicts is not None:
+        pairs = [
+            (query, verdict, other)
+            for query, verdict, other in zip(
+                by_words, verdicts, word_verdicts, strict=True
+            )
+            if query["original"] is not None
+        ]
+        found = sum(
+            query["original"] in [entry.number for entry in query["candidates"]]
+            for query, _, _ in pairs
+        )
+        named = sum(_is_right(query, other["original"]) for query, _, other in pairs)
+        print(
+            f"  by words alone, original in the top {CANDIDATES}: "
+            f"{share(found, len(pairs))}, judge names it: {share(named, len(pairs))}"
+        )
+        diffs = [
+            float(_is_right(query, verdict["original"]))
+            - float(_is_right(query, other["original"]))
+            for query, verdict, other in pairs
+        ]
+        low, high = bootstrap(diffs)
+        print(
+            f"  names it, minus by words alone: {sum(diffs) / len(diffs):+.3f} "
+            f"[{low:+.3f}, {high:+.3f}]"
+        )
     return 0
 
 
@@ -678,6 +730,11 @@ def main() -> int:
     judging.add_argument("--embed-model")
     judging.add_argument(
         "--against", help="a second judge to compare on the same duplicates"
+    )
+    judging.add_argument(
+        "--against-words",
+        action="store_true",
+        help="also judge the top ten by words alone, to compare",
     )
     judging.set_defaults(handler=judge)
     args = parser.parse_args()
