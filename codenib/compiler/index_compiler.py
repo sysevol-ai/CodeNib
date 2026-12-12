@@ -48,9 +48,33 @@ from .resources import IndexState, IndexStatus
 
 logger = logging.getLogger(__name__)
 
-# ``builder`` lets a stale Python graph be patched by its builder instead of
-# rebuilt. Unset, every stale graph is rebuilt in full.
+# How a stale symbol graph is brought up to date. Unset, or ``builder``, a
+# stale Python graph is patched by its builder where it can be: its changed
+# files are rebuilt and the rest is kept. ``off`` rebuilds every stale graph in
+# full.
 GRAPH_INCREMENTAL_ENV = "CODENIB_GRAPH_INCREMENTAL"
+_GRAPH_INCREMENTAL_ON = frozenset({"", "builder", "on", "1", "true", "yes"})
+_GRAPH_INCREMENTAL_OFF = frozenset({"off", "0", "false", "no", "full"})
+
+
+def graph_incremental_mode() -> Optional[str]:
+    """``"builder"`` when a stale graph may be patched, ``None`` to rebuild it.
+
+    Read from ``CODENIB_GRAPH_INCREMENTAL`` on every call. A value that is
+    neither on nor off turns patching off: the setting exists to turn it off,
+    and a misspelt off must not leave it on.
+    """
+
+    value = os.environ.get(GRAPH_INCREMENTAL_ENV, "").strip().lower()
+    if value in _GRAPH_INCREMENTAL_ON:
+        return "builder"
+    if value not in _GRAPH_INCREMENTAL_OFF:
+        logger.warning(
+            "%s=%r is not one of builder or off; stale graphs are rebuilt in full",
+            GRAPH_INCREMENTAL_ENV,
+            value,
+        )
+    return None
 
 
 @dataclass(slots=True)
@@ -634,13 +658,13 @@ class IndexCompiler:
     ) -> Optional[Dict[str, Any]]:
         """Files that changed since the previous graph, or ``None`` to rebuild.
 
-        Off unless ``CODENIB_GRAPH_INCREMENTAL=builder``. The previous
-        generation must be a complete graph from the same builder and source
-        selection that recorded a source inventory, and the source read here
-        must be the source this build fingerprinted.
+        On unless ``CODENIB_GRAPH_INCREMENTAL=off``. The previous generation
+        must be a complete graph from the same builder and source selection
+        that recorded a source inventory, and the source read here must be the
+        source this build fingerprinted.
         """
 
-        if os.environ.get(GRAPH_INCREMENTAL_ENV, "").strip().lower() != "builder":
+        if graph_incremental_mode() != "builder":
             return None
         if not callable(getattr(builder, "patch_changed_files", None)):
             return None

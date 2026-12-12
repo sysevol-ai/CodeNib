@@ -2660,10 +2660,11 @@ class SymbolGraphBuilder:
                 "partial": False,
                 "source_selection_report": source_selection_report,
                 # Equal to a fresh build on every commit measured, but that
-                # is a measurement: this generation was not compared.
+                # is a measurement: this generation was not compared. It is
+                # admitted because CODENIB_GRAPH_INCREMENTAL is not off.
                 "verified": False,
                 "verification_checked": False,
-                "verification_reason": "builder patch admitted by configuration",
+                "verification_reason": "builder patch admitted by measurement",
             },
         )
 

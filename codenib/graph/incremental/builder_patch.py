@@ -26,11 +26,11 @@ from __future__ import annotations
 
 import shutil
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
 from ...log_utils import get_logger
-from ...types import node_has_definition
+from ...types import EDGE_TYPE_CONTAIN, NODE_TYPE_DIRECTORY, node_has_definition
 from ..code_graph import CodeGraph
 
 logger = get_logger(__name__)
@@ -89,6 +89,36 @@ def _dependents(graph: CodeGraph, files: set[str]) -> set[str]:
     return found
 
 
+def _emptied_directories(core, removed: Iterable[str]) -> list[int]:
+    """Directories that hold nothing once the ``removed`` files are gone.
+
+    A build makes a directory only for the files it indexes, so a directory
+    a move or a deletion left empty is not in a fresh graph. Only the removed
+    files' own ancestors are looked at, deepest first, so a parent emptied
+    by its emptied child goes too.
+    """
+
+    names = {name: index for index, name in enumerate(core.vs["name"])}
+    ancestors = {
+        str(parent)
+        for path in removed
+        for parent in PurePosixPath(path).parents
+        if str(parent) != "."
+    }
+    empty: set[int] = set()
+    for directory in sorted(ancestors, key=lambda path: -path.count("/")):
+        index = names.get(directory)
+        if index is None or core.vs[index]["type"] != NODE_TYPE_DIRECTORY:
+            continue
+        if not any(
+            core.es[edge]["type"] == EDGE_TYPE_CONTAIN
+            and core.es[edge].target not in empty
+            for edge in core.incident(index, mode="out")
+        ):
+            empty.add(index)
+    return sorted(empty)
+
+
 def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
     """The occurrence index after ``files`` were rebuilt.
 
@@ -127,6 +157,25 @@ def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
 
     vanished = {renamed(symbol) for symbol in before} - after
     kept = []
+    # A site that referred to several same-named definitions refers to each of
+    # them once: pointing every vanished one at all bearers, beside any bearer
+    # that did not move, must not repeat a reference. Only those bearers are
+    # checked; a site can rightly repeat a reference to anything else, such
+    # as a file's local symbol.
+    redirected = {
+        target
+        for symbol in vanished
+        for target in bearers.get(strip_position_markers(symbol), ())
+    }
+    pointed: set = set()
+
+    def keep(occurrence) -> None:
+        if occurrence.symbol in redirected:
+            if occurrence in pointed:
+                return
+            pointed.add(occurrence)
+        kept.append(occurrence)
+
     for occurrence in old.occurrences:
         if occurrence.file_path in files:
             continue
@@ -135,11 +184,12 @@ def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
             bearers.get(strip_position_markers(symbol)) if symbol in vanished else None
         )
         if targets:
-            kept.extend(replace(occurrence, symbol=target) for target in targets)
+            for target in targets:
+                keep(replace(occurrence, symbol=target))
         elif symbol != occurrence.symbol:
-            kept.append(replace(occurrence, symbol=symbol))
+            keep(replace(occurrence, symbol=symbol))
         else:
-            kept.append(occurrence)
+            keep(occurrence)
     return SCIPOccurrenceIndex(
         [*kept, *rebuilt], position_encoding=old.position_encoding
     )
@@ -311,6 +361,9 @@ def rebuild_changed_files(
                 )
             )
     core.delete_vertices(sorted(stale_vertices))
+    emptied = _emptied_directories(core, removed_files)
+    stats["directories_deleted"] = len(emptied)
+    core.delete_vertices(emptied)
     # Deleting renumbers vertices.
     graph.name_to_vertex = {name: index for index, name in enumerate(core.vs["name"])}
     graph._invalidate_edge_index()

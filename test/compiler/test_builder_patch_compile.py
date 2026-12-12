@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The compiler patches a stale Python graph with its builder when asked to."""
+"""The compiler patches a stale Python graph with its builder unless told not to."""
 
 from __future__ import annotations
 
@@ -187,10 +187,22 @@ def test_one_patch_can_follow_another(repo, monkeypatch):
     )
 
 
-def test_without_the_setting_a_stale_graph_is_rebuilt(repo):
+def test_by_default_a_stale_graph_is_patched(repo, monkeypatch):
+    monkeypatch.delenv(GRAPH_INCREMENTAL_ENV, raising=False)
     _index(repo)
     _commit(repo, EDITED, "edit")
 
+    entry = _index(repo)
+
+    assert entry.metadata["update_mode"] == "incremental"
+    assert entry.metadata["patch"] == "builder"
+
+
+def test_off_rebuilds_a_stale_graph(repo, monkeypatch):
+    _index(repo)
+    _commit(repo, EDITED, "edit")
+
+    monkeypatch.setenv(GRAPH_INCREMENTAL_ENV, "off")
     assert _index(repo).metadata["update_mode"] == "full_rebuild"
 
 
