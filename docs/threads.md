@@ -47,9 +47,10 @@ One Markdown document, built by code alone:
 - **Linked threads.** Each linked issue or pull request with its state, what
   it changed and how it was reviewed, followed by what people wrote there.
   When the budget is tight, each thread's opening post, where the bug report
-  or the plan usually is, keeps at least its title and first sentence. The
-  rest of the room goes to the newest posts. A post that is shortened or left
-  out can be fetched by its id.
+  or the plan usually is, gets its title and first sentence before any reply,
+  starting with the issue a pull request closes. The rest of the room goes to
+  the newest posts. A post that is shortened or left out can be fetched by its
+  id.
 - **Discussion and review comments**, each review comment with the lines it
   was made on, newest kept first when the budget is tight.
 
