@@ -40,6 +40,10 @@ FAKE_CLAUDE = textwrap.dedent("""
           "slash_commands": ["goal", "context", "compact", "color", "__internal",
                              "tidy", "plug:review"],
           "skills": ["tidy", "plug:review"]})
+    if prompt.startswith("/broken"):
+        emit({"type": "result", "subtype": "success", "is_error": True,
+              "result": "Unknown command: /broken"})
+        sys.exit(0)
     if prompt.startswith("/"):
         emit({"type": "result", "subtype": "success", "is_error": False,
               "result": "Context: 3% used"})
@@ -150,6 +154,18 @@ def test_a_command_starts_a_conversation_as_typed(git_repo: Path, claude) -> Non
     # Its own output is the answer: no second try asking for one.
     [answer] = [a for a in store.list() if a.author == "agent"]
     assert answer.text == "Context: 3% used"
+
+
+def test_a_failed_command_is_not_an_answer(git_repo: Path, claude) -> None:
+    store = AnnotationStore(git_repo)
+    asked = store.create(kind="question", text="/broken", on={"page": "math"})
+    task = dispatch(git_repo, [asked.id])
+
+    done = run_task(git_repo, task.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    assert done.status == "failed"
+    assert "Unknown command" in done.error
+    assert not [a for a in store.list() if a.author == "agent"]
 
 
 def test_a_command_carries_a_conversation_on_as_typed(git_repo: Path, claude) -> None:

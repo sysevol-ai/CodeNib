@@ -127,6 +127,9 @@ export function AgentPanel({ repo }: { repo: string }) {
   const send = useCallback(
     async (words: string) => {
       const was = words;
+      // A slash command goes as typed, or it would not be one; what is on
+      // screen then waits for the next ordinary message.
+      const command = /^\/[A-Za-z]/.test(words);
       setBusy(true);
       setPending(words);
       try {
@@ -135,8 +138,6 @@ export function AgentPanel({ repo }: { repo: string }) {
           // not about yet goes along once, when the person moved to it.
           const shown = along?.file ?? along?.doc;
           const opened = first?.on.path ?? "";
-          // A slash command goes as typed, or it would not be one.
-          const command = /^\/[A-Za-z]/.test(words);
           const about =
             !command &&
             along &&
@@ -157,8 +158,10 @@ export function AgentPanel({ repo }: { repo: string }) {
           const made = await annotate("ask", words, along ? anchorOf(along, picked) : (first?.on ?? {}), last?.id, agent);
           if (made.task) talkTo(repo, made.task);
         }
-        told.current = here;
-        pick(null);
+        if (!command) {
+          told.current = here;
+          pick(null);
+        }
         await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
       } catch (e) {
         setText((now) => now || was);

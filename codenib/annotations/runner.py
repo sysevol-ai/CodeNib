@@ -1056,9 +1056,15 @@ def run_task(
             usage = add_usage(usage, run.usage)
             last_error = run.error
             results.update(_match_results(run.structured, pending))
-            if command and pending[0].id not in results and run.text.strip():
+            if (
+                command
+                and not run.error
+                and pending[0].id not in results
+                and run.text.strip()
+            ):
                 # A command's own output (``/context``, a bare ``/goal``) is
-                # its answer; asking again would only repeat it.
+                # its answer; asking again would only repeat it. A failed run
+                # keeps its error in ``text`` too, so it is not an answer.
                 results[pending[0].id] = {"answer": run.text.strip()}
             pending = [a for a in inputs if a.id not in results]
             if not pending or run.error == STOPPED:
