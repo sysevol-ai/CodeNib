@@ -46,7 +46,7 @@ function DiffRows({ diff }: { diff: string }) {
 /** What a finished thread taught, as edits to the repository's own docs:
  *  each with why it matters and where the thread shows it, to keep or drop. */
 export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
-  const { data, call, refreshNotes, reload } = useStore();
+  const { data, call, refreshNotes, reload, go } = useStore();
   const d = data[repo];
   const update = d?.docUpdates?.proposals.find((p) => p.id === id);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
@@ -77,6 +77,27 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     }
   };
 
+  // A read that failed (a timeout, a lapsed sign-in) is read again from
+  // where it began.
+  const retry = async () => {
+    const path = repoPath(d, "/doc-updates");
+    if (!path) return;
+    setBusy(true);
+    try {
+      const again = await call<{ id: string }>(repo, "POST", path, {
+        thread: update.thread.key,
+        agent: update.agent,
+        from_request: update.thread.from_request ?? 0,
+      });
+      await refreshNotes(repo);
+      if (again?.id) go({ kind: "docupdate", repo, id: again.id });
+    } catch (error) {
+      toast.error(message(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const need = waiting
     ? "needs"
     : update.status === "working"
@@ -99,7 +120,16 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           <StatusMark status="working" /> {who} is reading the thread and the docs it touches…
         </p>
       )}
-      {update.status === "failed" && <p className="add-warn">{update.error || `${who} could not finish.`}</p>}
+      {update.status === "failed" && (
+        <>
+          <p className="add-warn">{update.error || `${who} could not finish.`}</p>
+          <div className="walk-nav">
+            <Button size="sm" disabled={busy} onClick={() => void retry()}>
+              Read it again
+            </Button>
+          </div>
+        </>
+      )}
       {update.summary && <p className="view-sub">{update.summary}</p>}
       {update.status === "nothing" && (
         <p className="view-sub">Nothing here the docs need: no edit proposed.</p>

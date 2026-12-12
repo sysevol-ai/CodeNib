@@ -242,12 +242,9 @@ def read_claude_lines(
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "text" and str(block.get("text") or "").strip():
-                text = str(block["text"]).strip()
-                previous = thread.turns[-1] if thread.turns else None
-                if previous is not None and previous.who == "agent":
-                    previous.text += "\n\n" + text
-                else:
-                    thread.turns.append(Turn("agent", text))
+                # Each message its own turn: the last before the person
+                # speaks again is the answer, kept whole when space is short.
+                thread.turns.append(Turn("agent", str(block["text"]).strip()))
             elif block.get("type") == "tool_use":
                 name = block.get("name")
                 args = block.get("input") or {}
@@ -320,11 +317,7 @@ def read_codex_lines(
                 if not thread.title:
                     thread.title = text.splitlines()[0][:120]
             elif text and not light:
-                previous = thread.turns[-1] if thread.turns else None
-                if previous is not None and previous.who == "agent":
-                    previous.text += "\n\n" + text
-                else:
-                    thread.turns.append(Turn("agent", text))
+                thread.turns.append(Turn("agent", text))
         elif (
             kind in ("function_call", "custom_tool_call", "local_shell_call")
             and not light
@@ -478,10 +471,7 @@ def _task_thread(repo: Path, task: Any, light: bool) -> Thread:
         kind = event.get("kind")
         if kind in ("text", "result"):
             text = str(event.get("text") or "").strip()
-            previous = thread.turns[-1] if thread.turns else None
-            if text and previous is not None and previous.who == "agent":
-                previous.text += "\n\n" + text
-            elif text:
+            if text:
                 thread.turns.append(Turn("agent", text))
         elif kind == "you":
             thread.turns.append(Turn("person", str(event.get("text") or "")))

@@ -118,9 +118,15 @@ def test_claude_code_session_is_listed_and_read(repo: Path) -> None:
     thread = trajectories.load(repo, "claude-code:s1")
     assert thread is not None
     assert thread.edited == ["pkg/a.py"]
-    assert [t.who for t in thread.turns] == ["person", "agent", "person", "agent"]
+    assert [t.who for t in thread.turns] == [
+        "person",
+        "agent",
+        "agent",
+        "person",
+        "agent",
+    ]
     # The agent's last words before the person spoke again are its answer.
-    assert thread.turns[1].final and thread.turns[3].final
+    assert [t.final for t in thread.turns] == [False, False, True, False, True]
     text = trajectories.condense(thread)
     assert "Why does the cache go stale?" in text
     assert "The key ignored the mtime." in text
@@ -278,3 +284,29 @@ def test_old_sessions_are_not_listed(repo: Path) -> None:
 
 def _now() -> float:
     return time.time()
+
+
+def test_a_long_investigation_does_not_crowd_out_the_answer(repo: Path) -> None:
+    said = [
+        f"Hypothesis {n}: the cache key is wrong. " + "x" * 1500 for n in range(4)
+    ] + ["Resolved: the key was right; the clock was skewed."]
+    _claude_session(
+        repo,
+        "s3",
+        [_person("Why does the cache go stale?")]
+        + [
+            {
+                "type": "assistant",
+                "timestamp": f"2026-12-01T10:0{n + 1}:00Z",
+                "message": {"content": [{"type": "text", "text": text}]},
+            }
+            for n, text in enumerate(said)
+        ],
+    )
+
+    thread = trajectories.load(repo, "claude-code:s3")
+    assert thread is not None
+
+    assert "Resolved: the key was right; the clock was skewed." in (
+        trajectories.condense(thread)
+    )

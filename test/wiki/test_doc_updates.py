@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -242,3 +243,26 @@ def test_names_the_checkout_lacks_are_flagged(repo: Path) -> None:
         ],
     )
     assert edits[0]["unverified"] == ["ghostHelper", "pkg/gone.py"]
+
+
+def test_every_store_of_a_repository_shares_one_ledger_lock(repo: Path) -> None:
+    reader, request = core.ProposalStore(repo), core.ProposalStore(repo)
+    assert reader.lock is request.lock
+    request.ledger()
+
+    with reader.lock:
+        noting = threading.Thread(
+            target=request.note_thread, args=("claude-code:s1",), kwargs={"x": 1}
+        )
+        noting.start()
+        noting.join(0.2)
+        # The other store waits while one is changing the ledger.
+        assert noting.is_alive()
+        data = reader.ledger()
+        data["watching"] = False
+        reader.save_ledger(data)
+    noting.join(5)
+
+    ledger = core.ProposalStore(repo).ledger()
+    assert ledger["watching"] is False
+    assert ledger["threads"]["claude-code:s1"]["x"] == 1

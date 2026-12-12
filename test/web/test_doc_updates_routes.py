@@ -190,3 +190,48 @@ def test_watching_can_be_turned_off(
 def test_doc_updates_need_the_session_key(repo: Path) -> None:
     bare = TestClient(web_app.app, base_url="http://127.0.0.1:8000")
     assert bare.get("/api/repos/r/doc-updates").status_code == 403
+
+
+def test_a_reader_finishing_during_a_poll_keeps_its_proposal(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = core.ProposalStore(repo)
+    thread = trajectories.Thread(
+        "claude-code", "s1", title="Push", turns=[trajectories.Turn("person", "x")]
+    )
+    key = str(repo.resolve())
+    monkeypatch.setitem(web_docs._reading, key, thread.key)
+    proposal = core.begin(store, thread, "claude-code")
+    seen = store.list()  # a poll reads the proposals: still working
+
+    # The reader finishes and lets go before the poll looks for it.
+    core.finish(
+        store, dict(proposal), thread, ask=lambda *a: {"updates": [], "summary": "-"}
+    )
+    web_docs._reading.pop(key)
+
+    [kept] = web_docs._settle_interrupted(repo, store, seen)
+    assert kept["status"] == "nothing"
+    assert store.get(proposal["id"])["status"] == "nothing"
+
+    # One with no reader at all was cut off by a restart.
+    orphan = core.begin(store, thread, "claude-code")
+    [failed, _] = web_docs._settle_interrupted(repo, store, store.list())
+    assert failed["id"] == orphan["id"] and failed["status"] == "failed"
+    assert store.get(orphan["id"])["status"] == "failed"
+
+
+def test_a_failed_read_can_be_tried_again_from_where_it_began(
+    client: TestClient, repo: Path, agent: list
+) -> None:
+    _session(repo, "s1", time.time() - 3600, requests=3)
+
+    made = client.post(
+        "/api/repos/r/doc-updates",
+        json={"thread": "claude-code:s1", "from_request": 1},
+    )
+
+    assert made.status_code == 200, made.text
+    assert made.json()["thread"]["from_request"] == 1
+    _settle(client)
+    assert "Earlier requests in this thread (already read)" in agent[-1]

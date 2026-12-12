@@ -469,11 +469,24 @@ def apply_edits(repo: Path, edits: Sequence[Dict[str, Any]]) -> List[str]:
 # --- Proposals and the record of threads read -------------------------------
 
 
+_locks: Dict[str, threading.RLock] = {}
+_locks_lock = threading.Lock()
+
+
+def _repo_lock(repo: Path) -> threading.RLock:
+    """One lock per repository, so every store there (a request's, the
+    background reader's) changes the ledger in turn."""
+
+    key = str(repo.resolve())
+    with _locks_lock:
+        return _locks.setdefault(key, threading.RLock())
+
+
 class ProposalStore:
     def __init__(self, repo: Path | str):
         self.repo = Path(repo)
         self.directory = self.repo / STORE_DIR
-        self.lock = threading.Lock()
+        self.lock = _repo_lock(self.repo)
 
     def save(self, proposal: Dict[str, Any]) -> Dict[str, Any]:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -511,13 +524,14 @@ class ProposalStore:
         "status", "at"}}}``; made on first use, so only threads that end after
         that are read on their own."""
 
-        try:
-            data = json.loads((self.directory / LEDGER).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict) or "since" not in data:
-            data = {"since": time.time(), "watching": True, "threads": {}}
-            self.save_ledger(data)
+        with self.lock:
+            try:
+                data = json.loads((self.directory / LEDGER).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+            if not isinstance(data, dict) or "since" not in data:
+                data = {"since": time.time(), "watching": True, "threads": {}}
+                self.save_ledger(data)
         data.setdefault("threads", {})
         data.setdefault("watching", True)
         return data

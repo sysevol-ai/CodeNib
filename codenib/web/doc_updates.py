@@ -51,6 +51,8 @@ _reading_lock = threading.Lock()
 class ReadIn(BaseModel):
     thread: str = Field(min_length=3, max_length=260)
     agent: Optional[str] = None
+    #: Read from this request on (a retry of a later part, say).
+    from_request: int = Field(default=0, ge=0)
 
 
 class WatchIn(BaseModel):
@@ -94,6 +96,31 @@ def _start(
 
     threading.Thread(target=work, name="codenib-doc-updates", daemon=True).start()
     return proposal
+
+
+def _settle_interrupted(
+    repo: Path, store: core.ProposalStore, proposals: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Mark proposals cut off by a restart as failed: they will never finish.
+
+    ``proposals`` may be older than the files. The reader saves its proposal
+    before it lets go of ``_reading``, so under that lock a proposal still
+    working on disk with no reader for its thread is truly cut off."""
+
+    key = str(repo.resolve())
+    settled = []
+    for proposal in proposals:
+        if proposal.get("status") == "working":
+            with _reading_lock:
+                if _reading.get(key) != proposal["thread"]["key"]:
+                    now = store.get(proposal["id"]) or proposal
+                    if now.get("status") == "working":
+                        now.update(status="failed", error="Stopped when CodeNib closed")
+                        store.save(now)
+                        store.note_thread(now["thread"]["key"], status="failed")
+                    proposal = now
+        settled.append(proposal)
+    return settled
 
 
 def _next(
@@ -142,15 +169,9 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
                 except Exception:  # noqa: BLE001 - the list is still shown
                     log.exception("could not start reading %s", picked[0].key)
                 ledger = store.ledger()
-    proposals = store.list()
+    proposals = _settle_interrupted(repo, store, store.list())
     with _reading_lock:
         reading = _reading.get(str(repo.resolve()))
-    for proposal in proposals:
-        # Cut off by a restart: it will never finish.
-        if proposal.get("status") == "working" and proposal["thread"]["key"] != reading:
-            proposal.update(status="failed", error="Stopped when CodeNib closed")
-            store.save(proposal)
-            store.note_thread(proposal["thread"]["key"], status="failed")
     seen = ledger.get("threads") or {}
     shown = []
     for thread in threads[:MAX_THREADS_SHOWN]:
@@ -198,7 +219,7 @@ async def read_thread(repo_id: str, body: ReadIn, request: Request) -> dict:
         thread = trajectories.load(repo, body.thread)
         if thread is None:
             raise HTTPException(status_code=404, detail="No such thread here")
-        proposal = _start(repo, thread, agent)
+        proposal = _start(repo, thread, agent, body.from_request)
         if proposal is None:
             raise HTTPException(
                 status_code=409,
