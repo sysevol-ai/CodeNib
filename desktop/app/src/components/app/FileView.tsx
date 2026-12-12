@@ -1,10 +1,10 @@
-import { Code2, ExternalLink, FileText, GitBranch, History, ListTree, MessageSquarePlus, Save, X } from "lucide-react";
+import { Code2, FileText, GitBranch, History, ListTree, MessageSquarePlus, Save, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { pick, showOnScreen } from "@/lib/agent";
-import { backend, message } from "@/lib/backend";
+import { message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readPages, readText, rememberText } from "@/lib/fileCache";
 import type { OutlineItem } from "@/lib/outline";
 import { useShown, withPlace } from "@/lib/places";
@@ -14,25 +14,6 @@ import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
 import { Markdown } from "./markdown";
 import { useAnnotate } from "./WikiView";
-
-let editorName: Promise<string | null> | null = null;
-/** The installed code editor's name, asked once. */
-function useEditor(): string | null {
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    editorName ??= backend.codeEditor().catch(() => null);
-    void editorName.then(setName);
-  }, []);
-  return name;
-}
-
-/** Where a repository's file is: its full path, and the SSH host if on one. */
-export function fileOnDisk(repo: string, file: string): { path: string; alias: string | null } {
-  // A host's repository is "alias:/path"; one on this Mac is "/path".
-  const remote = !repo.startsWith("/") && repo.includes(":/");
-  const root = remote ? repo.slice(repo.indexOf(":") + 1) : repo;
-  return { path: `${root.replace(/\/$/, "")}/${file}`, alias: remote ? repo.slice(0, repo.indexOf(":")) : null };
-}
 
 interface BlameCommit {
   sha: string;
@@ -107,13 +88,6 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
       },
     };
   }, [blame]);
-}
-
-interface Definition {
-  name: string;
-  kind: string;
-  file: string;
-  line: number;
 }
 
 const MARKDOWN_FILE = /\.(md|mdx|markdown)$/i;
@@ -270,18 +244,7 @@ function useOutline(repo: string, file: string, at: string, text: string | null)
   return items;
 }
 
-/** A file: an editor that fills the window, with its tools as small icons on
- *  the path bar. Markdown opens as it reads, a picture as itself. */
-export function FileView({
-  repo,
-  file,
-  line,
-  checkout,
-  tools,
-  trail,
-  banner,
-  about,
-}: {
+interface FileProps {
   repo: string;
   file: string;
   line?: number;
@@ -294,13 +257,59 @@ export function FileView({
   banner?: ReactNode;
   /** What the worktree or branch says of itself, behind an icon. */
   about?: ReactNode;
-}) {
-  const { data, call, go, loadFiles, setPalette, refreshNotes } = useStore();
+}
+
+/** How long the file before stays on screen while the next one is read. */
+const HOLD_MS = 400;
+
+/** The file asked for. One not read before takes a moment: the file before it
+ *  stays until then, so the code and its line numbers never blink out. */
+export function FileScreen(props: FileProps) {
+  const { repo, file, line, checkout } = props;
+  const { data, call } = useStore();
+  const { at } = useShown(repo, checkout);
+  const id = data[repo]?.info?.id;
+  // A picture or a rendered document is not read as text.
+  const asText = !PICTURE_FILE.test(file) && !(MARKDOWN_FILE.test(file) && line == null);
+  const path = id && asText ? rawPath(`/api/repos/${encodeURIComponent(id)}`, file, at) : null;
+  const key = `${repo}\0${checkout ?? ""}\0${file}`;
+  const [ready, setReady] = useState(key);
+  const last = useRef(props);
+  const now = ready === key || !path || cachedText(path) !== undefined || last.current.repo !== repo;
+  useEffect(() => {
+    if (now) last.current = props;
+  });
+  useEffect(() => {
+    if (now || !path) return setReady(key);
+    let live = true;
+    const show = () => live && setReady(key);
+    const timer = window.setTimeout(show, HOLD_MS);
+    // A file that cannot be read whole says so in its own view.
+    readText(call, repo, path).then(show, show);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [now, key, path, repo, call]);
+  const shown = now ? props : last.current;
+  return (
+    <FileView
+      key={`${shown.repo}\0${shown.checkout ?? ""}\0${shown.file}`}
+      {...shown}
+      tools={props.tools}
+      trail={props.trail}
+    />
+  );
+}
+
+/** A file: an editor that fills the window, with its tools as small icons on
+ *  the path bar. Markdown opens as it reads, a picture as itself. */
+function FileView({ repo, file, line, checkout, tools, trail, banner, about }: FileProps) {
+  const { data, loadFiles, setPalette, refreshNotes } = useStore();
   const d = data[repo];
   const shown = useShown(repo, checkout);
   const { at } = shown;
   const annotate = useAnnotate(repo, at);
-  const editorApp = useEditor();
   const picture = PICTURE_FILE.test(file);
   const markdown = MARKDOWN_FILE.test(file);
   const [asSource, setAsSource] = useState(false);
@@ -310,14 +319,24 @@ export function FileView({
   const readOnly = shown.disk === null || text === null;
   const editor = useRef<EditorHandle>(null);
   const [changed, setChanged] = useState(false);
-  const [cursor, setCursor] = useState(1);
+  const here = useRef(1);
+  const [inside, setInside] = useState<OutlineItem[]>([]);
   const [history, setHistory] = useState(false);
   // A clone that cannot be read from here says so at once.
   const [aboutOpen, setAboutOpen] = useState(shown.unread);
   const coding = !picture && !rendered && disk !== null;
   const { blame, note } = useBlame(repo, file, at, coding ? text : null);
   const items = useOutline(repo, file, at, coding ? text : null);
-  const inside = items.filter((i) => i.kind !== "value" && i.line <= cursor && i.end_line >= cursor);
+  // The class and function the person is at, drawn again only as it changes.
+  const place = useCallback(
+    (line: number) => {
+      here.current = line;
+      const now = items.filter((i) => i.kind !== "value" && i.line <= line && i.end_line >= line).slice(-2);
+      setInside((was) => (was.length === now.length && was.every((x, n) => x === now[n]) ? was : now));
+    },
+    [items],
+  );
+  useEffect(() => place(here.current), [place]);
 
   useEffect(() => {
     showOnScreen({ repo, at, file });
@@ -344,29 +363,6 @@ export function FileView({
       toast(`Sent ${comments.length} ${comments.length === 1 ? "comment" : "comments"}`);
     }
     await refreshNotes(repo);
-  };
-
-  // ⌘-click on a name: where it is defined, from the symbol graph.
-  const [choices, setChoices] = useState<{ word: string; found: Definition[] } | null>(null);
-  const jump = (to: Definition) => {
-    setChoices(null);
-    go({ kind: "files", repo, page: "", file: to.file, line: to.line, checkout });
-  };
-  const goToDefinition = async (word: string) => {
-    const path = repoPath(d, withPlace(`/symbols?q=${encodeURIComponent(word)}&limit=20`, at));
-    if (!path) return;
-    try {
-      const r = await call<{ available: boolean; symbols: Definition[] }>(repo, "GET", path);
-      if (!r.available) return toast("This repository has no symbol graph yet");
-      // Names come as "Class.method()": compare the last part, without "()".
-      const leaf = (name: string) => name.replace(/\(.*\)$/, "").split(/\.|::/).pop();
-      const found = r.symbols.filter((s) => leaf(s.name) === word);
-      if (found.length === 0) return toast(`No definition of ${word} in the index`);
-      if (found.length === 1) return jump(found[0]);
-      setChoices({ word, found: found.slice(0, 8) });
-    } catch (e) {
-      toast.error(message(e));
-    }
   };
 
   const showCommit = (sha: string) => {
@@ -417,34 +413,16 @@ export function FileView({
             <IconButton label="History" on={history} onClick={() => setHistory((x) => !x)}>
               <History />
             </IconButton>
-            {shown.disk && editorApp && (
-              <IconButton
-                label={`Open in ${editorApp}`}
-                onClick={() => {
-                  const { path, alias } = fileOnDisk(shown.disk!, file);
-                  backend.openInEditor(path, cursor, alias).catch((e) => toast.error(message(e)));
-                }}
-              >
-                <ExternalLink />
-              </IconButton>
-            )}
           </>,
           tools,
         )}
       {trail &&
         coding &&
         createPortal(
-          inside.slice(-2).map((i) => (
-            <button
-              key={`${i.name}:${i.line}`}
-              type="button"
-              className="crumb-pick crumb-symbol"
-              data-kind={i.kind}
-              title="Symbols (⌘J)"
-              onClick={() => setPalette({ open: true, mode: "outline" })}
-            >
-              <span className="crumb-head">{i.head}</span> {i.name}
-            </button>
+          inside.map((i) => (
+            <span key={`${i.name}:${i.line}`} className="crumb-symbol" data-kind={i.kind}>
+              <span className="crumb-head">{i.head}</span> <span className="crumb-name">{i.name}</span>
+            </span>
           )),
           trail,
         )}
@@ -456,26 +434,6 @@ export function FileView({
           <IconButton label="Close" onClick={() => setHistory(false)}>
             <X />
           </IconButton>
-        </div>
-      )}
-      {choices && (
-        <div className="def-choices" role="dialog" aria-label={`Definitions of ${choices.word}`}>
-          <header>
-            <span>
-              {choices.found.length} definitions of <span className="mono">{choices.word}</span>
-            </span>
-            <button type="button" className="blame-clear" onClick={() => setChoices(null)} aria-label="Close">
-              <X />
-            </button>
-          </header>
-          {choices.found.map((c) => (
-            <button key={`${c.file}:${c.line}`} type="button" className="def-choice" onClick={() => jump(c)}>
-              <span className="mono">{c.name}</span>
-              <span className="def-where mono">
-                {c.file}:{c.line}
-              </span>
-            </button>
-          ))}
         </div>
       )}
       {picture || rendered ? (
@@ -507,12 +465,12 @@ export function FileView({
             at={at}
             disk={disk}
             readOnly={readOnly}
+            checkout={checkout}
             line={line}
             onSaved={saved}
             onChanged={setChanged}
-            onCursor={setCursor}
+            onCursor={place}
             onPick={pick}
-            onName={(word) => void goToDefinition(word)}
             onComments={sendComments}
             blame={note}
           />

@@ -2762,6 +2762,77 @@ async def search_symbols(
     return {"available": True, "symbols": found}
 
 
+def _nav_view(repo_id: str, bundle, place):
+    """The position index as the place shown has it, and whether a closer one
+    is being made; ``(None, False)`` while there is no index."""
+
+    from . import code_nav
+
+    base = code_nav.base_of(bundle, str(place.repo))
+    return (None, False) if base is None else code_nav.view(repo_id, base, place)
+
+
+@app.get("/api/repos/{repo_id}/nav/names")
+async def navigable_names(
+    repo_id: str, path: str, request: Request, at: str = ""
+) -> dict:
+    """Every name in a file whose definition is known, by its position.
+
+    Each is ``[line, start, end, is_definition, kind]``: the line from one,
+    columns as a browser counts them. ``indexed`` is false for a file the position
+    index does not cover; a name in it is looked up as it is clicked.
+    """
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+
+    def read(bundle):
+        view, working = _nav_view(repo_id, bundle, place)
+        if view is None:
+            return {"indexed": False, "working": False, "exact": False, "names": []}
+        return {
+            "indexed": view.snapshot.covers(path) or (working and path.endswith(".py")),
+            "working": working,
+            "exact": view.exact(path),
+            "names": view.spans(path),
+        }
+
+    with _pinned_bundle(repo_id) as bundle:
+        return await _run_pinned_thread(read, bundle)
+
+
+@app.get("/api/repos/{repo_id}/nav/at")
+async def name_at(
+    repo_id: str,
+    path: str,
+    line: int,
+    request: Request,
+    column: int = 0,
+    word: str = "",
+    at: str = "",
+) -> dict:
+    """What the name at a position is: where it is defined, and every use.
+
+    ``precision`` is ``exact`` when the position index answered, ``name``
+    when only the word was matched against files of the same language.
+    """
+
+    from . import code_nav
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+
+    def read(bundle):
+        view, _ = _nav_view(repo_id, bundle, place)
+        found = view.lookup(path, line, column) if view is not None else None
+        if found is None and word:
+            found = code_nav.by_name(place, path, word[:200])
+        return {"found": found}
+
+    with _pinned_bundle(repo_id) as bundle:
+        return await _run_pinned_thread(read, bundle)
+
+
 def _symbols_at(place, found: list[dict]) -> list[dict]:
     from .place_files import line_of
 

@@ -46,9 +46,28 @@ import { Kbd } from "@/components/ui/kbd";
 import { askAgent, useAgent } from "@/lib/agent";
 import { message } from "@/lib/backend";
 import { draftKey, dropDraft, readDraft, saveDraft } from "@/lib/drafts";
+import { nameColours } from "@/lib/nameColours";
 import { onOutline } from "@/lib/outline";
 import { refreshUncommitted } from "@/lib/uncommitted";
 import { repoPath, useStore } from "@/lib/store";
+import { CodeNav, editorSurface, type Surface } from "./CodeNav";
+
+/** The line a third of the way down what is in sight: the one being read. */
+function lineSeen(v: EditorView): number {
+  const box = v.scrollDOM;
+  const height = box.scrollTop + box.clientHeight / 3 - v.documentPadding.top;
+  return v.state.doc.lineAt(v.lineBlockAtHeight(Math.max(0, height)).from).number;
+}
+
+/** The line the person is at: the cursor's while it is in sight, else the
+ *  one they have scrolled to. */
+function lineNow(v: EditorView): number {
+  const { head } = v.state.selection.main;
+  const box = v.scrollDOM;
+  const top = v.lineBlockAt(head).top + v.documentPadding.top;
+  const inSight = top >= box.scrollTop - 1 && top < box.scrollTop + box.clientHeight;
+  return inSight || !box.clientHeight ? v.state.doc.lineAt(head).number : lineSeen(v);
+}
 
 /** Lines chosen in the editor. */
 export type EditorPick = { start: number; end: number; quote: string };
@@ -172,11 +191,14 @@ const commentClicks = [
 
 /** The read view's colours, so a file keeps its look when it is edited. */
 const colours = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword, t.definitionKeyword], color: "var(--hl-kw)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--hl-fn)" },
+  {
+    tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword, t.definitionKeyword, t.modifier, t.self],
+    color: "var(--hl-kw)",
+  },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.meta], color: "var(--hl-fn)" },
   { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--hl-type)" },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--hl-str)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--hl-num)" },
+  { tag: [t.number, t.bool, t.null, t.atom, t.escape, t.constant(t.variableName)], color: "var(--hl-num)" },
   { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--hl-com)", fontStyle: "italic" },
   { tag: [t.attributeName, t.propertyName, t.labelName], color: "var(--hl-attr)" },
   { tag: [t.heading], fontWeight: "600", color: "var(--hl-fn)" },
@@ -196,7 +218,8 @@ const look = EditorView.theme({
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
   ".cm-content": { padding: "10px 0", caretColor: "var(--ink)" },
   ".cm-gutters": { backgroundColor: "var(--code-bg)", color: "var(--muted-ink)", border: "none" },
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 12px", minWidth: "36px" },
+  // Room for four digits, so the code starts at the same place in every file.
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 8px", minWidth: "calc(4ch + 12px)" },
   ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--ink) 5%, transparent)" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
@@ -440,12 +463,12 @@ export function FileEditor({
   at = "",
   disk,
   readOnly = false,
+  checkout,
   line,
   onSaved,
   onChanged,
   onCursor,
   onPick,
-  onName,
   onComments,
   blame,
 }: {
@@ -458,15 +481,17 @@ export function FileEditor({
   disk: string;
   /** A branch's file, or one too large to edit. */
   readOnly?: boolean;
+  /** The place it is in, for opening another file there. */
+  checkout?: string;
   /** Open at this line. */
   line?: number;
   onSaved: (text: string) => void;
   onChanged?: (changed: boolean) => void;
+  /** The line the person is at: the cursor's, or once that is scrolled out of
+   *  sight, the top one they see. */
   onCursor?: (line: number) => void;
   /** Lines selected, to go along with a message to the agent. */
   onPick?: (pick: EditorPick | null) => void;
-  /** ⌘-click on a name. */
-  onName?: (word: string) => void;
   /** Comments typed in comment mode: one request, or a note each. */
   onComments?: (comments: LineComment[], want: "send" | "note") => Promise<void>;
   /** Who last changed a line of `disk` (1-based), once known. */
@@ -489,6 +514,7 @@ export function FileEditor({
   const commentText = useRef(new Map<number, string>());
   const [sending, setSending] = useState(false);
   const view = useRef<EditorView | null>(null);
+  const [surface, setSurface] = useState<Surface | null>(null);
   /** The text as saved: what the editor's is compared with. */
   const base = useRef(disk);
   const [saves, setSaves] = useState(0);
@@ -591,8 +617,8 @@ export function FileEditor({
   };
 
   // The latest handlers, for keys and listeners bound once with the editor.
-  const act = useRef({ save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onName });
-  act.current = { save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onName };
+  const act = useRef({ save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor });
+  act.current = { save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor };
 
   useImperativeHandle(ref, () => ({
     save: () => void act.current.save(),
@@ -625,6 +651,9 @@ export function FileEditor({
       send: () => void act.current.sendComments("send"),
     });
     let drafting = 0;
+    // What has changed since the text was saved, for finding a place in the
+    // text on screen in the one the index knows.
+    let edits: { text: string; saved: Text; since: ChangeSet } | null = null;
     const was = line ? undefined : places.get(key);
     const fits = was && was.length === start.length ? was : undefined;
     const v = new EditorView({
@@ -650,6 +679,7 @@ export function FileEditor({
           EditorState.tabSize.of(4),
           language.of([]),
           syntaxHighlighting(colours),
+          nameColours(file),
           bracketMatching(),
           closeBrackets(),
           autocompletion({ activateOnTyping: false }),
@@ -681,20 +711,10 @@ export function FileEditor({
             ...editing,
           ]),
           look,
-          EditorView.domEventHandlers({
-            mousedown(e, v) {
-              if (!e.metaKey || e.button !== 0) return false;
-              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
-              const word = pos === null ? null : v.state.wordAt(pos);
-              if (!word) return false;
-              e.preventDefault();
-              act.current.onName?.(v.state.sliceDoc(word.from, word.to));
-              return true;
-            },
-          }),
           EditorView.updateListener.of((u) => {
             if (u.startState.field(field) !== u.state.field(field)) setCommentLines(u.state.field(field));
             if (u.docChanged) {
+              if (edits) edits.since = edits.since.compose(u.changes);
               act.current.tellChanged(u.state.doc.length !== base.current.length || u.state.doc.toString() !== base.current);
               if (!u.transactions.some((t) => t.annotation(fromDisk))) {
                 window.clearTimeout(drafting);
@@ -703,17 +723,31 @@ export function FileEditor({
             }
             if (u.selectionSet || u.docChanged) {
               act.current.choose(u.view);
-              act.current.onCursor?.(u.state.doc.lineAt(u.state.selection.main.head).number);
+              act.current.onCursor?.(lineNow(u.view));
             }
           }),
         ],
       }),
     });
     view.current = v;
+    setSurface(
+      editorSurface(v, () => {
+        if (edits?.text !== base.current) {
+          const saved = Text.of(base.current.split("\n"));
+          edits = { text: base.current, saved, since: editsBetween(base.current, v.state.doc.toString()) };
+        }
+        return edits;
+      }),
+    );
     changed.current = false;
     tellChanged(start !== base.current);
     if (line) goTo(v, line);
-    onCursor?.(v.state.doc.lineAt(v.state.selection.main.head).number);
+    onCursor?.(lineNow(v));
+    let frame = 0;
+    const scrolled = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), act.current.onCursor?.(lineNow(v))));
+    };
+    v.scrollDOM.addEventListener("scroll", scrolled, { passive: true });
     // Not while a dialog is up, or the person is writing to the agent.
     if (!document.activeElement?.closest("[role=dialog], .agent-panel")) v.focus();
     let live = true;
@@ -728,8 +762,10 @@ export function FileEditor({
       places.delete(key);
       places.set(key, { scroll: v.scrollSnapshot(), anchor, head, length: v.state.doc.length });
       if (places.size > 60) places.delete(places.keys().next().value!);
+      cancelAnimationFrame(frame);
       v.destroy();
       view.current = null;
+      setSurface(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, readOnly]);
@@ -816,7 +852,7 @@ export function FileEditor({
         const v = view.current;
         if (!v) return;
         ask.text = v.state.doc.toString();
-        ask.line = v.state.doc.lineAt(v.state.selection.main.head).number;
+        ask.line = lineNow(v);
       },
       (p) => {
         const v = view.current;
@@ -825,6 +861,13 @@ export function FileEditor({
           const { anchor, head } = v.state.selection.main;
           was ??= { anchor, head, scroll: v.scrollSnapshot() };
           return goTo(v, p.line);
+        }
+        if (p.to === "scroll") {
+          const { anchor, head } = v.state.selection.main;
+          was ??= { anchor, head, scroll: v.scrollSnapshot() };
+          v.scrollDOM.scrollTop += p.by;
+          p.line = lineSeen(v);
+          return;
         }
         if (p.to === "back") {
           if (was) v.dispatch({ selection: EditorSelection.single(was.anchor, was.head), effects: was.scroll });
@@ -904,6 +947,9 @@ export function FileEditor({
           </button>
         )}
       </div>
+      {surface && (
+        <CodeNav repo={repo} file={file} at={at} checkout={checkout} line={line} surface={surface} text={disk} />
+      )}
     </section>
   );
 }

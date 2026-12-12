@@ -28,6 +28,50 @@
   margin-left: 8px;
 }
 
+.crumbs .crumb-sep {
+  width: auto;
+  height: auto;
+  margin: 0 4px;
+}
+
+/* A file's path and the symbol it is at: one text, one button. */
+.path-whole {
+  display: block;
+  min-width: 0;
+  margin: 0 0 0 -5px;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted-ink);
+  --hl-kw: #c79bff;
+  --hl-fn: #8ab4f8;
+  --hl-type: #ff8fa8;
+}
+
+.crumb-symbol::before {
+  content: "›";
+  margin: 0 8px;
+  color: var(--muted-ink);
+}
+
+.crumb-head {
+  color: var(--hl-kw);
+}
+
+.crumb-name {
+  color: var(--hl-fn);
+}
+
+.crumb-symbol[data-kind="type"] .crumb-name {
+  color: var(--hl-type);
+}
+
+.icon-tool {
+  margin-left: 8px;
+}
+
 .crumb-sep {
   margin: 0 2px;
 }
@@ -175,16 +219,6 @@
   border: 0;
 }
 
-.file-pane > .def-choices {
-  position: absolute;
-  top: 12px;
-  right: 18px;
-  z-index: 20;
-  max-width: 560px;
-  background: var(--raised);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
-}
-
 .fe-ask {
   align-items: center;
   gap: 6px;
@@ -227,11 +261,7 @@
   align-items: center;
   gap: 2px;
   padding: 0 8px;
-  border-bottom: var(--frame) solid var(--frame-color);
-}
-
-.dark .ag-head {
-  border-bottom-color: var(--line);
+  border-bottom: var(--frame) solid var(--line);
 }
 
 .ag-title {

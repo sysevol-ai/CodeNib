@@ -16,7 +16,7 @@ import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
-import { FileView } from "@/components/app/FileView";
+import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
@@ -26,7 +26,7 @@ import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toggleAgent, useAgent } from "@/lib/agent";
-import { toggleLook, toggleTypewriter, useSystemMode } from "@/lib/look";
+import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
@@ -111,21 +111,18 @@ function PageScreen({
   const head = checkout
     ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
     : [entry.name];
-  const parts = shown ? [...head, ...shown.split("/")] : pageId ? [...head, title] : head;
-  // The path bar, as an editor's: the repository opens its page; a file's
-  // path, the file's symbols (or, where it has none to list, the file search
-  // on the folder clicked); a page's title, the search for pages.
+  const parts = pageId ? [...head, title] : head;
   const pickCrumb = (i: number) => {
     if (i === 0) return go({ kind: "page", repo, page: "", checkout });
-    if (i < head.length) return;
-    if (shown) {
-      const segs = shown.split("/");
-      const at = i - head.length;
-      const folder = segs.slice(0, at === segs.length - 1 ? segs.length - 1 : at + 1).join("/");
-      const symbols = mode === "files" && !/\.(md|markdown|mdx)$/i.test(shown);
-      return setPalette({ open: true, mode: symbols ? "outline" : "files", query: folder ? `${folder}/` : "" });
-    }
-    setPalette({ open: true });
+    if (i >= head.length) setPalette({ open: true });
+  };
+  // A file's path opens its symbols; where it has none to list, the file
+  // search on its folder.
+  const pickPath = () => {
+    if (!shown) return;
+    const folder = shown.split("/").slice(0, -1).join("/");
+    const symbols = mode === "files" && !/\.(md|markdown|mdx)$/i.test(shown);
+    setPalette({ open: true, mode: symbols ? "outline" : "files", query: folder ? `${folder}/` : "" });
   };
   // A worktree's banner and task scroll with the page, so reading the page
   // moves them out of the way instead of leaving it a strip below them.
@@ -139,7 +136,14 @@ function PageScreen({
   const working = other?.task ? <TaskLine repo={repo} taskId={other.task} /> : null;
   return (
     <>
-      <Toolbar parts={parts} onCrumb={pickCrumb} tools={setTools} trail={setTrail} />
+      <Toolbar
+        parts={parts}
+        onCrumb={pickCrumb}
+        path={shown && [...head.slice(1), shown].join(" › ")}
+        onPath={pickPath}
+        tools={setTools}
+        trail={setTrail}
+      />
       {fromLastTime && (
         <div className="last-time" role="status">
           <LoaderCircle className="status-spin" />
@@ -147,8 +151,7 @@ function PageScreen({
         </div>
       )}
       {shown ? (
-        <FileView
-          key={`file:${checkout ?? ""}:${shown}`}
+        <FileScreen
           repo={repo}
           file={shown}
           line={line}
@@ -357,8 +360,7 @@ function Shell() {
       else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
-      } else if (id === "toggle-look") toggleLook();
-      else if (id === "typewriter") toggleTypewriter();
+      } else if (id === "typewriter") toggleTypewriter();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
       else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
         window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));
@@ -448,7 +450,6 @@ function Shell() {
 }
 
 export default function App() {
-  useSystemMode();
   return (
     <StoreProvider>
       <TooltipProvider delayDuration={400}>

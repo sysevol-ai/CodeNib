@@ -173,7 +173,9 @@ interface Store {
   data: Record<string, RepoData>;
   lines: Record<string, string[]>;
   view: View;
-  go: (view: View) => void;
+  /** Show a view. Back returns to `from` instead of the view left, when it
+   *  says more closely where the person was (a line of the same file). */
+  go: (view: View, from?: View) => void;
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
   refreshNotes: (path: string) => Promise<void>;
@@ -343,8 +345,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const go = useCallback(
-    (next: View) => {
-      const now = viewRef.current;
+    (next: View, from?: View) => {
+      const now = from ?? viewRef.current;
       if (now && JSON.stringify(now) !== JSON.stringify(next)) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];

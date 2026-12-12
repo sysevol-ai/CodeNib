@@ -24,6 +24,8 @@ export interface OutlineAsk {
 export type Peek =
   /** Show these lines, and come back later. */
   | { to: "show"; line: number; end: number }
+  /** Scroll the file, and say which line is then in sight. */
+  | { to: "scroll"; by: number; line?: number }
   /** Go back to where the person was. */
   | { to: "back" }
   /** Stay here: the symbol was chosen. `taken` once a view has gone there. */

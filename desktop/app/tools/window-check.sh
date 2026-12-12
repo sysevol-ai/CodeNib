@@ -182,7 +182,8 @@ print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
      "expect": f"{code}.includes('HALF') && !{code}.includes('TENOFF')"},
-    # The path bar opens the symbols of the file; moving through them shows each
+    # The path is one button, with the symbol the cursor is in at its end. It
+    # opens the symbols of the file; moving through them shows each
     # in the code behind, and Esc leaves the file as it was.
     {"name": "1a-outline", "click": ".crumb-pick >> text=pricing.py", "wait": ".outline-row", "settle": 400,
      "expect": "[...document.querySelectorAll('.outline-label')].map((x) => x.textContent).join() === 'def price_of,def discount'"},

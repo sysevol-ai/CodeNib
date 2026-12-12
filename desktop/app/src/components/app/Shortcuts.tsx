@@ -24,6 +24,13 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     ],
   },
   {
+    group: "Reading code",
+    items: [
+      { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
+      { keys: ["Hover"], what: "What a name is, and where it is used" },
+    ],
+  },
+  {
     group: "In the sidebar",
     items: [
       { keys: ["↑", "↓"], what: "Move between rows" },

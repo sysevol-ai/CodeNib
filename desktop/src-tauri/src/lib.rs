@@ -1412,82 +1412,6 @@ fn open_external(url: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// The editors a file can open in, most preferred first: (name, app, URL scheme).
-const EDITORS: [(&str, &str, &str); 3] = [
-    ("Cursor", "/Applications/Cursor.app", "cursor"),
-    ("VS Code", "/Applications/Visual Studio Code.app", "vscode"),
-    (
-        "VS Code Insiders",
-        "/Applications/Visual Studio Code - Insiders.app",
-        "vscode-insiders",
-    ),
-];
-
-/// The installed editor a file opens in, if any: its name and URL scheme.
-fn installed_editor() -> Option<(&'static str, &'static str)> {
-    EDITORS
-        .iter()
-        .find(|(_, app, _)| Path::new(app).exists())
-        .map(|(name, _, scheme)| (*name, *scheme))
-}
-
-/// Percent-encode a path for an editor URL, keeping its slashes.
-fn url_path(path: &str) -> String {
-    let mut out = String::new();
-    for byte in path.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                out.push(byte as char)
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
-/// The URL that opens `path` at `line` in an editor: a file here, or one on
-/// an SSH host through the editor's Remote - SSH.
-fn editor_url(scheme: &str, path: &str, line: u32, alias: Option<&str>) -> String {
-    let at = if line > 0 {
-        format!(":{line}")
-    } else {
-        String::new()
-    };
-    match alias {
-        Some(alias) => format!(
-            "{scheme}://vscode-remote/ssh-remote+{}{}{at}",
-            url_path(alias),
-            url_path(path)
-        ),
-        None => format!("{scheme}://file{}{at}", url_path(path)),
-    }
-}
-
-/// The editor a file would open in ("Cursor", "VS Code"), or none.
-#[tauri::command]
-fn code_editor() -> Option<String> {
-    installed_editor().map(|(name, _)| name.to_owned())
-}
-
-/// Open a repository file at a line in Cursor or VS Code. `alias` names the
-/// SSH host for a repository there.
-#[tauri::command]
-fn open_in_editor(path: String, line: u32, alias: Option<String>) -> Result<String, String> {
-    if !path.starts_with('/') {
-        return Err(format!("{path} is not a full path"));
-    }
-    if alias.is_none() && !Path::new(&path).exists() {
-        return Err(format!("{path} is not on this Mac"));
-    }
-    let (name, scheme) =
-        installed_editor().ok_or_else(|| "Install Cursor or VS Code to edit files".to_owned())?;
-    Command::new("open")
-        .arg(editor_url(scheme, &path, line, alias.as_deref()))
-        .spawn()
-        .map(|_| name.to_owned())
-        .map_err(|error| error.to_string())
-}
-
 /// Show a repository folder in Finder.
 #[tauri::command]
 fn show_in_finder(path: String) -> Result<(), String> {
@@ -1538,7 +1462,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 24] = [
+const MENU_ACTIONS: [&str; 23] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1556,7 +1480,6 @@ const MENU_ACTIONS: [&str; 24] = [
     "zoom-in",
     "zoom-out",
     "zoom-reset",
-    "toggle-look",
     "typewriter",
     "find",
     "find-next",
@@ -1632,20 +1555,19 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             .find(|submenu| submenu.text().is_ok_and(|text| text == name))
             .cloned()
     };
-    // View: the window's own keys for text size and the look, listed as
+    // View: the window's own keys for text size, listed as
     // an editor lists them.
     let view_items = [
         item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?,
         item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
-        MenuItem::with_id(app, "toggle-look", "Toggle Light/Dark", true, None::<&str>)?,
         MenuItem::with_id(app, "typewriter", "Typewriter Scrolling", true, None::<&str>)?,
     ];
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
     let line3 = PredefinedMenuItem::separator(app)?;
-    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 9] = [
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 8] = [
         &view_items[0],
         &line,
         &view_items[1],
@@ -1653,12 +1575,11 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         &view_items[3],
         &line2,
         &view_items[4],
-        &view_items[5],
         &line3,
     ];
     match named("View") {
         Some(view) => view.prepend_items(&ordered)?,
-        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..8])?)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..7])?)?,
     }
     let at = submenus
         .iter()
@@ -1728,8 +1649,6 @@ pub fn run() {
             api,
             open_external,
             show_in_finder,
-            code_editor,
-            open_in_editor,
             agents_status,
             agent_sign_in,
             agent_install,
@@ -1925,23 +1844,6 @@ mod tests {
             serde_json::from_str(r#"[{"path": "/Users/me/code/x"}]"#).unwrap();
         assert!(repos[0].analysis);
         assert!(!repos[0].generate);
-    }
-}
-
-#[cfg(test)]
-mod editor_tests {
-    use super::editor_url;
-
-    #[test]
-    fn opens_a_file_here_or_on_a_host_at_its_line() {
-        assert_eq!(
-            editor_url("vscode", "/Users/me/my repo/a.py", 12, None),
-            "vscode://file/Users/me/my%20repo/a.py:12"
-        );
-        assert_eq!(
-            editor_url("cursor", "/home/u/r/b.rs", 0, Some("build-box")),
-            "cursor://vscode-remote/ssh-remote+build-box/home/u/r/b.rs"
-        );
     }
 }
 

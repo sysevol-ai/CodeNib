@@ -257,11 +257,6 @@ export const backend = {
   api: <T>(repo: string, method: string, path: string, body?: unknown) => callApi<T>(repo, method, path, body),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   showInFinder: (path: string) => invoke<void>("show_in_finder", { path }),
-  /** "Cursor" or "VS Code", whichever is installed, or null. */
-  codeEditor: () => invoke<string | null>("code_editor"),
-  /** Open a file at a line in that editor; `alias` for a file on an SSH host. */
-  openInEditor: (path: string, line: number, alias: string | null) =>
-    invoke<string>("open_in_editor", { path, line, alias }),
   agents: () => invoke<AgentStatus[]>("agents_status"),
   agentSignIn: (id: WriterId) => invoke<void>("agent_sign_in", { id }),
   agentInstall: (id: WriterId) => invoke<void>("agent_install", { id }),

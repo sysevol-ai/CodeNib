@@ -226,6 +226,27 @@ class SCIPOccurrenceIndex:
         return cls(occurrences, position_encoding=position_encoding)
 
     @classmethod
+    def combined(
+        cls, indexes: Iterable[SCIPOccurrenceIndex]
+    ) -> Optional[SCIPOccurrenceIndex]:
+        """One index over several languages' files; None when there are none.
+
+        An index counts columns in one unit, so one whose unit is not the
+        first's is left out: its files keep the graph's line-level answers.
+        """
+
+        kept: list[SCIPOccurrenceIndex] = []
+        for index in indexes:
+            if not kept or index.position_encoding == kept[0].position_encoding:
+                kept.append(index)
+        if not kept:
+            return None
+        return cls(
+            (occurrence for index in kept for occurrence in index.occurrences),
+            position_encoding=kept[0].position_encoding,
+        )
+
+    @classmethod
     def load(cls, path: str | Path) -> SCIPOccurrenceIndex:
         with Path(path).open("rb") as handle:
             return cls.load_stream(handle, input_label=str(path))

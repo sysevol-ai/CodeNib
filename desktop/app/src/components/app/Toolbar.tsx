@@ -1,4 +1,4 @@
-import { ChevronRight, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import type { Ref } from "react";
 import { toggleAgent, useAgent } from "@/lib/agent";
 import { useStore } from "@/lib/store";
@@ -12,7 +12,11 @@ export function Crumbs({ parts, onPick }: { parts: string[]; onPick?: (index: nu
     <nav className="crumbs" aria-label="Where you are">
       {parts.map((p, i) => (
         <span key={`${i}-${p}`} className="crumb">
-          {i > 0 && <ChevronRight className="crumb-sep" aria-hidden="true" />}
+          {i > 0 && (
+            <span className="crumb-sep" aria-hidden="true">
+              ›
+            </span>
+          )}
           {onPick ? (
             <button
               type="button"
@@ -35,11 +39,17 @@ export type Mode = "page" | "files";
 export function Toolbar({
   parts,
   onCrumb,
+  path,
+  onPath,
   tools,
   trail,
 }: {
   parts: string[];
   onCrumb?: (index: number) => void;
+  /** A file's path, shown whole in place of *parts*: the path and the symbol
+   *  after it are one button, as an editor's are. */
+  path?: string;
+  onPath?: () => void;
   /** Where the view puts its own small tools, and what follows the path. */
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
@@ -51,8 +61,14 @@ export function Toolbar({
   return (
     <header className="toolbar" data-tauri-drag-region>
       <div className="toolbar-path">
-        <Crumbs parts={parts} onPick={onCrumb} />
-        {trail && <span ref={trail} className="crumb-trail" />}
+        {path ? (
+          <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
+            <span>{path}</span>
+            <span ref={trail} className="crumb-trail" />
+          </button>
+        ) : (
+          <Crumbs parts={parts} onPick={onCrumb} />
+        )}
       </div>
       <div className="toolbar-tools">
         {tools && <span ref={tools} className="toolbar-own" />}
