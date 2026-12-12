@@ -1,0 +1,16 @@
+_state = None
+
+
+def configure(value):
+    global _state
+    _state = value
+    return _state
+
+
+def reset():
+    global _state
+    _state = None
+
+
+def read():
+    return _state

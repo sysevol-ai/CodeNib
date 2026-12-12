@@ -1,0 +1,7 @@
+import nested
+
+
+def use():
+    local = 1
+    first = nested._state
+    return local, first, nested.read()
