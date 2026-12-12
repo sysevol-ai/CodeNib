@@ -1,0 +1,364 @@
+{
+ "frame": "base_aligned",
+ "sources": [
+  "docs/experiments/jev_candidates_results.json",
+  "docs/experiments/jev_candidates_cases.csv",
+  "docs/experiments/jev_dense_results.json",
+  "docs/experiments/jev_dense_cases.csv"
+ ],
+ "sample": {
+  "issues": 100,
+  "repositories": 25,
+  "target_blocks": 151
+ },
+ "controls": {
+  "candidate_cap": 100,
+  "jev_batch_size": 10,
+  "cutoff": 5
+ },
+ "routes": [
+  {
+   "key": "bm25",
+   "name": "BM25",
+   "how": "top 100",
+   "candidates_mean": 100.0,
+   "coverage": 63.78,
+   "issues_without_target": 32,
+   "recall5": {
+    "none": 28.78,
+    "qwen4b": 58.3,
+    "jev": 59.35
+   },
+   "retrieval_p50_s": 0.136,
+   "stage_sum_p50_s": {
+    "qwen4b": 5.364,
+    "jev": 3.207
+   },
+   "jev_rerank_cost_usd": 0.288725,
+   "retrieval_cost_usd": 0
+  },
+  {
+   "key": "dense",
+   "name": "Dense",
+   "how": "CodeRankEmbed + FAISS",
+   "candidates_mean": 100.0,
+   "coverage": 71.98,
+   "issues_without_target": 25,
+   "recall5": {
+    "none": 39.75,
+    "qwen4b": 63.4,
+    "jev": 63.05
+   },
+   "retrieval_p50_s": 0.018,
+   "stage_sum_p50_s": {
+    "qwen4b": 4.571,
+    "jev": 3.175
+   },
+   "jev_rerank_cost_usd": 0.238814,
+   "retrieval_cost_usd": 0
+  },
+  {
+   "key": "hybrid",
+   "name": "Hybrid",
+   "how": "BM25 + dense, RRF",
+   "candidates_mean": 100.0,
+   "coverage": 75.28,
+   "issues_without_target": 21,
+   "recall5": {
+    "none": 32.02,
+    "qwen4b": 65.03,
+    "jev": 67.92
+   },
+   "retrieval_p50_s": 0.16,
+   "stage_sum_p50_s": {
+    "qwen4b": 5.146,
+    "jev": 3.412
+   },
+   "jev_rerank_cost_usd": 0.25758,
+   "retrieval_cost_usd": 0
+  },
+  {
+   "key": "grep",
+   "name": "Model-planned grep",
+   "how": "17.47 candidates on average",
+   "candidates_mean": 17.47,
+   "coverage": 75.83,
+   "issues_without_target": 19,
+   "recall5": {
+    "none": 58.62,
+    "qwen4b": 68.07,
+    "jev": 71.4
+   },
+   "retrieval_p50_s": 4.081,
+   "stage_sum_p50_s": {
+    "qwen4b": 4.658,
+    "jev": 4.592
+   },
+   "jev_rerank_cost_usd": 0.045361,
+   "retrieval_cost_usd": 1.003761
+  }
+ ],
+ "complete_paths": {
+  "grep_jev_minus_dense_qwen4b": {
+   "difference": 8.0,
+   "ci95": [
+    0.91,
+    15.26
+   ],
+   "win": 19,
+   "tie": 73,
+   "loss": 8
+  },
+  "grep_jev_minus_hybrid_qwen4b": {
+   "difference": 6.37,
+   "ci95": [
+    -1.29,
+    13.87
+   ],
+   "win": 19,
+   "tie": 72,
+   "loss": 9
+  }
+ },
+ "same_pool_jev_minus_qwen4b": {
+  "bm25": {
+   "difference": 1.05,
+   "ci95": [
+    -3.44,
+    5.52
+   ],
+   "win": 8,
+   "tie": 87,
+   "loss": 5
+  },
+  "dense": {
+   "difference": -0.35,
+   "ci95": [
+    -5.47,
+    5.03
+   ],
+   "win": 8,
+   "tie": 83,
+   "loss": 9
+  },
+  "hybrid": {
+   "difference": 2.88,
+   "ci95": [
+    -1.87,
+    8.08
+   ],
+   "win": 10,
+   "tie": 84,
+   "loss": 6
+  },
+  "grep": {
+   "difference": 3.33,
+   "ci95": [
+    -0.18,
+    7.59
+   ],
+   "win": 7,
+   "tie": 91,
+   "loss": 2
+  }
+ },
+ "bm25_depth": [
+  {
+   "k": 50,
+   "coverage": 54.25,
+   "issues_without_target": 42
+  },
+  {
+   "k": 100,
+   "coverage": 63.78,
+   "issues_without_target": 32
+  },
+  {
+   "k": 200,
+   "coverage": 70.78,
+   "issues_without_target": 24
+  },
+  {
+   "k": 500,
+   "coverage": 81.65,
+   "issues_without_target": 14
+  },
+  {
+   "k": 1000,
+   "coverage": 90.8,
+   "issues_without_target": 7
+  }
+ ],
+ "grep": {
+  "candidates": {
+   "mean": 17.47,
+   "median": 13.0,
+   "p95": 52.25,
+   "max": 100.0,
+   "empty_pools": 1
+  },
+  "coverage": 75.83,
+  "issues_without_target": 19,
+  "issues_rescued_from_bm25": 19,
+  "issues_bm25_found_grep_missed": 6,
+  "pools_of_five_or_fewer": 27,
+  "pools_of_five_or_fewer_tied": 27,
+  "order": [
+   {
+    "key": "none",
+    "recall5": 58.62,
+    "gain": null
+   },
+   {
+    "key": "qwen06",
+    "recall5": 62.48,
+    "gain": 3.87
+   },
+   {
+    "key": "qwen4b",
+    "recall5": 68.07,
+    "gain": 9.45
+   },
+   {
+    "key": "jev",
+    "recall5": 71.4,
+    "gain": 12.78
+   }
+  ],
+  "jev_over_own_order": {
+   "difference": 12.78,
+   "ci95": [
+    6.44,
+    19.67
+   ],
+   "win": 20,
+   "tie": 78,
+   "loss": 2,
+   "relative": 21.8
+  }
+ },
+ "route_gain": [
+  {
+   "key": "qwen06",
+   "bm25": 48.4,
+   "grep": 62.48,
+   "difference": 14.08,
+   "ci95": [
+    4.71,
+    24.29
+   ]
+  },
+  {
+   "key": "qwen4b",
+   "bm25": 58.3,
+   "grep": 68.07,
+   "difference": 9.77,
+   "ci95": [
+    1.17,
+    18.07
+   ]
+  },
+  {
+   "key": "jev",
+   "bm25": 59.35,
+   "grep": 71.4,
+   "difference": 12.05,
+   "ci95": [
+    5.16,
+    19.4
+   ]
+  }
+ ],
+ "union_top100_coverage": 83.65,
+ "labels": {
+  "blocks": 151,
+  "changed_ranges": 119,
+  "changed_instances": 77,
+  "ambiguous_symbols": 1,
+  "published_grep_jev_minus_qwen4b": {
+   "difference": 3.83,
+   "ci95": [
+    0.49,
+    7.83
+   ]
+  },
+  "aligned_grep_jev_minus_qwen4b": {
+   "difference": 3.33,
+   "ci95": [
+    -0.18,
+    7.59
+   ]
+  },
+  "published_grep_recall5": {
+   "none": 58.82,
+   "jev": 73.57
+  },
+  "shift": {
+   "none": 0.2,
+   "jev": 2.17
+  }
+ },
+ "latency": {
+  "rerank_p50_s": {
+   "bm25": {
+    "qwen06": 1.666,
+    "qwen4b": 5.101,
+    "jev": 3.01
+   },
+   "grep": {
+    "qwen06": 0.249,
+    "qwen4b": 0.717,
+    "jev": 0.48
+   }
+  },
+  "stage_sum_p50_s": {
+   "bm25": {
+    "qwen06": 1.819,
+    "qwen4b": 5.364,
+    "jev": 3.207
+   },
+   "grep": {
+    "qwen06": 4.356,
+    "qwen4b": 4.658,
+    "jev": 4.592
+   }
+  },
+  "bm25_first_search_stage_sum_p50_s": {
+   "qwen06": 1.819,
+   "qwen4b": 5.253,
+   "jev": 3.171
+  },
+  "planning_p50_s": 4.044,
+  "grep_search_p50_ms": 33,
+  "bm25_qwen4b_rerank_max_s": 79.15
+ },
+ "cost": {
+  "planner": {
+   "attempts": 162,
+   "plans": 100,
+   "first_run_ok": 38,
+   "http_429": 62,
+   "cost_usd": 1.003761
+  },
+  "bm25_jev": {
+   "requests": 1000,
+   "http_403": 14,
+   "cost_usd": 0.288725
+  },
+  "grep_jev": {
+   "requests": 221,
+   "http_403": 1,
+   "cost_usd": 0.045361
+  },
+  "per_100_issues_usd": {
+   "grep_jev": 1.049,
+   "bm25_jev": 0.289,
+   "hybrid_jev": 0.258
+  }
+ },
+ "embedding": {
+  "max_query_tokens": 6246,
+  "truncated_chunk_occurrences": 20,
+  "document_encode_s": 753.608
+ }
+}

@@ -1,0 +1,169 @@
+{
+ "about": "The figures of landing/blogs/contextbench-500-tasks/, from the recorded ContextBench results; written by scripts/build_contextbench_post_data.py and checked by test/test_contextbench_post_data.py.",
+ "heldout": {
+  "first_search_precision": 0.3445,
+  "pair_minus_haiku": {
+   "recall": {
+    "high": 0.06218598043515532,
+    "low": 0.04035975900777413,
+    "value": 0.05055798788009572
+   }
+  },
+  "pair_minus_opus": {
+   "f1": {
+    "high": -0.003813921350816265,
+    "low": -0.046282114987118206,
+    "value": -0.023229413293259595
+   },
+   "recall": {
+    "high": 0.033436419495916164,
+    "low": -0.0015581380153137229,
+    "value": 0.014909306169723746
+   }
+  },
+  "ran": 555,
+  "scout_added_lines_per_task": 181.5,
+  "scout_added_precision": 0.134,
+  "searches": [
+   {
+    "key": "haiku_native",
+    "line": {
+     "f1": 0.3440718555137654,
+     "precision": 0.3426211692107806,
+     "recall": 0.5153600734885585
+    },
+    "name": "One Haiku search",
+    "usage": 3.48891566
+   },
+   {
+    "key": "haiku_scout_pair",
+    "line": {
+     "f1": 0.3218460245396231,
+     "precision": 0.2878222358620381,
+     "recall": 0.5659180613686542
+    },
+    "name": "CodeNib Haiku pair",
+    "usage": 6.92920148
+   },
+   {
+    "key": "opus_native",
+    "line": {
+     "f1": 0.3450754378328827,
+     "precision": 0.3257995298047223,
+     "recall": 0.5510087551989304
+    },
+    "name": "Opus search",
+    "usage": 103.0815037
+   }
+  ],
+  "searches_sealed": 1665,
+  "tasks": 559,
+  "unavailable": 4
+ },
+ "inside500_32": {
+  "opus": 0.6910908059797284,
+  "pair": 0.6953695442531163,
+  "tasks": 32
+ },
+ "leaderboard": {
+  "date": "2026-10-23 UTC",
+  "snapshot": "4f979971e04a1fe0a743fbe45e60fa8edf79440d"
+ },
+ "runtime": {
+  "max_turns": 20,
+  "navigation_tokens": 2048
+ },
+ "sources": {
+  "final": "docs/assets/contextbench_final_context_500_summary.json",
+  "heldout": "docs/assets/contextbench_search_pair_heldout_summary.json",
+  "independent": "docs/assets/contextbench_search_pair_independent_summary.json",
+  "inside32": "docs/assets/contextbench_independent_32.csv",
+  "render": "scripts/render_contextbench_blog_figures.py",
+  "rows500": "docs/assets/contextbench_search_pair_verified_500.csv",
+  "search500": "docs/assets/contextbench_search_pair_verified_summary.json"
+ },
+ "study32": {
+  "pair_minus_repeat": {
+   "high": 0.051199886031830365,
+   "low": -0.024065121916119234,
+   "value": 0.01173856919424971
+  },
+  "searches": [
+   {
+    "key": "haiku_native",
+    "name": "One Haiku search",
+    "recall": 0.3397753849701674
+   },
+   {
+    "key": "haiku_repeat_pair",
+    "name": "Two independent Haiku searches",
+    "recall": 0.38824442217270366
+   },
+   {
+    "key": "haiku_scout_pair",
+    "name": "Haiku pair",
+    "recall": 0.39998299136695337
+   },
+   {
+    "key": "opus_native",
+    "name": "Opus search",
+    "recall": 0.37909078096219995
+   }
+  ],
+  "tasks": 32
+ },
+ "submitted": {
+  "final": {
+   "f1": 0.28111030793467,
+   "precision": 0.20394093240076408,
+   "recall": 0.7789821260975378
+  },
+  "opus_search_line_recall": 0.7283145593663874,
+  "pair_minus_opus_recall": {
+   "high": 0.06414009800292984,
+   "low": 0.0159124857000494,
+   "value": 0.04237605631799292
+  },
+  "pass_at_1": 0.776,
+  "resolved": 388,
+  "search": {
+   "f1": 0.28161839002407457,
+   "precision": 0.2051765587068771,
+   "recall": 0.7706906156843804
+  },
+  "search_sessions": 1000,
+  "sources": [
+   {
+    "name": "SWE-Bench-Verified",
+    "resolved": 152,
+    "tasks": 174,
+    "usage_per_task": 0.391
+   },
+   {
+    "name": "SWE-PolyBench",
+    "resolved": 92,
+    "tasks": 116,
+    "usage_per_task": 0.6486
+   },
+   {
+    "name": "Multi-SWE-Bench",
+    "resolved": 110,
+    "tasks": 156,
+    "usage_per_task": 0.7939
+   },
+   {
+    "name": "SWE-Bench-Pro",
+    "resolved": 34,
+    "tasks": 54,
+    "usage_per_task": 1.3289
+   }
+  ],
+  "tasks": 500,
+  "usage": {
+   "per_task": 0.6778,
+   "repair": 333.1958289,
+   "search": 5.680771745,
+   "total": 338.876600645
+  }
+ }
+}

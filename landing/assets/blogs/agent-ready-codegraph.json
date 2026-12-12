@@ -1,0 +1,137 @@
+{
+ "about": "The figures of landing/blogs/agent-ready-codegraph/, from the result tables in docs/core_cpp.md and docs/scip_multilanguage_roadmap.md; written by scripts/build_codegraph_post_data.py and checked by test/test_codegraph_post_data.py.",
+ "clangd_gate": {
+  "gate": "clangd_mixed_workload_gate_v3",
+  "date": "2026-08-11",
+  "subject": "fmt 11.2.0",
+  "revision": "40626af88bd7df9a5fb80be7b25ac85b122d6c21",
+  "shards": 492,
+  "bytes": 4820850,
+  "query_entries": 20,
+  "query_only_routes": 1,
+  "measured_rounds": 3,
+  "warmups": 1,
+  "min_acceleration_pct": 20,
+  "max_mixed_regression_pct": 20,
+  "workloads": [
+   {
+    "name": "symbol-only",
+    "legacy_s": 2.9039,
+    "native_s": 0.195,
+    "improvement_pct": 93.3,
+    "native_graphs": 0,
+    "result": "pass"
+   },
+   {
+    "name": "position-first",
+    "legacy_s": 3.0069,
+    "native_s": 0.4308,
+    "improvement_pct": 85.7,
+    "native_graphs": 0,
+    "result": "pass"
+   },
+   {
+    "name": "route-first",
+    "legacy_s": 2.7913,
+    "native_s": 0.7221,
+    "improvement_pct": 74.1,
+    "native_graphs": 0,
+    "result": "pass"
+   },
+   {
+    "name": "mixed",
+    "legacy_s": 2.8408,
+    "native_s": 0.9655,
+    "improvement_pct": 66.0,
+    "native_graphs": 0,
+    "result": "pass"
+   }
+  ]
+ },
+ "fact_batch_buffer": {
+  "date": "2026-08-10",
+  "threshold_pct": 20,
+  "rows": [
+   {
+    "subject": "CodeNib Python",
+    "size": "41.6 MB",
+    "consumer": "graph-compatible",
+    "legacy_s": 0.3775,
+    "buffer_s": 0.3937,
+    "improvement_pct": -4.3,
+    "result": "keep experimental"
+   },
+   {
+    "subject": "CodeNib Python",
+    "size": "41.6 MB",
+    "consumer": "logical FactBatch",
+    "legacy_s": 0.6271,
+    "buffer_s": 0.6772,
+    "improvement_pct": -8.0,
+    "result": "keep experimental"
+   },
+   {
+    "subject": "Ruff Rust",
+    "size": "130.5 MB",
+    "consumer": "graph-compatible",
+    "legacy_s": 1.9756,
+    "buffer_s": 2.0352,
+    "improvement_pct": -3.0,
+    "result": "keep experimental"
+   },
+   {
+    "subject": "Ruff Rust",
+    "size": "130.5 MB",
+    "consumer": "logical FactBatch",
+    "legacy_s": 3.2654,
+    "buffer_s": 3.2031,
+    "improvement_pct": 1.9,
+    "result": "below gate"
+   }
+  ]
+ },
+ "scip_fact_query": {
+  "date": "2026-08-10",
+  "symbol_pairs": 100,
+  "threshold_pct": 20,
+  "rows": [
+   {
+    "subject": "CodeNib Python",
+    "size": "41.6 MB",
+    "parity_seeds": 1143,
+    "codegraph_s": 0.4006,
+    "fact_query_s": 0.2991,
+    "index_build_s": 0.0171,
+    "improvement_pct": 25.3,
+    "result": "promote auto"
+   },
+   {
+    "subject": "Ruff Rust",
+    "size": "130.5 MB",
+    "parity_seeds": 1109,
+    "codegraph_s": 2.4401,
+    "fact_query_s": 1.728,
+    "index_build_s": 0.1377,
+    "improvement_pct": 29.2,
+    "result": "promote auto"
+   }
+  ]
+ },
+ "fact_batch_reuse": {
+  "date": "2026-08-11",
+  "subject": "fmt 11.2.0",
+  "revision": "40626af88bd7df9a5fb80be7b25ac85b122d6c21",
+  "shards": 492,
+  "units": 51,
+  "definitions": 9783,
+  "occurrences": 98552,
+  "edges": 85903,
+  "reused": 51,
+  "of": 51,
+  "republished": 0,
+  "graphs": 0,
+  "clean_s": 9.9169,
+  "reuse_s": 5.2349,
+  "improvement_pct": 47.2
+ }
+}

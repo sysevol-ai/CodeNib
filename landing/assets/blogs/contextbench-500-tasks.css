@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The ContextBench post's own figures, drawn in the page by
+ * contextbench-500-tasks.js. The page itself is post.css, loaded before this.
+ */
+.page svg.stages, .page svg.sources, .page svg.searches, .page svg.diffs { display: block; }
+.page svg.diffs { margin-top: 18px; }
+/* This band's numbers carry two decimals, wider than post.css's phone column. */
+@media (max-width: 640px) {
+  .stat, .stat:first-child { grid-template-columns: 124px 1fr; }
+}

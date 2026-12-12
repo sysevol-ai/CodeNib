@@ -1,0 +1,25 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The DGX Spark post's own rules, on top of post.css: a profile table of
+ * words rather than numbers, and results in the band that are ranges.
+ */
+
+/* The band's numbers are ranges, so they are set smaller than one figure. */
+.band .stat > b { font-size: clamp(32px, 3.4vw, 40px); }
+
+/* The reference profile is a table of names: read it left to right. */
+table.res.spec th, table.res.spec td { text-align: left; }
+table.res.spec td:first-child { white-space: nowrap; padding-right: 6px; }
+table.res.spec code { overflow-wrap: anywhere; }
+
+/* Ask: the median large, its range under it. */
+table.res td.n b { font-weight: 600; }
+
+@media (max-width: 640px) {
+  /* Too wide for post.css's number column on a phone: the label goes under. */
+  .band .stat, .band .stat:first-child { grid-template-columns: 1fr; gap: 8px; }
+  .band .stat > b { font-size: 32px; }
+  table.res.spec td:first-child { white-space: normal; }
+}

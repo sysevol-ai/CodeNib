@@ -1,0 +1,23 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The Jev retrieval post's own rules, on top of post.css. Its figures are
+ * drawn in the page by jev-model-grep-reranking.js.
+ */
+:root {
+  /* The track behind a bar is a route's candidate coverage: the most any
+     order of its candidates can reach. A surface tone, not a third colour. */
+  --track: rgba(232, 234, 237, 0.075);
+}
+
+.page svg.chart { display: block; width: 100%; }
+
+/* A column of words in a results table reads from the left. */
+table.res th.l, table.res td.l { text-align: left; }
+
+/* On a phone the band's numbers sit in a column beside their words; this
+   post's widest number, 71.40%, needs a little more than post.css gives. */
+@media (max-width: 640px) {
+  .stat, .stat:first-child { grid-template-columns: 118px 1fr; }
+}

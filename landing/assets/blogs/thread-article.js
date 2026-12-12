@@ -7,37 +7,10 @@
 (() => {
 const SOURCE = "/assets/blogs/thread-context-8024.json";
 let DATA = null;
-const NS = 'http://www.w3.org/2000/svg';
-const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const C = { blue: css('--blue'), teal: css('--teal'), again: css('--again'), out: css('--out'), rest: css('--rest'), ink: css('--ink'), ink2: css('--ink-2'), ink3: css('--ink-3'), line: 'rgba(232,234,237,0.09)', strong: 'rgba(232,234,237,0.22)' };
-const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const fmt = n => n.toLocaleString('en-US');
-const ease = p => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p));
-function el(tag, attrs = {}, parent) {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (parent) parent.appendChild(e);
-  return e;
-}
-function txt(parent, x, y, s, attrs = {}) { const t = el('text', { x, y, ...attrs }, parent); t.textContent = s; return t; }
-function esc(s) { return s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
-// Play a drawing once when it scrolls into view.
-function onView(node, play) {
-  if (reduce) { play(true); return; }
-  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); play(false); } }, { threshold: 0.3 });
-  io.observe(node);
-}
-function animate(ms, step, done) {
-  const t0 = performance.now();
-  const tick = now => { const p = Math.min(1, (now - t0) / ms); step(p); if (p < 1) requestAnimationFrame(tick); else if (done) done(); };
-  requestAnimationFrame(tick);
-}
-const LAB = () => parseFloat(css('--lab')) || 64; // one label column for every row chart
-const widthOf = node => {
-  const p = node.parentElement, cs = getComputedStyle(p);
-  return Math.max(240, p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-};
-const sizeSvg = (svg, W, H) => { svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H); };
+const { css, reduce, fmt, ease, el, txt, esc, onView, animate, LAB, widthOf, sizeSvg } = Post;
+// Read when drawing: a colour read before the stylesheet applies is empty, and the bar black.
+let C = null;
+const palette = () => ({ blue: css('--blue'), teal: css('--teal'), again: css('--again'), out: css('--out'), rest: css('--rest'), ink: css('--ink'), ink2: css('--ink-2'), ink3: css('--ink-3'), line: 'rgba(232,234,237,0.09)', strong: 'rgba(232,234,237,0.22)' });
 
 /* The recorded run: one row per turn, one bar per request, on one scale for both arms. */
 const runSel = { arm: 'ctx', i: 2 };
@@ -393,47 +366,15 @@ function drawIntervals() {
   });
 }
 
-/* Contents: mark the section being read. */
-function spy() {
-  const links = [...document.querySelectorAll('.toc a')], targets = links.map(a => document.querySelector(a.getAttribute('href')));
-  const pick = () => {
-    let on = -1;
-    targets.forEach((t, i) => { if (t.getBoundingClientRect().top < innerHeight * 0.35) on = i; });
-    links.forEach((a, i) => a.classList.toggle('on', i === on));
-  };
-  addEventListener('scroll', pick, { passive: true }); pick();
-}
-
-function wireCopy() {
-  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-    const text = b.parentElement.querySelector('pre').innerText;
-    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
-    catch { const r = document.createRange(); r.selectNodeContents(b.parentElement.querySelector('pre')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected'; }
-    setTimeout(() => { b.textContent = 'Copy'; }, 1600);
-  }));
-}
-
 function drawAll() { drawRun(); drawStrips(); drawCost(); drawPosts(); drawLogs(); drawFile(); drawEvents(); drawLife(); drawIntervals(); }
-function fail(error) {
-  console.error(error);
-  document.querySelectorAll('figure.fig[data-drawn]').forEach(fig => {
-    const p = document.createElement('p');
-    p.className = 'fig-fallback';
-    p.innerHTML = `This figure did not load. Its data is in <a href="${SOURCE}">the record</a>.`;
-    fig.querySelector('.fig-head').after(p);
-  });
-}
-// The contents rail and the copy button work without the data.
-spy();
-wireCopy();
-Promise.all([fetch(SOURCE).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }), document.fonts.ready]).then(([data]) => {
+Post.load(SOURCE).then(data => {
   DATA = data;
+  C = palette();
   drawDoc();
   drawAll();
   onView(document.querySelector('#run'), inst => playRun(inst));
   document.querySelectorAll('[data-log]').forEach(b => b.addEventListener('click', () => pickLog(+b.dataset.log)));
   pickLog(0);
-  let w = innerWidth;
-  addEventListener('resize', () => { if (Math.abs(innerWidth - w) < 2) return; w = innerWidth; drawAll(); });
-}).catch(fail);
+  Post.onResize(drawAll);
+}).catch(error => Post.fail(SOURCE, error));
 })();
