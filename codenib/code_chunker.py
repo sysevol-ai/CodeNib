@@ -24,7 +24,12 @@ from .languages import (
 )
 from .log_utils import get_logger
 from .paths import user_state_dir
-from .repository_filters import DEFAULT_IGNORED_DIRS, repository_path_is_visible
+from .repository_filters import (
+    DEFAULT_IGNORED_DIRS,
+    git_ignored_paths,
+    path_is_within,
+    repository_path_is_visible,
+)
 from .repository_source_selection import (
     RepositorySourceSelection,
     repository_relative_source_path,
@@ -619,6 +624,7 @@ class CodeChunker:
             raise TypeError("source_selection must be a RepositorySourceSelection")
 
         extension_to_language = self._extension_language_map(languages)
+        ignored = frozenset(git_ignored_paths(repo_path))
 
         # Walk through repository
         for root, dirs, files in os.walk(repo_path):
@@ -634,6 +640,10 @@ class CodeChunker:
                 and repository_path_is_visible(
                     (root_path / directory).relative_to(repo_path)
                 )
+                and not path_is_within(
+                    (root_path / directory).relative_to(repo_path).as_posix(),
+                    ignored,
+                )
                 and self._should_include_directory(root_path / directory)
             ]
 
@@ -645,6 +655,7 @@ class CodeChunker:
                 if (
                     selected.allows(relative_path.as_posix())
                     and repository_path_is_visible(relative_path)
+                    and not path_is_within(relative_path.as_posix(), ignored)
                     and (
                         not regular_files_only
                         or self._is_lexical_regular_file(file_path)
@@ -958,6 +969,7 @@ class CodeChunker:
 
         # Count files by extension
         extension_counts = {}
+        ignored = frozenset(git_ignored_paths(repo_path))
         for root, dirs, files in os.walk(repo_path):
             root_path = Path(root)
             dirs[:] = [
@@ -969,6 +981,10 @@ class CodeChunker:
                 and repository_path_is_visible(
                     (root_path / directory).relative_to(repo_path)
                 )
+                and not path_is_within(
+                    (root_path / directory).relative_to(repo_path).as_posix(),
+                    ignored,
+                )
                 and self._should_include_directory(root_path / directory)
             ]
 
@@ -978,6 +994,7 @@ class CodeChunker:
                 if (
                     selected.allows(relative_path.as_posix())
                     and repository_path_is_visible(relative_path)
+                    and not path_is_within(relative_path.as_posix(), ignored)
                     and file_path.suffix
                     and (
                         not regular_files_only
