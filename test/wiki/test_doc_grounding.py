@@ -351,3 +351,12 @@ def test_a_design_doc_names_unbuilt_code_as_planned_not_broken(
     guide = doc_health(_grounder(root).ground("docs/guide.md", design))
     assert guide["design"] is False and guide["planned"] == []
     assert [b["text"] for b in guide["broken"]] == ["widget/core.py::Router.retry"]
+
+
+def test_a_link_to_a_missing_top_level_file_is_broken(tmp_path: Path) -> None:
+    root = _write(tmp_path, {"README.md": "x", "pkg/a.py": ""})
+    grounded = _grounder(root).ground(
+        "README.md", "# Demo\n\nSee [the rules](CLAUDE.md) and [pkg](pkg/a.py).\n"
+    )
+    broken = [b["text"] for s in grounded["sections"] for b in s["broken"]]
+    assert broken == ["CLAUDE.md"]
