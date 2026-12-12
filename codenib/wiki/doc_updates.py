@@ -16,6 +16,14 @@ again when the person applies it. Nothing is written until the person picks
 the edits to keep. Proposals and the record of which threads were read are
 files under ``.codenib/doc-updates/``.
 
+Documents also break on their own, as the code moves under them. CodeNib
+checks the repository's documents against the checkout (``doc_grounding``,
+which reports only a reference that certainly points at nothing: a path that
+names no file, a member its file never mentions, a link to a missing file).
+A document with such references gets a proposal of the same kind, from source
+``docs``: the agent reads the code the references meant and corrects them,
+nothing else, and the person reviews the edits as any others.
+
 What lasts is what recurs. Before the agent reads a thread, CodeNib's session
 memory (``codenib.memory``) finds the repository's other Claude Code and Codex
 sessions on the code the thread touched, ranked by the rare code they share
@@ -26,6 +34,7 @@ the same lesson came up again (``seen_in``), and the review shows them.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import logging
 import os
@@ -473,25 +482,81 @@ def _diff(path: str, before: str, after: str) -> str:
 
 _TICKED = re.compile(r"`([^`\n]{2,80})`")
 _IDENT = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]{2,}(?:\(\))?\Z")
-_PATHLIKE = re.compile(
-    r"\A[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+/?\Z|\A[A-Za-z0-9_-]+\.[a-z]{1,5}\Z"
-)
+
+
+def repository_files(repo: Path) -> List[str]:
+    """The checkout's files as git sees them: tracked and still on disk, and
+    untracked but not ignored. A bundle or build output git ignores is not
+    the repository."""
+
+    from .doc_grounding import walk_files
+
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(repo), "ls-files", "-co", "--exclude-standard", "-z"],
+            capture_output=True,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return walk_files(repo)
+    files = listed.stdout.decode("utf-8", "replace").split("\0")
+    # The index still lists a file deleted but not yet removed with git.
+    return [f for f in dict.fromkeys(files) if f and (repo / f).exists()]
+
+
+def doc_grounder(repo: Path) -> Any:
+    """A ``DocGrounder`` over the checkout as it is now (see ``doc_grounding``):
+    it ties what a document names to the code and reports only references
+    that certainly point at nothing."""
+
+    from .doc_grounding import (
+        DocGrounder,
+        read_repository_file,
+        repository_file_exists,
+    )
+    from .repo_docs import mkdocs_site
+
+    nav, generated = mkdocs_site(repo)
+    return DocGrounder(
+        repository_files(repo),
+        read_file=read_repository_file(repo),
+        file_exists=repository_file_exists(repo),
+        nav_paths=nav,
+        generated_docs=generated,
+        repo_dir=str(repo),
+    )
+
+
+def _broken(grounding: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [b for section in grounding.get("sections") or () for b in section["broken"]]
+
+
+def new_breakage(grounder: Any, path: str, before: str, after: str) -> List[str]:
+    """References in ``after`` that point at nothing and did not in ``before``:
+    paths, links and members an edit names that the checkout lacks."""
+
+    had = {(b["kind"], b["text"]) for b in _broken(grounder.ground(path, before))}
+    return list(
+        dict.fromkeys(
+            b["text"]
+            for b in _broken(grounder.ground(path, after))
+            if (b["kind"], b["text"]) not in had
+        )
+    )
 
 
 def missing_names(repo: Path, new: str, old: str = "") -> List[str]:
-    """Names and paths the new passage puts in backticks that this checkout
-    does not have: what the agent took from the thread without checking."""
+    """Bare names the new passage puts in backticks that no tracked file of
+    this checkout contains: what the agent took from a thread without
+    checking. (Paths, links and members are ``new_breakage``'s.)"""
 
     missing = []
     for token in dict.fromkeys(_TICKED.findall(new)):
         if f"`{token}`" in old:
             continue
-        if _PATHLIKE.match(token):
-            # A path the docs name relative to the repository or a folder.
-            if (repo / token).exists() or any(repo.glob(f"**/{token}")):
-                continue
-            missing.append(token)
-        elif _IDENT.match(token):
+        if _IDENT.match(token):
             name = token[:-2] if token.endswith("()") else token
             try:
                 found = subprocess.run(
@@ -519,6 +584,7 @@ def check_updates(
     was shown, by id; an update keeps those it says the lesson recurs in."""
 
     shown = shown or {}
+    grounder: Any = None
 
     edits: List[Dict[str, Any]] = []
     dropped: List[Dict[str, Any]] = []
@@ -576,6 +642,13 @@ def check_updates(
             drop("it changes nothing")
             continue
         texts[rel] = after
+        if grounder is None:
+            grounder = doc_grounder(repo)
+        try:
+            broken = new_breakage(grounder, rel, before, after)
+        except Exception:  # noqa: BLE001 - the edit is shown unchecked
+            log.exception("could not check the references in %s", rel)
+            broken = []
         edits.append(
             {
                 **base,
@@ -583,7 +656,9 @@ def check_updates(
                 "old": passage,
                 "new": new,
                 "creates": not path.exists() and not before,
-                "unverified": missing_names(repo, new, passage),
+                "unverified": list(
+                    dict.fromkeys([*missing_names(repo, new, passage), *broken])
+                ),
                 "diff": _diff(rel, before, after),
             }
         )
@@ -766,6 +841,235 @@ def finish(
     store.save(proposal)
     store.note_thread(thread.key, status=proposal["status"])
     return proposal
+
+
+# --- References in a document that no longer hold ---------------------------
+
+_FIX_SYSTEM = """\
+You fix a repository's own document where the code moved under it. You are \
+given the document and its references that no longer hold, each found by \
+checking the document against the repository: a path that names no file, a \
+member its file does not define, a link to a missing file.
+
+For each one, find what it refers to now (moved, renamed, merged into \
+something else, or removed) and correct the passage to match the code. When \
+the thing is gone, reword or drop the sentence so it says what the code does \
+now. Change nothing else: no rewording beyond the fix, no new content; keep \
+the document's language, tone and format. A reference that is a placeholder \
+or a made-up example, not meant to name real code, stays as it is: say so in \
+the summary.
+
+Each update replaces `old`, a passage copied exactly from the document and \
+found only once in it, with `new`; `kind` is "convention", `evidence` names \
+the reference it fixes, `anchors` the files it now points at, `seen_in` is \
+empty. {verify}"""
+
+#: Lines of the document shown around each broken reference.
+FIX_CONTEXT_LINES = 12
+MAX_FIX_DOC_CHARS = 30_000
+
+
+def doc_fix_key(path: str) -> str:
+    return f"docs:{path}"
+
+
+def broken_docs(repo: Path) -> List[Dict[str, Any]]:
+    """The repository's documents with references that no longer hold:
+    ``{"path", "title", "hash", "broken": [...]}``, as ``doc_grounding``
+    reports them."""
+
+    from .doc_grounding import read_repository_file
+
+    grounder = doc_grounder(repo)
+    read = read_repository_file(repo)
+    found = []
+    for doc in find_docs(repo):
+        if doc.source != "repository":
+            continue
+        text = read(doc.path)
+        if text is None:
+            continue
+        grounding = grounder.ground(doc.path, text, doc_id=doc.id)
+        broken = _broken(grounding)
+        if broken:
+            found.append(
+                {
+                    "path": doc.path,
+                    "title": doc.title,
+                    # The text as it reads and what is broken in it: the
+                    # same text breaks anew when the code moves again.
+                    "hash": hashlib.sha256(
+                        json.dumps(
+                            [grounding.get("hash"), sorted(b["text"] for b in broken)]
+                        ).encode()
+                    ).hexdigest()[:16],
+                    "broken": [
+                        {
+                            key: b.get(key)
+                            for key in ("kind", "text", "reason", "doc_line", "section")
+                        }
+                        for b in broken
+                    ],
+                }
+            )
+    return found
+
+
+def begin_fix(store: ProposalStore, doc: Dict[str, Any], agent: str) -> Dict[str, Any]:
+    """A proposal waiting for the agent to fix ``doc``'s broken references."""
+
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    key = doc_fix_key(doc["path"])
+    proposal = {
+        "id": uuid.uuid4().hex[:20],
+        "thread": {
+            "key": key,
+            "source": "docs",
+            "id": doc["path"],
+            "title": doc["path"],
+            "started": now,
+            "updated": now,
+            "requests": 0,
+            "from_request": 0,
+        },
+        "agent": agent,
+        "status": "working",
+        "created": time.time(),
+        "broken": doc["broken"],
+        "doc_hash": doc.get("hash"),
+        "edits": [],
+        "dropped": [],
+    }
+    store.save(proposal)
+    store.note_thread(
+        key, proposal=proposal["id"], status="working", hash=doc.get("hash")
+    )
+    return proposal
+
+
+def _near(files: Sequence[str], text: str) -> List[str]:
+    """Files whose names come close to a path that names none."""
+
+    name = PurePosixPath(text.split("#")[0].split(":")[0]).name
+    if not name:
+        return []
+    by_name: Dict[str, List[str]] = {}
+    for f in files:
+        by_name.setdefault(PurePosixPath(f).name, []).append(f)
+    close = difflib.get_close_matches(name, list(by_name), n=3, cutoff=0.75)
+    return [f for n in close for f in by_name[n]][:5]
+
+
+def build_fix_prompt(repo: Path, doc: Dict[str, Any], text: str) -> str:
+    lines = text.split("\n")
+    if len(text) <= MAX_FIX_DOC_CHARS:
+        shown = range(len(lines))
+    else:
+        keep: set = set()
+        for b in doc["broken"]:
+            at = int(b.get("doc_line") or 1) - 1
+            keep.update(range(max(0, at - FIX_CONTEXT_LINES), at + FIX_CONTEXT_LINES))
+        shown = sorted(i for i in keep if i < len(lines))
+    body = []
+    last = -1
+    for i in shown:
+        if last >= 0 and i != last + 1:
+            body.append("   ...")
+        body.append(f"{i + 1:>5}  {lines[i]}")
+        last = i
+    files = repository_files(repo)
+    refs = []
+    for b in doc["broken"]:
+        line = (
+            f"- line {b.get('doc_line')}: `{b.get('text')}` "
+            f"({b.get('kind')}): {b.get('reason')}"
+        )
+        if b.get("kind") in ("path", "link"):
+            near = _near(files, str(b.get("text") or ""))
+            if near:
+                line += "; files with close names: " + ", ".join(near)
+        refs.append(line)
+    return (
+        f"The document `{doc['path']}` (line numbers are for reference, not part "
+        "of the text):\n\n" + "\n".join(body) + "\n\nIts references that no "
+        "longer hold:\n" + "\n".join(refs) + "\n\nPropose the updates that fix "
+        "them, or none."
+    )
+
+
+def finish_fix(
+    store: ProposalStore,
+    proposal: Dict[str, Any],
+    ask: Optional[Ask] = None,
+) -> Dict[str, Any]:
+    """Have the agent fix the document's broken references; keep the edits to
+    that document that apply, and say which references still do not hold."""
+
+    from .doc_grounding import read_repository_file
+
+    ask = ask or ask_agent
+    repo = store.repo
+    agent = proposal["agent"]
+    path = proposal["thread"]["id"]
+    doc = {"path": path, "broken": proposal.get("broken") or []}
+    try:
+        text = read_repository_file(repo)(path)
+        if text is None:
+            raise RuntimeError(f"{path} is not in the checkout any more")
+        system = _FIX_SYSTEM.format(
+            verify=_VERIFY_WITH_TOOLS if agent != "codex" else _VERIFY_WITHOUT_TOOLS
+        )
+        answer = ask(agent, system, build_fix_prompt(repo, doc, text), repo)
+        updates = [u for u in answer.get("updates") or [] if isinstance(u, dict)]
+
+        def target(update: Dict[str, Any]) -> str:
+            try:
+                return doc_file(repo, update.get("path"))[0]
+            except ValueError:
+                return ""
+
+        edits, dropped = check_updates(repo, [u for u in updates if target(u) == path])
+        dropped += [
+            {
+                "path": str(u.get("path") or ""),
+                "reason": "a fix edits only the document it fixes",
+            }
+            for u in updates
+            if target(u) != path
+        ]
+        after = text
+        for edit in edits:
+            after = _splice(after, edit["old"], edit["new"])
+        still = _broken(doc_grounder(repo).ground(path, after)) if edits else []
+        proposal.update(
+            status="needs_review" if edits else "nothing",
+            summary=str(answer.get("summary") or "").strip()[:600],
+            edits=edits,
+            dropped=dropped,
+            still_broken=[
+                {k: b.get(k) for k in ("kind", "text", "reason", "doc_line")}
+                for b in still
+            ],
+        )
+    except Exception as exc:  # noqa: BLE001 - the proposal says why
+        proposal.update(status="failed", error=str(exc)[:500] or exc.__class__.__name__)
+    proposal["finished"] = time.time()
+    store.save(proposal)
+    store.note_thread(proposal["thread"]["key"], status=proposal["status"])
+    return proposal
+
+
+def next_doc_fix(
+    store: ProposalStore, docs: Sequence[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """The first broken document not yet proposed for as it reads now."""
+
+    seen = store.ledger().get("threads") or {}
+    for doc in docs:
+        entry = seen.get(doc_fix_key(doc["path"])) or {}
+        if entry.get("hash") != doc.get("hash"):
+            return doc
+    return None
 
 
 def decide(

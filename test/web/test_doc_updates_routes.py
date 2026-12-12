@@ -235,3 +235,74 @@ def test_a_failed_read_can_be_tried_again_from_where_it_began(
     assert made.json()["thread"]["from_request"] == 1
     _settle(client)
     assert "Earlier requests in this thread (already read)" in agent[-1]
+
+
+def _broken_readme(repo: Path) -> None:
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "caches.py").write_text("def warm():\n    return 1\n")
+    (repo / "README.md").write_text("# Demo\n\nThe cache lives in `pkg/cache.py`.\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+
+
+def _fixing_agent(monkeypatch: pytest.MonkeyPatch) -> list:
+    asked: list = []
+
+    def ask(agent_id, system, prompt, where):
+        asked.append(prompt)
+        return {
+            "summary": "The cache moved.",
+            "updates": [
+                {
+                    "path": "README.md",
+                    "kind": "convention",
+                    "why": "The path moved.",
+                    "evidence": "pkg/cache.py",
+                    "old": "`pkg/cache.py`",
+                    "new": "`pkg/caches.py`",
+                    "anchors": ["pkg/caches.py"],
+                    "seen_in": [],
+                }
+            ],
+        }
+
+    monkeypatch.setattr(core, "ask_agent", ask)
+    return asked
+
+
+def test_with_no_thread_to_read_a_broken_document_is_fixed_once(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = _fixing_agent(monkeypatch)
+    _broken_readme(repo)
+    client.get("/api/repos/r/doc-updates")
+    body = _settle(client)
+    for _ in range(200):  # the check runs in the background
+        if body["proposals"]:
+            break
+        time.sleep(0.02)
+        body = _settle(client)
+    [fix] = body["proposals"]
+    assert fix["thread"]["source"] == "docs"
+    assert fix["thread"]["key"] == "docs:README.md"
+    assert fix["status"] == "needs_review"
+    assert [b["text"] for b in fix["broken"]] == ["pkg/cache.py"]
+    assert "`pkg/cache.py` (path)" in asked[0]
+    # Checked again later, the same document as it reads now is not.
+    monkeypatch.setattr(web_docs, "_docs_checked", {})
+    client.get("/api/repos/r/doc-updates")
+    time.sleep(0.3)
+    assert len(_settle(client)["proposals"]) == 1
+
+
+def test_a_document_can_be_fixed_on_request(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixing_agent(monkeypatch)
+    client.post("/api/repos/r/doc-updates/watch", json={"on": False})
+    missing = client.post("/api/repos/r/doc-updates", json={"thread": "docs:README.md"})
+    assert missing.status_code == 404  # nothing broken yet
+    _broken_readme(repo)
+    started = client.post("/api/repos/r/doc-updates", json={"thread": "docs:README.md"})
+    assert started.status_code == 200
+    [fix] = _settle(client)["proposals"]
+    assert fix["edits"][0]["new"] == "`pkg/caches.py`"

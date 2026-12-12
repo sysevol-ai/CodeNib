@@ -306,10 +306,11 @@ export interface DocEdit {
 }
 
 /** A finished work thread on the repository: a CodeNib task, or a Claude
- *  Code or Codex session. */
+ *  Code or Codex session. A proposal from source "docs" is no thread: it fixes
+ *  one document whose references to code no longer hold. */
 export interface DocThread {
   key: string;
-  source: "codenib" | "claude-code" | "codex";
+  source: "codenib" | "claude-code" | "codex" | "docs";
   id: string;
   title: string;
   started: string;
@@ -335,6 +336,18 @@ export interface DocUpdate {
   dropped: (Omit<DocEdit, "old" | "new" | "diff"> & { reason: string })[];
   applied?: number[];
   written?: string[];
+  /** A "docs" proposal: the references it fixes, and those its edits leave
+   *  still pointing at nothing. */
+  broken?: DocRef[];
+  still_broken?: DocRef[];
+}
+
+export interface DocRef {
+  kind: DocBreak["kind"];
+  text: string;
+  reason: string;
+  doc_line?: number;
+  section?: string;
 }
 
 export interface DocUpdates {
@@ -345,7 +358,13 @@ export interface DocUpdates {
 }
 
 export function threadSource(source: DocThread["source"]): string {
-  return source === "codenib" ? "CodeNib task" : source === "codex" ? "Codex" : "Claude Code";
+  return source === "codenib"
+    ? "CodeNib task"
+    : source === "codex"
+      ? "Codex"
+      : source === "docs"
+        ? "Doc check"
+        : "Claude Code";
 }
 
 /** The local Wiki following the working tree: re-indexing after a change,
