@@ -1,0 +1,183 @@
+import { Check, FileText, X } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { message } from "@/lib/backend";
+import { agentName, ago, threadSource, type DocEdit } from "@/lib/model";
+import { repoPath, useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { StatusMark } from "./StatusMark";
+
+const KIND: Record<DocEdit["kind"], string> = {
+  decision: "Decision",
+  gotcha: "Gotcha",
+  convention: "Convention",
+  "dead-end": "Dead end",
+};
+
+/** A unified diff as rows: file headers dropped, hunk headers kept. */
+function DiffRows({ diff }: { diff: string }) {
+  const lines = diff.split("\n").filter((l) => l && !l.startsWith("--- ") && !l.startsWith("+++ "));
+  return (
+    <pre className="diff">
+      <code>
+        {lines.map((line, i) => {
+          const sign = line[0];
+          const meta = line.startsWith("@@");
+          return (
+            <span
+              key={i}
+              className={cn("diff-row", meta && "is-meta", sign === "+" && "is-add", sign === "-" && "is-del")}
+            >
+              <span className="diff-n" aria-hidden="true" />
+              <span className="diff-sign" aria-hidden="true">
+                {meta || sign === " " ? "" : sign}
+              </span>
+              <span className="diff-t">{meta ? line : line.slice(1)}</span>
+            </span>
+          );
+        })}
+      </code>
+    </pre>
+  );
+}
+
+/** What a finished thread taught, as edits to the repository's own docs:
+ *  each with why it matters and where the thread shows it, to keep or drop. */
+export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
+  const { data, call, refreshNotes, reload } = useStore();
+  const d = data[repo];
+  const update = d?.docUpdates?.proposals.find((p) => p.id === id);
+  const [skipped, setSkipped] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
+  if (!update) return <p className="view-sub">This proposal is no longer here.</p>;
+  const who = agentName(update.agent);
+  const waiting = update.status === "needs_review";
+  const kept = update.edits.map((_, i) => i).filter((i) => !skipped.has(i));
+  const files = [...new Set(kept.map((i) => update.edits[i].path))];
+
+  const decide = async (decision: "accept" | "reject") => {
+    const path = repoPath(d, `/doc-updates/${update.id}/${decision}`);
+    if (!path) return;
+    setBusy(true);
+    try {
+      await call(repo, "POST", path, decision === "accept" ? { edits: kept } : undefined);
+      await refreshNotes(repo);
+      if (decision === "accept") {
+        await reload(repo);
+        toast(`Updated ${files.length === 1 ? files[0] : `${files.length} files`}. Commit it with your work.`);
+      } else {
+        toast("Discarded. No file changed.");
+      }
+    } catch (error) {
+      toast.error(message(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const need = waiting
+    ? "needs"
+    : update.status === "working"
+      ? "working"
+      : update.status === "failed"
+        ? "failed"
+        : "done";
+  return (
+    <div className="view revision doc-update">
+      <div className="note-who">
+        <StatusMark status={need} />
+        {threadSource(update.thread.source)} · {update.thread.requests}{" "}
+        {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+      </div>
+      <h1 className="view-title">
+        What this thread taught. <span className="two-tone">{update.thread.title}</span>
+      </h1>
+      {update.status === "working" && (
+        <p className="view-sub">
+          <StatusMark status="working" /> {who} is reading the thread and the docs it touches…
+        </p>
+      )}
+      {update.status === "failed" && <p className="add-warn">{update.error || `${who} could not finish.`}</p>}
+      {update.summary && <p className="view-sub">{update.summary}</p>}
+      {update.status === "nothing" && (
+        <p className="view-sub">Nothing here the docs need: no edit proposed.</p>
+      )}
+
+      {update.edits.map((edit, i) => {
+        const done = update.status === "applied" && update.applied?.includes(i);
+        return (
+          <section key={i} className={cn("doc-edit", skipped.has(i) && "is-skipped")}>
+            <header className="doc-edit-head">
+              {waiting && (
+                <Checkbox
+                  checked={!skipped.has(i)}
+                  aria-label={`Keep the edit to ${edit.path}`}
+                  onCheckedChange={(on) =>
+                    setSkipped((s) => {
+                      const next = new Set(s);
+                      if (on) next.delete(i);
+                      else next.add(i);
+                      return next;
+                    })
+                  }
+                />
+              )}
+              <span className="doc-edit-kind" data-kind={edit.kind}>
+                {KIND[edit.kind]}
+              </span>
+              <FileText aria-hidden="true" />
+              <span className="doc-edit-path">{edit.path}</span>
+              {edit.creates && <span className="doc-edit-new">new file</span>}
+              {done && <span className="hunk-done">Applied</span>}
+            </header>
+            <p className="doc-edit-why">{edit.why}</p>
+            {(edit.unverified?.length ?? 0) > 0 && (
+              <p className="add-warn">
+                Not found in this checkout: {edit.unverified!.map((n) => `\`${n}\``).join(", ")}. The agent may have
+                taken {edit.unverified!.length === 1 ? "it" : "them"} from the thread without checking the code.
+              </p>
+            )}
+            {edit.evidence && <blockquote className="revision-comment doc-edit-evidence">{edit.evidence}</blockquote>}
+            <DiffRows diff={edit.diff} />
+          </section>
+        );
+      })}
+
+      {update.dropped.length > 0 && (
+        <details className="doc-dropped">
+          <summary>
+            {update.dropped.length} more {update.dropped.length === 1 ? "idea" : "ideas"} left out
+          </summary>
+          <ul>
+            {update.dropped.map((d, i) => (
+              <li key={i}>
+                <code>{d.path || "?"}</code>: {d.why || d.kind} <span className="muted">({d.reason})</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {waiting && (
+        <div className="walk-nav">
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void decide("reject")}>
+            <X />
+            Discard
+          </Button>
+          <Button size="sm" disabled={busy || kept.length === 0} onClick={() => void decide("accept")}>
+            <Check />
+            {kept.length === update.edits.length
+              ? `Write ${kept.length === 1 ? "it" : `all ${kept.length}`} to the docs`
+              : `Write ${kept.length} of ${update.edits.length} to the docs`}
+          </Button>
+        </div>
+      )}
+      {update.status === "applied" && (
+        <p className="view-sub">Written to {(update.written ?? []).join(", ")}. Not committed: it is in your working tree.</p>
+      )}
+      {update.status === "rejected" && <p className="view-sub">Discarded. No file changed.</p>}
+    </div>
+  );
+}

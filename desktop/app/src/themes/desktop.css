@@ -5175,3 +5175,115 @@ mark.match {
   color: var(--ink);
   font-size: 22px;
 }
+
+/* ---------- doc updates proposed from finished threads ---------- */
+.inbox-head-aside {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--muted-ink);
+}
+
+.inbox-group-head:has(.inbox-head-aside) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inbox-empty {
+  margin: 2px 0 8px;
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.inbox-more > summary {
+  cursor: pointer;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.doc-edit {
+  max-width: 1040px;
+  margin: 18px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.doc-edit.is-skipped {
+  opacity: 0.5;
+}
+
+.doc-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.doc-edit-head > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.doc-edit-kind {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: color-mix(in oklab, var(--ink-2) 12%, var(--sheet));
+  color: var(--ink-2);
+}
+
+.doc-edit-kind[data-kind="gotcha"],
+.doc-edit-kind[data-kind="dead-end"] {
+  background: color-mix(in oklab, #e0a800 22%, var(--sheet));
+}
+
+.doc-edit-path {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.doc-edit-new {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.doc-edit-why {
+  margin: 8px 0;
+  font-size: 14.5px;
+  line-height: 22px;
+  color: var(--ink);
+}
+
+.doc-edit-evidence {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 21px;
+  white-space: pre-wrap;
+}
+
+.doc-edit .diff .diff-t {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-dropped {
+  max-width: 1040px;
+  margin: 10px 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.doc-dropped summary {
+  cursor: pointer;
+}

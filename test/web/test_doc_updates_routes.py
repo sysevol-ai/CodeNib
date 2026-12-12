@@ -1,0 +1,192 @@
+# SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""The Inbox reads finished threads and writes the doc edits a person keeps."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codenib.web import annotations as routes
+from codenib.web import app as web_app
+from codenib.web import doc_updates as web_docs
+from codenib.wiki import doc_updates as core
+from codenib.wiki import trajectories
+
+TOKEN = "doc-updates-session-key"
+RULES = "# Rules\n\n- Run `make test` before you push.\n"
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    path = tmp_path / "repo"
+    path.mkdir()
+    subprocess.run(
+        ["git", "-C", str(path), "-c", "maintenance.auto=false", "init", "-q"],
+        check=True,
+    )
+    (path / "CLAUDE.md").write_text(RULES)
+    monkeypatch.setattr(
+        routes,
+        "_access",
+        routes.RepoAccess(
+            repo=lambda repo_id: (path, "t/x"),
+            page=lambda repo_id, page_id: None,
+            pages=lambda repo_id: [],
+        ),
+    )
+    monkeypatch.setenv(routes.TOKEN_ENV, TOKEN)
+    monkeypatch.setattr(core, "default_agent", lambda: "claude-code")
+    return path
+
+
+@pytest.fixture
+def client(repo: Path) -> TestClient:
+    return TestClient(
+        web_app.app,
+        base_url="http://127.0.0.1:8000",
+        headers={"X-CodeNib-Session": TOKEN},
+    )
+
+
+@pytest.fixture
+def agent(monkeypatch: pytest.MonkeyPatch) -> list:
+    prompts: list = []
+
+    def ask(agent_id, system, prompt, where):
+        prompts.append(prompt)
+        return {
+            "updates": [
+                {
+                    "path": "CLAUDE.md",
+                    "kind": "convention",
+                    "why": "CI runs the same target.",
+                    "evidence": "person: run make test first",
+                    "old": "- Run `make test` before you push.",
+                    "new": "- Run `make test` before you push; CI runs it too.",
+                    "anchors": ["Makefile"],
+                }
+            ],
+            "summary": "A rule about tests.",
+        }
+
+    monkeypatch.setattr(core, "ask_agent", ask)
+    return prompts
+
+
+def _session(repo: Path, name: str, ended: float, requests: int = 1) -> None:
+    folder = (
+        Path(os.environ["CLAUDE_CONFIG_DIR"])
+        / "projects"
+        / trajectories.claude_slug(repo.resolve())
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ended))
+    lines = [
+        {
+            "type": "user",
+            "timestamp": stamp,
+            "origin": {"kind": "human"},
+            "message": {"content": f"request {n}: always run make test first"},
+        }
+        for n in range(requests)
+    ]
+    path = folder / f"{name}.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in lines))
+    os.utime(path, (ended, ended))
+
+
+def _settle(client: TestClient) -> dict:
+    for _ in range(200):
+        body = client.get("/api/repos/r/doc-updates", params={"watch": 0}).json()
+        if not any(p["status"] == "working" for p in body["proposals"]):
+            return body
+        time.sleep(0.02)
+    raise AssertionError("the thread was never read")
+
+
+def test_threads_that_ended_before_watching_began_wait_for_the_person(
+    client: TestClient, repo: Path, agent: list
+) -> None:
+    _session(repo, "old", time.time() - 3 * 3600)
+    body = client.get("/api/repos/r/doc-updates").json()
+    assert body["watching"] is True
+    assert body["proposals"] == []
+    assert [t["state"] for t in body["threads"]] == ["new"]
+    assert agent == []
+
+    started = client.post(
+        "/api/repos/r/doc-updates", json={"thread": "claude-code:old"}
+    )
+    assert started.status_code == 200
+    body = _settle(client)
+    [proposal] = body["proposals"]
+    assert proposal["status"] == "needs_review"
+    assert "always run make test first" in agent[0]
+
+    accepted = client.post(
+        f"/api/repos/r/doc-updates/{proposal['id']}/accept", json={"edits": [0]}
+    )
+    assert accepted.status_code == 200
+    assert "CI runs it too" in (repo / "CLAUDE.md").read_text()
+    assert _settle(client)["threads"][0]["state"] == "applied"
+
+
+def test_a_quiet_session_is_read_on_its_own_once(
+    client: TestClient, repo: Path, agent: list
+) -> None:
+    client.get("/api/repos/r/doc-updates")  # watching begins
+    store = core.ProposalStore(repo)
+    ledger = store.ledger()
+    ledger["since"] = time.time() - 4 * 3600
+    store.save_ledger(ledger)
+
+    _session(repo, "busy", time.time())  # still going
+    _session(repo, "quiet", time.time() - web_docs.IDLE_SECONDS - 60)
+    client.get("/api/repos/r/doc-updates")
+    body = _settle(client)
+    assert [p["thread"]["key"] for p in body["proposals"]] == ["claude-code:quiet"]
+    states = {t["key"]: t["state"] for t in body["threads"]}
+    assert states == {"claude-code:busy": "new", "claude-code:quiet": "needs_review"}
+
+    client.get("/api/repos/r/doc-updates")
+    assert len(_settle(client)["proposals"]) == 1  # not read twice
+
+    # It went on for two more requests and fell quiet again: read the rest.
+    _session(repo, "quiet", time.time() - web_docs.IDLE_SECONDS - 30, requests=3)
+    client.get("/api/repos/r/doc-updates")
+    body = _settle(client)
+    assert len(body["proposals"]) == 2
+    assert body["proposals"][0]["thread"]["from_request"] == 1
+    assert "Earlier requests in this thread (already read)" in agent[-1]
+
+
+def test_watching_can_be_turned_off(
+    client: TestClient, repo: Path, agent: list
+) -> None:
+    client.get("/api/repos/r/doc-updates")
+    assert client.post("/api/repos/r/doc-updates/watch", json={"on": False}).json() == {
+        "watching": False
+    }
+    store = core.ProposalStore(repo)
+    ledger = store.ledger()
+    ledger["since"] = 0
+    store.save_ledger(ledger)
+    _session(repo, "quiet", time.time() - web_docs.IDLE_SECONDS - 60)
+    body = client.get("/api/repos/r/doc-updates").json()
+    assert body["watching"] is False and body["proposals"] == []
+
+
+def test_doc_updates_need_the_session_key(repo: Path) -> None:
+    bare = TestClient(web_app.app, base_url="http://127.0.0.1:8000")
+    assert bare.get("/api/repos/r/doc-updates").status_code == 403
