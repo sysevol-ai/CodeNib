@@ -40,6 +40,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
+import { askAgent, talkTo, useAgent } from "@/lib/agent";
 import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
@@ -158,7 +159,18 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const d = data[repo.path];
   const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
   const all = live ?? d?.recent ?? [];
-  const current = view.kind === "task" && view.repo === repo.path ? view.task : null;
+  const agent = useAgent();
+  const inRepo = "repo" in view && view.repo === repo.path;
+  // The task open whole, or the conversation open beside the view.
+  const current =
+    view.kind === "task" && inRepo ? view.task : agent.open && inRepo ? (agent.talks[repo.path] ?? null) : null;
+  // A task is a conversation: it opens beside what is on screen, in this
+  // repository. Only a review of its change takes the whole window.
+  const talk = (task: string) => {
+    talkTo(repo.path, task);
+    askAgent();
+    if (!inRepo || view.kind === "task") go({ kind: "page", repo: repo.path, page: "" });
+  };
   const [marks, change] = useThreadMarks(repo.path);
   const tags = tagsIn(marks);
   const [tagging, setTagging] = useState<RecentThread | null>(null);
@@ -232,7 +244,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
                   isActive={current === t.id}
-                  onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
+                  onClick={() => talk(t.id)}
                   className="sb-task"
                   data-task={t.id}
                   data-repo={repo.path}

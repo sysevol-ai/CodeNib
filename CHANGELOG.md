@@ -40,6 +40,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   rewrote; a worktree's banner lists the agent sessions that ran in it, with
   the changed files each named. The records come from repository memory on the
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
+- Code in the Mac app can be read by its names: hovering one shows its
+  signature and docstring, ⌘-click goes to its definition, and a list shows
+  where it is used, in the editor too. Names are found by position in CodeNib's
+  own index rather than by a search for the word. Each worktree and branch is
+  answered from its own code: the files that differ are checked again in the
+  background. A language with no index is matched by name, and says so.
 - The Mac app has an opt-in usage log (Accounts, then Usage log): per-day
   counts of the kinds of views opened and actions taken, limited to a fixed
   list of event names, kept in the app's settings folder and never sent
@@ -76,9 +82,22 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - The Wiki, the Wikis it publishes and the documentation site are dark only.
   The theme button is gone, and a light theme chosen before no longer applies.
+- The Mac app is dark only; *Toggle Light/Dark* is gone.
+- The Mac app's editor colours imported names, classes, modules and constants,
+  from CodeNib's index where it knows them. It no longer offers to open a file
+  in VS Code or Cursor.
+- In the Mac app's path bar a file's path is one line, ending with the class
+  and function the cursor is in; the list of its symbols follows the mouse and
+  scrolling. Hovering a Python class shows its fields.
+- A task in the Mac app's sidebar opens its conversation in the agent panel,
+  beside the page, instead of taking the whole window.
 
 ### Fixed
 
+- A file's history in the Mac app lists the commits that changed it however
+  old they are; it looked only at the newest 200 commits of the repository.
+- The graph of a repository in several languages keeps the positions each
+  language's index recorded, so going to a definition is exact there too.
 - The Mac app's folder field for a repository on a host lists the host's
   folders as you type, starting at your home folder there, and marks git
   checkouts; it was a bare text box with an example path. Text fields no

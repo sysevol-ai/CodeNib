@@ -11,6 +11,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type AgentStatus, type WriterId } from "@/lib/backend";
+import { askAgent, showOnScreen } from "@/lib/agent";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
 import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
@@ -26,9 +27,9 @@ import { StepList, useTaskEvents } from "./TaskPane";
 
 export type Kind = "ask" | "change" | "note" | "revise";
 
-const KIND: Record<Kind, { api: "question" | "change" | "note" | "revise"; placeholder: string; send: string }> = {
+const KIND: Record<Kind, { api: "request" | "change" | "note" | "revise"; placeholder: string; send: string }> = {
   revise: { api: "revise", placeholder: "What should this passage say better?", send: "Improve" },
-  ask: { api: "question", placeholder: "Ask about this", send: "Ask" },
+  ask: { api: "request", placeholder: "Ask, or say what to change", send: "Send" },
   change: { api: "change", placeholder: "Describe the change you want", send: "Request change" },
   note: { api: "note", placeholder: "Write a note that every later task on this page reads", send: "Save note" },
 };
@@ -76,11 +77,19 @@ export function useAnnotate(repo: string, at = "") {
         setAccountsOpen(true);
         throw new Error(problem);
       }
-      const created = await call<Annotation>(repo, "POST", `${base}/annotations`, {
-        kind: KIND[kind].api,
-        text,
-        on: at && !on.at ? { ...on, at } : on,
-        reply_to: replyTo ?? null,
+      const save = (as: string) =>
+        call<Annotation>(repo, "POST", `${base}/annotations`, {
+          kind: as,
+          text,
+          on: at && !on.at ? { ...on, at } : on,
+          reply_to: replyTo ?? null,
+        });
+      const api = KIND[kind].api;
+      // A CodeNib on a host may be older than this window and not know a
+      // request; it takes a change, whose agent may still change nothing.
+      const created = await save(api).catch((e) => {
+        if (api === "request" && /literal_error|\b422\b|Input should be/.test(String(e))) return save("change");
+        throw e;
       });
       if (kind !== "note") {
         const task = await call<Task & { routed?: boolean }>(repo, "POST", `${base}/tasks`, {
@@ -88,13 +97,14 @@ export function useAnnotate(repo: string, at = "") {
           agent,
           model: taskModel(agent),
           effort: taskEffort(agent),
-          mode: KIND[kind].api === "change" ? taskMode() : "",
+          mode: api === "note" ? "" : taskMode(),
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,
           // so there is one branch to review instead of two to merge.
           toast(`Added to the open change it is near; ${agentName(task.agent)} continues in the same worktree.`);
         }
+        created.task = task.id;
       }
       await refreshNotes(repo);
       return created;
@@ -177,7 +187,7 @@ export function Composer({
               })}
             </span>
           )}
-          {kind !== "note" && <ModelPick agent={agent} change={KIND[kind].api === "change"} />}
+          {kind !== "note" && <ModelPick agent={agent} change={kind !== "revise"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>
@@ -215,7 +225,7 @@ function Block({
       data-block={index}
       onKeyDown={(e) => {
         if (!open) return;
-        const kind = ({ "1": "ask", "2": "change", "3": "note" } as Record<string, Kind>)[e.key];
+        const kind = ({ "1": "ask", "2": "note" } as Record<string, Kind>)[e.key];
         if (kind) {
           e.preventDefault();
           setOpen(false);
@@ -225,7 +235,7 @@ function Block({
     >
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <button type="button" className="block-handle" aria-label={`Ask, change or note on ${label}`}>
+          <button type="button" className="block-handle" aria-label={`Ask or note on ${label}`}>
             <GripVertical />
           </button>
         </DropdownMenuTrigger>
@@ -239,18 +249,13 @@ function Block({
         >
           <DropdownMenuItem onSelect={() => onCompose("ask")}>
             <MessageCircleQuestion />
-            Ask about this
+            Ask
             <Kbd className="ml-auto">1</Kbd>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onCompose("change")}>
-            <PencilLine />
-            Request a change
-            <Kbd className="ml-auto">2</Kbd>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onCompose("note")}>
             <StickyNote />
             Leave a note
-            <Kbd className="ml-auto">3</Kbd>
+            <Kbd className="ml-auto">2</Kbd>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -268,7 +273,7 @@ export interface Thread {
 
 function threadsFor(annotations: Annotation[], tasks: Task[], page: string): Thread[] {
   const roots = annotations.filter(
-    (a) => !a.reply_to && a.on.page === page && ["question", "change", "note"].includes(a.kind) && a.status !== "resolved",
+    (a) => !a.reply_to && a.on.page === page && ["question", "change", "request", "note"].includes(a.kind) && a.status !== "resolved",
   );
   return threadsOf(roots, annotations, tasks);
 }
@@ -299,7 +304,7 @@ export function threadsOf(roots: Annotation[], annotations: Annotation[], tasks:
 function whoLine(a: Annotation): string {
   const when = ago(a.created);
   const draft = a.status === "draft" ? " · not sent" : "";
-  if (a.kind === "question") return `${a.reply_to ? "You asked again" : "You asked"} · ${when}${draft}`;
+  if (a.kind === "question" || a.kind === "request") return `${a.reply_to ? "You asked again" : "You asked"} · ${when}${draft}`;
   if (a.kind === "change") return `You asked for a change · ${when}${draft}`;
   return `You left a note · ${when}`;
 }
@@ -434,7 +439,7 @@ export function NoteThread({
   const last = all[all.length - 1];
   const page = root.on.page ?? "";
   const settled =
-    last.author === "agent" && last.kind === "answer" && root.kind === "question" && !(task && ["queued", "running"].includes(task.status));
+    last.author === "agent" && last.kind === "answer" && (root.kind === "question" || root.kind === "request") && !(task && ["queued", "running"].includes(task.status));
   const onDoc = page.startsWith("doc--");
   const [recording, setRecording] = useState(false);
   const record = async () => {
@@ -686,11 +691,9 @@ export function keepValidatedDiagrams(markdown: string, validated: boolean): str
  *  One button, and the rarer actions as quiet links beneath it, so the top of
  *  the margin is not a stack of buttons; notes start below all of it. */
 function RailActions({
-  who,
   onCompose,
   children,
 }: {
-  who: string;
   onCompose: (kind: Kind) => void;
   children?: React.ReactNode;
 }) {
@@ -698,10 +701,6 @@ function RailActions({
     <section className="rail-group rail-actions" aria-label="Notes and questions">
       {/* Outline, not filled: the page is what you came to read, so its
           title leads and the margin's action waits beside it. */}
-      <Button size="sm" variant="outline" onClick={() => onCompose("ask")}>
-        <MessageCircleQuestion />
-        Ask {who} about this page
-      </Button>
       <div className="rail-more">
         <button type="button" className="rail-link" onClick={() => onCompose("note")}>
           <StickyNote />
@@ -984,7 +983,7 @@ function PageWait({ repo, pageId }: { repo: string; pageId: string }) {
 }
 
 export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: string; onReview: (task: string) => void }) {
-  const { data, call, go, palette, setPalette, taskAgent, refreshNotes, view } = useStore();
+  const { data, call, go, taskAgent, refreshNotes, view } = useStore();
   const checkout = viewCheckout(view);
   const changed = useChangedRanges(repo);
   const who = agentName(taskAgent);
@@ -1094,10 +1093,19 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [writtenNow, repo, pageId, call]);
 
-  // ⌘K "Ask about this page" opens a composer on the title.
+  const shownTitle = page?.title ?? "";
   useEffect(() => {
-    if (palette.ask !== undefined && !palette.open) setComposing({ block: 0, kind: "ask" });
-  }, [palette]);
+    showOnScreen({ repo, at: "", page: pageId, title: shownTitle });
+    return () => showOnScreen(null);
+  }, [repo, pageId, shownTitle]);
+
+  /** A question goes to the agent panel, with the words it is about; a note
+   *  or an improvement is written in place. */
+  const compose = (block: number, kind: Kind, words: { section: string; text: string; quote?: string }) => {
+    if (kind !== "ask") return setComposing({ block, kind, quote: words.quote });
+    const on = plain(words.text);
+    askAgent("", block === 0 && !words.quote ? undefined : { quote: words.quote ?? on.slice(0, 160), section: words.section, block: on.slice(0, 600) });
+  };
 
   const blocks = useMemo(() => {
     // A row of remote badge images says nothing without its pictures; a
@@ -1229,11 +1237,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
     composing?.block === index ? (
       <Composer
         kind={composing.kind}
-        initial={index === 0 ? (palette.ask ?? "") : ""}
-        onClose={() => {
-          setComposing(null);
-          if (index === 0 && palette.ask !== undefined) setPalette({ open: false });
-        }}
+        onClose={() => setComposing(null)}
         onSend={async (body, agent) => {
           const who = agentName(agent);
           if (composing.kind === "revise") {
@@ -1291,7 +1295,8 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
 
   const startFromSelection = (kind: Kind) => {
     if (!picked) return;
-    setComposing({ block: picked.block, kind, quote: picked.quote });
+    const at = blocks[picked.block - 1];
+    compose(picked.block, kind, { section: "", text: at?.text ?? picked.quote, quote: picked.quote });
     setPicked(null);
     window.getSelection()?.removeAllRanges();
   };
@@ -1336,10 +1341,6 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
             <Sparkles />
             Improve this passage
           </button>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => startFromSelection("change")}>
-            <PencilLine />
-            Change the code
-          </button>
         </div>
       )}
       <QuoteHighlights root={pageRef} threads={threads} focus={focusThread} />
@@ -1348,7 +1349,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
           index={0}
           label="the page"
           className="block-title"
-          onCompose={(kind) => setComposing(kind ? { block: 0, kind } : null)}
+          onCompose={(kind) => kind && compose(0, kind, { section: "", text: page.title })}
           composing={composerFor(0, page.title, "")}
         >
           <h1>{page.title}</h1>
@@ -1401,7 +1402,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
               index={index}
               label={block.title || `block ${index}`}
               className={cn(block.text.startsWith("```") && "block-code", touched && "is-changed")}
-              onCompose={(kind) => setComposing(kind ? { block: index, kind } : null)}
+              onCompose={(kind) => kind && compose(index, kind, { section: sectionTitle, text: block.text.replace(/^#+\s*/, "") })}
               composing={composerFor(index, block.text.replace(/^#+\s*/, ""), sectionTitle)}
             >
               {touched && (
@@ -1445,7 +1446,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
         ))}
       </svg>
       <div className="notes" aria-label="Notes on this page">
-        <RailActions who={who} onCompose={(kind) => setComposing({ block: 0, kind })}>
+        <RailActions onCompose={(kind) => compose(0, kind, { section: "", text: page.title })}>
           {!isDoc && pageId !== "overview" && <PromoteButton repo={repo} pageId={pageId} />}
         </RailActions>
         {threads.length === 0 && (

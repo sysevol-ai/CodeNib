@@ -1,0 +1,539 @@
+/* A file fills the window: its code, the path above it, the agent beside it.
+   Everything else is a small icon. */
+
+.toolbar {
+  height: 42px;
+  padding: 0 8px 0 16px;
+  gap: 12px;
+}
+
+.toolbar-path {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+.toolbar-tools {
+  flex: none;
+}
+
+.toolbar-own {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.toolbar-own:not(:empty) + .icon-tool {
+  margin-left: 8px;
+}
+
+.crumbs .crumb-sep {
+  width: auto;
+  height: auto;
+  margin: 0 4px;
+}
+
+/* A file's path and the symbol it is at: one text, one button. */
+.path-whole {
+  display: block;
+  min-width: 0;
+  margin: 0 0 0 -5px;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted-ink);
+  --hl-kw: #c79bff;
+  --hl-fn: #8ab4f8;
+  --hl-type: #ff8fa8;
+}
+
+.crumb-symbol::before {
+  content: "›";
+  margin: 0 8px;
+  color: var(--muted-ink);
+}
+
+.crumb-head {
+  color: var(--hl-kw);
+}
+
+.crumb-name {
+  color: var(--hl-fn);
+}
+
+.crumb-symbol[data-kind="type"] .crumb-name {
+  color: var(--hl-type);
+}
+
+.icon-tool {
+  margin-left: 8px;
+}
+
+.crumb-sep {
+  margin: 0 2px;
+}
+
+.crumb-trail {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.crumb-symbol {
+  white-space: nowrap;
+}
+
+.crumb-symbol::before {
+  content: "›";
+  margin-right: 8px;
+  opacity: 0.6;
+}
+
+.crumb-head {
+  opacity: 0.8;
+}
+
+.icon-tool {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  color: var(--muted-ink);
+}
+
+.icon-tool:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.icon-tool.is-on {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.icon-tool.is-unsaved {
+  color: var(--nib);
+}
+
+.icon-tool:disabled {
+  opacity: 0.4;
+}
+
+.icon-tool svg {
+  width: 15px;
+  height: 15px;
+}
+
+.icon-tool-keys {
+  margin-left: 8px;
+  opacity: 0.7;
+}
+
+/* ---------- the file ---------- */
+.file-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-pane > .file-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: var(--sheet);
+}
+
+.file-pane .fe-body {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.file-pane .checkout-banner,
+.file-pane .task-line {
+  flex: none;
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 1px;
+}
+
+.file-wait {
+  padding: 24px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.fe-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.fe-strip > span {
+  margin-right: auto;
+}
+
+.fe-strip button {
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: var(--ink);
+}
+
+.fe-strip button:hover {
+  background: var(--hover);
+}
+
+.file-drawer {
+  flex: none;
+  display: flex;
+  align-items: start;
+  max-height: 40%;
+  padding: 8px 8px 8px 16px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.file-drawer > .hist {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fe-ask {
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.fe-ask:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* ---------- the agent ---------- */
+.agent-panel {
+  position: relative;
+  flex: none;
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.agent-edge {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 20;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ag-head {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: var(--frame) solid var(--line);
+}
+
+.ag-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.ag-title:hover {
+  background: var(--hover);
+}
+
+.ag-title > span:not([class]),
+.ag-recent-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-title > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted-ink);
+}
+
+.ag-recent {
+  width: 340px;
+}
+
+.ag-log {
+  min-width: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 14px;
+}
+
+.ag-start {
+  overflow: auto;
+  padding-top: 12px;
+}
+
+.tp-events.ag-steps {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  overflow-x: hidden;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 0;
+  gap: 10px;
+}
+
+.ag-steps .tp-say,
+.ag-steps .tp-say-text {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.ag-steps .tp-say-who {
+  display: none;
+}
+
+.ag-steps .tp-say[data-kind="error"] .tp-say-who {
+  display: block;
+}
+
+.ag-log code,
+.ag-log .tp-event .mono {
+  cursor: pointer;
+}
+
+.ag-log code:hover,
+.ag-log .tp-event .mono:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ag-log pre code {
+  cursor: inherit;
+  text-decoration: none !important;
+}
+
+.ag-about {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.ag-note {
+  margin-bottom: 14px;
+}
+
+.ag-diff {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 12px 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ag-diff:hover {
+  background: var(--hover);
+}
+
+.ag-diff-go {
+  color: var(--nib);
+}
+
+.ag-box {
+  flex: none;
+  display: grid;
+  gap: 4px;
+  margin: 0 12px 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.ag-box:focus-within {
+  border-color: var(--muted-ink);
+}
+
+.ag-box textarea,
+.ag-box textarea:focus-visible {
+  box-shadow: none;
+  width: 100%;
+  min-height: 42px;
+  padding: 2px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--ink);
+}
+
+.ag-box textarea::placeholder {
+  color: var(--muted-ink);
+}
+
+.ag-chip,
+.ag-waiting {
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 2px 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.ag-chip > span,
+.ag-waiting > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ag-chip > svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted-ink);
+}
+
+.ag-chip-quote {
+  color: var(--muted-ink);
+}
+
+.ag-chip button,
+.ag-waiting button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  color: var(--muted-ink);
+}
+
+.ag-chip button:hover,
+.ag-waiting button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ag-chip button svg,
+.ag-waiting button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ag-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ag-row .model-picks {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.ag-row .model-pick {
+  max-width: 108px;
+  margin: 0;
+  border-color: transparent;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+}
+
+.ag-who {
+  padding: 0 4px;
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.ag-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 4px;
+  color: var(--muted-ink);
+}
+
+.ag-send:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.ag-send.is-on:not(:disabled) {
+  background: var(--nib);
+  color: var(--sheet);
+}
+
+.ag-send svg {
+  width: 15px;
+  height: 15px;
+}
+
+.find-bar {
+  top: 50px;
+}

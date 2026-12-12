@@ -3849,6 +3849,90 @@ button.sb-service:hover {
   font-size: 12.5px;
 }
 
+/* The symbols of the file shown: beside its code, which stays readable, as
+   each one highlighted is shown there. */
+.outline-overlay[data-slot="dialog-overlay"] {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.palette.outline-palette {
+  top: 60px;
+  left: auto;
+  right: 28px;
+  translate: none;
+  width: min(520px, calc(100vw - 56px));
+}
+
+.outline-list[data-slot="command-list"] {
+  max-height: min(640px, calc(100vh - 160px));
+  padding: 6px;
+}
+
+.palette .outline-row[cmdk-item] {
+  justify-content: space-between;
+  gap: 16px;
+  padding: 5px 8px !important;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.outline-row:hover {
+  background: var(--hover);
+}
+
+.palette .outline-row[data-selected="true"] {
+  background: color-mix(in oklab, var(--ink) 11%, transparent);
+}
+
+/* A long start of a declaration is cut before the name is. */
+.outline-label {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.outline-head,
+.outline-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outline-head {
+  flex-shrink: 20;
+  color: var(--hl-kw);
+}
+
+.outline-name.is-type {
+  color: var(--hl-type);
+}
+
+.outline-name.is-function {
+  color: var(--hl-fn);
+}
+
+.outline-line {
+  flex: none;
+  color: var(--muted-ink);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The highlighted symbol's lines in the file behind. */
+.file-code {
+  position: relative;
+}
+
+.peek-band {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: color-mix(in oklab, var(--nib) 14%, transparent);
+}
+
 .palette-dir,
 .palette-wait {
   min-width: 0;
@@ -3992,14 +4076,10 @@ button.sb-service:hover {
 
 /* ---------- a whole file open to edit ---------- */
 .file-editor {
-  border: var(--box) solid var(--box-color);
+  border: var(--box) solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--code-bg);
-}
-
-.dark .file-editor {
-  border-color: var(--line);
 }
 
 .fe-head {
@@ -4084,43 +4164,252 @@ button.sb-service:hover {
   transition: background-color 600ms ease;
 }
 
-.def-choices {
-  display: grid;
-  gap: 2px;
-  margin: 0 0 12px;
-  padding: 8px;
+/* ---------- names in code: their colours (lib/nameColours.ts) ---------- */
+.cm-content .nm-type,
+.cm-content .nm-type span {
+  color: var(--hl-type);
+}
+
+.cm-content .nm-fn,
+.cm-content .nm-fn span {
+  color: var(--hl-fn);
+}
+
+.cm-content .nm-mod,
+.cm-content .nm-mod span {
+  color: var(--hl-attr);
+}
+
+.cm-content .nm-const,
+.cm-content .nm-const span {
+  color: var(--hl-num);
+}
+
+.cm-content .nm-self,
+.cm-content .nm-self span {
+  color: var(--hl-kw);
+}
+
+/* ---------- names in code: the underline, the card, the list of uses ---------- */
+.is-linking .cm-content {
+  cursor: pointer;
+}
+
+.nav-link {
+  position: fixed;
+  z-index: 25;
+  height: 1.5px;
+  background: var(--nib);
+  pointer-events: none;
+}
+
+.nav-card {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  max-width: min(620px, calc(100vw - 24px));
+  min-width: 220px;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel, var(--code-bg));
+  border-radius: 8px;
+  background: var(--popover, var(--paper));
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
   font-size: 13px;
 }
 
-.def-choices header {
+.nav-code {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.nav-doc {
+  margin: 0;
+  padding: 0 12px 10px;
+  color: var(--ink-2);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.nav-card footer {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0 4px 6px;
+  gap: 4px;
+  padding: 4px 6px 4px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted-ink);
+  font-size: 12.5px;
+}
+
+.nav-kind {
+  margin-right: auto;
+  padding-right: 16px;
+}
+
+.nav-card footer button {
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nav-card footer button:hover,
+.nav-choices button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.nav-choices {
+  display: grid;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.nav-choices p {
+  margin: 0;
+  padding: 2px 6px 6px;
   color: var(--muted-ink);
 }
 
-.def-choice {
+.nav-choices button {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  padding: 6px 8px;
-  border-radius: 3px;
+  gap: 20px;
+  min-width: 0;
+  padding: 5px 6px;
+  border-radius: 4px;
   text-align: left;
+  cursor: pointer;
 }
 
-.def-choice:hover {
+.nav-choices code,
+.uses-row code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-size: 12.5px;
+}
+
+.nav-where {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+/* The list sits below the code it leads to. */
+.uses {
+  flex: none;
+  box-sizing: border-box;
+  height: min(280px, 42vh);
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  background: var(--popover, var(--paper));
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.uses header {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 12px 8px 24px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted-ink);
+}
+
+.uses header strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.uses header button {
+  margin-left: auto;
+  align-self: center;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.uses header button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.uses header svg {
+  width: 15px;
+  height: 15px;
+}
+
+.uses-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 12px 14px;
+}
+
+.uses-file h4 {
+  margin: 0;
+  padding: 10px 12px 3px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.uses-folder {
+  color: var(--muted-ink);
+  font-weight: 400;
+}
+
+.uses-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 12px;
+  border-radius: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.uses-row:hover,
+.uses-row:focus-visible,
+.uses-row.is-here {
   background: var(--hover);
 }
 
-.def-where {
+.uses-n {
+  flex: none;
+  min-width: 36px;
+  text-align: right;
   color: var(--muted-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.uses-row mark {
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--nib) 20%, transparent);
+  color: inherit;
+}
+
+.uses-tag {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-ink);
+  font-size: 12.5px;
 }
 
 /* Feel: a press answers at once, numbers keep their width, and a click

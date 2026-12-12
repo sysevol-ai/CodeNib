@@ -9,6 +9,8 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "K"], what: "Search pages, files, tasks and commands" },
       { keys: ["⌘", "P"], what: "Go to a file" },
+      { keys: ["⌘", "J"], what: "Go to a symbol in the file shown" },
+      { keys: ["⌘", "L"], what: "Ask the agent (again to close it)" },
       { keys: ["⌘", "N"], what: "New task" },
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },
@@ -19,6 +21,13 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "O"], what: "Add a repository" },
       { keys: ["⌘", ","], what: "Accounts" },
       { keys: ["⌘", "="], what: "Larger text (⌘- smaller, ⌘0 actual size)" },
+    ],
+  },
+  {
+    group: "Reading code",
+    items: [
+      { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
+      { keys: ["Hover"], what: "What a name is, and where it is used" },
     ],
   },
   {

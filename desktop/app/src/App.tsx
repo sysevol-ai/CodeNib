@@ -4,17 +4,19 @@ import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
+import { AgentPanel } from "@/components/app/AgentPanel";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { TaskLine, TaskView } from "@/components/app/TaskPane";
 import { CommandPalette } from "@/components/app/CommandPalette";
+import { OutlinePalette } from "@/components/app/OutlinePalette";
 import { NewTaskDialog } from "@/components/app/NewTask";
 import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
-import { FileView } from "@/components/app/FileView";
+import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
@@ -23,7 +25,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { toggleLook, toggleTypewriter, useSystemMode } from "@/lib/look";
+import { toggleAgent, useAgent } from "@/lib/agent";
+import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
@@ -65,6 +68,9 @@ function PageScreen({
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   const { unread } = useShown(repo, checkout);
+  // The path bar's slots, which the view shown fills.
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [trail, setTrail] = useState<HTMLElement | null>(null);
   // Shown from last time without a service yet: start it.
   const needsStart = entry?.status === "stopped" && !!d?.snapshot;
   useEffect(() => {
@@ -105,36 +111,39 @@ function PageScreen({
   const head = checkout
     ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
     : [entry.name];
-  const parts = shown ? [...head, ...shown.split("/")] : pageId ? [...head, title] : head;
-  // The path bar, as an editor's: the repository opens its page; a folder,
-  // or the file, opens the file search on that folder; a page's title, the
-  // search for pages.
+  const parts = pageId ? [...head, title] : head;
   const pickCrumb = (i: number) => {
     if (i === 0) return go({ kind: "page", repo, page: "", checkout });
-    if (i < head.length) return;
-    if (shown) {
-      const segs = shown.split("/");
-      const at = i - head.length;
-      const folder = segs.slice(0, at === segs.length - 1 ? segs.length - 1 : at + 1).join("/");
-      return setPalette({ open: true, mode: "files", query: folder ? `${folder}/` : "" });
-    }
-    setPalette({ open: true });
+    if (i >= head.length) setPalette({ open: true });
+  };
+  // A file's path opens its symbols; where it has none to list, the file
+  // search on its folder.
+  const pickPath = () => {
+    if (!shown) return;
+    const folder = shown.split("/").slice(0, -1).join("/");
+    const symbols = mode === "files" && !/\.(md|markdown|mdx)$/i.test(shown);
+    setPalette({ open: true, mode: symbols ? "outline" : "files", query: folder ? `${folder}/` : "" });
   };
   // A worktree's banner and task scroll with the page, so reading the page
   // moves them out of the way instead of leaving it a strip below them.
-  const worktree = checkout ? (
-    <>
-      <CheckoutBanner
-        repo={repo}
-        checkout={checkout}
-        page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
-      />
-      {other?.task && <TaskLine repo={repo} taskId={other.task} />}
-    </>
+  const about = checkout ? (
+    <CheckoutBanner
+      repo={repo}
+      checkout={checkout}
+      page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
+    />
   ) : null;
+  const working = other?.task ? <TaskLine repo={repo} taskId={other.task} /> : null;
   return (
     <>
-      <Toolbar parts={parts} onAsk={() => setPalette({ open: true })} onCrumb={pickCrumb} />
+      <Toolbar
+        parts={parts}
+        onCrumb={pickCrumb}
+        path={shown && [...head.slice(1), shown].join(" › ")}
+        onPath={pickPath}
+        tools={setTools}
+        trail={setTrail}
+      />
       {fromLastTime && (
         <div className="last-time" role="status">
           <LoaderCircle className="status-spin" />
@@ -142,13 +151,20 @@ function PageScreen({
         </div>
       )}
       {shown ? (
-        <PageScroll at={`file:${shown}`}>
-          {worktree}
-          <FileView key={`file:${checkout ?? ""}:${shown}`} repo={repo} file={shown} line={line} checkout={checkout} />
-        </PageScroll>
+        <FileScreen
+          repo={repo}
+          file={shown}
+          line={line}
+          checkout={checkout}
+          tools={tools}
+          trail={trail}
+          banner={working}
+          about={about}
+        />
       ) : (
       <PageScroll at={`${mode}:${pageId}`}>
-        {worktree}
+        {about}
+        {working}
         <Fragment key={`${mode}:${pageId}`}>
         {pageId ? (
           <WikiView
@@ -243,6 +259,7 @@ function Shell() {
     useStore();
   // Back and Forward come back to where the page was scrolled.
   useEffect(() => showingView(JSON.stringify(view)), [view]);
+  const agentOpen = useAgent().open;
   const mainRef = useRef<HTMLElement>(null);
   const findRoot = useCallback(() => mainRef.current, []);
   const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
@@ -277,6 +294,9 @@ function Shell() {
       } else if (key === "p" && !e.shiftKey) {
         e.preventDefault();
         setPalette({ open: true, mode: "files" });
+      } else if (key === "j" && !e.shiftKey && view.kind === "files" && view.file) {
+        e.preventDefault();
+        setPalette({ open: true, mode: "outline" });
       } else if (key === "n" && !e.shiftKey) {
         e.preventDefault();
         setNewTask({});
@@ -292,7 +312,10 @@ function Shell() {
       } else if (key === "\\") {
         e.preventDefault();
         setSidebarHidden((h) => !h);
-      } else if (key === "/") {
+      } else if (key === "l" && !e.shiftKey && "repo" in view && view.kind !== "task") {
+        e.preventDefault();
+        toggleAgent();
+      } else if (key === "/" && !e.defaultPrevented) {
         e.preventDefault();
         setShortcutsOpen(true);
       } else if (key === "o" && e.shiftKey) {
@@ -337,8 +360,7 @@ function Shell() {
       else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
-      } else if (id === "toggle-look") toggleLook();
-      else if (id === "typewriter") toggleTypewriter();
+      } else if (id === "typewriter") toggleTypewriter();
       else if (id.startsWith("find")) window.dispatchEvent(new CustomEvent("codenib:find", { detail: id }));
       else if (id === "pin-task" || id === "archive-task" || id === "tag-task")
         window.dispatchEvent(new CustomEvent("codenib:task-action", { detail: id }));
@@ -421,18 +443,19 @@ function Shell() {
             </>
           )}
         </main>
+        {agentOpen && "repo" in view && view.kind !== "task" && <AgentPanel key={view.repo} repo={view.repo} />}
       </SidebarProvider>
     </div>
   );
 }
 
 export default function App() {
-  useSystemMode();
   return (
     <StoreProvider>
       <TooltipProvider delayDuration={400}>
         <Shell />
         <CommandPalette />
+        <OutlinePalette />
         <NewTaskDialog />
         <ShortcutsDialog />
         <AddRepoDialog />

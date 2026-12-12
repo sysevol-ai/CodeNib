@@ -49,12 +49,12 @@ function token(name: string, fallback: string): string {
 
 /** Notion-like: the page's sans-serif type, soft neutral boxes with rounded
  *  corners, quiet grey lines, labels that wrap instead of crossing arrows. */
-function config(dark: boolean) {
-  const sheet = token("--sheet", dark ? "#121315" : "#fbfcfd");
+function config() {
+  const sheet = token("--sheet", "#121315");
   return {
     startOnLoad: false,
     theme: "base" as const,
-    darkMode: dark,
+    darkMode: true,
     securityLevel: "strict" as const,
     // HTML labels sit in <foreignObject>, which the sanitizer removes.
     htmlLabels: false,
@@ -73,21 +73,21 @@ function config(dark: boolean) {
     themeVariables: {
       fontFamily: '-apple-system, BlinkMacSystemFont, "Geist", "Segoe UI", sans-serif',
       fontSize: "14px",
-      primaryColor: dark ? "#2a2c30" : "#f4f5f7",
-      primaryBorderColor: dark ? "#3a3d43" : "#dcdfe4",
-      primaryTextColor: dark ? "#e8eaed" : "#22262c",
-      secondaryColor: dark ? "#23252a" : "#eef1f5",
+      primaryColor: "#2a2c30",
+      primaryBorderColor: "#3a3d43",
+      primaryTextColor: "#e8eaed",
+      secondaryColor: "#23252a",
       tertiaryColor: sheet,
-      lineColor: dark ? "#7c828c" : "#9aa1ab",
-      textColor: dark ? "#c4c8ce" : "#4a515b",
+      lineColor: "#7c828c",
+      textColor: "#c4c8ce",
       edgeLabelBackground: sheet,
       background: sheet,
-      clusterBkg: dark ? "#1c1e22" : "#f8f9fa",
-      clusterBorder: dark ? "#3a3d43" : "#dcdfe4",
-      noteBkgColor: dark ? "#2d2a1e" : "#fbf3db",
-      noteBorderColor: dark ? "#5c5530" : "#ecd9a0",
-      actorBkg: dark ? "#2a2c30" : "#f4f5f7",
-      actorBorder: dark ? "#3a3d43" : "#dcdfe4",
+      clusterBkg: "#1c1e22",
+      clusterBorder: "#3a3d43",
+      noteBkgColor: "#2d2a1e",
+      noteBorderColor: "#5c5530",
+      actorBkg: "#2a2c30",
+      actorBorder: "#3a3d43",
     },
   };
 }
@@ -118,7 +118,7 @@ export default function Mermaid({ chart: source }: { chart: string }) {
   useEffect(() => {
     let cancelled = false;
     const render = async () => {
-      mermaid.initialize(config(document.documentElement.classList.contains("dark")));
+      mermaid.initialize(config());
       let ok = true;
       try {
         // A failed render leaves an error drawing in the page; check first.
@@ -147,12 +147,8 @@ export default function Mermaid({ chart: source }: { chart: string }) {
       }
     };
     void render();
-    // Draw again when the system switches between light and dark.
-    const observer = new MutationObserver(() => void render());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => {
       cancelled = true;
-      observer.disconnect();
     };
   }, [chart, source, turned]);
 

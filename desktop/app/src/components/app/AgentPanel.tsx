@@ -1,0 +1,412 @@
+import { ArrowUp, ChevronDown, FileText, Maximize2, Plus, SlidersHorizontal, Square, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { aboutLines, anchorOf, closeAgent, pick, screenLabel, splitAbout, talkTo, useAgent } from "@/lib/agent";
+import { message, type WriterId } from "@/lib/backend";
+import {
+  agentName,
+  fileThreadRoots,
+  isAnswer,
+  recentThreads,
+  takesMessages,
+  taskInput,
+  taskNeed,
+  taskTitle,
+  threadRoot,
+} from "@/lib/model";
+import { repoPath, useStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { IconButton } from "./IconButton";
+import { ModelPick } from "./ModelPick";
+import { StatusMark } from "./StatusMark";
+import { Checks, StepList, useTaskEvents } from "./TaskPane";
+import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
+
+const WIDTH = "codenib.agent-width";
+const MIN = 300;
+
+function useWidth() {
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400);
+  const max = Math.max(MIN, Math.min(720, window.innerWidth * 0.5));
+  return [Math.min(max, Math.max(MIN, width)), setWidth] as const;
+}
+
+/** The panel's left edge, to drag. */
+function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => void }) {
+  const from = useRef<{ x: number; width: number } | null>(null);
+  return (
+    <div
+      className="agent-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Agent panel width"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        from.current = { x: e.clientX, width };
+        document.documentElement.classList.add("is-resizing");
+      }}
+      onPointerMove={(e) => from.current && setWidth(Math.max(MIN, from.current.width + from.current.x - e.clientX))}
+      onPointerUp={() => {
+        from.current = null;
+        document.documentElement.classList.remove("is-resizing");
+        localStorage.setItem(WIDTH, String(width));
+      }}
+      onDoubleClick={() => setWidth(400)}
+    />
+  );
+}
+
+/** The agent, beside whatever the window shows: one conversation and one box.
+ *  Nobody says whether it is a question or a change; the agent can tell. */
+export function AgentPanel({ repo }: { repo: string }) {
+  const { data, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
+  const { screen: shown, picked: chosen, seed, talks } = useAgent();
+  const [width, setWidth] = useWidth();
+  const d = data[repo];
+  const notes = d?.notes;
+  const annotations = notes?.annotations ?? [];
+  const screen = shown?.repo === repo ? shown : null;
+  const picked = screen ? chosen : null;
+  // What goes along can be left out, until something else is on screen.
+  const here = screen ? `${screen.at}\0${screen.file ?? screen.page}` : "";
+  const [left, setLeft] = useState("");
+  const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
+
+  const talk = talks[repo] ?? null;
+  const { task, events, missing, running } = useTaskEvents(repo, talk ?? undefined);
+  const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
+  const first = task ? taskInput(task, annotations) : undefined;
+  const need = task ? taskNeed(task, annotations) : null;
+  const annotate = useAnnotate(repo, screen?.at ?? "");
+
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState(false);
+  /** Sent, and not among the agent's steps yet. */
+  const [pending, setPending] = useState<string | null>(null);
+  /** Typed while the agent works: sent when it is done. */
+  const [waiting, setWaiting] = useState("");
+  /** The file the agent was last told the person is looking at. */
+  const told = useRef("");
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (seed.n === 0) return;
+    if (seed.text) setText(seed.text);
+    const timer = window.setTimeout(() => box.current?.focus(), 40);
+    return () => window.clearTimeout(timer);
+  }, [seed]);
+  useEffect(() => {
+    setPending(null);
+    setWaiting("");
+    told.current = "";
+  }, [talk]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [text, width]);
+
+  const send = useCallback(
+    async (words: string) => {
+      const was = words;
+      setBusy(true);
+      setPending(words);
+      try {
+        if (task && base && takesMessages(task, annotations)) {
+          const about = along && (picked || (along.file && told.current !== here && first?.on.path !== along.file));
+          const message = (about && along ? aboutLines(along, picked) : "") + words;
+          setPending(message);
+          await call(repo, "POST", `${base}/messages`, { text: message });
+        } else {
+          // A conversation that cannot go on (its change was merged, say) is
+          // taken up by a new task that gets to read it.
+          const last = first
+            ? annotations.filter((a) => threadRoot(a, annotations).id === threadRoot(first, annotations).id).pop()
+            : undefined;
+          const agent = (task?.agent as WriterId | undefined) ?? taskAgent;
+          const made = await annotate("ask", words, along ? anchorOf(along, picked) : (first?.on ?? {}), last?.id, agent);
+          if (made.task) talkTo(repo, made.task);
+        }
+        told.current = here;
+        pick(null);
+        await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
+      } catch (e) {
+        setText((now) => now || was);
+        setPending(null);
+        toast.error(message(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [task, base, annotations, along, picked, here, first, taskAgent, annotate, call, repo, refreshNotes, refreshCheckouts],
+  );
+
+  const submit = () => {
+    const words = text.trim();
+    if (!words || busy) return;
+    setText("");
+    if (running) setWaiting((was) => (was ? `${was}\n\n${words}` : words));
+    else void send(words);
+  };
+  useEffect(() => {
+    if (!waiting || running || busy || task?.error === "stopped by you") return;
+    setWaiting("");
+    void send(waiting);
+  }, [waiting, running, busy, task?.error, send]);
+  const stop = () => {
+    if (waiting) setText((t) => t || waiting);
+    setWaiting("");
+    if (base) void call(repo, "POST", `${base}/stop`).catch((e) => toast.error(message(e)));
+  };
+
+  // An answer shown here is read: it leaves Needs you by itself.
+  const read = task && need === "needs" && isAnswer(task, annotations) && first ? threadRoot(first, annotations).id : "";
+  useEffect(() => {
+    const path = read && repoPath(d, `/annotations/${read}`);
+    if (!path) return;
+    const timer = window.setTimeout(() => {
+      if (!document.hasFocus()) return;
+      void call(repo, "PATCH", path, { status: "resolved" })
+        .then(() => refreshNotes(repo))
+        .catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read, events.length]);
+
+  // A path the agent names opens that file, at the lines it names.
+  const openNamed = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement).closest("code, .mono");
+    if (!el || window.getSelection()?.toString()) return;
+    const m = /^([\w@.+/-]+?)(?::(\d+)(?:-\d+)?)?$/.exec(el.textContent?.trim() ?? "");
+    const path = m && (d?.files?.some((f) => f.path === m[1]) ? m[1] : "");
+    if (!path) return;
+    const checkout = task?.worktree ? checkouts[repo]?.find((c) => c.task === task.id)?.key : undefined;
+    const changed = !!checkout && !!task?.diff?.files?.length;
+    go({ kind: "files", repo, page: "", file: path, line: m[2] ? Number(m[2]) : undefined, checkout: changed ? checkout : undefined });
+  };
+
+  const opening = splitAbout(first?.text ?? "");
+  const shownEvents =
+    task && pending && !events.some((e) => e.kind === "you" && e.text === pending) && pending !== first?.text
+      ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
+      : events;
+  const recent = notes ? recentThreads(notes) : [];
+  const files = task?.diff?.files?.length ?? 0;
+  const onFile = screen?.file
+    ? threadsOf(fileThreadRoots(annotations, screen.file, screen.at), annotations, notes?.tasks ?? [])
+    : [];
+  const ready = !!notes;
+  const problem = agentProblem(agents, taskAgent);
+
+  return (
+    <aside className="agent-panel" aria-label="Agent" style={{ width }}>
+      <Edge width={width} setWidth={setWidth} />
+      <header className="ag-head">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="ag-title" title="Other conversations">
+              {task && need && need !== "done" && <StatusMark status={need} />}
+              <span>{task ? taskTitle(task, annotations) : "New conversation"}</span>
+              <ChevronDown />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="ag-recent">
+            {recent.length === 0 && <DropdownMenuItem disabled>No conversations yet</DropdownMenuItem>}
+            {recent.slice(0, 14).map((t) => (
+              <DropdownMenuItem key={t.id} onSelect={() => talkTo(repo, t.id)}>
+                <StatusMark status={t.need} />
+                <span className="ag-recent-title">{t.title}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <IconButton label="New conversation" onClick={() => (talkTo(repo, null), box.current?.focus())}>
+          <Plus />
+        </IconButton>
+        {task && (
+          <IconButton label="Open it whole" onClick={() => go({ kind: "task", repo, task: task.id })}>
+            <Maximize2 />
+          </IconButton>
+        )}
+        <IconButton label="Close" keys="⌘L" onClick={closeAgent}>
+          <X />
+        </IconButton>
+      </header>
+
+      {task ? (
+        <div className="ag-log" onClick={openNamed}>
+          <StepList
+            className="ag-steps"
+            events={shownEvents}
+            missing={missing}
+            running={running}
+            waiting={`${agentName(task.agent)} is reading`}
+            since={task.started}
+            lead={
+              first && (
+                <li className="tp-say" data-kind="you">
+                  {(first.on.path || opening.about) && (
+                    <span className="ag-about mono">
+                      {first.on.path
+                        ? `${first.on.path}${first.on.start_line ? `:${first.on.start_line}${first.on.end_line && first.on.end_line !== first.on.start_line ? `-${first.on.end_line}` : ""}` : ""}`
+                        : opening.about}
+                    </span>
+                  )}
+                  <p className="tp-say-text">{opening.words}</p>
+                </li>
+              )
+            }
+            onPage={(page) => go({ kind: "page", repo, page })}
+          />
+          {task.checks && !running && <Checks checks={task.checks} />}
+        </div>
+      ) : (
+        <div className="ag-log ag-start" onClick={openNamed}>
+          {pending && (
+            <ol className="tp-events ag-steps">
+              <li className="tp-say" data-kind="you">
+                <p className="tp-say-text">{pending}</p>
+              </li>
+              <li className="tp-thinking">Sending…</li>
+            </ol>
+          )}
+          {!pending &&
+            onFile.map((thread) => (
+              <section key={thread.root.id} className="note file-note ag-note">
+                {thread.root.on.start_line && (
+                  <button
+                    type="button"
+                    className="ag-about mono"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      go({ kind: "files", repo, page: "", file: screen!.file, line: thread.root.on.start_line });
+                    }}
+                  >
+                    Line {thread.root.on.start_line}
+                  </button>
+                )}
+                <NoteThread
+                  repo={repo}
+                  thread={thread}
+                  onReview={(id) => go({ kind: "review", repo, task: id })}
+                  onOpen={thread.task ? () => talkTo(repo, thread.task!.id) : undefined}
+                />
+              </section>
+            ))}
+        </div>
+      )}
+
+      {task && !running && task.status === "needs_review" && files > 0 && (
+        <button type="button" className="ag-diff" onClick={() => go({ kind: "review", repo, task: task.id })}>
+          <span>
+            {files} {files === 1 ? "file" : "files"} changed
+          </span>
+          <span className="ag-diff-go">Review</span>
+        </button>
+      )}
+
+      <form
+        className="ag-box"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        {waiting && (
+          <div className="ag-waiting">
+            <span title={waiting}>Next: {waiting}</span>
+            <button type="button" aria-label="Don't send it" onClick={() => (setText((t) => t || waiting), setWaiting(""))}>
+              <X />
+            </button>
+          </div>
+        )}
+        {along && (
+          <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
+            <FileText />
+            <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
+            {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
+            <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
+              <X />
+            </button>
+          </span>
+        )}
+        <textarea
+          ref={box}
+          rows={2}
+          value={text}
+          disabled={!ready}
+          aria-label="Message to the agent"
+          placeholder={
+            !ready ? "Starting CodeNib…" : task ? "Follow up" : "Ask, or say what to change"
+          }
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter also ends a word typed with an input method.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            } else if (e.key === "Escape" && running) {
+              e.preventDefault();
+              stop();
+            }
+          }}
+        />
+        {options && !task && (
+          <div className="ag-row">
+            <ModelPick agent={taskAgent} change />
+          </div>
+        )}
+        <div className="ag-row">
+          {task ? (
+            <span className="ag-who">{agentName(task.agent)}</span>
+          ) : (
+            <>
+              <select
+                className="model-pick"
+                aria-label="Agent"
+                title={problem ?? "The agent that works on this Mac"}
+                value={taskAgent}
+                onChange={(e) => setTaskAgent(e.target.value as WriterId)}
+              >
+                {(["claude-code", "codex"] as WriterId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {agentName(id)}
+                  </option>
+                ))}
+              </select>
+              <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
+                <SlidersHorizontal />
+              </IconButton>
+            </>
+          )}
+          {running && task?.kind === "change" && !text.trim() ? (
+            <button type="button" className="ag-send" aria-label="Stop" title="Stop (Esc)" onClick={stop}>
+              <Square />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className={cn("ag-send", text.trim() && "is-on")}
+              aria-label="Send"
+              title={running ? "Send when it is done (↩)" : "Send (↩)"}
+              disabled={!text.trim() || busy || !ready}
+            >
+              <ArrowUp />
+            </button>
+          )}
+        </div>
+      </form>
+    </aside>
+  );
+}

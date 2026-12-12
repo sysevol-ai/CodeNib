@@ -13,7 +13,6 @@ import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { agentProblem } from "./WikiView";
 
-type Kind = "change" | "question";
 
 /** The `@word` being typed just before the cursor, if any. */
 function mentionAt(text: string, cursor: number): { start: number; query: string } | null {
@@ -74,7 +73,6 @@ export function NewTaskDialog() {
   const ready = repos.filter((r) => r.status === "ready");
   const fallback = "repo" in view ? view.repo : ready[0]?.path;
   const [repo, setRepo] = useState<string | undefined>(undefined);
-  const [kind, setKind] = useState<Kind>("change");
   const [text, setText] = useState("");
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
@@ -85,7 +83,6 @@ export function NewTaskDialog() {
   const d = here ? data[here] : undefined;
   // A fork: a new change that starts on this change's branch.
   const parent = newTask?.parent ? d?.notes?.tasks.find((t) => t.id === newTask.parent) : undefined;
-  const asking: Kind = parent ? "change" : kind;
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +162,7 @@ export function NewTaskDialog() {
     setBusy(true);
     try {
       const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
-        kind: asking,
+        kind: parent ? "change" : "request",
         text: expandCommand(text, commands),
         on: {},
       });
@@ -174,7 +171,7 @@ export function NewTaskDialog() {
         agent: taskAgent,
         model: taskModel(taskAgent),
         effort: taskEffort(taskAgent),
-        mode: asking === "change" ? taskMode() : "",
+        mode: taskMode(),
         separate: true,
         ...(parent ? { parent: parent.id } : {}),
       });
@@ -196,9 +193,7 @@ export function NewTaskDialog() {
           <DialogDescription>
             {parent
               ? `A new task that starts from “${taskTitle(parent, d?.notes?.annotations ?? [])}” with its changes, in a worktree of its own. Merging it brings that change too.`
-              : asking === "change"
-                ? `${agentName(taskAgent)} works in a worktree of its own; you review before anything is merged.`
-                : `${agentName(taskAgent)} reads the code and answers; nothing is changed.`}
+              : `${agentName(taskAgent)} answers, or makes the change in a worktree of its own for you to review.`}
           </DialogDescription>
         </DialogHeader>
         <div className="nt-row">
@@ -218,27 +213,6 @@ export function NewTaskDialog() {
               ))}
             </span>
           )}
-          {!parent && (
-            <span className="seg" role="radiogroup" aria-label="Kind">
-              {(
-                [
-                  ["change", "Change the code"],
-                  ["question", "Ask a question"],
-                ] as [Kind, string][]
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={kind === k}
-                  className={cn("seg-option", kind === k && "is-on")}
-                  onClick={() => setKind(k)}
-                >
-                  {label}
-                </button>
-              ))}
-            </span>
-          )}
         </div>
         <div className="nt-box">
           <Textarea
@@ -249,9 +223,7 @@ export function NewTaskDialog() {
             placeholder={
               parent
                 ? "What should the fork do next? Type @ to point at a file."
-                : asking === "change"
-                  ? `What should change? Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
-                  : "What do you want to know? Type @ to point at a file."
+                : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
             }
             onChange={(e) => {
               setText(e.target.value);
@@ -351,13 +323,13 @@ export function NewTaskDialog() {
                 );
               })}
             </span>{" "}
-            <ModelPick agent={taskAgent} change={asking === "change"} />
+            <ModelPick agent={taskAgent} change />
           </span>
           <Button variant="ghost" size="sm" onClick={() => setNewTask(null)} disabled={busy}>
             Cancel
           </Button>
           <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim() || !here}>
-            {busy ? "Starting…" : parent ? "Fork" : asking === "change" ? "Start" : "Ask"}
+            {busy ? "Starting…" : parent ? "Fork" : "Send"}
             <span className="btn-keys">
               <Kbd>⌘</Kbd>
               <Kbd>↩</Kbd>

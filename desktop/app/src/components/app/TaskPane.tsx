@@ -32,6 +32,7 @@ import { backend, message } from "@/lib/backend";
 import {
   agentName,
   ago,
+  isAnswer,
   isDocPage,
   mergedNote,
   planWaits,
@@ -43,6 +44,7 @@ import {
   type Task,
   type TaskEvent,
 } from "@/lib/model";
+import { splitAbout } from "@/lib/agent";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
@@ -274,10 +276,11 @@ function StepGroup({
 /** What the agent said, in full: a log is read top to bottom, as in a
  *  terminal session, so nothing is folded behind "Show all". */
 function StepSay({ e }: { e: TaskEvent }) {
-  const text = (e.text ?? "").trim();
+  const { about, words: text } = splitAbout((e.text ?? "").trim());
   return (
     <li className="tp-say" data-kind={e.kind}>
       {e.kind === "you" && <span className="tp-say-who">You</span>}
+      {about && <span className="ag-about mono">{about}</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
       {e.kind === "text" || e.kind === "result" ? (
@@ -299,6 +302,7 @@ export function StepList({
   className,
   waiting,
   since,
+  lead,
 }: {
   events: TaskEvent[];
   missing: boolean;
@@ -309,6 +313,8 @@ export function StepList({
   waiting?: string;
   /** When the task started, to count the wait. */
   since?: string;
+  /** What stands before the first step. */
+  lead?: React.ReactNode;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
@@ -331,6 +337,7 @@ export function StepList({
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
     >
+      {lead}
       {items.map((item, i) =>
         "group" in item ? (
           <StepGroup
@@ -384,7 +391,7 @@ function Elapsed({ since }: { since?: string }) {
 }
 
 /** The repository's tests as CodeNib ran them after the agent. */
-function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
+export function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
   const [open, setOpen] = useState(false);
   if (!checks.status || checks.status === "none") return null;
   const ok = checks.status === "passed";
@@ -456,7 +463,7 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
         {running
           ? task.progress || `${agentName(task.agent)} is working`
           : need === "needs"
-            ? task.kind === "question"
+            ? isAnswer(task, annotations)
               ? `New answer from ${agentName(task.agent)}`
               : "Waiting for your review"
             : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
@@ -661,6 +668,8 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   };
   // A line of the change's diff, clicked, joins the quote of the next
   // message: comment on several lines, then send them together.
+  // It ended in words, not a change: a question, or a request with no edit.
+  const answer = isAnswer(task, annotations) && !running;
   const canComment = task.kind === "change" && !running && !!task.worktree;
   const commentOn = (line: DiffLine) => {
     const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
@@ -703,7 +712,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       if (!first || !notes || !tasks) throw new Error("This question's thread is not loaded yet");
       const root = threadRoot(first, annotations);
       const asked = await call<{ id: string }>(repo, "POST", notes, {
-        kind: "question",
+        kind: "request",
         text: message,
         on: first.on,
         reply_to: root.id,
@@ -758,7 +767,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             ? task.progress || `${agentName(task.agent)} is working`
             : task.error === "stopped by you"
               ? "Stopped"
-              : task.kind === "question"
+              : answer
                 ? need === "needs"
                   ? `New answer from ${agentName(task.agent)}`
                   : task.status === "done"
@@ -868,7 +877,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               placeholder={
                 running
                   ? `${agentName(task.agent)} is working…`
-                  : task.kind === "question"
+                  : !task.worktree
                     ? `Ask ${agentName(task.agent)} a follow-up…`
                     : `Ask ${agentName(task.agent)} to carry on in this worktree… (! runs a command there)`
               }
@@ -1021,7 +1030,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           </section>
         )}
         <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
-          {task.kind === "question" && (
+          {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>
               <dl className="tv-facts">
@@ -1063,7 +1072,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </dl>
             </section>
           )}
-          {task.kind === "change" && (
+          {task.kind === "change" && !answer && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>
               {hasTurn && (
@@ -1162,27 +1171,16 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 Carry out the plan
               </Button>
             )}
-            {task.kind === "question" && need === "needs" && (
+            {answer && need === "needs" && (
               <Button size="sm" disabled={busy} onClick={() => void markRead()} title="The answer leaves Needs you; the thread stays">
                 <Check />
                 Mark as read
               </Button>
             )}
-            {task.kind === "question" && place.kind !== "none" && (
+            {answer && place.kind !== "none" && (
               <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside : undefined}>
                 {place.kind === "file" ? <FileText /> : <BookOpen />}
                 {place.kind === "file" ? (beside ? "Hide the file" : "Show the file") : "Open the page"}
-              </Button>
-            )}
-            {task.kind === "question" && !running && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setNewTask({ repo })}
-                title="Start a change task, for the agent to act on the answer"
-              >
-                <PencilLine />
-                Have the agent change something
               </Button>
             )}
             {task.status === "needs_review" && (

@@ -243,7 +243,7 @@ def _where_ran(entry, where: Dict[str, str]) -> Optional[str]:
 
 
 _TASK_ASK = re.compile(
-    r"^(?:The change they ask for|Their question):\n(.+)", re.MULTILINE
+    r"^(?:The change they ask for|Their question|Their message):\n(.+)", re.MULTILINE
 )
 
 
@@ -351,8 +351,53 @@ def _commit_summary(commit, by_sha: Dict[str, Any], path: Optional[str]) -> dict
     }
 
 
-def file_history(index, path: str, where: Dict[str, str]) -> Dict[str, Any]:
-    """Sessions that discussed or opened ``path`` and commits that changed it."""
+def commits_at(root: Path, ref: str, path: str, limit: int) -> tuple:
+    """``(commits, total)``: the newest ``limit`` commits reachable from ``ref``
+    that changed ``path``, newest first, and how many changed it in all.
+
+    Asked of git by the path, so a file last changed long ago still has its
+    commits: the memory index holds only the newest commits of the repository.
+    """
+
+    from ..memory.history import CommitMemory
+    from ..work.git import git
+
+    log = git(
+        root,
+        "-c",
+        "core.quotepath=off",
+        "log",
+        f"-n{limit + 1}",
+        "--no-merges",
+        "--format=%x1e%H%x1f%aI%x1f%an%x1f%s%x1f%b",
+        ref,
+        "--",
+        path,
+        timeout=60,
+    )
+    found = []
+    for entry in (log or "").split("\x1e")[1:]:
+        fields = entry.split("\x1f")
+        if len(fields) != 5:
+            continue
+        sha, date, author, subject, body = fields
+        found.append(
+            CommitMemory(sha, date, author, subject, body.strip()[:4000], [path])
+        )
+    total = len(found)
+    if total > limit:
+        counted = git(
+            root, "rev-list", "--count", "--no-merges", ref, "--", path, timeout=60
+        )
+        total = int(counted) if counted and counted.strip().isdigit() else total
+    return found[:limit], total
+
+
+def file_history(index, path: str, where: Dict[str, str], place=None) -> Dict[str, Any]:
+    """Sessions that discussed or opened ``path`` and the commits that changed
+    it, in the Wiki source or the worktree or branch ``place``. The sessions
+    stay the repository's: a conversation is about a file wherever it ran.
+    What later commits rewrote is known of the indexed commits only."""
 
     source = _real(index.root)
 
@@ -366,79 +411,20 @@ def file_history(index, path: str, where: Dict[str, str]) -> Dict[str, Any]:
         )
     ]
     sessions.sort(key=lambda e: e.started, reverse=True)
-    by_sha = {c.sha: c for c in index.commits}
-    commits = [c for c in index.commits if path in c.files]
+    root = (place.folder or place.repo) if place is not None else index.root
+    ref = (place.commit or "HEAD") if place is not None else "HEAD"
+    commits, total = commits_at(Path(root), ref, path, _MAX_COMMITS)
+    known = {c.sha: c for c in index.commits}
     return {
         "sessions": [
             {**_session_summary(e, where, source), "excerpts": _excerpts(e, path)}
             for e in sessions[:_MAX_SESSIONS]
         ],
         "more_sessions": max(0, len(sessions) - _MAX_SESSIONS),
-        "commits": [_commit_summary(c, by_sha, path) for c in commits[:_MAX_COMMITS]],
-        "more_commits": max(0, len(commits) - _MAX_COMMITS),
-        "window": len(index.commits),
-    }
-
-
-def commits_at(root: Path, ref: str, path: str, limit: int) -> tuple:
-    """``(commits, window)``: which of the newest ``limit`` commits reachable
-    from ``ref`` changed ``path``, newest first, and how many those were."""
-
-    from ..memory.history import CommitMemory
-    from ..work.git import git
-
-    log = git(
-        root,
-        "-c",
-        "core.quotepath=off",
-        "log",
-        f"-n{limit}",
-        "--no-merges",
-        "--name-only",
-        "--format=%x1e%H%x1f%aI%x1f%an%x1f%s%x1f%b%x1f",
-        ref,
-        "--",
-        timeout=60,
-    )
-    records = (log or "").split("\x1e")[1:]
-    found = []
-    for entry in records:
-        fields = entry.split("\x1f")
-        if len(fields) != 6:
-            continue
-        sha, date, author, subject, body, names = fields
-        if path in names.splitlines():
-            found.append(
-                CommitMemory(sha, date, author, subject, body.strip()[:4000], [path])
-            )
-    return found, len(records)
-
-
-def place_history(index, path: str, where: Dict[str, str], place) -> Dict[str, Any]:
-    """``file_history`` with the commits of another worktree or a branch. The
-    sessions stay the repository's: a conversation is about a file wherever
-    it ran. What later commits rewrote is known of the source only."""
-
-    from ..memory.history import DEFAULT_COMMITS
-    from ..work.git import git
-
-    answer = file_history(index, path, where)
-    root, ref = place.folder or place.repo, place.commit or "HEAD"
-    here = git(place.repo, "rev-parse", "HEAD")
-    if here is not None and git(root, "rev-parse", ref) == here:
-        return answer
-    limit = int(index.sources.get("commits") or DEFAULT_COMMITS)
-    commits, window = commits_at(root, ref, path, limit)
-    known = {c.sha: c for c in index.commits}
-    rows = [
-        {**_commit_summary(known.get(c.sha, c), known, path), "rewritten": []}
-        for c in commits[:_MAX_COMMITS]
-    ]
-    return {
-        **answer,
-        "commits": rows,
-        "more_commits": max(0, len(commits) - _MAX_COMMITS),
-        "window": window,
+        "commits": [_commit_summary(known.get(c.sha, c), known, path) for c in commits],
+        "more_commits": max(0, total - len(commits)),
+        # Every commit of the file was looked at, however old.
+        "window": None,
     }
 
 
@@ -539,10 +525,8 @@ async def memory_of_file(
     return await asyncio.to_thread(
         _answer,
         root,
-        lambda index, where: (
-            file_history(index, rel, where)
-            if place.is_source
-            else place_history(index, rel, where, place)
+        lambda index, where: file_history(
+            index, rel, where, None if place.is_source else place
         ),
     )
 

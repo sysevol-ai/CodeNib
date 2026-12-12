@@ -173,7 +173,9 @@ interface Store {
   data: Record<string, RepoData>;
   lines: Record<string, string[]>;
   view: View;
-  go: (view: View) => void;
+  /** Show a view. Back returns to `from` instead of the view left, when it
+   *  says more closely where the person was (a line of the same file). */
+  go: (view: View, from?: View) => void;
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
   refreshNotes: (path: string) => Promise<void>;
@@ -215,11 +217,11 @@ interface Store {
   setShortcutsOpen: (open: boolean) => void;
 }
 
-/** The command palette: `files` opens it on the repository's files (⌘P). */
+/** The command palette: `files` opens it on the repository's files (⌘P),
+ *  `outline` on the symbols of the file shown (⌘J, or the path bar). */
 export interface Palette {
   open: boolean;
-  ask?: string;
-  mode?: "files";
+  mode?: "files" | "outline";
   /** Words to start with, as a folder from the path bar ("src/requests/"). */
   query?: string;
 }
@@ -343,14 +345,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const go = useCallback(
-    (next: View) => {
-      const now = viewRef.current;
+    (next: View, from?: View) => {
+      const now = from ?? viewRef.current;
       if (now && JSON.stringify(now) !== JSON.stringify(next)) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
-      // A question typed in ⌘K is for the view it was asked on.
-      setPaletteState((p) => (p.ask === undefined ? p : { open: false }));
       show(next);
     },
     [show],

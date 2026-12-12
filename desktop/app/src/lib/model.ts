@@ -120,7 +120,7 @@ export interface Page {
   written_at?: string;
 }
 
-export type AnnotationKind = "question" | "change" | "note" | "answer" | "summary";
+export type AnnotationKind = "question" | "change" | "request" | "note" | "answer" | "summary";
 
 export interface Anchor {
   page?: string;
@@ -343,12 +343,30 @@ export function planWaits(task: Task): boolean {
   );
 }
 
+/** Whether the person left it to the agent to see if code must change. */
+function wasRequest(task: Task, annotations: Annotation[]): boolean {
+  return taskInput(task, annotations)?.kind === "request";
+}
+
+/** A task that ended with words, not a change to review. */
+export function isAnswer(task: Task, annotations: Annotation[]): boolean {
+  if (task.kind === "question") return true;
+  return wasRequest(task, annotations) && task.mode !== "plan" && !task.diff?.files?.length;
+}
+
+/** Whether a message carries the task on, in its agent's own session: one
+ *  with a worktree, or an answered request, which makes its worktree anew. */
+export function takesMessages(task: Task, annotations: Annotation[]): boolean {
+  if (task.kind !== "change") return false;
+  return !!task.worktree || (task.status === "done" && isAnswer(task, annotations));
+}
+
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
   if (planWaits(task)) return "needs";
-  if (task.status === "done" && task.kind === "question") {
+  if (task.status === "done" && isAnswer(task, annotations)) {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's
     // answer is read once its thread is resolved too.
@@ -432,7 +450,7 @@ export function fileThreadRoots(annotations: Annotation[], file: string, at = ""
       !a.on.page &&
       a.on.path === file &&
       (a.on.at ?? "") === at &&
-      ["question", "change", "note"].includes(a.kind) &&
+      ["question", "change", "request", "note"].includes(a.kind) &&
       a.status !== "resolved",
   );
 }
@@ -524,7 +542,7 @@ export interface MemoryAnswer {
   commits?: MemoryCommit[];
   more_commits?: number;
   /** How many recent commits the index covers. */
-  window?: number;
+  window?: number | null;
   /** The checkout is one of the repository's worktrees on this machine. */
   known?: boolean;
 }

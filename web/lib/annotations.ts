@@ -8,7 +8,7 @@
 import { API_BASE } from "./api";
 
 export type HumanKind = "question" | "change" | "note";
-export type AnnotationKind = HumanKind | "answer" | "summary";
+export type AnnotationKind = HumanKind | "request" | "answer" | "summary";
 export type AnnotationStatus =
   | "draft"
   | "open"

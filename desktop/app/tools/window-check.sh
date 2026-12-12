@@ -177,17 +177,40 @@ for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && brea
 STEPS="$(python3 - "$REPO" "$TREE" <<'PY'
 import json, sys
 repo, tree = sys.argv[1:]
-code = "(document.querySelector('.file-code')?.textContent || '')"
+code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
 print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
-     "wait": ".file-code .code-row", "timeout": 90000, "settle": 1500,
+     "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
      "expect": f"{code}.includes('HALF') && !{code}.includes('TENOFF')"},
-    {"name": "1b-ask", "click": "text=Ask about this file", "wait": ".file-ask textarea", "settle": 300},
-    {"name": "1c-edit", "click": "text=Edit file", "wait": ".cm-content", "settle": 600},
+    # The path is one button, with the symbol the cursor is in at its end. It
+    # opens the symbols of the file; moving through them shows each
+    # in the code behind, and Esc leaves the file as it was.
+    {"name": "1a-outline", "click": ".crumb-pick >> text=pricing.py", "wait": ".outline-row", "settle": 400,
+     "expect": "[...document.querySelectorAll('.outline-label')].map((x) => x.textContent).join() === 'def price_of,def discount'"},
+    {"name": "1a-peek", "press": "ArrowDown", "settle": 300,
+     "expect": "document.querySelector('.outline-row[data-selected=true] .outline-name').textContent === 'discount'"
+               " && document.querySelector('.cm-activeLine').textContent.includes('def discount')"},
+    {"name": "1a-back", "press": "Escape", "settle": 400,
+     "expect": "!document.querySelector('.outline-row') && document.querySelector('.cm-activeLine').textContent.includes('Prices and')"},
+    # A file opens to edit: typing marks it unsaved, and leaving it keeps that.
+    {"name": "1b-type", "run": "document.querySelector('.cm-content').focus()", "type": "# typed ", "wait": ".icon-tool.is-unsaved",
+     "settle": 1000, "expect": f"{code}.includes('# typed')"},
+    {"name": "1b-leave", "click": ".rt-file >> text=README.md", "wait": ".article", "settle": 600},
+    {"name": "1b-return", "press": "Meta+[", "wait": ".icon-tool.is-unsaved", "settle": 600, "expect": f"{code}.includes('# typed')"},
+    {"name": "1b-undo", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
+     "settle": 200},
+    {"name": "1c-blame", "wait": ".cm-blame", "timeout": 20000, "settle": 300,
+     "expect": "document.querySelectorAll('.cm-gutter').length === 2"},
+    # Asking opens the agent beside the code, never the search.
+    {"name": "1d-ask", "click": '[aria-label="Ask the agent"]', "wait": ".agent-panel textarea", "settle": 500,
+     "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
+               " && document.querySelector('.ag-chip').textContent.includes('pricing.py')"},
+    {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": '.co-row[data-kind="worktree"]', "settle": 500},
-    {"name": "2a-worktree-code", "click": '.co-row[data-kind="worktree"]', "wait": ".checkout-banner .cb-chip", "settle": 1500,
+    {"name": "2a-worktree-code", "click": '.co-row[data-kind="worktree"]', "wait": '[aria-label="This worktree"]', "settle": 1500,
      "expect": f"{code}.includes('TENOFF')"},
+    {"name": "2a-worktree-about", "click": '[aria-label="This worktree"]', "wait": ".checkout-banner .cb-chip", "settle": 400},
     {"name": "2b-worktree-sessions", "wait": ".cb-sessions summary", "timeout": 60000, "settle": 200},
     {"name": "2c-sessions-open", "click": ".cb-sessions summary", "wait": ".cb-session", "settle": 500},
     {"name": "2d-session", "click": ".cb-session", "wait": ".hist-conv .hist-turn", "settle": 600},
@@ -213,8 +236,8 @@ print(json.dumps([
     {"name": "10f-checkout", "click": ".add-suggest >> text=shop", "wait": "text=A git checkout.", "settle": 400},
     {"name": "11-close", "press": "Escape", "settle": 300},
     {"name": "12-file-history", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"},
-     "reload": True, "wait": ".hist-toggle", "timeout": 60000, "settle": 800},
-    {"name": "12b-history-open", "click": ".hist-toggle", "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 600},
+     "reload": True, "wait": ".file-editor .cm-line", "timeout": 60000, "settle": 800},
+    {"name": "12b-history-open", "click": '[aria-label="History"]', "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 600},
     {"name": "13-file-session", "click": ".hist-list .hist-sum", "wait": ".hist-body .hist-turn", "settle": 600},
 ]))
 PY
