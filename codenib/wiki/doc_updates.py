@@ -15,12 +15,19 @@ A proposal is a list of edits, each replacing one exact passage of one file
 again when the person applies it. Nothing is written until the person picks
 the edits to keep. Proposals and the record of which threads were read are
 files under ``.codenib/doc-updates/``.
+
+What lasts is what recurs. Before the agent reads a thread, CodeNib's session
+memory (``codenib.memory``) finds the repository's other Claude Code and Codex
+sessions on the code the thread touched, ranked by the rare code they share
+with it; they are shown with their record ids. An update names the ones where
+the same lesson came up again (``seen_in``), and the review shows them.
 """
 
 from __future__ import annotations
 
 import difflib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -28,10 +35,13 @@ import threading
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import (Any, Callable, Dict, Iterable, List, Optional, Sequence,
+                    Tuple)
 
 from . import trajectories
 from .repo_docs import find_conventions, find_docs
+
+log = logging.getLogger(__name__)
 
 STORE_DIR = Path(".codenib") / "doc-updates"
 LEDGER = "ledger.json"
@@ -42,6 +52,9 @@ DOC_SUFFIXES = (".md", ".mdx", ".rst")
 #: The only files an update may create: a folder's own agent instructions.
 NEW_FILE_NAMES = ("claude.md", "agents.md")
 TIMEOUT_SECONDS = 600.0
+#: Other sessions on the same code shown beside a thread, and their room.
+OTHER_SESSIONS = 4
+OTHER_SESSIONS_CHARS = 9_000
 _ID = re.compile(r"\A[0-9a-f]{20}\Z")
 
 STATUSES = ("working", "needs_review", "nothing", "failed", "applied", "rejected")
@@ -65,6 +78,14 @@ tests, the git history or the existing docs already say; passing state \
 (branch names, today's status, to-do lists, PR numbers, commit ids); personal \
 details; guesses. A thread usually teaches nothing that lasts: then return no \
 updates. At most {max_updates} updates; one good one beats three weak ones.
+
+You may also be shown the repository's other sessions on the same code, each \
+with a record id (`s:...`). A lesson that recurs there (the same trap hit \
+again, the same rule stated again, the same approach given up again) is the \
+strongest case for an update: list those ids in `seen_in`. A lesson seen in \
+this thread alone needs a clear reason to last. Every update must still come \
+from this thread; where the sessions disagree, the latest is the current \
+decision.
 
 Where it goes: rules for agents and contributors go in the CLAUDE.md or \
 AGENTS.md nearest the code they govern (follow the repository's own layering \
@@ -120,6 +141,12 @@ SCHEMA: Dict[str, Any] = {
                     },
                     "new": {"type": "string", "description": "The new passage"},
                     "anchors": {"type": "array", "items": {"type": "string"}},
+                    "seen_in": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Record ids of the other sessions shown "
+                        "where the same lesson came up, or empty",
+                    },
                 },
                 "required": [
                     "path",
@@ -129,6 +156,7 @@ SCHEMA: Dict[str, Any] = {
                     "old",
                     "new",
                     "anchors",
+                    "seen_in",
                 ],
             },
         },
@@ -195,10 +223,109 @@ def docs_context(repo: Path, touched: Sequence[str]) -> str:
     return "\n\n".join(parts)
 
 
-def build_prompt(repo: Path, thread: trajectories.Thread, from_request: int) -> str:
+def _own(thread: trajectories.Thread, entry: Any) -> bool:
+    """Whether a memory record is the thread itself or one of its subagents."""
+
+    ids = {thread.session} if thread.source == "codenib" else {thread.id}
+    ids.discard("")
+    return bool(
+        (thread.path and entry.source == thread.path)
+        or entry.id in ids
+        or entry.parent in ids
+    )
+
+
+def _record(repo: Path, entry: Any) -> Dict[str, str]:
+    """A session record as the review shows it, titled as the Inbox titles
+    the same session."""
+
+    source = Path(entry.source)
+    agent = (
+        "codex"
+        if source.name.startswith("rollout-")
+        else "claude-code" if source.suffix == ".jsonl" else "transcript"
+    )
+    title = entry.title
+    if agent != "transcript" and source.is_file():
+        listed = trajectories.session_title(repo, source, agent)
+        title = title or listed
+    if not title:
+        title = next(
+            (
+                t.text.strip().split("\n", 1)[0]
+                for t in entry.turns
+                if t.role == "user" and trajectories.is_typed(t.text)
+            ),
+            "",
+        )
+    return {
+        "key": entry.key,
+        "agent": agent,
+        "started": entry.started,
+        "title": title[:120],
+    }
+
+
+def other_sessions(
+    repo: Path, thread: trajectories.Thread
+) -> Tuple[str, Dict[str, Dict[str, str]]]:
+    """The repository's other sessions on the code ``thread`` touched, as text
+    for the agent, and each shown record by its id. Nothing outside git, or
+    when the memory index cannot be read or built."""
+
+    from ..memory.index import (MemoryIndex, build_index, is_stale,
+                                nearest_index, save_index)
+    from ..memory.recall import Recall, file_anchors, render, task_anchors
+    from ..work.git import toplevel
+
+    if toplevel(repo) is None:
+        return "", {}
+    try:
+        index = nearest_index(repo)
+        if index is None or is_stale(index):
+            index = build_index(repo, previous=index)
+            save_index(index)
+    except Exception:  # noqa: BLE001 - the thread is read without them
+        log.exception("could not read the session memory of %s", repo)
+        return "", {}
+    # The thread itself would match its own code best of all.
+    view = MemoryIndex(
+        index.root,
+        [e for e in index.sessions if not _own(thread, e)],
+        index.commits,
+        head=index.head,
+        built=index.built,
+        sources=index.sources,
+        spans=index.spans,
+    )
+    asked = "\n".join(t.text for t in thread.turns if t.who == "person")[:4000]
+    anchors = file_anchors(view, [*thread.edited, *thread.read])
+    anchors.update(task_anchors(view, asked))
+    sessions = view.recall_sessions(asked, anchors, k=OTHER_SESSIONS)
+    found = Recall(anchors, sessions, view.related_sessions(sessions))
+    if not found:
+        return "", {}
+    text = render(view, found, about=asked, budget=OTHER_SESSIONS_CHARS, commands=False)
+    shown = [h.entry for h in found.sessions] + list(found.related)
+    return text, {e.key: _record(repo, e) for e in shown}
+
+
+def build_prompt(
+    repo: Path,
+    thread: trajectories.Thread,
+    from_request: int,
+    others: str = "",
+) -> str:
     touched = list(dict.fromkeys([*thread.edited, *thread.read]))
+    shown = (
+        "Other sessions in this repository on the same code (not this "
+        f"thread):\n\n{others}\n\n"
+        if others
+        else ""
+    )
     return (
         f"{docs_context(repo, touched)}\n\n"
+        f"{shown}"
         f"The work thread:\n\n"
         f"{trajectories.condense(thread, from_request=from_request)}\n\n"
         "Propose the updates the docs need after this thread, or none."
@@ -369,11 +496,16 @@ def missing_names(repo: Path, new: str, old: str = "") -> List[str]:
 
 
 def check_updates(
-    repo: Path, updates: Sequence[Any]
+    repo: Path,
+    updates: Sequence[Any],
+    shown: Optional[Dict[str, Dict[str, str]]] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """The updates that apply cleanly to the files as they are now (each
     with its diff, after the ones before it on the same file), and the others
-    with the reason each was dropped."""
+    with the reason each was dropped. ``shown``: the other sessions the agent
+    was shown, by id; an update keeps those it says the lesson recurs in."""
+
+    shown = shown or {}
 
     edits: List[Dict[str, Any]] = []
     dropped: List[Dict[str, Any]] = []
@@ -393,6 +525,15 @@ def check_updates(
                 for a in (raw.get("anchors") or [])
                 if isinstance(a, str) and a.strip()
             ][:8],
+            "recurs": [
+                shown[key]
+                for key in dict.fromkeys(
+                    str(k).strip().strip("`")
+                    for k in (raw.get("seen_in") or [])
+                    if isinstance(k, str)
+                )
+                if key in shown
+            ],
         }
 
         def drop(reason: str) -> None:
@@ -593,14 +734,18 @@ def finish(
     repo = store.repo
     agent = proposal["agent"]
     try:
-        prompt = build_prompt(repo, thread, proposal["thread"].get("from_request", 0))
+        others, shown = other_sessions(repo, thread)
+        prompt = build_prompt(
+            repo, thread, proposal["thread"].get("from_request", 0), others
+        )
         answer = ask(agent, system_prompt(agent != "codex"), prompt, repo)
-        edits, dropped = check_updates(repo, answer.get("updates") or [])
+        edits, dropped = check_updates(repo, answer.get("updates") or [], shown)
         proposal.update(
             status="needs_review" if edits else "nothing",
             summary=str(answer.get("summary") or "").strip()[:600],
             edits=edits,
             dropped=dropped,
+            others=len(shown),
         )
     except Exception as exc:  # noqa: BLE001 - the proposal says why
         proposal.update(status="failed", error=str(exc)[:500] or exc.__class__.__name__)

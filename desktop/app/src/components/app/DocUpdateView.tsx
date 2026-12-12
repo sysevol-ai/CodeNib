@@ -163,6 +163,19 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
               {done && <span className="hunk-done">Applied</span>}
             </header>
             <p className="doc-edit-why">{edit.why}</p>
+            {(edit.recurs?.length ?? 0) > 0 && (
+              <div className="doc-edit-recurs">
+                <span>
+                  Also came up in {edit.recurs!.length} other {edit.recurs!.length === 1 ? "session" : "sessions"}:
+                </span>
+                {edit.recurs!.map((r) => (
+                  <span key={r.key} className="doc-edit-recur">
+                    {r.agent === "transcript" ? "Transcript" : threadSource(r.agent)}
+                    {r.started ? ` · ${r.started.slice(0, 10)}` : ""} · “{r.title}”
+                  </span>
+                ))}
+              </div>
+            )}
             {(edit.unverified?.length ?? 0) > 0 && (
               <p className="add-warn">
                 Not found in this checkout: {edit.unverified!.map((n) => `\`${n}\``).join(", ")}. The agent may have

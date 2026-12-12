@@ -266,3 +266,174 @@ def test_every_store_of_a_repository_shares_one_ledger_lock(repo: Path) -> None:
     ledger = core.ProposalStore(repo).ledger()
     assert ledger["watching"] is False
     assert ledger["threads"]["claude-code:s1"]["x"] == 1
+
+
+def test_seen_in_keeps_only_the_sessions_that_were_shown(repo: Path) -> None:
+    shown = {"s:b": {"key": "s:b", "agent": "codex", "started": "", "title": "B"}}
+    [edit], _ = core.check_updates(
+        repo, [_update(seen_in=["s:b", "`s:b`", "s:made-up"])], shown
+    )
+    assert edit["recurs"] == [shown["s:b"]]
+    [plain], _ = core.check_updates(repo, [_update()])
+    assert plain["recurs"] == []
+
+
+# --- Other sessions on the same code, from the session memory ---------------
+
+RETRY = """\
+class Retrier:
+    def run(self, func):
+        for attempt in range(7):
+            try:
+                return func(attempt)
+            except ValueError:
+                continue
+
+
+def unrelated_helper():
+    return 1
+"""
+
+
+def _git(repo: Path, *args: str) -> None:
+    import subprocess
+
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def _session(repo: Path, name: str, asked: str, answer: str, at: str) -> None:
+    import json
+    import os
+
+    folder = (
+        Path(os.environ["CLAUDE_CONFIG_DIR"])
+        / "projects"
+        / trajectories.claude_slug(repo.resolve())
+    )
+    folder.mkdir(parents=True, exist_ok=True)
+    records = [
+        {
+            "type": "user",
+            "sessionId": name,
+            "timestamp": at,
+            "cwd": str(repo),
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": asked},
+        },
+        {
+            "type": "assistant",
+            "sessionId": name,
+            "timestamp": at,
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Read",
+                        "input": {"file_path": str(repo / "retryx" / "retry.py")},
+                    },
+                    {"type": "text", "text": answer},
+                ],
+            },
+        },
+    ]
+    (folder / f"{name}.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in records)
+    )
+
+
+@pytest.fixture
+def remembered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    path = (tmp_path / "shop").resolve()
+    (path / "retryx").mkdir(parents=True)
+    (path / "retryx" / "retry.py").write_text(RETRY)
+    (path / "CLAUDE.md").write_text(RULES)
+    _git(path, "init", "-q")
+    _git(path, "add", "-A")
+    _git(path, "commit", "-q", "-m", "retry")
+    _session(
+        path,
+        "earlier",
+        "Why does Retrier.run stop at seven attempts?",
+        "Seven is the cap the payment API allows; a higher cap gets us blocked.",
+        "2026-11-01T10:00:00Z",
+    )
+    _session(
+        path,
+        "today",
+        "Raise the attempts in Retrier.run to ten",
+        "Ten attempts got the client blocked again; kept seven.",
+        "2026-12-01T10:00:00Z",
+    )
+    return path
+
+
+def _loaded(repo: Path, name: str) -> trajectories.Thread:
+    thread = trajectories.load(repo, f"claude-code:{name}")
+    assert thread is not None
+    return thread
+
+
+def test_other_sessions_on_the_same_code_are_found_but_not_the_thread(
+    remembered: Path,
+) -> None:
+    text, shown = core.other_sessions(remembered, _loaded(remembered, "today"))
+    assert list(shown) == ["s:earlier"]
+    assert shown["s:earlier"]["agent"] == "claude-code"
+    assert shown["s:earlier"]["title"].startswith("Why does Retrier.run stop")
+    assert "record s:earlier" in text
+    assert "the cap the payment API allows" in text
+    assert "Raise the attempts" not in text  # the thread itself
+    assert "codenib memory show" not in text  # the reading agent cannot run it
+
+
+def test_finish_shows_the_other_sessions_and_keeps_where_the_lesson_recurs(
+    remembered: Path,
+) -> None:
+    thread = _loaded(remembered, "today")
+    store = core.ProposalStore(remembered)
+    proposal = core.begin(store, thread, "claude-code")
+    prompts: list = []
+
+    def ask(agent, system, prompt, repo):
+        prompts.append(prompt)
+        return {
+            "summary": "The cap is the API's.",
+            "updates": [
+                _update(
+                    kind="decision",
+                    old="",
+                    new="- `Retrier.run` stops at seven attempts: the payment API blocks more.",
+                    seen_in=["s:earlier"],
+                )
+            ],
+        }
+
+    done = core.finish(store, proposal, thread, ask=ask)
+    assert "Other sessions in this repository on the same code" in prompts[0]
+    assert "record s:earlier" in prompts[0]
+    assert done["others"] == 1
+    [edit] = done["edits"]
+    assert [r["key"] for r in edit["recurs"]] == ["s:earlier"]
+
+
+def test_outside_git_no_other_sessions_are_looked_for(repo: Path) -> None:
+    thread = trajectories.Thread("claude-code", "x", turns=[])
+    assert core.other_sessions(repo, thread) == ("", {})
