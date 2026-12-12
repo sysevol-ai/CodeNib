@@ -1,0 +1,157 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The blog post page: a reading column with margin notes and a contents
+ * rail, a band of results, and figure cards whose marks are drawn in the
+ * page by each post's script (see post.js). Loaded after blogs.css, which
+ * gives the fonts, header and footer; a post's own stylesheet comes after.
+ */
+
+:root {
+  --well: #0f1012;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  --col: 700px;
+  --pad: 24px;
+  --r: 10px;
+  --lab: 64px;
+  /* Two colours for a post's charts: one accent for CodeNib or the result in
+     focus, a grey for the baseline. A post's own stylesheet may add a third
+     only with a meaning the figure states. */
+  --accent: #8ab4f8;
+  --base: #80868b;
+}
+
+html { scroll-padding-top: 88px; }
+.page, .page * { min-width: 0; }
+.page { color: var(--body); font-size: 18px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.page a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.page code { font-family: var(--mono); font-size: max(13px, 0.86em); color: var(--ink); }
+.page b, .page strong { color: var(--ink); font-weight: 600; }
+.scroll-y { scrollbar-width: thin; scrollbar-color: #3c4043 transparent; }
+.scroll-y::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-y::-webkit-scrollbar-thumb { background: #3c4043; border-radius: 4px; border: 2px solid var(--well); }
+.scroll-y::-webkit-scrollbar-track { background: transparent; }
+
+/* Page grid: the reading column, a notes rail from 1024px, and a contents rail from 1280px */
+.page { display: grid; grid-template-columns: 1fr minmax(0, var(--col)) 1fr; padding: 0 24px 128px; }
+.page > * { grid-column: 2; }
+.toc { display: none; }
+@media (min-width: 1024px) {
+  .page { grid-template-columns: 1fr minmax(0, 660px) 260px 1fr; }
+  .page > p, .figbox { position: relative; }
+  .page .side { position: absolute; top: 4px; left: calc(100% + 40px); width: 220px; margin: 0; }
+  .page .figbox > .side { top: 20px; }
+}
+@media (min-width: 1280px) {
+  /* Two equal rails, so the text sits in the middle: contents left, notes right. */
+  .page { grid-template-columns: 1fr 260px var(--col) 260px 1fr; }
+  .page > * { grid-column: 3; }
+  /* Row 5 is the results band, the first child after the title block. */
+  .toc { display: block; grid-column: 2; grid-row: 5 / span 400; width: 216px; margin-top: 40px; position: sticky; top: 112px; align-self: start; }
+}
+.toc ol { list-style: none; padding: 0; border-left: 1px solid var(--line); }
+.page .toc a { display: block; padding: 6px 0 6px 16px; margin-left: -1px; border-left: 1px solid transparent; color: var(--ink-3); text-decoration: none; font-size: 14px; line-height: 1.45; }
+.page .toc a:hover { color: var(--ink-2); }
+.page .toc a.on { color: var(--ink); border-left-color: var(--ink); }
+
+/* Title block */
+.page .back { margin-top: 52px; justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; font-size: 14px; color: var(--ink-3); text-decoration: none; }
+.page .back:hover { color: var(--ink); }
+.back svg { width: 16px; height: 16px; }
+.page h1 { margin-top: 14px; color: var(--ink); font-size: clamp(34px, 4.6vw, 52px); line-height: 1.06; letter-spacing: -0.04em; font-weight: 650; text-wrap: balance; }
+.page h1 .tail { color: var(--ink-3); }
+.page .deck { margin-top: 22px; font-size: clamp(18px, 1.9vw, 20px); line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.byline { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-3); }
+.page .byline a { color: var(--ink-2); text-decoration: none; }
+.page .byline a:hover { color: var(--ink); }
+
+/* The results, on the page itself */
+.band { margin-top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line); }
+.stat { padding: 26px 20px 24px 24px; }
+.stat:first-child { padding-left: 0; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat > b { display: block; font-size: clamp(40px, 5vw, 56px); line-height: 1; letter-spacing: -0.045em; font-weight: 600; white-space: nowrap; }
+.stat > span { display: block; margin-top: 12px; font-size: 14px; line-height: 1.5; color: var(--ink-3); }
+.stat > span b { font-weight: 500; color: var(--ink-2); }
+.band-note { grid-column: 1 / -1; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; color: var(--ink-3); }
+
+/* Reading text */
+.page > p { margin-top: 22px; text-wrap: pretty; }
+.page > h2 { margin-top: 96px; color: var(--ink); font-size: 30px; line-height: 1.2; letter-spacing: -0.03em; font-weight: 620; text-wrap: balance; }
+.page > h2 + p, .page > .strip + p { margin-top: 18px; }
+.page > p.small { font-size: 15px; color: var(--ink-3); line-height: 1.6; }
+.codebox { position: relative; margin-top: 22px; }
+pre.excerpt { margin-top: 22px; padding: 16px var(--pad); background: var(--well); border: 1px solid var(--line); border-radius: var(--r); font: 13px/1.65 var(--mono); color: var(--ink-2); overflow-x: auto; white-space: pre; }
+pre.excerpt.wrap-text { white-space: pre-wrap; }
+.codebox pre.excerpt { margin-top: 0; padding-right: 88px; }
+pre.excerpt .hit { color: var(--ink); font-weight: 500; }
+pre.excerpt .mute { color: var(--ink-3); }
+.copy { position: absolute; top: 10px; right: 10px; font: 500 13px Geist, sans-serif; color: var(--ink-2); background: var(--subtle); border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.copy:hover { color: var(--ink); }
+
+.page > h3 { margin-top: 44px; color: var(--ink); font-size: 20px; line-height: 1.35; letter-spacing: -0.02em; font-weight: 600; text-wrap: balance; }
+.page > h3 + p { margin-top: 10px; }
+.page > ul, .page > ol { margin-top: 18px; padding-left: 1.4em; }
+.page > ul > li, .page > ol > li { margin-top: 8px; padding-left: 4px; text-wrap: pretty; }
+.page > ul > li::marker, .page > ol > li::marker { color: var(--ink-3); }
+
+/* Figures: one surface, hairlines inside, the column's width */
+figure.fig { margin-top: 44px; background: var(--subtle); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.figbox { margin-top: 44px; }
+.figbox > figure.fig { margin-top: 0; }
+.fig-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; padding: 18px var(--pad) 0; }
+.fig-title { font-size: 17px; line-height: 1.4; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; }
+.fig-head .meta { font-size: 13px; color: var(--ink-3); }
+.fig-head .meta code { font-size: 13px; color: var(--ink-2); }
+.fig-body { padding: 18px var(--pad) 22px; }
+.fig-body + .fig-body, .fig-well, figcaption { border-top: 1px solid var(--line); }
+/* A band of the card itself, never a box inside it. */
+.fig-well { background: var(--well); padding: 14px var(--pad); font: 13px/1.6 var(--mono); color: var(--ink-2); }
+figcaption { padding: 14px var(--pad) 18px; font-size: 14px; line-height: 1.6; color: var(--ink-3); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--ink-3); }
+.legend.below { margin-top: 16px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
+.legend i.dot { border-radius: 50%; }
+.nowrap { white-space: nowrap; }
+.sub { font-size: 14px; line-height: 1.5; color: var(--ink-3); }
+.sub b { color: var(--ink-2); }
+.page .sub b { font-weight: 500; }
+.page svg { overflow: visible; }
+.page svg text { font-family: Geist, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.page svg .mono { font-family: var(--mono); }
+.fig-fallback { padding: 18px var(--pad) 22px; font-size: 14px; color: var(--ink-3); }
+
+/* Results */
+table.res { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.res th { text-align: right; vertical-align: bottom; font-weight: 500; font-size: 13px; line-height: 1.4; color: var(--ink-3); padding: 0 0 10px 14px; }
+table.res th:first-child, table.res td:first-child { text-align: left; padding-left: 0; }
+table.res td { text-align: right; vertical-align: top; padding: 12px 0 12px 14px; border-top: 1px solid var(--line); color: var(--ink-2); }
+table.res td:first-child { color: var(--ink); }
+table.res td small { display: block; font-size: 13px; color: var(--ink-3); }
+table.res tfoot td { border-top: 0; padding-top: 4px; font-size: 13px; color: var(--ink-3); }
+
+/* A table too wide for a phone scrolls inside its card. */
+.tbl { overflow-x: auto; }
+.tbl > table.res { min-width: 520px; }
+table.res td.n { white-space: nowrap; }
+table.res tr.focus td { color: var(--ink); }
+table.res tr.focus td:first-child { font-weight: 500; }
+
+/* Margin notes: in the right rail from 1024px, under their paragraph otherwise. */
+.side { display: block; margin-top: 12px; padding-left: 14px; border-left: 1px solid var(--line-strong); font-size: 14px; line-height: 1.55; color: var(--ink-3); text-wrap: pretty; }
+.page .side b { color: var(--ink-2); font-weight: 500; }
+.side code { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  :root { --pad: 16px; --lab: 52px; }
+  .page { font-size: 16px; padding: 0 16px 88px; }
+  .page > h2 { font-size: 25px; margin-top: 72px; }
+  .band { grid-template-columns: 1fr; }
+  .stat, .stat:first-child { display: grid; grid-template-columns: 104px 1fr; gap: 14px; align-items: baseline; padding: 16px 0; }
+  .stat + .stat { border-left: 0; border-top: 1px solid var(--line); }
+  .stat > b { font-size: 34px; }
+  .stat > span { margin-top: 0; }
+  table.res { font-size: 14px; }
+  .copy { padding: 8px 12px; }
+  .page > h3 { font-size: 18px; margin-top: 36px; }
+}
