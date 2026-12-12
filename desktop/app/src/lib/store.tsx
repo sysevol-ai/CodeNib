@@ -468,8 +468,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           backend.api<WikiProgress>(path, "GET", `${base}/wiki-progress`).catch(() => undefined),
         ]);
         if ("error" in listed) {
-          // Its questions and answers still reach the Inbox meanwhile.
-          if (notes) patchData(path, { notes });
+          // Its questions and answers still reach the Inbox meanwhile. While
+          // it is only busy, keep its info too: reviews and the notes poll
+          // need the repository's id. (Until it has a tree, open() reloads it.)
+          if (isBusy(listed.error)) patchData(path, notes ? { info, notes } : { info });
+          else if (notes) patchData(path, { notes });
           throw listed.error;
         }
         const tree = listed;
@@ -590,7 +593,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (path: string) => {
       const repo = repos.find((r) => r.path === path);
       if (repo?.status === "ready") {
-        if (!dataRef.current[path]?.info) void reload(path);
+        const d = dataRef.current[path];
+        if (!d?.info || !d.tree) void reload(path);
         return;
       }
       if (repo?.status === "starting") return;
