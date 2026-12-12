@@ -267,26 +267,31 @@ separate design rationale from gains established by a controlled comparison.
 Use public documentation URLs and pinned source links; do not link directly
 to documents excluded from the public documentation site.
 
-An SVG loaded through `<img>` cannot use the page's web fonts, so a figure
-without an embedded font falls back to the reader's system font. Embed a Geist
-subset in each figure, give wide figures a narrow `<picture>` variant for
-phones, and render the sharing PNG from the same SVG with
-`node scripts/render_svg_png.mjs <in.svg> <out.png>`.
-`scripts/render_contextbench_blog_figures.py` does this for the ContextBench
-article, and `scripts/render_threads_blog_figure.py` for the thread context
-article's sharing image. `scripts/render_blog_pipeline_figures.py`
-draws the pipeline figures of the DGX Spark, CodeGraph architecture and Jev
-articles.
+Every article draws its figures in the page from a record of real values, so
+a reader can point at a mark and read what it stands for. The page itself is
+`assets/blogs/post.css` and `assets/blogs/post.js`: the reading column, the
+contents rail, margin notes, the band of results, figure cards, and the chart
+helpers `bars` and `dots`. Each article adds `assets/blogs/<slug>.js` (and a
+`.css` only for rules of its own), which draws from `assets/blogs/<slug>.json`.
+A script under `scripts/` writes each record from the repository's recorded
+results, and a test keeps the record equal to that output and the numbers
+written in the page equal to the record:
 
-A figure can also be drawn in the page from a record of real values, so a
-reader can point at a mark and read what it stands for. The thread context
-article does this: `assets/blogs/thread-article.js` draws its figures from
-`assets/blogs/thread-context-8024.json`, one recorded takeover of
-caddyserver/caddy#8024 with the document the agent was handed, the stored
-events and the failed logs. `scripts/build_thread_article_data.py` writes the
-record from those files, and `test/test_thread_article_data.py` keeps the
-numbers written in the page equal to it. The text reads without the figures:
-a figure whose record does not load says so.
+| Article | Record built by | Test |
+| --- | --- | --- |
+| Thread context | `build_thread_article_data.py` | `test_thread_article_data.py` |
+| ContextBench | `build_contextbench_post_data.py` | `test_contextbench_post_data.py` |
+| Jev reranking | `build_jev_post_data.py` | `test_jev_post_data.py` |
+| DGX Spark | `build_dgx_post_data.py` | `test_dgx_post_data.py` |
+| CodeGraph architecture | `build_codegraph_post_data.py` | `test_codegraph_post_data.py` |
+| Always-on agent | `build_agent_memory_post_data.py` | `test_agent_memory_post_data.py` |
+
+The text reads without the figures: a figure whose record does not load says
+so. A sharing image is a PNG at 1600x840. `scripts/render_contextbench_blog_figures.py`,
+`scripts/render_blog_pipeline_figures.py` and `scripts/render_threads_blog_figure.py`
+draw the SVGs the older sharing images were rendered from, with
+`node scripts/render_svg_png.mjs <in.svg> <out.png>`; the always-on agent's
+image is its results figure captured from the page.
 
 Draw a figure as one surface: stages or columns side by side, divided by a
 hairline or joined by an arrow, with notes under a rule. Do not put a box
