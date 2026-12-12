@@ -35,8 +35,7 @@ import threading
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import (Any, Callable, Dict, Iterable, List, Optional, Sequence,
-                    Tuple)
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import trajectories
 from .repo_docs import find_conventions, find_docs
@@ -273,8 +272,13 @@ def other_sessions(
     for the agent, and each shown record by its id. Nothing outside git, or
     when the memory index cannot be read or built."""
 
-    from ..memory.index import (MemoryIndex, build_index, is_stale,
-                                nearest_index, save_index)
+    from ..memory.index import (
+        MemoryIndex,
+        build_index,
+        is_stale,
+        nearest_index,
+        save_index,
+    )
     from ..memory.recall import Recall, file_anchors, render, task_anchors
     from ..work.git import toplevel
 
@@ -301,8 +305,17 @@ def other_sessions(
     asked = "\n".join(t.text for t in thread.turns if t.who == "person")[:4000]
     anchors = file_anchors(view, [*thread.edited, *thread.read])
     anchors.update(task_anchors(view, asked))
-    sessions = view.recall_sessions(asked, anchors, k=OTHER_SESSIONS)
-    found = Recall(anchors, sessions, view.related_sessions(sessions))
+    # Only sessions that share code with the thread: memory's fallback to a
+    # session whose words stand out serves a prompt, not "the same code".
+    sessions = [
+        h for h in view.recall_sessions(asked, anchors, k=OTHER_SESSIONS) if h.shared
+    ]
+    related = [
+        e
+        for e in view.related_sessions(sessions)
+        if e.anchors.symbols & anchors.symbols or e.anchors.files & anchors.files
+    ]
+    found = Recall(anchors, sessions, related)
     if not found:
         return "", {}
     text = render(view, found, about=asked, budget=OTHER_SESSIONS_CHARS, commands=False)

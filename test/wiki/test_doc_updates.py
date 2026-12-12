@@ -437,3 +437,19 @@ def test_finish_shows_the_other_sessions_and_keeps_where_the_lesson_recurs(
 def test_outside_git_no_other_sessions_are_looked_for(repo: Path) -> None:
     thread = trajectories.Thread("claude-code", "x", turns=[])
     assert core.other_sessions(repo, thread) == ("", {})
+
+
+def test_a_session_that_shares_no_code_is_not_shown(remembered: Path) -> None:
+    _session(
+        remembered,
+        "chatter",
+        "Could you merge the PR and tidy the release notes?",
+        "Merged; the release notes are tidy.",
+        "2026-11-15T10:00:00Z",
+    )
+    thread = trajectories.Thread(
+        "claude-code",
+        "elsewhere",
+        turns=[trajectories.Turn("person", "Merge the PR and tidy the release notes")],
+    )
+    assert core.other_sessions(remembered, thread) == ("", {})
