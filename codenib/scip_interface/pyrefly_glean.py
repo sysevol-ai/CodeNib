@@ -204,17 +204,24 @@ _MAX_GLEAN_WORKERS = 8
 _WORKERS_ENV = "CODENIB_GLEAN_WORKERS"
 
 
-def _glean_file_records(path: str) -> list[tuple]:
+def _glean_file_records(path: str, root: str = "") -> list[tuple]:
     """Extract, in report order, the facts the converter reads from one file.
 
     Each record is ``(kind, file, *payload)``. Names are already renamed for a
     non-importable module, so merging the records of every file in name order
-    rebuilds exactly what a single sequential pass reads. Runs in a worker.
+    rebuilds exactly what a single sequential pass reads. Files under ``root``,
+    when it is given, are named relative to it. Runs in a worker.
     """
+
+    inside = root.rstrip("/") + "/" if root else ""
+
+    def source_file(value) -> str:
+        file = _key(value)
+        return file[len(inside) :] if inside and file.startswith(inside) else file
 
     with open(path, "rb") as handle:
         blocks = json.load(handle)
-    rename = _unknown_module_rename(blocks)
+    rename = _unknown_module_rename(blocks, source_file)
     records: list[tuple] = []
     definitions: list[_Definition] = []
     for block in blocks:
@@ -223,7 +230,7 @@ def _glean_file_records(path: str) -> list[tuple]:
             continue
         for fact in block.get("facts") or ():
             key = fact["key"]
-            file = _key(key["file"])
+            file = source_file(key["file"])
             if predicate == "src.FileLines.1":
                 records.append(("file", file))
             elif predicate == "python.DefinitionLocation.4":
@@ -271,7 +278,7 @@ def _glean_file_records(path: str) -> list[tuple]:
                     source = xref["source"]
                     target = xref["target"]
                     target_file = target.get("file")
-                    target_file = _key(target_file) if target_file else None
+                    target_file = source_file(target_file) if target_file else None
                     name = _key(target["name"])
                     rows.append(
                         (
@@ -305,11 +312,16 @@ def _glean_workers(file_count: int) -> int:
     return max(1, min(available, _MAX_GLEAN_WORKERS))
 
 
-def _map_glean_files(paths: list[str], workers: int) -> Iterable[list[tuple]]:
+def _map_glean_files(
+    paths: list[str], workers: int, root: str = ""
+) -> Iterable[list[tuple]]:
     """The records of each file, in the order of *paths*."""
 
+    def in_process(chunk: list[str]) -> Iterable[list[tuple]]:
+        return (_glean_file_records(path, root) for path in chunk)
+
     if workers <= 1 or len(paths) < 2:
-        yield from map(_glean_file_records, paths)
+        yield from in_process(paths)
         return
     import pickle
     import subprocess
@@ -338,13 +350,15 @@ def _map_glean_files(paths: list[str], workers: int) -> Iterable[list[tuple]]:
             if process is None or process.stdin is None:
                 continue
             try:
-                process.stdin.write(json.dumps(chunk).encode("utf-8"))
+                process.stdin.write(
+                    json.dumps({"paths": chunk, "root": root}).encode("utf-8")
+                )
                 process.stdin.close()
             except OSError:  # the worker exited before reading its files
                 pass
         for chunk, out, process in jobs:
             if process is None:
-                yield from map(_glean_file_records, chunk)
+                yield from in_process(chunk)
                 continue
             error = process.stderr.read() if process.stderr else b""
             if process.wait() == 0 and os.path.exists(out):
@@ -359,7 +373,7 @@ def _map_glean_files(paths: list[str], workers: int) -> Iterable[list[tuple]]:
                 error.decode("utf-8", "replace").strip()[-300:] or process.returncode,
                 len(chunk),
             )
-            yield from map(_glean_file_records, chunk)
+            yield from in_process(chunk)
 
 
 def read_glean_report(
@@ -367,8 +381,12 @@ def read_glean_report(
     *,
     path_allowed: Optional[Callable[[str], bool]] = None,
     workers: Optional[int] = None,
+    root: str = "",
 ) -> GleanReport:
     """Read the predicates the converter needs from every report file.
+
+    A report made outside the project names its files by their whole path;
+    ``root`` is the project's path as it appears there.
 
     Files are parsed in worker processes when there are many of them (see
     ``CODENIB_GLEAN_WORKERS``); the result does not depend on the worker count.
@@ -383,7 +401,7 @@ def read_glean_report(
         workers = _glean_workers(len(paths))
     report = GleanReport()
     allowed: dict[str, bool] = {}
-    for records in _map_glean_files(paths, workers):
+    for records in _map_glean_files(paths, workers, root):
         for record in records:
             kind, file = record[0], record[1]
             if path_allowed is not None:
@@ -411,7 +429,9 @@ def _same(qname: str) -> str:
     return qname
 
 
-def _unknown_module_rename(blocks) -> Callable[[str], str]:
+def _unknown_module_rename(
+    blocks, source_file: Callable[[object], str] = _key
+) -> Callable[[str], str]:
     """Name a non-importable module (``generate-docs.py``) by its path.
 
     pyrefly names every such module ``__unknown__``, so their definitions
@@ -428,7 +448,7 @@ def _unknown_module_rename(blocks) -> Callable[[str], str]:
             qname = _key(_key(_key(definition["module"])["module"])["name"])
             if qname != _UNKNOWN_MODULE:
                 return _same
-            module = _module_of_path(_key(fact["key"]["file"]))
+            module = _module_of_path(source_file(fact["key"]["file"]))
             return _prefix_rename(_UNKNOWN_MODULE, module) if module else _same
     return _same
 
@@ -1556,6 +1576,7 @@ def glean_to_scip_index(
     tool_version: str = "",
     path_allowed: Optional[Callable[[str], bool]] = None,
     report: Optional[GleanReport] = None,
+    report_root: str = "",
     symbol_table: Optional[dict] = None,
     replaced_files: Iterable[str] = (),
     symbol_table_out: Optional[str | Path] = None,
@@ -1566,12 +1587,15 @@ def glean_to_scip_index(
     passes the ``symbol_table`` of the whole-project conversion, so their
     references resolve into the files not reported, and ``replaced_files``:
     the reported files plus any that no longer exist. ``symbol_table_out``
-    receives the table for the next conversion.
+    receives the table for the next conversion. ``report_root`` is the
+    project's path in a report made outside the project.
     """
 
     root = Path(project_root).resolve()
     if report is None:
-        report = read_glean_report(glean_dir, path_allowed=path_allowed)
+        report = read_glean_report(
+            glean_dir, path_allowed=path_allowed, root=report_root
+        )
     converter = _Converter(
         report,
         root,
