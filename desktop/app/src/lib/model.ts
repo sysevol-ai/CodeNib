@@ -298,6 +298,9 @@ export interface DocEdit {
   creates?: boolean;
   /** Names and paths in the new text that this checkout does not have. */
   unverified?: string[];
+  /** Other sessions on the same code where the agent saw the lesson come up
+   *  again: the stronger case for writing it down. */
+  recurs?: { key: string; agent: "claude-code" | "codex" | "transcript"; started: string; title: string }[];
   /** Unified diff of this edit (after the ones before it on the same file). */
   diff: string;
 }

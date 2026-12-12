@@ -207,9 +207,17 @@ def _commit_lines(index: MemoryIndex, hit: Hit, body_chars: int = 1500) -> list[
 
 
 def render(
-    index: MemoryIndex, found: Recall, *, about: str, budget: int = BUDGET
+    index: MemoryIndex,
+    found: Recall,
+    *,
+    about: str,
+    budget: int = BUDGET,
+    commands: bool = True,
 ) -> str:
-    """The memory block for an agent, or "" when there is nothing to say."""
+    """The memory block for an agent, or "" when there is nothing to say.
+
+    ``commands``: name the ``codenib memory`` commands that show more; off for
+    an agent that cannot run them, which sees each record's id instead."""
 
     if not found:
         return ""
@@ -237,6 +245,8 @@ def render(
         "`codenib memory show <id>` prints one whole.",
         _CLOSE,
     ]
+    if not commands:
+        tail = [_CLOSE]
     fixed = sum(len(x) + 1 for x in head + commit_block + tail)
     sessions: list[tuple[SessionEntry, Anchors]] = [
         (h.entry, h.shared) for h in found.sessions  # type: ignore[misc]
@@ -254,8 +264,11 @@ def render(
                 else "Latest session on this code"
             )
         names = _names(shared.symbols or (entry.anchors.symbols & focus))
+        cite = (
+            f"`codenib memory show {entry.key}`" if commands else f"record {entry.key}"
+        )
         parts.append(
-            f"\n### {label}, {_date(entry.started)} (`codenib memory show {entry.key}`)"
+            f"\n### {label}, {_date(entry.started)} ({cite})"
             + (f", mentions {names}" if names else "")
         )
         parts.append(_excerpt(entry, query, shared.symbols or focus, max(600, per)))

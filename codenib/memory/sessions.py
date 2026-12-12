@@ -251,7 +251,7 @@ def codex_cwd(path: Path) -> str:
     return str(payload.get("cwd") or "")
 
 
-def _codex_user_text(text: str) -> str:
+def codex_user_text(text: str) -> str:
     """A user turn's own words, without what Codex put around them."""
 
     text = text.strip()
@@ -354,7 +354,7 @@ def read_codex(path: Path) -> Optional[Session]:
                 if block.get("type") in ("input_text", "output_text", "text")
             ).strip()
             if role == "user":
-                text = _codex_user_text(text)
+                text = codex_user_text(text)
         elif str(kind or "").endswith("call"):
             role, text = "assistant", ""
             files = _codex_tool_paths(payload)
@@ -473,6 +473,7 @@ __all__ = [
     "codex_cwd",
     "codex_home",
     "codex_sessions",
+    "codex_user_text",
     "read_codex",
     "load_sessions",
     "read_jsonl",

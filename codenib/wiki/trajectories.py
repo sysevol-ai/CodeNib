@@ -16,9 +16,15 @@ all read-only:
   (``<home>`` is ``$CODEX_HOME`` or ``~/.codex``) whose working folder is the
   repository or inside it.
 
+Where those files are, what in them the person did not type, and which Codex
+rollouts belong to a subagent are decided as CodeNib's session memory
+(``codenib.memory.sessions``) decides them, so the two read the same
+sessions. Every worktree of the repository counts as the repository.
+
 ``list_threads`` is cheap enough to call on every Inbox poll: session files
 are append-only, so each is read once and then only from where the last read
-stopped. ``condense`` turns a thread into the text a model reads, within a
+stopped, and Codex's shared store is scanned only for rollouts newer than the
+last scan. ``condense`` turns a thread into the text a model reads, within a
 character budget, keeping what the person said whole and the agent's last
 answer of each turn over its asides.
 """
@@ -26,13 +32,15 @@ answer of each turn over its asides.
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
+
+from ..memory import sessions as memory_sessions
+from ..work.git import worktrees
 
 SOURCES = ("codenib", "claude-code", "codex")
 
@@ -70,6 +78,13 @@ class Thread:
     commands: List[str] = field(default_factory=list)
     #: The outcome, for a CodeNib task ("done", "rejected", ...).
     outcome: str = ""
+    #: The session file it was read from ("" for a CodeNib task).
+    path: str = ""
+    #: The agent session a CodeNib task ran as, when it recorded one.
+    session: str = ""
+    #: For a Codex subagent's rollout, the session that started it: its
+    #: work belongs to that thread, so it is not listed on its own.
+    parent: str = ""
 
     @property
     def key(self) -> str:
@@ -128,17 +143,17 @@ def _mark_finals(turns: List[Turn]) -> None:
         turns[last_agent].final = True
 
 
-def _typed(text: str) -> bool:
+def is_typed(text: str) -> bool:
+    """Whether a person's turn is what they typed, not what a client added."""
+
     stripped = text.lstrip()
     return bool(stripped) and not stripped.startswith(_NOT_TYPED)
 
 
+_typed = is_typed
+
+
 # --- Claude Code ------------------------------------------------------------
-
-
-def claude_config_dir() -> Path:
-    configured = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
-    return Path(configured).expanduser() if configured else Path.home() / ".claude"
 
 
 def claude_slug(folder: Path | str) -> str:
@@ -146,20 +161,21 @@ def claude_slug(folder: Path | str) -> str:
 
 
 def claude_session_dirs(repo: Path) -> List[Path]:
-    """The project folders Claude Code keeps for the repository and the
-    worktrees it made inside it (``.claude/worktrees/<name>``)."""
+    """The project folders Claude Code keeps for the repository: its own,
+    every worktree's, and those of worktrees made inside it
+    (``.claude/worktrees/<name>``) that are gone now."""
 
-    projects = claude_config_dir() / "projects"
-    slug = claude_slug(repo.resolve())
-    found = []
-    if (projects / slug).is_dir():
-        found.append(projects / slug)
-    worktrees = f"{slug}--claude-worktrees-"
+    dirs = [memory_sessions.claude_project_dir(root) for root in checkouts(repo)]
+    projects = dirs[0].parent
+    removed = f"{dirs[0].name}--claude-worktrees-"
     if projects.is_dir():
-        for folder in sorted(projects.iterdir()):
-            if folder.name.startswith(worktrees) and folder.is_dir():
-                found.append(folder)
-    return found
+        dirs.extend(
+            folder
+            for folder in sorted(projects.iterdir())
+            if folder.name.startswith(removed)
+        )
+    unique = {str(d): d for d in dirs if d.is_dir()}
+    return list(unique.values())
 
 
 def _claude_text(content: Any) -> str:
@@ -262,32 +278,10 @@ def read_claude_lines(
 # --- Codex ------------------------------------------------------------------
 
 
-def codex_home() -> Path:
-    configured = os.environ.get("CODEX_HOME", "").strip()
-    return Path(configured).expanduser() if configured else Path.home() / ".codex"
-
-
-def _codex_cwd(path: Path) -> str:
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            for _ in range(5):
-                line = handle.readline()
-                if not line:
-                    break
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                if record.get("type") == "session_meta":
-                    return str((record.get("payload") or {}).get("cwd") or "")
-    except OSError:
-        pass
-    return ""
-
-
 def read_codex_lines(
     lines: Iterable[str], thread: Thread, roots: List[Path], light: bool = False
 ) -> None:
+    meta = bool(thread.started)
     for line in lines:
         try:
             record = json.loads(line)
@@ -299,9 +293,23 @@ def read_codex_lines(
         if isinstance(stamp, str) and stamp:
             thread.started = thread.started or stamp
             thread.updated = max(thread.updated, stamp)
+        payload = record.get("payload")
+        if record.get("type") == "session_meta" and isinstance(payload, dict):
+            # A subagent's rollout repeats its parent's metadata after its own.
+            if not meta and (
+                payload.get("thread_source") == "subagent"
+                or payload.get("parent_thread_id")
+            ):
+                thread.parent = str(
+                    payload.get("parent_thread_id")
+                    or payload.get("forked_from_id")
+                    or "subagent"
+                )
+            meta = True
+            continue
         if record.get("type") != "response_item":
             continue
-        item = record.get("payload") or {}
+        item = payload if isinstance(payload, dict) else {}
         kind = item.get("type")
         if kind == "message" and item.get("role") in ("user", "assistant"):
             text = "\n".join(
@@ -311,7 +319,8 @@ def read_codex_lines(
                 and b.get("type") in ("input_text", "output_text")
             ).strip()
             if item["role"] == "user":
-                if not _typed(text) or text.startswith("# AGENTS.md"):
+                text = memory_sessions.codex_user_text(text)
+                if not _typed(text):
                     continue
                 thread.turns.append(Turn("person", "" if light else text))
                 if not thread.title:
@@ -368,7 +377,7 @@ def _light(path: Path, source: str, roots: List[Path]) -> Optional[Thread]:
     with _scans_lock:
         scan = _scans.get(key)
         if scan is None or stat.st_size < scan.offset:
-            scan = _scans[key] = _Scan(thread=Thread(source, path.stem))
+            scan = _scans[key] = _Scan(thread=Thread(source, path.stem, path=str(path)))
         if stat.st_size != scan.size or stat.st_mtime != scan.mtime:
             lines, scan.offset = _complete_lines(path, scan.offset)
             reader = read_claude_lines if source == "claude-code" else read_codex_lines
@@ -380,8 +389,15 @@ def _light(path: Path, source: str, roots: List[Path]) -> Optional[Thread]:
     return thread
 
 
+def session_title(repo: Path, path: Path, source: str) -> str:
+    """A Claude Code or Codex session file's title, as the thread list gives it."""
+
+    thread = _light(path, source, _roots(repo))
+    return thread.title if thread is not None else ""
+
+
 def _read_whole(path: Path, source: str, roots: List[Path]) -> Thread:
-    thread = Thread(source, path.stem)
+    thread = Thread(source, path.stem, path=str(path))
     reader = read_claude_lines if source == "claude-code" else read_codex_lines
     with path.open("r", encoding="utf-8", errors="replace") as handle:
         reader(handle, thread, roots)
@@ -394,25 +410,38 @@ def _claude_files(repo: Path) -> Iterator[Path]:
         yield from folder.glob("*.jsonl")
 
 
+#: repository folder -> what the last scan of Codex's store found there.
+_codex_scans: Dict[str, dict] = {}
+
+
 def _codex_files(repo: Path) -> Iterator[Path]:
-    sessions = codex_home() / "sessions"
-    if not sessions.is_dir():
-        return
-    root = repo.resolve()
-    for path in sessions.rglob("rollout-*.jsonl"):
-        cwd = _codex_cwd(path)
-        if not cwd:
-            continue
-        try:
-            Path(cwd).resolve().relative_to(root)
-        except (ValueError, OSError):
-            continue
-        yield path
+    """The Codex rollouts that ran in the repository or one of its worktrees.
+
+    Codex keeps every folder's sessions in one store; only rollouts newer than
+    the last scan have their first line read again."""
+
+    key = str(repo.resolve())
+    with _scans_lock:
+        state = _codex_scans.get(key)
+    found, state = memory_sessions.codex_sessions(checkouts(repo), state)
+    with _scans_lock:
+        _codex_scans[key] = state
+    yield from found
+
+
+def checkouts(repo: Path) -> List[Path]:
+    """The repository's folder and every worktree of it (git's list)."""
+
+    roots = [repo.resolve()]
+    roots.extend(Path(w.path) for w in worktrees(repo) if not w.bare)
+    return list({str(r): r for r in roots}.values())
 
 
 def _roots(repo: Path) -> List[Path]:
-    roots = [repo.resolve()]
-    if repo.resolve() != repo.absolute():
+    """Folders a recorded absolute path is made relative to."""
+
+    roots = checkouts(repo)
+    if repo.absolute() not in roots:
         roots.append(repo.absolute())
     return roots
 
@@ -432,6 +461,7 @@ def _task_thread(repo: Path, task: Any, light: bool) -> Thread:
         updated=task.finished or task.started or task.created,
         branch=task.branch,
         outcome=task.status,
+        session=str(getattr(task, "session", "") or ""),
     )
     store = AnnotationStore(repo)
     for annotation_id in task.inputs:
@@ -532,7 +562,7 @@ def list_threads(repo: Path | str, *, now: Optional[float] = None) -> List[Threa
             except OSError:
                 continue
             thread = _light(path, source, roots)
-            if thread is not None and thread.requests:
+            if thread is not None and thread.requests and not thread.parent:
                 found.append(thread)
     found.sort(key=lambda t: t.updated, reverse=True)
     return found[:MAX_LISTED]
@@ -563,11 +593,12 @@ def load(repo: Path | str, key: str) -> Optional[Thread]:
     path = session_file(repo, source, thread_id)
     if path is None:
         return None
+    roots = _roots(repo)
     try:
-        thread = _read_whole(path, source, _roots(repo))
+        thread = _read_whole(path, source, roots)
     except OSError:
         return None
-    light = _light(path, source, _roots(repo))
+    light = _light(path, source, roots)
     if light is not None:
         thread.title = light.title or thread.title
     return thread
