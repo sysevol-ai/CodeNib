@@ -92,6 +92,10 @@ Set `CODENIB_PYTHON_GRAPH_PROVIDER=scip-python` to keep using `scip-python`, or
 `CODENIB_PYTHON_GRAPH_PROVIDER=pyrefly` to fail rather than fall back. A graph
 built by the other provider is rebuilt on the next index run.
 
+CodeNib divides a large repository between several pyrefly processes, as many
+as the machine's processors and memory allow. The graph is the same either way.
+Set `CODENIB_PYREFLY_PROCESSES` to choose the number; `1` never divides.
+
 ??? note "Where pyrefly and scip-python graphs differ"
     On five open-source Python repositories, both providers found nearly the
     same definitions (96.6–99.8% overlap by file and line) and pyrefly kept

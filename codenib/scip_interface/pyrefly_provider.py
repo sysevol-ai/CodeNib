@@ -292,6 +292,59 @@ def python_layout(project_root: Path) -> tuple[list[str], list[str]]:
     return roots[:_MAX_IMPORT_ROOTS], linked
 
 
+@dataclass(frozen=True, slots=True)
+class PyreflyScope:
+    """What pyrefly checks in a project, and where its imports are looked up."""
+
+    root: str
+    includes: tuple[str, ...]
+    excludes: tuple[str, ...]
+    search_path: tuple[str, ...]
+    # The folder whose every Python file is checked. ``None`` when the scope is
+    # a list of files or the project's own Pyright configuration.
+    folder: Optional[str] = None
+
+    def write(
+        self,
+        path: Path,
+        *,
+        files: Optional[Iterable[str]] = None,
+        without: Iterable[str] = (),
+    ) -> Path:
+        """Write the scope as pyrefly's configuration.
+
+        ``files`` narrows it to those files, and ``without`` leaves files out;
+        both are relative to the root.
+        """
+
+        includes = (
+            self.includes if files is None else [f"{self.root}/{f}" for f in files]
+        )
+        excludes = [*self.excludes, *(f"{self.root}/{f}" for f in without)]
+        path.write_text(
+            "\n".join(
+                [
+                    f"project-includes = {_toml_list(includes)}",
+                    f"project-excludes = {_toml_list(excludes)}",
+                    f"search-path = {_toml_list(self.search_path)}",
+                    # pyrefly's own heuristics exclude any path with a hidden
+                    # component, including the root's parents
+                    # (~/.codenib/repos/x), which leaves nothing to check.
+                    # Apply only the listed scope, as scip-python's Pyright
+                    # config does.
+                    "disable-project-excludes-heuristics = true",
+                    # Only the index is needed; diagnostics are not reported.
+                    'preset = "off"',
+                    # Pyright, behind scip-python, does not read ignore files.
+                    "use-ignore-files = false",
+                    "",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+
 def write_pyrefly_config(
     path: Path,
     project_root: Path,
@@ -300,7 +353,24 @@ def write_pyrefly_config(
     target_dir: Optional[str] = None,
     only_files: Optional[Iterable[str]] = None,
 ) -> Path:
-    """Write a config that checks every Python source under the root.
+    """Write the configuration of :func:`pyrefly_scope` to ``path``."""
+
+    return pyrefly_scope(
+        project_root,
+        exclude_patterns=exclude_patterns,
+        target_dir=target_dir,
+        only_files=only_files,
+    ).write(path)
+
+
+def pyrefly_scope(
+    project_root: Path,
+    *,
+    exclude_patterns: Iterable[str] = (),
+    target_dir: Optional[str] = None,
+    only_files: Optional[Iterable[str]] = None,
+) -> PyreflyScope:
+    """The scope that checks every Python source under the root.
 
     Without one, pyrefly imports a repository's mypy configuration and may
     check only the files that configuration names (254 of 770 on
@@ -310,6 +380,7 @@ def write_pyrefly_config(
 
     root = project_root.resolve().as_posix()
     base = f"{root}/{target_dir.strip('/')}" if target_dir else root
+    folder: Optional[str] = base
     includes = [f"{base}/**/*.py", f"{base}/**/*.pyi"]
     excludes = [f"{root}/{pattern.lstrip('/')}" for pattern in exclude_patterns]
     # scip-python runs Pyright in place when the project configures it; apply
@@ -317,6 +388,7 @@ def write_pyrefly_config(
     pyright = _pyright_scope(project_root)
     if pyright is not None and not target_dir:
         scoped, scoped_excludes = pyright
+        folder = None
         if scoped:
             includes = []
             for entry in scoped:
@@ -338,6 +410,7 @@ def write_pyrefly_config(
         # pyrefly reports a file the same whether it is checked alone or
         # with the rest of the project, so the result can replace that
         # file's part of a graph built from the whole project.
+        folder = None
         includes = [f"{root}/{entry.lstrip('/')}" for entry in only_files]
     import_roots, linked = python_layout(project_root)
     for entry in linked:
@@ -363,27 +436,13 @@ def write_pyrefly_config(
             first.append(f"{root}/{entry}")
             taken |= names
     search_path = [*first, *own, *last]
-    path.write_text(
-        "\n".join(
-            [
-                f"project-includes = {_toml_list(includes)}",
-                f"project-excludes = {_toml_list(excludes)}",
-                f"search-path = {_toml_list(search_path)}",
-                # pyrefly's own heuristics exclude any path with a hidden
-                # component, including the root's parents (~/.codenib/repos/x),
-                # which leaves nothing to check. Apply only the listed scope,
-                # as scip-python's Pyright config does.
-                "disable-project-excludes-heuristics = true",
-                # Only the index is needed; diagnostics are not reported.
-                'preset = "off"',
-                # Pyright, behind scip-python, does not read ignore files.
-                "use-ignore-files = false",
-                "",
-            ]
-        ),
-        encoding="utf-8",
+    return PyreflyScope(
+        root=root,
+        includes=tuple(includes),
+        excludes=tuple(excludes),
+        search_path=tuple(search_path),
+        folder=folder,
     )
-    return path
 
 
 # Files at the project root that shape the whole build rather than one file's
@@ -460,8 +519,10 @@ __all__ = [
     "PYREFLY_PROVIDER",
     "PYTHON_GRAPH_PROVIDER_ENV",
     "PYREFLY_CONFIG_REVISION",
+    "PyreflyScope",
     "PythonGraphProvider",
     "pyrefly_identity",
+    "pyrefly_scope",
     "python_layout",
     "SCIP_PYTHON_PROVIDER",
     "configured_python_graph_provider",

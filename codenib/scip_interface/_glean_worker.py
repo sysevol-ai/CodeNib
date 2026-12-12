@@ -4,8 +4,8 @@
 
 """Worker that parses part of a pyrefly Glean report.
 
-Started by ``pyrefly_glean._map_glean_files``: reads a JSON list of report
-files on stdin and pickles, to the path in ``argv[1]``, one list of records per
+Started by ``pyrefly_glean._map_glean_files``: reads the report files and the
+project's path as JSON on stdin and pickles, to the path in ``argv[1]``, one list of records per
 file, in the same order.
 """
 
@@ -19,8 +19,8 @@ from .pyrefly_glean import _glean_file_records
 
 
 def main() -> int:
-    paths = json.load(sys.stdin)
-    results = [_glean_file_records(path) for path in paths]
+    job = json.load(sys.stdin)
+    results = [_glean_file_records(path, job["root"]) for path in job["paths"]]
     with open(sys.argv[1], "wb") as handle:
         pickle.dump(results, handle, protocol=pickle.HIGHEST_PROTOCOL)
     return 0

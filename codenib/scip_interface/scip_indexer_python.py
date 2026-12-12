@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional, Union
@@ -24,12 +25,13 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
     import tomli as tomllib
 
-from .._compilation_process import run_compilation_process
+from .._compilation_process import run_compilation_process, run_compilation_processes
 from ..log_utils import get_logger
 from ..profiler import Profiler
 from .pyrefly_provider import (
     PYREFLY_PROVIDER,
     SCIP_PYTHON_PROVIDER,
+    PyreflyScope,
     select_python_graph_provider,
 )
 from .scip_indexer_base import SCIPIndexerBase, index_text
@@ -672,11 +674,12 @@ class SCIPPythonIndexer(SCIPIndexerBase):
 
         pyrefly checks a private config naming every Python file under the
         root, with CodeNib's exclusions, against a standard-library-only
-        interpreter like scip-python's. Its report is converted into a
+        interpreter like scip-python's. A large project is divided between
+        several pyrefly processes. Its report is converted into a
         scip-python-shaped index; nothing in the checkout is written.
         """
 
-        from .pyrefly_provider import pyrefly_version, write_pyrefly_config
+        from .pyrefly_provider import pyrefly_scope, pyrefly_version
 
         report = {
             "backend": PYREFLY_PROVIDER,
@@ -694,8 +697,7 @@ class SCIPPythonIndexer(SCIPIndexerBase):
         report["provider_version"] = version
         glean_dir = self.output_dir / "pyrefly-glean"
         shutil.rmtree(glean_dir, ignore_errors=True)
-        config = write_pyrefly_config(
-            self.output_dir / "pyrefly.toml",
+        scope = pyrefly_scope(
             self.project_root,
             exclude_patterns=self.exclude_patterns,
             target_dir=target_dir,
@@ -706,7 +708,7 @@ class SCIPPythonIndexer(SCIPIndexerBase):
         )
         try:
             return self._run_pyrefly(
-                executable, version, config, glean_dir, report, project_name
+                executable, version, scope, glean_dir, report, project_name
             )
         finally:
             # The report reaches 150 MB on large repositories; keep only the index.
@@ -716,41 +718,23 @@ class SCIPPythonIndexer(SCIPIndexerBase):
         self,
         executable: str,
         version: str,
-        config: Path,
+        scope: PyreflyScope,
         glean_dir: Path,
         report: dict,
         project_name: Optional[str],
     ) -> bool:
         from .pyrefly_glean import glean_to_scip_index
-        from .pyrefly_provider import pyrefly_command
+        from .pyrefly_split import canonical_path
 
         pending = self._pending_index_file
         with self.profiler.section("generate_index") as section:
             with self.profiler.section("generate_index.pyrefly") as run:
                 with _stdlib_only_python_shims(self.output_dir) as shim_dir:
-                    command = pyrefly_command(
-                        executable,
-                        config,
-                        glean_dir,
-                        interpreter=(
-                            str(Path(shim_dir) / "python3") if shim_dir else None
-                        ),
-                    )
-                    logger.debug("Running command: %s", " ".join(command))
+                    interpreter = str(Path(shim_dir) / "python3") if shim_dir else None
                     try:
-                        result = _run_checked_with_timeout(
-                            command,
-                            cwd=self.project_root,
-                            timeout=_scip_python_index_timeout(),
-                            stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE,
+                        returncode = self._report_with_pyrefly(
+                            executable, scope, glean_dir, interpreter, report
                         )
-                        returncode = result.returncode
-                    except subprocess.CalledProcessError as exc:
-                        # Type errors exit 1; the report is still complete.
-                        returncode = exc.returncode
-                        if exc.stderr:
-                            logger.debug("pyrefly stderr: %s", exc.stderr[-2000:])
                     except (subprocess.TimeoutExpired, OSError) as exc:
                         logger.error("pyrefly failed: %s", exc)
                         report["status"] = "failed"
@@ -774,6 +758,7 @@ class SCIPPythonIndexer(SCIPIndexerBase):
                         project_version=version_label,
                         tool_version=version,
                         path_allowed=self._path_allowed,
+                        report_root=canonical_path(self.project_root),
                         symbol_table=(
                             read_symbol_table(partial[0])
                             if partial and partial[0]
@@ -808,6 +793,144 @@ class SCIPPythonIndexer(SCIPIndexerBase):
             run.duration,
             convert.duration,
         )
+        return True
+
+    def _report_with_pyrefly(
+        self,
+        executable: str,
+        scope: PyreflyScope,
+        glean_dir: Path,
+        interpreter: Optional[str],
+        report: dict,
+    ) -> int:
+        """Write pyrefly's report to ``glean_dir`` and return its exit status.
+
+        The timeout covers the whole of it, including a second run by one
+        process after several did not all succeed.
+        """
+
+        from .pyrefly_provider import pyrefly_command
+        from .pyrefly_split import report_directory
+
+        timeout = _scip_python_index_timeout()
+        deadline = time.monotonic() + timeout
+        parts = self._pyrefly_parts(scope)
+        if len(parts) > 1:
+            if self._report_in_parts(
+                executable, scope, parts, glean_dir, interpreter, timeout
+            ):
+                report["pyrefly_processes"] = len(parts)
+                return 0
+            logger.warning("Checking the project with one pyrefly process instead")
+            shutil.rmtree(glean_dir, ignore_errors=True)
+        report["pyrefly_processes"] = 1
+        command = pyrefly_command(
+            executable,
+            scope.write(self.output_dir / "pyrefly.toml"),
+            glean_dir,
+            interpreter=interpreter,
+        )
+        logger.debug("Running command: %s", " ".join(command))
+        try:
+            return _run_checked_with_timeout(
+                command,
+                cwd=report_directory() or self.project_root,
+                timeout=max(0.0, deadline - time.monotonic()),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ).returncode
+        except subprocess.CalledProcessError as exc:
+            # Type errors exit 1; the report is still complete.
+            if exc.stderr:
+                logger.debug("pyrefly stderr: %s", exc.stderr[-2000:])
+            return exc.returncode
+
+    def _pyrefly_parts(self, scope: PyreflyScope) -> List[List[str]]:
+        """The files each pyrefly process checks; fewer than two means one process.
+
+        Only a project checked as a whole folder is divided. A list of files is
+        short, and a project's own Pyright configuration may select files in
+        ways only pyrefly resolves.
+        """
+
+        from .pyrefly_split import (
+            divide,
+            literal_pattern,
+            process_count,
+            python_sources,
+        )
+
+        if scope.folder is None or not literal_pattern(scope.root):
+            return []
+        root = Path(scope.root)
+        sources = python_sources(root, Path(scope.folder), self._path_allowed)
+        count = process_count(sum(size for _, size in sources))
+        return divide(sources, count) if count > 1 else []
+
+    def _report_in_parts(
+        self,
+        executable: str,
+        scope: PyreflyScope,
+        parts: List[List[str]],
+        glean_dir: Path,
+        interpreter: Optional[str],
+        timeout: float,
+    ) -> bool:
+        """Write one report to ``glean_dir`` with a pyrefly process for each part.
+
+        Returns ``False`` when a part fails or reports nothing, leaving the
+        report to one process. The first process checks everything the others
+        do not, so a file missing from ``parts`` is still reported.
+        """
+
+        from .pyrefly_provider import pyrefly_command
+        from .pyrefly_split import report_directory
+
+        logger.info("Dividing the project between %d pyrefly processes", len(parts))
+        with tempfile.TemporaryDirectory(
+            prefix="pyrefly-parts-", dir=self.output_dir
+        ) as scratch:
+            commands, reports = [], []
+            for number, files in enumerate(parts):
+                config = Path(scratch) / f"{number}.toml"
+                if number == 0:
+                    elsewhere = [path for part in parts[1:] for path in part]
+                    scope.write(config, without=elsewhere)
+                else:
+                    scope.write(config, files=files)
+                reports.append(Path(scratch) / f"{number}")
+                commands.append(
+                    pyrefly_command(
+                        executable, config, reports[-1], interpreter=interpreter
+                    )
+                )
+            try:
+                run_compilation_processes(
+                    commands,
+                    cwd=report_directory() or self.project_root,
+                    timeout=timeout,
+                    # Type errors exit 1; the report is still complete.
+                    returncodes=(0, 1),
+                )
+            except subprocess.CalledProcessError as exc:
+                logger.warning(
+                    "A pyrefly process exited %s: %s",
+                    exc.returncode,
+                    (exc.stderr or b"")[-2000:].decode("utf-8", "replace").strip(),
+                )
+                return False
+            except OSError as exc:
+                logger.warning("A pyrefly process did not start: %s", exc)
+                return False
+            glean_dir.mkdir(parents=True, exist_ok=True)
+            for number, directory in enumerate(reports):
+                modules = sorted(directory.glob("*.json"))
+                if not modules:
+                    logger.warning("pyrefly process %d reported no file", number)
+                    return False
+                for module in modules:
+                    # Named after the source file's path, so no two parts share one.
+                    os.replace(module, glean_dir / module.name)
         return True
 
     def _usable_index_document_count(self, path: Optional[Path] = None) -> int:
