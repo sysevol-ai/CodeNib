@@ -153,15 +153,16 @@ def test_the_waits_text_and_figure_state_the_smoke():
         f"roughly {page_ms['first_lo_ms']:g}–{page_ms['first_hi_ms']:g} ms on their "
         f"first read after a backend restart and around {page_ms['warm_ms']:g} ms warm"
     ) in text
-    # "about 0.5 seconds for Requests and bat to 16.2 seconds for Babel"
+    # "0.5 seconds for Requests and 0.6 for bat to 16.2 seconds for Babel"
     assert (fast["repo"], loads[1]["repo"], slow["repo"]) == (
         "Requests",
         "bat",
         "Babel",
     )
     assert _rounds_to(0.5, fast["s"], fast["s"], 1)
+    assert _rounds_to(0.6, loads[1]["s"], loads[1]["s"], 1)
     assert _rounds_to(16.2, slow["s"], slow["s"], 1)
-    assert "about 0.5 seconds for Requests and bat to 16.2 seconds for Babel" in text
+    assert "0.5 seconds for Requests and 0.6 for bat to 16.2 seconds for Babel" in text
     assert _rounds_to(19.6, ask["lo"], ask["lo"], 1)
     assert _rounds_to(23.5, ask["hi"], ask["hi"], 1)
     assert "three fixed local Qwen3.6 Ask cases took 19.6–23.5 seconds" in text
