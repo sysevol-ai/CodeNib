@@ -169,9 +169,17 @@ rebuilt in full:
 - the previous graph is complete, from the same builder and source selection,
   and recorded which files it was built from;
 - the graph and position index on disk are the files that build recorded;
-- the graph covers Python only and was built by pyrefly (a graph that also
-  covers other languages, as a Wiki of a mixed repository builds by default,
-  is rebuilt in full);
+- its Python part was built by pyrefly;
+- in a graph that also covers other languages, as a Wiki of a mixed
+  repository builds by default, the change leaves the languages that were
+  built alone: no file such a language indexed or would index by its
+  extension, and none of its configuration files, such as `package.json`,
+  `tsconfig.json`, `Cargo.toml`, `go.mod` or `compile_commands.json`. Only
+  the Python part is rebuilt; the rest is kept as built;
+- a language the graph left out because its build failed, for example
+  because its tools are not installed, still fails when it is built again.
+  A fresh build would try it, so the patch tries it first; if it builds now,
+  the graph is rebuilt in full to take it in;
 - the change includes at least one Python file the builder can check, and
   leaves `pyproject.toml` and `pyrightconfig.json` at the project root as
   they were, since those decide which files are checked and the version every
@@ -181,8 +189,9 @@ rebuilt in full:
 
 What changed is read from the previous build's recorded file contents and the
 source the compiler has just fingerprinted, not from Git. The patched
-generation updates the graph and the position index together and carries the
-same receipts as a full build, so the MCP server and the guard load it like
+generation updates the graph and the position index together (a graph that
+covers several languages has no position index, built or patched) and carries
+the same receipts as a full build, so the MCP server and the guard load it like
 any other. Its entry records `update_mode: incremental` and `patch: builder`,
 and `verified: false`: it is admitted because patches matched fresh builds on
 the commits measured below, not because this one was compared.
@@ -203,16 +212,16 @@ language-server patcher is close but rarely exact.
 | Rust | language server | 0 of 4 (byteorder) | 0.969 |
 
 The builder patch's position index, which answers "what is at this line and
-column", matched a fresh build's too, except at 11 places in CodeNib. There
-a module global that a function reassigns with `global` is read from another
-file, and a full build records that read under the defining file's name for a
-local variable, which means nothing in the reading file; the patch records no
-reference there.
+column", matched a fresh build's too.
 
 On a large project the builder patch saves most of a build. On CodeNib (about
 1,450 Python files), a commit touching up to nine Python files was patched in
 13–40 seconds, the files that refer into them included, where a full build
 took 160–270 seconds. A commit touching 58 files took as long as a full build.
+CodeNib indexed the way its Wiki indexes it, for all six of its languages of
+which only Python could be built, was brought up to two later commits by
+`codenib index` in 42 and 28 seconds, where a full build took 174 and 246;
+both graphs equaled a fresh build.
 On a small project such as requests or flask, a full build takes a few
 seconds and a patch takes about as long.
 

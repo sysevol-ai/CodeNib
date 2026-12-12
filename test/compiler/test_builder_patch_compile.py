@@ -83,15 +83,12 @@ def _commit(root: Path, files, message):
     )
 
 
-def _index(repo: Path, **options):
+def _index(repo: Path, languages=("python",), **options):
     from codenib.cli import index_repository
 
+    options.setdefault("allow_partial_graph_languages", False)
     _, failed = index_repository(
-        repo,
-        languages=["python"],
-        views=["symbol_graph"],
-        allow_partial_graph_languages=False,
-        **options,
+        repo, languages=list(languages), views=["symbol_graph"], **options
     )
     assert not failed
     manifest = RepoManifest.load(repo_index_dir(repo) / MANIFEST_FILENAME)
@@ -342,3 +339,116 @@ def test_a_changed_project_configuration_is_rebuilt(repo, monkeypatch, config):
     assert _surface(patched) == _surface(fresh)
     assert "shop/checkout.py" not in set(fresh.graph.vs["name"])
     assert entry.metadata["update_mode"] == "full_rebuild"
+
+
+# A graph of Python and C: the compiler builds each language apart and
+# publishes their merged graph, without positions.
+NATIVE = {
+    "native/sum.c": "int sum(int a, int b) { return a + b; }\n",
+    "native/main.c": textwrap.dedent("""\
+        int sum(int a, int b);
+
+        int main(void) { return sum(1, 2); }
+        """),
+}
+BOTH = ("python", "cpp")
+
+
+def _add_native(root: Path) -> None:
+    commands = [
+        {"directory": str(root), "file": path, "command": f"cc -c {path}"}
+        for path in NATIVE
+    ]
+    _commit(root, {**NATIVE, "compile_commands.json": json.dumps(commands)}, "add C")
+
+
+needs_clangd = pytest.mark.skipif(shutil.which("clangd") is None, reason="needs clangd")
+
+
+@needs_clangd
+def test_the_python_part_of_a_merged_graph_is_patched(repo, monkeypatch):
+    _add_native(repo)
+    first = _index(repo, BOTH)
+    assert first.metadata["available_languages"] == list(BOTH)
+    _commit(repo, {**EDITED, "docs/notes.md": "# Notes\n"}, "edit the Python")
+
+    monkeypatch.delenv(GRAPH_INCREMENTAL_ENV, raising=False)
+    entry = _index(repo, BOTH)
+    assert entry.metadata["update_mode"] == "incremental"
+    assert entry.metadata["patch_stats"]["files_rebuilt"] == 2
+    assert entry.metadata["available_languages"] == list(BOTH)
+    # What was built for C is kept as it was.
+    assert entry.metadata["index_generation_reports"].keys() == (
+        first.metadata["index_generation_reports"].keys()
+    )
+    assert entry.metadata["scip_decoded_artifacts"] == {
+        language: record
+        for language, record in first.metadata["scip_decoded_artifacts"].items()
+        if language != "python"
+    }
+    assert entry.metadata["lsp_occurrence_artifact"] is None
+    patched = load_authenticated_graph_artifact(entry)
+    # The merged build's own Python graph described the previous commit.
+    assert not (Path(entry.path) / "graphs/python/graph.pkl").exists()
+
+    fresh_entry = _index(repo, BOTH, rebuild=True)
+    fresh = load_authenticated_graph_artifact(fresh_entry)
+    assert fresh_entry.metadata["update_mode"] == "full_rebuild"
+    assert "native/sum.c" in set(fresh.graph.vs["name"])
+    assert _surface(patched) == _surface(fresh)
+
+
+@needs_clangd
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"native/sum.c": "int sum(int a, int b) { return b + a; }\n"},
+        {"native/extra.h": "int extra(void);\n"},
+        {"compile_flags.txt": "-std=c11\n"},
+    ],
+    ids=["C source", "new header", "C configuration"],
+)
+def test_a_change_to_another_language_rebuilds_a_merged_graph(
+    repo, monkeypatch, change
+):
+    _add_native(repo)
+    _index(repo, BOTH)
+    _commit(repo, {**EDITED, **change}, "edit both")
+
+    monkeypatch.delenv(GRAPH_INCREMENTAL_ENV, raising=False)
+    assert _index(repo, BOTH).metadata["update_mode"] == "full_rebuild"
+
+
+@needs_clangd
+def test_a_merged_graph_that_left_a_language_out_is_patched(repo, monkeypatch):
+    # Without a compilation database clangd builds nothing: the graph holds
+    # Python alone and records C as failed. A fresh build fails it again, so
+    # the patch builds C again, and keeps the Python part's patch.
+    _commit(repo, NATIVE, "add C without a compilation database")
+    first = _index(repo, BOTH, allow_partial_graph_languages=True)
+    assert list(first.metadata["failed_languages"]) == ["cpp"]
+    _commit(repo, EDITED, "edit the Python")
+
+    monkeypatch.delenv(GRAPH_INCREMENTAL_ENV, raising=False)
+    entry = _index(repo, BOTH, allow_partial_graph_languages=True)
+    assert entry.metadata["update_mode"] == "incremental"
+    assert list(entry.metadata["failed_languages"]) == ["cpp"]
+    assert entry.metadata["partial"] is True
+    patched = load_authenticated_graph_artifact(entry)
+
+    fresh_entry = _index(repo, BOTH, allow_partial_graph_languages=True, rebuild=True)
+    assert fresh_entry.metadata["update_mode"] == "full_rebuild"
+    assert _surface(patched) == _surface(load_authenticated_graph_artifact(fresh_entry))
+
+
+@needs_clangd
+def test_a_language_that_builds_again_rebuilds_a_merged_graph(repo, monkeypatch):
+    _commit(repo, NATIVE, "add C without a compilation database")
+    _index(repo, BOTH, allow_partial_graph_languages=True)
+    _add_native(repo)
+    _commit(repo, EDITED, "edit the Python")
+
+    monkeypatch.delenv(GRAPH_INCREMENTAL_ENV, raising=False)
+    entry = _index(repo, BOTH, allow_partial_graph_languages=True)
+    assert entry.metadata["update_mode"] == "full_rebuild"
+    assert entry.metadata["failed_languages"] == {}

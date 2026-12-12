@@ -23,17 +23,21 @@ import os
 import shutil
 import stat
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
     Dict,
+    Iterable,
     List,
+    Mapping,
     Optional,
     Protocol,
+    Sequence,
     runtime_checkable,
 )
 
@@ -127,6 +131,94 @@ def _selection_exclude_hints(
             if pattern not in hints:
                 hints.append(pattern)
     return hints
+
+
+_PYTHON_SOURCE_SUFFIXES = (".py", ".pyi")
+# Files other than their own sources that the other languages' builds read:
+# project, package and compile configuration. A change to one rebuilds a
+# merged graph in full, since only its Python part can be patched.
+_BUILD_FILES = {
+    "typescript": frozenset(
+        {
+            "package.json",
+            "package-lock.json",
+            "yarn.lock",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+        }
+    ),
+    "rust": frozenset(
+        {"Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml"}
+    ),
+    "go": frozenset({"go.mod", "go.sum", "go.work", "go.work.sum"}),
+    "cpp": frozenset(
+        {"compile_commands.json", "compile_flags.txt", ".clangd", "CMakeLists.txt"}
+    ),
+}
+
+
+def _combined_graph_refusal(
+    languages: Sequence[str],
+    changed: Iterable[str],
+    metadata: Mapping[str, Any],
+) -> Optional[str]:
+    """Why the Python part of a merged graph cannot be patched alone, if so.
+
+    Every other language's part is kept as built, so no change may reach
+    those builds: neither their sources nor their configuration. A language
+    whose build failed has no part; the caller builds it again instead.
+    """
+
+    from ..languages import extensions_for_language
+
+    reports = metadata.get("index_generation_reports")
+    python = reports.get("python") if isinstance(reports, Mapping) else None
+    if (
+        not isinstance(python, Mapping)
+        or python.get("backend") != "pyrefly"
+        or python.get("complete") is not True
+    ):
+        return "the merged graph's Python part was not built by pyrefly"
+    available = set(metadata.get("compiler_available_languages") or ())
+    failed = set(metadata.get("failed_languages") or ())
+    if (
+        "python" not in available
+        or available & failed
+        or available | failed != set(languages)
+    ):
+        return "the merged graph does not account for every language"
+    others = {str(language) for language in available} - {"python"}
+    if others & {"typescript", "javascript", "ts", "js"}:
+        # One indexer reads both, JavaScript within a TypeScript project too.
+        others |= {"typescript", "javascript"}
+    suffixes = {
+        suffix.lower()
+        for language in others
+        for kind in ("graph", "chunker", "gt")
+        for suffix in extensions_for_language(language, kind)
+    }
+    if "javascript" in others:
+        suffixes.add(".cjs")
+    build_files = {
+        name for language in others for name in _BUILD_FILES.get(language, ())
+    }
+    scripts = "typescript" in others
+    for path in changed:
+        if path.endswith(_PYTHON_SOURCE_SUFFIXES):
+            continue
+        name = PurePosixPath(path).name
+        if (
+            name in build_files
+            or (
+                scripts
+                and name.startswith(("tsconfig", "jsconfig"))
+                and name.endswith(".json")
+            )
+            or PurePosixPath(name).suffix.lower() in suffixes
+            or (scripts and name.lower().endswith(".d.ts"))
+        ):
+            return f"{path} belongs to another language's build"
+    return None
 
 
 def _constrain_and_save_selected_graph(
@@ -2195,6 +2287,57 @@ class SymbolGraphBuilder:
                 "partial compiler artifact cannot be published as complete"
             )
 
+    def _graph_build_options(
+        self, repo_path: str, languages: Sequence[str], exclude_patterns: Any
+    ) -> Dict[str, Any]:
+        """What a full build asks the language router for."""
+
+        options: Dict[str, Any] = {
+            "languages": list(languages),
+            "project_name": os.path.basename(os.path.abspath(repo_path)),
+            "skip_level": None,
+            "exclude_patterns": exclude_patterns,
+            "graph_route": self.graph_route,
+            "capture_artifact_receipts": True,
+        }
+        if not self.allow_project_preparation:
+            options["allow_project_preparation"] = False
+        if self.allow_partial_index:
+            options["allow_partial_index"] = True
+        return options
+
+    def _still_failing(
+        self, repo_path: str, languages: Sequence[str], exclude_patterns: Any
+    ) -> Optional[tuple[Dict[str, str], Dict[str, Any]]]:
+        """Build each language a merged graph left out, as a full build would.
+
+        Returns their failures and generation reports, or ``None`` when one
+        of them now builds and the graph has to be built in full to take it.
+        """
+
+        from ..ls_router import build_graph_for_languages_with_report
+
+        failures: Dict[str, str] = {}
+        reports: Dict[str, Any] = {}
+        for language in languages:
+            with tempfile.TemporaryDirectory(prefix="codenib-retry-") as scratch:
+                options = self._graph_build_options(
+                    repo_path, [language], exclude_patterns
+                )
+                try:
+                    result = build_graph_for_languages_with_report(
+                        repo_path, scratch, allow_partial=True, **options
+                    )
+                except Exception as exc:  # noqa: BLE001 - a failure is the answer
+                    failures[language] = str(exc)
+                    continue
+            if result.graph is not None:
+                logger.info("symbol_graph: full rebuild (%s now builds)", language)
+                return None
+            failures.update(result.failed_languages or {language: "no graph"})
+            reports.update(result.index_generation_reports or {})
+        return failures, reports
+
     def build(self, scope: str, **kwargs: Any) -> IndexStatus:
         source_selection = _source_selection_for_build(
             self.source_selection,
@@ -2219,18 +2362,9 @@ class SymbolGraphBuilder:
             source_selection,
             repo_path,
         )
-        build_kwargs = {
-            "languages": graph_languages,
-            "project_name": os.path.basename(os.path.abspath(repo_path)),
-            "skip_level": None,
-            "exclude_patterns": effective_exclude_patterns,
-            "graph_route": self.graph_route,
-            "capture_artifact_receipts": True,
-        }
-        if not self.allow_project_preparation:
-            build_kwargs["allow_project_preparation"] = False
-        if self.allow_partial_index:
-            build_kwargs["allow_partial_index"] = True
+        build_kwargs = self._graph_build_options(
+            repo_path, graph_languages, effective_exclude_patterns
+        )
         result = build_graph_for_languages_with_report(
             repo_path,
             output_dir,
@@ -2519,7 +2653,9 @@ class SymbolGraphBuilder:
         accepts a built graph accepts this one.
 
         Only a Python graph built by pyrefly, which left a symbol table beside
-        it, can be patched this way; anything else returns ``None``.
+        it, can be patched this way; anything else returns ``None``. In a graph
+        that also covers other languages, only its Python part is rebuilt, and
+        only when no change can reach another language's build.
         """
 
         from ..graph.health import graph_health
@@ -2527,6 +2663,7 @@ class SymbolGraphBuilder:
             BuilderPatchUnavailable,
             rebuild_changed_files,
         )
+        from ..ls_router import _normalize_language_sequence
         from ..scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
         from ..scip_interface.pyrefly_provider import (
             PROJECT_CONFIGURATION_FILES,
@@ -2534,6 +2671,7 @@ class SymbolGraphBuilder:
             select_python_graph_provider,
         )
         from ..scip_interface.query_surface import query_surface_sha256
+        from ..types import NODE_TYPE_FILE
         from .artifact_fingerprints import (
             graph_output_artifact_fingerprint,
             regular_file_fingerprint,
@@ -2542,45 +2680,112 @@ class SymbolGraphBuilder:
 
         selected = _source_selection_for_build(self.source_selection, source_selection)
         graph_languages = self.languages or [self.language]
+        try:
+            built = _normalize_language_sequence(
+                [str(language) for language in graph_languages],
+                graph_route=self.graph_route,
+            )
+        except ValueError:
+            built = []
+        # A build of several languages keeps each one's artifacts in
+        # graphs/<language>/ and publishes their merged graph without
+        # positions (see build_graph_for_languages_with_report).
+        combined = len(built) > 1
+        python_dir = (
+            os.path.join(output_dir, "graphs", "python") if combined else output_dir
+        )
         graph_path = os.path.join(output_dir, "graph.pkl")
-        symbol_table = os.path.join(output_dir, SYMBOL_TABLE_NAME)
+        symbol_table = os.path.join(python_dir, SYMBOL_TABLE_NAME)
+        changed = [
+            path
+            for kind in ("modified", "added", "deleted")
+            for path in changed_files.get(kind, ())
+        ] + [path for pair in changed_files.get("renamed", ()) for path in pair]
+        config = getattr(previous_entry, "config", None)
+        config = config if isinstance(config, dict) else {}
+        metadata = getattr(previous_entry, "metadata", None)
+        metadata = metadata if isinstance(metadata, dict) else {}
         provider = select_python_graph_provider()
         reason = None
         if self.source_coverage_fallback:
             reason = "source coverage fallback requires a full build"
-        elif [str(language) for language in graph_languages] != ["python"]:
-            reason = "only a Python-only graph can be patched by its builder"
+        elif "python" not in built:
+            reason = "only a Python graph can be patched by its builder"
         elif provider.name != PYREFLY_PROVIDER or not provider.ready:
             reason = "the graph builder is not pyrefly"
         elif not os.path.isfile(graph_path) or not os.path.isfile(symbol_table):
             reason = "no graph with a symbol table to patch"
-        elif PROJECT_CONFIGURATION_FILES.intersection(
-            path
-            for kind in ("modified", "added", "deleted")
-            for path in changed_files.get(kind, ())
-        ):
+        elif PROJECT_CONFIGURATION_FILES.intersection(changed):
             # These decide which files a build checks and the version every
             # symbol carries; no file's own rebuild shows what they changed.
             reason = "the project's configuration changed"
+        elif combined:
+            reason = _combined_graph_refusal(built, changed, metadata)
+        elif metadata.get("partial") or metadata.get("failed_languages"):
+            reason = "the Python graph is partial"
         if reason:
             logger.info("symbol_graph: full rebuild (%s)", reason)
             return None
+        failed_languages: Dict[str, str] = {}
+        failed_reports: Dict[str, Any] = {}
+        if combined and metadata.get("failed_languages"):
+            # A fresh build would try them again; if one builds now, so must
+            # this update, in full.
+            retried = self._still_failing(
+                repo_path,
+                sorted(metadata["failed_languages"]),
+                _selection_exclude_hints(self.exclude_patterns, selected),
+            )
+            if retried is None:
+                return None
+            failed_languages, failed_reports = retried
 
         start = time.monotonic()
-        config = getattr(previous_entry, "config", None)
-        config = config if isinstance(config, dict) else {}
+        kept_decoded: Dict[str, Any] = {}
         try:
-            if config.get("lsp_occurrence_artifact") is None:
+            if combined:
+                if config.get("lsp_occurrence_artifact") is not None:
+                    raise ValueError("a merged graph recorded positions")
+                # The other languages' decoded inputs are kept as they are, so
+                # they must still be the files their build consumed.
+                for language, record in dict(
+                    config.get("scip_decoded_artifacts") or {}
+                ).items():
+                    if language == "python":
+                        continue
+                    relative = record["relative_path"]
+                    observed = regular_file_fingerprint(
+                        os.path.join(output_dir, relative)
+                    )
+                    if observed != {"size": record["size"], "sha256": record["sha256"]}:
+                        raise ValueError(f"the decoded {language} index changed")
+                    kept_decoded[language] = dict(record)
+            elif config.get("lsp_occurrence_artifact") is None:
                 # A full build publishes positions; a patch must keep them.
                 raise ValueError("the previous generation recorded no positions")
             graph = load_authenticated_graph_generation(
                 output_dir,
                 config.get("graph_artifact"),
-                lsp_occurrence_receipt=config["lsp_occurrence_artifact"],
+                lsp_occurrence_receipt=config.get("lsp_occurrence_artifact"),
             )
-        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
             logger.info("symbol_graph: full rebuild (%s)", exc)
             return None
+        if combined:
+            # A changed file another language indexed is that language's.
+            files = {
+                vertex["name"]
+                for vertex in graph.graph.vs
+                if vertex["type"] == NODE_TYPE_FILE
+            }
+            foreign = sorted(
+                path
+                for path in changed
+                if path in files and not path.endswith(_PYTHON_SOURCE_SUFFIXES)
+            )
+            if foreign:
+                logger.info("symbol_graph: full rebuild (%s is not Python)", foreign[0])
+                return None
         try:
             stats = rebuild_changed_files(
                 graph,
@@ -2613,10 +2818,13 @@ class SymbolGraphBuilder:
             source_selection_report,
             lsp_occurrence_artifact,
         ) = _constrain_and_save_selected_graph(graph, output_dir, selected)
-        # The decoded index on disk describes the previous whole-project run.
-        for stale in ("index.decoded", "index.scip"):
+        # The decoded index on disk describes the previous whole-project run,
+        # and so does a merged build's own Python graph.
+        for stale in ("index.decoded", "index.scip") + (
+            ("graph.pkl", "lsp_index.pkl") if combined else ()
+        ):
             try:
-                os.unlink(os.path.join(output_dir, stale))
+                os.unlink(os.path.join(python_dir, stale))
             except OSError:
                 pass
         receipt = {
@@ -2643,18 +2851,43 @@ class SymbolGraphBuilder:
                 **self._artifact_identity_for_selection(selected),
                 "node_count": len(graph.graph.vs),
                 "edge_count": len(graph.graph.es),
-                "language": "python",
-                "available_languages": ["python"],
-                "compiler_available_languages": ["python"],
+                **(
+                    {
+                        key: metadata[key]
+                        for key in (
+                            "language",
+                            "available_languages",
+                            "compiler_available_languages",
+                        )
+                    }
+                    if combined
+                    else {
+                        "language": "python",
+                        "available_languages": ["python"],
+                        "compiler_available_languages": ["python"],
+                    }
+                ),
                 "index_generation_reports": {
+                    **(
+                        {
+                            language: report
+                            for language, report in dict(
+                                metadata["index_generation_reports"]
+                            ).items()
+                            if language not in metadata.get("failed_languages", {})
+                        }
+                        if combined
+                        else {}
+                    ),
+                    **failed_reports,
                     "python": {
                         "backend": PYREFLY_PROVIDER,
                         "status": "complete",
                         "complete": True,
                         "partial": False,
-                    }
+                    },
                 },
-                "scip_decoded_artifacts": {},
+                "scip_decoded_artifacts": kept_decoded,
                 "graph_artifact": graph_artifact,
                 "lsp_occurrence_artifact": lsp_occurrence_artifact,
                 "query_surface_sha256": query_surface,
@@ -2664,8 +2897,8 @@ class SymbolGraphBuilder:
                 "patch_stats": stats,
                 "patch_seconds": round(time.monotonic() - start, 3),
                 "partial_index": False,
-                "failed_languages": {},
-                "partial": False,
+                "failed_languages": failed_languages,
+                "partial": bool(failed_languages),
                 "source_selection_report": source_selection_report,
                 # Equal to a fresh build on every commit measured, but that
                 # is a measurement: this generation was not compared. It is

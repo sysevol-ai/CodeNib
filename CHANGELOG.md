@@ -79,10 +79,18 @@ All notable user-facing changes are recorded here. CodeNib follows
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
-  full. A graph that also covers other languages is still rebuilt in full.
+  full. In a graph that also covers other languages, such as the one a Wiki
+  of a mixed repository builds, only the Python part is rebuilt, when the
+  change leaves the other languages' files and configuration alone. A
+  language left out because it could not be built is tried again each time,
+  and the graph is rebuilt in full once it builds.
 
 ### Fixed
 
+- A Python graph no longer takes a read of a module global, from another
+  function or file, for a local variable of the function that reassigns it
+  with `global`; in another file that local name pointed at one of that
+  file's own variables. Graphs built by pyrefly are rebuilt once.
 - A patched Python graph no longer keeps a folder whose files all moved away,
   and its position index no longer repeats a reference to definitions that
   share a name, such as a property's getter and setter, after they move.

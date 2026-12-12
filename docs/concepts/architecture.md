@@ -27,13 +27,15 @@ repository change
 
 On a later commit, CodeNib reuses views whose source and builder identities
 are still current. A requested view affected by source or policy changes
-rebuilds in an isolated generation. A Python-only graph is patched instead,
+rebuilds in an isolated generation. A Python graph is patched instead,
 by default: its builder rechecks only the changed files, read from the same
 pinned source rather than from Git. The patched graph equaled a fresh build on
 all 27 commits measured in CodeNib, requests and flask, and on CodeNib it
 took seconds where a full build takes minutes; see
 [how exact and how fast a patch is](../incremental_graph/index.md#how-exact-and-how-fast-a-patch-is).
-Graphs that cover other languages, and the other views, are rebuilt in full.
+In a graph that also covers other languages, only the Python part is
+patched, and only when the change leaves the other languages' files alone.
+The other views are rebuilt in full.
 
 ## Querying from Python
 
