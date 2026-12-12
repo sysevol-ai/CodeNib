@@ -472,8 +472,10 @@ def test_snapshot_audit_checks_commit_and_tracked_cleanliness(tmp_path: Path) ->
     assert clean.submodule_revisions_match is True
     assert untracked.unexpected_source_files == ("untracked.py",)
     assert not untracked.valid
-    assert ignored.unexpected_source_files == ("ignored.py",)
-    assert not ignored.valid
+    # A file Git ignores is not a chunker input, so it cannot leak into the
+    # indexed snapshot.
+    assert ignored.unexpected_source_files == ()
+    assert ignored.valid
     assert prefixed.unexpected_source_files == ()
     assert prefixed.valid
     assert skipped.unexpected_source_files == ()

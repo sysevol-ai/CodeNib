@@ -53,6 +53,7 @@ from ..provider_routes import (
 from ..repository_filters import (
     REPOSITORY_FILTER_POLICY_VERSION,
     default_exclude_patterns,
+    git_ignored_paths,
     repository_path_is_visible,
 )
 from ..repository_source_selection import (
@@ -107,11 +108,17 @@ def _source_selection_for_build(
 def _selection_exclude_hints(
     patterns: List[str],
     source_selection: RepositorySourceSelection,
+    repo_path: Optional[str] = None,
 ) -> List[str]:
-    """Add backend performance hints for exact excluded subtrees."""
+    """Add backend hints for exact excluded subtrees and Git-ignored paths.
+
+    The source fingerprint leaves out what Git ignores under *repo_path*;
+    passing the same paths here keeps the graph's file set equal to it.
+    """
 
     hints = list(patterns)
-    for subtree in source_selection.exclude_subtrees:
+    ignored = git_ignored_paths(repo_path) if repo_path is not None else ()
+    for subtree in (*source_selection.exclude_subtrees, *ignored):
         # Hints are not the correctness boundary. Avoid handing glob
         # metacharacters to backends that would broaden an exact literal path.
         if any(character in subtree for character in "*?["):
@@ -2210,6 +2217,7 @@ class SymbolGraphBuilder:
         effective_exclude_patterns = _selection_exclude_hints(
             self.exclude_patterns,
             source_selection,
+            repo_path,
         )
         build_kwargs = {
             "languages": graph_languages,
@@ -2580,7 +2588,7 @@ class SymbolGraphBuilder:
                 changed_files,
                 symbol_table=symbol_table,
                 exclude_patterns=_selection_exclude_hints(
-                    self.exclude_patterns, selected
+                    self.exclude_patterns, selected, repo_path
                 ),
             )
         except BuilderPatchUnavailable as exc:
