@@ -472,6 +472,10 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   );
 }
 
+/** Unsent follow-ups, by task: leaving a task to read a file or a page, and
+ *  coming back, keeps the words typed and quoted so far. */
+const drafts = new Map<string, { text: string; quote: string }>();
+
 /** A task as its own screen, as an agent IDE shows a session: the steps the
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
@@ -482,7 +486,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const { task, events, missing, running } = useTaskEvents(repo, taskId);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(taskId)?.text ?? "");
   const [busy, setBusy] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
@@ -532,7 +536,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // Words selected in the steps can go with the next message, quoted, so a
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
-  const [quote, setQuote] = useState("");
+  const [quote, setQuote] = useState(() => drafts.get(taskId)?.quote ?? "");
+  useEffect(() => {
+    if (text || quote) drafts.set(taskId, { text, quote });
+    else drafts.delete(taskId);
+  }, [taskId, text, quote]);
   // Commands run with ! in the reply box, newest last; their output is quoted
   // in the next message, as Delta's ! adds it to the thread.
   const [runs, setRuns] = useState<Run[]>([]);
