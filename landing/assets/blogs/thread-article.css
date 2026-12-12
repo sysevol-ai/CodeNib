@@ -169,6 +169,8 @@ figcaption { padding: 14px var(--pad) 18px; font-size: 14px; line-height: 1.6; c
 .doc-text .ad { color: var(--ink-3); }
 
 /* Posts */
+.kept .post { cursor: pointer; outline: none; }
+.kept .post:focus-visible .sq { stroke: var(--ink); stroke-width: 1; }
 .post-info { margin-top: 16px; min-height: 48px; font-size: 14px; line-height: 1.5; color: var(--ink-3); }
 .post-info code { font-size: 13px; }
 .post-info .q { color: var(--ink-2); }

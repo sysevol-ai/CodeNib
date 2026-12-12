@@ -50,7 +50,7 @@ function drawRun() {
     const who = key === 'gh' ? 'Reading with gh' : 'From the document';
     arm.querySelector('[data-total]').textContent = fmt(turns.reduce((s, t) => s + t.sent, 0));
     arm.querySelector('[data-again]').textContent = fmt(turns.reduce((s, t) => s + t.again, 0));
-    const W = widthOf(svg), lab = LAB(), numW = 56, span = W - lab - numW - 10, rowH = 28, barH = 12;
+    const W = widthOf(svg), lab = LAB(), numW = 56, span = W - lab - numW - 10, rowH = 36, barH = 24;
     svg.innerHTML = '';
     sizeSvg(svg, W, turns.length * rowH);
     const bars = [];
@@ -58,11 +58,11 @@ function drawRun() {
       const y = i * rowH;
       const g = el('g', { class: 'row', tabindex: 0, role: 'button', 'data-i': i, 'aria-label': `${who}, turn ${i + 1}: ${fmt(t.sent)} tokens, ${fmt(t.again)} of them sent again` }, svg);
       el('rect', { class: 'band-r', x: -8, y: y + 1, width: W + 16, height: rowH - 2, rx: 4 }, g);
-      txt(g, 0, y + 18.5, `turn ${i + 1}`, { class: 'lab', 'font-size': 13 });
-      txt(g, W, y + 18.5, fmt(t.sent), { class: 'num', 'font-size': 13, 'text-anchor': 'end' });
+      txt(g, 0, y + 22.5, `turn ${i + 1}`, { class: 'lab', 'font-size': 13 });
+      txt(g, W, y + 22.5, fmt(t.sent), { class: 'num', 'font-size': 13, 'text-anchor': 'end' });
       const wa = t.again / max * span, wb = (t.sent - t.again) / max * span, gap = wa > 0 ? 2 : 0;
-      const ra = el('rect', { x: lab, y: y + 8, height: barH, width: 0, rx: 2, fill: C.again }, g);
-      const rb = el('rect', { x: lab + wa + gap, y: y + 8, height: barH, width: 0, rx: 2, fill: C.blue }, g);
+      const ra = el('rect', { x: lab, y: y + 6, height: barH, width: 0, rx: 2, fill: C.again }, g);
+      const rb = el('rect', { x: lab + wa + gap, y: y + 6, height: barH, width: 0, rx: 2, fill: C.blue }, g);
       bars.push({ ra, rb, wa, wb, i });
       g.addEventListener('click', () => selectTurn(key, i));
       g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTurn(key, i); } });
@@ -157,13 +157,13 @@ function drawStrips() {
 function drawCost() {
   const svg = document.querySelector('svg.cost'), W = widthOf(svg);
   const rows = [['Pasted', 17.49], ['gh', 11.34], ['Prepared context', 8.37]];
-  const narrow = W < 520, lab = narrow ? 0 : 136, numW = 64, span = W - lab - numW - 10, rowH = narrow ? 50 : 32;
-  svg.innerHTML = ''; sizeSvg(svg, W, rows.length * rowH - 4);
+  const narrow = W < 520, lab = narrow ? 0 : 136, numW = 64, span = W - lab - numW - 10, rowH = narrow ? 62 : 40;
+  svg.innerHTML = ''; sizeSvg(svg, W, (rows.length - 1) * rowH + (narrow ? 48 : 32));
   rows.forEach(([name, usd], i) => {
-    const y = i * rowH, last = i === rows.length - 1, by = narrow ? y + 24 : y + 9;
-    txt(svg, 0, narrow ? y + 15 : y + 21, name, { fill: last ? C.ink : C.ink2, 'font-size': 14, 'font-weight': last ? 500 : 400, class: name === 'gh' ? 'mono' : '' });
-    el('rect', { x: lab, y: by, width: usd / 17.49 * span, height: 14, rx: 2, fill: last ? C.ink2 : '#4a4e54' }, svg);
-    txt(svg, W, narrow ? y + 36 : y + 21, '$' + usd.toFixed(2), { fill: last ? C.ink : C.ink2, 'font-size': 15, 'font-weight': 600, 'text-anchor': 'end' });
+    const y = i * rowH, last = i === rows.length - 1, by = narrow ? y + 24 : y + 8;
+    txt(svg, 0, narrow ? y + 15 : y + 25, name, { fill: last ? C.ink : C.ink2, 'font-size': 14, 'font-weight': last ? 500 : 400, class: name === 'gh' ? 'mono' : '' });
+    el('rect', { x: lab, y: by, width: usd / 17.49 * span, height: 24, rx: 2, fill: last ? C.ink2 : '#4a4e54' }, svg);
+    txt(svg, W, narrow ? y + 41 : y + 25, '$' + usd.toFixed(2), { fill: last ? C.ink : C.ink2, 'font-size': 15, 'font-weight': 600, 'text-anchor': 'end' });
   });
 }
 
@@ -171,7 +171,7 @@ function drawCost() {
 function drawPosts() {
   const svg = document.querySelector('svg.kept'), info = document.querySelector('[data-info]'), W = widthOf(svg);
   const pitch = 10, s = 8, cols = Math.floor((W + pitch - s) / pitch), narrow = W < 520;
-  const rest = info.innerHTML;
+  const rest = info.dataset.rest ??= info.innerHTML;
   svg.innerHTML = '';
   let y = 0;
   const groups = [];
@@ -186,23 +186,38 @@ function drawPosts() {
     let c = 0, r = 0;
     posts.forEach(p => {
       const n = Math.max(1, Math.round(p.tokens / 10)), k = p.status === 'omitted' ? 0 : Math.max(1, Math.round(p.kept / 10));
-      const g = el('g', { class: 'post' }, svg);
+      const say = p.status === 'full' ? 'kept whole' : p.status === 'short' ? `cut to its first line: ${p.kept} of ${p.tokens} tokens kept` : `left out, ${p.tokens} tokens`;
+      const what = p.kind === 'opened' ? 'opening post' : p.kind.replace('_', ' ');
+      const g = el('g', { class: 'post', role: 'button', tabindex: groups.length ? -1 : 0, 'aria-label': `${p.addr}, ${what} by ${p.actor}, ${p.at}: ${say}. ${p.first}` }, svg);
       for (let j = 0; j < n; j++) {
         if (c >= cols) { c = 0; r++; }
         el('rect', { x: c * pitch - 1, y: y + r * pitch - 1, width: pitch, height: pitch, fill: 'transparent' }, g);
-        el('rect', { x: c * pitch, y: y + r * pitch, width: s, height: s, rx: 1.5, fill: j < k ? C.teal : C.out }, g);
+        el('rect', { class: 'sq', x: c * pitch, y: y + r * pitch, width: s, height: s, rx: 1.5, fill: j < k ? C.teal : C.out }, g);
         c++;
       }
       c++;
-      const say = p.status === 'full' ? 'kept whole' : p.status === 'short' ? `cut to its first line: ${p.kept} of ${p.tokens} tokens kept` : `left out, ${p.tokens} tokens`;
-      const what = p.kind === 'opened' ? 'opening post' : p.kind.replace('_', ' ');
-      const show = () => { groups.forEach(q => q.setAttribute('opacity', q === g ? 1 : 0.25)); info.innerHTML = `<code>${esc(p.addr)}</code> · ${what} by ${esc(p.actor)}, ${p.at} · ${say}<br><span class="q">${esc(p.first)}</span>`; };
-      g.addEventListener('mouseenter', show); g.addEventListener('click', show);
+      g._show = () => { groups.forEach(q => q.setAttribute('opacity', q === g ? 1 : 0.25)); info.innerHTML = `<code>${esc(p.addr)}</code> · ${what} by ${esc(p.actor)}, ${p.at} · ${say}<br><span class="q">${esc(p.first)}</span>`; };
+      g.addEventListener('mouseenter', g._show); g.addEventListener('click', g._show);
+      g.addEventListener('focus', () => { groups.forEach(q => q.setAttribute('tabindex', q === g ? 0 : -1)); g._show(); });
+      g.addEventListener('keydown', e => {
+        const i = groups.indexOf(g), to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: groups.length - 1 }[e.key];
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); g._show(); return; }
+        if (to === undefined) return;
+        e.preventDefault();
+        groups[Math.max(0, Math.min(groups.length - 1, to))].focus();
+      });
       groups.push(g);
     });
     y += (r + 1) * pitch - (pitch - s);
   });
-  svg.addEventListener('mouseleave', () => { groups.forEach(q => q.setAttribute('opacity', 1)); info.innerHTML = rest; });
+  // Leaving the figure shows the focused post again, or the default line.
+  const settle = to => {
+    const held = groups.find(q => q === to || q === document.activeElement);
+    if (held) { held._show(); return; }
+    groups.forEach(q => q.setAttribute('opacity', 1)); info.innerHTML = rest;
+  };
+  svg.addEventListener('mouseleave', () => settle(null));
+  svg.addEventListener('focusout', e => settle(e.relatedTarget));
   sizeSvg(svg, W, y);
 }
 
@@ -353,13 +368,13 @@ function drawEvents() {
 function drawLife() {
   const svg = document.querySelector('svg.life'), W = widthOf(svg);
   const rows = [['Reading the thread again each time', 21103, C.again], ['A first context, then only what changed', 2897, C.blue]];
-  const rowH = 58, numW = 84, span = W - numW - 8;
-  svg.innerHTML = ''; sizeSvg(svg, W, rows.length * rowH - 12);
+  const rowH = 70, numW = 84, span = W - numW - 8;
+  svg.innerHTML = ''; sizeSvg(svg, W, (rows.length - 1) * rowH + 50);
   rows.forEach(([name, n, col], i) => {
     const y = i * rowH;
     txt(svg, 0, y + 15, name, { fill: C.ink2, 'font-size': 14 });
-    el('rect', { x: 0, y: y + 26, width: Math.max(3, n / 21103 * span), height: 14, rx: 2, fill: col }, svg);
-    txt(svg, W, y + 39, fmt(n), { fill: C.ink, 'font-size': 22, 'font-weight': 600, 'text-anchor': 'end', 'letter-spacing': '-0.02em' });
+    el('rect', { x: 0, y: y + 26, width: Math.max(3, n / 21103 * span), height: 24, rx: 2, fill: col }, svg);
+    txt(svg, W, y + 46, fmt(n), { fill: C.ink, 'font-size': 22, 'font-weight': 600, 'text-anchor': 'end', 'letter-spacing': '-0.02em' });
   });
 }
 
@@ -374,7 +389,7 @@ function drawIntervals() {
     }
     [-60, -30, 0].forEach(v => el('line', { x1: X(v), x2: X(v), y1: 2, y2: 20, stroke: v === 0 ? C.strong : C.line }, svg));
     el('line', { x1: X(+svg.dataset.a), x2: X(+svg.dataset.b), y1: 11, y2: 11, stroke: C.ink3, 'stroke-width': 2, 'stroke-linecap': 'round' }, svg);
-    el('circle', { cx: X(+svg.dataset.v), cy: 11, r: 4.5, fill: C.ink }, svg);
+    el('circle', { cx: X(+svg.dataset.v), cy: 11, r: 7, fill: C.ink }, svg);
   });
 }
 

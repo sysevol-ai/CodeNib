@@ -17,7 +17,8 @@ import json
 import re
 from pathlib import Path
 
-from codenib.threads.serve import count_tokens
+from codenib.threads.events import ThreadEvent, ThreadHeader
+from codenib.threads.serve import Bundle, ThreadView, _since, count_tokens
 
 PAGE = Path("landing/blogs/thread-context-for-coding-agents/index.html")
 DATA = Path("landing/assets/blogs/thread-context-8024.json")
@@ -213,7 +214,6 @@ def test_the_timeline_is_every_stored_event():
     data, page = _data(), _page()
     events = data["events"]
 
-    assert [e["at"] for e in events] == sorted(e["at"] for e in events)
     assert events[-1]["a"] == data["cursor"]
     assert (
         f"<code>{data['cursor']}</code>, the newest of its {len(events)} records"
@@ -226,6 +226,32 @@ def test_the_timeline_is_every_stored_event():
     ) in page
     assert f"with the {len(events)} events stored for the thread" in _text(page)
     assert {e["t"] for e in events} == {t["n"] for t in data["threads"]}
+
+
+def test_the_timeline_counts_unread_events_as_a_cursor_does():
+    # The figure sends an agent every event after the cursor's position in the
+    # list; codenib threads sends those after it by (time, address).
+    events = _data()["events"]
+    repo = "caddyserver/caddy"
+    views = [
+        ThreadView(
+            ThreadHeader(repo, int(n), True, "", "open", "", ""),
+            [
+                ThreadEvent(f"gh:{repo}{e['a']}", int(n), e["k"], "", e["at"])
+                for e in events
+                if e["t"] == n
+            ],
+        )
+        for n in dict.fromkeys(e["t"] for e in events)
+    ]
+    bundle = Bundle(views[0], views[1:])
+
+    assert bundle.head() == f"gh:{repo}{events[-1]['a']}"
+    assert len({(e["at"], e["a"]) for e in events}) == len(events)
+    for index, event in enumerate(events):
+        later = _since(bundle, event["a"])
+        unread = [e.address for view in later.views for e in view.events]
+        assert len(unread) == len(events) - index - 1, event["a"]
 
 
 def test_the_page_loads_its_own_assets_and_record():

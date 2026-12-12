@@ -241,13 +241,20 @@ def _locations(context: str) -> list[dict]:
 
 
 def _events(store: Path) -> list[dict]:
+    """Every stored event, in the order a cursor counts them.
+
+    ``codenib threads`` orders events by time and then by address (``_since``
+    in ``codenib/threads/serve.py``), so events stored with the same time keep
+    one order. Every address here starts with the same repository, so the
+    short address orders them the same way.
+    """
     events = [
         {"t": number, "k": record["kind"], "at": record["at"],
          "p": _is_people(record), "a": _address(record["address"])}  # fmt: skip
         for number, _ in THREADS
         for record in _records(store, number)
     ]
-    return sorted(events, key=lambda event: event["at"])
+    return sorted(events, key=lambda event: (event["at"], event["a"]))
 
 
 def build(context: Path, store: Path, logs: dict[str, Path], checkout: Path) -> dict:
