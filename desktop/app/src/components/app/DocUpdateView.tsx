@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { message } from "@/lib/backend";
-import { agentName, ago, threadSource, type DocEdit } from "@/lib/model";
+import { agentName, ago, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { StatusMark } from "./StatusMark";
@@ -40,6 +40,40 @@ function DiffRows({ diff }: { diff: string }) {
         })}
       </code>
     </pre>
+  );
+}
+
+/** After a lesson was written: later threads read on its code, and those
+ *  that hit it again anyway. */
+function LessonSince({ outcome, repo }: { outcome?: LessonOutcome; repo: string }) {
+  const { go } = useStore();
+  if (!outcome) return null;
+  const n = outcome.threads;
+  return (
+    <div className="doc-edit-recurs doc-lesson-since">
+      <span>
+        {!outcome.in_docs
+          ? "No longer in the docs as written."
+          : n === 0
+            ? "No later thread on this code read yet."
+            : outcome.hit_again.length === 0
+              ? `Since written: ${n} later ${n === 1 ? "thread" : "threads"} on this code, none hit it again.`
+              : `Since written: ${n} later ${n === 1 ? "thread" : "threads"} on this code, ${outcome.hit_again.length} hit it again:`}
+      </span>
+      {outcome.in_docs &&
+        outcome.hit_again.map((h) => (
+          <button
+            key={h.proposal}
+            type="button"
+            className="doc-edit-recur doc-lesson-link"
+            onClick={() => go({ kind: "docupdate", repo, id: h.proposal })}
+          >
+            {threadSource(h.source)}
+            {h.ended ? ` · ${h.ended.slice(0, 10)}` : ""} · “{h.title}”
+            {h.evidence && <span className="doc-lesson-quote">{h.evidence}</span>}
+          </button>
+        ))}
+    </div>
   );
 }
 
@@ -99,6 +133,9 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
   };
 
   const fix = update.thread.source === "docs";
+  const lessons = new Map((d?.docUpdates?.lessons ?? []).map((l) => [l.id, l]));
+  const hitAgain = (update.hit_again ?? []).flatMap((id) => (lessons.has(id) ? [lessons.get(id)!] : []));
+  const quote = (id: string) => update.hits?.find((h) => h.id === id)?.evidence ?? "";
   const refs = update.broken ?? [];
   const still = update.still_broken ?? [];
   const need = waiting
@@ -164,6 +201,28 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
         </>
       )}
       {update.summary && <p className="view-sub">{update.summary}</p>}
+      {hitAgain.length > 0 && (
+        <section className="doc-hit-again" aria-label="Lessons hit again">
+          <p className="add-warn">
+            This thread hit again {hitAgain.length === 1 ? "a lesson" : `${hitAgain.length} lessons`} already in the
+            docs. {hitAgain.length === 1 ? "It was" : "They were"} not found, not clear, or not followed:
+          </p>
+          <ul>
+            {hitAgain.map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  className="doc-lesson-link"
+                  onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}
+                >
+                  <code>{l.path}</code> · {l.why}
+                </button>
+                {quote(l.id) && <blockquote className="revision-comment doc-edit-evidence">{quote(l.id)}</blockquote>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {update.status === "nothing" && (
         <p className="view-sub">
           {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
@@ -198,6 +257,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
               {done && <span className="hunk-done">Applied</span>}
             </header>
             <p className="doc-edit-why">{edit.why}</p>
+            {done && <LessonSince outcome={lessons.get(`l:${update.id}:${i}`)} repo={repo} />}
             {(edit.recurs?.length ?? 0) > 0 && (
               <div className="doc-edit-recurs">
                 <span>

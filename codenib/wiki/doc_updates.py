@@ -16,6 +16,15 @@ again when the person applies it. Nothing is written until the person picks
 the edits to keep. Proposals and the record of which threads were read are
 files under ``.codenib/doc-updates/``.
 
+Whether a written lesson works shows in the threads after it. Each lesson
+an accepted proposal wrote is shown, with an id (``l:...``), to the reader
+of every later thread that started after it was written and touched the
+files it is about; the reader lists those the thread hit again (the same
+trap, the same rule broken, the same dead end tried). Per lesson, CodeNib
+counts the later threads read on its code and those that hit it again
+(``lesson_outcomes``): a lesson hit again was not found, not clear, or not
+followed.
+
 Documents also break on their own, as the code moves under them. CodeNib
 checks the repository's documents against the checkout (``doc_grounding``,
 which reports only a reference that certainly points at nothing: a path that
@@ -63,6 +72,8 @@ TIMEOUT_SECONDS = 600.0
 #: Other sessions on the same code shown beside a thread, and their room.
 OTHER_SESSIONS = 4
 OTHER_SESSIONS_CHARS = 9_000
+#: Written lessons shown to a thread's reader, at most.
+LESSONS_SHOWN = 6
 _ID = re.compile(r"\A[0-9a-f]{20}\Z")
 
 STATUSES = ("working", "needs_review", "nothing", "failed", "applied", "rejected")
@@ -94,6 +105,16 @@ strongest case for an update: list those ids in `seen_in`. A lesson seen in \
 this thread alone needs a clear reason to last. Every update must still come \
 from this thread; where the sessions disagree, the latest is the current \
 decision.
+
+You may also be shown lessons already written into the docs about this code, \
+each with an id (`l:...`), from threads before this one. A lesson may hold \
+several points: check each. List in `hit_again` those this thread hit again \
+anyway (the same trap fallen into, the same rule broken or stated again, the \
+same dead end tried), each with `evidence`, a short passage copied exactly \
+from the thread that shows it; a hit with no such passage is not one. Only \
+what the thread shows, not what it might have touched. Do not propose a \
+lesson already written; when one was hit again because it is hard to find or unclear, you \
+may propose an edit that makes it clearer or moves it nearer the code.
 
 Where it goes: rules for agents and contributors go in the CLAUDE.md or \
 AGENTS.md nearest the code they govern (follow the repository's own layering \
@@ -172,8 +193,25 @@ SCHEMA: Dict[str, Any] = {
             "type": "string",
             "description": "One sentence on what the thread taught, or why nothing",
         },
+        "hit_again": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The lesson's id"},
+                    "evidence": {
+                        "type": "string",
+                        "description": "A short passage copied exactly from "
+                        "the thread that shows the lesson hit again",
+                    },
+                },
+                "required": ["id", "evidence"],
+            },
+            "description": "The written lessons shown that this thread hit "
+            "again, or empty",
+        },
     },
-    "required": ["updates", "summary"],
+    "required": ["updates", "summary", "hit_again"],
 }
 
 #: (agent, system, prompt, repo) -> the structured answer.
@@ -332,11 +370,229 @@ def other_sessions(
     return text, {e.key: _record(repo, e) for e in shown}
 
 
+# --- Lessons already written --------------------------------------------------
+
+
+def lesson_id(proposal_id: str, index: int) -> str:
+    return f"l:{proposal_id}:{index}"
+
+
+def _anchor_files(anchors: Iterable[str]) -> List[str]:
+    files = []
+    for anchor in anchors:
+        path = str(anchor).split("::", 1)[0].strip().strip("`").strip()
+        path = path.lstrip("./") if path.startswith("./") else path
+        if path and not path.startswith("/"):
+            files.append(path.rstrip("/"))
+    return list(dict.fromkeys(files))
+
+
+def _rules_scope(path: str) -> str:
+    """The folder a CLAUDE.md or AGENTS.md below the top governs: its rules
+    hold for every file there. "" for any other document, and for the top
+    one, whose rules hold everywhere and so say nothing about which code."""
+
+    doc = PurePosixPath(path)
+    if doc.name.lower() not in NEW_FILE_NAMES or str(doc.parent) in ("", "."):
+        return ""
+    return str(doc.parent)
+
+
+def _added_lines(edit: Dict[str, Any]) -> List[str]:
+    old = set(str(edit.get("old") or "").splitlines())
+    return [
+        line
+        for line in str(edit.get("new") or "").splitlines()
+        if line.strip() and line not in old
+    ]
+
+
+def written_lessons(proposals: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every edit an accepted thread proposal wrote, oldest first. A fix to a
+    document's references (source ``docs``) teaches nothing of its own."""
+
+    lessons = []
+    for proposal in proposals:
+        if proposal.get("status") != "applied":
+            continue
+        if (proposal.get("thread") or {}).get("source") == "docs":
+            continue
+        edits = proposal.get("edits") or []
+        for index in proposal.get("applied") or ():
+            if not 0 <= index < len(edits):
+                continue
+            edit = edits[index]
+            lessons.append(
+                {
+                    "id": lesson_id(proposal["id"], index),
+                    "proposal": proposal["id"],
+                    "index": index,
+                    "path": edit.get("path", ""),
+                    "kind": edit.get("kind", "convention"),
+                    "why": edit.get("why", ""),
+                    "added": _added_lines(edit),
+                    "files": _anchor_files(edit.get("anchors") or ()),
+                    "scope": _rules_scope(edit.get("path", "")),
+                    "written": float(
+                        proposal.get("decided") or proposal.get("finished") or 0
+                    ),
+                    "thread": (proposal.get("thread") or {}).get("key", ""),
+                    "seen_before": len(edit.get("recurs") or ()),
+                }
+            )
+    lessons.sort(key=lambda lesson: lesson["written"])
+    return lessons
+
+
+def _touches(files: Sequence[str], touched: Iterable[str]) -> bool:
+    for path in touched:
+        for anchor in files:
+            if path == anchor or path.startswith(anchor + "/"):
+                return True
+    return False
+
+
+def lessons_for(
+    thread: trajectories.Thread, proposals: Sequence[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """The written lessons this thread's reader is shown: those written
+    before the thread started, from another thread, about files it touched
+    (its anchors, or the folder its rules file governs); the latest first."""
+
+    started = trajectories._parse_time(thread.started)
+    touched = list(dict.fromkeys([*thread.edited, *thread.read]))
+    if not started or not touched:
+        return []
+    found = [
+        lesson
+        for lesson in written_lessons(proposals)
+        if lesson["thread"] != thread.key
+        and 0 < lesson["written"] < started
+        and _touches([*lesson["files"], *filter(None, [lesson["scope"]])], touched)
+    ]
+    return list(reversed(found))[:LESSONS_SHOWN]
+
+
+def render_lessons(lessons: Sequence[Dict[str, Any]]) -> str:
+    blocks = []
+    for lesson in lessons:
+        text = "\n".join(lesson["added"])[:800]
+        about = ", ".join(lesson["files"][:4]) or f"{lesson['scope']}/"
+        blocks.append(
+            f"[{lesson['id']}] {lesson['kind']} in `{lesson['path']}`, about "
+            f"{about}:\n{text}"
+        )
+    return "\n\n".join(blocks)
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def check_hits(
+    raw: Sequence[Any], shown: Sequence[str], thread_text: str
+) -> Tuple[List[Dict[str, str]], List[Dict[str, str]]]:
+    """The hits the reader claimed on lessons it was shown, kept when their
+    evidence is a passage of the thread (whitespace and case aside), and the
+    others. One hit per lesson."""
+
+    plain = _plain(thread_text)
+    kept: List[Dict[str, str]] = []
+    unproven: List[Dict[str, str]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("id") or "").strip().strip("`[]")
+        evidence = str(item.get("evidence") or "").strip().strip('"“”')[:600]
+        if key not in shown or any(hit["id"] == key for hit in kept):
+            continue
+        quote = _plain(evidence)
+        if len(quote) >= 12 and quote in plain:
+            kept.append({"id": key, "evidence": evidence})
+        else:
+            unproven.append({"id": key, "evidence": evidence})
+    return kept, unproven
+
+
+def lesson_outcomes(
+    repo: Path, proposals: Sequence[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Each written lesson with the later threads read on its code and those
+    that hit it again, each thread counted once however often it was read;
+    and whether the lesson is still in its document."""
+
+    by_thread: Dict[str, List[Dict[str, Any]]] = {}
+    for proposal in proposals:
+        if "lessons_shown" in proposal:
+            key = (proposal.get("thread") or {}).get("key", "")
+            by_thread.setdefault(key, []).append(proposal)
+    texts: Dict[str, str] = {}
+    outcomes = []
+    for lesson in written_lessons(proposals):
+        read = 0
+        again = []
+        for reads in by_thread.values():
+            shown = [p for p in reads if lesson["id"] in p.get("lessons_shown", ())]
+            if not shown:
+                continue
+            read += 1
+            hit = next(
+                (p for p in shown if lesson["id"] in (p.get("hit_again") or ())),
+                None,
+            )
+            if hit is not None:
+                evidence = next(
+                    (
+                        h.get("evidence", "")
+                        for h in hit.get("hits") or ()
+                        if h.get("id") == lesson["id"]
+                    ),
+                    "",
+                )
+                again.append(
+                    {
+                        "proposal": hit["id"],
+                        "evidence": evidence,
+                        "title": hit["thread"].get("title", ""),
+                        "source": hit["thread"].get("source", ""),
+                        "ended": hit["thread"].get("updated", ""),
+                    }
+                )
+        if lesson["path"] not in texts:
+            try:
+                texts[lesson["path"]] = _read(doc_file(repo, lesson["path"])[1])
+            except ValueError:
+                texts[lesson["path"]] = ""
+        body = texts[lesson["path"]]
+        outcomes.append(
+            {
+                key: lesson[key]
+                for key in (
+                    "id",
+                    "proposal",
+                    "index",
+                    "path",
+                    "kind",
+                    "why",
+                    "written",
+                    "seen_before",
+                )
+            }
+            | {
+                "threads": read,
+                "hit_again": again,
+                "in_docs": all(line in body for line in lesson["added"]),
+            }
+        )
+    return outcomes
+
+
 def build_prompt(
     repo: Path,
     thread: trajectories.Thread,
     from_request: int,
     others: str = "",
+    lessons: str = "",
 ) -> str:
     touched = list(dict.fromkeys([*thread.edited, *thread.read]))
     shown = (
@@ -345,6 +601,11 @@ def build_prompt(
         if others
         else ""
     )
+    if lessons:
+        shown += (
+            "Lessons already written into the docs about the code this thread "
+            f"touched, from threads before it:\n\n{lessons}\n\n"
+        )
     return (
         f"{docs_context(repo, touched)}\n\n"
         f"{shown}"
@@ -823,17 +1084,34 @@ def finish(
     agent = proposal["agent"]
     try:
         others, shown = other_sessions(repo, thread)
+        lessons = lessons_for(thread, store.list())
         prompt = build_prompt(
-            repo, thread, proposal["thread"].get("from_request", 0), others
+            repo,
+            thread,
+            proposal["thread"].get("from_request", 0),
+            others,
+            render_lessons(lessons),
         )
         answer = ask(agent, system_prompt(agent != "codex"), prompt, repo)
         edits, dropped = check_updates(repo, answer.get("updates") or [], shown)
+        ids = [lesson["id"] for lesson in lessons]
+        hits, unproven = check_hits(
+            answer.get("hit_again") or [],
+            ids,
+            trajectories.condense(
+                thread, from_request=proposal["thread"].get("from_request", 0)
+            ),
+        )
         proposal.update(
             status="needs_review" if edits else "nothing",
             summary=str(answer.get("summary") or "").strip()[:600],
             edits=edits,
             dropped=dropped,
             others=len(shown),
+            lessons_shown=ids,
+            hit_again=[hit["id"] for hit in hits],
+            hits=hits,
+            unproven_hits=unproven,
         )
     except Exception as exc:  # noqa: BLE001 - the proposal says why
         proposal.update(status="failed", error=str(exc)[:500] or exc.__class__.__name__)
@@ -862,7 +1140,7 @@ the summary.
 Each update replaces `old`, a passage copied exactly from the document and \
 found only once in it, with `new`; `kind` is "convention", `evidence` names \
 the reference it fixes, `anchors` the files it now points at, `seen_in` is \
-empty. {verify}"""
+empty, and so is `hit_again`. {verify}"""
 
 #: Lines of the document shown around each broken reference.
 FIX_CONTEXT_LINES = 12

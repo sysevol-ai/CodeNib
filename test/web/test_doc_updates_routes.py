@@ -306,3 +306,55 @@ def test_a_document_can_be_fixed_on_request(
     assert started.status_code == 200
     [fix] = _settle(client)["proposals"]
     assert fix["edits"][0]["new"] == "`pkg/caches.py`"
+
+
+def test_the_overview_counts_what_each_written_lesson_did(
+    client: TestClient, repo: Path
+) -> None:
+    store = core.ProposalStore(repo)
+
+    def thread(name: str, started: str) -> trajectories.Thread:
+        return trajectories.Thread(
+            "claude-code",
+            name,
+            title=name,
+            started=started,
+            updated=started,
+            edited=["Makefile"],
+            turns=[trajectories.Turn("person", "the push failed on CI again today")],
+        )
+
+    update = {
+        "path": "CLAUDE.md",
+        "kind": "gotcha",
+        "why": "CI runs it.",
+        "evidence": "-",
+        "old": "- Run `make test` before you push.",
+        "new": "- Run `make test` before you push; CI runs it too.",
+        "anchors": ["Makefile"],
+        "seen_in": [],
+    }
+    first = thread("first", "2026-12-01T00:00:00Z")
+    written = core.finish(
+        store,
+        core.begin(store, first, "claude-code"),
+        first,
+        ask=lambda *a: {"updates": [update], "summary": "-", "hit_again": []},
+    )
+    core.decide(store, written["id"], "accept")
+    lesson = core.lesson_id(written["id"], 0)
+    later = thread("later", "2099-01-01T00:00:00Z")
+    core.finish(
+        store,
+        core.begin(store, later, "claude-code"),
+        later,
+        ask=lambda *a: {
+            "updates": [],
+            "summary": "-",
+            "hit_again": [{"id": lesson, "evidence": "push failed on CI again"}],
+        },
+    )
+    [outcome] = _settle(client)["lessons"]
+    assert outcome["id"] == lesson
+    assert outcome["threads"] == 1
+    assert [h["title"] for h in outcome["hit_again"]] == ["later"]

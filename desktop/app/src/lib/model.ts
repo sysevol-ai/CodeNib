@@ -340,6 +340,28 @@ export interface DocUpdate {
    *  still pointing at nothing. */
   broken?: DocRef[];
   still_broken?: DocRef[];
+  /** Lessons already written that this thread's reader was shown, and
+   *  those the thread hit again anyway. */
+  lessons_shown?: string[];
+  hit_again?: string[];
+  /** Each hit with the passage of the thread that shows it. */
+  hits?: { id: string; evidence: string }[];
+}
+
+/** One edit a thread proposal wrote into the docs, and what came after:
+ *  later threads read on its code, and those that hit it again. */
+export interface LessonOutcome {
+  id: string;
+  proposal: string;
+  index: number;
+  path: string;
+  kind: DocEdit["kind"];
+  why: string;
+  written: number;
+  seen_before: number;
+  threads: number;
+  hit_again: { proposal: string; title: string; source: DocThread["source"]; ended: string; evidence: string }[];
+  in_docs: boolean;
 }
 
 export interface DocRef {
@@ -355,6 +377,7 @@ export interface DocUpdates {
   since?: number;
   proposals: DocUpdate[];
   threads: DocThread[];
+  lessons?: LessonOutcome[];
 }
 
 export function threadSource(source: DocThread["source"]): string {
