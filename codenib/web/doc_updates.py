@@ -173,11 +173,15 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
     with _reading_lock:
         reading = _reading.get(str(repo.resolve()))
     seen = ledger.get("threads") or {}
+    # The ledger was read before the proposals were listed: a reader that
+    # finished in between left its proposal newer than the ledger's word.
+    by_id = {p.get("id"): p for p in proposals}
     shown = []
     for thread in threads[:MAX_THREADS_SHOWN]:
         entry = seen.get(thread.key) or {}
-        status = entry.get("status") or "new"
-        if thread.key == reading:
+        proposal = by_id.get(entry.get("proposal"))
+        status = (proposal or {}).get("status") or entry.get("status") or "new"
+        if thread.key == reading and (proposal is None or status == "working"):
             status = "working"
         shown.append(
             {
