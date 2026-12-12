@@ -73,6 +73,11 @@ say what you changed, how you checked it and why, in two to five sentences.
 and handle it as one. Edit files only when they ask for something to be \
 made, changed or fixed; when they ask how, why or whether, answer and edit \
 nothing. If it could be either, answer and say what you would change.
+- The person follows a change as it happens, and your to-do list is what \
+they see of your plan. When a change has several parts or will take more \
+than a few edits, and you have a to-do tool (TaskCreate, TodoWrite), list one \
+item per part before your first edit and mark each in progress and done as \
+you go.
 
 Write each answer in Markdown for a reader of the Wiki: lead with the answer, \
 use short paragraphs, put code identifiers in backticks, no preamble. Name \
@@ -95,6 +100,37 @@ changed nothing.
 Their message:
 
 {message}"""
+
+
+_CHECKS_FAILED = """\
+When you finished, CodeNib ran `{command}` in your worktree and it {how}: \
+{summary}
+
+The end of its output:
+
+~~~
+{output}
+~~~
+
+Fix what your change broke, with the tools you have, and keep to the \
+request. When a failure has nothing to do with your change (it fails on the \
+code you started from too, or needs something this machine lacks), leave it \
+and say so. Never weaken or delete a test to make it pass. This time no \
+structured result is needed: end with two to five sentences of Markdown \
+saying what you fixed, or why you changed nothing."""
+
+
+def checks_failed_prompt(checks: Mapping[str, Any]) -> str:
+    """The prompt that sends a change back to its agent when its tests fail."""
+
+    status = str(checks.get("status") or "failed")
+    output = str(checks.get("output") or "").strip()[-3000:] or "(no output)"
+    return _CHECKS_FAILED.format(
+        command=str(checks.get("command") or "the tests"),
+        how="timed out" if status == "timeout" else "failed",
+        summary=str(checks.get("summary") or status).strip(),
+        output=output.replace("~~~", "~ ~ ~"),
+    )
 
 
 def follow_up_prompt(message: str) -> str:

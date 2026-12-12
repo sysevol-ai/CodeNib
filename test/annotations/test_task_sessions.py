@@ -503,3 +503,231 @@ def test_task_steps_are_searched_by_every_word(tmp_path: Path) -> None:
     assert "Session pool" in hits[0]["snippet"]
     assert search_logs({"A": old, "B": new}, "pool hooks") == []
     assert search_logs({"A": old}, "  ") == []
+
+
+# --- Long changes: the plan, fixing failed tests --------------------------
+
+
+def _argv_value(argv, flag: str) -> str:
+    return argv[argv.index(flag) + 1]
+
+
+def test_a_change_may_plan_and_hand_work_to_subagents() -> None:
+    from codenib.annotations.agents import READ_TOOLS
+
+    agent = ClaudeCode("claude")
+    tools = set(
+        _argv_value(agent._argv(system="s", schema=None, edit=True), "--tools").split(
+            ","
+        )
+    )
+    assert tools >= {"Bash", "Agent", "Edit", "TaskCreate", "TaskUpdate", "TodoWrite"}
+    question = agent._argv(system="s", schema=None, edit=False)
+    assert _argv_value(question, "--tools") == READ_TOOLS
+
+
+def test_agent_for_reads_the_timeout_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codenib.annotations.agents import (
+        CHANGE_TIMEOUT_SECONDS,
+        DEFAULT_TIMEOUT_SECONDS,
+        agent_for,
+    )
+
+    monkeypatch.delenv("CODENIB_TASK_AGENT_COMMAND", raising=False)
+    monkeypatch.delenv("CODENIB_TASK_TIMEOUT_SECONDS", raising=False)
+    agent = agent_for("claude-code")
+    assert agent.timeout == DEFAULT_TIMEOUT_SECONDS
+    assert agent.change_timeout == CHANGE_TIMEOUT_SECONDS > agent.timeout
+    assert agent_for("codex").change_timeout == CHANGE_TIMEOUT_SECONDS
+
+    monkeypatch.setenv("CODENIB_TASK_TIMEOUT_SECONDS", "7200")
+    assert agent_for("claude-code").change_timeout == 7200.0
+    monkeypatch.setenv("CODENIB_TASK_TIMEOUT_SECONDS", "5")
+    assert agent_for("claude-code").change_timeout == 60.0
+
+
+def _failing_then(monkeypatch: pytest.MonkeyPatch, *after: str):
+    import codenib.annotations.runner as runner
+
+    results = [
+        {
+            "command": "pytest",
+            "status": "failed",
+            "summary": "1 failed, 3 passed",
+            "output": "E   AssertionError: assert add(1, 2) == 3",
+        },
+        *(
+            {"command": "pytest", "status": status, "summary": status, "output": ""}
+            for status in after
+        ),
+    ]
+    calls = []
+
+    def fake(worktree, repo, run_dir, **_):
+        calls.append(Path(worktree))
+        return results[min(len(calls), len(results)) - 1]
+
+    monkeypatch.setattr(runner, "run_checks", fake)
+    return calls
+
+
+def test_failing_tests_go_back_to_the_agents_session_once(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = _failing_then(monkeypatch, "passed")
+    done, change = _change(git_repo, claude)
+
+    assert done.status == "needs_review", done.error
+    first, fix = claude.calls()
+    assert _argv_value(fix["argv"], "--resume") == done.session
+    assert "--json-schema" not in fix["argv"]
+    assert fix["cwd"] == done.worktree
+    assert "CodeNib ran `pytest`" in fix["prompt"]
+    assert "assert add(1, 2) == 3" in fix["prompt"]
+    assert "Never weaken or delete a test" in fix["prompt"]
+    assert len(ran) == 2 and done.checks["status"] == "passed"
+    assert done.usage["cost_usd"] == 0.02
+    assert "+# checked" in task_patch(git_repo, done.id)
+    events = _events(git_repo, done.id)
+    said = [e.get("text") for e in events if e["kind"] == "text"]
+    assert any("1 failed, 3 passed" in (t or "") for t in said)
+    assert events[-1] == {**events[-1], "kind": "result", "text": "Added a check."}
+    (summary,) = [
+        a for a in AnnotationStore(git_repo).list() if a.reply_to == change.id
+    ]
+    assert summary.text.startswith("Made add add.")
+    assert "After CodeNib's test run:** Added a check." in summary.text
+
+
+def test_tests_still_failing_after_the_fix_round_are_left_for_review(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = _failing_then(monkeypatch, "failed", "failed")
+    done, _ = _change(git_repo, claude)
+
+    assert len(claude.calls()) == 2 and len(ran) == 2
+    assert done.status == "needs_review" and done.checks["status"] == "failed"
+
+
+def test_fix_rounds_can_be_turned_off_and_skip_passing_tests(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODENIB_TASK_FIX_ROUNDS", "0")
+    _failing_then(monkeypatch)
+    done, _ = _change(git_repo, claude)
+    assert len(claude.calls()) == 1 and done.checks["status"] == "failed"
+
+    monkeypatch.delenv("CODENIB_TASK_FIX_ROUNDS")
+    import codenib.annotations.runner as runner
+
+    monkeypatch.setattr(
+        runner, "run_checks", lambda *a, **k: {"command": "pytest", "status": "passed"}
+    )
+    before = len(claude.calls())
+    _change(git_repo, claude)
+    assert len(claude.calls()) == before + 1
+
+
+def test_a_follow_up_whose_tests_fail_gets_one_fix_round(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import codenib.annotations.runner as runner
+
+    monkeypatch.setattr(runner, "run_checks", lambda *a, **k: {})
+    done, _ = _change(git_repo, claude)
+    _failing_then(monkeypatch, "passed")
+    start_follow_up(git_repo, done.id, "Note it.")
+    again = follow_up(git_repo, done.id, "Note it.", agent=claude)
+
+    assert again.status == "needs_review", again.error
+    assert len(claude.calls()) == 3
+    assert "CodeNib ran `pytest`" in claude.calls()[-1]["prompt"]
+    assert again.checks["status"] == "passed"
+    assert again.usage["cost_usd"] == 0.03
+
+
+def test_the_plan_and_subagents_show_in_the_log() -> None:
+    from codenib.annotations.events import ClaudeStream
+
+    stream = ClaudeStream()
+
+    def say(*blocks, parent=None):
+        record = {
+            "type": "assistant",
+            "session_id": "s",
+            "message": {"content": list(blocks)},
+        }
+        if parent:
+            record["parent_tool_use_id"] = parent
+        return stream(record)
+
+    def tool(name, **data):
+        return {"type": "tool_use", "id": name, "name": name, "input": data}
+
+    assert say(
+        tool("TaskCreate", subject="Record movements", description="..."),
+        tool("TaskCreate", subject="Add export"),
+    ) == [{"kind": "text", "text": "To do:\n- [ ] Record movements\n- [ ] Add export"}]
+    assert say(tool("TaskUpdate", taskId="1", status="in_progress")) == [
+        {"kind": "text", "text": "To do:\n- [ ] **Record movements**\n- [ ] Add export"}
+    ]
+    assert say(tool("TaskUpdate", taskId="1", status="completed"))[0]["text"] == (
+        "To do:\n- [x] Record movements\n- [ ] Add export"
+    )
+    assert say(tool("TaskUpdate", taskId="9", status="completed")) == []
+    assert say(
+        tool(
+            "TodoWrite",
+            todos=[
+                {"content": "Write tests", "status": "completed"},
+                {"content": "Run them", "status": "pending"},
+            ],
+        )
+    ) == [{"kind": "text", "text": "To do:\n- [x] Write tests\n- [ ] Run them"}]
+    assert say(tool("Agent", description="Find the CLI tests", prompt="...")) == [
+        {"kind": "run", "command": "subagent: Find the CLI tests"}
+    ]
+    # What the subagent does inside is its own; the call above stands for it.
+    assert say(tool("Read", file_path="/x/a.py"), parent="Agent") == []
+    assert stream.session == "s"
+
+
+def test_back_to_back_plan_updates_show_as_the_latest_list(git_repo: Path) -> None:
+    from codenib.annotations.runner import _Emitter
+
+    tasks = TaskStore(git_repo)
+    task = tasks.create(["x"], "change")
+    log = EventLog(tasks.run_dir(task.id) / EVENTS_FILE)
+    emit = _Emitter(tasks, task.id, log, [git_repo], "Claude Code")
+    emit({"kind": "text", "text": "To do:\n- [ ] a"})
+    emit({"kind": "text", "text": "To do:\n- [ ] a\n- [ ] b"})
+    emit({"kind": "edit", "path": str(git_repo / "calc.py")})
+    emit({"kind": "text", "text": "To do:\n- [x] a\n- [ ] b"})
+    emit({"kind": "text", "text": "Now b."})
+    emit({"kind": "result", "text": "Done."})
+    emit.flush()
+
+    assert [(e["kind"], e.get("text") or e.get("path")) for e in log.read()] == [
+        ("text", "To do:\n- [ ] a\n- [ ] b"),
+        ("edit", "calc.py"),
+        ("text", "To do:\n- [x] a\n- [ ] b"),
+        ("text", "Now b."),
+        ("result", "Done."),
+    ]
+
+
+def test_a_slash_command_follow_up_gets_no_fix_round(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import codenib.annotations.runner as runner
+
+    monkeypatch.setattr(runner, "run_checks", lambda *a, **k: {})
+    done, _ = _change(git_repo, claude)
+    _failing_then(monkeypatch, "passed")
+    monkeypatch.setattr(runner, "_runs_commands", lambda agent: True)
+    start_follow_up(git_repo, done.id, "/context")
+    again = follow_up(git_repo, done.id, "/context", agent=claude)
+
+    assert len(claude.calls()) == 2
+    assert claude.calls()[-1]["prompt"] == "/context"
+    assert again.checks["status"] == "failed"
