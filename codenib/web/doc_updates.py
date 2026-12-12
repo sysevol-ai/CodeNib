@@ -1,0 +1,275 @@
+# SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""Doc updates from finished work, over HTTP, for the Wiki on the person's
+machine (behind the same session key and loopback check as annotations).
+
+``GET /doc-updates`` lists the proposals and the recent work threads on the
+repository: CodeNib tasks, Claude Code sessions and Codex sessions. While the
+person keeps watching on (the default), the same call starts reading the next
+thread that ended since watching began: a task once the person finished it,
+a session once it has been quiet for ``IDLE_SECONDS``, and a session again
+when it went on for more requests after it was read. One thread is read at a
+time per repository, by the person's own agent, in the background.
+
+``POST /doc-updates`` reads a thread the person picks (an older one, or one
+read before). ``.../{id}/accept`` writes the edits they kept into the
+repository's files; ``.../{id}/reject`` drops the proposal.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from ..wiki import doc_updates as core
+from ..wiki import trajectories
+from . import annotations as local
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+#: A Claude Code or Codex session this quiet is taken as finished.
+IDLE_SECONDS = 15 * 60
+#: A session read before is read again after this many more requests.
+MORE_REQUESTS = 2
+MAX_THREADS_SHOWN = 30
+AGENTS = ("claude-code", "codex")
+
+#: repository folder -> the thread key being read now.
+_reading: Dict[str, str] = {}
+_reading_lock = threading.Lock()
+
+
+class ReadIn(BaseModel):
+    thread: str = Field(min_length=3, max_length=260)
+    agent: Optional[str] = None
+    #: Read from this request on (a retry of a later part, say).
+    from_request: int = Field(default=0, ge=0)
+
+
+class WatchIn(BaseModel):
+    on: bool
+
+
+class AcceptIn(BaseModel):
+    edits: Optional[List[int]] = None
+
+
+def _start(
+    repo: Path,
+    thread: trajectories.Thread,
+    agent: str,
+    from_request: int = 0,
+) -> Optional[Dict[str, Any]]:
+    """Begin reading ``thread``; None when another is being read here."""
+
+    key = str(repo.resolve())
+    with _reading_lock:
+        if key in _reading:
+            return None
+        _reading[key] = thread.key
+    store = core.ProposalStore(repo)
+    try:
+        full = trajectories.load(repo, thread.key) or thread
+        proposal = core.begin(store, full, agent, from_request)
+    except Exception:
+        with _reading_lock:
+            _reading.pop(key, None)
+        raise
+
+    def work() -> None:
+        try:
+            core.finish(store, dict(proposal), full)
+        except Exception:  # noqa: BLE001 - finish records its own failures
+            log.exception("reading thread %s failed", thread.key)
+        finally:
+            with _reading_lock:
+                _reading.pop(key, None)
+
+    threading.Thread(target=work, name="codenib-doc-updates", daemon=True).start()
+    return proposal
+
+
+def _settle_interrupted(
+    repo: Path, store: core.ProposalStore, proposals: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Mark proposals cut off by a restart as failed: they will never finish.
+
+    ``proposals`` may be older than the files. The reader saves its proposal
+    before it lets go of ``_reading``, so under that lock a proposal still
+    working on disk with no reader for its thread is truly cut off."""
+
+    key = str(repo.resolve())
+    settled = []
+    for proposal in proposals:
+        if proposal.get("status") == "working":
+            with _reading_lock:
+                if _reading.get(key) != proposal["thread"]["key"]:
+                    now = store.get(proposal["id"]) or proposal
+                    if now.get("status") == "working":
+                        now.update(status="failed", error="Stopped when CodeNib closed")
+                        store.save(now)
+                        store.note_thread(now["thread"]["key"], status="failed")
+                    proposal = now
+        settled.append(proposal)
+    return settled
+
+
+def _next(
+    threads: List[trajectories.Thread],
+    ledger: Dict[str, Any],
+    now: float,
+) -> Optional[tuple]:
+    """The oldest thread that ended since watching began and was not read
+    (or went on since), with the request to read it from."""
+
+    since = float(ledger.get("since") or now)
+    seen = ledger.get("threads") or {}
+    for thread in sorted(threads, key=trajectories.updated_seconds):
+        updated = trajectories.updated_seconds(thread)
+        if updated < since:
+            continue
+        if thread.source == "codenib":
+            if thread.outcome not in ("done", "rejected"):
+                continue
+        elif now - updated < IDLE_SECONDS:
+            continue
+        entry = seen.get(thread.key)
+        if entry is None:
+            return thread, 0
+        if thread.source == "codenib" or entry.get("status") == "working":
+            continue
+        done = int(entry.get("requests") or 0)
+        if thread.requests - done >= MORE_REQUESTS:
+            return thread, done
+    return None
+
+
+def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
+    store = core.ProposalStore(repo)
+    ledger = store.ledger()
+    threads = trajectories.list_threads(repo)
+    if watch and ledger.get("watching"):
+        with _reading_lock:
+            busy = str(repo.resolve()) in _reading
+        if not busy:
+            picked = _next(threads, ledger, time.time())
+            agent = core.default_agent() if picked else None
+            if picked and agent:
+                try:
+                    _start(repo, picked[0], agent, picked[1])
+                except Exception:  # noqa: BLE001 - the list is still shown
+                    log.exception("could not start reading %s", picked[0].key)
+                ledger = store.ledger()
+    proposals = _settle_interrupted(repo, store, store.list())
+    with _reading_lock:
+        reading = _reading.get(str(repo.resolve()))
+    seen = ledger.get("threads") or {}
+    shown = []
+    for thread in threads[:MAX_THREADS_SHOWN]:
+        entry = seen.get(thread.key) or {}
+        status = entry.get("status") or "new"
+        if thread.key == reading:
+            status = "working"
+        shown.append(
+            {
+                **trajectories.thread_json(thread),
+                "state": status,
+                "proposal": entry.get("proposal"),
+                "read_requests": entry.get("requests", 0),
+            }
+        )
+    return {
+        "watching": bool(ledger.get("watching")),
+        "since": ledger.get("since"),
+        "proposals": proposals,
+        "threads": shown,
+    }
+
+
+@router.get("/api/repos/{repo_id}/doc-updates")
+async def overview(repo_id: str, request: Request, watch: int = 1) -> dict:
+    space = await local._space(request, repo_id)
+    local._local_only(space)
+    return await asyncio.to_thread(_overview, Path(space.repo), bool(watch))
+
+
+@router.post("/api/repos/{repo_id}/doc-updates")
+async def read_thread(repo_id: str, body: ReadIn, request: Request) -> dict:
+    """Read one thread the person picked, from its start."""
+
+    space = await local._space(request, repo_id)
+    local._local_only(space)
+    agent = body.agent or core.default_agent()
+    if agent not in AGENTS:
+        raise HTTPException(
+            status_code=400, detail="Sign in to Claude Code or Codex to read threads"
+        )
+    repo = Path(space.repo)
+
+    def go() -> Dict[str, Any]:
+        thread = trajectories.load(repo, body.thread)
+        if thread is None:
+            raise HTTPException(status_code=404, detail="No such thread here")
+        proposal = _start(repo, thread, agent, body.from_request)
+        if proposal is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Another thread is being read; try again when it finishes",
+            )
+        return proposal
+
+    return await asyncio.to_thread(go)
+
+
+@router.post("/api/repos/{repo_id}/doc-updates/watch")
+async def watch(repo_id: str, body: WatchIn, request: Request) -> dict:
+    space = await local._space(request, repo_id)
+    local._local_only(space)
+    store = core.ProposalStore(Path(space.repo))
+
+    def save() -> dict:
+        with store.lock:
+            ledger = store.ledger()
+            ledger["watching"] = body.on
+            if body.on and not ledger.get("since"):
+                ledger["since"] = time.time()
+            store.save_ledger(ledger)
+        return {"watching": body.on}
+
+    return await asyncio.to_thread(save)
+
+
+@router.post("/api/repos/{repo_id}/doc-updates/{proposal_id}/{decision}")
+async def decide(
+    repo_id: str,
+    proposal_id: str,
+    decision: str,
+    request: Request,
+    body: Optional[AcceptIn] = None,
+) -> dict:
+    space = await local._space(request, repo_id)
+    local._local_only(space)
+    if decision not in ("accept", "reject"):
+        raise HTTPException(status_code=404, detail="Unknown decision")
+    store = core.ProposalStore(Path(space.repo))
+
+    def act() -> dict:
+        try:
+            return core.decide(
+                store, proposal_id, decision, body.edits if body else None
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Unknown proposal") from None
+        except (ValueError, core.DocConflict) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return await asyncio.to_thread(act)

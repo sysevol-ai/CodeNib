@@ -12,8 +12,10 @@ import {
   taskPlace,
   taskTitle,
   threadNeeds,
+  threadSource,
   waitingDrafts,
   type Annotation,
+  type DocThread,
   type Need,
   type Task,
   type TaskPlace,
@@ -96,7 +98,7 @@ function rowsOf(
 }
 
 export function InboxView() {
-  const { repos, data, go, checkouts, call, reload } = useStore();
+  const { repos, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
@@ -126,12 +128,45 @@ export function InboxView() {
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
     .sort((a, b) => b.revision.created - a.revision.created);
   const waiting = proposals.filter((p) => p.revision.status === "needs_review").length;
+  const docRepos = repos.filter((r) => data[r.path]?.docUpdates);
+  const docUpdates = docRepos
+    .flatMap((r) => data[r.path]!.docUpdates!.proposals.map((update) => ({ repo: r.path, repoName: r.name, update })))
+    .filter((p) => p.update.status === "needs_review" || p.update.status === "working" || p.update.status === "failed")
+    .sort((a, b) => b.update.created - a.update.created);
+  const docsWaiting = docUpdates.filter((p) => p.update.status === "needs_review").length;
+  const unread = docRepos.flatMap((r) =>
+    data[r.path]!.docUpdates!.threads.filter((t) => t.state === "new").map((thread) => ({ repo: r.path, repoName: r.name, thread })),
+  );
+  const watching = docRepos.some((r) => data[r.path]!.docUpdates!.watching);
+  const readThread = async (repo: string, thread: DocThread) => {
+    const path = repoPath(data[repo], "/doc-updates");
+    if (!path) return;
+    try {
+      await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
+      toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
+      await refreshNotes(repo);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const setWatching = async (on: boolean) => {
+    for (const r of docRepos) {
+      const path = repoPath(data[r.path], "/doc-updates/watch");
+      if (!path) continue;
+      try {
+        await call(r.path, "POST", path, { on });
+        await refreshNotes(r.path);
+      } catch (e) {
+        toast.error(message(e));
+      }
+    }
+  };
   const threads = repos
     .filter((r) => data[r.path]?.threads?.available)
     .map((r) => ({ repo: r.path, repoName: r.name, inbox: data[r.path]!.threads! }));
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
-    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
+    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting + docsWaiting : 0);
   // A task opens as its own view, as the sidebar opens it (a change that
   // waits for review, its review); where it was asked, the page or the file,
   // is the second button. No page takes on a task's worktree by this.
@@ -343,6 +378,79 @@ export function InboxView() {
                     </button>
                   )),
               ])}
+            </section>
+          )}
+          {docRepos.length > 0 && (
+            <section className="inbox-group" aria-label="Doc updates">
+              <h2 className="inbox-group-head">
+                Doc updates {docUpdates.length > 0 && <span className="inbox-n">{docUpdates.length}</span>}
+                <span className="inbox-head-aside">
+                  {watching ? "Reading threads as they end" : "Not reading new threads"}
+                  <Button size="sm" variant="ghost" onClick={() => void setWatching(!watching)}>
+                    {watching ? "Stop" : "Start"}
+                  </Button>
+                </span>
+              </h2>
+              {docUpdates.map(({ repo, repoName, update }) => (
+                <button
+                  key={update.id}
+                  type="button"
+                  className="task-row"
+                  onClick={() => go({ kind: "docupdate", repo, id: update.id })}
+                >
+                  <StatusMark
+                    status={update.status === "needs_review" ? "needs" : update.status === "failed" ? "failed" : "working"}
+                  />
+                  <span className="task-main">
+                    <span className="task-title">{update.thread.title}</span>
+                    <span className="task-where">
+                      {repoName} · {threadSource(update.thread.source)} ·{" "}
+                      {update.status === "needs_review"
+                        ? [...new Set(update.edits.map((e) => e.path))].join(", ")
+                        : agentName(update.agent)}
+                    </span>
+                  </span>
+                  <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+                    {update.status === "needs_review"
+                      ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
+                      : update.status === "working"
+                        ? "Reading the thread"
+                        : "Did not finish"}
+                  </span>
+                  <span className="task-age">{ago(update.thread.updated)}</span>
+                </button>
+              ))}
+              {docUpdates.length === 0 && (
+                <p className="inbox-empty">
+                  When a thread with your agent ends, what it taught that the docs lack shows up here as edits to
+                  review. Most threads teach nothing new.
+                </p>
+              )}
+              {unread.length > 0 && (
+                <details className="inbox-more">
+                  <summary>
+                    {unread.length} earlier {unread.length === 1 ? "thread" : "threads"} not read
+                  </summary>
+                  {unread.map(({ repo, repoName, thread }) => (
+                    <div key={`${repo}:${thread.key}`} className="task-row thread-draft">
+                      <StatusMark status="done" />
+                      <span className="task-main">
+                        <span className="task-title">{thread.title}</span>
+                        <span className="task-where">
+                          {repoName} · {threadSource(thread.source)} · {thread.requests}{" "}
+                          {thread.requests === 1 ? "request" : "requests"}
+                        </span>
+                      </span>
+                      <span className="thread-actions">
+                        <Button size="sm" variant="outline" onClick={() => void readThread(repo, thread)}>
+                          Read it
+                        </Button>
+                      </span>
+                      <span className="task-age">{ago(thread.updated)}</span>
+                    </div>
+                  ))}
+                </details>
+              )}
             </section>
           )}
           {proposals.length > 0 && (
