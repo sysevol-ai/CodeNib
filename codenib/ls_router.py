@@ -509,6 +509,7 @@ def build_graph_for_languages_with_report(
 
     combined = CodeGraph(str(Path(project_root).absolute()))
     available: List[str] = []
+    positions: List[Any] = []
     generation_reports: Dict[str, Dict[str, Any]] = {}
     decoded_receipts: Dict[str, Dict[str, Any]] = {}
     for language in normalized:
@@ -539,6 +540,9 @@ def build_graph_for_languages_with_report(
         if decoded_receipt is not None:
             decoded_receipts[language] = decoded_receipt
         combined.merge_from(graph)
+        occurrences = getattr(graph, "lsp_occurrence_index", None)
+        if occurrences is not None:
+            positions.append(occurrences)
         available.append(language)
 
     if not available:
@@ -551,6 +555,13 @@ def build_graph_for_languages_with_report(
             decoded_input_receipts={},
             graph_output_receipt=None,
         )
+
+    if positions:
+        from .scip_interface.lsp_occurrence_index import SCIPOccurrenceIndex
+
+        # Merging graphs joins their vertices and edges; the exact position of
+        # every name is beside the graph, and has to be joined as well.
+        combined.lsp_occurrence_index = SCIPOccurrenceIndex.combined(positions)
 
     base_output.mkdir(parents=True, exist_ok=True)
     combined_graph_path = base_output / "graph.pkl"

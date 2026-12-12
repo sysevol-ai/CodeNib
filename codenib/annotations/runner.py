@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from . import context
 from .agents import NEW_SESSION, STOPPED, Agent, AgentRun, add_usage, stop_agent
 from .checks import run_checks, test_hint
+from .commands import is_command
 from .events import EVENTS_FILE, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
@@ -401,6 +402,7 @@ def dispatch(
             if annotation.author != "human" or annotation.kind not in (
                 "question",
                 "change",
+                "request",
             ):
                 raise AnnotationError(
                     f"{annotation.id} is a {annotation.kind}; only questions and "
@@ -409,7 +411,9 @@ def dispatch(
             if annotation.status not in DISPATCHABLE:
                 raise AnnotationError(f"{annotation.id} is already {annotation.status}")
         _place_of(repo, annotations)  # refused now rather than once it runs
-        kind = "change" if any(a.kind == "change" for a in annotations) else "question"
+        # A request may need a change, so it gets a worktree to make one in.
+        edits = any(a.kind in ("change", "request") for a in annotations)
+        kind = "change" if edits else "question"
         if parent:
             source = tasks.get(parent)
             if source.kind != "change":
@@ -757,6 +761,14 @@ def _takes_sessions(agent: Any) -> bool:
     return "on_event" in parameters and "session" in parameters
 
 
+def _runs_commands(agent: Any) -> bool:
+    """Claude Code runs a message that starts with ``/name`` as a command."""
+
+    from .agents import ClaudeCode
+
+    return isinstance(agent, ClaudeCode)
+
+
 def _run_agent(
     agent: Agent,
     prompt: str,
@@ -995,6 +1007,9 @@ def run_task(
                 given = context.gather(
                     repo, cwd, pending, session=(session or "")[len(NEW_SESSION) :]
                 )
+                if any(a.kind == "request" for a in pending):
+                    unsaved = uncommitted_note(place.folder, pending)
+                    given.text = "\n\n".join(t for t in (given.text, unsaved) if t)
                 _say_given(emit, given)
             prompt = build_prompt(
                 pending,
@@ -1008,6 +1023,15 @@ def run_task(
                 prompt = _fork_note(repo, task.parent, state) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
+            command = (
+                _runs_commands(agent)
+                and len(pending) == 1
+                and is_command(pending[0].text)
+            )
+            if command:
+                # A slash command goes to Claude Code as typed, as in its own
+                # terminal: anything put before it would make it plain text.
+                prompt = pending[0].text.strip()
             run: AgentRun = _run_agent(
                 agent,
                 prompt,
@@ -1032,6 +1056,16 @@ def run_task(
             usage = add_usage(usage, run.usage)
             last_error = run.error
             results.update(_match_results(run.structured, pending))
+            if (
+                command
+                and not run.error
+                and pending[0].id not in results
+                and run.text.strip()
+            ):
+                # A command's own output (``/context``, a bare ``/goal``) is
+                # its answer; asking again would only repeat it. A failed run
+                # keeps its error in ``text`` too, so it is not an answer.
+                results[pending[0].id] = {"answer": run.text.strip()}
             pending = [a for a in inputs if a.id not in results]
             if not pending or run.error == STOPPED:
                 # A run the person stopped is not tried again.
@@ -1063,8 +1097,11 @@ def run_task(
             if result is None:
                 store.update(annotation.id, status="failed")
                 continue
+            answers = annotation.kind == "question" or (
+                annotation.kind == "request" and not diff
+            )
             reply = store.create(
-                kind="answer" if annotation.kind == "question" else "summary",
+                kind="answer" if answers else "summary",
                 text=str(result["answer"]).strip(),
                 on=annotation.on,
                 author="agent",
@@ -1124,8 +1161,9 @@ def run_task(
         if edit and shared:
             # A private clone is not needed once its diff is saved.
             _remove_worktree(repo, worktree, shared)
-        elif edit and not diff and not results:
-            # Nothing came of it: no change to review, no session worth going on.
+        elif edit and not diff and (not results or _only_asked(store, task)):
+            # No change to review. An answered request makes its worktree anew
+            # if a follow-up needs one (``start_follow_up``).
             _remove_worktree(repo, worktree, shared)
             _drop_branch(repo, task.id, shared)
             cleared = {"worktree": "", "branch": ""}
@@ -1171,7 +1209,87 @@ def run_task(
             _remove_worktree(repo, reading, shared=True)
 
 
+def _only_asked(store: AnnotationStore, task: Task) -> bool:
+    """Whether the task is a request whose agent decides if code changes: with
+    no change made, it was a question, and leaves no worktree behind."""
+
+    if task.mode == "plan":
+        return False
+    try:
+        return all(store.get(i).kind == "request" for i in task.inputs)
+    except AnnotationError:
+        return False
+
+
+#: The most of the person's uncommitted edits a request's prompt carries.
+_MAX_UNCOMMITTED = 12_000
+
+
+def uncommitted_note(folder: Optional[Path], asked: Sequence[Annotation]) -> str:
+    """What the person's checkout holds that the agent's worktree, made from a
+    commit, does not: their question may be about it. "" when there is none."""
+
+    if folder is None or _unborn(folder):
+        return ""
+    status = _git(folder, "status", "--porcelain", "--", ".", _EXCLUDE, check=False)
+    files = [line[3:] for line in status.splitlines() if line.strip()]
+    if not files:
+        return ""
+    mine = [str(a.on["path"]) for a in asked if a.on.get("path")]
+    patch = ""
+    for paths in (mine, ["."]):
+        if not paths:
+            continue
+        more = _git(folder, "diff", "HEAD", "--", *paths, _EXCLUDE, check=False)
+        if len(patch) + len(more) <= _MAX_UNCOMMITTED and more.strip():
+            patch = more
+    listed = "\n".join(f"- {name}" for name in files[:30])
+    if len(files) > 30:
+        listed += f"\n- … and {len(files) - 30} more"
+    note = (
+        "## Edits they have not committed\n\n"
+        "Their own checkout differs from your worktree, which starts from its "
+        "last commit. Files that differ:\n" + listed
+    )
+    if patch:
+        note += (
+            "\n\nTheir edits; read them when the message is about this code, and "
+            "do not make them yourself:\n```diff\n" + patch.rstrip() + "\n```"
+        )
+    return note
+
+
 # --- Follow-up messages ----------------------------------------------------
+
+
+def _reopens(store: AnnotationStore, task: Task) -> bool:
+    """An answered request, whose worktree went once it changed nothing."""
+
+    return (
+        task.status == "done"
+        and not task.worktree
+        and not task.diff
+        and bool(task.session)
+        and _only_asked(store, task)
+    )
+
+
+def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) -> Task:
+    """Make an answered request's worktree again, where its agent session
+    expects it, from the code as it is now."""
+
+    place = _place_of(repo, [store.get(i) for i in task.inputs])
+    base = (
+        _fork_base(repo, task)
+        or place.commit
+        or _task_base(place.folder or repo, task.id)
+    )
+    worktree = task_worktree(repo, task.id)
+    _drop_branch(repo, task.id, False)
+    _make_workspace(repo, worktree, base, task.id, False)
+    return tasks.update(
+        task.id, worktree=str(worktree), branch=branch_name(task.id), base=base
+    )
 
 
 def start_follow_up(
@@ -1193,7 +1311,7 @@ def start_follow_up(
     text = text.strip()
     if not text:
         raise AnnotationError("write a message for the agent")
-    tasks = TaskStore(repo, state)
+    store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     with tasks.lock:
         task = tasks.get(task_id)
         if task.kind != "change":
@@ -1201,6 +1319,9 @@ def start_follow_up(
         if task.status in ("queued", "running"):
             raise AnnotationError("the agent is still working on this task")
         worktree = own_worktree(repo, task)
+        if worktree is None and _reopens(store, task):
+            task = _reopen(repo, store, tasks, task)
+            worktree = own_worktree(repo, task)
         if worktree is None or not worktree.is_dir():
             raise AnnotationError(
                 "this task's worktree is gone; send the request as a new task"
@@ -1271,9 +1392,12 @@ def follow_up(
         given = context.for_message(repo, worktree, text)
         _say_given(emit, given)
         more = f"\n\n{given.text}" if given.text else ""
+        prompt = follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir)
+        if _runs_commands(agent) and is_command(text):
+            prompt = text.strip()
         run = _run_agent(
             agent,
-            follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir),
+            prompt,
             session=task.session,
             on_event=emit,
             cwd=worktree,
@@ -1309,14 +1433,20 @@ def follow_up(
             patch_path.unlink(missing_ok=True)
         for annotation_id in task.inputs:
             try:
-                if store.get(annotation_id).kind == "change":
+                if store.get(annotation_id).kind in ("change", "request"):
                     store.update(
                         annotation_id, status="needs_review" if diff else "answered"
                     )
             except AnnotationError:
                 continue
+        cleared: Dict[str, Any] = {}
+        if not diff and not run.error and _only_asked(store, task):
+            _remove_worktree(repo, worktree)
+            _drop_branch(repo, task.id, False)
+            cleared = {"worktree": "", "branch": ""}
         return tasks.update(
             task.id,
+            **cleared,
             status="needs_review" if diff else "done",
             error=run.error,
             diff=diff,
@@ -1393,7 +1523,7 @@ def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> 
             annotation = store.get(annotation_id)
         except AnnotationError:
             continue
-        if annotation.kind in ("change", "summary"):
+        if annotation.kind in ("change", "request", "summary"):
             store.update(annotation_id, status=status)
 
 

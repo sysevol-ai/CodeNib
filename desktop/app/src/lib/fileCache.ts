@@ -28,25 +28,6 @@ export function filePages(key: string): Map<string, Source> {
   return got;
 }
 
-/** Forget a file's pages, after it was saved or edited here. */
-export function forgetFile(key: string): void {
-  files.delete(key);
-  readAt.delete(key);
-}
-
-/** When each file's pages were last read from the service. */
-const readAt = new Map<string, number>();
-const FRESH_MS = 10_000;
-
-export function touchFile(key: string): void {
-  readAt.set(key, Date.now());
-}
-
-/** Read so recently that opening it need not ask again. */
-export function fresh(key: string): boolean {
-  return Date.now() - (readAt.get(key) ?? 0) < FRESH_MS;
-}
-
 /** The API paths of a file's first ``upTo`` lines, a page each. */
 export function pagePaths(base: string, file: string, upTo: number, at = ""): string[] {
   const paths: string[] = [];
@@ -76,21 +57,6 @@ function pageEnd(path: string): number {
 /** A page that stops before the lines it was asked for: the file's end. */
 function isLast(page: Source, path: string): boolean {
   return page.end_line < pageEnd(path);
-}
-
-/** What is kept of a file's first ``upTo`` lines: every page up to the
- *  file's end, or nothing. */
-export function cachedSource(key: string, base: string | null, file: string, upTo: number, at = ""): Source | null {
-  const got = files.get(key);
-  if (!got || !base) return null;
-  const pages: Source[] = [];
-  for (const path of pagePaths(base, file, upTo, at)) {
-    const page = got.get(path);
-    if (!page) return null;
-    pages.push(page);
-    if (isLast(page, path)) break;
-  }
-  return joinPages(pages);
 }
 
 /** Read a file's pages: the first, then the rest only when the first is
@@ -123,6 +89,30 @@ export async function readPages(
   return [first, ...(await Promise.all(paths.slice(1).map(one)))];
 }
 
+/** Files' text as on disk, whole, by their API path: what the editor opens. */
+const texts = new Map<string, string>();
+
+export function rawPath(base: string, file: string, at = ""): string {
+  return withPlace(`${base}/files/raw?path=${encodeURIComponent(file)}`, at);
+}
+
+export function cachedText(path: string | null): string | undefined {
+  return path ? texts.get(path) : undefined;
+}
+
+export function rememberText(path: string, text: string): void {
+  texts.delete(path);
+  texts.set(path, text);
+  for (const old of [...texts.keys()].slice(0, Math.max(0, texts.size - KEEP_FILES))) texts.delete(old);
+}
+
+/** Read a file's text as it is on disk now. */
+export async function readText(call: Call, repo: string, path: string): Promise<string> {
+  const { content } = await call<{ content: string }>(repo, "GET", path);
+  rememberText(path, content);
+  return content;
+}
+
 /** Files' histories (repository memory), by their API path. */
 const histories = new Map<string, MemoryAnswer>();
 
@@ -147,13 +137,12 @@ export function prefetchFile(call: Call, repo: string, id: string | undefined, f
   if (/\.(png|jpe?g|gif|webp|svg|avif|bmp|ico|pdf|zip|gz|woff2?|ttf)$/i.test(file)) return () => {};
   const base = `/api/repos/${encodeURIComponent(id)}`;
   const key = fileKey(repo, file, id);
+  const raw = rawPath(base, file);
   const history = `${base}/memory/file?path=${encodeURIComponent(file)}`;
-  if (cachedSource(key, base, file, WHOLE_LINES) && histories.has(history)) return () => {};
+  if (texts.has(raw) && histories.has(history)) return () => {};
   const timer = window.setTimeout(() => {
     hovering.delete(key);
-    void readPages(call, repo, filePages(key), pagePaths(base, file, WHOLE_LINES), false)
-      .then((pages) => pages[0] && touchFile(key))
-      .catch(() => {});
+    void readText(call, repo, raw).catch(() => {});
     if (!histories.has(history))
       void call<MemoryAnswer>(repo, "GET", history)
         .then((answer) => rememberHistory(history, answer))

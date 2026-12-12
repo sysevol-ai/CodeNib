@@ -1,7 +1,9 @@
-import { ChevronRight, Sparkles } from "lucide-react";
-import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Sparkles } from "lucide-react";
+import type { Ref } from "react";
+import { toggleAgent, useAgent } from "@/lib/agent";
+import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { IconButton } from "./IconButton";
 
 /** Where the view is. With *onPick*, each part is a button, as an editor's
  *  path bar is: the caller says what choosing one opens. */
@@ -10,7 +12,11 @@ export function Crumbs({ parts, onPick }: { parts: string[]; onPick?: (index: nu
     <nav className="crumbs" aria-label="Where you are">
       {parts.map((p, i) => (
         <span key={`${i}-${p}`} className="crumb">
-          {i > 0 && <ChevronRight className="crumb-sep" aria-hidden="true" />}
+          {i > 0 && (
+            <span className="crumb-sep" aria-hidden="true">
+              ›
+            </span>
+          )}
           {onPick ? (
             <button
               type="button"
@@ -32,25 +38,44 @@ export type Mode = "page" | "files";
 
 export function Toolbar({
   parts,
-  children,
-  onAsk,
   onCrumb,
+  path,
+  onPath,
+  tools,
+  trail,
 }: {
   parts: string[];
-  children?: ReactNode;
-  onAsk?: () => void;
   onCrumb?: (index: number) => void;
+  /** A file's path, shown whole in place of *parts*: the path and the symbol
+   *  after it are one button, as an editor's are. */
+  path?: string;
+  onPath?: () => void;
+  /** Where the view puts its own small tools, and what follows the path. */
+  tools?: Ref<HTMLSpanElement>;
+  trail?: Ref<HTMLSpanElement>;
 }) {
+  const { view } = useStore();
+  const { open } = useAgent();
+  // A task is itself a conversation with the agent.
+  const agent = "repo" in view && view.kind !== "task";
   return (
     <header className="toolbar" data-tauri-drag-region>
-      <Crumbs parts={parts} onPick={onCrumb} />
+      <div className="toolbar-path">
+        {path ? (
+          <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
+            <span>{path}</span>
+            <span ref={trail} className="crumb-trail" />
+          </button>
+        ) : (
+          <Crumbs parts={parts} onPick={onCrumb} />
+        )}
+      </div>
       <div className="toolbar-tools">
-        {children}
-        {onAsk && (
-          <Button variant="outline" size="sm" onClick={onAsk}>
+        {tools && <span ref={tools} className="toolbar-own" />}
+        {agent && (
+          <IconButton label="Ask the agent" keys="⌘L" on={open} onClick={toggleAgent}>
             <Sparkles />
-            Ask
-          </Button>
+          </IconButton>
         )}
       </div>
     </header>

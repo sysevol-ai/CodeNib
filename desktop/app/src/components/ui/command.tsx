@@ -34,8 +34,10 @@ function CommandDialog({
   description = "Search for a command to run...",
   children,
   className,
+  overlayClassName,
   showCloseButton = true,
   shouldFilter,
+  disablePointerSelection,
   selected,
   onSelectedChange,
   ...props
@@ -43,8 +45,11 @@ function CommandDialog({
   title?: string
   description?: string
   className?: string
+  overlayClassName?: string
   showCloseButton?: boolean
   shouldFilter?: boolean
+  /** Only the keyboard highlights an item; a click still chooses one. */
+  disablePointerSelection?: boolean
   /** The highlighted item's value, when the caller keeps it. */
   selected?: string
   onSelectedChange?: (value: string) => void
@@ -57,9 +62,10 @@ function CommandDialog({
       </DialogHeader>
       <DialogContent
         className={cn("overflow-hidden p-0", className)}
+        overlayClassName={overlayClassName}
         showCloseButton={showCloseButton}
       >
-        <Command shouldFilter={shouldFilter} value={selected} onValueChange={onSelectedChange} className="**:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
+        <Command shouldFilter={shouldFilter} disablePointerSelection={disablePointerSelection} value={selected} onValueChange={onSelectedChange} className="**:data-[slot=command-input-wrapper]:h-12 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group]]:px-2 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
           {children}
         </Command>
       </DialogContent>

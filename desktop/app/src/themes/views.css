@@ -41,12 +41,8 @@
   color: var(--ink);
   font-weight: 600;
   background: var(--raised);
-  border: var(--box) solid var(--box-color);
+  border: var(--box) solid var(--ink-2);
   box-shadow: var(--shadow-box);
-}
-
-.dark .mode.is-on {
-  border-color: var(--ink-2);
 }
 
 .sb-page-pad {

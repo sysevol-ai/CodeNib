@@ -21,6 +21,7 @@ export type UsageEvent =
   | "note.add"
   | "task.question"
   | "task.change"
+  | "task.request"
   | "task.followup"
   | "task.accept"
   | "task.reject"
@@ -71,6 +72,7 @@ export function apiEvent(method: string, path: string, body: unknown): UsageEven
     if (kind === "note") return "note.add";
     if (kind === "question") return "task.question";
     if (kind === "change") return "task.change";
+    if (kind === "request") return "task.request";
     return null;
   }
   if (/^\/tasks\/[^/]+\/messages$/.test(rest)) return "task.followup";

@@ -14,6 +14,16 @@ import { KIND_LETTER, useUncommitted } from "@/lib/uncommitted";
 
 const INDENT = 12;
 
+
+/** A file or folder dragged from the tree: dropped on the agent's box, it
+ *  goes in as an @ mention. */
+export const PATH_TYPE = "application/x-codenib-path";
+function dragPath(e: React.DragEvent, path: string) {
+  e.dataTransfer.setData(PATH_TYPE, path);
+  e.dataTransfer.setData("text/plain", path);
+  e.dataTransfer.effectAllowed = "copy";
+}
+
 export function RepoFiles({ repo }: { repo: RepoView }) {
   const { data, view, go, loadFiles, call } = useStore();
   const d = data[repo.path];
@@ -72,7 +82,13 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
         const isOpen = open.has(f.path);
         return [
           <SidebarMenuSubItem key={`d:${f.path}`}>
-            <SidebarMenuSubButton className="rt-row rt-folder" onClick={() => toggle(f.path)} style={{ paddingLeft: 8 + depth * INDENT }}>
+            <SidebarMenuSubButton
+              className="rt-row rt-folder"
+              onClick={() => toggle(f.path)}
+              style={{ paddingLeft: 8 + depth * INDENT }}
+              draggable
+              onDragStart={(e) => dragPath(e, `${f.path}/`)}
+            >
               <ChevronRight className="sb-chev rt-icon" data-open={isOpen ? "yes" : "no"} />
               <span>{f.name}</span>
               {!isOpen && changedUnder(f.path) && <span className="rt-git-dot" aria-label="Has uncommitted changes" />}
@@ -91,6 +107,8 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
             <SidebarMenuSubButton
               className="rt-row rt-file"
               isActive={active}
+              draggable
+              onDragStart={(e) => dragPath(e, f.path)}
               title={doc && !at ? `${f.path}: opens as a document` : f.path}
               style={{ paddingLeft: 8 + depth * INDENT + 14 }}
               onPointerEnter={

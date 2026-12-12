@@ -20,7 +20,7 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
@@ -34,6 +34,7 @@ export type View =
   /** A task as its own screen: its steps, what it changed, how to end it. */
   | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
+  | { kind: "docupdate"; repo: string; id: string }
   /** The person's own edits in the checkout, not committed yet. */
   | { kind: "uncommitted"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
@@ -91,6 +92,8 @@ export interface RepoData {
   files?: RepoFile[];
   /** Better paragraphs proposed from comments. */
   revisions?: Revision[];
+  /** Doc edits proposed from finished work threads, and the threads. */
+  docUpdates?: DocUpdates;
   /** Which pages a writing agent has finished. */
   progress?: WikiProgress;
   /** GitHub threads the repository's tickets follow, and drafted replies. */
@@ -173,7 +176,9 @@ interface Store {
   data: Record<string, RepoData>;
   lines: Record<string, string[]>;
   view: View;
-  go: (view: View) => void;
+  /** Show a view. Back returns to `from` instead of the view left, when it
+   *  says more closely where the person was (a line of the same file). */
+  go: (view: View, from?: View) => void;
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
   refreshNotes: (path: string) => Promise<void>;
@@ -215,11 +220,11 @@ interface Store {
   setShortcutsOpen: (open: boolean) => void;
 }
 
-/** The command palette: `files` opens it on the repository's files (⌘P). */
+/** The command palette: `files` opens it on the repository's files (⌘P),
+ *  `outline` on the symbols of the file shown (⌘J, or the path bar). */
 export interface Palette {
   open: boolean;
-  ask?: string;
-  mode?: "files";
+  mode?: "files" | "outline";
   /** Words to start with, as a folder from the path bar ("src/requests/"). */
   query?: string;
 }
@@ -343,14 +348,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const go = useCallback(
-    (next: View) => {
-      const now = viewRef.current;
+    (next: View, from?: View) => {
+      const now = from ?? viewRef.current;
       if (now && JSON.stringify(now) !== JSON.stringify(next)) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
-      // A question typed in ⌘K is for the view it was asked on.
-      setPaletteState((p) => (p.ask === undefined ? p : { open: false }));
       show(next);
     },
     [show],
@@ -399,15 +402,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
       if (!notesPath) return;
       try {
-        const [notes, revisions] = await Promise.all([
+        const [notes, revisions, docUpdates] = await Promise.all([
           backend.api<NotesState>(path, "GET", notesPath),
           backend
             .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
             // One about a page this app does not show has nowhere to go.
             .then((r) => r.revisions.filter((x) => isDocPage(x.page)))
             .catch(() => undefined),
+          backend
+            .api<DocUpdates>(path, "GET", notesPath.replace(/\/annotations$/, "/doc-updates"))
+            .catch(() => undefined),
         ]);
-        patchData(path, { notes, ...(revisions ? { revisions } : {}) });
+        patchData(path, { notes, ...(revisions ? { revisions } : {}), ...(docUpdates ? { docUpdates } : {}) });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
         const key = JSON.stringify(recent);
@@ -696,7 +702,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!d?.info) continue;
         const busy =
           d.notes?.tasks.some((t) => t.status === "queued" || t.status === "running") ||
-          d.revisions?.some((r) => r.status === "working");
+          d.revisions?.some((r) => r.status === "working") ||
+          d.docUpdates?.proposals.some((p) => p.status === "working");
         // The window opened on the cached tree: ask for the planned one again.
         if (d.treePartial && Date.now() - (d.treeAt ?? 0) > 10000) {
           patchData(repo.path, { treeAt: Date.now() });

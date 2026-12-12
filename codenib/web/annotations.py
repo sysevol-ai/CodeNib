@@ -328,7 +328,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
 
 
 class AnnotationIn(BaseModel):
-    kind: Literal["question", "change", "note"]
+    kind: Literal["question", "change", "request", "note"]
     text: str = Field(min_length=1, max_length=20_000)
     on: Dict[str, Any] = Field(default_factory=dict)
     reply_to: Optional[str] = None
@@ -336,7 +336,7 @@ class AnnotationIn(BaseModel):
 
 class AnnotationPatch(BaseModel):
     text: Optional[str] = Field(default=None, min_length=1, max_length=20_000)
-    kind: Optional[Literal["question", "change", "note"]] = None
+    kind: Optional[Literal["question", "change", "request", "note"]] = None
     status: Optional[Literal["draft", "open", "resolved"]] = None
 
 
@@ -443,7 +443,9 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
             # The panel shows the indexed code; anchor to the working tree.
             root = place.folder
             on["commit"] = head_commit(root)
-            found = locate(root, on)
+            # About the whole file: there are no lines to follow.
+            lines = on.get("start_line") or on.get("quote")
+            found = locate(root, on) if lines else None
             if found is not None and found.state != "detached":
                 on.update(
                     path=found.path,
@@ -864,6 +866,20 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
         return None
     _start(space, task.id, agent, message=message)
     return {**task.to_json(), "routed": True}
+
+
+@router.get("/api/repos/{repo_id}/agent-commands")
+async def agent_commands_route(
+    repo_id: str, request: Request, agent: str = "claude-code"
+) -> dict:
+    """The slash commands and skills the agent has here, for ``/`` in the box."""
+
+    from ..annotations.commands import agent_commands
+
+    space = await _space(request, repo_id)
+    if space.hosted or agent not in AGENTS:
+        return {"agent": agent, "commands": []}
+    return await asyncio.to_thread(agent_commands, agent, Path(space.repo))
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}")

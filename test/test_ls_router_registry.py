@@ -356,6 +356,49 @@ def test_build_graph_for_languages_merges_alias_deduped_graphs(tmp_path, monkeyp
     assert saved.graph.ecount() == 2
 
 
+def test_build_graph_for_languages_keeps_every_language_s_positions(
+    tmp_path, monkeypatch
+):
+    from codenib.scip_interface.lsp_occurrence_index import (
+        SCIPOccurrence,
+        SCIPOccurrenceIndex,
+    )
+
+    class FakeIndexer:
+        def __init__(self, project_root, *, language=None, **_kwargs):
+            self.project_root = project_root
+            self.language = language
+
+        def run_pipeline(self, *, project_name=None, skip_level=None):
+            graph = CodeGraph(str(self.project_root))
+            graph.add_file_node(f"{self.language}.txt")
+            graph.build_range_indexes()
+            if self.language == "cpp":
+                return graph  # its indexer records no positions
+            encoding = "UTF16" if self.language == "rust" else "UTF8"
+            graph.lsp_occurrence_index = SCIPOccurrenceIndex(
+                [SCIPOccurrence(f"{self.language}.txt", 0, 4, 0, 7, "s run().", 1)],
+                position_encoding=encoding,
+            )
+            return graph
+
+    monkeypatch.setattr(ls_router, "LSIndexer", FakeIndexer)
+
+    def positions(*languages):
+        graph = build_graph_for_languages(
+            tmp_path / "repo", tmp_path / "out", languages=list(languages)
+        )
+        return getattr(graph, "lsp_occurrence_index", None)
+
+    both = positions("python", "go", "cpp")
+    assert both.occurrence_at("python.txt", 0, 5) is not None
+    assert both.occurrence_at("go.txt", 0, 5) is not None
+    # Columns counted in another unit cannot share an index.
+    mixed = positions("python", "rust")
+    assert mixed.position_encoding == "UTF8"
+    assert mixed.occurrence_at("rust.txt", 0, 5) is None
+
+
 def test_build_graph_for_languages_can_preserve_successful_language_graphs(
     tmp_path, monkeypatch
 ):

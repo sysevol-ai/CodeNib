@@ -213,7 +213,7 @@ def test_a_file_lists_the_sessions_that_discussed_it_and_the_commits_that_change
     fix = body["commits"][0]
     assert fix["body"] == "Support asked: HALF is fifty percent, not ten."
     assert "discount" in fix["wrote"]
-    assert body["window"] == 2
+    assert body["window"] is None
 
 
 def test_a_file_nobody_discussed_has_no_sessions(client: TestClient) -> None:
@@ -234,6 +234,23 @@ def test_a_dotted_path_keeps_its_leading_dot(client: TestClient, shop: dict) -> 
         client, "GET", "/api/repos/shop/memory/file", params={"path": ".github/ci.yml"}
     )
     assert [c["subject"] for c in body["commits"]] == ["ci: add a workflow"]
+
+
+def test_a_file_changed_before_the_indexed_commits_still_has_them(
+    shop: dict,
+) -> None:
+    from types import SimpleNamespace
+
+    # The memory index keeps only the newest commits; a file's own are asked
+    # of git by its path, however old.
+    index = SimpleNamespace(root=shop["repo"], sessions=[], commits=[], sources={})
+    body = repo_memory.file_history(index, "shop/pricing.py", {})
+    assert [c["subject"] for c in body["commits"]] == [
+        "fix: HALF means half",
+        "feat: prices",
+    ]
+    assert body["more_commits"] == 0
+    assert repo_memory.file_history(index, "nothing.py", {})["commits"] == []
 
 
 def test_a_worktree_lists_the_sessions_run_in_it_with_the_changed_files_they_named(
@@ -400,4 +417,5 @@ def test_a_task_session_is_titled_by_the_request_not_its_context():
     )
     assert _asked(prompt) == "Name the hook loop."
     assert _asked("Their question:\nWhy two adapters?") == "Why two adapters?"
+    assert _asked("On the code a.py:3\n\nTheir message:\nRename it.") == "Rename it."
     assert _asked("Fix the flaky test") == "Fix the flaky test"

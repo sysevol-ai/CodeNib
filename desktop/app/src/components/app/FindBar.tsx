@@ -107,6 +107,11 @@ export function FindBar({ root }: { root: () => Element | null }) {
   useEffect(() => () => clearMarks(), []);
 
   const begin = useCallback((seed?: string) => {
+    // The editor has a search of its own: few of its lines are on the page.
+    if (document.querySelector(".window-main .file-editor")) {
+      window.dispatchEvent(new CustomEvent("codenib:editor-find", { detail: "find" }));
+      return;
+    }
     setOpen(true);
     if (seed) setWords(seed);
     window.setTimeout(() => {
@@ -117,6 +122,10 @@ export function FindBar({ root }: { root: () => Element | null }) {
 
   const step = useCallback(
     (by: 1 | -1) => {
+      if (document.querySelector(".window-main .file-editor")) {
+        window.dispatchEvent(new CustomEvent("codenib:editor-find", { detail: by > 0 ? "find-next" : "find-previous" }));
+        return;
+      }
       if (!open) return begin();
       show(atRef.current + by, true);
     },

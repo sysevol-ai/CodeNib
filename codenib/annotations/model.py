@@ -47,20 +47,21 @@ import yaml
 NOTES_DIR = Path(".codenib") / "notes"
 
 #: What a person writes. ``note`` is a standing fact that later tasks must
-#: respect; the guard's own kinds are notes too.
-HUMAN_KINDS = ("question", "change", "note")
+#: respect; the guard's own kinds are notes too. A ``request`` is either of the
+#: other two: the agent tells from the words whether code must change.
+HUMAN_KINDS = ("question", "change", "request", "note")
 #: What the agent writes back: an answer to a question, or the summary of a
 #: change it made.
 AGENT_KINDS = ("answer", "summary")
 ANNOTATION_KINDS = HUMAN_KINDS + AGENT_KINDS
 #: Kinds the guard skips: they are conversation, not facts about the code.
-CONVERSATION_KINDS = ("question", "change", "answer", "summary")
+CONVERSATION_KINDS = ("question", "change", "request", "answer", "summary")
 
 STATUSES = (
     "draft",  # written, not sent
     "open",  # a note or an agent result that stands
     "dispatched",  # sent in a task that has not finished
-    "answered",  # a question with an answer
+    "answered",  # a question, or a request that needed no change, with an answer
     "needs_review",  # a change whose diff waits for the person
     "applied",  # a change whose diff the person accepted
     "rejected",  # a change whose diff the person rejected

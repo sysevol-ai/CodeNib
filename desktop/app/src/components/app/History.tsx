@@ -84,25 +84,29 @@ export function FileHistory({
   repo,
   file,
   at = "",
+  bare = false,
   onCommit,
 }: {
   repo: string;
   file: string;
   /** The worktree or branch whose commits these are. */
   at?: string;
+  /** Only the list, open: something else says what it is. */
+  bare?: boolean;
   /** Show the lines a commit last changed, in the file's code. */
   onCommit?: (sha: string) => void;
 }) {
   const answer = useMemory(repo, "GET", withPlace(`/memory/file?path=${encodeURIComponent(file)}`, at));
   const [open, setOpen] = useState<MemoryRecord["key"] | null>(null);
   const [all, setAll] = useState(false);
-  const [shown, setShown] = useState(() => {
+  const [opened, setShown] = useState(() => {
     try {
       return localStorage.getItem(OPEN_KEY) === "1";
     } catch {
       return false;
     }
   });
+  const shown = bare || opened;
   const toggle = () =>
     setShown((was) => {
       try {
@@ -122,7 +126,7 @@ export function FileHistory({
   const commitCount = commits.length + (ready?.more_commits ?? 0);
   return (
     <section className="hist" aria-label="History" data-open={shown ? "yes" : "no"}>
-      <h2 className="hist-head">
+      {!bare && <h2 className="hist-head">
         <button type="button" className="hist-toggle" aria-expanded={shown} onClick={toggle}>
           <ChevronRight className="sb-chev" data-open={shown ? "yes" : "no"} />
           <HistoryIcon />
@@ -139,7 +143,7 @@ export function FileHistory({
             )}
           </span>
         </button>
-      </h2>
+      </h2>}
       {shown &&
         (!ready ? (
           <Waiting answer={answer} what="This happens once per repository." />
@@ -147,8 +151,8 @@ export function FileHistory({
           <>
             {sessions.length === 0 && commits.length === 0 && (
               <p className="hist-note">
-                No agent session on this machine discussed this file, and none of the latest {ready.window ?? 0} commits
-                changed it.
+                No agent session on this machine discussed this file, and
+                {ready.window ? ` none of the latest ${ready.window} commits changed it.` : " no commit has changed it yet."}
               </p>
             )}
             <ul className="hist-list">
