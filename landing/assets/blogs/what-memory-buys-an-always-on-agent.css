@@ -1,0 +1,28 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The always-on agent post's own rules, on top of post.css. Its figures are
+ * drawn by what-memory-buys-an-always-on-agent.js in post.css's two colours:
+ * the accent for the agent with memory, the grey for the rest.
+ */
+.ratios, .wakes, .samples { display: block; width: 100%; }
+
+/* A table of words: every column reads from the left. */
+table.res.text th, table.res.text td { text-align: left; }
+table.res.text td { line-height: 1.55; }
+table.res.text td:first-child { width: 128px; white-space: nowrap; }
+
+/* A table of counts: the numbers sit under their headings. */
+table.res.kinds th:not(:first-child), table.res.kinds td.n { width: 88px; }
+table.res.kinds td:first-child { padding-right: 8px; }
+
+@media (max-width: 640px) {
+  table.res.text td:first-child { width: 96px; white-space: normal; }
+  table.res.kinds th:not(:first-child), table.res.kinds td.n { width: 64px; }
+}
+
+/* On a phone the first command's comment would run under the copy button. */
+@media (max-width: 520px) {
+  .codebox pre.excerpt { padding-top: 52px; }
+}
