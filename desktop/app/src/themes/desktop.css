@@ -5288,6 +5288,25 @@ mark.match {
   color: var(--ink);
 }
 
+.doc-fix-refs ul {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.doc-fix-refs li code {
+  color: var(--ink);
+}
+
+.doc-fix-why {
+  display: block;
+  color: var(--muted-ink);
+}
+
 .doc-edit-recurs {
   display: grid;
   gap: 2px;

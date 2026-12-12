@@ -408,7 +408,9 @@ export function InboxView() {
                         {update.status === "needs_review"
                           ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
                           : update.status === "working"
-                            ? "Reading the thread"
+                            ? update.thread.source === "docs"
+                              ? "Fixing references"
+                              : "Reading the thread"
                             : "Did not finish"}
                       </span>
                       {repoName} · {threadSource(update.thread.source)} ·{" "}

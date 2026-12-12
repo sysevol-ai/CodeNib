@@ -453,3 +453,110 @@ def test_a_session_that_shares_no_code_is_not_shown(remembered: Path) -> None:
         turns=[trajectories.Turn("person", "Merge the PR and tidy the release notes")],
     )
     assert core.other_sessions(remembered, thread) == ("", {})
+
+
+# --- References that no longer hold ------------------------------------------
+
+
+@pytest.fixture
+def tracked(repo: Path) -> Path:
+    _git(repo, "init", "-q")
+    (repo / "pkg" / "caches.py").write_text("def warm():\n    return 1\n")
+    (repo / "README.md").write_text(
+        "# Demo\n\nThe cache lives in `pkg/cache.py`; see [the rules](CLAUDE.md).\n"
+    )
+    _git(repo, "add", "-A")
+    return repo
+
+
+def test_an_edit_is_checked_against_the_code_where_its_document_is(
+    tracked: Path,
+) -> None:
+    [edit], _ = core.check_updates(
+        tracked,
+        [
+            _update(
+                path="pkg/CLAUDE.md",
+                old="",
+                new="- `caches.py` warms it; the old notes were [here](notes.md).",
+            )
+        ],
+    )
+    # A path is read from the document's own folder; a dead link is caught.
+    assert edit["unverified"] == ["notes.md"]
+
+
+def test_documents_with_references_that_no_longer_hold_are_found(
+    tracked: Path,
+) -> None:
+    (tracked / "build").mkdir()
+    (tracked / ".gitignore").write_text("build/\n")
+    (tracked / "build" / "cache.py").write_text("")  # ignored: not the repository
+    [doc] = core.broken_docs(tracked)
+    assert doc["path"] == "README.md"
+    assert [(b["kind"], b["text"]) for b in doc["broken"]] == [("path", "pkg/cache.py")]
+    assert doc["hash"]
+
+
+def test_a_fix_edits_only_its_document_and_says_what_still_breaks(
+    tracked: Path,
+) -> None:
+    store = core.ProposalStore(tracked)
+    [doc] = core.broken_docs(tracked)
+    proposal = core.begin_fix(store, doc, "claude-code")
+    assert proposal["thread"]["key"] == "docs:README.md"
+    assert core.next_doc_fix(store, [doc]) is None  # proposed for as it reads
+    prompts: list = []
+
+    def ask(agent, system, prompt, repo):
+        prompts.append((system, prompt))
+        return {
+            "summary": "The cache moved to caches.py.",
+            "updates": [
+                _update(
+                    path="README.md",
+                    old="`pkg/cache.py`",
+                    new="`pkg/caches.py`",
+                    anchors=["pkg/caches.py"],
+                    seen_in=[],
+                ),
+                _update(),  # CLAUDE.md: not this document
+            ],
+        }
+
+    done = core.finish_fix(store, proposal, ask=ask)
+    system, prompt = prompts[0]
+    assert "Change nothing else" in system
+    assert "`pkg/cache.py` (path)" in prompt
+    assert "files with close names: pkg/caches.py" in prompt
+    assert done["status"] == "needs_review"
+    assert [e["path"] for e in done["edits"]] == ["README.md"]
+    assert done["dropped"][0]["reason"] == "a fix edits only the document it fixes"
+    assert done["still_broken"] == []
+    core.decide(store, done["id"], "accept")
+    assert core.broken_docs(tracked) == []
+
+
+def test_a_document_changed_since_its_proposal_is_proposed_for_again(
+    tracked: Path,
+) -> None:
+    store = core.ProposalStore(tracked)
+    [doc] = core.broken_docs(tracked)
+    core.begin_fix(store, doc, "claude-code")
+    (tracked / "README.md").write_text(
+        "# Demo\n\nSee `pkg/cache.py` and `pkg/old.py`.\n"
+    )
+    [again] = core.broken_docs(tracked)
+    assert core.next_doc_fix(store, [again]) == again
+
+
+def test_the_same_text_broken_anew_is_proposed_for_again(tracked: Path) -> None:
+    store = core.ProposalStore(tracked)
+    [doc] = core.broken_docs(tracked)
+    core.begin_fix(store, doc, "claude-code")
+    (tracked / "pkg" / "cache.py").write_text("")  # the reference holds again
+    assert core.broken_docs(tracked) == []
+    (tracked / "pkg" / "cache.py").unlink()
+    (tracked / "CLAUDE.md").unlink()  # and now the link breaks too
+    [again] = core.broken_docs(tracked)
+    assert core.next_doc_fix(store, [again]) == again

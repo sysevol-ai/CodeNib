@@ -98,6 +98,9 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     }
   };
 
+  const fix = update.thread.source === "docs";
+  const refs = update.broken ?? [];
+  const still = update.still_broken ?? [];
   const need = waiting
     ? "needs"
     : update.status === "working"
@@ -109,15 +112,45 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     <div className="view revision doc-update">
       <div className="note-who">
         <StatusMark status={need} />
-        {threadSource(update.thread.source)} · {update.thread.requests}{" "}
-        {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+        {fix ? (
+          <>
+            {threadSource(update.thread.source)} · {refs.length}{" "}
+            {refs.length === 1 ? "reference" : "references"} · found {ago(update.thread.updated)} ago
+          </>
+        ) : (
+          <>
+            {threadSource(update.thread.source)} · {update.thread.requests}{" "}
+            {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+          </>
+        )}
       </div>
       <h1 className="view-title">
-        What this thread taught. <span className="two-tone">{update.thread.title}</span>
+        {fix ? "What no longer holds." : "What this thread taught."}{" "}
+        <span className="two-tone">{update.thread.title}</span>
       </h1>
+      {fix && refs.length > 0 && (
+        <section className="doc-fix-refs" aria-label="References that no longer hold">
+          <p className="view-sub">
+            The code moved under this document: {refs.length === 1 ? "this reference" : "these references"} now{" "}
+            {refs.length === 1 ? "points" : "point"} at nothing.
+          </p>
+          <ul>
+            {refs.map((r, i) => (
+              <li key={i}>
+                <code>{r.text}</code>
+                {r.doc_line ? <span className="muted"> · line {r.doc_line}</span> : null}
+                <span className="doc-fix-why">{r.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {update.status === "working" && (
         <p className="view-sub">
-          <StatusMark status="working" /> {who} is reading the thread and the docs it touches…
+          <StatusMark status="working" />{" "}
+          {fix
+            ? `${who} is finding what each reference points at now…`
+            : `${who} is reading the thread and the docs it touches…`}
         </p>
       )}
       {update.status === "failed" && (
@@ -125,14 +158,16 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           <p className="add-warn">{update.error || `${who} could not finish.`}</p>
           <div className="walk-nav">
             <Button size="sm" disabled={busy} onClick={() => void retry()}>
-              Read it again
+              {fix ? "Try again" : "Read it again"}
             </Button>
           </div>
         </>
       )}
       {update.summary && <p className="view-sub">{update.summary}</p>}
       {update.status === "nothing" && (
-        <p className="view-sub">Nothing here the docs need: no edit proposed.</p>
+        <p className="view-sub">
+          {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
+        </p>
       )}
 
       {update.edits.map((edit, i) => {
@@ -154,8 +189,8 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
                   }
                 />
               )}
-              <span className="doc-edit-kind" data-kind={edit.kind}>
-                {KIND[edit.kind]}
+              <span className="doc-edit-kind" data-kind={fix ? "fix" : edit.kind}>
+                {fix ? "Fix" : KIND[edit.kind]}
               </span>
               <FileText aria-hidden="true" />
               <span className="doc-edit-path">{edit.path}</span>
@@ -187,6 +222,13 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           </section>
         );
       })}
+
+      {fix && still.length > 0 && update.edits.length > 0 && (
+        <p className="add-warn">
+          Still pointing at nothing after these edits:{" "}
+          {still.map((r) => `\`${r.text}\``).join(", ")}.
+        </p>
+      )}
 
       {update.dropped.length > 0 && (
         <details className="doc-dropped">

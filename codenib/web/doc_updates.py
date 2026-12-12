@@ -12,9 +12,15 @@ a session once it has been quiet for ``IDLE_SECONDS``, and a session again
 when it went on for more requests after it was read. One thread is read at a
 time per repository, by the person's own agent, in the background.
 
+With no thread to read, the same call checks the repository's documents
+against the checkout, at most every ``DOC_CHECK_SECONDS``, and starts fixing
+the first document with references that no longer hold that was not
+proposed for as it reads now (``core.broken_docs``).
+
 ``POST /doc-updates`` reads a thread the person picks (an older one, or one
-read before). ``.../{id}/accept`` writes the edits they kept into the
-repository's files; ``.../{id}/reject`` drops the proposal.
+read before), or with ``docs:<path>`` fixes that document's references.
+``.../{id}/accept`` writes the edits they kept into the repository's files;
+``.../{id}/reject`` drops the proposal.
 """
 
 from __future__ import annotations
@@ -41,11 +47,15 @@ IDLE_SECONDS = 15 * 60
 #: A session read before is read again after this many more requests.
 MORE_REQUESTS = 2
 MAX_THREADS_SHOWN = 30
+#: How often, at most, the repository's documents are checked.
+DOC_CHECK_SECONDS = 10 * 60
 AGENTS = ("claude-code", "codex")
 
 #: repository folder -> the thread key being read now.
 _reading: Dict[str, str] = {}
 _reading_lock = threading.Lock()
+#: repository folder -> when its documents were last checked.
+_docs_checked: Dict[str, float] = {}
 
 
 class ReadIn(BaseModel):
@@ -96,6 +106,59 @@ def _start(
 
     threading.Thread(target=work, name="codenib-doc-updates", daemon=True).start()
     return proposal
+
+
+def _start_fix(repo: Path, doc: Dict[str, Any], agent: str) -> Optional[Dict[str, Any]]:
+    """Begin fixing ``doc``'s broken references; None when another thread or
+    document is being read here."""
+
+    key = str(repo.resolve())
+    with _reading_lock:
+        if key in _reading:
+            return None
+        _reading[key] = core.doc_fix_key(doc["path"])
+    store = core.ProposalStore(repo)
+    try:
+        proposal = core.begin_fix(store, doc, agent)
+    except Exception:
+        with _reading_lock:
+            _reading.pop(key, None)
+        raise
+
+    def work() -> None:
+        try:
+            core.finish_fix(store, dict(proposal))
+        except Exception:  # noqa: BLE001 - finish_fix records its own failures
+            log.exception("fixing %s failed", doc["path"])
+        finally:
+            with _reading_lock:
+                _reading.pop(key, None)
+
+    threading.Thread(target=work, name="codenib-doc-fix", daemon=True).start()
+    return proposal
+
+
+def _check_docs(repo: Path, agent: str) -> None:
+    """In the background, unless checked lately: fix the first broken
+    document not yet proposed for as it reads now."""
+
+    key = str(repo.resolve())
+    now = time.time()
+    with _reading_lock:
+        if now - _docs_checked.get(key, 0.0) < DOC_CHECK_SECONDS:
+            return
+        _docs_checked[key] = now
+
+    def work() -> None:
+        try:
+            store = core.ProposalStore(repo)
+            doc = core.next_doc_fix(store, core.broken_docs(repo))
+            if doc is not None:
+                _start_fix(repo, doc, agent)
+        except Exception:  # noqa: BLE001 - checked again next time
+            log.exception("could not check the documents of %s", repo)
+
+    threading.Thread(target=work, name="codenib-doc-check", daemon=True).start()
 
 
 def _settle_interrupted(
@@ -162,13 +225,15 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
             busy = str(repo.resolve()) in _reading
         if not busy:
             picked = _next(threads, ledger, time.time())
-            agent = core.default_agent() if picked else None
+            agent = core.default_agent()
             if picked and agent:
                 try:
                     _start(repo, picked[0], agent, picked[1])
                 except Exception:  # noqa: BLE001 - the list is still shown
                     log.exception("could not start reading %s", picked[0].key)
                 ledger = store.ledger()
+            elif agent:
+                _check_docs(repo, agent)
     proposals = _settle_interrupted(repo, store, store.list())
     with _reading_lock:
         reading = _reading.get(str(repo.resolve()))
@@ -220,6 +285,21 @@ async def read_thread(repo_id: str, body: ReadIn, request: Request) -> dict:
     repo = Path(space.repo)
 
     def go() -> Dict[str, Any]:
+        if body.thread.startswith("docs:"):
+            path = body.thread[len("docs:") :]
+            doc = next((d for d in core.broken_docs(repo) if d["path"] == path), None)
+            if doc is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Every reference in this document holds now",
+                )
+            fixing = _start_fix(repo, doc, agent)
+            if fixing is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Another thread is being read; try again when it finishes",
+                )
+            return fixing
         thread = trajectories.load(repo, body.thread)
         if thread is None:
             raise HTTPException(status_code=404, detail="No such thread here")
