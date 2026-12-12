@@ -16,6 +16,7 @@ import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
+import { DocUpdateView } from "@/components/app/DocUpdateView";
 import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
@@ -433,6 +434,14 @@ function Shell() {
               <Toolbar parts={["Inbox", "Improve this passage"]} />
               <ScrollArea className="main-scroll">
                 <RevisionView key={view.id} repo={view.repo} id={view.id} />
+              </ScrollArea>
+            </>
+          )}
+          {view.kind === "docupdate" && (
+            <>
+              <Toolbar parts={["Inbox", "Doc updates"]} />
+              <ScrollArea className="main-scroll">
+                <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
               </ScrollArea>
             </>
           )}

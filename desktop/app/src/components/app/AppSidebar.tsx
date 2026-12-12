@@ -465,7 +465,9 @@ export function AppSidebar() {
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
     const annotations = d?.notes?.annotations ?? [];
-    const proposals = (d?.revisions ?? []).filter((r) => r.status === "needs_review").length;
+    const proposals =
+      (d?.revisions ?? []).filter((r) => r.status === "needs_review").length +
+      (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review").length;
     return (
       sum +
       proposals +

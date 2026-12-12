@@ -20,7 +20,7 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
@@ -34,6 +34,7 @@ export type View =
   /** A task as its own screen: its steps, what it changed, how to end it. */
   | { kind: "task"; repo: string; task: string }
   | { kind: "revision"; repo: string; id: string }
+  | { kind: "docupdate"; repo: string; id: string }
   /** The person's own edits in the checkout, not committed yet. */
   | { kind: "uncommitted"; repo: string }
   /** The repository's files, as a mode of the page the person came from. */
@@ -91,6 +92,8 @@ export interface RepoData {
   files?: RepoFile[];
   /** Better paragraphs proposed from comments. */
   revisions?: Revision[];
+  /** Doc edits proposed from finished work threads, and the threads. */
+  docUpdates?: DocUpdates;
   /** Which pages a writing agent has finished. */
   progress?: WikiProgress;
   /** GitHub threads the repository's tickets follow, and drafted replies. */
@@ -399,15 +402,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
       if (!notesPath) return;
       try {
-        const [notes, revisions] = await Promise.all([
+        const [notes, revisions, docUpdates] = await Promise.all([
           backend.api<NotesState>(path, "GET", notesPath),
           backend
             .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
             // One about a page this app does not show has nowhere to go.
             .then((r) => r.revisions.filter((x) => isDocPage(x.page)))
             .catch(() => undefined),
+          backend
+            .api<DocUpdates>(path, "GET", notesPath.replace(/\/annotations$/, "/doc-updates"))
+            .catch(() => undefined),
         ]);
-        patchData(path, { notes, ...(revisions ? { revisions } : {}) });
+        patchData(path, { notes, ...(revisions ? { revisions } : {}), ...(docUpdates ? { docUpdates } : {}) });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
         const key = JSON.stringify(recent);
@@ -692,7 +698,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!d?.info) continue;
         const busy =
           d.notes?.tasks.some((t) => t.status === "queued" || t.status === "running") ||
-          d.revisions?.some((r) => r.status === "working");
+          d.revisions?.some((r) => r.status === "working") ||
+          d.docUpdates?.proposals.some((p) => p.status === "working");
         // The window opened on the cached tree: ask for the planned one again.
         if (d.treePartial && Date.now() - (d.treeAt ?? 0) > 10000) {
           patchData(repo.path, { treeAt: Date.now() });

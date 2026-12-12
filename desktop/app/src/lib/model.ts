@@ -286,6 +286,65 @@ export interface Revision {
   finished?: number;
 }
 
+/** One edit to one of the repository's own docs, proposed from a thread. */
+export interface DocEdit {
+  path: string;
+  kind: "decision" | "gotcha" | "convention" | "dead-end";
+  why: string;
+  evidence: string;
+  old: string;
+  new: string;
+  anchors: string[];
+  creates?: boolean;
+  /** Names and paths in the new text that this checkout does not have. */
+  unverified?: string[];
+  /** Unified diff of this edit (after the ones before it on the same file). */
+  diff: string;
+}
+
+/** A finished work thread on the repository: a CodeNib task, or a Claude
+ *  Code or Codex session. */
+export interface DocThread {
+  key: string;
+  source: "codenib" | "claude-code" | "codex";
+  id: string;
+  title: string;
+  started: string;
+  updated: string;
+  requests: number;
+  outcome?: string;
+  /** "new" (not read), or the status of the proposal made from it. */
+  state: "new" | DocUpdate["status"];
+  proposal?: string | null;
+}
+
+/** What a thread taught, as edits to the repository's docs, for review. */
+export interface DocUpdate {
+  id: string;
+  thread: Omit<DocThread, "state" | "proposal"> & { from_request?: number };
+  agent: string;
+  status: "working" | "needs_review" | "nothing" | "failed" | "applied" | "rejected";
+  created: number;
+  finished?: number;
+  summary?: string;
+  error?: string;
+  edits: DocEdit[];
+  dropped: (Omit<DocEdit, "old" | "new" | "diff"> & { reason: string })[];
+  applied?: number[];
+  written?: string[];
+}
+
+export interface DocUpdates {
+  watching: boolean;
+  since?: number;
+  proposals: DocUpdate[];
+  threads: DocThread[];
+}
+
+export function threadSource(source: DocThread["source"]): string {
+  return source === "codenib" ? "CodeNib task" : source === "codex" ? "Codex" : "Claude Code";
+}
+
 /** The local Wiki following the working tree: re-indexing after a change,
  *  then writing again the pages that cite the changed files. */
 export interface FollowState {
