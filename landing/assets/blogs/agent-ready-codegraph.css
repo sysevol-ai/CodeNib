@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: 2026 CodeNib Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The CodeGraph architecture post's own rules, on top of post.css: the agent
+ * turn card, the list of selection boundaries, and the two charts drawn by
+ * agent-ready-codegraph.js.
+ */
+
+/* The agent turn: one card whose bands are the question, the tool calls and
+   the answer, each with its role in the label column. */
+.turn-row { display: grid; grid-template-columns: var(--lab) minmax(0, 1fr); gap: 0 14px; align-items: baseline; }
+.turn .who { font-size: 13px; line-height: 1.6; color: var(--ink-3); }
+.turn code { overflow-wrap: anywhere; }
+.turn .ask { font-size: 16px; line-height: 1.55; color: var(--ink); }
+.turn .fig-well { font-family: Geist, system-ui, sans-serif; font-size: 14px; }
+.calls { list-style: none; }
+.calls li { padding: 8px 0; border-top: 1px solid var(--line); line-height: 1.5; }
+.calls li:first-child { border-top: 0; padding-top: 0; }
+.calls li:last-child { padding-bottom: 0; }
+.calls li > code { display: block; font-size: 13px; color: var(--ink); }
+.calls li > span { display: block; color: var(--ink-3); }
+.calls li > span code { font-size: 13px; color: var(--ink-2); }
+.calls li > .res { color: var(--ink-2); }
+.answer p { font-size: 15px; line-height: 1.6; color: var(--body); text-wrap: pretty; }
+.answer p + p { margin-top: 10px; }
+.page .answer .cites { font-size: 14px; color: var(--ink-3); }
+.cites a + a { margin-left: 14px; }
+
+/* Current selection boundaries: one row per path. */
+.page > dl.bounds { margin-top: 22px; border-top: 1px solid var(--line-strong); }
+.bounds > div { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 4px 24px; padding: 16px 0 18px; border-bottom: 1px solid var(--line); }
+.bounds dt { font-size: 16px; line-height: 1.6; font-weight: 500; color: var(--ink); }
+.bounds dd { font-size: 16px; line-height: 1.6; text-wrap: pretty; }
+
+/* Charts */
+.page svg.gate, .page svg.buffer { display: block; }
+
+@media (max-width: 640px) {
+  .bounds > div { grid-template-columns: 1fr; }
+  .bounds dt, .bounds dd { font-size: 15px; }
+  .turn .ask { font-size: 15px; }
+  .turn-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
