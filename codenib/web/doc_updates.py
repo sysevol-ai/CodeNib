@@ -17,6 +17,9 @@ against the checkout, at most every ``DOC_CHECK_SECONDS``, and starts fixing
 the first document with references that no longer hold that was not
 proposed for as it reads now (``core.broken_docs``).
 
+The overview also counts, per lesson written, the later threads read on
+its code and those that hit it again (``core.lesson_outcomes``).
+
 ``POST /doc-updates`` reads a thread the person picks (an older one, or one
 read before), or with ``docs:<path>`` fixes that document's references.
 ``.../{id}/accept`` writes the edits they kept into the repository's files;
@@ -256,11 +259,17 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
                 "read_requests": entry.get("requests", 0),
             }
         )
+    try:
+        lessons = core.lesson_outcomes(repo, proposals)
+    except Exception:  # noqa: BLE001 - the rest is still shown
+        log.exception("could not count the lessons of %s", repo)
+        lessons = []
     return {
         "watching": bool(ledger.get("watching")),
         "since": ledger.get("since"),
         "proposals": proposals,
         "threads": shown,
+        "lessons": lessons,
     }
 
 

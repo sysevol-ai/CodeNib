@@ -138,6 +138,9 @@ export function InboxView() {
     data[r.path]!.docUpdates!.threads.filter((t) => t.state === "new").map((thread) => ({ repo: r.path, repoName: r.name, thread })),
   );
   const watching = docRepos.some((r) => data[r.path]!.docUpdates!.watching);
+  const lessons = docRepos.flatMap((r) => data[r.path]!.docUpdates!.lessons ?? []);
+  const lessonThreads = lessons.reduce((n, l) => n + l.threads, 0);
+  const lessonsHit = lessons.filter((l) => l.hit_again.length > 0).length;
   const readThread = async (repo: string, thread: DocThread) => {
     const path = repoPath(data[repo], "/doc-updates");
     if (!path) return;
@@ -391,6 +394,18 @@ export function InboxView() {
                   </Button>
                 </span>
               </h2>
+              {lessons.length > 0 && (
+                <p className="inbox-lessons">
+                  {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"} written ·{" "}
+                  {lessonThreads === 0
+                    ? "no thread on their code read since"
+                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on their code, ${
+                        lessonsHit === 0
+                          ? "none hit one again"
+                          : `${lessonsHit} ${lessonsHit === 1 ? "lesson" : "lessons"} hit again`
+                      }`}
+                </p>
+              )}
               {docUpdates.map(({ repo, repoName, update }) => (
                 <button
                   key={update.id}

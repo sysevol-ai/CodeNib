@@ -560,3 +560,161 @@ def test_the_same_text_broken_anew_is_proposed_for_again(tracked: Path) -> None:
     (tracked / "CLAUDE.md").unlink()  # and now the link breaks too
     [again] = core.broken_docs(tracked)
     assert core.next_doc_fix(store, [again]) == again
+
+
+# --- Whether a written lesson works -------------------------------------------
+
+
+def _work(name: str, started: str, edited=("Makefile",)) -> trajectories.Thread:
+    return trajectories.Thread(
+        "claude-code",
+        name,
+        title=f"Thread {name}",
+        started=started,
+        updated=started,
+        edited=list(edited),
+        turns=[
+            trajectories.Turn("person", "push it"),
+            trajectories.Turn("agent", "CI failed: make test was never run first."),
+        ],
+    )
+
+
+def _written(store: core.ProposalStore, name: str = "first") -> dict:
+    """A thread whose gotcha about the Makefile the person wrote into the docs."""
+
+    proposal = core.begin(store, _work(name, "2026-12-01T10:00:00Z"), "claude-code")
+    core.finish(
+        store,
+        proposal,
+        _work(name, "2026-12-01T10:00:00Z"),
+        ask=lambda *a: {"summary": "", "updates": [_update()], "hit_again": []},
+    )
+    return core.decide(store, proposal["id"], "accept")
+
+
+def _read_later(store, name, started, *, hit=(), edited=("Makefile",)):
+    thread = _work(name, started, edited)
+    prompts: list = []
+
+    def ask(agent, system, prompt, repo):
+        prompts.append(prompt)
+        return {"summary": "", "updates": [], "hit_again": list(hit)}
+
+    done = core.finish(store, core.begin(store, thread, "claude-code"), thread, ask)
+    return done, prompts[0]
+
+
+def test_a_later_thread_on_the_code_is_shown_the_lesson_and_says_it_hit_it(
+    repo: Path,
+) -> None:
+    store = core.ProposalStore(repo)
+    written = _written(store)
+    lesson = core.lesson_id(written["id"], 0)
+    done, prompt = _read_later(
+        store,
+        "later",
+        "2099-01-01T00:00:00Z",
+        hit=[
+            {"id": f"[{lesson}]", "evidence": "CI failed:  make test was never run"},
+            {"id": "l:made:up", "evidence": "CI failed"},
+        ],
+    )
+    assert "Lessons already written into the docs" in prompt
+    assert f"[{lesson}] gotcha in `CLAUDE.md`, about Makefile" in prompt
+    assert "CI runs the same target" in prompt
+    assert done["lessons_shown"] == [lesson]
+    assert done["hit_again"] == [lesson]  # an id it was not shown is dropped
+    [outcome] = core.lesson_outcomes(repo, store.list())
+    assert outcome["threads"] == 1
+    [hit] = outcome["hit_again"]
+    assert hit["title"] == "Thread later"
+    assert hit["evidence"] == "CI failed:  make test was never run"
+    assert outcome["in_docs"] is True
+
+
+def test_a_hit_whose_quote_is_not_in_the_thread_does_not_count(repo: Path) -> None:
+    store = core.ProposalStore(repo)
+    lesson = core.lesson_id(_written(store)["id"], 0)
+    done, _ = _read_later(
+        store,
+        "later",
+        "2099-01-01T00:00:00Z",
+        hit=[{"id": lesson, "evidence": "the agent rebuilt the app to test it"}],
+    )
+    assert done["hit_again"] == []
+    assert done["unproven_hits"][0]["id"] == lesson
+    [outcome] = core.lesson_outcomes(repo, store.list())
+    assert (outcome["threads"], outcome["hit_again"]) == (1, [])
+
+
+def test_only_threads_after_the_lesson_on_its_code_count(repo: Path) -> None:
+    store = core.ProposalStore(repo)
+    _written(store)
+    _, before = _read_later(store, "before", "2000-01-01T00:00:00Z")
+    _, elsewhere = _read_later(
+        store, "elsewhere", "2099-01-01T00:00:00Z", edited=["pkg/a.py"]
+    )
+    _, same = _read_later(store, "first", "2099-01-01T00:00:00Z")  # its own thread
+    for prompt in (before, elsewhere, same):
+        assert "Lessons already written" not in prompt
+    [outcome] = core.lesson_outcomes(repo, store.list())
+    assert outcome["threads"] == 0
+
+
+def test_a_thread_read_twice_counts_once_and_a_removed_lesson_is_noted(
+    repo: Path,
+) -> None:
+    store = core.ProposalStore(repo)
+    _written(store)
+    _read_later(store, "later", "2099-01-01T00:00:00Z")
+    _read_later(store, "later", "2099-01-01T00:00:00Z")
+    (repo / "CLAUDE.md").write_text(RULES)  # the person took it out again
+    [outcome] = core.lesson_outcomes(repo, store.list())
+    assert outcome["threads"] == 1
+    assert outcome["hit_again"] == []
+    assert outcome["in_docs"] is False
+
+
+def test_a_rejected_proposal_or_a_doc_fix_is_no_lesson(repo: Path) -> None:
+    store = core.ProposalStore(repo)
+    proposal = core.begin(store, _work("x", "2026-12-01T10:00:00Z"), "claude-code")
+    core.finish(
+        store,
+        proposal,
+        _work("x", "2026-12-01T10:00:00Z"),
+        ask=lambda *a: {"summary": "", "updates": [_update()], "hit_again": []},
+    )
+    core.decide(store, proposal["id"], "reject")
+    fix = {**store.get(proposal["id"]), "status": "applied", "applied": [0]}
+    fix["thread"] = {**fix["thread"], "source": "docs"}
+    assert core.written_lessons([store.get(proposal["id"]), fix]) == []
+
+
+def test_a_folder_rules_lesson_covers_its_folder_but_the_top_one_only_its_anchors(
+    repo: Path,
+) -> None:
+    store = core.ProposalStore(repo)
+    proposal = core.begin(store, _work("first", "2026-12-01T10:00:00Z"), "claude-code")
+    core.finish(
+        store,
+        proposal,
+        _work("first", "2026-12-01T10:00:00Z"),
+        ask=lambda *a: {
+            "summary": "",
+            "hit_again": [],
+            "updates": [
+                _update(
+                    path="pkg/CLAUDE.md",
+                    old="- The cache keys on path.",
+                    new="- The cache keys on path; clear it after a rename.",
+                    anchors=["pkg/a.py"],
+                ),
+                _update(),  # top CLAUDE.md, about the Makefile
+            ],
+        },
+    )
+    core.decide(store, proposal["id"], "accept")
+    later = _work("later", "2099-01-01T00:00:00Z", edited=["pkg/b.py", "other/c.py"])
+    [shown] = core.lessons_for(later, store.list())
+    assert shown["path"] == "pkg/CLAUDE.md"

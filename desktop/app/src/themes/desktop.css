@@ -5288,6 +5288,45 @@ mark.match {
   color: var(--ink);
 }
 
+.inbox-lessons {
+  margin: -4px 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.doc-hit-again ul {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.doc-lesson-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.doc-lesson-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.doc-lesson-quote {
+  display: block;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-soft);
+  color: var(--muted-ink);
+}
+
 .doc-fix-refs ul {
   display: grid;
   gap: 4px;
