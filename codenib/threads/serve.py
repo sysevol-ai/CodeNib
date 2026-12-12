@@ -175,7 +175,12 @@ def load_bundle(
 
 
 def linked_numbers(header: ThreadHeader, events: list[ThreadEvent]) -> list[int]:
-    """Same-repository threads tied to this one, most recently referenced first."""
+    """Same-repository threads tied to this one, in the order they get the budget.
+
+    A thread this pull request closes comes first: it is the report the pull
+    request exists to fix, and often its oldest and least recently mentioned
+    link. The rest follow, most recently referenced first.
+    """
 
     order: dict[int, str] = {}
     for ref in header.links:
@@ -186,7 +191,8 @@ def linked_numbers(header: ThreadHeader, events: list[ThreadEvent]) -> list[int]
         if event.kind == "cross_reference" and isinstance(ref, int):
             order[ref] = event.at
     order.pop(header.number, None)
-    ranked = sorted(order, key=lambda n: order[n], reverse=True)
+    closes = {int(r) for r, why in header.links.items() if why == "closes"}
+    ranked = sorted(order, key=lambda n: (n in closes, order[n]), reverse=True)
     return ranked[:MAX_LINKED_THREADS]
 
 
@@ -772,6 +778,10 @@ def _coverage(bundle: Bundle, kept: list[_Item], omitted: dict[str, int]) -> str
 
     own_short, own_dropped = cut(own)
     linked_short, linked_dropped = cut(linked)
+
+    def shortened(n: int) -> str:
+        return f"{n} {'is' if n == 1 else 'are'} shortened"
+
     left_out = f"left out: bot comments ({bots}), quoted replies, passing CI"
     if not (own_short or own_dropped or linked_short or linked_dropped):
         return (
@@ -783,13 +793,13 @@ def _coverage(bundle: Bundle, kept: list[_Item], omitted: dict[str, int]) -> str
         return (
             f"Coverage: this thread complete, linked threads partial. Everything "
             f"people wrote in #{bundle.root.number} is below in full; of the "
-            f"linked threads' posts, {linked_short} are shortened and "
+            f"linked threads' posts, {shortened(linked_short)} and "
             f"{linked_dropped} omitted; {left_out}. Reading "
             f"#{bundle.root.number} again with gh returns nothing more."
         )
     return (
         f"Coverage: partial. Of {people} posts by people, "
-        f"{own_short + linked_short} are shortened and "
+        f"{shortened(own_short + linked_short)} and "
         f"{own_dropped + linked_dropped} omitted; {left_out}."
     )
 

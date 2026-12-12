@@ -453,8 +453,35 @@ def test_a_linked_threads_opening_post_keeps_its_first_line(tmp_path, monkeypatc
     assert "chars omitted ...]" in linked
     assert "linked threads partial" in tight
 
+    # One shortened post is counted in the singular.
+    one = build_packet(bundle, budget=700, code_budget=0).text
+    assert "linked threads' posts, 1 is shortened and" in one
+
     roomy = build_packet(bundle, budget=20_000, code_budget=0).text
     # With room, the whole post is there once, and no stand-in beside it.
     assert "More detail on the reproduction." in roomy
     assert "Parser drops the trailing newline — The parser" not in roomy
     assert "Coverage: complete." in roomy
+
+
+def test_linked_order_puts_the_closed_issue_first():
+    from codenib.threads.serve import linked_numbers
+
+    # caddyserver/caddy#8024 fixed #8023, then mentioned two newer pull
+    # requests. Most recent first put #8023 last, and the issue the pull
+    # request exists to fix lost its one-line stand-in when the budget ran out.
+    header = _header(30, is_pr=True,
+                     links={"10": "closes", "20": "mentions", "25": "mentions"})  # fmt: skip
+    events = [
+        _event(30, "cross_reference", "10-0", "2026-01-01T00:00:00Z", **{"from": 10}),
+        _event(30, "cross_reference", "20-0", "2026-01-05T00:00:00Z", **{"from": 20}),
+        _event(30, "cross_reference", "25-0", "2026-01-09T00:00:00Z", **{"from": 25}),
+    ]
+    assert linked_numbers(header, events) == [10, 25, 20]
+    # Without a closing link the order is unchanged: most recent first.
+    plain = _header(50, links={"20": "mentions", "25": "mentions"})
+    events = [
+        _event(50, "cross_reference", "20-0", "2026-01-05T00:00:00Z", **{"from": 20}),
+        _event(50, "cross_reference", "25-0", "2026-01-09T00:00:00Z", **{"from": 25}),
+    ]
+    assert linked_numbers(plain, events) == [25, 20]
