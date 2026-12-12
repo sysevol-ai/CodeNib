@@ -167,6 +167,7 @@ class MemoryIndex:
         self._symbol_weights: Optional[dict[str, float]] = None
         self._file_weights: Optional[dict[str, float]] = None
         self._word_df: Optional[dict[str, int]] = None
+        self._typical: Optional[float] = None
 
     # -- persistence -------------------------------------------------------
 
@@ -277,6 +278,24 @@ class MemoryIndex:
 
         return math.log(1 + len(self.sessions) / 3)
 
+    def _breadth(self, entry: SessionEntry) -> float:
+        """How much broader than a typical session ``entry`` is, at least 1.
+
+        A long session that named hundreds of symbols shares rare code with
+        almost any task, without being about it. A session naming more than
+        twice as many symbols as the median session that names any has its
+        code score divided by the square root of how far past that it goes;
+        any other session, a follow-up a little longer than most included,
+        keeps its score.
+        """
+
+        if self._typical is None:
+            sizes = sorted(
+                len(s.anchors.symbols) for s in self.sessions if s.anchors.symbols
+            )
+            self._typical = float(sizes[len(sizes) // 2]) if sizes else 1.0
+        return max(1.0, math.sqrt(len(entry.anchors.symbols) / (2 * self._typical)))
+
     def recall_sessions(self, text: str, anchors: Anchors, k: int = 2) -> list[Hit]:
         """Sessions about the code ``anchors`` name, or failing that, about ``text``."""
 
@@ -294,6 +313,7 @@ class MemoryIndex:
             code = sum(self._symbol_weight(s) for s in shared.symbols) + 0.5 * sum(
                 w for w in map(self._file_weight, shared.files) if w >= rare
             )
+            code /= self._breadth(entry)
             scored.append((code, lex, entry, shared))
         top_code = max(code for code, *_ in scored)
         hits = []
@@ -331,7 +351,9 @@ class MemoryIndex:
 
         A follow-up names the same rare symbols, or, since it often names no code at
         all ("the merge rule from last month"), shares the chosen session's
-        distinctive words far more than any other session does.
+        distinctive words far more than any other session does. A session much
+        broader than most must share proportionally more of them: naming
+        everything, it names these too.
         """
 
         if not chosen:
@@ -343,7 +365,8 @@ class MemoryIndex:
         for entry in self.sessions:
             if entry.key in keys:
                 continue
-            if rare and len(entry.anchors.symbols & rare) >= max(1, min(2, len(rare))):
+            shared = len(entry.anchors.symbols & rare) / self._breadth(entry)
+            if rare and shared >= max(1, min(2, len(rare))):
                 found.append(entry)
         if len(self.sessions) >= 5:
             for hit in chosen:
