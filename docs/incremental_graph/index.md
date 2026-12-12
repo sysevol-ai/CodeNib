@@ -10,12 +10,12 @@ CodeNib contains a low-level, experimental graph patcher for studying safe
 file- and symbol-level updates. Most languages use an LSP server; C/C++ can
 refresh clangd `.idx` data in a direct experimental workflow.
 
-> **0.2.2 production gate:** `IndexCompiler.update_repo()` reuses views whose
+> **Production gate:** `IndexCompiler.update_repo()` reuses views whose
 > source and builder identities are still current, but atomically rebuilds
-> requested views affected by a source or policy change. By default it does
-> not invoke builder delta paths. The one exception is opt-in: a Python graph
-> can be patched by its builder, which reads what changed from the pinned
-> source and not from Git. See
+> requested views affected by a source or policy change. It does not invoke
+> builder delta paths, with one exception that is on by default: a stale
+> Python graph is patched by its builder, which rebuilds only the changed
+> files and reads what changed from the pinned source, not from Git. See
 > [Rebuilding changed files with the builder](#rebuilding-changed-files-with-the-builder-python).
 
 There are two distinct surfaces:
@@ -54,9 +54,10 @@ compiler.update_repo("/path/to/repo")    # reuse current or atomically rebuild
 - **Nothing to do** — `HEAD` unchanged and every requested index `fresh`: returns the existing manifest untouched.
 - **Retry incomplete builds** — `HEAD` unchanged but some requested index is missing or not `fresh` (a previous run failed partway): re-runs a full `compile_repo()` so the failed indexes are retried instead of staying stale.
 - **Full rebuild fallback** — no manifest, an unreadable manifest, or an empty `last_indexed_commit` (no complete baseline was ever established): falls back to `compile_repo()`.
-- **Changed source or policy** — each affected requested view runs its full
-  builder and publishes one complete generation. BM25, vector, symbol graph,
-  and Zoekt do not mutate the live generation in place.
+- **Changed source or policy** — each affected requested view publishes one
+  complete new generation. BM25, vector, and Zoekt run their full builders; a
+  Python symbol graph is patched by its builder where it can be and rebuilt
+  otherwise. No view mutates the live generation in place.
 
 ### last_indexed_commit Semantics
 
@@ -139,10 +140,12 @@ rebuild_changed_files(graph, repo, changed, symbol_table=index_dir / "pyrefly-sy
   through `pyrefly-symbols.json.gz`, the symbol table a full pyrefly build
   writes beside the graph; without it the rest of the project would look like
   an external library.
-- **What else it rebuilds.** When the changed files gain or lose a definition,
-  the files that refer into them are rebuilt too, because their references can
-  now resolve differently. Past 200 such files it reports
-  `dependents_skipped` and leaves them.
+- **What else it rebuilds.** The files that refer into the changed files are
+  rebuilt too, because their references can now resolve differently: always
+  when there are at most 20 of them, and otherwise when the changed files gain
+  or lose a definition. Past 200 such files it reports `dependents_skipped`
+  and leaves them. A folder whose files all moved away is removed, as a fresh
+  build would not have it.
 - **What it cannot see.** A file with no reference into the changed files
   whose references still resolve differently, such as an import that only now
   finds its target.
@@ -152,20 +155,23 @@ rebuild_changed_files(graph, repo, changed, symbol_table=index_dir / "pyrefly-sy
   files: with nothing to check, the builder cannot bring the rest of the graph
   up to the new commit.
 
-The compiler uses it when you ask it to:
+The compiler uses it by default. `codenib index`, and the running Wiki,
+which re-runs `codenib index` when the working tree changes, patch a stale
+Python graph instead of rebuilding it. To rebuild in full every time:
 
 ```bash
-CODENIB_GRAPH_INCREMENTAL=builder codenib index . --preset graph --language python
+CODENIB_GRAPH_INCREMENTAL=off codenib index . --preset graph --language python
 ```
 
-With that setting, a stale Python graph is patched instead of rebuilt when all
-of these hold; otherwise the graph is rebuilt in full, as it always is without
-the setting:
+A stale Python graph is patched when all of these hold; otherwise it is
+rebuilt in full:
 
 - the previous graph is complete, from the same builder and source selection,
   and recorded which files it was built from;
 - the graph and position index on disk are the files that build recorded;
-- the graph covers Python only and was built by pyrefly;
+- the graph covers Python only and was built by pyrefly (a graph that also
+  covers other languages, as a Wiki of a mixed repository builds by default,
+  is rebuilt in full);
 - the change includes at least one Python file the builder can check, and
   leaves `pyproject.toml` and `pyrightconfig.json` at the project root as
   they were, since those decide which files are checked and the version every
@@ -178,30 +184,60 @@ source the compiler has just fingerprinted, not from Git. The patched
 generation updates the graph and the position index together and carries the
 same receipts as a full build, so the MCP server and the guard load it like
 any other. Its entry records `update_mode: incremental` and `patch: builder`,
-and `verified: false`: it is admitted by your setting, not by a comparison.
+and `verified: false`: it is admitted because patches matched fresh builds on
+the commits measured below, not because this one was compared.
 
-### How exact a patch is
+### How exact and how fast a patch is
 
-Measured by building the graph at a commit's parent, patching to the commit,
-building fresh at the commit, and comparing every vertex and anchored edge.
-"Equal" means no fact differs. `scripts/profiling/check_patch_exactness.py`
-runs the comparison for one commit.
+A patch is exact when the graph it gives states the same facts as a fresh
+build of the same commit: every vertex and every anchored edge. The builder
+patch was exact on every commit measured that the compiler patches; the
+language-server patcher is close but rarely exact.
 
 | Language | Patch | Commits equal to a fresh build | Lowest edge F1 |
 |---|---|---|---|
-| Python | builder | 20 of 20 (requests, xarray, sphinx, django) | 1.0 |
+| Python | builder | 27 of 27 (CodeNib, requests, flask) | 1.0 |
 | Python | language server | 9 of 20 | 0.997 |
 | Go | language server | 1 of 3 (gin) | 0.981 |
 | JavaScript | language server | 1 of 7 (preact) | 0.992 |
 | Rust | language server | 0 of 4 (byteorder) | 0.969 |
 
-The language-server patcher is close in every language and equal in few
-commits. Its largest errors came from creating what the builder does not
-define: the callbacks of a JavaScript test file, and Rust modules compiled
-only for tests. With those left out, what remains is on the edited lines and
-in definitions a macro generates. Only Python has a builder patch. Until a
-patch is equal on the commits you care about, treat a patched graph as a fast
-approximation and rebuild before relying on it.
+The builder patch's position index, which answers "what is at this line and
+column", matched a fresh build's too, except at 11 places in CodeNib. There
+a module global that a function reassigns with `global` is read from another
+file, and a full build records that read under the defining file's name for a
+local variable, which means nothing in the reading file; the patch records no
+reference there.
+
+On a large project the builder patch saves most of a build. On CodeNib (about
+1,450 Python files), a commit touching up to nine Python files was patched in
+13–40 seconds, the files that refer into them included, where a full build
+took 160–270 seconds. A commit touching 58 files took as long as a full build.
+On a small project such as requests or flask, a full build takes a few
+seconds and a patch takes about as long.
+
+The language-server patcher's largest errors came from creating what the
+builder does not define: the callbacks of a JavaScript test file, and Rust
+modules compiled only for tests. With those left out, what remains is on the
+edited lines and in definitions a macro generates. Only Python has a builder
+patch. Until a language-server patch is equal on the commits you care about,
+treat its graph as a fast approximation and rebuild before relying on it.
+
+??? note "How these were measured"
+    `scripts/profiling/check_patch_exactness.py REPO COMMIT [COMMIT ...]
+    --patch builder` builds the graph at the first commit's parent, patches
+    it to each commit in turn, builds fresh at each commit, and compares the
+    two with `FactProjectionVerifier` and the position index. Builder-patch
+    commits: chains of 10 requests, 9 flask and 6 CodeNib commits, each
+    patched onto the last (the CodeNib chain opens with a 58-file change),
+    plus single commits that retype a package, move or rename files
+    (flask's move to `sansio/`, a CodeNib module move) or delete 65 files.
+    Eight commits that change `pyproject.toml` are not counted: the compiler
+    rebuilds those in full, and two of them did change which files pyright
+    checks. Full builds ran pyrefly in five
+    processes on an M1 Mac, with other work on the machine, which is why
+    their times vary. An earlier measurement found 20 of 20 commits of
+    requests, xarray, sphinx and django equal in the graph alone.
 
 ## How It Works
 

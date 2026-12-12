@@ -168,3 +168,101 @@ def test_graph_without_a_symbol_table_is_handed_back(tmp_path):
             {"modified": ["a.py"]},
             symbol_table=tmp_path / SYMBOL_TABLE_NAME,
         )
+
+
+def test_a_package_moved_away_leaves_no_empty_directory(tmp_path, monkeypatch):
+    # requests' move into src/: every file of shop/ goes to lib/shop/, so a
+    # fresh build has no shop/ directory at all.
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    graph = _build(repo, tmp_path / "base")
+
+    (repo / "lib").mkdir()
+    _git(repo, "mv", "shop", "lib/shop")
+    _commit(repo, {}, "move the package")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    assert changed["renamed"]
+    stats = rebuild_changed_files(
+        graph, repo, changed, symbol_table=tmp_path / "base" / SYMBOL_TABLE_NAME
+    )
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert stats["directories_deleted"] == 1
+    assert "shop" not in set(graph.graph.vs["name"])
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
+
+
+PROPERTY = {
+    "app/__init__.py": "",
+    "app/core.py": textwrap.dedent(
+        """\
+        class App:
+            def __init__(self):
+                self._debug = False
+
+            @property
+            def debug(self) -> bool:
+                return self._debug
+
+            @debug.setter
+            def debug(self, value: bool) -> None:
+                self._debug = value
+        """
+    ),
+    "app/run.py": textwrap.dedent(
+        """\
+        from app.core import App
+
+
+        def run(app: App):
+            app.debug = not app.debug
+            return app.debug
+        """
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        ("class App:", "VERSION = 1\n\n\nclass App:"),
+        ("    @debug.setter", "    # set it\n    @debug.setter"),
+    ],
+    ids=["above-both", "between"],
+)
+def test_same_named_definitions_that_move_keep_one_reference_each(
+    tmp_path, monkeypatch, edit
+):
+    # flask's App.debug: a getter and a setter share a name, so their symbols
+    # carry their positions; a file that was not rebuilt refers to both.
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, PROPERTY, "base")
+    graph = _build(repo, tmp_path / "base")
+
+    _commit(repo, {"app/core.py": PROPERTY["app/core.py"].replace(*edit)}, "move")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    rebuild_changed_files(
+        graph,
+        repo,
+        changed,
+        symbol_table=tmp_path / "base" / SYMBOL_TABLE_NAME,
+        follow_dependents=False,
+    )
+    fresh = _build(repo, tmp_path / "fresh")
+
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
+    assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
+        fresh.lsp_occurrence_index.occurrences, key=repr
+    )

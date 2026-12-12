@@ -76,9 +76,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - The Wiki, the Wikis it publishes and the documentation site are dark only.
   The theme button is gone, and a light theme chosen before no longer applies.
+- A stale Python graph is now patched by default: `codenib index` and a
+  running Wiki rebuild only the changed files with the graph's own builder
+  instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
+  full. A graph that also covers other languages is still rebuilt in full.
 
 ### Fixed
 
+- A patched Python graph no longer keeps a folder whose files all moved away,
+  and its position index no longer repeats a reference to definitions that
+  share a name, such as a property's getter and setter, after they move.
 - The Mac app's folder field for a repository on a host lists the host's
   folders as you type, starting at your home folder there, and marks git
   checkouts; it was a bare text box with an example path. Text fields no
