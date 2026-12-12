@@ -20,7 +20,7 @@ SPDX-License-Identifier: Apache-2.0
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://codenib.ai/blogs/thread-context-for-coding-agents/">
   <meta property="article:published_time" content="2026-11-14T20:00:00Z">
-  <meta property="article:modified_time" content="2026-11-14T20:00:00Z">
+  <meta property="article:modified_time" content="2026-12-12T04:00:00Z">
   <meta property="article:section" content="Coding agents">
   <meta property="article:tag" content="GitHub issues">
   <meta property="article:tag" content="Pull requests">
@@ -32,8 +32,7 @@ SPDX-License-Identifier: Apache-2.0
   <link rel="canonical" href="https://codenib.ai/blogs/thread-context-for-coding-agents/">
   <link rel="icon" href="/assets/codenib-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/blogs.css">
-  <link rel="stylesheet" href="/assets/blogs/contextbench-results.css">
-  <link rel="stylesheet" href="/assets/blogs/thread-walkthrough.css">
+  <link rel="stylesheet" href="/assets/blogs/thread-article.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -42,7 +41,7 @@ SPDX-License-Identifier: Apache-2.0
     "description": "An agent reading a thread with gh pays for every tool call. Preparing the thread once, by code, cut input tokens by 21% with Codex and 45% with Claude Code on 76 pull request takeovers.",
     "image": "https://codenib.ai/assets/blogs/thread-context.png",
     "datePublished": "2026-11-14T20:00:00Z",
-    "dateModified": "2026-11-14T20:00:00Z",
+    "dateModified": "2026-12-12T04:00:00Z",
     "inLanguage": "en",
     "mainEntityOfPage": "https://codenib.ai/blogs/thread-context-for-coding-agents/",
     "author": { "@type": "Organization", "name": "CodeNib Team", "url": "https://codenib.ai/" },
@@ -68,170 +67,178 @@ SPDX-License-Identifier: Apache-2.0
   </header>
 
   <main id="main-content">
-    <article aria-labelledby="article-title">
-      <header class="article-head wrap">
-        <a class="back" href="/blogs/"><span aria-hidden="true">←</span> All posts</a>
-        <div class="post-meta">
-          <span class="tag">Coding agents</span>
-          <time datetime="2026-11-14">November 14, 2026</time>
-          <span>6 min read</span>
+    <article class="page" aria-labelledby="article-title">
+      <nav class="toc" aria-label="On this page"><ol>
+        <li><a href="#costs">Two costs that pull apart</a></li>
+        <li><a href="#own-thread">1. Never cut the thread the agent is working on</a></li>
+        <li><a href="#logs">2. A failed log is mostly one line, repeated</a></li>
+        <li><a href="#places">3. Turn mentions of code into places in the code</a></li>
+        <li><a href="#events">4. Store what happened, and build the document on demand</a></li>
+        <li><a href="#results">Fewer tokens, about as many files found</a></li>
+        <li><a href="#try">Try it</a></li>
+      </ol></nav>
+      <a class="back" href="/blogs/"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>All posts</a>
+      <h1 id="article-title">Preparing a GitHub Thread for a Coding Agent: <span class="tail">Four Techniques, No Model</span></h1>
+      <p class="deck"><code>codenib threads</code> keeps the agent's own thread whole, folds failed logs, turns mentions into places in the code, and stores events instead of documents. On 76 pull request takeovers that cut input tokens by <b>21%</b> with Codex and <b>45%</b> with Claude Code, and the agents found the files to change about as often.</p>
+      <p class="byline"><span>CodeNib Team</span><time datetime="2026-11-14">November 14, 2026</time><span>Updated <time datetime="2026-12-12">December 12</time></span><span>7 min read</span><a href="https://github.com/sysevol-ai/CodeNib/tree/main/codenib/threads">Code on GitHub</a></p>
+
+      <section class="band" aria-label="Results over 76 pull request takeovers">
+        <div class="stat"><b>−45%</b><span>input tokens, <b>Claude Code</b> with Claude Opus 5.5</span></div>
+        <div class="stat"><b>−21%</b><span>input tokens, <b>Codex</b> with <span class="nowrap">gpt-6.1-sol</span></span></div>
+        <div class="stat"><b>0.80</b><span>files found by Claude Code with the context; 0.83 with <code>gh</code></span></div>
+        <p class="band-note">Over 76 pull request takeovers, against an agent that reads the thread itself with <code>gh</code>. Below is one of them.</p>
+      </section>
+
+      <div class="figbox">
+      <figure class="fig" id="run" data-drawn aria-labelledby="run-title">
+        <div class="fig-head"><p class="fig-title" id="run-title">One takeover, read two ways</p><span class="meta"><code>caddyserver/caddy#8024</code></span></div>
+        <div class="fig-body">
+          <div class="run-top">
+            <p class="sub">Each row is one request to the model. Choose one to see what the agent ran.</p>
+            <div class="legend"><span><i class="again"></i>sent again</span><span><i class="blue"></i>new in this turn</span></div>
+          </div>
+          <div class="arm" data-arm="gh">
+            <div class="arm-head"><span class="arm-name">Reading the thread with <code>gh</code></span><span class="arm-tot"><b data-total>188,857</b>tokens, <span data-again>146,264</span> sent again</span></div>
+            <svg class="turns" role="group" aria-label="Reading with gh: 7 turns, 188,857 input tokens"></svg>
+          </div>
+          <div class="arm" data-arm="ctx">
+            <div class="arm-head"><span class="arm-name">Starting from the <code>codenib threads</code> document</span><span class="arm-tot"><b data-total>89,450</b>tokens, <span data-again>57,003</span> sent again</span></div>
+            <svg class="turns" role="group" aria-label="Starting from the document: 4 turns, 89,450 input tokens"></svg>
+          </div>
         </div>
-        <h1 id="article-title">Preparing a GitHub Thread for a Coding Agent: Four Techniques, No Model</h1>
-        <p class="deck"><code>codenib threads</code> keeps the agent's own thread whole, folds failed logs, resolves mentions to places in the code, and stores events instead of documents. On 76 pull request takeovers that cut input tokens by 21% to 45%, and the agents found the files to change about as often.</p>
-      </header>
-
-      <div class="article-body article-lead">
-        <p>A coding agent asked to take over a pull request starts by reading the thread: the description, the comments, the reviews, the checks, a log. With <code>gh</code> that takes several turns, and every turn sends the whole conversation so far back to the model. <code>codenib threads</code>, a preview in CodeNib 0.2.6, reads the thread once, by code, before the agent starts. On <strong>76 pull request takeovers</strong> that cut input tokens by <strong>21% with Codex</strong> (gpt-6.1-sol) and <strong>45% with Claude Code</strong> (Claude Opus 5.5). The agents found the files to change about as often either way.</p>
-        <p>Fetching ahead of the agent is the easy part. This post is about the harder part, deciding what goes into the document. On pull requests, fetching ahead without choosing costs more than it saves.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure phone-drawn">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-context-narrow.svg" width="464" height="1844">
-          <img src="/assets/blogs/thread-context.svg" width="1600" height="840" alt="Left: in a recorded run, Claude Code takes over caddyserver/caddy#8024 and reads the thread itself with gh. Each of its seven turns carries the conversation so far, from 7,100 tokens in the first to 42,581 in the last: 188,857 tokens in all. Given the prepared context it sent 89,450 in four turns. Right: codenib threads prepares one document with status, coverage, the ask, code locations, failing CI, other open pull requests on the same code, linked threads and discussion, ending in a cursor, so a later read returns only what changed. On 76 pull request takeovers, input tokens against reading with gh fell 21% with Codex (gpt-6.1-sol) and 45% with Claude Code (Claude Opus 5.5). Over the life of an issue, a first context and updates took a median of 2,897 tokens against 21,103 for rereading the thread, on 151 issues.">
-        </picture>
-        <figcaption>Figure 1. One recorded run: Claude Code (Claude Opus 5.5, medium effort) takes over <a class="text-link" href="https://github.com/caddyserver/caddy/pull/8024">caddyserver/caddy#8024</a>. Reading with <code>gh</code>, it sent 188,857 input tokens over seven turns, because every turn carries the conversation so far. Given the prepared context it sent 89,450 over four, and named the same function to change. The figures in the bottom row are over many tasks.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/thread-context.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
+        <div class="fig-well turn-detail scroll-y" aria-live="polite"></div>
+        <figcaption>Both runs named the same function to change, <code>Handler.ServeHTTP</code> in <code>reverseproxy.go</code>. One run each way, so this pair shows the mechanism; the numbers above the figure are over all 76 tasks.</figcaption>
       </figure>
-
-      <div class="article-body before-figure">
-        <h2 id="costs">Two costs that pull apart</h2>
-        <p>We gave agents the same thread in three ways: the agent reads it with <code>gh</code>, every event is pasted into the prompt unprocessed, or the prompt carries the prepared context.</p>
-        <p>On issues, with Codex, pasting everything took as many input tokens as the prepared context, within 2%, and both took about a quarter fewer than <code>gh</code>. Pasting makes no choices beyond two length caps: the last 200 lines of each failed log, and 60,000 tokens in all. So that saving comes from the tool calls that no longer happen.</p>
-        <p>On pull requests, pasting everything was the most expensive of the three. With Claude Code the 76 tasks cost $17.49 pasted, $11.34 with <code>gh</code> and $8.37 with the prepared context. Check logs, bot comments and review comments, unprocessed, cost more than the calls they replace. The bill with the prepared context is 26% below <code>gh</code>, less than the 45% saved in input tokens, partly because the token count includes the conversation read back from a cache, which is billed at a fraction of the price.</p>
-        <p>So preparing a thread means removing the calls and then choosing. The choosing is done by code, with no model: the same thread always gives the same document, and every line in it traces to the event it came from. Four techniques carry most of it. In the diagrams below, teal is what the document keeps, blue is what an agent is sent, and a dashed outline is what was left out.</p>
-
-        <h2 id="whole">1. Never cut the thread the agent is working on</h2>
-        <p>The obvious way to meet a token budget is to shorten long posts. For the agent's own thread this backfires: an agent that sees an omission mark in the pull request it was asked to fix reads the pull request again with <code>gh</code>, and has then paid for both.</p>
+      <aside class="side"><b>The run.</b> Recorded December 11 with Claude Code 2.1.341 and Claude Opus 5.5 at medium effort, on a snapshot of the branch at <code>0b3db48f</code>. Both sessions had the same prompt and a read-only copy of <code>gh</code>; the second also had the document.</aside>
       </div>
 
-      <figure class="hero-figure responsive-figure in-article phone-drawn">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-budget-narrow.svg" width="464" height="1168">
-          <img src="/assets/blogs/thread-budget.svg" width="1264" height="602" loading="lazy" alt="A worked example with a budget of 3,000 tokens. Left: three threads in the store with the length of each post in tokens: #812, the one the agent works on, 2,100 tokens in five posts; a linked issue #790, 1,570 in four; a linked pull request #801, 1,120 in three. Right: the context keeps all 2,100 tokens of #812. Status lines take 150, which leaves 750 for the linked threads. The opening post of #790 and of #801 each keeps its title and first line, 50 tokens. Newest posts then take the rest: 250 from #790 and 190 from #801 fit, and the other posts are left out.">
-        </picture>
-        <figcaption>Figure 2. A worked example at the default budget of 3,000 tokens. All 2,100 tokens of the agent's own thread are kept. Of the 750 left over, each linked thread's opening post keeps its first line, and the newest posts take the rest. The real line for a Caddy pull request follows.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/thread-budget.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
-      </figure>
+      <p>A coding agent asked to take over a pull request starts by reading the thread: the description, the comments, the reviews, the checks, a log. With <code>gh</code> that takes several turns, and every turn sends the whole conversation so far back to the model. In the run above the agent read for seven turns, and <b>146,264</b> of its 188,857 input tokens were the conversation sent again.<span class="side" role="note"><b>Sent again</b> is the conversation so far, read back from the prompt cache. A cached token costs a fraction of a new one, and the model still reads it.</span></p>
+      <p><code>codenib threads</code>, a preview in CodeNib 0.2.6, reads the thread once, by code, before the agent starts, and writes one document for it. Fetching ahead of the agent is the easy part. This post is about the harder part, deciding what goes into the document. On pull requests, fetching ahead without choosing costs more than it saves.<span class="side" role="note"><b>When the budget is tight</b> the document fills its parts in this order: status, the ask, code locations, failing CI, linked thread headers, discussion, review comments, then the linked threads' posts.</span></p>
+      <p>Here is the document the agent in the run was handed, and what it is made of. The figures for the four techniques come from the same record, with the 183 events stored for the thread and the three it links to, and the two failed logs.</p>
 
-      <div class="article-body continued before-figure">
-        <p>Newest first assumes that later posts are closer to where things stand: the latest reproduction, a maintainer's last word. A linked thread's oldest post is the exception. It is the bug report or the plan, and without it "Fixed, see #801." explains nothing, so it keeps at least its title and first sentence.</p>
-        <p>So the budget is not applied evenly, and the second line of the document tells the agent which case it is in. This is <a href="https://github.com/caddyserver/caddy/pull/8024">caddyserver/caddy#8024</a> on November 14, 2026, with <code>[…]</code> where we left text out and the line wrapped to fit:</p>
-        <pre class="wraps"><code>Coverage: this thread complete, linked threads partial.
-Everything people wrote in #8024 is below in full; […]
-Reading #8024 again with gh returns nothing more.</code></pre>
-        <p>The last sentence is written to be acted on. A post omitted from a linked thread can be fetched by its id, and the thread itself needs no second read.</p>
-
-        <h2 id="logs">2. A failed log is mostly one line, repeated</h2>
-        <p>A linter that finds one problem in 300 files prints 300 lines, and a build matrix fails the same way on six platforms. Keeping the last 200 lines of each failed log, as our pasted prompts did, fills the prompt with one message.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure in-article phone-drawn">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-logs-narrow.svg" width="464" height="896">
-          <img src="/assets/blogs/thread-logs.svg" width="1264" height="470" loading="lazy" alt="Left: a job log with four set-up lines and 300 error lines that differ only in the file, the line number and the name. Right: the context keeps the lines around an error, compares them with paths and numbers blanked, shows a repeated line twice and counts the rest: 298 more lines like the two above. Jobs whose failing lines mostly match are printed once with the names of the jobs that share the failure, and are never merged by name.">
-        </picture>
-        <figcaption>Figure 3. A made-up log with 300 lines of one error, folded by the rules the context uses: two lines are shown and 298 are counted.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/thread-logs.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
-      </figure>
-
-      <div class="article-body continued before-figure">
-        <p>Jobs are folded the same way as lines, by what failed and never by name: a matrix runs several jobs under one name, and merging by name could hide the one that failed. This is the Caddy pull request from above:</p>
-        <pre class="wraps"><code>## Failing CI
-Checks at 0b3db48f: 2 failing, 22 passing.
-[#8024/check/127120839152] lint (linux) failed
-[…]
-##[error]modules/caddyhttp/reverseproxy/reverseproxy.go:658:24: use "Sec-Websocket-Key" instead of "Sec-WebSocket-Key" (canonicalheader)
-[…]
-[#8024/check/127120838129] test (windows, 1.27) failed
-[…]
-	github.com/klauspost/compress/zstd: github.com/klauspost/compress@v1.20.1: read "https://proxy.golang.org/github.com/klauspost/compress/@v/v1.20.1.zip": stream error: stream ID 1; INTERNAL_ERROR; received from peer
-[... 1 more lines like the two above ...]</code></pre>
-        <p>This pull request changes two files in Caddy's file server. The lint error is in <code>reverseproxy.go</code>, and the Windows job stopped while downloading a module. Neither failure is about the change, and the agent can see that without opening a log.</p>
-
-        <h2 id="code">3. Turn mentions of code into places in the code</h2>
-        <p>A thread talks about code in words. Someone pastes a stack trace, a reviewer comments on a line, someone writes a path or a function name in backticks. An agent reading that has to find each one in the repository before it can start, with a search and a file read for each. The context does that lookup ahead of time and lists the result: a file, a line range, and the function or type those lines belong to.</p>
-        <p>The lookup uses no model. Regular expressions find the mentions. Each is resolved against one commit of your clone, read through Git, so the same thread gives the same locations whatever is edited in the working tree. A line is mapped to the innermost function or type that contains it: a line number alone tells an agent little, and the function around it is something it can open.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure in-article phone-drawn">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-anchors-narrow.svg" width="464" height="928">
-          <img src="/assets/blogs/thread-anchors.svg" width="1264" height="512" loading="lazy" alt="Left: the five ways a thread points at code, strongest evidence first: a stack frame, a review comment on a line, a file path, a name in backticks, and a file a diff touches. Right: the mention is resolved at one commit of the clone. Line 212 of pkg/io.py lies in the method read, lines 190 to 229, inside the class Reader, and the context lists that range with the evidence and the event it came from. An open pull request that changes lines 205 to 214 falls in the same range, so the context lists it as also in progress.">
-        </picture>
-        <figcaption>Figure 4. A stack frame at line 212 of a made-up file resolves to the function around it, <code>Reader.read()</code>, lines 190 to 229. The real locations for the Caddy pull request follow below.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/thread-anchors.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
-      </figure>
-
-      <div class="article-body continued before-figure">
-        <p>Mentions are not equally trustworthy, so the list runs from stack frames, which are almost always right, down to bare names, which could be many things. A bare name is looked up first in the files the thread already mentions, and one defined in more than three places is dropped as a guess. Each entry ends with its kind of evidence and the event that pointed at it:</p>
-        <pre class="wraps"><code>## Code locations
-[…]
-- modules/caddyhttp/fileserver/browse.go:85-229 `FileServer.serveBrowse()` (path; #8023/comment/6594174437)</code></pre>
-        <p>Line ranges also answer a question the thread never raises: is someone else changing this code right now? <code>codenib threads sync --open-pulls</code> records which lines each open pull request changes. When one of those ranges falls inside a function the thread points at, the context says so:</p>
-        <pre class="wraps"><code>## Also in progress on this code
-- #7777 (open PR by Jualhosting, updated 2026-10-26) fileserver: Improve 404 error detail and context — changes `FileServer.serveBrowse()`; also edits modules/caddyhttp/fileserver/staticfiles.go</code></pre>
-        <p>An agent working one thread has no way to see this for itself, and it is common. In <code>astral-sh/ruff</code>, 30 of the 59 most recently updated open pull requests changed a symbol that another of them also changed.</p>
-        <p class="scope-note">In this preview the locations come only from what the thread says. They do not use CodeNib's code graph, so the context does not know what calls a function.</p>
-
-        <h2 id="events">4. Store what happened, and build the document on demand</h2>
-        <p>The obvious thing to keep for each thread is the document handed to the agent. We keep something else: the list of things that happened on GitHub. Every comment, review, commit and check run is saved as its own record, in the order it arrived, under a fixed address such as <code>#8024/review_comment/4477879638</code>. Records are only ever added. An edited comment is added again under the same address, and the old record stays. The document itself is not stored. It is built from the list each time someone asks.</p>
-        <p>The reason is the second visit. An agent that comes back the next day needs to know what changed. A stored document cannot answer that: you hand over the whole document again, or you compare two texts and guess. With a list the answer is a position, everything after the last record the agent saw. Three things follow.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure in-article phone-drawn">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/thread-events-narrow.svg" width="464" height="902">
-          <img src="/assets/blogs/thread-events.svg" width="1264" height="438" loading="lazy" alt="Left: a thread stored as a list of six events in order, each with a fixed address; an edited comment is appended as a new record under its old address. Right: agents keep a position in that list. Agent A&#x27;s first read is sent the four records that exist and ends with a cursor. When it comes back with --since it is sent only the edit and the check that came after. Agent B opens a ticket on the same stored thread and is sent all six; when it polls again nothing is new and nothing is sent. Measured: over the life of an issue, a first context and updates took a median of 2,897 tokens against 21,103 for rereading, on 151 issues; with 24 tickets following 71 threads of astral-sh/ruff, fetching everything took 278 requests and a poll with nothing new took 13.">
-        </picture>
-        <figcaption>Figure 5. Six stored records and two agents. Agent A is sent four records, then the two that followed; agent B is sent all six from the same store. The figures under the rule are measured.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/thread-events.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
-      </figure>
-
-      <div class="article-body continued before-figure">
-        <p>Every line can be checked. The bracketed ids in the excerpts above are addresses, and <code>codenib threads events &lt;id&gt;</code> prints the raw event.</p>
-        <p>Coming back is cheap. The document ends with a cursor, the address of the newest record it used, and <code>--since &lt;cursor&gt;</code> returns only what came after it. Across 151 issues with a median of six returns each, a first context followed by updates took a median of <strong>2,897 tokens</strong> over the life of the issue, against <strong>21,103</strong> for reading the thread again each time.</p>
-        <p>Many agents can share one store. A <strong>ticket</strong> is a piece of work that remembers its position in each list it follows. Two tickets on one thread store it once, and a comment edited after a ticket read it comes back as unread. A poll lists the threads that changed since the last one and fetches only those. GitHub does not mark a pull request as changed when a check finishes, so each open one also gets a quick check for a new commit or check result. With 24 tickets following 71 threads of <code>astral-sh/ruff</code>, fetching everything took 278 requests, and a poll with nothing new took 13.</p>
-
-        <h2 id="together">The four on one pull request</h2>
-        <p>The four techniques act on the same thread at once. Below is a made-up pull request, from its first record to a second agent joining. Each step shows the record that was added, what the document says after it, and what an agent is sent.</p>
-      </div>
-
-      <div class="walk">
-        <div class="walk-frame" data-thread-walk>
-          <p class="walk-fallback">This walkthrough needs JavaScript. The four diagrams above show the same steps.</p>
+      <figure class="fig" id="doc" data-drawn aria-labelledby="doc-title">
+        <div class="fig-head"><p class="fig-title" id="doc-title">The document the agent was handed</p><span class="meta"><code>THREAD_CONTEXT.md</code> · <span data-doc-total>4,329</span> tokens</span></div>
+        <div class="doc">
+          <ol class="parts scroll-y" aria-label="Parts of the document"></ol>
+          <div class="fig-well doc-text scroll-y" tabindex="0" role="region" aria-label="Text of THREAD_CONTEXT.md"></div>
         </div>
-        <p class="walk-caption">Teal marks what the last step changed in the document, blue what the last read sent to an agent. The pull request and its records are made up; the rules are the ones <code>codenib threads</code> applies.</p>
-      </div>
+        <figcaption>Choose a part to read it. Each line under a part is its share of the tokens.</figcaption>
+      </figure>
 
-      <div class="article-body continued">
-        <h2 id="results">Fewer tokens, about as many files found</h2>
-        <p>Each task showed an agent a thread and the repository as they stood at a cut-off, and asked which files have to change. The answer was compared with what the merged pull request changed. Files found is the share of those files the agent named, averaged over tasks. It is listed for <code>gh</code>, pasted and the prepared context, in that order; token columns compare the prepared context with each of the other two.</p>
-        <div class="data-table compact stacks" role="region" tabindex="0" aria-label="Files found and input tokens by agent and task">
-          <table>
-            <caption class="sr-only">Files found and input tokens with the prepared context, by agent and task</caption>
-            <thead><tr><th scope="col">Takeover</th><th scope="col">Tasks</th><th scope="col">Files found</th><th scope="col">Tokens vs gh</th><th scope="col">vs pasted</th></tr></thead>
+      <h2 id="costs">Two costs that pull apart</h2>
+      <p>We gave agents the same thread in three ways: the agent reads it with <code>gh</code>, every event is pasted into the prompt unprocessed, or the prompt carries the prepared context.</p>
+      <p>On issues, with Codex, pasting everything took as many input tokens as the prepared context, within 2%, and both took about a quarter fewer than <code>gh</code>. Pasting makes no choices beyond two length caps: the last 200 lines of each failed log, and 60,000 tokens in all. So that saving comes from the tool calls that no longer happen.</p>
+      <figure class="fig" aria-labelledby="cost-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="cost-title">What 76 pull request takeovers cost</p><span class="meta">Claude Code, in dollars</span></div>
+        <div class="fig-body"><svg class="cost" role="img" aria-label="Pasted $17.49, gh $11.34, prepared context $8.37"></svg></div>
+      </figure>
+      <p>On pull requests, pasting everything was the most expensive of the three. Check logs, bot comments and review comments, unprocessed, cost more than the calls they replace. The bill with the prepared context is 26% below <code>gh</code>, less than the 45% saved in input tokens, partly because the token count includes the conversation read back from a cache, which is billed at a fraction of the price.<span class="side" role="note">Claude Code ran each of the three ways once over the same 76 tasks.</span></p>
+      <p>So preparing a thread means removing the calls and then choosing. The choosing is done by code, with no model: the same thread always gives the same document, and every line in it traces to the event it came from. Four techniques carry most of it. In the figures below, <b class="key-teal">teal</b> is what the document keeps, <b class="key-blue">blue</b> is what an agent is sent, and dark grey is what was left out.</p>
+
+      <h2 id="own-thread">1. Never cut the thread the agent is working on</h2>
+      <a class="strip" href="#doc" data-parts="6,7,8,9"><svg aria-hidden="true"></svg>Linked threads, discussion and reviews: <b data-sum></b> of the document's tokens</a>
+      <p>The obvious way to meet a token budget is to shorten long posts. For the agent's own thread this backfires: an agent that sees an omission mark in the pull request it was asked to fix reads the pull request again with <code>gh</code>, and has then paid for both.<span class="side" role="note"><b>The budget</b> is 3,000 tokens for the threads, plus 1,500 for source code the thread points at. The agent's own thread may grow to three times the budget before its long posts are shortened.</span></p>
+      <figure class="fig" aria-labelledby="posts-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="posts-title">What the document kept of each post</p><span class="meta">one square is 10 tokens</span></div>
+        <div class="fig-body">
+          <svg class="kept" role="img" aria-label="Posts of #8024 and its three linked threads, and how much of each the document kept"></svg>
+          <div class="legend below"><span><i class="teal"></i>kept</span><span><i class="out"></i>left out</span></div>
+          <p class="post-info" data-info>Each run of squares is one post. Point at one to read its first line.</p>
+        </div>
+      </figure>
+      <p>Every post people wrote in #8024 is in the document whole. The linked threads share what the budget leaves, newest first, and each opening post gets a one-line stand-in ahead of the replies, because it is the bug report or the plan. Here the budget ran out one stand-in early: <b>#8443</b> and <b>#8285</b> kept their first lines, and <b>#8023</b>, the issue this pull request closes, kept only its title, in the document's list of linked threads. The agent given the document read two threads with <code>gh</code>: <code>#8023</code> and <code>#8443</code>. It never read #8024 again.<span class="side" role="note">In this run, linked threads were taken in the order they were last mentioned, up to eight, which put <code>#8023</code> last.</span></p>
+      <p>So the budget is not applied evenly, and the second line of the document tells the agent which case it is in:</p>
+      <pre class="excerpt wrap-text">Coverage: this thread complete, linked threads partial. Everything people wrote in #8024 is below in full; of the linked threads' posts, 2 are shortened and 18 omitted; left out: bot comments (2), quoted replies, passing CI. <span class="hit">Reading #8024 again with gh returns nothing more.</span></pre>
+      <p>The last sentence is written to be acted on. A post left out of a linked thread can be fetched by its id, and the thread itself needs no second read.</p>
+
+      <h2 id="logs">2. A failed log is mostly one line, repeated</h2>
+      <a class="strip" href="#doc" data-parts="5"><svg aria-hidden="true"></svg>Failing CI: <b data-sum></b> of the document's tokens</a>
+      <p>A linter that finds one problem in 300 files prints 300 lines, and a build matrix fails the same way on six platforms. Keeping the last 200 lines of each failed log, as our pasted prompts did, fills the prompt with one message. The context keeps the lines around each error, shows a line that repeats twice and then counts it.<span class="side" role="note"><b>The rule:</b> keep two lines either side of a line that says error, fail, exception, traceback, panicked or assert. Lines count as the same when their first four words match with numbers, hashes and paths blanked. At most 40 lines a log.</span></p>
+      <figure class="fig" aria-labelledby="logs-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="logs-title">The two failed logs, one point per line</p><span class="meta">checks at <code>0b3db48f</code></span></div>
+        <div class="fig-body">
+          <svg class="logs" role="img" aria-label="lint (linux): 476 lines, 9 kept. test (windows, 1.27): 1,114 lines, 23 kept and 4 counted."></svg>
+          <div class="legend below"><span><i class="teal dot"></i>in the document</span><span><i class="ring"></i>counted as a repeat</span><span><i class="out dot"></i>left out</span></div>
+        </div>
+        <div class="tabs" role="group" aria-label="Show the excerpt of"><button type="button" data-log="0" aria-pressed="true">lint (linux)</button><button type="button" data-log="1" aria-pressed="false">test (windows, 1.27)</button></div>
+        <div class="fig-well log-text scroll-y" data-excerpt tabindex="0" role="region" aria-label="What the document keeps of the log"></div>
+      </figure>
+      <p>Jobs are folded the same way as lines, by what failed and never by name: a matrix runs several jobs under one name, and merging by name could hide the one that failed. The lint error is in <code>reverseproxy.go</code>, a file this pull request does not touch, and the Windows job stopped while downloading a module. The agent can see both without opening a log.</p>
+
+      <h2 id="places">3. Turn mentions of code into places in the code</h2>
+      <a class="strip" href="#doc" data-parts="3,4"><svg aria-hidden="true"></svg>Code locations and code: <b data-sum></b> of the document's tokens</a>
+      <p>A thread talks about code in words. Someone pastes a stack trace, a reviewer comments on a line, a log names a file and a line number. An agent reading that has to find each one in the repository before it can start, with a search and a file read for each. The context does that lookup ahead of time and lists the result: a file, a line range, and the function or type those lines belong to.<span class="side" role="note"><b>Evidence, strongest first:</b> a stack frame, a review comment on a line, a path in the text or a log, a name in backticks, a file a linked pull request changed. A bare name is looked up first in the files the thread mentions, and one defined in more than three places is dropped as a guess. The list stops at 14 places.</span></p>
+      <figure class="fig" aria-labelledby="place-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="place-title">A line in the lint log, resolved to the function around it</p><span class="meta"><code>reverseproxy.go</code> · 2,399 lines</span></div>
+        <div class="fig-well err-line"><span class="mute">##[error]</span><span class="hit">modules/caddyhttp/reverseproxy/reverseproxy.go:658</span>:24: use "Sec-Websocket-Key" instead of "Sec-WebSocket-Key" (canonicalheader)</div>
+        <div class="fig-body">
+          <svg class="file" role="img" aria-label="reverseproxy.go has 48 functions over 2,399 lines; line 658 falls in Handler.ServeHTTP, lines 627 to 744"></svg>
+        </div>
+        <div class="fig-body">
+          <p class="sub"><b>The 14 places in the document,</b> strongest evidence first</p>
+          <table class="locs" data-locs></table>
+        </div>
+      </figure>
+      <p>The lookup uses no model. Regular expressions find the mentions. Each is resolved against one commit of your clone, read through Git, so the same thread gives the same locations whatever is edited in the working tree. A line is mapped to the innermost function or type that contains it: a line number alone tells an agent little, and the function around it is something it can open. Both runs at the top of this post named <code>Handler.ServeHTTP</code> as the function to change; the run with the document opened it at line 645 in its third turn.</p>
+      <p>Line ranges also answer a question the thread never raises: is someone else changing this code right now? <code>codenib threads sync --open-pulls</code> records which lines each open pull request changes. When one of those ranges falls inside a function the thread points at, the context says so. On November 14 it said this for the same pull request:</p>
+      <pre class="excerpt wrap-text">## Also in progress on this code
+      - #7777 (open PR by Jualhosting, updated 2026-10-26) fileserver: Improve 404 error detail and context — changes <span class="hit">`FileServer.serveBrowse()`</span>; also edits modules/caddyhttp/fileserver/staticfiles.go</pre>
+      <p>An agent working one thread has no way to see this for itself, and it is common. In astral-sh/ruff, 30 of the 59 most recently updated open pull requests changed a symbol that another of them also changed.</p>
+      <p class="small">In this preview the locations come only from what the thread says. They do not use CodeNib's code graph, so the context does not know what calls a function.</p>
+
+      <h2 id="events">4. Store what happened, and build the document on demand</h2>
+      <a class="strip" href="#doc" data-parts="11"><svg aria-hidden="true"></svg>The cursor at the end: <b data-sum></b> of the document's tokens</a>
+      <p>The obvious thing to keep for each thread is the document handed to the agent. We keep something else: the list of things that happened on GitHub. Every comment, review, commit and check run is saved as its own record, in the order it arrived, under a fixed address such as <code>#8024/review_comment/4477879638</code>. Records are only ever added. An edited comment is added again under the same address, and the old record stays.<span class="side" role="note"><b>An address</b> is the thread, the kind of event and GitHub's id. This document's cursor is <code>#8443/check/139045089166</code>, the newest of its 183 records.</span></p>
+      <figure class="fig" aria-labelledby="ev-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="ev-title">Every stored event for #8024 and the threads it links to</p><span class="meta">183 events · 4 threads</span></div>
+        <div class="fig-body">
+          <div class="ev-wrap">
+            <svg class="events" role="img" aria-label="Timeline of 183 events from September 15 to November 25, 2026, across #8024, #8023, #8285 and #8443"></svg>
+            <input class="slider" type="range" min="0" max="100" step="1" value="0" aria-label="The last event the agent read">
+          </div>
+          <p class="ev-info" data-evinfo></p>
+          <div class="legend"><span><i class="again dot"></i>read before</span><span><i class="blue dot"></i>sent when the agent comes back</span><span>larger points: written by people</span></div>
+        </div>
+      </figure>
+      <p>The reason is the second visit. An agent that comes back the next day needs to know what changed. A stored document cannot answer that: you hand over the whole document again, or you compare two texts and guess. With a list the answer is a position, everything after the last record the agent saw. Drag the line above to move it. Three things follow.</p>
+      <p><b>Every line can be checked.</b> The bracketed ids in the document are addresses, and <code>codenib threads events &lt;id&gt;</code> prints the raw event.</p>
+      <p><b>Coming back is cheap.</b> The document ends with a cursor, the address of the newest record it used, and <code>--since &lt;cursor&gt;</code> returns only what came after it. Across 151 issues with a median of six returns each, a first context followed by updates took a median of <b>2,897 tokens</b> over the life of the issue, against <b>21,103</b> for reading the thread again each time.</p>
+      <figure class="fig" aria-labelledby="life-title" data-drawn>
+        <div class="fig-head"><p class="fig-title" id="life-title">Tokens over the life of an issue</p><span class="meta">median of 151 issues</span></div>
+        <div class="fig-body"><svg class="life" role="img" aria-label="Reading the thread again each time: 21,103 tokens. A first context, then only what changed: 2,897 tokens."></svg></div>
+      </figure>
+      <p><b>Many agents can share one store.</b> A ticket is a piece of work that remembers its position in each list it follows. Two tickets on one thread store it once, and a comment edited after a ticket read it comes back as unread. A poll lists the threads that changed since the last one and fetches only those. GitHub does not mark a pull request as changed when a check finishes, so each open one also gets a quick check for a new commit or check result. With 24 tickets following 71 threads of <code>astral-sh/ruff</code>, fetching everything took 278 requests, and a poll with nothing new took 13.</p>
+
+      <h2 id="results">Fewer tokens, about as many files found</h2>
+      <p>Each task showed an agent a thread and the repository as they stood at a cut-off, and asked which files have to change. The answer was compared with what the merged pull request changed. Files found is the share of those files the agent named, averaged over tasks.<span class="side" role="note"><b>Tasks.</b> Pull request tasks come from astral-sh/ruff, caddyserver/caddy and pydantic/pydantic; issue tasks from the first two, with Codex only. Codex ran gpt-6.1-sol and Claude Code ran Claude Opus 5.5, both at medium effort.</span></p>
+      <figure class="fig" aria-labelledby="res-title">
+        <div class="fig-head"><p class="fig-title" id="res-title">The prepared context, by takeover</p><span class="meta">95% intervals</span></div>
+        <div class="fig-body">
+          <table class="res">
+            <thead><tr><th>Takeover</th><th>Files found<br>gh / pasted / context</th><th class="tokh">Input tokens against <code>gh</code></th><th class="vp">against<br>pasted</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Codex, pull request<small>gpt-6.1-sol</small></th><td data-label="Tasks">76</td><td data-label="Files found">0.74 / 0.75 / 0.75</td><td data-label="Tokens vs gh">−21%</td><td data-label="Tokens vs pasted">−32%</td></tr>
-              <tr><th scope="row">Codex, issue<small>gpt-6.1-sol</small></th><td data-label="Tasks">47</td><td data-label="Files found">0.82 / 0.85 / 0.85</td><td data-label="Tokens vs gh">−25%</td><td data-label="Tokens vs pasted">+2%</td></tr>
-              <tr><th scope="row">Claude Code, pull request<small>Claude Opus 5.5</small></th><td data-label="Tasks">76</td><td data-label="Files found">0.83 / 0.78 / 0.80</td><td data-label="Tokens vs gh">−45%</td><td data-label="Tokens vs pasted">−69%</td></tr>
+              <tr><td>Codex, pull request<small>76 tasks · gpt-6.1-sol</small></td><td class="ff">0.74 / 0.75 / 0.75</td><td class="tok"><div><svg class="ivs" data-v="-21" data-a="-27" data-b="-14" aria-hidden="true"></svg><span><b>−21%</b><small>−27 to −14</small></span></div></td><td class="vp">−32%</td></tr>
+              <tr><td>Codex, issue<small>47 tasks · gpt-6.1-sol</small></td><td class="ff">0.82 / 0.85 / 0.85</td><td class="tok"><div><svg class="ivs" data-v="-25" data-a="-31" data-b="-19" aria-hidden="true"></svg><span><b>−25%</b><small>−31 to −19</small></span></div></td><td class="vp">+2%</td></tr>
+              <tr><td>Claude Code, pull request<small>76 tasks · Claude Opus 5.5</small></td><td class="ff">0.83 / 0.78 / 0.80</td><td class="tok"><div><svg class="ivs" data-v="-45" data-a="-57" data-b="-30" aria-hidden="true"></svg><span><b>−45%</b><small>−57 to −30</small></span></div></td><td class="vp">−69%</td></tr>
             </tbody>
+            <tfoot><tr><td></td><td></td><td class="tok"><div><svg class="ivs" data-axis aria-hidden="true"></svg><span></span></div></td><td class="vp"></td></tr></tfoot>
           </table>
         </div>
-        <p>With Codex the files found are the same. With Claude Code they are close, 0.80 against 0.83: the 95% interval for the difference runs from −0.07 to +0.02, so 76 tasks cannot tell it from chance. Pasting the whole thread scores lower too (0.78), which suggests the gap comes from handing the thread over rather than from what the prepared context leaves out: an agent given the thread up front reads a little less code. The document therefore ends by telling the agent that it covers the threads and not the code.</p>
-        <p>The saving grows with the thread: on the 22 pull requests whose threads ran over 20,000 tokens, input tokens fell 34% with Codex and 63% with Claude Code. There Codex still found as many files as with <code>gh</code>, 0.63 each, but the gap for Claude Code widened to 0.61 against 0.70 with <code>gh</code>, and 0.60 pasted. If finding every file matters more to you than cost, let the agent read the thread itself.</p>
-        <p class="scope-note">Pull request tasks come from <code>astral-sh/ruff</code>, <code>caddyserver/caddy</code> and <code>pydantic/pydantic</code>; issue tasks from the first two, with Codex only. Codex ran gpt-6.1-sol and Claude Code ran Claude Opus 5.5, both at medium effort. Claude Code ran each arm once. Codex ran the prepared context twice and the other two once, and its figures predate the document's closing line about covering the threads and not the code. The 95% intervals for input tokens against <code>gh</code> are −27% to −14% with Codex and −57% to −30% with Claude Code. The result shows where an agent would work and what reaching that cost, not whether it then writes a better fix. The other intervals, method and the script to reproduce it are in the <a href="https://docs.codenib.ai/threads/#how-well-it-works">thread context guide</a>.</p>
+      </figure>
+      <p>With Codex the files found are the same. With Claude Code they are close, 0.80 against 0.83: the 95% interval for the difference runs from −0.07 to +0.02, so 76 tasks cannot tell it from chance. Pasting the whole thread scores lower too (0.78), which suggests the gap comes from handing the thread over rather than from what the prepared context leaves out: an agent given the thread up front reads a little less code. The document therefore ends by telling the agent that it covers the threads and not the code.<span class="side" role="note"><b>What this does not show</b> is whether the agent then writes a better fix. Claude Code ran each arm once. Codex ran the prepared context twice and the other two once, and its figures predate the document's closing line.</span></p>
+      <p>The saving grows with the thread: on the 22 pull requests whose threads ran over 20,000 tokens, input tokens fell 34% with Codex and 63% with Claude Code. There Codex still found as many files as with <code>gh</code>, 0.63 each, but the gap for Claude Code widened to 0.61 against 0.70 with <code>gh</code>, and 0.60 pasted. If finding every file matters more to you than cost, let the agent read the thread itself.<span class="side" role="note">The other intervals, the method and the script to reproduce it are in the <a href="https://docs.codenib.ai/threads/#how-well-it-works">thread context guide</a>.</span></p>
 
-        <h2 id="try">Try it</h2>
-        <p>It needs CodeNib 0.2.6, Git, and either a GitHub token in <code>GH_TOKEN</code> or a signed-in <code>gh</code>. Run it inside a clone of the repository:</p>
-        <pre><code>python -m pip install -U codenib
-
-codenib threads context 812                        # write THREAD_CONTEXT.md before the agent starts
-codenib threads show 812 --sync --since '&lt;cursor&gt;'  # later: only what changed
-codenib threads open 812                           # or let a ticket remember what it read</code></pre>
-        <p>Writing the file before the agent starts does not depend on the agent choosing to call a tool. For later reads, the <a href="https://docs.codenib.ai/codegraph/#claude-code-plugin">CodeNib plugin</a> for Claude Code and Grok Build adds <code>/codenib:thread</code>, and <code>codenib threads mcp</code> serves the same to any agent that speaks MCP.</p>
-        <p>CodeNib executes and follows nothing in a comment, but the text still reaches your agent, so give the agent no more permissions than you would when it reads GitHub directly. Every command and option is in the <a href="https://docs.codenib.ai/threads/">thread context guide</a>.</p>
-      </div>
+      <h2 id="try">Try it</h2>
+      <p>It needs CodeNib 0.2.6, Git, and either a GitHub token in <code>GH_TOKEN</code> or a signed-in <code>gh</code>. Run it inside a clone of the repository:</p>
+      <div class="codebox"><button type="button" class="copy" data-copy>Copy</button><pre class="excerpt">python -m pip install -U codenib
+      <span class="mute"># write THREAD_CONTEXT.md before the agent starts</span>
+      codenib threads context 812
+      <span class="mute"># later: only what changed</span>
+      codenib threads show 812 --sync --since '&lt;cursor&gt;'
+      <span class="mute"># or let a ticket remember what it read</span>
+      codenib threads open 812</pre></div>
+      <p>Writing the file before the agent starts does not depend on the agent choosing to call a tool. For later reads, the <a href="https://docs.codenib.ai/codegraph/#claude-code-plugin">CodeNib plugin</a> for Claude Code and Grok Build adds <code>/codenib:thread</code>, and <code>codenib threads mcp</code> serves the same to any agent that speaks MCP. Every command and option is in the <a href="https://docs.codenib.ai/threads/">thread context guide</a>.<span class="side" role="note"><b>Permissions.</b> CodeNib executes and follows nothing in a comment, but the text still reaches your agent, so give the agent no more permissions than you would when it reads GitHub directly.</span></p>
+      <noscript><p class="small">The figures in this post are drawn by script from <a href="/assets/blogs/thread-context-8024.json">the recorded run</a>.</p></noscript>
     </article>
   </main>
 
@@ -245,6 +252,6 @@ codenib threads open 812                           # or let a ticket remember wh
       <span>© 2026 CodeNib</span>
     </div>
   </footer>
-  <script src="/assets/blogs/thread-walkthrough.js" defer></script>
+  <script src="/assets/blogs/thread-article.js" defer></script>
 </body>
 </html>

@@ -187,8 +187,7 @@ there, and does nothing for reduced motion.
 The thread figure is one recorded run: Claude Code taking over a Caddy pull
 request, with `gh` and with the `codenib threads` context.
 `assets/demos/thread-caddy-8024.json` has every turn's tokens and calls, and
-says how it was recorded; the same test keeps the figure equal to it, and the
-thread article's first figure is drawn from it.
+says how it was recorded; the same test keeps the figure equal to it.
 `assets/demos/thread-read.js` draws the points. Keep the savings measured over
 many tasks next to the figure: one run is not a result.
 
@@ -274,11 +273,20 @@ subset in each figure, give wide figures a narrow `<picture>` variant for
 phones, and render the sharing PNG from the same SVG with
 `node scripts/render_svg_png.mjs <in.svg> <out.png>`.
 `scripts/render_contextbench_blog_figures.py` does this for the ContextBench
-article. `scripts/render_threads_blog_figure.py` and
-`scripts/render_threads_mechanism_figures.py` do it for the thread context
-article. `scripts/render_blog_pipeline_figures.py`
+article, and `scripts/render_threads_blog_figure.py` for the thread context
+article's sharing image. `scripts/render_blog_pipeline_figures.py`
 draws the pipeline figures of the DGX Spark, CodeGraph architecture and Jev
 articles.
+
+A figure can also be drawn in the page from a record of real values, so a
+reader can point at a mark and read what it stands for. The thread context
+article does this: `assets/blogs/thread-article.js` draws its figures from
+`assets/blogs/thread-context-8024.json`, one recorded takeover of
+caddyserver/caddy#8024 with the document the agent was handed, the stored
+events and the failed logs. `scripts/build_thread_article_data.py` writes the
+record from those files, and `test/test_thread_article_data.py` keeps the
+numbers written in the page equal to it. The text reads without the figures:
+a figure whose record does not load says so.
 
 Draw a figure as one surface: stages or columns side by side, divided by a
 hairline or joined by an arrow, with notes under a rule. Do not put a box

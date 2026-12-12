@@ -194,7 +194,7 @@ try {
     await revealPage(page);
     await page.screenshot({ path: `${output}/landing-${width}.png`, fullPage: true });
     const pageBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    for (const path of ["/blogs/", "/blogs/contextbench-500-tasks/"]) {
+    for (const path of ["/blogs/", "/blogs/contextbench-500-tasks/", "/blogs/thread-context-for-coding-agents/"]) {
       await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
       assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), pageBackground, `${path} must share the homepage's background`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
