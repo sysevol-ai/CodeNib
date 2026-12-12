@@ -1094,10 +1094,12 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   }, [writtenNow, repo, pageId, call]);
 
   const shownTitle = page?.title ?? "";
+  // A repository document is a file too: the agent gets its path to read.
+  const docFile = d?.tree?.docs?.find((doc) => doc.id === pageId && (doc.source ?? "repository") === "repository")?.path;
   useEffect(() => {
-    showOnScreen({ repo, at: "", page: pageId, title: shownTitle });
+    showOnScreen({ repo, at: "", page: pageId, title: shownTitle, ...(docFile ? { doc: docFile } : {}) });
     return () => showOnScreen(null);
-  }, [repo, pageId, shownTitle]);
+  }, [repo, pageId, shownTitle, docFile]);
 
   /** A question goes to the agent panel, with the words it is about; a note
    *  or an improvement is written in place. */

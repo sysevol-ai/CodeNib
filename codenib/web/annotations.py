@@ -868,6 +868,20 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     return {**task.to_json(), "routed": True}
 
 
+@router.get("/api/repos/{repo_id}/agent-commands")
+async def agent_commands_route(
+    repo_id: str, request: Request, agent: str = "claude-code"
+) -> dict:
+    """The slash commands and skills the agent has here, for ``/`` in the box."""
+
+    from ..annotations.commands import agent_commands
+
+    space = await _space(request, repo_id)
+    if space.hosted or agent not in AGENTS:
+        return {"agent": agent, "commands": []}
+    return await asyncio.to_thread(agent_commands, agent, Path(space.repo))
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}")
 async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)

@@ -25,6 +25,8 @@ export interface OnScreen {
   page?: string;
   /** A page's title. */
   title?: string;
+  /** The page is this repository document (its path). */
+  doc?: string;
 }
 
 interface State {
@@ -142,11 +144,22 @@ export function anchorOf(screen: OnScreen | null, picked: Picked | null): Anchor
   return {};
 }
 
+/** The file or page shown, as one key: a message is about it again only
+ *  when this changes. */
+export function screenKey(screen: OnScreen | null): string {
+  if (!screen) return "";
+  return `${screen.at}\0${screen.file ?? screen.doc ?? screen.page ?? ""}`;
+}
+
 /** The same, at the head of a message that carries on a conversation: the
  *  agent has its session and needs only what is meant now. */
 export function aboutLines(screen: OnScreen, picked: Picked | null): string {
   const lines = picked?.start ? `:${picked.start}${picked.end && picked.end !== picked.start ? `-${picked.end}` : ""}` : "";
-  const where = screen.file ? `${screen.file}${lines}` : `the page “${screen.title ?? screen.page}”`;
+  const where = screen.file
+    ? `${screen.file}${lines}`
+    : screen.doc
+      ? `${screen.doc} (the page “${screen.title ?? screen.doc}”)`
+      : `the page “${screen.title ?? screen.page}”`;
   const quoted = picked ? picked.quote.split("\n").slice(0, 12) : [];
   return [where, ...quoted].map((l) => `> ${l}`).join("\n") + "\n\n";
 }

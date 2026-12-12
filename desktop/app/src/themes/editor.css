@@ -391,6 +391,7 @@
 }
 
 .ag-box {
+  position: relative;
   flex: none;
   display: grid;
   gap: 4px;
@@ -536,4 +537,72 @@
 
 .find-bar {
   top: 50px;
+}
+
+/* @ for files and / for the agent's commands: a list above the box. */
+.ag-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised, var(--sheet));
+  box-shadow: var(--shadow-card, 0 6px 24px rgb(0 0 0 / 0.35));
+}
+
+.ag-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ag-menu-item.is-on {
+  background: var(--well, color-mix(in oklab, var(--ink) 8%, transparent));
+}
+
+.ag-menu-item > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.ag-menu-label {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ag-menu-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+  font-size: 12.5px;
+}
+
+.ag-menu-empty {
+  padding: 6px 8px;
+  color: var(--muted-ink);
+  font-size: 13px;
 }

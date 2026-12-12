@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from . import context
 from .agents import NEW_SESSION, STOPPED, Agent, AgentRun, add_usage, stop_agent
 from .checks import run_checks, test_hint
+from .commands import is_command
 from .events import EVENTS_FILE, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
@@ -760,6 +761,14 @@ def _takes_sessions(agent: Any) -> bool:
     return "on_event" in parameters and "session" in parameters
 
 
+def _runs_commands(agent: Any) -> bool:
+    """Claude Code runs a message that starts with ``/name`` as a command."""
+
+    from .agents import ClaudeCode
+
+    return isinstance(agent, ClaudeCode)
+
+
 def _run_agent(
     agent: Agent,
     prompt: str,
@@ -1014,6 +1023,15 @@ def run_task(
                 prompt = _fork_note(repo, task.parent, state) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
+            command = (
+                _runs_commands(agent)
+                and len(pending) == 1
+                and is_command(pending[0].text)
+            )
+            if command:
+                # A slash command goes to Claude Code as typed, as in its own
+                # terminal: anything put before it would make it plain text.
+                prompt = pending[0].text.strip()
             run: AgentRun = _run_agent(
                 agent,
                 prompt,
@@ -1038,6 +1056,10 @@ def run_task(
             usage = add_usage(usage, run.usage)
             last_error = run.error
             results.update(_match_results(run.structured, pending))
+            if command and pending[0].id not in results and run.text.strip():
+                # A command's own output (``/context``, a bare ``/goal``) is
+                # its answer; asking again would only repeat it.
+                results[pending[0].id] = {"answer": run.text.strip()}
             pending = [a for a in inputs if a.id not in results]
             if not pending or run.error == STOPPED:
                 # A run the person stopped is not tried again.
@@ -1364,9 +1386,12 @@ def follow_up(
         given = context.for_message(repo, worktree, text)
         _say_given(emit, given)
         more = f"\n\n{given.text}" if given.text else ""
+        prompt = follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir)
+        if _runs_commands(agent) and is_command(text):
+            prompt = text.strip()
         run = _run_agent(
             agent,
-            follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir),
+            prompt,
             session=task.session,
             on_event=emit,
             cwd=worktree,

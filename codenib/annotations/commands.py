@@ -1,0 +1,246 @@
+# SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""What the person can type after ``/`` in the agent panel: the agent's own.
+
+Claude Code says which slash commands and skills it has when a session
+starts (the ``system`` ``init`` record of ``--output-format stream-json``).
+``claude_commands`` starts it with the very flags a task runs with, reads that
+record and stops it before it asks the model anything, so the list is what a
+task's Claude Code will really run: its built-in commands such as ``/goal``
+and ``/compact``, and the person's and the repository's skills. A message
+that starts with one of them is sent to Claude Code as it is (see
+``is_command``), and Claude Code runs it, as in its own terminal.
+
+``codex exec`` runs no slash commands, but Codex takes a skill named in the
+message as ``$name``. ``codex_skills`` lists the skills Codex finds: the
+person's (``$CODEX_HOME/skills``) and the repository's (``.agents/skills``,
+``.codex/skills``).
+
+Lists are kept for ``TTL_SECONDS`` per agent and folder.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+TTL_SECONDS = 600.0
+PROBE_SECONDS = 20.0
+
+#: Commands a terminal session has that make no sense in the panel.
+HIDDEN = frozenset(
+    {
+        "color",
+        "heapdump",
+        "focus",
+        "rename",
+        "workflow-launch-exec",
+        "design-consent",
+        "design-revoke",
+        "auto-mode-setup",
+    }
+)
+
+#: Built-in commands, said the way the panel shows them.
+DESCRIPTIONS: Dict[str, str] = {
+    "goal": "Keep working until a condition holds: /goal <condition>",
+    "compact": "Summarize the conversation so far to free context",
+    "context": "Show what fills the context window",
+    "init": "Write a CLAUDE.md that describes this repository",
+    "clear": "Forget the conversation so far",
+    "model": "Show or set the model",
+    "effort": "Show or set the reasoning effort",
+    "fast": "Turn fast mode on or off",
+    "usage": "Show plan usage",
+    "recap": "Recap what this session did",
+    "insights": "Report on how sessions went",
+    "agents": "List the subagents",
+    "list-agents": "List the subagents",
+    "mcp": "Show the MCP servers",
+    "security-review": "Review the pending changes for security problems",
+    "ultrareview": "Deep multi-agent review in the cloud",
+    "code-review": "Review the current diff for bugs",
+    "simplify": "Clean up the changed code",
+    "verify": "Check that a change works",
+    "debug": "Debug a problem step by step",
+    "advisor": "Ask a stronger model for advice",
+    "autocompact": "Turn automatic compaction on or off",
+    "output-style": "Set the output style",
+    "skill-doctor": "Check the skills for problems",
+    "reload-skills": "Read the skills again",
+    "reload-plugins": "Read the plugins again",
+    "import": "Import from another tool",
+    "config": "Show the settings",
+}
+
+_cache: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
+_cache_lock = threading.Lock()
+
+
+def is_command(text: str) -> bool:
+    """A message that is a slash command: ``/name`` first, then anything."""
+
+    return bool(re.match(r"\A/[A-Za-z][\w:.-]*(?:\s|\Z)", text.lstrip()))
+
+
+def _frontmatter(path: Path) -> Dict[str, str]:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")[:4000]
+    except OSError:
+        return {}
+    match = re.match(r"\A---\s*\n(.*?)\n---", text, re.S)
+    if not match:
+        return {}
+    found: Dict[str, str] = {}
+    for line in match.group(1).splitlines():
+        key, sep, value = line.partition(":")
+        if sep and key.strip() in ("name", "description") and key == key.lstrip():
+            found[key.strip()] = value.strip().strip("\"'")
+    return found
+
+
+def _short(text: str) -> str:
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= 140 else text[:137].rstrip() + "…"
+
+
+def _claude_skill_files(repo: Path) -> Dict[str, Path]:
+    """Skill name -> its SKILL.md, for the skills that have one on disk."""
+
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR", "") or Path.home() / ".claude")
+    found: Dict[str, Path] = {}
+    for root in (repo / ".claude" / "skills", config / "skills"):
+        if root.is_dir():
+            for skill in root.glob("*/SKILL.md"):
+                found.setdefault(skill.parent.name, skill)
+    commands = (repo / ".claude" / "commands", config / "commands")
+    for root in commands:
+        if root.is_dir():
+            for command in root.glob("*.md"):
+                found.setdefault(command.stem, command)
+    plugins = config / "plugins"
+    if plugins.is_dir():
+        for skill in plugins.glob("*/*/*/skills/*/SKILL.md"):
+            found.setdefault(skill.parent.name, skill)
+    return found
+
+
+def _probe(argv: List[str], cwd: Path) -> Optional[Dict[str, Any]]:
+    """Claude Code's ``init`` record, read before it asks the model."""
+
+    from .agents import agent_env
+
+    try:
+        process = subprocess.Popen(
+            argv,
+            cwd=str(cwd),
+            env=agent_env(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+    except OSError:
+        return None
+    timer = threading.Timer(PROBE_SECONDS, process.kill)
+    timer.start()
+    try:
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            process.stdin.write("/context")
+            process.stdin.close()
+        except OSError:
+            pass
+        for line in process.stdout:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if record.get("type") == "system" and record.get("subtype") == "init":
+                return record
+        return None
+    finally:
+        timer.cancel()
+        process.kill()
+        process.wait()
+
+
+def claude_commands(repo: Path, argv: List[str]) -> List[Dict[str, str]]:
+    record = _probe([*argv, "--no-session-persistence"], repo)
+    if record is None:
+        return []
+    skills = set(record.get("skills") or [])
+    files = _claude_skill_files(repo)
+    found = []
+    for name in record.get("slash_commands") or []:
+        if not isinstance(name, str) or name.startswith("_") or name in HIDDEN:
+            continue
+        short = name.split(":")[-1]
+        description = DESCRIPTIONS.get(name, "")
+        if not description and short in files:
+            description = _frontmatter(files[short]).get("description", "")
+        found.append(
+            {
+                "name": name,
+                "insert": f"/{name}",
+                "kind": "skill" if name in skills else "command",
+                "description": _short(description),
+            }
+        )
+    return found
+
+
+def codex_skills(repo: Path) -> List[Dict[str, str]]:
+    home = Path(os.environ.get("CODEX_HOME", "") or Path.home() / ".codex")
+    roots = [repo / ".agents" / "skills", repo / ".codex" / "skills", home / "skills"]
+    found: Dict[str, Dict[str, str]] = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for skill in sorted(root.rglob("SKILL.md")):
+            meta = _frontmatter(skill)
+            name = meta.get("name") or skill.parent.name
+            if name in found:
+                continue
+            found[name] = {
+                "name": name,
+                "insert": f"${name}",
+                "kind": "skill",
+                "description": _short(meta.get("description", "")),
+            }
+    return list(found.values())
+
+
+def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
+    """``{"agent", "commands": [{"name", "insert", "kind", "description"}]}``."""
+
+    key = (agent, str(repo))
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and now - hit[0] < TTL_SECONDS:
+            return hit[1]
+    if agent == "codex":
+        commands = codex_skills(repo)
+    else:
+        from .agents import ClaudeCode, agent_for
+
+        made = agent_for("claude-code")
+        argv = (
+            made._argv(system="", schema=None, edit=True)
+            if isinstance(made, ClaudeCode)
+            else []
+        )
+        commands = claude_commands(repo, argv) if argv else []
+    answer = {"agent": agent, "commands": commands}
+    if commands:
+        with _cache_lock:
+            _cache[key] = (now, answer)
+    return answer
