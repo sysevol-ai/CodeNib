@@ -757,7 +757,7 @@ class _Converter:
             local = self._lexical_local(qname, site)
             if local:
                 return local
-        rows = self.registry.get(qname)
+        rows = self._in_scope(self.registry.get(qname, ()), site)
         if rows:
             if site is not None and len(rows) > 1:
                 rows = self._lexical_filter(rows, site)
@@ -783,6 +783,32 @@ class _Converter:
         ]
         rows.sort(key=lambda row: row.end - row.start)
         return rows
+
+    def _in_scope(
+        self, rows: Iterable[_Definition], site: Optional[tuple[str, int]]
+    ) -> list[_Definition]:
+        """Drop the function-local definitions a read at ``site`` cannot see.
+
+        A function that rebinds a module global (``global _ctx``) defines it
+        under the module's name, but its symbol is a ``local N`` of that
+        function's file. A read elsewhere, in another function or another
+        file, names the module global; the local would mean nothing there, and
+        in another file it names one of that file's own locals.
+        """
+
+        kept = []
+        for row in rows:
+            if row.symbol and row.symbol.startswith("local "):
+                parent = row.parent
+                if (
+                    site is None
+                    or parent is None
+                    or row.file != site[0]
+                    or not parent.start <= site[1] < parent.end
+                ):
+                    continue
+            kept.append(row)
+        return kept
 
     def _lexical_filter(
         self, rows: list[_Definition], site: tuple[str, int]

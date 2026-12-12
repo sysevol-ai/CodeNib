@@ -34,11 +34,14 @@ PYREFLY_EXECUTABLE_ENV = "CODENIB_PYREFLY"
 SCIP_PYTHON_PROVIDER = "scip-python"
 PYREFLY_PROVIDER = "pyrefly"
 _PROVIDERS = (SCIP_PYTHON_PROVIDER, PYREFLY_PROVIDER)
-# How CodeNib configures pyrefly. It is part of a graph's identity, so a graph
-# built under an older configuration is rebuilt instead of reused.
+# How CodeNib configures pyrefly and reads its report. It is part of a graph's
+# identity, so a graph built under an older revision is rebuilt instead of
+# reused or patched.
 #   layout-2: import roots found from the checkout's imports; linked
 #   directories checked once.
-PYREFLY_CONFIG_REVISION = "layout-2"
+#   layout-3: a read of a module global that a function rebinds with
+#   ``global`` names the module global, not that function's local.
+PYREFLY_CONFIG_REVISION = "layout-3"
 
 
 def pyrefly_identity(version: str) -> str:

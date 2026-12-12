@@ -50,15 +50,18 @@ from LSP edits.
   symbol table the full build wrote (`pyrefly-symbols.json.gz`). Anything the
   converter needs to resolve a reference into another file must be in that
   table; a field missing from it shows up as edges missing from the patch.
-  The compiler calls it by default for a Python-only pyrefly graph
-  (`CODENIB_GRAPH_INCREMENTAL=off` turns it off; `graph_incremental_mode()`
-  reads the setting), takes the changed files from the source inventory
-  (never from Git), and must publish the graph and the position index as one
-  generation with full receipts. The default stands on measurements: before
+  The compiler calls it by default (`CODENIB_GRAPH_INCREMENTAL=off` turns it
+  off; `graph_incremental_mode()` reads the setting) for a pyrefly Python
+  graph, and for the Python part of a merged multi-language graph when no
+  change reaches another language's build (`_combined_graph_refusal`); a
+  language whose build failed is built again first (`_still_failing`), as a
+  fresh build would, and a success means a full rebuild. It
+  takes the changed files from the source inventory (never from Git), and
+  must publish the graph and its position index (a merged graph has none) as
+  one generation with full receipts. The default stands on measurements: before
   changing the patch, rerun `scripts/profiling/check_patch_exactness.py
   --patch builder` on a chain of real commits and check that both the graph
   and the position index come out equal (a commit the compiler rebuilds for,
-  marked `compiler_rebuilds`, does not count). One known position difference
-  is the full build's, not the patch's: a read from another file of a module
-  global that a function reassigns with `global` is recorded as `local N`,
-  the defining file's local name; a file rebuilt alone records nothing there.
+  marked `compiler_rebuilds`, does not count). A converter change that alters
+  what a full build records must bump `PYREFLY_CONFIG_REVISION`, so graphs
+  built before it are rebuilt rather than patched into a mix of both.

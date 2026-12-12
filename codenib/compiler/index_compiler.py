@@ -673,8 +673,9 @@ class IndexCompiler:
             or previous_entry.status != "fresh"
             or previous_entry.source_selection_digest != source_selection.digest
             or not self._entry_matches_builder(previous_entry, builder)
+            # A graph that left out a language it could not build can still
+            # be patched; the builder decides (it builds those again).
             or previous_entry.metadata.get("partial_index")
-            or previous_entry.metadata.get("partial")
         ):
             return None
         from ..source_fingerprint import capture_repository_source

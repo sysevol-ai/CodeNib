@@ -23,6 +23,10 @@ fields are removed. Paths are relative to the fixture root.
 | `receivers_<case>` | the `<case>` row of `attribute_write_receivers.fixture` |
 | any other | `<directory>.source` (and `.other.source` as `other.py`) |
 
+`global_rebinding` was captured with pyrefly 1.4.0 for a module global that
+two functions rebind with `global` and a third function and another module
+read.
+
 `module_walrus` and the `receivers_other_parameter`/`receivers_staticmethod`
 writes record pyrefly gaps: no definition for a walrus inside a module-level
 comprehension, and no cross reference at an attribute write.
