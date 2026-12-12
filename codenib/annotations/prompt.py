@@ -331,6 +331,11 @@ def build_prompt(
             where = "About the repository as a whole, not one page"
         if design:
             where += f" (the design document {design})"
+        elif page and not on_code:
+            generation = page.get("generation") or {}
+            if generation.get("mode") == "document" and generation.get("path"):
+                # A repository document: name its file, so it can be read.
+                where += f" (the repository document {generation['path']})"
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
             where += f", section {heading!r}"

@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { aboutLines, anchorOf, closeAgent, pick, screenLabel, splitAbout, talkTo, useAgent } from "@/lib/agent";
+import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, splitAbout, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
 import {
   agentName,
@@ -26,6 +26,8 @@ import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
 import { Checks, StepList, useTaskEvents } from "./TaskPane";
+import { useComposerMenu } from "./ComposerMenu";
+import { PATH_TYPE } from "./RepoFiles";
 import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 
 const WIDTH = "codenib.agent-width";
@@ -75,7 +77,7 @@ export function AgentPanel({ repo }: { repo: string }) {
   const screen = shown?.repo === repo ? shown : null;
   const picked = screen ? chosen : null;
   // What goes along can be left out, until something else is on screen.
-  const here = screen ? `${screen.at}\0${screen.file ?? screen.page}` : "";
+  const here = screenKey(screen);
   const [left, setLeft] = useState("");
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
@@ -96,6 +98,13 @@ export function AgentPanel({ repo }: { repo: string }) {
   /** The file the agent was last told the person is looking at. */
   const told = useRef("");
   const box = useRef<HTMLTextAreaElement>(null);
+  const composer = useComposerMenu({
+    repo,
+    agent: (task?.agent as WriterId | undefined) ?? taskAgent,
+    text,
+    setText,
+    box,
+  });
 
   useEffect(() => {
     if (seed.n === 0) return;
@@ -118,11 +127,24 @@ export function AgentPanel({ repo }: { repo: string }) {
   const send = useCallback(
     async (words: string) => {
       const was = words;
+      // A slash command goes as typed, or it would not be one; what is on
+      // screen then waits for the next ordinary message.
+      const command = /^\/[A-Za-z]/.test(words);
       setBusy(true);
       setPending(words);
       try {
         if (task && base && takesMessages(task, annotations)) {
-          const about = along && (picked || (along.file && told.current !== here && first?.on.path !== along.file));
+          // Follow what is on screen: a file or a document the conversation is
+          // not about yet goes along once, when the person moved to it.
+          const shown = along?.file ?? along?.doc;
+          const opened = first?.on.path ?? "";
+          const about =
+            !command &&
+            along &&
+            (picked ||
+              (told.current !== here &&
+                ((along.file && opened !== along.file) ||
+                  (!along.file && along.page && first?.on.page !== along.page && opened !== shown))));
           const message = (about && along ? aboutLines(along, picked) : "") + words;
           setPending(message);
           await call(repo, "POST", `${base}/messages`, { text: message });
@@ -136,8 +158,10 @@ export function AgentPanel({ repo }: { repo: string }) {
           const made = await annotate("ask", words, along ? anchorOf(along, picked) : (first?.on ?? {}), last?.id, agent);
           if (made.task) talkTo(repo, made.task);
         }
-        told.current = here;
-        pick(null);
+        if (!command) {
+          told.current = here;
+          pick(null);
+        }
         await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
       } catch (e) {
         setText((now) => now || was);
@@ -317,6 +341,23 @@ export function AgentPanel({ repo }: { repo: string }) {
 
       <form
         className="ag-box"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes(PATH_TYPE)) (e.preventDefault(), (e.dataTransfer.dropEffect = "copy"));
+        }}
+        onDrop={(e) => {
+          const path = e.dataTransfer.getData(PATH_TYPE);
+          if (!path) return;
+          e.preventDefault();
+          const el = box.current;
+          const at = el?.selectionStart ?? text.length;
+          const before = text.slice(0, at);
+          const mention = `${before && !/\s$/.test(before) ? " " : ""}@${path} `;
+          setText(before + mention + text.slice(at));
+          window.requestAnimationFrame(() => {
+            el?.focus();
+            el?.setSelectionRange(at + mention.length, at + mention.length);
+          });
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           submit();
@@ -330,6 +371,7 @@ export function AgentPanel({ repo }: { repo: string }) {
             </button>
           </div>
         )}
+        {composer.menu}
         {along && (
           <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
             <FileText />
@@ -347,12 +389,18 @@ export function AgentPanel({ repo }: { repo: string }) {
           disabled={!ready}
           aria-label="Message to the agent"
           placeholder={
-            !ready ? "Starting CodeNib…" : task ? "Follow up" : "Ask, or say what to change"
+            !ready
+              ? "Starting CodeNib…"
+              : task
+                ? "Follow up · @ for files, / for commands"
+                : "Ask, or say what to change · @ for files, / for commands"
           }
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => (setText(e.target.value), composer.track(e))}
+          onSelect={composer.track}
           onKeyDown={(e) => {
             // Enter also ends a word typed with an input method.
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (composer.onKey(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();
