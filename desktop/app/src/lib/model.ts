@@ -542,7 +542,7 @@ export interface MemoryAnswer {
   commits?: MemoryCommit[];
   more_commits?: number;
   /** How many recent commits the index covers. */
-  window?: number;
+  window?: number | null;
   /** The checkout is one of the repository's worktrees on this machine. */
   known?: boolean;
 }

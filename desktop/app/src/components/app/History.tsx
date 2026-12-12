@@ -151,8 +151,8 @@ export function FileHistory({
           <>
             {sessions.length === 0 && commits.length === 0 && (
               <p className="hist-note">
-                No agent session on this machine discussed this file, and none of the latest {ready.window ?? 0} commits
-                changed it.
+                No agent session on this machine discussed this file, and
+                {ready.window ? ` none of the latest ${ready.window} commits changed it.` : " no commit has changed it yet."}
               </p>
             )}
             <ul className="hist-list">
