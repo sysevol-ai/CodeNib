@@ -91,12 +91,8 @@
 
 /* ---------- sidebar ---------- */
 .app-sidebar {
-  border-right: var(--box) solid var(--box-color);
+  border-right: var(--box) solid var(--line);
   background: var(--well);
-}
-
-.dark .app-sidebar {
-  border-right-color: var(--line);
 }
 
 /* The sidebar's edge is a handle. It takes no room: a thin strip centred on
@@ -351,12 +347,8 @@
   justify-content: space-between;
   gap: 16px;
   padding: 0 14px 0 24px;
-  border-bottom: var(--frame) solid var(--frame-color);
+  border-bottom: var(--frame) solid var(--line);
   background: var(--sheet);
-}
-
-.dark .toolbar {
-  border-bottom-color: var(--line);
 }
 
 .crumbs {
@@ -659,15 +651,11 @@ mark.anchor.is-focus {
 }
 
 .code-card {
-  border: var(--box) solid var(--box-color);
+  border: var(--box) solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: var(--shadow-box);
   background: var(--code-bg);
-}
-
-.dark .code-card {
-  border-color: var(--line);
 }
 
 .code-lines {
@@ -714,18 +702,6 @@ mark.anchor.is-focus {
 .hljs,
 .file-editor,
 .outline-palette {
-  --hl-kw: #8a2be2;
-  --hl-fn: #1d4fd8;
-  --hl-str: #0f7b4a;
-  --hl-num: #b45309;
-  --hl-com: #7b8592;
-  --hl-type: #a3123b;
-  --hl-attr: #0e6e8a;
-}
-
-.dark .hljs,
-.dark .file-editor,
-.dark .outline-palette {
   --hl-kw: #c79bff;
   --hl-fn: #8ab4f8;
   --hl-str: #7fd3a3;
@@ -845,13 +821,9 @@ mark.anchor.is-focus {
 .cp-hop {
   fill: none;
   stroke: var(--ink);
-  stroke-width: 2;
+  stroke-width: 1.25;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-}
-
-.dark .cp-hop {
-  stroke-width: 1.25;
 }
 
 .cp-arrowhead {
@@ -896,12 +868,8 @@ mark.anchor.is-focus {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--ink);
   background: var(--sheet);
-}
-
-.dark .cp-dot {
-  border-width: 1.5px;
 }
 
 .call-path figcaption {
@@ -1132,16 +1100,10 @@ mark.anchor.is-focus {
 }
 
 .hunk {
-  border: var(--box) solid var(--box-color);
+  border: var(--box) solid var(--line);
   border-radius: var(--radius);
   background: var(--sheet);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
-}
-
-.dark .hunk {
-  border-color: var(--line);
-  box-shadow: none;
 }
 
 .hunk:focus-visible {
@@ -1560,15 +1522,11 @@ mark.anchor.is-focus {
 [data-sonner-toast] {
   font-family: var(--font-sans) !important;
   font-size: 13px !important;
-  border: var(--box) solid var(--box-color) !important;
+  border: var(--box) solid var(--line) !important;
   box-shadow: var(--shadow-box) !important;
   border-radius: var(--radius) !important;
   background: var(--raised) !important;
   color: var(--ink) !important;
-}
-
-.dark [data-sonner-toast] {
-  border-color: var(--line) !important;
 }
 
 [data-sonner-toast] [data-description] {

@@ -1,4 +1,4 @@
-// Open the built window in Chromium and WebKit, light and dark, against real
+// Open the built window in Chromium and WebKit against real
 // `codenib wiki` services, and check each screen: no page errors, no sideways
 // scroll, no clipped or overlapping text. Writes screenshots for a person to
 // look at.
@@ -17,7 +17,7 @@ const mock = readFileSync(path.join(here, "bridge-mock.js"), "utf8");
 const [out, reposJson, base = "http://127.0.0.1:8735"] = process.argv.slice(2);
 const repos = JSON.parse(reposJson);
 const engines = (process.env.ENGINES || "chromium,webkit").split(",");
-const schemes = (process.env.SCHEMES || "light,dark").split(",");
+const schemes = (process.env.SCHEMES || "dark").split(",");
 const steps = JSON.parse(process.env.STEPS || "null");
 
 async function audit(page, label) {

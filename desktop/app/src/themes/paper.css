@@ -91,7 +91,7 @@
   outline: none !important;
 }
 
-/* Floating surfaces read as cards: a 2px ink box and a 6px hard shadow in light. */
+/* Floating surfaces read as cards: a thin box and a soft shadow. */
 [data-slot="popover-content"],
 [data-slot="dropdown-menu-content"],
 [data-slot="context-menu-content"],
@@ -229,8 +229,8 @@
   background: var(--nib-soft);
 }
 
-/* An off switch in dark still reads as a control. */
-.dark [data-slot="switch"][data-state="unchecked"] {
+/* An off switch still reads as a control. */
+[data-slot="switch"][data-state="unchecked"] {
   background: var(--line);
   border-color: var(--muted-ink);
 }
