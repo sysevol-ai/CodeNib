@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Sequence
 
+from ._api import API_LEVEL
 from ._version import package_version
 from .parser_errors import ParserUnavailableError
 from .provider_routes import (
@@ -4022,6 +4023,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--version",
         action="version",
         version=f"%(prog)s {package_version()}",
+    )
+    parser.add_argument(
+        "--api-level",
+        action="version",
+        version=str(API_LEVEL),
+        help="print the API level the desktop app checks on a host, and exit",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

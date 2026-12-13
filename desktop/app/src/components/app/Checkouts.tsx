@@ -614,6 +614,7 @@ function hostState(h: HostView): { text: string; ok: boolean | null } {
   if (!h.probed) return { text: h.added ? "Not checked yet" : "In ~/.ssh/config", ok: null };
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
   if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
+  if (h.outdated) return { text: `${h.version} · older than this app, update it`, ok: false };
   const name = (id: string) => (id === "codex" ? "Codex" : "Claude Code");
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => name(a.id));
   const stale = h.agents.filter((a) => a.problem).map((a) => `${name(a.id)} needs an update`);
@@ -625,7 +626,7 @@ function hostState(h: HostView): { text: string; ok: boolean | null } {
 
 /** SSH hosts in the Accounts dialog: add, check, install CodeNib. */
 export function HostsSection() {
-  const { hosts, refreshHosts, probeHost } = useStore();
+  const { hosts, refreshHosts, probeHost, updateHost } = useStore();
   const [checking, setChecking] = useState<string | null>(null);
   const [command, setCommand] = useState<Record<string, string>>({});
   const [showAll, setShowAll] = useState(false);
@@ -695,24 +696,32 @@ export function HostsSection() {
                       {checking === h.alias ? "Checking…" : "Check"}
                     </Button>
                   )}
-                  {h.added && h.probed && h.reachable && !h.version && (
+                  {h.added && h.probed && h.reachable && (!h.version || h.outdated) && (
                     <Button
                       size="sm"
                       disabled={checking === h.alias}
+                      title={
+                        h.outdated
+                          ? `Install this app's CodeNib on ${h.alias} and start its repositories there again`
+                          : `Install this app's CodeNib on ${h.alias}`
+                      }
                       onClick={() => {
                         setChecking(h.alias);
-                        void backend
-                          .installCodenibOnHost(h.alias)
-                          .then((done) =>
-                            done.ok
-                              ? toast.success(`CodeNib is installed on ${h.alias}`)
-                              : toast.error(`CodeNib did not install on ${h.alias}`, { description: done.log }),
-                          )
+                        void updateHost(h.alias)
+                          .then((failed) => {
+                            if (failed) toast.error(`CodeNib did not install on ${h.alias}`, { description: failed });
+                          })
                           .catch((e) => toast.error(message(e)))
-                          .finally(() => void check(h.alias));
+                          .finally(() => setChecking(null));
                       }}
                     >
-                      {checking === h.alias ? "Installing…" : "Install CodeNib"}
+                      {checking === h.alias
+                        ? h.outdated
+                          ? "Updating…"
+                          : "Installing…"
+                        : h.outdated
+                          ? "Update CodeNib"
+                          : "Install CodeNib"}
                     </Button>
                   )}
                   {h.added && (
@@ -792,7 +801,7 @@ export function HostSide({
   setPath: (path: string) => void;
   disabled: boolean;
 }) {
-  const { hosts, refreshHosts, probeHost } = useStore();
+  const { hosts, refreshHosts, probeHost, updateHost } = useStore();
   useEffect(() => {
     void refreshHosts();
   }, [refreshHosts]);
@@ -808,10 +817,8 @@ export function HostSide({
     setInstalling(true);
     setInstallLog("");
     try {
-      const done = await backend.installCodenibOnHost(host);
-      if (done.ok) toast.success(`CodeNib is installed on ${host}`);
-      else setInstallLog(done.log || "The install stopped without saying why.");
-      await probeHost(host);
+      const failed = await updateHost(host);
+      if (failed) setInstallLog(failed);
     } catch (e) {
       setInstallLog(message(e));
     } finally {
@@ -869,14 +876,16 @@ export function HostSide({
         {state && (
           <span className="add-sub" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"}>
             {chosen && !chosen.probed ? "Connecting…" : state.text}
-            {chosen?.probed && chosen.reachable && !chosen.version && (
+            {chosen?.probed && chosen.reachable && (!chosen.version || chosen.outdated) && (
               <>
                 {" "}
                 <button type="button" className="sb-link" onClick={() => void install()} disabled={installing || disabled}>
                   {installing ? (
                     <>
-                      <LoaderCircle className="spin" /> Installing on {host}… (a few minutes)
+                      <LoaderCircle className="spin" /> {chosen.outdated ? "Updating" : "Installing"} on {host}… (a few minutes)
                     </>
+                  ) : chosen.outdated ? (
+                    `Update it on ${host}`
                   ) : (
                     `Install it on ${host}`
                   )}

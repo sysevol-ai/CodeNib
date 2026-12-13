@@ -81,6 +81,25 @@ def test_index_parser_accepts_exact_source_exclusions() -> None:
     assert args.clear_exclude_dirs is False
 
 
+def test_api_level_prints_alone_for_the_desktop_host_check(capsys) -> None:
+    from codenib._api import API_LEVEL
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli.build_parser().parse_args(["--api-level"])
+
+    assert exc_info.value.code == 0
+    assert capsys.readouterr().out == f"{API_LEVEL}\n"
+
+
+def test_api_level_matches_the_desktop_app() -> None:
+    from codenib._api import API_LEVEL
+
+    checkouts = (
+        Path(__file__).resolve().parents[1] / "desktop/src-tauri/src/checkouts.rs"
+    )
+    assert f"pub const CODENIB_API: u32 = {API_LEVEL};" in checkouts.read_text()
+
+
 def test_source_selection_flags_are_mutually_exclusive() -> None:
     with pytest.raises(SystemExit) as exc_info:
         cli.build_parser().parse_args(

@@ -6,6 +6,7 @@ import { markHistoryNav } from "./scrollMemory";
 import { toast } from "sonner";
 import {
   backend,
+  hostOf,
   isBusy,
   listen,
   message,
@@ -168,6 +169,10 @@ interface Store {
   hosts: HostView[];
   refreshHosts: () => Promise<void>;
   probeHost: (alias: string) => Promise<void>;
+  /** Install or update CodeNib on a host with the one this app carries, then
+   *  restart the repositories there on it. Resolves to the install's log when
+   *  it failed, else null. */
+  updateHost: (alias: string) => Promise<string | null>;
   /** The new-worktree dialog, when it is open: for which repository. */
   newWorktree: NewWorktree | null;
   setNewWorktree: (open: NewWorktree | null) => void;
@@ -848,6 +853,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRepos((all) => all.map((r) => (r.path === path ? started : r)));
   }, []);
 
+  const reposRef = useRef(repos);
+  reposRef.current = repos;
+  const updateHost = useCallback(
+    async (alias: string) => {
+      const done = await backend.installCodenibOnHost(alias);
+      await probeHost(alias);
+      if (!done.ok) return done.log || "The install stopped without saying why.";
+      // A service already running there keeps the old code: start the
+      // repositories on that host again, on the CodeNib just installed.
+      const there = reposRef.current.filter((r) => hostOf(r.path) === alias);
+      await Promise.all(there.map((r) => restart(r.path).catch(() => undefined)));
+      toast.success(`CodeNib on ${alias} is up to date`, {
+        description: there.length
+          ? `${there.length === 1 ? "Its repository" : `Its ${there.length} repositories`} started again on it.`
+          : undefined,
+      });
+      return null;
+    },
+    [probeHost, restart],
+  );
+
+  // A repository on a host whose CodeNib is older than this app fails in
+  // ways that do not say why ("Not Found" for files, no outline): check each
+  // such host once, and say so once, with the update a click away.
+  const warned = useRef(new Set<string>());
+  const remoteHosts = [...new Set(repos.map((r) => hostOf(r.path)).filter((a): a is string => !!a))].join(",");
+  useEffect(() => {
+    for (const alias of remoteHosts ? remoteHosts.split(",") : []) {
+      const h = hosts.find((x) => x.alias === alias);
+      if (!h?.probed) {
+        if (!warned.current.has(`probe:${alias}`)) {
+          warned.current.add(`probe:${alias}`);
+          void probeHost(alias);
+        }
+        continue;
+      }
+      if (!h.outdated || warned.current.has(alias)) continue;
+      warned.current.add(alias);
+      toast.warning(`CodeNib on ${alias} is older than this app`, {
+        description: "Files, outlines and history there may not open until it is updated.",
+        duration: Infinity,
+        action: {
+          label: "Update",
+          onClick: () =>
+            void toast.promise(
+              updateHost(alias).then((failed) => {
+                if (failed) throw new Error(failed);
+              }),
+              {
+                loading: `Updating CodeNib on ${alias}… (a few minutes)`,
+                success: () => `CodeNib on ${alias} is updated`,
+                error: (e) => ({ message: `CodeNib on ${alias} did not update`, description: message(e) }),
+              },
+            ),
+        },
+      });
+    }
+  }, [remoteHosts, hosts, probeHost, updateHost]);
+
   const store = useMemo<Store>(
     () => ({
       setup,
@@ -858,6 +922,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hosts,
       refreshHosts,
       probeHost,
+      updateHost,
       newWorktree,
       setNewWorktree,
       refreshRepos,
@@ -906,6 +971,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hosts,
       refreshHosts,
       probeHost,
+      updateHost,
       newWorktree,
       refreshRepos,
       repos,
