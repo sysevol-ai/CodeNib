@@ -26,7 +26,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 import { useSidebarWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { toggleAgent, useAgent } from "@/lib/agent";
+import { closeAgent, showAgent, toggleAgent, useAgent } from "@/lib/agent";
+import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
 import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
@@ -263,10 +264,10 @@ function Shell() {
   const agentOpen = useAgent().open;
   const mainRef = useRef<HTMLElement>(null);
   const findRoot = useCallback(() => mainRef.current, []);
-  const [sidebarHidden, setSidebarHidden] = useState(() => localStorage.getItem("codenib.sidebar-hidden") === "yes");
-  useEffect(() => {
-    localStorage.setItem("codenib.sidebar-hidden", sidebarHidden ? "yes" : "no");
-  }, [sidebarHidden]);
+  const sidebarShown = useSidebarShown();
+  // The task pane, from the keys and the menu: open or close it without
+  // taking the cursor there (⌘L is for asking).
+  const toggleTaskPane = useCallback(() => (agentOpen ? closeAgent() : showAgent()), [agentOpen]);
 
   // A key the window handled may reach the menu bar too; its menu event is
   // then the same action again (twice would undo a toggle), so it is skipped.
@@ -276,6 +277,15 @@ function Shell() {
       if (!(e.metaKey || e.ctrlKey)) return;
       keyAt.current = Date.now();
       const key = e.key.toLowerCase();
+      // ⌘\ the sidebar, ⌥⌘\ the task pane, ⇧⌘\ both (focus mode). By the
+      // key's place, since ⌥ and ⇧ change the character it types.
+      if (e.code === "Backslash") {
+        e.preventDefault();
+        if (e.shiftKey) toggleFocus();
+        else if (e.altKey) toggleTaskPane();
+        else toggleSidebar();
+        return;
+      }
       if (e.altKey && (key === "arrowdown" || key === "arrowup")) {
         // The next or previous task as the sidebar lists them, as Delta
         // steps between threads.
@@ -310,9 +320,6 @@ function Shell() {
       } else if (key === "i" && !e.shiftKey) {
         e.preventDefault();
         go({ kind: "inbox" });
-      } else if (key === "\\") {
-        e.preventDefault();
-        setSidebarHidden((h) => !h);
       } else if (key === "l" && !e.shiftKey && "repo" in view && view.kind !== "task") {
         e.preventDefault();
         toggleAgent();
@@ -336,12 +343,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward, view]);
-  useEffect(() => {
-    const toggle = () => setSidebarHidden((h) => !h);
-    window.addEventListener("codenib:toggle-sidebar", toggle);
-    return () => window.removeEventListener("codenib:toggle-sidebar", toggle);
-  }, []);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward, view, agentOpen, toggleTaskPane]);
 
   // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
   useEffect(() => {
@@ -357,7 +359,9 @@ function Shell() {
       else if (id === "inbox") go({ kind: "inbox" });
       else if (id === "go-back") goBack();
       else if (id === "go-forward") goForward();
-      else if (id === "toggle-sidebar") setSidebarHidden((h) => !h);
+      else if (id === "toggle-sidebar") toggleSidebar();
+      else if (id === "toggle-task-pane") toggleTaskPane();
+      else if (id === "focus-mode") toggleFocus();
       else if (id === "zoom-in" || id === "zoom-out" || id === "zoom-reset") {
         const level = stepZoom(id === "zoom-reset" ? 0 : id === "zoom-out" ? -1 : 1);
         toast(`Text size ${Math.round(level * 100)}%`, { id: "zoom", duration: 1200 });
@@ -378,7 +382,7 @@ function Shell() {
       gone = true;
       stop?.();
     };
-  }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen]);
+  }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen, agentOpen, toggleTaskPane]);
 
   // Fetch the repository's documents while idle, so opening one is instant.
   const { data, call } = useStore();
@@ -399,8 +403,12 @@ function Shell() {
 
   return (
     <div className="app-window">
-      <SidebarProvider className="window-body" style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}>
-        {!sidebarHidden && (
+      <SidebarProvider
+        className="window-body"
+        data-sidebar-shown={sidebarShown ? "yes" : "no"}
+        style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}
+      >
+        {sidebarShown && (
           <>
             <AppSidebar />
             <SidebarResizer {...sidebar} />

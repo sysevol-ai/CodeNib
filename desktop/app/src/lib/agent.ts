@@ -97,6 +97,13 @@ export function askAgent(text = "", picked?: Picked) {
   set({ open: true, seed: { n: state.seed.n + 1, text }, ...(picked ? { picked } : {}) });
 }
 
+/** Open the pane without moving the cursor into it. */
+export function showAgent() {
+  keep(OPEN, true);
+  // Clear the last ask, so the panel mounting again does not take focus.
+  set({ open: true, seed: { n: 0, text: "" } });
+}
+
 export function closeAgent() {
   keep(OPEN, false);
   set({ open: false });
@@ -169,4 +176,9 @@ export function splitAbout(text: string): { about: string; words: string } {
   const m = /^((?:> .*\n|>\n)+)\n([\s\S]*)$/.exec(text);
   if (!m) return { about: "", words: text };
   return { about: m[1].split("\n")[0].replace(/^> /, ""), words: m[2] };
+}
+
+/** Whether the pane is open now, outside React. */
+export function isAgentOpen(): boolean {
+  return state.open;
 }

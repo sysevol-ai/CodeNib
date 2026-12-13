@@ -20,7 +20,7 @@ const CHUNK = 100;
 const LAZY_FROM = 1000;
 /** The blocks at the top are made at once, so the file shows straight away. */
 const EAGER_BLOCKS = 5;
-const ROW_PX = 20;
+const ROW_PX = 22;
 /** A long file shown in a scroll area keeps only the rows near the screen,
  *  in blocks of this many, as a native editor draws only what is visible:
  *  scrolling makes a few small blocks at a time, and the page never holds
