@@ -1,9 +1,11 @@
-import { Children, isValidElement, lazy, Suspense, useMemo, type ReactNode } from "react";
+import { Children, isValidElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
+import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
-import type { Page } from "@/lib/model";
+import { isDocPage, type Page } from "@/lib/model";
+import { withPlace } from "@/lib/places";
 import { SourceMark } from "./SourceMark";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
@@ -140,11 +142,66 @@ function citedCode(
   return null;
 }
 
+const CITE = /\[([ER]\d+)\]\(#evidence-\1\)/;
+const CITE_RUN = /\[([ER]\d+)\]\(#evidence-\1\)(?:[ \t]*\[([ER]\d+)\]\(#evidence-\2\)){2,}/g;
+
+/** A run of three or more citations keeps its first chip and says how many
+ *  more: five chips after every sentence buried the words. */
+export function compactCitations(text: string): string {
+  return text.replace(CITE_RUN, (run) => {
+    const ids = [...run.matchAll(new RegExp(CITE.source, "g"))].map((m) => m[1]);
+    const unique = ids.filter((id, i) => ids.indexOf(id) === i);
+    if (unique.length < 3) return unique.map((id) => `[${id}](#evidence-${id})`).join(" ");
+    const [first, ...rest] = unique;
+    return `[${first}](#evidence-${first}) [+${rest.length}](#evidence-more-${rest.join(",")})`;
+  });
+}
+
+/** Pictures read from a checkout, as data URLs, kept for the session. */
+const pictures = new Map<string, Promise<string>>();
+
+/** A picture of the repository (a ``?img=`` link from the Wiki), read
+ *  through the app, in its dark version on a dark window when it has one. */
+function RepoImage({ repo, src, alt, at }: { repo: string; src: string; alt: string; at: string }) {
+  const { data, call } = useStore();
+  const d = data[repo];
+  const query = new URLSearchParams(src.slice(1));
+  const dark = document.documentElement.classList.contains("dark");
+  const path = (dark && query.get("dark")) || query.get("img") || "";
+  const width = Number(query.get("w")) || undefined;
+  const height = Number(query.get("h")) || undefined;
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const api = repoPath(d, withPlace(`/files/image?path=${encodeURIComponent(path)}`, at));
+  useEffect(() => {
+    if (!api || !path) return;
+    const key = `${repo}\0${at}\0${path}`;
+    let made = pictures.get(key);
+    if (!made) {
+      made = call<{ type: string; data: string }>(repo, "GET", api).then((r) => `data:${r.type};base64,${r.data}`);
+      pictures.set(key, made);
+      made.catch(() => pictures.delete(key));
+    }
+    let live = true;
+    made.then((u) => live && setUrl(u)).catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+    // The path names the picture; the API path only changes with the service.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repo, at, path, !!api]);
+  if (failed || !path) return alt ? <span className="md-img-alt">{alt}</span> : null;
+  if (!url)
+    return <span className="md-img is-loading" style={{ width: width ?? 160, height: height ?? 90 }} aria-label={alt} />;
+  return <img className="md-img" src={url} alt={alt} width={width} height={height} />;
+}
+
 export function Markdown({
   text,
   onPage,
   repo,
   evidence,
+  at = "",
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -152,6 +209,8 @@ export function Markdown({
   /** With the page's evidence, citations open the code they name. */
   repo?: string;
   evidence?: Page["evidence"];
+  /** The worktree or branch its pictures are read from. */
+  at?: string;
 }) {
   // One map for the life of these props: a new map each render would make
   // react-markdown remount every link, closing a citation's open code.
@@ -159,6 +218,18 @@ export function Markdown({
     h1: ({ children }) => <h2>{children}</h2>,
     a: ({ href, children }) => {
       const target = href ?? "";
+      const more = /^#evidence-more-([ER\d,]+)$/.exec(target)?.[1];
+      if (more) {
+        const names = more
+          .split(",")
+          .map((id) => citedCode(evidence, id)?.what ?? id)
+          .join(", ");
+        return (
+          <span className="cite cite-more" title={`Also from ${names}`}>
+            {children}
+          </span>
+        );
+      }
       const cited = /^#evidence-([ER]\d+)$/.exec(target)?.[1];
       if (cited) {
         const code = repo ? citedCode(evidence, cited) : null;
@@ -176,6 +247,8 @@ export function Markdown({
         );
       }
       const page = /^\?p=([^&#]+)/.exec(target)?.[1];
+      // A link to a page only the online Wiki has says its words here.
+      if (page && !isDocPage(decodeURIComponent(page))) return <>{children}</>;
       if (page && onPage) {
         return (
           <a
@@ -206,8 +279,14 @@ export function Markdown({
       }
       return <span className="md-link-dead">{children}</span>;
     },
-    // Remote images would leave the machine; the Wiki shows their words.
-    img: ({ alt }) => (alt ? <span className="md-img-alt">{alt}</span> : null),
+    // A picture of the repository shows; a remote one would leave the
+    // machine, so the Wiki shows its words.
+    img: ({ src, alt }) =>
+      repo && src?.startsWith("?img=") ? (
+        <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />
+      ) : alt ? (
+        <span className="md-img-alt">{alt}</span>
+      ) : null,
     pre: ({ children }) => {
       const code = Children.toArray(children).find(isValidElement);
       const lang = fenceLanguage(code);
@@ -226,10 +305,10 @@ export function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [onPage, repo, evidence]);
+  }), [onPage, repo, evidence, at]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-      {text}
+      {compactCitations(text)}
     </ReactMarkdown>
   );
 }

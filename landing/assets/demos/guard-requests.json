@@ -1,0 +1,132 @@
+{
+  "about": "The homepage's guard figure. A real change to Requests and the guard's report on it; the figure in landing/index.html must match this file (test/test_landing_guard_figure.py).",
+  "repository": "psf/requests",
+  "tag": "v2.32.5",
+  "commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+  "codenib": "0.2.6 from PyPI, codenib guard install --agent claude, then the Stop hook on this diff",
+  "change": {
+    "symbol": "requests/sessions.py:SessionRedirectMixin.should_strip_auth",
+    "file": "src/requests/sessions.py",
+    "line": 127,
+    "changed_line": 133,
+    "deleted_lines": 12,
+    "summary": "the case that keeps credentials on an http to https redirect",
+    "diff": "diff --git a/src/requests/sessions.py b/src/requests/sessions.py\nindex 731550de..a097b205 100644\n--- a/src/requests/sessions.py\n+++ b/src/requests/sessions.py\n@@ -130,18 +130,6 @@ class SessionRedirectMixin:\n         new_parsed = urlparse(new_url)\n         if old_parsed.hostname != new_parsed.hostname:\n             return True\n-        # Special case: allow http -> https redirect when using the standard\n-        # ports. This isn't specified by RFC 7235, but is kept to avoid\n-        # breaking backwards compatibility with older versions of requests\n-        # that allowed any redirects on the same host.\n-        if (\n-            old_parsed.scheme == \"http\"\n-            and old_parsed.port in (80, None)\n-            and new_parsed.scheme == \"https\"\n-            and new_parsed.port in (443, None)\n-        ):\n-            return False\n-\n         # Handle default port usage corresponding to scheme.\n         changed_port = old_parsed.port != new_parsed.port\n         changed_scheme = old_parsed.scheme != new_parsed.scheme\n"
+  },
+  "guard": {
+    "depth": 3,
+    "total_tests": 338,
+    "tests": [
+      {
+        "test": "tests/test_requests.py::TestRequests::test_should_strip_auth_default_port",
+        "depth": 1,
+        "path": [
+          "TestRequests.test_should_strip_auth_default_port",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_should_strip_auth_host_change",
+        "depth": 1,
+        "path": [
+          "TestRequests.test_should_strip_auth_host_change",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_should_strip_auth_http_downgrade",
+        "depth": 1,
+        "path": [
+          "TestRequests.test_should_strip_auth_http_downgrade",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_should_strip_auth_https_upgrade",
+        "depth": 1,
+        "path": [
+          "TestRequests.test_should_strip_auth_https_upgrade",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_should_strip_auth_port_change",
+        "depth": 1,
+        "path": [
+          "TestRequests.test_should_strip_auth_port_change",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_cookielib_cookiejar_on_redirect",
+        "depth": 3,
+        "path": [
+          "TestRequests.test_cookielib_cookiejar_on_redirect",
+          "SessionRedirectMixin.resolve_redirects",
+          "SessionRedirectMixin.rebuild_auth",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_header_and_body_removal_on_redirect",
+        "depth": 3,
+        "path": [
+          "TestRequests.test_header_and_body_removal_on_redirect",
+          "SessionRedirectMixin.resolve_redirects",
+          "SessionRedirectMixin.rebuild_auth",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_manual_redirect_with_partial_body_read",
+        "depth": 3,
+        "path": [
+          "TestRequests.test_manual_redirect_with_partial_body_read",
+          "SessionRedirectMixin.resolve_redirects",
+          "SessionRedirectMixin.rebuild_auth",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::TestRequests::test_transfer_enc_removal_on_redirect",
+        "depth": 3,
+        "path": [
+          "TestRequests.test_transfer_enc_removal_on_redirect",
+          "SessionRedirectMixin.resolve_redirects",
+          "SessionRedirectMixin.rebuild_auth",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      },
+      {
+        "test": "tests/test_requests.py::test_requests_are_updated_each_time",
+        "depth": 3,
+        "path": [
+          "test_requests_are_updated_each_time",
+          "SessionRedirectMixin.resolve_redirects",
+          "SessionRedirectMixin.rebuild_auth",
+          "SessionRedirectMixin.should_strip_auth"
+        ]
+      }
+    ]
+  },
+  "run": {
+    "listed": {
+      "command": "python -m pytest tests/test_requests.py::TestRequests::test_should_strip_auth_default_port tests/test_requests.py::TestRequests::test_should_strip_auth_host_change tests/test_requests.py::TestRequests::test_should_strip_auth_http_downgrade tests/test_requests.py::TestRequests::test_should_strip_auth_https_upgrade tests/test_requests.py::TestRequests::test_should_strip_auth_port_change tests/test_requests.py::TestRequests::test_cookielib_cookiejar_on_redirect tests/test_requests.py::TestRequests::test_header_and_body_removal_on_redirect tests/test_requests.py::TestRequests::test_manual_redirect_with_partial_body_read tests/test_requests.py::TestRequests::test_transfer_enc_removal_on_redirect tests/test_requests.py::test_requests_are_updated_each_time",
+      "seconds": 0.68,
+      "failed": [
+        "tests/test_requests.py::TestRequests::test_should_strip_auth_https_upgrade"
+      ],
+      "passed": 12
+    },
+    "full_suite": {
+      "command": "python -m pytest tests",
+      "seconds": 77.08,
+      "failed": [
+        "tests/test_requests.py::TestRequests::test_should_strip_auth_https_upgrade"
+      ],
+      "passed": 594,
+      "skipped": 15,
+      "xfailed": 1
+    }
+  }
+}

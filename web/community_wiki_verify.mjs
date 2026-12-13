@@ -333,11 +333,6 @@ try {
       path: `${output}/${mobile ? "mobile" : "desktop"}-browse.png`,
       fullPage: true,
     });
-    await page.getByRole("button", { name: "Toggle color theme" }).click();
-    await page.screenshot({
-      path: `${output}/${mobile ? "mobile" : "desktop"}-browse-dark.png`,
-      fullPage: true,
-    });
     const recipient = await browser.newContext({
       viewport: mobile
         ? { width: 390, height: 844 }

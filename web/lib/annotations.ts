@@ -8,7 +8,7 @@
 import { API_BASE } from "./api";
 
 export type HumanKind = "question" | "change" | "note";
-export type AnnotationKind = HumanKind | "answer" | "summary";
+export type AnnotationKind = HumanKind | "request" | "answer" | "summary";
 export type AnnotationStatus =
   | "draft"
   | "open"
@@ -80,7 +80,8 @@ export interface AgentTask {
     accepted?: string[];
     rejected?: string[];
     files?: { path: string; added: number; deleted: number }[];
-    pages?: { id: string; title?: string; files?: string[] }[];
+    /** Pages the change reaches; `builds`: planned files of a design it wrote. */
+    pages?: { id: string; title?: string; files?: string[]; builds?: string[] }[];
   };
   usage: TaskUsage;
   progress: string;

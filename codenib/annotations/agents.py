@@ -8,9 +8,16 @@ annotations and their context, so nothing depends on the agent choosing to
 call a tool. The agent returns its results as structured output checked
 against a JSON schema.
 
-Claude Code runs in restricted mode: no shell, no web, no MCP servers, only
-the file tools. A question gets Read, Grep and Glob; a change adds Edit and
-Write, and runs in a worktree of its own.
+Claude Code runs in restricted mode: no MCP servers and no settings of the
+person's own. A question gets Read, Grep and Glob. A change adds Edit, Write
+and the shell, and runs in a worktree of its own in Claude Code's ``auto``
+permission mode: it can run the tests and other commands, as in a terminal,
+while Claude Code's own checks refuse what is risky, since nobody is there to
+approve a prompt. ``CODENIB_TASK_SHELL=0`` takes the shell away again (with
+``acceptEdits``); ``CODENIB_TASK_PERMISSION_MODE`` picks another mode.
+
+A running agent can be stopped (``stop_agent``); what it changed so far stays
+in its worktree, and a follow-up message continues its session.
 
 The agent's output streams (Claude Code ``--output-format stream-json``,
 Codex ``exec --json``): each record is turned into an event as it arrives
@@ -25,6 +32,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +48,108 @@ log = logging.getLogger(__name__)
 
 READ_TOOLS = "Read,Grep,Glob"
 EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
+#: A change in the person's own worktree may also run commands.
+CODE_TOOLS = EDIT_TOOLS + ",Bash"
+#: The error of a run the person stopped.
+STOPPED = "stopped by you"
+
+
+def _flag(name: str, default: str) -> str:
+    return os.environ.get(name, default).strip().lower()
+
+
+def task_shell() -> bool:
+    """Whether a change's agent may run commands in its worktree."""
+
+    return _flag("CODENIB_TASK_SHELL", "1") not in ("0", "false", "no", "off")
+
+
+#: Added to the instructions of a change's first turn in plan-first mode.
+PLAN_FIRST = (
+    "Plan first: do not change any file in this turn. Read what you need, "
+    "then reply with a short, numbered plan of the change: the files and "
+    "what you would do in each. The person reads it and tells you to go "
+    "ahead, or what to do differently, in their next message."
+)
+
+
+def task_permission_mode() -> str:
+    explicit = os.environ.get("CODENIB_TASK_PERMISSION_MODE", "").strip()
+    return explicit or ("auto" if task_shell() else "acceptEdits")
+
+
+#: Claude Code events that carry the parallel-agent board (``codenib work``).
+_WORK_HOOKS = {
+    "SessionStart": ("session-start", None),
+    "UserPromptSubmit": ("prompt", None),
+    "PreToolUse": ("pre-edit", "Edit|Write|MultiEdit"),
+    "PostToolUse": ("post-tool", "Bash|Edit|Write|MultiEdit|Read|Grep|Glob"),
+    "Stop": ("stop", None),
+}
+
+
+def work_hooks_settings() -> Optional[str]:
+    """``--settings`` JSON that runs ``codenib work``'s hooks; None when off.
+
+    A change then sees what agents in the repository's other worktrees, and
+    on peer machines, are changing, gets their notes, and is seen by them,
+    as a Claude Code session with the CodeNib plugin is.
+    ``CODENIB_TASK_WORK_HOOKS=0`` leaves them out.
+    """
+
+    if os.environ.get("CODENIB_TASK_WORK_HOOKS", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return None
+    import shlex
+    import sys
+
+    from ..memory.hooks import READ_ONLY_ENV
+
+    # The Wiki keeps the repository's memory index; building one for each
+    # task's worktree would hold up every tool call until the hook gave up.
+    # The hook runs in the worktree: PYTHONSAFEPATH keeps the modules there
+    # (CodeNib's own source, when that is the repository) out of its way.
+    prefix = ["env", f"{READ_ONLY_ENV}=1", "PYTHONSAFEPATH=1"]
+    path = os.environ.get("PYTHONPATH")
+    if path:
+        prefix.append(f"PYTHONPATH={path}")
+    prefix += [sys.executable, "-m", "codenib", "work", "hook"]
+    hooks: Dict[str, Any] = {}
+    for name, (event, matcher) in _WORK_HOOKS.items():
+        command = shlex.join(prefix + [event, "--agent", "claude"])
+        entry: Dict[str, Any] = {
+            "hooks": [{"type": "command", "command": command, "timeout": 30}]
+        }
+        if matcher:
+            entry["matcher"] = matcher
+        hooks[name] = [entry]
+    return json.dumps({"hooks": hooks}, separators=(",", ":"))
+
+
+# Agents running now, by working directory: a change has a worktree of its own.
+_LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+def stop_agent(cwd: Path | str) -> bool:
+    """Stop the agent running in ``cwd``; whether one was running."""
+
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        live = _LIVE_RUNS.get(key)
+    if live is None:
+        return False
+    process, stopped = live
+    stopped.set()
+    if process.poll() is None:
+        process.kill()
+    return True
+
+
 DEFAULT_TIMEOUT_SECONDS = 900.0
 _SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
 
@@ -199,7 +309,8 @@ def _stream(
     """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
-    installed) or ``"timeout"`` (killed after ``timeout`` seconds).
+    installed), ``"timeout"`` (killed after ``timeout`` seconds) or
+    ``"stopped"`` (killed by ``stop_agent``).
     """
 
     try:
@@ -217,6 +328,10 @@ def _stream(
     except FileNotFoundError:
         return None, "", "", "missing"
     timed_out = threading.Event()
+    stopped = threading.Event()
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        _LIVE_RUNS[key] = (process, stopped)
 
     def kill() -> None:
         timed_out.set()
@@ -258,17 +373,20 @@ def _stream(
         process.wait()
     finally:
         timer.cancel()
+        with _LIVE_LOCK:
+            if _LIVE_RUNS.get(key, (None,))[0] is process:
+                del _LIVE_RUNS[key]
         if process.poll() is None:
             process.kill()
             process.wait()
         for helper in helpers:
             helper.join(timeout=5)
-    return (
-        process.returncode,
-        "".join(lines),
-        "".join(errors),
-        "timeout" if timed_out.is_set() else "",
-    )
+    failure = ""
+    if stopped.is_set():
+        failure = "stopped"
+    elif timed_out.is_set():
+        failure = "timeout"
+    return (process.returncode, "".join(lines), "".join(errors), failure)
 
 
 def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
@@ -280,6 +398,10 @@ def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
     return attempt
 
 
+#: ``session`` of ``new:<uuid>`` starts a saved session with that id.
+NEW_SESSION = "new:"
+
+
 def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
     """Claude Code's session flags, and the id a new session will have.
 
@@ -288,6 +410,11 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
 
     if session is None:
         return ["--no-session-persistence"], ""
+    if session.startswith(NEW_SESSION):
+        # A new session whose id the caller chose, so it can be resumed even
+        # when this process does not live to record it.
+        fresh = session[len(NEW_SESSION) :]
+        return ["--session-id", fresh], fresh
     if session:
         return ["--resume", session], session
     fresh = str(uuid.uuid4())
@@ -339,7 +466,10 @@ class _ProcessAgent:
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         env.update(
             self._extra_env(
-                system=system, schema=schema, session=session_id, resume=bool(session)
+                system=system,
+                schema=schema,
+                session=session_id,
+                resume=bool(session) and not session.startswith(NEW_SESSION),
             )
         )
         stream = ClaudeStream()
@@ -368,6 +498,8 @@ class _ProcessAgent:
         # A session exists once the agent printed anything; a run that never
         # started leaves none to resume.
         kept = (stream.session or session_id) if session is not None and seen[0] else ""
+        if failure == "stopped":
+            return AgentRun(None, error=STOPPED, session=kept)
         if failure == "timeout":
             return AgentRun(
                 None,
@@ -400,17 +532,25 @@ class ClaudeCode(_ProcessAgent):
         executable: str = "claude",
         *,
         model: Optional[str] = None,
+        effort: Optional[str] = None,
+        plan: bool = False,
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.executable = executable
         self.model = model
+        self.effort = effort
+        self.plan = plan
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
     ) -> List[str]:
+        if self.plan:
+            # Plan first: this turn may only read; the plan is its answer.
+            edit = False
+            system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
         # stream-json needs --verbose with -p; the final ``result`` record
         # still carries ``structured_output`` when --json-schema is given.
         argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
@@ -419,7 +559,7 @@ class ClaudeCode(_ProcessAgent):
         argv += [
             "--restricted",
             "--tools",
-            EDIT_TOOLS if edit else READ_TOOLS,
+            (CODE_TOOLS if task_shell() else EDIT_TOOLS) if edit else READ_TOOLS,
             "--strict-mcp-config",
             "--permission-prompts",
             "none",
@@ -427,9 +567,14 @@ class ClaudeCode(_ProcessAgent):
             system,
         ]
         if edit:
-            argv += ["--permission-mode", "acceptEdits"]
+            argv += ["--permission-mode", task_permission_mode()]
+            settings = work_hooks_settings()
+            if settings:
+                argv += ["--settings", settings]
         if self.model:
             argv += ["--model", self.model]
+        if self.effort:
+            argv += ["--effort", self.effort]
         if self.max_budget_usd:
             argv += ["--max-budget-usd", str(self.max_budget_usd)]
         return argv
@@ -499,9 +644,13 @@ class Codex:
         self,
         *,
         model: Optional[str] = None,
+        effort: Optional[str] = None,
+        plan: bool = False,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         self.model = model
+        self.effort = effort
+        self.plan = plan
         self.timeout = timeout
 
     def run(
@@ -524,7 +673,14 @@ class Codex:
             strict_schema,
         )
 
+        if self.plan:
+            # Plan first: this turn may only read; the plan is its answer.
+            edit = False
+            system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
         attempt = _write_prompt(log_dir, system, prompt)
+        if session and session.startswith(NEW_SESSION):
+            # Codex names its own threads; the id is known once it starts.
+            session = ""
         command = executable()
         sandbox = "workspace-write" if edit else "read-only"
         env = agent_env()
@@ -582,6 +738,8 @@ class Codex:
                 argv += ["--output-schema", str(schema_file)]
             if self.model:
                 argv += ["--model", self.model]
+            if self.effort:
+                argv += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
             if session:
                 argv.append(session)
             argv.append("-")
@@ -602,6 +760,8 @@ class Codex:
         if stderr:
             (log_dir / f"stderr-{attempt}.txt").write_text(stderr, encoding="utf-8")
         kept = (stream.session or session or "") if session is not None else ""
+        if failure == "stopped":
+            return AgentRun(None, error=STOPPED, session=kept)
         if failure == "timeout":
             return AgentRun(
                 None,
@@ -708,20 +868,48 @@ def detect_agents() -> List[Dict[str, Any]]:
 AGENTS = ("claude-code", "codex")
 
 
-def agent_for(name: str = "claude-code") -> Agent:
+#: A model name as an agent's ``--model`` takes it: an alias or a full id.
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
+
+
+#: The effort each agent takes: Claude Code's ``--effort`` levels, Codex's
+#: ``model_reasoning_effort``.
+EFFORTS: Dict[str, Tuple[str, ...]] = {
+    "claude-code": ("low", "medium", "high", "xhigh", "max"),
+    "codex": ("low", "medium", "high"),
+}
+
+
+def agent_for(
+    name: str = "claude-code", model: str = "", effort: str = "", plan: bool = False
+) -> Agent:
+    """The agent a task runs with; ``model`` and ``effort`` (chosen for the
+    task) win over the service's ``CODENIB_TASK_MODEL`` setting. With
+    ``plan``, it only plans: it reads, and changes nothing."""
+
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
         import shlex
 
         return CommandAgent(shlex.split(command), name="command")
-    model = os.environ.get("CODENIB_TASK_MODEL") or None
+    if model and not MODEL_NAME.match(model):
+        raise ValueError(f"not a model name: {model!r}")
+    if effort and effort not in EFFORTS.get(name, ()):
+        raise ValueError(f"{name} takes no effort {effort!r}")
     if name == "codex":
-        return Codex(model=os.environ.get("CODENIB_TASK_CODEX_MODEL") or None)
+        return Codex(
+            model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None,
+            effort=effort or None,
+            plan=plan,
+        )
+    model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
         raise ValueError(f"no adapter for agent {name!r}")
     budget = os.environ.get("CODENIB_TASK_MAX_BUDGET_USD")
     return ClaudeCode(
         os.environ.get("CODENIB_CLAUDE_EXECUTABLE") or "claude",
-        model=model,
+        model=model or None,
+        effort=effort or None,
+        plan=plan,
         max_budget_usd=float(budget) if budget else None,
     )

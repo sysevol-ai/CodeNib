@@ -103,7 +103,7 @@ export function SourceMark({
           aria-label={`Show the code at ${file}:${start}`}
           title={title ?? `${file}:${start}`}
         >
-          {text}
+          <bdi>{text}</bdi>
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={8} collisionPadding={16} className="src-pop">

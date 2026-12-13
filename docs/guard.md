@@ -17,9 +17,9 @@ If the change reaches tests, the agent gets the list and the command that runs
 them, and keeps working.
 
 !!! note "Preview"
-    The guard is a preview in CodeNib 0.2.6. It is measured on Python; Go, Rust,
-    JavaScript and TypeScript are covered with the limits listed under
-    [Languages](#languages). It lists
+    The guard is a preview. It is measured on Python, which CodeNib 0.2.6
+    guards; Go, Rust, JavaScript and TypeScript come in the next release, with
+    the limits listed under [Languages](#languages). It lists
     tests a change can reach; it has not been shown to reduce the regressions
     agents introduce. See [How well it works](#how-well-it-works).
 
@@ -56,16 +56,23 @@ second for a small project to a few minutes for one the size of Django.
 
 ## Add it to your agent
 
-The guard ships in CodeNib 0.2.6. Until 0.2.6 is available from PyPI, install
-CodeNib from source; building it needs Python 3.10 or newer, Git and Node.js 20
-or newer:
+Install CodeNib from PyPI, then add the guard in your repository. It needs
+Python 3.10 or newer and Git:
+
+```bash
+python -m pip install "codenib[graph]"
+cd /path/to/repository
+codenib guard install --agent claude      # or --agent codex, or --agent all
+```
+
+CodeNib 0.2.6 on PyPI guards Python. Go, Rust, JavaScript and TypeScript come
+in the next release; until then, install from source, which also needs Node.js
+20 or newer:
 
 ```bash
 git clone https://github.com/sysevol-ai/CodeNib && cd CodeNib
 (cd web && npm ci && npm run build)
 python -m pip install ".[graph]"
-cd /path/to/repository
-codenib guard install --agent claude      # or --agent codex, or --agent all
 ```
 
 The installer adds two hooks and builds the graph of the current commit:

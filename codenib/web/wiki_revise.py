@@ -44,7 +44,11 @@ SYSTEM = (
     "to the code you are shown; never invent behaviour, names or files. Keep "
     "every citation link such as [E1](#evidence-E1) that still supports a "
     "sentence, and do not add citation ids that are not in the paragraph. "
-    "Plain, concrete sentences; Markdown inline code for names."
+    "Keep links to other pages of the Wiki, and link a page you mention as "
+    "[Title](?p=id) when it is in the list of pages you are given. When the "
+    "passage is a section (a heading and what is under it), return the whole "
+    "section, heading included. Plain, concrete sentences; Markdown inline "
+    "code for names."
 )
 
 SCHEMA: Dict[str, Any] = {
@@ -71,7 +75,7 @@ class ReviseIn(BaseModel):
 
 
 _FENCE = re.compile(r"\A\s*(```|~~~)")
-_HEADING = re.compile(r"\A\s*#{1,6}\s")
+_HEADING_LINE = re.compile(r"\A\s*#{1,6}\s")
 
 
 def _words(text: str, spaced: bool = True) -> str:
@@ -118,7 +122,7 @@ def _blocks(markdown: str) -> List[str]:
             current.append(line)
         elif not line.strip():
             flush()
-        elif _HEADING.match(line):
+        elif _HEADING_LINE.match(line):
             flush()
             current.append(line)
             flush()
@@ -128,9 +132,34 @@ def _blocks(markdown: str) -> List[str]:
     return blocks
 
 
+_HEADING = re.compile(r"(#{1,6})\s")
+
+
+def _section(markdown: str, heading: str, level: int) -> str:
+    """The heading and everything under it, up to the next heading of the
+    same or a higher level (a ``#`` line inside a code fence is not one)."""
+
+    start = markdown.find(heading)
+    if start < 0:
+        return heading
+    offset = start + len(heading)
+    fenced = False
+    for line in markdown[offset:].splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            match = _HEADING.match(line)
+            if match and len(match.group(1)) <= level:
+                break
+        offset += len(line)
+    return markdown[start:offset].strip("\n")
+
+
 def paragraph_with(markdown: str, quote: str) -> Optional[str]:
     """The block (a paragraph, a heading or a fenced code block) holding the
-    quote, exactly as the page's Markdown has it."""
+    quote, exactly as the page's Markdown has it; for a heading, its whole
+    section, which is what a comment on a heading is about (replacing the
+    heading alone would leave the old section under the new one)."""
 
     blocks = _blocks(markdown)
     # Word breaks first, so "A sync" is not found in an earlier "async"; then
@@ -141,6 +170,9 @@ def paragraph_with(markdown: str, quote: str) -> Optional[str]:
             return None
         for block in blocks:
             if want in _words(block, spaced):
+                heading = _HEADING.match(block)
+                if heading and "\n" not in block:
+                    return _section(markdown, block, len(heading.group(1)))
                 return block
     return None
 
@@ -246,7 +278,21 @@ def _complete(agent: str, prompt: str) -> Dict[str, Any]:
     return structured
 
 
-def _work(repo: Path, page: Dict[str, Any], proposal: Dict[str, Any]) -> None:
+def _page_list(pages: List[Dict[str, Any]], current: str) -> str:
+    lines = [
+        f"- [{p.get('title') or p['id']}](?p={p['id']})"
+        for p in pages
+        if isinstance(p, dict) and p.get("id") and p.get("id") != current
+    ]
+    return "\n".join(lines[:60]) or "(none)"
+
+
+def _work(
+    repo: Path,
+    page: Dict[str, Any],
+    proposal: Dict[str, Any],
+    pages: Optional[List[Dict[str, Any]]] = None,
+) -> None:
     code = _cited_code(repo, page, proposal["original"]) or "(none)"
     title = page.get("title") or proposal["page"]
     prompt = (
@@ -254,6 +300,7 @@ def _work(repo: Path, page: Dict[str, Any], proposal: Dict[str, Any]) -> None:
         f"Paragraph:\n{proposal['original']}\n\n"
         f"The reader commented on {proposal['quote']!r}:\n{proposal['comment']}\n\n"
         f"Code the paragraph cites:\n{code}\n\n"
+        f"The Wiki's other pages:\n{_page_list(pages or [], proposal['page'])}\n\n"
         "Rewrite the paragraph to answer the comment."
         + (
             " It is a fenced code block: return it as one, fences included."
@@ -304,8 +351,12 @@ async def propose(repo_id: str, body: ReviseIn, request: Request) -> dict:
         "created": time.time(),
     }
     _save(repo, proposal)
+    try:
+        pages = local._access.pages(repo_id) if local._access else []
+    except Exception:  # noqa: BLE001 - the rewrite goes on without the list
+        pages = []
     threading.Thread(
-        target=_work, args=(repo, page, dict(proposal)), daemon=True
+        target=_work, args=(repo, page, dict(proposal), pages), daemon=True
     ).start()
     return proposal
 

@@ -6,8 +6,9 @@
 Writes ``thread-context.svg`` and ``thread-context-narrow.svg`` to
 ``landing/assets/blogs/``: an agent reading a GitHub thread piece by piece,
 beside the one context ``codenib threads`` prepares, and the measured input
-tokens. The bars on the left are a sketch of the mechanism, not measurements;
-the figures in the bottom band are copied from ``docs/threads.md``.
+tokens. The bars on the left are the recorded run of
+``landing/assets/demos/thread-caddy-8024.json``; the figures in the bottom band
+are copied from ``docs/threads.md``.
 
 Uses the drawing helpers of ``render_contextbench_blog_figures.py`` and needs
 the same fontTools with WOFF2 support. The wide SVG is also the article's
@@ -22,6 +23,7 @@ sharing image::
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 from pathlib import Path
 
@@ -39,13 +41,35 @@ from render_contextbench_blog_figures import (
     scaled,
 )
 
-TITLE = "One read of a GitHub thread instead of a tool call per piece"
+# One real takeover, as the homepage's thread figure shows it.
+RECORD = json.loads(
+    (ROOT / "landing/assets/demos/thread-caddy-8024.json").read_text(encoding="utf-8")
+)
+TURNS = RECORD["gh"]["turns"]
+# What each turn added, from the calls in the record.
+ADDED = [
+    "The task",
+    "The pull request",
+    "Threads, logs, code",
+    "The threads again",
+    "A failed log, code",
+    "The log again",
+    "Code",
+]
+COUNT = {4: "four", 7: "seven"}
+SENT = (
+    f"{RECORD['gh']['sent']:,} tokens in {COUNT[len(TURNS)]} turns. With the context, "
+    f"{RECORD['codenib_threads']['sent']:,} in "
+    f"{COUNT[len(RECORD['codenib_threads']['turns'])]}."
+)
+
+TITLE = "One read of a GitHub thread, before the agent starts"
 DESC = (
-    "Left: an agent reading a thread itself makes one tool call for the issue, "
-    "its comments, the linked pull request, the reviews, the checks and a "
-    "failed log, and each call carries the conversation so far: with six "
-    "pieces of 1,000 tokens, 21,000 tokens are sent in all. Right: codenib "
-    "threads prepares one document with status, coverage, the ask, code "
+    "Left: in a recorded run, Claude Code takes over caddyserver/caddy#8024 and "
+    "reads the thread itself with gh. Each of its seven turns carries the "
+    "conversation so far, from 7,100 tokens in the first to 42,581 in the last: "
+    "188,857 tokens in all. Given the prepared context it sent 89,450 in four "
+    "turns. Right: codenib threads prepares one document with status, coverage, the ask, code "
     "locations, failing CI, other open pull requests on the same code, linked "
     "threads and discussion, ending in a cursor, so a later read returns only "
     "what changed. On 76 pull request takeovers, input tokens against reading "
@@ -54,16 +78,6 @@ DESC = (
     "issue, a first context and updates took a median of 2,897 tokens against "
     "21,103 for rereading the thread, on 151 issues."
 )
-
-# The pieces an agent fetches, in the order docs/threads.md lists them.
-PIECES = [
-    "The issue",
-    "Its comments",
-    "The linked pull request",
-    "The reviews",
-    "The checks",
-    "A failed log",
-]
 
 # What the prepared context holds: (part, what it says).
 PARTS = [
@@ -112,40 +126,37 @@ STYLES = {
 }
 
 
-# The example the bars draw: every piece of the thread is this many tokens.
-PIECE_TOKENS = 1000
-
-
-def _calls(fig: Figure, x, y, bar_x, unit, stacked=False):
-    """Six tool calls; each bar is what the call sends, with its token count."""
-    for i, piece in enumerate(PIECES):
-        top = y + i * 50
+def _turns(fig: Figure, x, y, bar_x, longest, pitch, inner=None):
+    """The recorded turns; each bar is what the turn sends, with its tokens."""
+    scale = longest / max(turn["sent"] for turn in TURNS)
+    for i, (turn, added) in enumerate(zip(TURNS, ADDED, strict=True)):
+        top = y + i * pitch
         fig.text(x, top + 23, f"{i + 1}", "num")
-        fig.text(x + 30, top + 24, piece, "piece")
-        carried = i * unit
-        if carried:
+        fig.text(x + 30, top + 24, added, "piece")
+        start = bar_x
+        if turn["again"]:
+            carried = turn["again"] * scale
             fig.rect(bar_x, top + 6, carried, 22, rx=3, fill=LINE_STRONG)
-        start = bar_x + carried + (3 if carried else 0)
-        fig.rect(start, top + 6, unit, 22, rx=3, fill=ACCENT)
-        fig.text(start + unit + 10, top + 23, f"{(i + 1) * PIECE_TOKENS:,}", "num")
-    sent = sum((i + 1) * PIECE_TOKENS for i in range(len(PIECES)))
-    legend = y + len(PIECES) * 50 + 20
+            start += carried + 3
+        new = (turn["sent"] - turn["again"]) * scale
+        fig.rect(start, top + 6, new, 22, rx=3, fill=ACCENT)
+        fig.text(start + new + 10, top + 23, f"{turn['sent']:,}", "num")
+    legend = y + len(TURNS) * pitch + 20
+    again = "the conversation so far, sent again"
     fig.rect(x, legend - 11, 12, 12, rx=2, fill=LINE_STRONG)
-    fig.text(x + 20, legend, "the conversation so far, sent again", "desc")
-    width = fig.measure("the conversation so far, sent again", "desc")
-    if stacked:  # the phone drawing has no room for both on one line
-        fig.rect(x, legend + 15, 12, 12, rx=2, fill=ACCENT)
-        fig.text(x + 20, legend + 26, "the new piece", "desc")
+    fig.text(x + 20, legend, again, "desc")
+    if inner:  # the phone drawing has no room for both on one line
         legend += 26
+        fig.rect(x, legend - 11, 12, 12, rx=2, fill=ACCENT)
+        fig.text(x + 20, legend, "new in this turn", "desc")
     else:
+        width = fig.measure(again, "desc")
         fig.rect(x + 44 + width, legend - 11, 12, 12, rx=2, fill=ACCENT)
-        fig.text(x + 64 + width, legend, "the new piece", "desc")
-    fig.text(
-        x,
-        legend + 30,
-        f"Six pieces of {PIECE_TOKENS:,} tokens: {sent:,} sent over six calls.",
-        "desc",
-    )
+        fig.text(x + 64 + width, legend, "new in this turn", "desc")
+    legend += 30
+    for line in fig.wrap(SENT, "desc", inner) if inner else [SENT]:
+        fig.text(x, legend, line, "desc")
+        legend += 24
 
 
 def rule(fig: Figure, x: float, y: float, width: float) -> None:
@@ -162,10 +173,8 @@ def wide() -> str:
 
     # Left: the agent reads the thread itself.
     fig.text(64, 178, "The agent reads the thread itself", "phase")
-    fig.text(
-        64, 206, "One tool call per piece. Each call carries what came before.", "note"
-    )
-    _calls(fig, 64, 228, 328, 52)
+    fig.text(64, 206, "A recorded run on caddyserver/caddy#8024, turn by turn.", "note")
+    _turns(fig, 64, 222, 290, 378, 43)
     fig.path("M 776 130 V 620", stroke=LINE, sw=1.5)
 
     # Right: one prepared context.
@@ -217,11 +226,11 @@ def narrow() -> str:
     top = y - 10
     rule(fig, 0, top, width)
     fig.text(left, top + 40, "The agent reads the thread itself", "phase")
-    fig.text(left, top + 68, "One tool call per piece.", "note")
-    fig.text(left, top + 92, "Each call carries what came before.", "note")
-    _calls(fig, left, top + 112, 282, 18, stacked=True)
+    fig.text(left, top + 68, "A recorded run on", "note")
+    fig.text(left, top + 92, "caddyserver/caddy#8024, turn by turn.", "note")
+    _turns(fig, left, top + 112, 244, 124, 46, inner)
 
-    top += 112 + len(PIECES) * 50 + 106
+    top += 112 + len(TURNS) * 46 + 130
     rule(fig, 0, top, width)
     fig.text(left, top + 40, "codenib threads prepares it once", "phase-r")
     fig.text(left, top + 68, "One document in a token budget,", "note")

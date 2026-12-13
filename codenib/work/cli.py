@@ -134,6 +134,106 @@ def _run_pages(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_peer(args: argparse.Namespace) -> int:
+    from .peers import Peer, PeerError, add_peer, peers, remove_peer, sync_status
+    from .store import age
+
+    board = _board(args.path)
+    store = board.store
+    if args.peer_command == "add":
+        try:
+            add_peer(
+                store,
+                Peer(
+                    args.name, args.host, args.remote_path, args.command, args.as_name
+                ),
+            )
+        except PeerError as exc:
+            raise WorkError(str(exc)) from exc
+        print(
+            f"Added {args.name}: {args.host}:{args.remote_path}. "
+            "Run `codenib work sync` to see its checkouts."
+        )
+        return 0
+    if args.peer_command == "remove":
+        if not remove_peer(store, args.name):
+            raise WorkError(f"no peer named {args.name!r}")
+        print(f"Removed {args.name}.")
+        return 0
+    found = peers(store)
+    if args.json:
+        print(json.dumps([p.to_json() for p in found], indent=1))
+        return 0
+    if not found:
+        print("No peers. Add one with `codenib work peer add NAME HOST PATH`.")
+    for peer in found:
+        state = sync_status(store, peer.name)
+        if not state:
+            last = "never synced"
+        elif state.get("ok"):
+            last = f"synced {age(str(state.get('at') or ''))}"
+        else:
+            last = f"failed {age(str(state.get('at') or ''))}: {state.get('error')}"
+        print(f"{peer.name}  {peer.host}:{peer.path}  ({last})")
+    return 0
+
+
+def _run_sync(args: argparse.Namespace) -> int:
+    from .peers import peers, sync
+
+    board = _board(args.path)
+    chosen = [p for p in peers(board.store) if not args.peer or p.name == args.peer]
+    if not chosen:
+        raise WorkError(
+            f"no peer named {args.peer!r}" if args.peer else "no peers to sync with"
+        )
+    failed = 0
+    for peer in chosen:
+        line = sync(board, peer)
+        failed += "could not sync" in line
+        print(line)
+    return 1 if failed else 0
+
+
+def _run_exchange(args: argparse.Namespace) -> int:
+    from .peers import PeerError, exchange
+
+    board = _board(args.path)
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+        answer = exchange(
+            board, args.peer, payload if isinstance(payload, dict) else {}
+        )
+    except (ValueError, PeerError) as exc:
+        raise WorkError(str(exc)) from exc
+    print(json.dumps(answer, ensure_ascii=False))
+    return 0
+
+
+def _run_send(args: argparse.Namespace) -> int:
+    from .peers import PeerError, send
+
+    board = _board(args.path)
+    try:
+        print(send(board, args.to, " ".join(args.text)))
+    except PeerError as exc:
+        raise WorkError(str(exc)) from exc
+    return 0
+
+
+def _run_inbox(args: argparse.Namespace) -> int:
+    from .peers import mark_read, messages_text, unread
+
+    board = _board(args.path)
+    found = unread(board)
+    if args.json:
+        print(json.dumps(found, indent=1, ensure_ascii=False))
+    else:
+        print(messages_text(found) or "No new messages for this checkout.")
+    mark_read(board, found)
+    return 0
+
+
 def _run_hook(args: argparse.Namespace) -> int:
     from .hooks import run_hook
 
@@ -204,6 +304,71 @@ def add_work_parser(subparsers, formatter) -> None:
     pages.add_argument("wiki", help="the directory holding wiki.json and pages/")
     pages.add_argument("--path", default=".")
     pages.set_defaults(handler=_run_pages)
+
+    peer = commands.add_parser(
+        "peer",
+        help="other machines with a checkout of this repository, reached over ssh",
+        formatter_class=formatter,
+    )
+    peer_commands = peer.add_subparsers(dest="peer_command")
+    peer_add = peer_commands.add_parser(
+        "add", help="sync with the repository at HOST:PATH", formatter_class=formatter
+    )
+    peer_add.add_argument("name", help="what to call the machine, e.g. devbox")
+    peer_add.add_argument("host", help="an ssh host, as `ssh HOST` reaches it")
+    peer_add.add_argument("remote_path", metavar="path", help="the repository there")
+    peer_add.add_argument(
+        "--command",
+        default="codenib",
+        help="how to run CodeNib there, e.g. 'uvx codenib'",
+    )
+    peer_add.add_argument(
+        "--as",
+        dest="as_name",
+        default="",
+        help="what the peer calls this machine (default: its host name)",
+    )
+    peer_remove = peer_commands.add_parser("remove", formatter_class=formatter)
+    peer_remove.add_argument("name")
+    peer_commands.add_parser("list", formatter_class=formatter)
+    peer.add_argument("--path", default=".")
+    peer.add_argument("--json", action="store_true")
+    peer.set_defaults(handler=_run_peer, peer_command="list")
+
+    sync = commands.add_parser(
+        "sync",
+        help="swap checkouts and messages with the peers, one ssh call each",
+        formatter_class=formatter,
+    )
+    sync.add_argument("--peer", help="only this peer")
+    sync.add_argument("--path", default=".")
+    sync.set_defaults(handler=_run_sync)
+
+    exchange = commands.add_parser(
+        "exchange",
+        help="the peer's side of `sync` (reads JSON on stdin)",
+        formatter_class=formatter,
+    )
+    exchange.add_argument("--from", dest="peer", required=True)
+    exchange.add_argument("--path", default=".")
+    exchange.set_defaults(handler=_run_exchange)
+
+    send = commands.add_parser(
+        "send",
+        help="leave a message for a checkout: BRANCH, PEER:BRANCH or PEER",
+        formatter_class=formatter,
+    )
+    send.add_argument("to")
+    send.add_argument("text", nargs="+")
+    send.add_argument("--path", default=".")
+    send.set_defaults(handler=_run_send)
+
+    inbox = commands.add_parser(
+        "inbox", help="messages for this checkout", formatter_class=formatter
+    )
+    inbox.add_argument("--path", default=".")
+    inbox.add_argument("--json", action="store_true")
+    inbox.set_defaults(handler=_run_inbox)
 
     hook = commands.add_parser(
         "hook",

@@ -1,0 +1,955 @@
+import { autocompletion, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import {
+  bracketMatching,
+  foldGutter,
+  HighlightStyle,
+  indentOnInput,
+  indentUnit,
+  syntaxHighlighting,
+  type LanguageSupport,
+} from "@codemirror/language";
+import { findNext, findPrevious, highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
+import {
+  Annotation,
+  ChangeSet,
+  Compartment,
+  EditorSelection,
+  EditorState,
+  StateEffect,
+  StateField,
+  Text,
+  Transaction,
+} from "@codemirror/state";
+import {
+  crosshairCursor,
+  Decoration,
+  type DecorationSet,
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from "@codemirror/view";
+import { tags as t } from "@lezer/highlight";
+import { Sparkles } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { toast } from "sonner";
+import { Kbd } from "@/components/ui/kbd";
+import { askAgent, useAgent } from "@/lib/agent";
+import { message } from "@/lib/backend";
+import { draftKey, dropDraft, readDraft, saveDraft } from "@/lib/drafts";
+import { nameColours } from "@/lib/nameColours";
+import { onOutline } from "@/lib/outline";
+import { refreshUncommitted } from "@/lib/uncommitted";
+import { repoPath, useStore } from "@/lib/store";
+import { CodeNav, editorSurface, type Surface } from "./CodeNav";
+
+/** The line a third of the way down what is in sight: the one being read. */
+function lineSeen(v: EditorView): number {
+  const box = v.scrollDOM;
+  const height = box.scrollTop + box.clientHeight / 3 - v.documentPadding.top;
+  return v.state.doc.lineAt(v.lineBlockAtHeight(Math.max(0, height)).from).number;
+}
+
+/** The line the person is at: the cursor's while it is in sight, else the
+ *  one they have scrolled to. */
+function lineNow(v: EditorView): number {
+  const { head } = v.state.selection.main;
+  const box = v.scrollDOM;
+  const top = v.lineBlockAt(head).top + v.documentPadding.top;
+  const inSight = top >= box.scrollTop - 1 && top < box.scrollTop + box.clientHeight;
+  return inSight || !box.clientHeight ? v.state.doc.lineAt(head).number : lineSeen(v);
+}
+
+/** Lines chosen in the editor. */
+export type EditorPick = { start: number; end: number; quote: string };
+
+/** A comment typed under a line in comment mode. */
+export type LineComment = { line: number; quote: string; text: string };
+
+/* ---------- comment mode ----------
+ * As in an agent editor: the file is read-only, a click on a line opens a
+ * comment under it, and the comments go out together. The boxes are plain
+ * DOM inside the editor; their text is mirrored out through `hooks`. */
+
+type CommentHooks = {
+  typed: (line: number, text: string) => void;
+  remove: (line: number) => void;
+  send: () => void;
+};
+const addComment = StateEffect.define<number>();
+const dropComment = StateEffect.define<number>();
+const clearComments = StateEffect.define<null>();
+
+class CommentBox extends WidgetType {
+  constructor(
+    readonly line: number,
+    readonly hooks: CommentHooks,
+  ) {
+    super();
+  }
+  eq(other: CommentBox) {
+    return other.line === this.line;
+  }
+  toDOM() {
+    const box = document.createElement("div");
+    box.className = "fe-comment";
+    box.contentEditable = "false";
+    const head = document.createElement("div");
+    head.className = "fe-comment-head";
+    head.textContent = `Line ${this.line}`;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "fe-comment-x";
+    remove.title = "Remove this comment";
+    remove.setAttribute("aria-label", `Remove the comment on line ${this.line}`);
+    remove.textContent = "×";
+    remove.onclick = () => this.hooks.remove(this.line);
+    head.append(remove);
+    const area = document.createElement("textarea");
+    area.rows = 2;
+    area.placeholder = "Comment on this line… ⌘↩ sends them all";
+    area.setAttribute("aria-label", `Comment on line ${this.line}`);
+    area.oninput = () => this.hooks.typed(this.line, area.value);
+    area.onkeydown = (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        this.hooks.send();
+      } else if (e.key === "Escape" && !area.value.trim()) {
+        e.preventDefault();
+        this.hooks.remove(this.line);
+      }
+      e.stopPropagation();
+    };
+    box.append(head, area);
+    window.setTimeout(() => area.focus({ preventScroll: true }), 0);
+    return box;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function commentField(hooks: CommentHooks) {
+  return StateField.define<number[]>({
+    create: () => [],
+    update(lines, tr) {
+      for (const e of tr.effects) {
+        if (e.is(addComment) && !lines.includes(e.value)) lines = [...lines, e.value].sort((a, b) => a - b);
+        if (e.is(dropComment)) lines = lines.filter((n) => n !== e.value);
+        if (e.is(clearComments)) lines = [];
+      }
+      return lines;
+    },
+    provide: (field) =>
+      EditorView.decorations.compute([field], (state) =>
+        Decoration.set(
+          state
+            .field(field)
+            .filter((n) => n <= state.doc.lines)
+            .map((n) =>
+              Decoration.widget({ widget: new CommentBox(n, hooks), block: true, side: 1 }).range(state.doc.line(n).to),
+            ),
+        ),
+      ),
+  });
+}
+
+/** In comment mode the file is read-only and a click on a line comments on it. */
+const commentClicks = [
+  EditorState.readOnly.of(true),
+  EditorView.domEventHandlers({
+    mousedown(e, v) {
+      // The line clicked, from its element: coordinates drift once comment
+      // boxes sit above it.
+      const row = (e.target as HTMLElement | null)?.closest?.(".cm-line");
+      const pos = row ? v.posAtDOM(row, 0) : v.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos == null) return false;
+      const line = v.state.doc.lineAt(pos).number;
+      v.dispatch({ effects: addComment.of(line) });
+      // A line already commented on: back to its box.
+      window.setTimeout(
+        () =>
+          v.dom
+            .querySelector<HTMLTextAreaElement>(`textarea[aria-label="Comment on line ${line}"]`)
+            ?.focus({ preventScroll: true }),
+        0,
+      );
+      e.preventDefault();
+      return true;
+    },
+  }),
+];
+
+/** The read view's colours, so a file keeps its look when it is edited. */
+const colours = HighlightStyle.define([
+  {
+    tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword, t.definitionKeyword, t.modifier, t.self],
+    color: "var(--hl-kw)",
+  },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.meta], color: "var(--hl-fn)" },
+  { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--hl-type)" },
+  { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--hl-str)" },
+  { tag: [t.number, t.bool, t.null, t.atom, t.escape, t.constant(t.variableName)], color: "var(--hl-num)" },
+  { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--hl-com)", fontStyle: "italic" },
+  { tag: [t.attributeName, t.propertyName, t.labelName], color: "var(--hl-attr)" },
+  { tag: [t.heading], fontWeight: "600", color: "var(--hl-fn)" },
+  { tag: [t.link, t.url], color: "var(--hl-attr)", textDecoration: "underline" },
+  { tag: [t.emphasis], fontStyle: "italic" },
+  { tag: [t.strong], fontWeight: "600" },
+]);
+
+/** The small branch before a line's author. */
+const BRANCH = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"><path d="M6 3v12M18 9a9 9 0 0 1-9 9"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></svg>',
+)}")`;
+
+/** The window's own surface, type and lines, light or dark. */
+const look = EditorView.theme({
+  "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--code-bg)", color: "var(--ink-2)" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
+  ".cm-content": { padding: "10px 0", caretColor: "var(--ink)" },
+  ".cm-gutters": { backgroundColor: "var(--code-bg)", color: "var(--muted-ink)", border: "none" },
+  // Room for four digits, so the code starts at the same place in every file.
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 8px", minWidth: "calc(4ch + 12px)" },
+  ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--ink) 5%, transparent)" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+    backgroundColor: "color-mix(in oklab, var(--nib) 28%, transparent) !important",
+  },
+  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 22%, transparent)" },
+  ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
+  ".cm-foldGutter .cm-gutterElement": { padding: "0 4px", color: "var(--muted-ink)" },
+  ".cm-panels": { backgroundColor: "var(--sheet)", color: "var(--ink)", borderColor: "var(--line-soft)" },
+  ".cm-panels-top": { borderBottom: "1px solid var(--line-soft)" },
+  ".cm-search": {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "6px",
+    padding: "6px 10px",
+    fontSize: "13px",
+  },
+  ".cm-search input, .cm-search button": { font: "inherit", margin: 0 },
+  ".cm-search br": { display: "none" },
+  ".cm-search .cm-textfield[name=search]": { flex: "1 1 220px" },
+  ".cm-search .cm-textfield[name=replace]": { flex: "1 1 180px" },
+  ".cm-search .cm-button": { textTransform: "capitalize" },
+  ".cm-textfield": {
+    height: "26px",
+    padding: "0 8px",
+    border: "1px solid var(--line)",
+    borderRadius: "6px",
+    backgroundColor: "var(--code-bg)",
+    color: "var(--ink)",
+  },
+  ".cm-button": {
+    height: "26px",
+    padding: "0 10px",
+    border: "1px solid var(--line)",
+    borderRadius: "6px",
+    backgroundImage: "none",
+    backgroundColor: "transparent",
+    color: "var(--ink-2)",
+  },
+  ".cm-search label": {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    fontSize: "12.5px",
+    color: "var(--muted-ink)",
+  },
+  ".cm-search [name=close]": { marginLeft: "auto", color: "var(--muted-ink)", background: "none", border: "none" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 30%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--mark) 62%, transparent)" },
+  ".cm-blame": {
+    marginLeft: "5em",
+    color: "color-mix(in oklab, var(--hl-str) 55%, var(--muted-ink))",
+    opacity: "0.8",
+    whiteSpace: "pre",
+    cursor: "default",
+  },
+  ".cm-blame::before": {
+    content: "''",
+    display: "inline-block",
+    width: "13px",
+    height: "13px",
+    marginRight: "7px",
+    verticalAlign: "-2px",
+    backgroundColor: "currentColor",
+    mask: `${BRANCH} center / contain no-repeat`,
+    "-webkit-mask": `${BRANCH} center / contain no-repeat`,
+  },
+  ".cm-tooltip": { backgroundColor: "var(--sheet)", border: "1px solid var(--line)", borderRadius: "6px" },
+});
+
+/** Who last changed a line, and the commit it was. */
+export interface LineNote {
+  text: string;
+  title?: string;
+}
+
+/** Who last changed the current line, faint at its end, as an editor shows
+ *  inline blame. */
+class BlameNote extends WidgetType {
+  constructor(readonly note: LineNote) {
+    super();
+  }
+  eq(other: BlameNote) {
+    return other.note.text === this.note.text && other.note.title === this.note.title;
+  }
+  toDOM() {
+    const note = document.createElement("span");
+    note.className = "cm-blame";
+    note.textContent = this.note.text;
+    if (this.note.title) note.title = this.note.title;
+    return note;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+/** The current line's blame. `since` holds the edits made since the file was
+ *  read, so a line keeps its blame when lines above it change, and a line
+ *  you changed says so. */
+function inlineBlame(
+  origin: Text,
+  start: ChangeSet,
+  blameOf: (line: number) => LineNote | null,
+) {
+  let since = start;
+  let back: ChangeSet | null = null;
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(v: EditorView) {
+        this.decorations = this.draw(v);
+      }
+      update(u: ViewUpdate) {
+        if (u.docChanged) {
+          since = since.compose(u.changes);
+          back = null;
+        }
+        if (u.docChanged || u.selectionSet) this.decorations = this.draw(u.view);
+      }
+      draw(v: EditorView): DecorationSet {
+        const sel = v.state.selection;
+        if (sel.ranges.length > 1 || !sel.main.empty) return Decoration.none;
+        const line = v.state.doc.lineAt(sel.main.head);
+        back ??= since.invert(origin);
+        // `back` maps this text to the file as read: its changed ranges are
+        // in this text. Text typed on the line, or removed from inside it,
+        // makes it yours; an insertion that only ends where it starts does not.
+        let changed = false;
+        back.iterChangedRanges((from, to) => {
+          if (from === to ? from > line.from && from <= line.to : from < line.to && to > line.from) changed = true;
+          else if (line.from === line.to && from <= line.from && to > line.from) changed = true;
+        });
+        const note = changed ? { text: "You, not saved" } : blameOf(origin.lineAt(back.mapPos(line.from)).number);
+        if (!note) return Decoration.none;
+        return Decoration.set([Decoration.widget({ widget: new BlameNote(note), side: 1 }).range(line.to)]);
+      }
+    },
+    { decorations: (p) => p.decorations },
+  );
+}
+
+/** Typewriter mode: the line being typed on stays in the middle of the
+ *  editor. Clicks move the cursor without scrolling. */
+const typewriter = EditorState.transactionExtender.of((tr) =>
+  tr.selection && !tr.isUserEvent("select.pointer") && (tr.docChanged || tr.isUserEvent("select"))
+    ? { effects: EditorView.scrollIntoView(tr.newSelection.main.head, { y: "center" }) }
+    : null,
+);
+const TYPEWRITER = "codenib.typewriter";
+
+/** The language for a file name, loaded only when such a file is edited. */
+async function languageFor(file: string): Promise<LanguageSupport | null> {
+  const ext = file.split(".").pop()?.toLowerCase() ?? "";
+  switch (ext) {
+    case "py":
+    case "pyi":
+      return (await import("@codemirror/lang-python")).python();
+    case "js":
+    case "mjs":
+    case "cjs":
+    case "jsx":
+      return (await import("@codemirror/lang-javascript")).javascript({ jsx: true });
+    case "ts":
+    case "mts":
+    case "tsx":
+      return (await import("@codemirror/lang-javascript")).javascript({ jsx: ext === "tsx", typescript: true });
+    case "json":
+      return (await import("@codemirror/lang-json")).json();
+    case "rs":
+      return (await import("@codemirror/lang-rust")).rust();
+    case "c":
+    case "h":
+    case "cc":
+    case "cpp":
+    case "cxx":
+    case "hpp":
+      return (await import("@codemirror/lang-cpp")).cpp();
+    case "go":
+      return (await import("@codemirror/lang-go")).go();
+    case "md":
+    case "markdown":
+      return (await import("@codemirror/lang-markdown")).markdown();
+    case "yml":
+    case "yaml":
+      return (await import("@codemirror/lang-yaml")).yaml();
+    case "css":
+      return (await import("@codemirror/lang-css")).css();
+    default:
+      // TOML, INI, shell and Makefiles: small modes of our own.
+      return (await import("./editorModes")).streamLanguageFor(file);
+  }
+}
+
+/** The one edit that turns a text into another: all between what they share
+ *  at each end. */
+function editBetween(was: string, now: string): { from: number; to: number; insert: string } | null {
+  if (was === now) return null;
+  let a = 0;
+  const most = Math.min(was.length, now.length);
+  while (a < most && was[a] === now[a]) a++;
+  let b = 0;
+  while (b < most - a && was[was.length - 1 - b] === now[now.length - 1 - b]) b++;
+  return { from: a, to: was.length - b, insert: now.slice(a, now.length - b) };
+}
+
+function editsBetween(was: string, now: string): ChangeSet {
+  const edit = editBetween(was, now);
+  return edit ? ChangeSet.of(edit, was.length) : ChangeSet.empty(was.length);
+}
+
+/** Text that came from the disk, not from the person. */
+const fromDisk = Annotation.define<boolean>();
+
+/** Keys of the window's own that the editor must not take as well. */
+const WINDOW_KEYS = new Set(["Mod-[", "Mod-]", "Mod-i", "Mod-Alt-ArrowUp", "Mod-Alt-ArrowDown"]);
+const editing = defaultKeymap.filter((k) => !WINDOW_KEYS.has(k.key ?? "") && !WINDOW_KEYS.has(k.mac ?? ""));
+
+/** Where each file was left: its scroll and cursor, for coming back to it. */
+const places = new Map<string, { scroll: StateEffect<unknown>; anchor: number; head: number; length: number }>();
+
+/** What the bar above the editor may ask of it. */
+export interface EditorHandle {
+  save: () => void;
+  goTo: (line: number) => void;
+  toggleComments: () => void;
+  focus: () => void;
+  text: () => string;
+}
+
+/** A file, as it opens: an editor that fills its pane. Syntax colour, several
+ *  cursors (⌘D for the next match, ⌥-drag for a column), find and replace
+ *  (⌘F), brackets matched, who last changed the line you are on at its end.
+ *  ⌘S saves to the checkout. What is not saved waits in a draft. */
+export function FileEditor({
+  ref,
+  repo,
+  file,
+  at = "",
+  disk,
+  readOnly = false,
+  checkout,
+  line,
+  onSaved,
+  onChanged,
+  onCursor,
+  onPick,
+  onComments,
+  blame,
+}: {
+  ref?: Ref<EditorHandle>;
+  repo: string;
+  file: string;
+  /** The worktree it is in; "" for the Wiki's own checkout. */
+  at?: string;
+  /** Its text on disk, as last read. */
+  disk: string;
+  /** A branch's file, or one too large to edit. */
+  readOnly?: boolean;
+  /** The place it is in, for opening another file there. */
+  checkout?: string;
+  /** Open at this line. */
+  line?: number;
+  onSaved: (text: string) => void;
+  onChanged?: (changed: boolean) => void;
+  /** The line the person is at: the cursor's, or once that is scrolled out of
+   *  sight, the top one they see. */
+  onCursor?: (line: number) => void;
+  /** Lines selected, to go along with a message to the agent. */
+  onPick?: (pick: EditorPick | null) => void;
+  /** Comments typed in comment mode: one request, or a note each. */
+  onComments?: (comments: LineComment[], want: "send" | "note") => Promise<void>;
+  /** Who last changed a line of `disk` (1-based), once known. */
+  blame?: (line: number) => LineNote | null;
+}) {
+  const { data, call } = useStore();
+  const key = draftKey(repo, file, at);
+  const [stale, setStale] = useState(false);
+  const [chosen, setChosen] = useState<{ left: number; top: number } | null>(null);
+  const agentOpen = useAgent().open;
+  const host = useRef<HTMLDivElement>(null);
+  const [centred, setCentred] = useState(() => localStorage.getItem(TYPEWRITER) === "on");
+  const parts = useRef({
+    centring: new Compartment(),
+    comments: new Compartment(),
+    note: new Compartment(),
+  });
+  const [commenting, setCommenting] = useState(false);
+  const [commentLines, setCommentLines] = useState<number[]>([]);
+  const commentText = useRef(new Map<number, string>());
+  const [sending, setSending] = useState(false);
+  const view = useRef<EditorView | null>(null);
+  const [surface, setSurface] = useState<Surface | null>(null);
+  /** The text as saved: what the editor's is compared with. */
+  const base = useRef(disk);
+  const [saves, setSaves] = useState(0);
+  const saving = useRef(false);
+  const changed = useRef(false);
+
+  const text = () => view.current?.state.doc.toString() ?? base.current;
+
+  const tellChanged = (now: boolean) => {
+    if (now === changed.current) return;
+    changed.current = now;
+    onChanged?.(now);
+  };
+
+  const keepDraft = () => {
+    const now = text();
+    if (now === base.current) dropDraft(key);
+    else saveDraft(key, { base: base.current, text: now });
+  };
+
+  const save = async () => {
+    if (readOnly || saving.current) return;
+    const now = text();
+    if (now === base.current) return;
+    const path = repoPath(data[repo], "/files/write");
+    if (!path) return;
+    saving.current = true;
+    try {
+      await call(repo, "POST", path, { path: file, expect: base.current, text: now, at });
+      base.current = now;
+      setStale(false);
+      setSaves((n) => n + 1);
+      tellChanged(text() !== now);
+      keepDraft();
+      refreshUncommitted(repo, at);
+      onSaved(now);
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  const goTo = (v: EditorView, n: number) => {
+    const to = v.state.doc.line(Math.min(Math.max(n, 1), v.state.doc.lines)).from;
+    v.dispatch({ selection: EditorSelection.cursor(to), effects: EditorView.scrollIntoView(to, { y: "center" }) });
+  };
+
+  const setMode = (on: boolean) => {
+    setCommenting(on);
+    setChosen(null);
+    view.current?.dispatch({ effects: parts.current.comments.reconfigure(on ? commentClicks : []) });
+    if (on) return;
+    commentText.current.clear();
+    view.current?.dispatch({ effects: clearComments.of(null) });
+    view.current?.focus();
+  };
+
+  const sendComments = async (want: "send" | "note") => {
+    const v = view.current;
+    if (!v || !onComments || sending) return;
+    const list = commentLines
+      .map((n) => ({
+        line: n,
+        quote: v.state.doc.line(Math.min(n, v.state.doc.lines)).text,
+        text: (commentText.current.get(n) ?? "").trim(),
+      }))
+      .filter((c) => c.text);
+    if (!list.length) return void toast("Type a comment under a line first");
+    setSending(true);
+    try {
+      await onComments(list, want);
+      setMode(false);
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /** Lines selected go along with a message to the agent. */
+  const choose = (v: EditorView) => {
+    const sel = v.state.selection.main;
+    if (sel.empty || v.state.selection.ranges.length > 1) {
+      onPick?.(null);
+      return setChosen(null);
+    }
+    const a = v.state.doc.lineAt(sel.from).number;
+    // A selection that ends at a line's start (a triple-click) ends on the line before.
+    const atStart = v.state.doc.lineAt(sel.to).from === sel.to;
+    const b = v.state.doc.lineAt(atStart ? sel.to - 1 : sel.to).number;
+    onPick?.({ start: a, end: b, quote: v.state.sliceDoc(sel.from, sel.to) });
+    const head = v.coordsAtPos(sel.head);
+    const box = host.current?.getBoundingClientRect();
+    if (!head || !box) return setChosen(null);
+    setChosen({
+      left: Math.min(Math.max(head.left - box.left, 56), box.width - 90),
+      top: Math.min(head.bottom - box.top + 6, box.height - 34),
+    });
+  };
+
+  // The latest handlers, for keys and listeners bound once with the editor.
+  const act = useRef({ save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor });
+  act.current = { save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor };
+
+  useImperativeHandle(ref, () => ({
+    save: () => void act.current.save(),
+    goTo: (n) => {
+      if (!view.current) return;
+      goTo(view.current, n);
+      view.current.focus();
+    },
+    toggleComments: () => act.current.setMode(!act.current.commenting),
+    focus: () => view.current?.focus(),
+    text,
+  }));
+
+  // The editor, made once per file.
+  useEffect(() => {
+    if (!host.current) return;
+    const { centring, comments, note } = parts.current;
+    const draft = readOnly ? null : readDraft(key);
+    const start = draft?.text ?? disk;
+    if (draft && draft.base !== disk) setStale(true);
+    base.current = draft?.base ?? disk;
+    const language = new Compartment();
+    const field = commentField({
+      typed: (n, words) => commentText.current.set(n, words),
+      remove: (n) => {
+        commentText.current.delete(n);
+        view.current?.dispatch({ effects: dropComment.of(n) });
+        view.current?.focus();
+      },
+      send: () => void act.current.sendComments("send"),
+    });
+    let drafting = 0;
+    // What has changed since the text was saved, for finding a place in the
+    // text on screen in the one the index knows.
+    let edits: { text: string; saved: Text; since: ChangeSet } | null = null;
+    const was = line ? undefined : places.get(key);
+    const fits = was && was.length === start.length ? was : undefined;
+    const v = new EditorView({
+      parent: host.current,
+      scrollTo: fits?.scroll as StateEffect<never> | undefined,
+      state: EditorState.create({
+        doc: start,
+        selection: fits ? EditorSelection.single(fits.anchor, fits.head) : undefined,
+        extensions: [
+          lineNumbers(),
+          foldGutter({ openText: "⌄", closedText: "›" }),
+          highlightActiveLineGutter(),
+          highlightSpecialChars(),
+          history(),
+          drawSelection(),
+          dropCursor(),
+          EditorState.allowMultipleSelections.of(true),
+          EditorState.readOnly.of(readOnly),
+          // ⌘-click goes to a definition, so ⌥-click adds a cursor.
+          EditorView.clickAddsSelectionRange.of((e) => e.altKey),
+          indentOnInput(),
+          indentUnit.of("    "),
+          EditorState.tabSize.of(4),
+          language.of([]),
+          syntaxHighlighting(colours),
+          nameColours(file),
+          bracketMatching(),
+          closeBrackets(),
+          autocompletion({ activateOnTyping: false }),
+          rectangularSelection(),
+          crosshairCursor(),
+          highlightActiveLine(),
+          highlightSelectionMatches({ wholeWords: true, minSelectionLength: 2 }),
+          search({ top: true }),
+          centring.of(centred ? typewriter : []),
+          comments.of([]),
+          field,
+          note.of([]),
+          keymap.of([
+            { key: "Mod-s", preventDefault: true, run: () => (void act.current.save(), true) },
+            {
+              key: "Escape",
+              run: (v) => {
+                const sel = v.state.selection;
+                if (act.current.commenting) return (act.current.setMode(false), true);
+                if (sel.ranges.length < 2 && sel.main.empty) return false;
+                v.dispatch({ selection: EditorSelection.single(sel.main.head) });
+                return true;
+              },
+            },
+            ...closeBracketsKeymap,
+            ...searchKeymap,
+            ...historyKeymap,
+            indentWithTab,
+            ...editing,
+          ]),
+          look,
+          EditorView.updateListener.of((u) => {
+            if (u.startState.field(field) !== u.state.field(field)) setCommentLines(u.state.field(field));
+            if (u.docChanged) {
+              if (edits) edits.since = edits.since.compose(u.changes);
+              act.current.tellChanged(u.state.doc.length !== base.current.length || u.state.doc.toString() !== base.current);
+              if (!u.transactions.some((t) => t.annotation(fromDisk))) {
+                window.clearTimeout(drafting);
+                drafting = window.setTimeout(() => act.current.keepDraft(), 600);
+              }
+            }
+            if (u.selectionSet || u.docChanged) {
+              act.current.choose(u.view);
+              act.current.onCursor?.(lineNow(u.view));
+            }
+          }),
+        ],
+      }),
+    });
+    view.current = v;
+    setSurface(
+      editorSurface(v, () => {
+        if (edits?.text !== base.current) {
+          const saved = Text.of(base.current.split("\n"));
+          edits = { text: base.current, saved, since: editsBetween(base.current, v.state.doc.toString()) };
+        }
+        return edits;
+      }),
+    );
+    changed.current = false;
+    tellChanged(start !== base.current);
+    if (line) goTo(v, line);
+    onCursor?.(lineNow(v));
+    let frame = 0;
+    const scrolled = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), act.current.onCursor?.(lineNow(v))));
+    };
+    v.scrollDOM.addEventListener("scroll", scrolled, { passive: true });
+    // Not while a dialog is up, or the person is writing to the agent.
+    if (!document.activeElement?.closest("[role=dialog], .agent-panel")) v.focus();
+    let live = true;
+    void languageFor(file).then((lang) => {
+      if (live && lang) v.dispatch({ effects: language.reconfigure(lang) });
+    });
+    return () => {
+      live = false;
+      window.clearTimeout(drafting);
+      if (!readOnly) act.current.keepDraft();
+      const { anchor, head } = v.state.selection.main;
+      places.delete(key);
+      places.set(key, { scroll: v.scrollSnapshot(), anchor, head, length: v.state.doc.length });
+      if (places.size > 60) places.delete(places.keys().next().value!);
+      cancelAnimationFrame(frame);
+      v.destroy();
+      view.current = null;
+      setSurface(null);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, readOnly]);
+
+  // Asked for another line of the file already open.
+  const opened = useRef(line);
+  useEffect(() => {
+    if (line && line !== opened.current && view.current) goTo(view.current, line);
+    opened.current = line;
+  }, [line]);
+
+  // The file changed on disk (an agent's edit, a pull): follow it, unless
+  // there are edits here to lose.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || disk === base.current) return;
+    const now = v.state.doc.toString();
+    if (now !== base.current && now !== disk) return setStale(true);
+    base.current = disk;
+    const edit = editBetween(now, disk);
+    if (edit) v.dispatch({ changes: edit, annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)] });
+    tellChanged(false);
+    dropDraft(key);
+    setStale(false);
+    setSaves((n) => n + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disk]);
+
+  // Who last changed the line the cursor is on, at its end. Lines count from
+  // the text on disk.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    const origin = Text.of(base.current.split("\n"));
+    const since = editsBetween(base.current, v.state.doc.toString());
+    v.dispatch({ effects: parts.current.note.reconfigure(blame ? inlineBlame(origin, since, blame) : []) });
+  }, [blame, saves, key, readOnly]);
+
+  // View ▸ Typewriter Scrolling and ⌘K switch it.
+  useEffect(() => {
+    const flip = () => {
+      setCentred((x) => {
+        toast(x ? "Typewriter scrolling off" : "Typewriter scrolling on: the line you type on stays in the middle", {
+          id: "typewriter",
+          duration: 1800,
+        });
+        return !x;
+      });
+      view.current?.focus();
+    };
+    window.addEventListener("codenib:typewriter", flip);
+    return () => window.removeEventListener("codenib:typewriter", flip);
+  }, []);
+  useEffect(() => {
+    view.current?.dispatch({ effects: parts.current.centring.reconfigure(centred ? typewriter : []) });
+    try {
+      localStorage.setItem(TYPEWRITER, centred ? "on" : "off");
+    } catch {
+      // Forgotten next time only.
+    }
+  }, [centred]);
+
+  // ⌘F and the Find menu from anywhere in the window search this file.
+  useEffect(() => {
+    const find = (e: Event) => {
+      const v = view.current;
+      if (!v) return;
+      const id = (e as CustomEvent<string>).detail;
+      v.focus();
+      if (id === "find-next") findNext(v);
+      else if (id === "find-previous") findPrevious(v);
+      else openSearchPanel(v);
+    };
+    window.addEventListener("codenib:editor-find", find);
+    return () => window.removeEventListener("codenib:editor-find", find);
+  }, []);
+
+  // The outline palette, of the text as it is now: the cursor goes to the
+  // symbol highlighted, and back to where it was if none is chosen.
+  useEffect(() => {
+    let was: { anchor: number; head: number; scroll: StateEffect<unknown> } | null = null;
+    return onOutline(
+      (ask) => {
+        const v = view.current;
+        if (!v) return;
+        ask.text = v.state.doc.toString();
+        ask.line = lineNow(v);
+      },
+      (p) => {
+        const v = view.current;
+        if (!v) return;
+        if (p.to === "show") {
+          const { anchor, head } = v.state.selection.main;
+          was ??= { anchor, head, scroll: v.scrollSnapshot() };
+          return goTo(v, p.line);
+        }
+        if (p.to === "scroll") {
+          const { anchor, head } = v.state.selection.main;
+          was ??= { anchor, head, scroll: v.scrollSnapshot() };
+          v.scrollDOM.scrollTop += p.by;
+          p.line = lineSeen(v);
+          return;
+        }
+        if (p.to === "back") {
+          if (was) v.dispatch({ selection: EditorSelection.single(was.anchor, was.head), effects: was.scroll });
+        } else {
+          goTo(v, p.line);
+          p.taken = true;
+        }
+        was = null;
+        // After the palette has put focus back where it was.
+        window.setTimeout(() => v.focus(), 50);
+      },
+    );
+  }, []);
+
+  const loadDisk = () => {
+    const v = view.current;
+    if (!v) return;
+    base.current = disk;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: disk }, annotations: fromDisk.of(true) });
+    dropDraft(key);
+    setStale(false);
+    setSaves((n) => n + 1);
+  };
+  const keepMine = () => {
+    base.current = disk;
+    setStale(false);
+    setSaves((n) => n + 1);
+    keepDraft();
+  };
+
+  return (
+    <section className="file-editor" data-commenting={commenting ? "yes" : undefined} aria-label={`The file ${file}`}>
+      {stale && (
+        <div className="fe-strip" role="status">
+          <span>The file changed on disk, and you have edits not saved.</span>
+          <button type="button" onClick={loadDisk}>
+            Load it
+          </button>
+          <button type="button" onClick={keepMine}>
+            Keep mine
+          </button>
+        </div>
+      )}
+      {commenting && (
+        <div className="fe-strip" role="status">
+          <span>
+            {commentLines.length === 0
+              ? "Click a line to comment on it"
+              : `${commentLines.length} ${commentLines.length === 1 ? "comment" : "comments"}`}
+          </span>
+          {commentLines.length > 0 && (
+            <>
+              <button type="button" disabled={sending} onClick={() => void sendComments("send")}>
+                Send <Kbd>⌘↩</Kbd>
+              </button>
+              <button type="button" disabled={sending} onClick={() => void sendComments("note")}>
+                Save as notes
+              </button>
+            </>
+          )}
+          <button type="button" onClick={() => setMode(false)}>
+            Done
+          </button>
+        </div>
+      )}
+      <div className="fe-body" ref={host}>
+        {chosen && !agentOpen && !commenting && (
+          <button
+            type="button"
+            className="fe-ask"
+            style={chosen}
+            aria-label="Ask about the selected lines"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => askAgent()}
+          >
+            <Sparkles /> <span>⌘L</span>
+          </button>
+        )}
+      </div>
+      {surface && (
+        <CodeNav repo={repo} file={file} at={at} checkout={checkout} line={line} surface={surface} text={disk} />
+      )}
+    </section>
+  );
+}

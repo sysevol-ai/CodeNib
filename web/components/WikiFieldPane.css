@@ -1,0 +1,68 @@
+/* SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Wiki's map pane drawn as a field of points (WikiFieldPane.tsx): the
+   same box as the graph pane, the field filling it. */
+.wiki-field-pane .nf.is-panel {
+  height: 100%;
+  min-height: 0;
+}
+.wiki-field-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.wiki-field-place {
+  min-width: 0;
+  color: #9aa0a6;
+  font-size: 13px;
+}
+.wiki-field-place b {
+  color: #fff;
+  font-weight: 600;
+}
+.wiki-field-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.wiki-field-controls > button,
+.map-view-switch button {
+  padding: 5px 10px;
+  color: #bdc1c6;
+  font: inherit;
+  font-size: 13px;
+  /* A solid ground, not a blur: the field under it repaints every frame. */
+  background: rgba(14, 15, 17, 0.86);
+  border: 1px solid rgba(232, 234, 237, 0.12);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wiki-field-controls > button:hover,
+.map-view-switch button:hover {
+  color: #e8eaed;
+  border-color: rgba(232, 234, 237, 0.3);
+}
+.map-view-switch {
+  display: inline-flex;
+}
+.map-view-switch button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.map-view-switch button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.map-view-switch button[aria-pressed="true"] {
+  position: relative;
+  color: #fff;
+  border-color: rgba(232, 234, 237, 0.4);
+}
+.wiki-field-controls > button:focus-visible,
+.map-view-switch button:focus-visible {
+  outline: 2px solid #8ab4f8;
+  outline-offset: 1px;
+}

@@ -360,8 +360,13 @@ class CodexChat:
             json.dumps({"model": self.model}, sort_keys=True).encode()
         ).hexdigest()[:20]
 
-    def complete(self, messages: List[Dict[str, Any]], **_overrides: Any) -> str:
-        return run(render_prompt(messages), model=self.model)["text"].strip()
+    def complete(self, messages: List[Dict[str, Any]], **overrides: Any) -> str:
+        """``timeout`` (seconds) bounds the call; other overrides are ignored."""
+
+        timeout = float(overrides.get("timeout") or DEFAULT_TIMEOUT_SECONDS)
+        return run(render_prompt(messages), model=self.model, timeout=timeout)[
+            "text"
+        ].strip()
 
     def invoke(self, messages: List[Any]) -> str:
         return self.complete([{"role": m.role, "content": m.content} for m in messages])

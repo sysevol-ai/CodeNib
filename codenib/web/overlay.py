@@ -82,6 +82,10 @@ def overlay(
     for page in pages:
         hits: Dict[str, List[Tuple[int, int]]] = {}
         sections = set()
+        # A file a design plans and this checkout wrote: the design it builds.
+        builds = sorted(set(page.get("plans") or ()) & set(ranges))
+        for name in builds:
+            hits.setdefault(name, []).extend(ranges[name])
         for citation in page.get("citations") or []:
             name = citation.get("file") or ""
             spans = ranges.get(name)
@@ -107,6 +111,7 @@ def overlay(
                     "by_file": sorted(name for name in hits if name in by_file),
                     "doc": str(page["id"]).startswith("doc--"),
                     "sections": sorted(sections),
+                    "builds": builds,
                 }
             )
     found.sort(key=lambda p: (-sum(len(v) for v in p["lines"].values()), p["title"]))

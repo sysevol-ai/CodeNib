@@ -184,8 +184,18 @@ def judge_duplicate(
 
 # Jev answers with a probability over the choices instead of words. These
 # bands turn its probability for the chosen earlier issue into the same
-# high / medium / low scale as a chat model's own confidence.
-JEV_BANDS = (("high", 0.8), ("medium", 0.5))
+# high / medium / low scale as a chat model's own confidence. Measured with
+# Jev 1.14 by `scripts/benchmark_threads_search.py judge`: from 0.95 its picks
+# were about as often right as Claude Sonnet's "high" ones (70% of 37 claims,
+# against 68% of 63), and from 0.7 it fell on unmarked issues about as often
+# as Sonnet's "high" and "medium" together (12%, against 13%).
+JEV_BANDS = (("high", 0.95), ("medium", 0.7))
+
+
+def jev_confidence(probability: float) -> str:
+    """High, medium or low for the probability Jev gave its pick."""
+
+    return next((name for name, floor in JEV_BANDS if probability >= floor), "low")
 
 
 def jev_question(
@@ -250,13 +260,10 @@ def _judge_jev(
     choice = getattr(answer, "choice", "none")
     probability = float(getattr(answer, "probabilities", {}).get(choice, 0.0))
     original = None if choice == "none" else int(choice.removeprefix("issue_"))
-    confidence = next(
-        (name for name, floor in JEV_BANDS if probability >= floor), "low"
-    )
     return Verdict(
         model=model,
         original=original,
-        confidence=confidence,
+        confidence=jev_confidence(probability),
         probability=round(probability, 3),
         cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
     )
@@ -286,8 +293,9 @@ __all__ = [
     "DEFAULT_JUDGE",
     "Verdict",
     "is_jev",
-    "judge_duplicate",
+    "jev_confidence",
     "jev_question",
+    "judge_duplicate",
     "parse_answer",
     "render_prompt",
     "render_verdict",

@@ -514,6 +514,23 @@ _PERIPHERAL_DIRS = frozenset(
 )
 
 
+#: Folders whose documents describe code to be written, not code that is.
+DESIGN_DIRS = frozenset({"design", "designs", "spec", "specs", "rfc", "rfcs"})
+
+
+def is_design_doc(path: str) -> bool:
+    """True for a design document: one under a ``design/`` (or ``specs/``,
+    ``rfcs/``) folder, or a ``DESIGN`` file. What it names may not exist yet,
+    so a missing file or name there is planned work, not breakage."""
+
+    pure = PurePosixPath(path)
+    if pure.suffix.lower() not in (".md", ".markdown", ".mdx", ".rst"):
+        return False
+    if any(part.lower() in DESIGN_DIRS for part in pure.parts[:-1]):
+        return True
+    return pure.stem.upper() == "DESIGN"
+
+
 class DocGrounder:
     """Ground documents of one repository generation; results are cached.
 
@@ -762,12 +779,15 @@ class DocGrounder:
         ):
             return None, None
         parents = {str(PurePosixPath(c).parent) for c in candidates}
-        if not any(parent in self._files.dirs for parent in parents):
+        if not is_design_doc(doc_path) and not any(
+            parent in self._files.dirs for parent in parents
+        ):
             return None, None
         shown = candidates[0]
         return None, {
             "kind": "path",
             "text": mention.text,
+            "file": shown,
             "reason": f"no file {shown} in the repository",
         }
 
@@ -783,6 +803,7 @@ class DocGrounder:
             return None, {
                 "kind": "member",
                 "text": mention.text,
+                "file": file,
                 "reason": f"{file} has no {missing[0]}",
             }
         found = self._defined_in(file, parts[-1])
@@ -999,6 +1020,10 @@ class DocGrounder:
         sections = split_sections(text)
         links: List[List[Dict[str, Any]]] = [[] for _ in sections]
         broken: List[List[Dict[str, Any]]] = [[] for _ in sections]
+        # A design names code before it exists: what it names and the
+        # repository lacks is work to do, offered as "build this".
+        planned: List[List[Dict[str, Any]]] = [[] for _ in sections]
+        design = is_design_doc(path)
         seen_links: List[set] = [set() for _ in sections]
         seen_broken: set = set()
         total_links = total_broken = 0
@@ -1033,15 +1058,22 @@ class DocGrounder:
                 seen_broken.add(identity)
                 section = sections[position]
                 quote = lines[mention.line].strip()[:300]
-                broken[position].append(
+                to_build = design and problem["kind"] in ("path", "member")
+                if to_build:
+                    problem = {**problem, "reason": "not built yet"}
+                (planned if to_build else broken)[position].append(
                     {
                         **problem,
                         "doc_line": mention.line + 1,
                         "section": section.title,
                         # Text for a change request on the anchor below.
                         "request": (
-                            f"Fix the reference to `{problem['text']}` in this "
-                            f"section: {problem['reason']}."
+                            f"Build `{problem['text']}` as the "
+                            f"{section.title or 'opening'} section of this "
+                            "design describes."
+                            if to_build
+                            else f"Fix the reference to `{problem['text']}` in "
+                            f"this section: {problem['reason']}."
                         ),
                         "anchor": {
                             **({"page": doc_id} if doc_id else {}),
@@ -1073,11 +1105,14 @@ class DocGrounder:
                     "end_line": section.end_line,
                     "links": links[position],
                     "broken": broken[position],
+                    "planned": planned[position],
                 }
                 for position, section in enumerate(sections)
             ],
+            "design": design,
             "link_count": total_links,
-            "broken_count": total_broken,
+            "broken_count": sum(len(items) for items in broken),
+            "planned_count": sum(len(items) for items in planned),
         }
 
 
@@ -1117,6 +1152,10 @@ def doc_health(grounding: Mapping[str, Any]) -> Dict[str, Any]:
         "hash": grounding.get("hash"),
         "links": int(grounding.get("link_count") or 0),
         "broken": [item for section in sections for item in section["broken"]],
+        "design": bool(grounding.get("design")),
+        "planned": [
+            item for section in sections for item in section.get("planned") or ()
+        ],
         "sections": [
             {
                 key: section[key]
@@ -1125,6 +1164,7 @@ def doc_health(grounding: Mapping[str, Any]) -> Dict[str, Any]:
             | {
                 "links": len(section["links"]),
                 "broken": len(section["broken"]),
+                "planned": len(section.get("planned") or ()),
             }
             for section in sections
         ],

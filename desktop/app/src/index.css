@@ -6,6 +6,7 @@
 @import "./themes/app.css";
 @import "./themes/views.css";
 @import "./themes/desktop.css";
+@import "./themes/editor.css";
 
 @font-face {
   font-family: "Geist";
@@ -21,8 +22,8 @@
   font-display: block;
 }
 
-/* shadcn's dark variant: the effective mode is set as .dark on <html>, so
-   portalled popovers and dialogs follow it too. */
+/* The app is always dark: index.html sets .dark on <html>, which shadcn's
+   dark variant reads. */
 @custom-variant dark (&:is(.dark *));
 
 /* One type scale: 13 for the interface, 16 for reading, 22 for headings,

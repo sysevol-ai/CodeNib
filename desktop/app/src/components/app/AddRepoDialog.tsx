@@ -10,102 +10,12 @@ import {
   backend,
   listen,
   message,
-  type AgentStatus,
   type CloneProgress,
   type GitHubLookup,
   type GitHubRepository,
-  type WriterId,
 } from "@/lib/backend";
-import { useStore } from "@/lib/store";
+import { ADD_TAB_KEY, useStore } from "@/lib/store";
 import { HostSide } from "./Checkouts";
-
-type Writer = WriterId | "none";
-
-/** Why an agent cannot write pages now, or null when it can. */
-function unavailable(agent: AgentStatus | undefined): string | null {
-  if (!agent) return "Checking…";
-  if (!agent.installed) return "Not installed";
-  if (!agent.signed_in) return "Not signed in";
-  return null;
-}
-
-/** The agents that would write pages: this Mac's, or a host's as probed. */
-function useWriterAgents(host: string | null): AgentStatus[] | null {
-  const { agents, hosts } = useStore();
-  if (!host) return agents;
-  const probed = hosts.find((h) => h.alias === host);
-  if (!probed?.probed) return null;
-  return probed.agents.map((a) => ({
-    id: a.id,
-    name: a.id === "codex" ? "Codex" : "Claude Code",
-    installed: a.installed,
-    signed_in: a.signed_in,
-    detail: a.detail,
-    path: null,
-    install: "",
-    docs: "",
-  }));
-}
-
-function WriterChoice({
-  value,
-  onChange,
-  host,
-}: {
-  value: Writer;
-  onChange: (w: Writer) => void;
-  /** The host the pages are written on, when not this Mac. */
-  host: string | null;
-}) {
-  const { setAccountsOpen } = useStore();
-  const agents = useWriterAgents(host);
-  const options: { id: Writer; label: string; agent?: AgentStatus }[] = [
-    { id: "none", label: "Off" },
-    { id: "claude-code", label: "Claude Code", agent: agents?.find((a) => a.id === "claude-code") },
-    { id: "codex", label: "Codex", agent: agents?.find((a) => a.id === "codex") },
-  ];
-  const chosen = options.find((o) => o.id === value);
-  const problem = chosen?.agent ? unavailable(chosen.agent) : null;
-  return (
-    <div className="add-option is-block">
-      <span>
-        <strong>Write pages with</strong>
-        <span className="add-sub">
-          Explanations written by your own agent, on its own plan. About $0.10 to $0.20 a page. Without one, pages
-          are built from the code index.
-        </span>
-      </span>
-      <div className="segmented" role="radiogroup" aria-label="Write pages with">
-        {options.map((option) => {
-          const why = option.id === "none" ? null : unavailable(option.agent);
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={value === option.id}
-              className="segment"
-              data-active={value === option.id ? "yes" : "no"}
-              onClick={() => onChange(option.id)}
-              title={why ?? undefined}
-            >
-              {option.label}
-              {why && option.agent && <span className="segment-note">{why}</span>}
-            </button>
-          );
-        })}
-      </div>
-      {problem && (
-        <p className="add-warn" role="status">
-          {chosen?.label} is {problem.toLowerCase()} {host ? `on ${host}` : "on this Mac"}.{" "}
-          <button type="button" className="sb-link" onClick={() => setAccountsOpen(true)}>
-            Open Accounts
-          </button>
-        </p>
-      )}
-    </div>
-  );
-}
 
 function ago(iso: string | null): string {
   if (!iso) return "";
@@ -115,6 +25,27 @@ function ago(iso: string | null): string {
   if (days < 30) return `${days} days ago`;
   const months = Math.floor(days / 30);
   return months < 12 ? `${months} mo ago` : `${Math.floor(months / 12)} yr ago`;
+}
+
+/** The person's GitHub list as last fetched, per account: the dialog shows
+ *  it at once (fetching takes seconds) and refreshes it behind. */
+const listKey = (login: string) => `codenib.github-list.${login}`;
+function keptList(login: string | null | undefined): GitHubRepository[] | null {
+  if (!login) return null;
+  try {
+    const kept = JSON.parse(window.localStorage.getItem(listKey(login)) ?? "null");
+    return Array.isArray(kept) ? kept : null;
+  } catch {
+    return null;
+  }
+}
+function keepList(login: string | null | undefined, list: GitHubRepository[]) {
+  if (!login) return;
+  try {
+    window.localStorage.setItem(listKey(login), JSON.stringify(list.slice(0, 200)));
+  } catch {
+    // Storage full or refused: the list is fetched each time instead.
+  }
 }
 
 function GitHubSide({
@@ -129,7 +60,7 @@ function GitHubSide({
   setPicked: (lookup: GitHubLookup | null) => void;
 }) {
   const { github, setAccountsOpen } = useStore();
-  const [mine, setMine] = useState<GitHubRepository[] | null>(null);
+  const [mine, setMine] = useState<GitHubRepository[] | null>(() => keptList(github?.login));
   const [listError, setListError] = useState("");
   const [looking, setLooking] = useState(false);
   const [lookError, setLookError] = useState("");
@@ -143,14 +74,19 @@ function GitHubSide({
   useEffect(() => {
     if (!github?.signed_in) return;
     let live = true;
+    const login = github.login;
+    setMine((was) => was ?? keptList(login));
     backend
       .githubRepositories()
-      .then((list) => live && setMine(list))
+      .then((list) => {
+        keepList(login, list);
+        if (live) setMine(list);
+      })
       .catch((error) => live && setListError(message(error)));
     return () => {
       live = false;
     };
-  }, [github?.signed_in]);
+  }, [github?.signed_in, github?.login]);
 
   // A pasted address or owner/repo is looked up as the person types.
   const looksLikeRepo = /^\s*(https?:\/\/(www\.)?github\.com\/|github\.com\/|git@github\.com:)?[\w.-]+\/[\w.-]+/.test(input);
@@ -221,9 +157,13 @@ function GitHubSide({
         </div>
       )}
       {!picked && github?.signed_in && (
-        <ul className="gh-list" aria-label="Your repositories">
+        <ul
+          className="gh-list"
+          aria-label="Your repositories"
+          data-waiting={mine === null && !listError ? "yes" : undefined}
+        >
           {mine === null && !listError && <li className="add-sub">Loading your repositories…</li>}
-          {listError && <li className="add-warn">{listError}</li>}
+          {listError && mine === null && <li className="add-warn">{listError}</li>}
           {shown.map((repo) => (
             <li key={repo.full_name}>
               <button type="button" className="gh-row" onClick={() => setInput(repo.full_name)}>
@@ -255,23 +195,14 @@ function GitHubSide({
 
 export function AddRepoDialog() {
   const { adding, setAdding, addRepository } = useStore();
-  const writerHost = adding?.tab === "host" && adding.host ? adding.host : null;
-  const agents = useWriterAgents(writerHost);
   const [analysis, setAnalysis] = useState(true);
-  const [writer, setWriter] = useState<Writer>("none");
   const [busy, setBusy] = useState(false);
   const [cloneLine, setCloneLine] = useState("");
   const [picked, setPicked] = useState<GitHubLookup | null>(null);
   const tab = adding?.tab ?? "folder";
-
-  // Default the writer to an agent that is ready, once agents are known.
-  const defaulted = useRef(false);
   useEffect(() => {
-    if (defaulted.current || !agents) return;
-    defaulted.current = true;
-    const ready = agents.find((a) => a.installed && a.signed_in);
-    if (ready) setWriter(ready.id);
-  }, [agents]);
+    if (adding) window.localStorage.setItem(ADD_TAB_KEY, adding.tab);
+  }, [adding]);
 
   useEffect(() => {
     if (!adding) {
@@ -292,31 +223,26 @@ export function AddRepoDialog() {
     };
   }, []);
 
-  const writerId = writer === "none" ? null : writer;
-  // A writer that is not installed or signed in would stop the repository
-  // from opening; the choice explains why and links to Accounts.
-  const writerReady = !writerId || !unavailable(agents?.find((a) => a.id === writerId));
   const canAdd =
-    writerReady &&
-    (tab === "folder"
+    tab === "folder"
       ? !!(adding?.tab === "folder" && adding.folder)
       : tab === "host"
         ? !!(adding?.tab === "host" && adding.host && adding.path.startsWith("/"))
-        : !!picked);
+        : !!picked;
 
   const add = async () => {
     if (!adding || busy) return;
     setBusy(true);
     try {
       let folder: string | null =
-        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path}` : null;
+        adding.tab === "folder" ? adding.folder : adding.tab === "host" ? `${adding.host}:${adding.path.replace(/\/+$/, "") || "/"}` : null;
       if (adding.tab === "github") {
         if (!picked) return;
         setCloneLine(picked.present ? "Using the copy on this Mac" : "Cloning…");
         folder = await backend.cloneRepository(picked.repository.full_name);
       }
       if (!folder) return;
-      await addRepository(folder, analysis, writerId);
+      await addRepository(folder, analysis, null);
       setAdding(null);
     } catch (error) {
       toast.error(message(error));
@@ -433,10 +359,9 @@ export function AddRepoDialog() {
           <Switch checked={analysis} onCheckedChange={setAnalysis} />
           <span>
             <strong>Build analysis tools</strong>
-            <span className="add-sub">Index, symbol graph and map. A few minutes, no model.</span>
+            <span className="add-sub">Index and symbol graph. A few minutes, no model.</span>
           </span>
         </label>
-        <WriterChoice value={writer} onChange={setWriter} host={writerHost} />
         <DialogFooter>
           {busy && cloneLine && (
             <span className="add-progress mono" aria-live="polite">

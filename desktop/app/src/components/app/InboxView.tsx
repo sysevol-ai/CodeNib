@@ -1,23 +1,30 @@
-import { Columns3, Copy, ExternalLink, List, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, List, Search, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { backend, message } from "@/lib/backend";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ago,
-  flattenPages,
+  isAnswer,
   taskNeed,
   taskPlace,
   taskTitle,
   threadNeeds,
+  threadSource,
   waitingDrafts,
   type Annotation,
+  type DocThread,
   type Need,
   type Task,
   type TaskPlace,
   type ThreadDraft,
 } from "@/lib/model";
+import { checkoutOf } from "@/lib/places";
 import { repoPath, useStore, type RepoData } from "@/lib/store";
+import { StepList, useTaskEvents } from "./TaskPane";
+import { readMarks, useMarksVersion } from "@/lib/threadMarks";
 import { StatusMark } from "./StatusMark";
 import { agentName } from "@/lib/model";
 
@@ -51,7 +58,7 @@ function what(task: Task, need: Need, annotations: Annotation[]): string {
   if (need === "needs") return "New answer";
   if (need === "working") return task.progress || (task.status === "queued" ? "Waiting" : "Working");
   if (need === "failed") return task.error ? task.error.slice(0, 60) : "Did not finish";
-  if (task.kind === "change") {
+  if (!isAnswer(task, annotations)) {
     const applied = annotations.some((a) => task.inputs.includes(a.id) && a.status === "applied");
     return applied ? "Applied" : "Closed";
   }
@@ -68,7 +75,6 @@ function rowsOf(
   const annotations = d?.notes?.annotations ?? [];
   const titles = new Map<string, string>([
     ...(d?.tree?.docs ?? []).map((doc) => [doc.id, doc.path === "README.md" ? "README" : doc.title] as [string, string]),
-    ...flattenPages(d?.tree?.pages ?? []).map((p) => [p.id, p.title] as [string, string]),
   ]);
   return (d?.notes?.tasks ?? []).map((task) => {
     const need = taskNeed(task, annotations);
@@ -83,7 +89,8 @@ function rowsOf(
       need,
       title: taskTitle(task, annotations),
       place,
-      placeTitle: place.kind === "file" ? place.file : (titles.get(place.page) ?? place.page),
+      placeTitle:
+        place.kind === "file" ? place.file : place.kind === "page" ? (titles.get(place.page) ?? place.page) : "",
       what: what(task, need, annotations),
       age: ago(task.finished || task.created),
     };
@@ -91,32 +98,94 @@ function rowsOf(
 }
 
 export function InboxView() {
-  const { repos, data, go, checkouts, call, reload } = useStore();
-  const rows = repos
+  const { repos, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
+  // A running repository whose tasks have not arrived yet: say nothing
+  // rather than "nothing".
+  const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
+  useMarksVersion();
+  const tagsOf = (r: Row) => readMarks(r.repo).tags[r.task.id] ?? [];
+  const [tag, setTag] = useState<string | null>(null);
+  const everyRow = repos
     .flatMap((r) => rowsOf(r.path, r.name, r.host, data[r.path], checkouts[r.path] ?? []))
     .sort((a, b) => (a.task.created < b.task.created ? 1 : -1));
+  const allTags = [...new Set(everyRow.flatMap(tagsOf))].sort();
+  // Filtered by a tag the person chose; a tag no longer used shows all.
+  const tagged = tag && allTags.includes(tag) ? everyRow.filter((r) => tagsOf(r).includes(tag)) : everyRow;
+  // Every word typed must appear somewhere on the row: its title, where it
+  // was asked, the repository, the agent, what it is doing, or a tag.
+  const [find, setFind] = useState("");
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = words.length
+    ? tagged.filter((r) => {
+        const hay = [r.title, r.placeTitle, r.repoName, r.what, r.where, agentName(r.task.agent), ...tagsOf(r).map((x) => `#${x}`)]
+          .join(" ")
+          .toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })
+    : tagged;
   const proposals = repos
     .flatMap((r) => (data[r.path]?.revisions ?? []).map((revision) => ({ repo: r.path, repoName: r.name, revision })))
     .filter((p) => p.revision.status === "needs_review" || p.revision.status === "working" || p.revision.status === "failed")
     .sort((a, b) => b.revision.created - a.revision.created);
   const waiting = proposals.filter((p) => p.revision.status === "needs_review").length;
+  const docRepos = repos.filter((r) => data[r.path]?.docUpdates);
+  const docUpdates = docRepos
+    .flatMap((r) => data[r.path]!.docUpdates!.proposals.map((update) => ({ repo: r.path, repoName: r.name, update })))
+    .filter((p) => p.update.status === "needs_review" || p.update.status === "working" || p.update.status === "failed")
+    .sort((a, b) => b.update.created - a.update.created);
+  const docsWaiting = docUpdates.filter((p) => p.update.status === "needs_review").length;
+  const unread = docRepos.flatMap((r) =>
+    data[r.path]!.docUpdates!.threads.filter((t) => t.state === "new").map((thread) => ({ repo: r.path, repoName: r.name, thread })),
+  );
+  const watching = docRepos.some((r) => data[r.path]!.docUpdates!.watching);
+  const readThread = async (repo: string, thread: DocThread) => {
+    const path = repoPath(data[repo], "/doc-updates");
+    if (!path) return;
+    try {
+      await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
+      toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
+      await refreshNotes(repo);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const setWatching = async (on: boolean) => {
+    for (const r of docRepos) {
+      const path = repoPath(data[r.path], "/doc-updates/watch");
+      if (!path) continue;
+      try {
+        await call(r.path, "POST", path, { on });
+        await refreshNotes(r.path);
+      } catch (e) {
+        toast.error(message(e));
+      }
+    }
+  };
   const threads = repos
     .filter((r) => data[r.path]?.threads?.available)
     .map((r) => ({ repo: r.path, repoName: r.name, inbox: data[r.path]!.threads! }));
   const threadsWaiting = threads.reduce((n, t) => n + threadNeeds(t.inbox), 0);
   const count = (need: Need) =>
-    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting : 0);
-  // A change still at work opens on its worktree, to watch it; one done
-  // opens its review. Anything else opens where its thread is: the page it
-  // was asked on, or the file it was asked from.
+    rows.filter((r) => r.need === need).length + (need === "needs" ? waiting + threadsWaiting + docsWaiting : 0);
+  // A task opens as its own view, as the sidebar opens it (a change that
+  // waits for review, its review); where it was asked, the page or the file,
+  // is the second button. No page takes on a task's worktree by this.
   const open = (row: Row) => {
     if (row.task.status === "needs_review") return go({ kind: "review", repo: row.repo, task: row.task.id });
-    const checkout = row.checkout && (row.need === "working" || row.need === "failed") ? row.checkout : undefined;
-    const at = { repo: row.repo, ...(checkout ? { checkout } : {}) };
-    return row.place.kind === "file"
-      ? go({ kind: "files", ...at, page: "", file: row.place.file })
-      : go({ kind: "page", ...at, page: row.place.page });
+    return go({ kind: "task", repo: row.repo, task: row.task.id });
   };
+  const openPlace = (row: Row) => {
+    if (row.place.kind === "file")
+      go({
+        kind: "files",
+        repo: row.repo,
+        page: "",
+        file: row.place.file,
+        checkout: checkoutOf(row.repo, row.place.at),
+      });
+    else if (row.place.kind === "page") go({ kind: "page", repo: row.repo, page: row.place.page });
+  };
+  const [expanded, setExpanded] = useState<string | null>(null);
   const decideDraft = async (repo: string, draft: ThreadDraft, action: "discard" | "send") => {
     const path = repoPath(data[repo], `/threads/drafts/${encodeURIComponent(draft.id)}/${action}`);
     if (!path) return;
@@ -134,20 +203,38 @@ export function InboxView() {
     }
   };
 
-  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => (
-    <button type="button" className={dense ? "task-row is-dense" : "task-row"} onClick={() => open(row)}>
-      <StatusMark status={row.need} />
-      <span className="task-main">
-        <span className="task-title">{row.title}</span>
-        <span className="task-where">
-          {row.repoName}
-          {row.placeTitle ? ` · ${row.placeTitle}` : ""} · {row.where}
-        </span>
-      </span>
-      {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
-      <span className="task-age">{row.age}</span>
-    </button>
-  );
+  const Line = ({ row, dense = false }: { row: Row; dense?: boolean }) => {
+    const key = `${row.repo}:${row.task.id}`;
+    const isOpen = !dense && expanded === key;
+    return (
+      <div key={key} className={isOpen ? "task-item is-open" : "task-item"}>
+        <button
+          type="button"
+          className={dense ? "task-row is-dense" : "task-row"}
+          aria-expanded={dense ? undefined : isOpen}
+          onClick={() => (dense ? open(row) : setExpanded(isOpen ? null : key))}
+        >
+          <StatusMark status={row.need} />
+          <span className="task-main">
+            <span className="task-title">{row.title}</span>
+            <span className="task-where">
+              {!dense && <span className={row.need === "needs" ? "task-what is-needs" : "task-what"}>{row.what}</span>}
+              {row.repoName}
+              {row.placeTitle ? ` · ${row.placeTitle}` : ""}
+              {tagsOf(row).map((t) => (
+                <span key={t} className="task-tag">
+                  #{t}
+                </span>
+              ))}
+            </span>
+          </span>
+          <span className="task-age">{row.age}</span>
+          {!dense && <ChevronRight className="task-chev" aria-hidden="true" />}
+        </button>
+        {isOpen && <TaskSteps row={row} onOpen={() => open(row)} onPlace={() => openPlace(row)} />}
+      </div>
+    );
+  };
 
   const columns: { label: string; rows: Row[] }[] = [
     { label: "Needs you", rows: rows.filter((r) => r.need === "needs" || r.need === "failed") },
@@ -163,7 +250,9 @@ export function InboxView() {
             Inbox.{" "}
             <span className="two-tone">
               {rows.length === 0 && threadsWaiting === 0
-                ? "Nothing yet."
+                ? loading
+                  ? ""
+                  : "Nothing yet."
                 : `${count("needs")} need you, ${count("working")} working.`}
             </span>
           </h1>
@@ -179,10 +268,41 @@ export function InboxView() {
           </TabsList>
         </div>
         <p className="inbox-sub">
-          {rows.length === 0
+          {rows.length === 0 && words.length
+            ? `No task matches “${find.trim()}”.`
+            : rows.length === 0 && loading
+            ? ""
+            : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
             : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
         </p>
+
+        {(everyRow.length > 0 || find) && (
+          <div className="inbox-tags" role="group" aria-label="Find and filter tasks">
+            <label className="inbox-find">
+              <Search aria-hidden="true" />
+              <Input
+                type="search"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && find && (e.preventDefault(), setFind(""))}
+                placeholder="Find a task"
+                aria-label="Find a task"
+              />
+            </label>
+            {allTags.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="inbox-tag"
+                aria-pressed={tag === t}
+                onClick={() => setTag(tag === t ? null : t)}
+              >
+                #{t}
+              </button>
+            ))}
+          </div>
+        )}
 
         <TabsContent value="list" className="inbox-list">
           {threadsWaiting > 0 && (
@@ -260,6 +380,79 @@ export function InboxView() {
               ])}
             </section>
           )}
+          {docRepos.length > 0 && (
+            <section className="inbox-group" aria-label="Doc updates">
+              <h2 className="inbox-group-head">
+                Doc updates {docUpdates.length > 0 && <span className="inbox-n">{docUpdates.length}</span>}
+                <span className="inbox-head-aside">
+                  {watching ? "Reading threads as they end" : "Not reading new threads"}
+                  <Button size="sm" variant="ghost" onClick={() => void setWatching(!watching)}>
+                    {watching ? "Stop" : "Start"}
+                  </Button>
+                </span>
+              </h2>
+              {docUpdates.map(({ repo, repoName, update }) => (
+                <button
+                  key={update.id}
+                  type="button"
+                  className="task-row"
+                  onClick={() => go({ kind: "docupdate", repo, id: update.id })}
+                >
+                  <StatusMark
+                    status={update.status === "needs_review" ? "needs" : update.status === "failed" ? "failed" : "working"}
+                  />
+                  <span className="task-main">
+                    <span className="task-title">{update.thread.title}</span>
+                    <span className="task-where">
+                      {repoName} · {threadSource(update.thread.source)} ·{" "}
+                      {update.status === "needs_review"
+                        ? [...new Set(update.edits.map((e) => e.path))].join(", ")
+                        : agentName(update.agent)}
+                    </span>
+                  </span>
+                  <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+                    {update.status === "needs_review"
+                      ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
+                      : update.status === "working"
+                        ? "Reading the thread"
+                        : "Did not finish"}
+                  </span>
+                  <span className="task-age">{ago(update.thread.updated)}</span>
+                </button>
+              ))}
+              {docUpdates.length === 0 && (
+                <p className="inbox-empty">
+                  When a thread with your agent ends, what it taught that the docs lack shows up here as edits to
+                  review. Most threads teach nothing new.
+                </p>
+              )}
+              {unread.length > 0 && (
+                <details className="inbox-more">
+                  <summary>
+                    {unread.length} earlier {unread.length === 1 ? "thread" : "threads"} not read
+                  </summary>
+                  {unread.map(({ repo, repoName, thread }) => (
+                    <div key={`${repo}:${thread.key}`} className="task-row thread-draft">
+                      <StatusMark status="done" />
+                      <span className="task-main">
+                        <span className="task-title">{thread.title}</span>
+                        <span className="task-where">
+                          {repoName} · {threadSource(thread.source)} · {thread.requests}{" "}
+                          {thread.requests === 1 ? "request" : "requests"}
+                        </span>
+                      </span>
+                      <span className="thread-actions">
+                        <Button size="sm" variant="outline" onClick={() => void readThread(repo, thread)}>
+                          Read it
+                        </Button>
+                      </span>
+                      <span className="task-age">{ago(thread.updated)}</span>
+                    </div>
+                  ))}
+                </details>
+              )}
+            </section>
+          )}
           {proposals.length > 0 && (
             <section className="inbox-group" aria-label="Wiki proposals">
               <h2 className="inbox-group-head">
@@ -301,9 +494,7 @@ export function InboxView() {
                 <h2 className="inbox-group-head">
                   {g.label} <span className="inbox-n">{group.length}</span>
                 </h2>
-                {group.map((r) => (
-                  <Line key={`${r.repo}:${r.task.id}`} row={r} />
-                ))}
+                {group.map((r) => Line({ row: r }))}
               </section>
             );
           })}
@@ -315,13 +506,42 @@ export function InboxView() {
               <h2 className="inbox-group-head">
                 {c.label} <span className="inbox-n">{c.rows.length}</span>
               </h2>
-              {c.rows.map((r) => (
-                <Line key={`${r.repo}:${r.task.id}`} row={r} dense />
-              ))}
+              {c.rows.map((r) => Line({ row: r, dense: true }))}
             </section>
           ))}
         </TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+/** A task's steps, opened in place in the Inbox: the only place besides its
+ *  own view that shows them. */
+function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
+  const { go, data } = useStore();
+  const { events, missing, running } = useTaskEvents(row.repo, row.task.id);
+  return (
+    <div className="task-steps">
+      <StepList
+        className="inbox-steps"
+        events={events}
+        missing={missing}
+        running={running}
+        waiting={`${agentName(row.task.agent)} is reading the request`}
+        since={row.task.started}
+        onPage={(page) => go({ kind: "page", repo: row.repo, page })}
+      />
+      <div className="task-steps-acts">
+        <Button size="sm" onClick={onOpen}>
+          {row.task.status === "needs_review" ? "Review the change" : !isAnswer(row.task, data[row.repo]?.notes?.annotations ?? []) ? "Open the task" : "Open the answer"}
+        </Button>
+        {row.placeTitle && (
+          <Button size="sm" variant="ghost" onClick={onPlace}>
+            Open {row.place.kind === "file" ? "the file" : "its page"}
+          </Button>
+        )}
+        <span className="task-steps-where">{row.where}</span>
+      </div>
     </div>
   );
 }

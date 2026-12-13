@@ -2165,9 +2165,14 @@ def test_wiki_auto_preset_builds_the_symbol_graph(
         tmp_path, monkeypatch, [], [], installed=lambda module: module != "faiss"
     )
     assert result == 0
-    assert "symbol_graph" in requested[0]
-    assert "adding the symbol graph" in capsys.readouterr().out
+    # The first open does not wait for the graph: it is built right after.
+    assert "symbol_graph" not in requested[0]
+    out = capsys.readouterr().out
+    assert "adding the symbol graph" in out
+    assert "built in the background" in out
     assert "symbol_graph" in captured["reindex_argv"]
+    assert captured["reindex_now"] is True
+    assert "symbol_graph" not in captured["reindex_fallback_argv"]
 
 
 def test_wiki_opens_without_auto_views_that_fail(
@@ -2464,3 +2469,75 @@ def test_visual_failure_preserves_existing_bundle_and_explains_recovery(
             backend=backend,
         )
     assert destination.read_text() == "previous evidence"
+
+
+def test_wiki_opens_on_the_docs_of_a_repository_with_no_code(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = tmp_path / "linkrot"
+    (repo / "docs").mkdir(parents=True)
+    (repo / "README.md").write_text("# linkrot\n")
+    (repo / "docs" / "design.md").write_text("# Design\n")
+    (tmp_path / "state").mkdir()
+    manifest_path = _bm25_manifest(tmp_path / "state")
+    indexed = {}
+    captured = {}
+
+    def index(_repo, **kwargs):
+        indexed.update(kwargs)
+        return SimpleNamespace(), []
+
+    monkeypatch.setattr(cli, "index_repository", index)
+    monkeypatch.setattr(cli, "_print_index_summary", lambda *_a: None)
+    monkeypatch.setattr(cli, "resolve_manifest_path", lambda _value: manifest_path)
+    monkeypatch.setattr(
+        "codenib.web.local.prepare_local_wiki",
+        lambda *_a, **kwargs: captured.update(kwargs) or SimpleNamespace(),
+    )
+    monkeypatch.setattr(
+        "codenib.web.launcher.launch_local_wiki", lambda *_args, **_kwargs: 0
+    )
+
+    # The Mac app always asks for the graph preset.
+    assert cli.run(["wiki", str(repo), "--preset", "graph", "--no-open"]) == 0
+
+    assert indexed["languages"] == [] and indexed["views"] == ["bm25"]
+    assert "No source code found yet" in capsys.readouterr().out
+    reindex = captured["reindex_argv"]
+    assert "--language" not in reindex and reindex.count("--view") == 1
+
+
+def test_index_accepts_no_code_only_for_a_keyword_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (tmp_path / "README.md").write_text("# linkrot\n")
+    indexed = {}
+    monkeypatch.setattr(
+        cli,
+        "index_repository",
+        lambda _repo, **kwargs: indexed.update(kwargs) or (SimpleNamespace(), []),
+    )
+    monkeypatch.setattr(cli, "_print_index_summary", lambda *_a: None)
+
+    assert cli.run(["index", str(tmp_path), "--view", "bm25"]) == 0
+    assert indexed["languages"] == []
+    assert cli.run(["index", str(tmp_path), "--view", "symbol_graph"]) != 0
+    assert "no supported source language" in capsys.readouterr().err
+
+
+def test_wiki_graph_preset_also_opens_before_the_graph(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    result, captured, requested = _wiki_with_failed_views(
+        tmp_path, monkeypatch, [], ["--preset", "graph"]
+    )
+    assert result == 0
+    assert "symbol_graph" not in requested[0]
+    assert "symbol_graph" in captured["reindex_argv"]
+    assert captured["reindex_now"] is True

@@ -18,7 +18,7 @@
     "dagre": "^0.8.5",
     "highlight.js": "^11.11.1",
     "html-to-image": "1.11.13",
-    "mermaid": "^11.16.1",
+    "mermaid": "^12.4.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-markdown": "9.0.1",
@@ -38,7 +38,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "postcss": "8.5.23",
     "sharp": "0.35.3"
   }

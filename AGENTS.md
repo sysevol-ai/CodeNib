@@ -300,8 +300,11 @@ ones for the README.
   another tool or exported from a plotting library's defaults.
 - Follow the reader's theme. A README figure has no background of its own and
   ships as `NAME-light.svg` and `NAME-dark.svg` in a `<picture>` element. The
-  product screenshot at the top is the one image that keeps its own dark
-  surface.
+  product captures are the only images that keep their own dark surface.
+- Keep captures current. When the Wiki's map or Overview changes, take the
+  README's captures again with `node web/scripts/capture-readme.mjs`; do not
+  retouch them. A moving capture ships with a still one for readers who turn
+  motion off.
 - No raw output as illustration. Logs, long command output and generated
   files belong behind a link to the page that explains them, not in the
   README or on the homepage.

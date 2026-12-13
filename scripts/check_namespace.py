@@ -41,6 +41,10 @@ _ASSET_MIRRORS = {
         "web/public/codenib-icon.svg",
     ),
     "assets/codenib_logo.svg": ("landing/assets/codenib-logo.svg",),
+    "assets/codenib_logo_dark.svg": (
+        "landing/assets/codenib-logo-dark.svg",
+        "web/public/codenib-logo-dark.svg",
+    ),
 }
 
 

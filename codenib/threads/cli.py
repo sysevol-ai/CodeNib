@@ -733,7 +733,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
 
 
 def _serving(parser: argparse.ArgumentParser) -> None:
-    from .serve import DEFAULT_BUDGET, DEFAULT_CODE_BUDGET
+    from .defaults import DEFAULT_BUDGET, DEFAULT_CODE_BUDGET
 
     parser.add_argument("number", type=int, help="issue or pull request number")
     parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET, help="max tokens")

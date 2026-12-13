@@ -17,7 +17,6 @@ mkdirSync(dirname(out), { recursive: true });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: +w, height: +h } });
 if (process.env.THEME === "dark") {
-  await page.addInitScript(() => localStorage.setItem("cm-theme", "dark"));
 }
 const consoleErrors = [];
 const pageErrors = [];

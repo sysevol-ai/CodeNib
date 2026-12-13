@@ -232,12 +232,6 @@
   font-weight: var(--fw-strong);
   fill: #0e1013;
 }
-[data-theme="light"] .walk-route .token rect {
-  fill: color-mix(in srgb, var(--tok, var(--accent)) 80%, #000);
-}
-[data-theme="light"] .walk-route .token text {
-  fill: #ffffff;
-}
 
 .walk-where {
   display: grid;
@@ -486,9 +480,6 @@
 }
 .walk-slot .hljs-string {
   color: #7ee0b5;
-}
-[data-theme="light"] .walk-slot .hljs-string {
-  color: #2b7a5b;
 }
 .walk-slot .hljs-comment {
   color: var(--walk-muted);

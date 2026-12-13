@@ -280,7 +280,7 @@ function UsageRow({ open }: { open: boolean }) {
         Keep a usage log on this Mac
       </label>
       <p className="add-sub">
-        It counts, per day, which views you open (Wiki, Files, Map, Inbox, a worktree) and the notes, questions and changes
+        It counts, per day, which views you open (docs, files, the Inbox, a worktree) and the notes, questions and changes
         you send. It holds no repository names, paths, code or text, and CodeNib never sends it anywhere: if you take
         part in a CodeNib study, you share the file yourself.
       </p>

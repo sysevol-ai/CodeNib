@@ -531,7 +531,8 @@ def build_index(
 
     With ``previous``, what has not changed is reused: the symbols and commits
     when HEAD is the same, and a session when its file has the same size and
-    time as well.
+    time as well. A commit it already read is never read again, so an index of
+    another worktree saves most of the work too.
     """
 
     root = Path(toplevel(root) or root)
@@ -562,7 +563,8 @@ def build_index(
     if same and previous.sources.get("commits") == commits:
         history = previous.commits
     else:
-        history = read_history(root, commits) if commits else []
+        known = previous.commits if previous is not None else ()
+        history = read_history(root, commits, known) if commits else []
     return MemoryIndex(
         root,
         sessions,
@@ -615,6 +617,37 @@ def load_index(root: Path | str) -> Optional[MemoryIndex]:
     return MemoryIndex.from_json(Path(top), data)
 
 
+def nearest_index(root: Path | str) -> Optional[MemoryIndex]:
+    """This checkout's index, or else the newest of the repository's others.
+
+    A worktree made a moment ago has no index of its own yet. The records are
+    the same ones, since every checkout reads every other's sessions and they
+    share their history; only its latest commits may be missing.
+    """
+
+    top = Path(toplevel(root) or root)
+    own = load_index(top)
+    if own is not None:
+        return own
+    found: list[tuple[float, Path]] = []
+    for checkout in checkout_roots(top):
+        path = index_path(checkout)
+        try:
+            if path is not None:
+                found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    for _, path in sorted(found, reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        index = MemoryIndex.from_json(top, data)
+        if index is not None:
+            return index
+    return None
+
+
 def is_stale(index: MemoryIndex) -> bool:
     """New sessions or commits since the index was built."""
 
@@ -636,6 +669,7 @@ __all__ = [
     "index_path",
     "is_stale",
     "load_index",
+    "nearest_index",
     "query_words",
     "save_index",
     "session_dirs",

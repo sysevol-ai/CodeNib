@@ -4,6 +4,8 @@
 
 import json
 
+import pytest
+
 from codenib.memory.index import build_index, save_index
 from codenib.work.hooks import run_hook
 
@@ -98,6 +100,49 @@ def test_session_start_builds_a_missing_index(capsys, memory_repo):
     _hook(capsys, "session-start", {"session_id": "s5", "cwd": str(memory_repo.repo)})
     index = load_index(memory_repo.repo)
     assert index is not None and len(index.sessions) == 12
+
+
+def test_a_new_worktree_reads_another_checkouts_index(capsys, memory_repo, monkeypatch):
+    from codenib.memory import hooks
+    from codenib.memory.index import load_index
+
+    from .conftest import git
+
+    _indexed(memory_repo)
+    other = memory_repo.root / "wt-new"
+    git(memory_repo.repo, "worktree", "add", "-q", "-b", "new", str(other))
+    # an agent waits for its hooks: none of them may build an index there
+    monkeypatch.setenv("CODENIB_MEMORY_READ_ONLY", "1")
+    monkeypatch.setattr(
+        hooks, "build_index", lambda *a, **k: pytest.fail("built an index")
+    )
+    start = {"session_id": "n", "cwd": str(other)}
+    assert _hook(capsys, "session-start", start) == ""
+    text = _hook(capsys, "prompt", {**start, "prompt": PROMPT})
+    assert "an eighth trips it" in text
+    read = {
+        "session_id": "m",
+        "cwd": str(other),
+        "tool_name": "Read",
+        "tool_input": {"file_path": f"{other}/retryx/retry.py"},
+    }
+    assert "<codenib_memory>" in _hook(capsys, "post-tool", read)
+    assert load_index(other) is None
+
+
+def test_no_tool_call_waits_for_an_index_to_be_built(capsys, memory_repo, monkeypatch):
+    from codenib.memory import hooks
+
+    monkeypatch.setattr(
+        hooks, "build_index", lambda *a, **k: pytest.fail("built an index")
+    )
+    read = {
+        "session_id": "x",
+        "cwd": str(memory_repo.repo),
+        "tool_name": "Read",
+        "tool_input": {"file_path": f"{memory_repo.repo}/retryx/retry.py"},
+    }
+    assert _hook(capsys, "post-tool", read) == ""
 
 
 def test_each_worktree_keeps_its_own_index_and_reads_every_worktrees_sessions(

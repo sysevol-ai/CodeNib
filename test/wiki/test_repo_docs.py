@@ -8,9 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from codenib.wiki.repo_docs import (
+    MAX_RECORDS,
     RepoDoc,
     clean_markdown,
     doc_id,
+    clean_markdown,
     doc_page,
     find_conventions,
     find_docs,
@@ -55,11 +57,13 @@ def test_readme_first_then_mkdocs_nav_then_paths(tmp_path: Path) -> None:
     assert all(is_doc_id(d.id) for d in docs) and not is_doc_id("overview")
 
 
-def test_pages_drop_html_and_images_and_link_documents(tmp_path: Path) -> None:
+def test_pages_drop_html_keep_pictures_and_link_documents(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     readme = doc_page(root, "doc--readme")
     assert readme["markdown"].startswith("# Widget")
-    assert "<img" not in readme["markdown"] and "flow.png" not in readme["markdown"]
+    assert "![](?img=logo.png)" in readme["markdown"]
+    assert "<img" not in readme["markdown"] and "<p" not in readme["markdown"]
+    assert "![diagram](?img=docs/img/flow.png)" in readme["markdown"]
     assert "[guide](?p=doc--docs-guide)" in readme["markdown"]
     assert "[API](?p=doc--docs-api-index)" in readme["markdown"]
     assert readme["generation"] == {
@@ -174,3 +178,42 @@ def test_folder_links_open_the_index_and_bare_names_a_document() -> None:
         "[folder](?p=doc--docs-api-index) [bare](?p=doc--docs-guide) "
         "[page](?p=doc--docs-api)"
     )
+
+
+def test_archives_are_skipped_and_dated_records_come_last(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Tool\n")
+    docs = tmp_path / "docs"
+    (docs / "experiments" / "archive" / "gpt56").mkdir(parents=True)
+    (docs / "experiments" / "archive" / "gpt56" / "README.md").write_text("# Old\n")
+    (docs / "experiments" / "archive" / "gpt56" / "pool.md").write_text("# Pool\n")
+    for day in range(10, 22):
+        (docs / "experiments" / f"run_202609{day}.md").write_text(f"# Run {day}\n")
+    (docs / "zz_architecture.md").write_text("# Architecture\n")
+
+    paths = [doc.path for doc in find_docs(tmp_path)]
+
+    assert not any("/archive/" in path for path in paths)
+    # Real docs first, whatever their names; then at most a few dated records.
+    assert paths[:2] == ["README.md", "docs/zz_architecture.md"]
+    records = [path for path in paths if "run_2026" in path]
+    assert len(records) == MAX_RECORDS
+    assert paths[2:] == records
+
+
+def test_pictures_keep_dark_version_size_and_drop_the_rest() -> None:
+    text = (
+        '<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="art/dark.svg">\n'
+        '  <img alt="The [banner]" src="art/light.svg" width="480">\n</picture>\n'
+        '<a href="https://x.dev"><img alt="Badge" src="../badge.svg" height="28"></a>\n'
+        '<img src="https://example.com/remote.png" alt="Remote">\n'
+        "![script](run.sh) ![outside](../../x.png) ![data](data:image/png;base64,AAAA)\n"
+        "![second](img/b.PNG)\n"
+    )
+    out = clean_markdown(text, "docs/guide.md", {})
+    assert "![The banner](?img=docs/art/light.svg&dark=docs/art/dark.svg&w=480)" in out
+    assert "![Badge](?img=badge.svg&h=28)" in out
+    assert "![Remote](https://example.com/remote.png)" in out
+    # Not pictures, outside the repository, or inline data: dropped.
+    assert "run.sh" not in out and "x.png" not in out and "data:" not in out
+    # The dark version belongs to its own <img> only.
+    assert "![second](?img=docs/img/b.PNG)" in out

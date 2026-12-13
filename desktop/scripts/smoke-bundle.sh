@@ -84,12 +84,19 @@ curl --fail --silent -X POST "http://127.0.0.1:$PORT/api/repos/$REPO_ID/annotati
   -H "Content-Type: application/json" -H "X-CodeNib-Session: $SESSION" \
   -d '{"kind":"note","text":"bundle smoke note","on":{"page":"overview","quote":"tiny"}}' > /dev/null
 grep -rq "bundle smoke note" "$REPO/.codenib/notes"
-curl --fail --silent "http://127.0.0.1:$PORT/api/repos/$REPO_ID/codemap?symbol=remember&direction=callees&depth=1" |
-  "$PY" -c '
+# The Wiki opens before its symbol graph is built, so give that a minute.
+for attempt in $(seq 1 60); do
+  if curl --fail --silent "http://127.0.0.1:$PORT/api/repos/$REPO_ID/codemap?symbol=remember&direction=callees&depth=1" |
+    "$PY" -c '
 import json, sys
 graph = json.load(sys.stdin)
 names = " ".join(str(node) for node in graph.get("nodes", []))
 if not graph.get("available") or "put" not in names:
     sys.exit(f"the symbol graph does not show remember() calling Store.put: {graph}")
-'
+' 2>"$WORK/graph.err"; then
+    break
+  fi
+  if [[ "$attempt" == 60 ]]; then cat "$WORK/graph.err" >&2; exit 1; fi
+  sleep 1
+done
 echo "bundled CodeNib served the Wiki, built the symbol graph and saved a note"

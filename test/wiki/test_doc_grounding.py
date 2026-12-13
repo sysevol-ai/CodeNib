@@ -313,3 +313,41 @@ def test_a_sample_module_in_tests_is_not_what_a_doc_names(tmp_path: Path) -> Non
     grounded = _grounder(root).ground("docs/deploy.md", doc)
 
     assert grounded["broken_count"] == 0, grounded["sections"]
+
+
+def test_a_design_doc_names_unbuilt_code_as_planned_not_broken(
+    tmp_path: Path,
+) -> None:
+    from codenib.wiki.doc_grounding import doc_health, is_design_doc
+
+    assert is_design_doc("docs/design/scanner.md")
+    assert is_design_doc("specs/api.md") and is_design_doc("DESIGN.md")
+    assert not is_design_doc("docs/guide.md") and not is_design_doc("design.py")
+
+    root = _write(tmp_path, {**_SOURCE})
+    design = (
+        "# Resolver\n\n"
+        "It lives in `linkrot/resolver.py`, beside `widget/core.py`.\n\n"
+        "## Router\n\n"
+        "`widget/core.py::Router.retry` retries.\n"
+    )
+    health = doc_health(
+        _grounder(root).ground("docs/design/resolver.md", design, doc_id="d")
+    )
+
+    assert health["design"] is True and health["broken"] == []
+    # Unbuilt even though its folder does not exist yet.
+    planned = {item["text"]: item for item in health["planned"]}
+    assert set(planned) == {"linkrot/resolver.py", "widget/core.py::Router.retry"}
+    item = planned["linkrot/resolver.py"]
+    assert item["reason"] == "not built yet" and item["section"] == "Resolver"
+    assert item["request"].startswith("Build `linkrot/resolver.py`")
+    assert item["anchor"]["page"] == "d" and item["doc_line"] == 3
+    assert health["links"] == 1  # widget/core.py exists and is linked
+    assert [s["planned"] for s in health["sections"]] == [1, 1]
+
+    # The same words in an ordinary doc are breakage, and a missing folder
+    # is not reported at all.
+    guide = doc_health(_grounder(root).ground("docs/guide.md", design))
+    assert guide["design"] is False and guide["planned"] == []
+    assert [b["text"] for b in guide["broken"]] == ["widget/core.py::Router.retry"]

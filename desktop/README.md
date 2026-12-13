@@ -33,18 +33,21 @@ The app carries its own CodeNib: a relocatable Python with this checkout's
 CodeNib installed, so a Mac needs nothing else. Questions and changes still
 run on the Claude Code or Codex you have installed and signed in to.
 
-## Try a build
+## Install
 
-Every pull request that touches `desktop/` builds the app on an Apple silicon
-runner. Download `CodeNib-macos-apple-silicon` from the run's artifacts, open
-the disk image and drag CodeNib to Applications.
+Download the disk image from
+[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
+open it and drag CodeNib to Applications. It needs an Apple silicon Mac with
+macOS 12 or later.
 
-A pull request's build is signed ad hoc, not with a Developer ID, so macOS
-stops it the first time. Open it once, close the warning, then open System
-Settings, then Privacy & Security, and choose **Open Anyway** for CodeNib. The
-button shows for a while after the blocked attempt. Builds from `main` open
-without this step once release signing is set up (see
-[Sign and notarize](#sign-and-notarize)).
+This beta is signed ad hoc, not with a Developer ID, so macOS stops it the
+first time. Open it once, close the warning, then open System Settings, then
+Privacy & Security, and choose **Open Anyway** for CodeNib. The button shows
+for a while after the blocked attempt. Later releases open without this step
+once release signing is set up (see [Sign and notarize](#sign-and-notarize)).
+
+Every pull request that touches `desktop/` also builds the app. To try one,
+download `CodeNib-macos-apple-silicon` from its run's artifacts.
 
 `xattr -dr com.apple.quarantine /Applications/CodeNib.app` works only when
 Terminal has App Management access (System Settings, then Privacy & Security,

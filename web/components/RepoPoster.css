@@ -713,46 +713,6 @@
 .poster-node.has-area .poster-node-stages rect.is-now + text {
   fill: #fff;
 }
-/* On a light page the Overview's poster is light too: the same map on paper,
-   the areas still in their hues. The home hero and the link card stay dark. */
-[data-theme="light"] .repo-poster.has-colours {
-  --p-bg: #ffffff;
-  --p-raised: #f6f7f8;
-  --p-line: rgba(32, 33, 36, 0.1);
-  --p-line-strong: rgba(32, 33, 36, 0.22);
-  --p-hover: rgba(32, 33, 36, 0.6);
-  --p-text: #202124;
-  --p-soft: #3c4043;
-  --p-muted: #5f6368;
-  --p-dim: #80868b;
-  --p-trace: rgba(32, 33, 36, 0.55);
-  --p-trace-ink: #202124;
-  /* Links take the light theme's own blue (6.4:1 on white). */
-  --p-accent: #0b57d0;
-  border-color: #dadce0;
-  box-shadow: none;
-}
-/* Only the untraced references fade on paper; the traced path keeps its
-   area colours and a hovered line its highlight. */
-[data-theme="light"] .repo-poster.has-colours .poster-edge:not(.is-traced):not(.is-hot) .poster-edge-line {
-  stroke: rgba(32, 33, 36, 0.1);
-}
-[data-theme="light"] .repo-poster.has-colours .poster-arrow {
-  fill: rgba(32, 33, 36, 0.5);
-}
-[data-theme="light"] .poster-node.has-area .poster-node-box {
-  fill: color-mix(in srgb, var(--area) 10%, #ffffff);
-}
-[data-theme="light"] .repo-poster.has-colours .poster-title,
-[data-theme="light"] .repo-poster.has-colours .poster-brand b {
-  color: var(--p-text);
-}
-[data-theme="light"] .poster-node.has-area .poster-node-stages text {
-  fill: #202124;
-}
-[data-theme="light"] .poster-node.has-area .poster-node-stages rect.is-now + text {
-  fill: #fff;
-}
 /* Areas too small to name in the picture, listed under it as ruled rows,
    each with its area's dot and its share. */
 .poster-rest {

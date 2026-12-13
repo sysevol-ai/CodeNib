@@ -52,7 +52,7 @@ from ._windows_fs_authority import WindowsKernelApi as _WindowsKernelApi
 from ._windows_fs_authority import WindowsReparsePoint as _WindowsReparsePoint
 from ._windows_fs_authority import _WindowsHandleCleanup
 from .repository_filters import (REPOSITORY_FILTER_POLICY_VERSION,
-                                 repository_path_is_visible)
+                                 git_ignored_paths, repository_path_is_visible)
 from .repository_source_selection import (DEFAULT_REPOSITORY_SOURCE_SELECTION,
                                           RepositorySourceSelection)
 
@@ -2142,11 +2142,22 @@ def _excluded_windows_relative_roots(
     return tuple(excluded)
 
 
+def _git_ignored_relative_roots(
+    root: Path,
+    identity_policy: object,
+) -> tuple[tuple[str, ...], ...]:
+    # Paths Git ignores are not repository source. The legacy v1.1 identity
+    # predates this rule and keeps its exact file set.
+    if identity_policy is not _CURRENT_SOURCE_IDENTITY_POLICY:
+        return ()
+    return tuple(tuple(path.split("/")) for path in git_ignored_paths(root))
+
+
 def _relative_is_excluded(
     parts: tuple[str, ...],
-    excluded: tuple[tuple[str, ...], ...],
+    excluded: frozenset[tuple[str, ...]],
 ) -> bool:
-    return any(parts[: len(prefix)] == prefix for prefix in excluded)
+    return any(parts[:count] in excluded for count in range(len(parts) + 1))
 
 
 def _reserve_scan_entry(
@@ -2249,6 +2260,7 @@ def _scan_pinned_repository(
     if check_cancelled is not None and not callable(check_cancelled):
         raise TypeError("repository source cancellation check must be callable")
     selected = _snapshot_repository_source_selection(selection)
+    excluded_index = frozenset(excluded)
     inventory = hashlib.sha256()
     entries: list[_RepositoryEntry] = []
     budget = _RepositoryScanBudget()
@@ -2282,7 +2294,7 @@ def _scan_pinned_repository(
                         break
                     child_parts = (*parts, child.name)
                     relative = "/".join(child_parts)
-                    if _relative_is_excluded(child_parts, excluded) or not (
+                    if _relative_is_excluded(child_parts, excluded_index) or not (
                         repository_path_is_visible(relative, selection=selected)
                     ):
                         continue
@@ -2418,13 +2430,10 @@ def _scan_pinned_repository(
 
 def _windows_relative_is_excluded(
     parts: tuple[str, ...],
-    excluded: tuple[tuple[str, ...], ...],
+    excluded: frozenset[tuple[str, ...]],
 ) -> bool:
     folded = tuple(part.casefold() for part in parts)
-    return any(
-        folded[: len(prefix)] == tuple(part.casefold() for part in prefix)
-        for prefix in excluded
-    )
+    return any(folded[:count] in excluded for count in range(len(folded) + 1))
 
 
 def _iter_windows_directory(
@@ -2451,6 +2460,9 @@ def _scan_pinned_windows_repository(
     if check_cancelled is not None and not callable(check_cancelled):
         raise TypeError("repository source cancellation check must be callable")
     selected = _snapshot_repository_source_selection(selection)
+    excluded_index = frozenset(
+        tuple(part.casefold() for part in prefix) for prefix in excluded
+    )
     inventory = hashlib.sha256()
     entries: list[_RepositoryEntry] = []
     budget = _RepositoryScanBudget()
@@ -2476,7 +2488,7 @@ def _scan_pinned_windows_repository(
                 break
             child_parts = (*parts, child.name)
             relative = "/".join(child_parts)
-            if _windows_relative_is_excluded(child_parts, excluded) or not (
+            if _windows_relative_is_excluded(child_parts, excluded_index) or not (
                 repository_path_is_visible(relative, selection=selected)
             ):
                 continue
@@ -3561,7 +3573,9 @@ def _fingerprint_windows_repository(
         selected_source,
         identity_policy=identity_policy,
     )
-    excluded = _excluded_windows_relative_roots(root_path, exclude_roots)
+    excluded = _excluded_windows_relative_roots(
+        root_path, exclude_roots
+    ) + _git_ignored_relative_roots(root_path, identity_policy)
     file_count = 0
     file_records: list[RepositorySourceFileRecord] = []
     link_records: list[_RepositorySourceLinkRecord] = []
@@ -4007,7 +4021,9 @@ def _fingerprint_repository(
     file_count = 0
     file_records: list[RepositorySourceFileRecord] = []
     link_records: list[_RepositorySourceLinkRecord] = []
-    excluded = _excluded_relative_roots(root_path, exclude_roots)
+    excluded = _excluded_relative_roots(
+        root_path, exclude_roots
+    ) + _git_ignored_relative_roots(root_path, identity_policy)
     root_descriptor = -1
     root_authority: _PosixRepositoryRootAuthority | None = None
     completed = False

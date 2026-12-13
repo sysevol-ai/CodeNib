@@ -21,7 +21,6 @@ from .._atomic_directory import (
     PublicationAuthenticatedFile,
     PublicationDirectoryReader,
     TreeFileRecord,
-    _annotate_secondary_error,
     capture_directory_ownership,
     directory_ownership_file_records,
     lexical_directory_path,
@@ -30,6 +29,10 @@ from .._atomic_directory import (
 from .._bounded_json import iter_bounded_json_array
 from .._captured_directory import PublishedWorkspaceReceipt
 from .._contained_source import _attach_source_cleanup_owner
+from .._source_cleanup import (  # noqa: F401 - re-exported
+    SourceBindingCleanupOwner,
+    _retain_source_owner_cleanup_failure,
+)
 from ..compiler.checkout_identity import checkout_commit
 from ..compiler.manifest import (
     MANIFEST_FILENAME,
@@ -329,85 +332,6 @@ class VerifiedContextArtifact:
     source_paths: tuple[str, ...]
     file_count: int
     byte_count: int
-
-
-class SourceBindingCleanupOwner:
-    """Explicit, retryable owner for source bindings awaiting cleanup."""
-
-    def __init__(self) -> None:
-        self._sources: list[object] = []
-
-    def retain(self, source: object) -> None:
-        close = getattr(source, "close", None)
-        if not callable(close):
-            raise TypeError("source cleanup resource must provide close()")
-        if not any(candidate is source for candidate in self._sources):
-            self._sources.append(source)
-
-    @property
-    def pending_sources(self) -> tuple[RepositorySourceBinding, ...]:
-        pending: list[RepositorySourceBinding] = []
-        for source in self._sources:
-            nested = getattr(source, "pending_sources", None)
-            if nested is None:
-                pending.append(source)  # type: ignore[arg-type]
-            else:
-                pending.extend(nested)
-        return tuple(pending)
-
-    @property
-    def closed(self) -> bool:
-        return not self._sources
-
-    def close(self) -> None:
-        """Visit every source and retain only authorities that remain open."""
-
-        first_failure: BaseException | None = None
-        pending: list[object] = []
-        for source in tuple(self._sources):
-            try:
-                source.close()  # type: ignore[attr-defined]
-            except BaseException as exc:  # noqa: B036 - cleanup all sources
-                first_failure = _retain_source_owner_cleanup_failure(
-                    first_failure,
-                    exc,
-                )
-            try:
-                fully_closed = bool(source.closed)  # type: ignore[attr-defined]
-            except BaseException as exc:  # noqa: B036 - retain uncertain owner
-                fully_closed = False
-                first_failure = _retain_source_owner_cleanup_failure(
-                    first_failure,
-                    exc,
-                )
-            if not fully_closed:
-                pending.append(source)
-        self._sources[:] = pending
-        if first_failure is not None:
-            raise first_failure
-
-
-def _retain_source_owner_cleanup_failure(
-    deferred: BaseException | None,
-    failure: BaseException,
-) -> BaseException:
-    """Preserve cancellation priority while retaining all cleanup diagnostics."""
-
-    if deferred is None:
-        return failure
-    if isinstance(deferred, Exception) and not isinstance(failure, Exception):
-        _annotate_secondary_error(
-            failure,
-            "earlier source cleanup also failed",
-            deferred,
-        )
-        return failure
-    _annotate_secondary_error(
-        deferred,
-        "additional source cleanup also failed",
-        failure,
-    )
-    return deferred
 
 
 def _source_cleanup_owner_is_pending(owner: object | None) -> bool:

@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -23,6 +25,7 @@ from codenib.annotations.events import (
 from codenib.annotations.runner import (
     dispatch,
     follow_up,
+    review,
     run_task,
     start_follow_up,
     task_patch,
@@ -31,8 +34,7 @@ from codenib.annotations.runner import (
 PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
-FAKE_CLAUDE = textwrap.dedent(
-    """
+FAKE_CLAUDE = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -60,10 +62,13 @@ FAKE_CLAUDE = textwrap.dedent(
          "input": {"file_path": os.path.join(cwd, "calc.py")}},
         {"type": "tool_use", "id": "2", "name": "Grep",
          "input": {"pattern": "def add"}})
-    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+    asked = re.search(r"How does add work", prompt)
+    if os.environ.get("CODENIB_TASK_EDIT") == "1" and not asked:
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# checked" + chr(10))
+        elif "builds on an earlier change" in prompt:
+            path.write_text(path.read_text() + "# forked" + chr(10))
         else:
             path.write_text(path.read_text().replace("a - b", "a + b"))
         say({"type": "tool_use", "id": "3", "name": "Edit",
@@ -80,12 +85,10 @@ FAKE_CLAUDE = textwrap.dedent(
              "input": structured})
         result["structured_output"] = structured
     emit(result)
-    """
-)
+    """)
 
 # Codex's ``exec --json`` events, canned.
-FAKE_CODEX = textwrap.dedent(
-    """
+FAKE_CODEX = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -122,8 +125,7 @@ FAKE_CODEX = textwrap.dedent(
     emit({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}})
     out = Path(argv[argv.index("--output-last-message") + 1])
     out.write_text(final)
-    """
-)
+    """)
 
 
 def _launcher(tmp_path: Path, name: str, source: str) -> Path:
@@ -240,6 +242,88 @@ def test_a_follow_up_resumes_the_session_in_the_worktree(
     assert AnnotationStore(git_repo).get(change.id).status == "needs_review"
 
 
+def test_the_last_turn_is_shown_apart_from_the_whole_change(
+    git_repo: Path, claude
+) -> None:
+    done, _ = _change(git_repo, claude)
+    assert review(git_repo, done.id, turn=True)["hunks"] == []
+
+    start_follow_up(git_repo, done.id, "Also note that it was checked.")
+    again = follow_up(git_repo, done.id, "Also note that it was checked.", agent=claude)
+
+    assert again.diff.get("turn") is True
+    turn = task_patch(git_repo, done.id, turn=True)
+    # Only the follow-up's line, not the first turn's fix.
+    assert "+# checked" in turn and "+    return a + b" not in turn
+    whole = review(git_repo, done.id)["hunks"]
+    last = review(git_repo, done.id, turn=True)["hunks"]
+    assert last and len(last) <= len(whole)
+
+
+def test_a_fork_starts_on_the_parents_branch(git_repo: Path, claude) -> None:
+    import subprocess
+
+    done, _ = _change(git_repo, claude)
+    head = subprocess.run(
+        ["git", "-C", str(git_repo), "rev-parse", f"refs/heads/{done.branch}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    store = AnnotationStore(git_repo)
+    ask = store.create(kind="change", text="Now name the check.", on={})
+
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    assert fork.parent == done.id and fork.kind == "change"
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    assert ran.base == head
+    prompt = claude.calls()[-1]["prompt"]
+    assert "builds on an earlier change" in prompt and "Make add add." in prompt
+    # The parent's fix is already in the fork's worktree.
+    assert "return a + b" in (Path(ran.worktree) / "calc.py").read_text()
+
+
+def test_a_fork_merges_back_into_its_parent(git_repo: Path, claude) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+    assert ran.status == "needs_review", ran.error
+    assert "+# forked" in task_patch(git_repo, fork.id)
+    assert "+    return a + b" not in task_patch(git_repo, fork.id)
+
+    closed = accept(git_repo, fork.id, mode="parent")
+
+    assert closed.status == "done" and closed.worktree == ""
+    assert closed.diff["merged_into"] == done.branch
+    parent = TaskStore(git_repo).get(done.id)
+    assert parent.status == "needs_review"
+    whole = task_patch(git_repo, done.id)
+    assert "+    return a + b" in whole and "+# forked" in whole
+    assert "# forked" in (Path(parent.worktree) / "calc.py").read_text()
+
+
+def test_a_change_not_forked_has_no_parent_to_merge_into(
+    git_repo: Path, claude
+) -> None:
+    from codenib.annotations.runner import accept
+
+    done, _ = _change(git_repo, claude)
+    with pytest.raises(AnnotationError, match="not forked"):
+        accept(git_repo, done.id, mode="parent")
+
+
+def test_only_a_change_with_a_branch_can_be_forked(git_repo: Path, claude) -> None:
+    asked, _ = _change(git_repo, claude, kind="question")
+    store = AnnotationStore(git_repo)
+    ask = store.create(kind="change", text="Go on.", on={})
+    with pytest.raises(AnnotationError, match="only a change"):
+        dispatch(git_repo, [ask.id], parent=asked.id)
+
+
 def test_follow_ups_are_refused_when_they_cannot_continue(
     git_repo: Path, claude
 ) -> None:
@@ -255,6 +339,70 @@ def test_follow_ups_are_refused_when_they_cannot_continue(
     TaskStore(git_repo).update(done.id, status="needs_review", session="")
     with pytest.raises(AnnotationError, match="no saved agent session"):
         start_follow_up(git_repo, done.id, "and?")
+
+
+def _request(repo: Path, agent, text: str):
+    asked = AnnotationStore(repo).create(
+        kind="request", text=text, on={"path": "calc.py"}
+    )
+    task = dispatch(repo, [asked.id])
+    done = run_task(repo, task.id, agent=agent, page_lookup=lambda _id: dict(PAGE))
+    return asked, done
+
+
+def test_a_request_that_changes_code_waits_for_review(git_repo: Path, claude) -> None:
+    asked, task = _request(git_repo, claude, "Fix the sign in add")
+    assert (task.kind, task.status) == ("change", "needs_review")
+    store = AnnotationStore(git_repo)
+    assert store.get(asked.id).status == "needs_review"
+    assert store.get(task.results[0]).kind == "summary"
+    assert Path(task.worktree).is_dir()
+
+
+def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
+    git_repo: Path, claude
+) -> None:
+    (git_repo / "calc.py").write_text("def add(a, b):\n    return b - a\n")
+    asked, task = _request(git_repo, claude, "How does add work?")
+    store = AnnotationStore(git_repo)
+    assert task.status == "done"
+    assert store.get(asked.id).status == "answered"
+    assert store.get(task.results[0]).kind == "answer"
+    assert (task.worktree, task.branch) == ("", "")
+    assert _worktrees(git_repo) == 1
+    prompt = _calls()[-1]["prompt"]
+    assert "Their message:\nHow does add work?" in prompt
+    # The worktree starts from the commit; the edit they see is told instead.
+    assert "+    return b - a" in prompt
+
+    # A question on it goes on in the same session and leaves nothing either.
+    start_follow_up(git_repo, task.id, "How does add work with strings?")
+    task = follow_up(git_repo, task.id, "How does add work with strings?", agent=claude)
+    assert (task.status, task.worktree) == ("done", "")
+    first, second = _calls()
+    assert first["cwd"] == second["cwd"]
+    assert "--resume" in second["argv"]
+
+    # And one that asks for a change makes it there.
+    start_follow_up(git_repo, task.id, "Now fix it")
+    task = follow_up(git_repo, task.id, "Now fix it", agent=claude)
+    assert task.status == "needs_review"
+    assert store.get(asked.id).status == "needs_review"
+    assert Path(task.worktree).is_dir()
+
+
+def _calls():
+    return json.loads(Path(os.environ["FAKE_CLAUDE_LOG"]).read_text())
+
+
+def _worktrees(repo: Path) -> int:
+    listed = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return len(listed.splitlines())
 
 
 def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> None:
@@ -286,7 +434,7 @@ def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> N
     assert argv[-2:] == ["th-1", "-"]
     assert "--output-schema" not in argv
     assert resumed["cwd"] == done.worktree
-    assert resumed["prompt"].startswith("The person reviewing your change")
+    assert resumed["prompt"].startswith("The person you are working for")
     # The last words are the result; they are not repeated as text.
     assert [(e["kind"], e.get("text")) for e in _events(git_repo, done.id)][-3:] == [
         ("edit", None),
@@ -339,3 +487,19 @@ def test_a_session_claude_code_no_longer_has_is_reported() -> None:
 
     assert run.error == "No conversation found with session ID: s"
     assert run.structured is None and run.session == "s"
+
+
+def test_task_steps_are_searched_by_every_word(tmp_path: Path) -> None:
+    from codenib.annotations.events import search_logs
+
+    old, new = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
+    EventLog(old).append("text", text="I renamed the session pool in adapters.py.")
+    EventLog(new).append("run", command="pytest tests/test_hooks.py")
+    EventLog(new).append("text", text="The Session pool now closes on exit.")
+
+    hits = search_logs({"A": old, "B": new}, "session POOL")
+    # Newest task first, each at its first matching step.
+    assert [(h["task"], h["seq"]) for h in hits] == [("B", 2), ("A", 1)]
+    assert "Session pool" in hits[0]["snippet"]
+    assert search_logs({"A": old, "B": new}, "pool hooks") == []
+    assert search_logs({"A": old}, "  ") == []

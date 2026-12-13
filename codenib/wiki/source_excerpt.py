@@ -38,13 +38,20 @@ from typing import Any, Optional
 
 GAP = "⋯"
 # 2: windows follow the caption, marks only name lines it mentions, ``cite=``.
-EXCERPT_VERSION = 2
+# 3: a note about the signature shows all of it; docstrings yield to code.
+# 4: only a multi-line signature; a note about options finds required ones.
+# 5: the whole signature comes before the body window, not instead of it.
+# 6: a window left on the signature moves to the body; plain words place it;
+#    a note's lines up to _MAX_RUN apart share one window.
+EXCERPT_VERSION = 6
 # A gap this small is shown rather than elided: "⋯ 1 line" hides nothing.
 MERGE_GAP = 2
 # Lines of a focused window before the reader asks for more.
 _MAX_WINDOW = 16
 # Context kept around the first and last marked line.
 _CONTEXT = 3
+# How far apart the lines a note names may be and still share one window.
+_MAX_RUN = 22
 # How far a window may grow to close a bracket it opened, or open one it closes.
 _MAX_BALANCE = 8
 _MAX_MARKS = 6
@@ -72,6 +79,15 @@ _DIRECTIVE = re.compile(
 )
 _OPENERS, _CLOSERS = "([{", ")]}"
 _CLOSER_LINE = re.compile(r"[)\]}]+[;,]?")
+_ABOUT_SIGNATURE = re.compile(
+    r"^\s*\*What to notice:\*[^\n]*\b(?:signature|parameters?|defaults?)\b",
+    re.IGNORECASE,
+)
+_ABOUT_OPTIONS = re.compile(
+    r"^\s*\*What to notice:\*[^\n]*\b(?:options?|arguments?|flags?)\b",
+    re.IGNORECASE,
+)
+_ABOUT_PROSE = re.compile(r"\b(?:docstring|comments?|documents|documented)\b", re.I)
 
 
 def notice_terms(caption: str) -> list[str]:
@@ -93,6 +109,34 @@ def notice_terms(caption: str) -> list[str]:
             if len(term) >= 3 and term not in terms:
                 terms.append(term)
     return terms
+
+
+_PLAIN_STOPWORDS = frozenset(
+    "notice what that this then with from into each when before after also "
+    "only both their there these those which while where final first second "
+    "separate rules rule check checks value values call calls line lines code "
+    "returns return option options argument arguments default defaults shown "
+    "here same other given whether used uses using".split()
+)
+
+
+def notice_words(caption: str) -> list[str]:
+    """Plain words of a *What to notice* note, lowercased, to place a window.
+
+    Code spans are left to :func:`notice_terms`; short and common words, which
+    would match lines everywhere, are dropped.
+    """
+
+    if not _NOTICE.match(caption or ""):
+        return []
+    text = _CODE_SPAN.sub(" ", caption.split(":*", 1)[-1])
+    text = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", text)
+    words: list[str] = []
+    for word in re.findall(r"[A-Za-z][A-Za-z0-9]{3,}", text):
+        lowered = word.lower()
+        if lowered not in _PLAIN_STOPWORDS and lowered not in words:
+            words.append(lowered)
+    return words
 
 
 def _is_comment(text: str) -> bool:
@@ -203,6 +247,7 @@ def focus_window(
     body: int = 0,
     braces: bool = False,
     skip_docstring: bool = True,
+    hints: Sequence[str] = (),
 ) -> tuple[int, int, list[int]]:
     """Return the window to show in a definition and the indices to mark.
 
@@ -233,13 +278,22 @@ def focus_window(
         # A name on many lines (`path`, `self`) points at none of them.
         if len(hits) <= _MAX_TERM_LINES:
             targets.update(hits)
-    targets = sorted(targets)
+    # A note in plain words ("the IPv4 rules") places the window by them, but
+    # marks nothing: a word in a line is weaker evidence than a name.
+    placed: set[int] = set()
+    if not targets:
+        for hint in hints:
+            hits = [index for index in code if hint in lines[index].lower()]
+            if len(hits) <= _MAX_TERM_LINES:
+                placed.update(hits)
+    marked = set(targets)
+    targets = sorted(targets or placed)
     if targets:
         best: list[int] = []
         for first in targets:
-            run = [
-                t for t in targets if first <= t < first + _MAX_WINDOW - 2 * _CONTEXT
-            ]
+            # A note that follows a whole flow names lines farther apart than
+            # one screen; the window grows to keep them, up to _MAX_RUN.
+            run = [t for t in targets if first <= t < first + _MAX_RUN]
             if len(run) > len(best):
                 best = run
         begin = max(body, best[0] - _CONTEXT)
@@ -258,12 +312,15 @@ def focus_window(
             if code is not None:
                 begin, end = code, min(len(lines), code + _MAX_WINDOW)
     begin, end = balanced(lines, begin, end, floor=body, braces=braces)
-    # Nor does it open on blank lines or on the `}` that ends the block above.
+    # Nor does it open on blank lines, on the `}` that ends the block above,
+    # or (unless the note is about it) on the docstring.
     while begin < end - 1 and (
-        not lines[begin].strip() or _CLOSER_LINE.fullmatch(lines[begin].strip())
+        not lines[begin].strip()
+        or _CLOSER_LINE.fullmatch(lines[begin].strip())
+        or (skip_docstring and prose[begin] and not _is_comment(lines[begin].strip()))
     ):
         begin += 1
-    shown = [t for t in targets if begin <= t < end]
+    shown = [t for t in targets if begin <= t < end and t in marked]
     # Trailing comments introduce code the window does not show.
     while end > begin + 1 and (
         not lines[end - 1].strip() or _is_comment(lines[end - 1].strip())
@@ -311,6 +368,23 @@ def signature_span(lines: Sequence[str]) -> tuple[int, int]:
             # A collapsed decorated signature must still show the definition.
             return name_line, 1
     return name_line, 1
+
+
+def signature_window(lines: Sequence[str]) -> Optional[tuple[int, int]]:
+    """The whole signature of a definition, from its first line, as a window.
+
+    ``None`` when there is no signature end within :data:`_MAX_SIGNATURE_LINES`.
+    """
+
+    offset = 0
+    while offset < len(lines) and (
+        not lines[offset].strip() or lines[offset].strip().startswith(_PREAMBLE)
+    ):
+        offset += 1
+    end = signature_end(lines)
+    if offset >= len(lines) or end <= offset:
+        return None
+    return offset, min(end, offset + _MAX_WINDOW)
 
 
 def segments(
@@ -453,18 +527,45 @@ def anchor_excerpts(
         if window is None:
             continue
         definition = str(item.get("kind") or "").lower() not in _NOT_DEFINITIONS
+        signature = signature_window(source) if definition else None
+        body_start = signature_end(source) if definition else 0
+        if definition and 0 < body_start < len(source) and window[1] <= body_start:
+            # Only the signature was kept (an earlier anchoring cut it so): the
+            # body the note is about starts below it.
+            window = (body_start, min(len(source), body_start + _MAX_WINDOW))
+        terms = notice_terms(after)
+        if _ABOUT_OPTIONS.search(after):
+            # "the required options": the lines a person must pass.
+            terms = [*terms, "required=True"]
         begin, end, marks = focus_window(
             source,
             *window,
-            notice_terms(after),
+            terms,
             body=signature_end(source) if definition else 0,
             braces=language in {"python", "py"},
-            # A note may point at the docstring; only a bare excerpt skips it.
-            skip_docstring=not _NOTICE.match(after),
+            # Only a note that talks about the docstring keeps it in view;
+            # otherwise it crowds out the body the note is about.
+            skip_docstring=not (_NOTICE.match(after) and _ABOUT_PROSE.search(after)),
+            hints=notice_words(after),
         )
-        at, body = fence_body(
-            segments(source, first_line, begin, end, definition=definition)
-        )
+        parts = segments(source, first_line, begin, end, definition=definition)
+        if (
+            signature is not None
+            and signature[1] - signature[0] > 1
+            and _ABOUT_SIGNATURE.search(after)
+        ):
+            # A note about parameters and defaults needs the whole signature,
+            # which a long one otherwise collapses to its first line; the body
+            # window it also talks about follows it.
+            top, bottom = signature
+            if begin <= bottom + MERGE_GAP:
+                parts = [(first_line + top, list(source[top : max(end, bottom)]))]
+            else:
+                parts = [
+                    (first_line + top, list(source[top:bottom])),
+                    (first_line + begin, list(source[begin:end])),
+                ]
+        at, body = fence_body(parts)
         head = f"{language} at={at}"
         if marks:
             head += " hl=" + ",".join(str(first_line + index) for index in marks)

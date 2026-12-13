@@ -78,7 +78,7 @@ def _signature(board: Board) -> str:
 
     digest = hashlib.sha256()
     for other in board.others():
-        digest.update(f"{other.path}\0{other.intent}\0".encode())
+        digest.update(f"{other.where}\0{other.intent}\0".encode())
         digest.update("\0".join(other.changes.symbols or other.changes.files).encode())
     return digest.hexdigest()[:20]
 
@@ -114,6 +114,18 @@ def _brief_once(board: Board, session: str, *, update: bool) -> str:
             "CodeNib work: other checkouts", "CodeNib work (update): other checkouts", 1
         )
     return text
+
+
+def _messages(board: Board, *, sync: bool = True) -> str:
+    """Messages left for this checkout, shown once; starts a peer sync if due."""
+
+    from .peers import mark_read, messages_text, sync_soon, unread
+
+    if sync:
+        sync_soon(board.store, board.root)
+    found = unread(board)
+    mark_read(board, found)
+    return messages_text(found)
 
 
 def _memory(event: str, payload: dict[str, Any]) -> tuple[str, str]:
@@ -157,7 +169,9 @@ def _work_session_start(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
         return "", "skipped: not a git repository"
     session = str(payload.get("session_id") or "")
     _mark_active(board, agent, session)
-    text = _brief_once(board, session, update=False)
+    text = "\n\n".join(
+        t for t in (_brief_once(board, session, update=False), _messages(board)) if t
+    )
     return text, f"{len(board.others())} other busy checkouts"
 
 
@@ -187,7 +201,9 @@ def _work_prompt(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
             intent_session=session,
         )
     here.entry = board.store.update_checkout(here.path, **values)
-    brief = _brief_once(board, session, update=True)
+    brief = "\n\n".join(
+        t for t in (_brief_once(board, session, update=True), _messages(board)) if t
+    )
     return brief, "intent recorded" if "intent" in values else "active"
 
 
@@ -335,21 +351,54 @@ def post_tool(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
 
 def _work_post_tool(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     tool = str(payload.get("tool_name") or "")
+    cwd = str(payload.get("cwd") or os.getcwd())
     if tool not in CHANGING_TOOLS:
-        return "", f"skipped: {tool or 'no tool'}"
-    board = load_board(str(payload.get("cwd") or os.getcwd()), record=False)
+        return _messages_only(cwd), f"skipped: {tool or 'no tool'}"
+    board = load_board(cwd, record=False)
     if board is None or board.here is None:
         return "", "skipped: not a git repository"
+    told = _messages(board)
     if not board.others() and not board.store.merged(days=14):
-        return "", "nobody else"
+        return told, "nobody else"
     found: dict[str, list[EditHit]] = {}
     for hit in board.check_changes():
         found.setdefault(hit.file, []).append(hit)
     session = str(payload.get("session_id") or "")
     texts = _warn(board, session, found, after=True)
     if not texts:
-        return "", "no meeting"
-    return "\n\n".join(texts), f"warned about {len(texts)} files"
+        return told, "no meeting"
+    return "\n\n".join([told] + texts if told else texts), (
+        f"warned about {len(texts)} files"
+    )
+
+
+def _messages_only(cwd: str) -> str:
+    """Messages after a tool that changes nothing, without building the board.
+
+    A peer's message should reach an agent that is only reading, too, so this
+    looks at the inbox (a file read) and builds the board only when it holds
+    something.
+    """
+
+    from .git import common_dir
+
+    common = common_dir(cwd)
+    if common is None:
+        return ""
+    store = WorkStore(common)
+    from .peers import peers, sync_soon
+
+    root = Path(cwd)
+    if peers(store):
+        from .git import toplevel
+
+        root = toplevel(cwd) or root
+        sync_soon(store, root)
+    inbox = store.dir / "inbox.jsonl"
+    if not inbox.exists() or inbox.stat().st_size == 0:
+        return ""
+    board = load_board(cwd, record=False)
+    return _messages(board, sync=False) if board is not None else ""
 
 
 def stop(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
@@ -357,6 +406,10 @@ def stop(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     if board is None:
         return "", "skipped: not a git repository"
     _mark_active(board, agent, str(payload.get("session_id") or ""))
+    from .peers import sync_soon
+
+    # Peers learn of the finished change now rather than at the next tool call.
+    sync_soon(board.store, board.root)
     return "", "seen"
 
 

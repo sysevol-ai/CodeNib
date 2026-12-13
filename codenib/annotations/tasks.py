@@ -43,6 +43,14 @@ class Task:
     inputs: List[str]
     kind: str  # "question": read only; "change": may edit code in a worktree
     agent: str = "claude-code"
+    #: The model the agent runs with, as its ``--model`` takes it (``opus``,
+    #: ``sonnet``…); "" for the agent's own default.
+    model: str = ""
+    #: How hard the agent thinks (``low`` … ``max``); "" for its default.
+    effort: str = ""
+    #: ``plan``: the agent's first turn only plans, and changes nothing until
+    #: a follow-up says to go ahead; "" to change the code at once.
+    mode: str = ""
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -66,6 +74,11 @@ class Task:
     session: str = ""
     #: The pull request (or GitHub compare page) the change was sent to.
     pull_request: str = ""
+    #: The change this one was forked from: it starts on that change's branch.
+    parent: str = ""
+    #: The repository's tests, run by CodeNib in a change's worktree after the
+    #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
+    checks: Dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> Dict[str, Any]:
         return asdict(self)
@@ -130,11 +143,26 @@ class TaskStore:
             )
         return task
 
-    def create(self, inputs: List[str], kind: str, agent: str = "claude-code") -> Task:
+    def create(
+        self,
+        inputs: List[str],
+        kind: str,
+        agent: str = "claude-code",
+        model: str = "",
+        effort: str = "",
+        mode: str = "",
+    ) -> Task:
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
         task = Task(
-            id=new_id(), inputs=list(inputs), kind=kind, agent=agent, created=utc_now()
+            id=new_id(),
+            inputs=list(inputs),
+            kind=kind,
+            agent=agent,
+            model=model,
+            effort=effort,
+            mode=mode if kind == "change" else "",
+            created=utc_now(),
         )
         return self.save(task)
 

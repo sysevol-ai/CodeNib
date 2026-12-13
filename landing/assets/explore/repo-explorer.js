@@ -102,7 +102,7 @@ class RepoExplorer extends HTMLElement {
             ${evidence.edges.map((edge, index) => `<p data-note="edge-${index}" aria-hidden="true">${escape(edgeNote(edge))}</p>`).join("")}
           </div>
         </section>
-        <svg class="landing" aria-hidden="true"><path class="landing-line"></path><circle class="landing-dot" r="3.5"></circle></svg>
+        <svg class="landing" aria-hidden="true"><path class="landing-glow"></path><path class="landing-line"></path><path class="landing-spark"></path><circle class="landing-halo" r="8"></circle><circle class="landing-dot" r="3.5"></circle></svg>
         <footer>
           <a class="wiki-link" href="${escape(wiki)}">Read the full Wiki <span aria-hidden="true">→</span></a>
           <button class="share" type="button">Copy example link</button>
@@ -239,7 +239,10 @@ class RepoExplorer extends HTMLElement {
       ? syntax[node.id].html : escape(rows.lines.join("\n"));
     const band = root.querySelector(".line-highlight");
     band.hidden = highlight === undefined;
-    band.style.setProperty("--selected-row", highlight === undefined ? 0 : rows.numbers.indexOf(highlight));
+    // On the code block, so the lit host's light and focus can follow the band.
+    const code = root.querySelector(".source-code");
+    code.classList.toggle("has-line", highlight !== undefined);
+    code.style.setProperty("--selected-row", highlight === undefined ? 0 : rows.numbers.indexOf(highlight));
     root.querySelectorAll("[data-note]").forEach(note => {
       note.setAttribute("aria-hidden", String(note.dataset.note !== `${kind}-${index}`));
     });
@@ -282,18 +285,38 @@ class RepoExplorer extends HTMLElement {
       : `M ${x1} ${y1} H ${turn - r} Q ${turn} ${y1} ${turn} ${y1 + down * r} V ${y2 - down * r} Q ${turn} ${y2} ${turn + r} ${y2} H ${x2}`;
     svg.setAttribute("viewBox", `0 0 ${frame.width} ${frame.height}`);
     const line = svg.querySelector(".landing-line");
-    line.setAttribute("d", d);
+    const glow = svg.querySelector(".landing-glow");
+    const spark = svg.querySelector(".landing-spark");
+    [line, glow, spark].forEach((path) => path.setAttribute("d", d));
     const dot = svg.querySelector(".landing-dot");
-    dot.setAttribute("cx", String(x2));
-    dot.setAttribute("cy", String(y2));
+    const halo = svg.querySelector(".landing-halo");
+    [dot, halo].forEach((circle) => {
+      circle.setAttribute("cx", String(x2));
+      circle.setAttribute("cy", String(y2));
+    });
     svg.classList.add("is-on");
     if (animate && !reducedMotion() && line.animate) {
       const length = line.getTotalLength();
       line.style.strokeDasharray = `${length}`;
-      line.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" });
+      glow.style.strokeDasharray = `${length}`;
+      const draw = { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" };
+      line.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], draw);
+      glow.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], draw);
       dot.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1 }], { duration: 520 });
+      // On a lit host, a spark runs the line to the source and the point it
+      // lands on flares once.
+      if (this.hasAttribute("lit")) {
+        const seg = Math.min(18, length / 3);
+        spark.style.strokeDasharray = `${seg} ${length + seg}`;
+        spark.animate(
+          [{ strokeDashoffset: seg, opacity: 1 }, { strokeDashoffset: -length, opacity: 1, offset: 0.92 }, { strokeDashoffset: -length, opacity: 0 }],
+          { duration: 640, easing: "cubic-bezier(.45,0,.2,1)" },
+        );
+        halo.animate([{ r: 3, opacity: 0 }, { r: 3, opacity: 0, offset: 0.55 }, { r: 14, opacity: 0.55, offset: 0.75 }, { r: 8, opacity: 0.28 }], { duration: 900 });
+      }
     } else {
       line.style.strokeDasharray = "none";
+      glow.style.strokeDasharray = "none";
     }
   }
 }

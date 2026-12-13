@@ -1,4 +1,4 @@
-import { FolderOpen, Github, LoaderCircle, RotateCw } from "lucide-react";
+import { LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import type { RepoView } from "@/lib/backend";
@@ -7,24 +7,19 @@ import { NibMark } from "./NibMark";
 
 /** No repository yet: one thing to do. */
 export function Welcome() {
-  const { chooseFolder, openFromGitHub, repos, github } = useStore();
+  const { openAdd, repos, github } = useStore();
   return (
     <div className="welcome">
       <NibMark size={28} />
       <h1>{repos.length ? "Open a repository" : "Add a repository"}</h1>
       <p className="lead">
-        Read its Wiki, ask about it and change it with your own Claude Code or Codex. Notes and tasks stay in the
+        Read its docs and code, ask about them and change them with your own Claude Code or Codex. Notes and tasks stay in the
         repository, on this Mac.
       </p>
       <div className="welcome-actions">
-        <Button onClick={() => openFromGitHub()}>
-          <Github />
-          Open from GitHub…
-          <Kbd>⇧⌘O</Kbd>
-        </Button>
-        <Button variant="outline" onClick={() => void chooseFolder()}>
-          <FolderOpen />
-          Choose a folder…
+        <Button onClick={() => openAdd()}>
+          <Plus />
+          Add a repository…
           <Kbd>⌘O</Kbd>
         </Button>
       </div>
@@ -41,7 +36,7 @@ export function Opening({ repo }: { repo: RepoView }) {
     return (
       <div className="opening">
         <h1>{repo.name} did not open</h1>
-        <p className="lead">{repo.error || "CodeNib stopped before the Wiki was ready."}</p>
+        <p className="lead">{repo.error || "CodeNib stopped before the repository was ready."}</p>
         {shown.length > 0 && (
           <ol className="opening-lines">
             {shown.map((line, i) => (
@@ -57,7 +52,7 @@ export function Opening({ repo }: { repo: RepoView }) {
     );
   }
   return (
-    <div className="opening" aria-live="polite">
+    <div className="opening late-in" aria-live="polite">
       <h1>
         <LoaderCircle className="status-spin" /> Opening {repo.name}
       </h1>

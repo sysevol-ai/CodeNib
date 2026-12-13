@@ -20,13 +20,27 @@ from ..log_utils import get_logger
 from ..storage import SQLiteWikiStore
 from ..wiki.store import WikiGenerationBusyError
 from ..wiki.visitor_models import WIKI_MODELS, wiki_model_catalog
-from ..wiki.visitor_source import generation_limits
-from ..wiki.visitor_wiki import VisitorWikiError, VisitorWikiRateLimited, VisitorWikis
 from .config import load_config
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/visitor-wikis")
+
+
+def _limits():
+    from ..wiki.visitor_source import generation_limits
+
+    return generation_limits()
+
+
+def _wiki():
+    """The public Wiki's writer, loaded on its first request: it pulls in the
+    whole agent Wiki (a quarter second), which the local app never needs."""
+    from ..wiki import visitor_wiki
+
+    return visitor_wiki
+
+
 _manager_lock = threading.Lock()
 _TOKEN = re.compile(r"[a-f0-9]{64}")
 
@@ -85,7 +99,7 @@ def _manager(request, *, for_generation=False):
             )
             if not for_generation and not path.is_file():
                 raise HTTPException(404, "This saved Wiki was not found.")
-            manager = VisitorWikis(SQLiteWikiStore(path))
+            manager = _wiki().VisitorWikis(SQLiteWikiStore(path))
             request.app.state.visitor_wikis = manager
         return manager
 
@@ -108,7 +122,7 @@ def capabilities(response: Response):
         "free_map": _free_map_enabled(),
         "persistence": "unlisted",
         "max_budget_usd": 5,
-        "limits": generation_limits(),
+        "limits": _limits(),
     }
 
 
@@ -129,8 +143,10 @@ def check_repository(
         return manager.check_repository(
             repository, request.client.host if request.client else "unknown"
         )
-    except VisitorWikiError as exc:
-        wait = exc.retry_after if isinstance(exc, VisitorWikiRateLimited) else 60
+    except _wiki().VisitorWikiError as exc:
+        wait = (
+            exc.retry_after if isinstance(exc, _wiki().VisitorWikiRateLimited) else 60
+        )
         raise HTTPException(429, str(exc), headers={"Retry-After": str(wait)}) from None
 
 
@@ -157,8 +173,10 @@ def map_repository(
         return manager.map_preview(
             repository, request.client.host if request.client else "unknown"
         )
-    except VisitorWikiError as exc:
-        wait = exc.retry_after if isinstance(exc, VisitorWikiRateLimited) else 60
+    except _wiki().VisitorWikiError as exc:
+        wait = (
+            exc.retry_after if isinstance(exc, _wiki().VisitorWikiRateLimited) else 60
+        )
         raise HTTPException(429, str(exc), headers={"Retry-After": str(wait)}) from None
 
 
@@ -192,12 +210,12 @@ async def generate(
             request.client.host if request.client else "unknown",
             payload.model,
         )
-    except VisitorWikiRateLimited as exc:
+    except _wiki().VisitorWikiRateLimited as exc:
         logger.warning("Visitor Wiki submission rate-limited: %s", exc)
         raise HTTPException(
             429, str(exc), headers={"Retry-After": str(exc.retry_after)}
         ) from None
-    except (VisitorWikiError, WikiGenerationBusyError) as exc:
+    except (_wiki().VisitorWikiError, WikiGenerationBusyError) as exc:
         # These messages are fixed strings; none carries the key.
         logger.warning("Visitor Wiki submission refused: %s", exc)
         raise HTTPException(409, str(exc)) from None
@@ -225,7 +243,7 @@ def publish_wiki(
         return _manager(request).publish_wiki(
             _token(attempt), _owner(request), payload.published
         )
-    except (VisitorWikiError, WikiGenerationBusyError) as exc:
+    except (_wiki().VisitorWikiError, WikiGenerationBusyError) as exc:
         raise HTTPException(409, str(exc)) from None
 
 
@@ -233,7 +251,7 @@ def publish_wiki(
 def status(attempt: str, request: Request, response: Response):
     try:
         result = _manager(request).status(_token(attempt))
-    except VisitorWikiError as exc:
+    except _wiki().VisitorWikiError as exc:
         raise HTTPException(404, str(exc)) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -246,7 +264,7 @@ def page(attempt: str, page_id: str, request: Request, response: Response):
         raise HTTPException(400, "Invalid Wiki page.")
     try:
         result = _manager(request).page(_token(attempt), page_id)
-    except VisitorWikiError as exc:
+    except _wiki().VisitorWikiError as exc:
         raise HTTPException(404, str(exc)) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -259,7 +277,7 @@ def graphs(attempt: str, page_id: str, request: Request, response: Response):
         raise HTTPException(400, "Invalid Wiki page.")
     try:
         result = _manager(request).graphs(_token(attempt), page_id)
-    except VisitorWikiError as exc:
+    except _wiki().VisitorWikiError as exc:
         raise HTTPException(404, str(exc)) from None
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -270,6 +288,6 @@ def graphs(attempt: str, page_id: str, request: Request, response: Response):
 def stop(attempt: str, request: Request):
     try:
         _manager(request).cancel(_token(attempt), _owner(request))
-    except VisitorWikiError as exc:
+    except _wiki().VisitorWikiError as exc:
         raise HTTPException(403, str(exc)) from None
     return {"stopping": True}

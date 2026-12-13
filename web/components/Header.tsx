@@ -1,49 +1,10 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AppLink } from "@/lib/router";
 import { assetUrl, guardHome, homeRepository, isLocalWiki } from "@/lib/runtime";
 import { AGENT_SETUP_URL } from "@/components/AgentSetup";
 import { recordExperience } from "@/lib/experience";
-import { syncThemeColor } from "@/lib/pwa";
-
-function ThemeToggle() {
-  const [theme, setTheme] = useState<"light" | "dark">("light");
-  useEffect(() => {
-    const t = document.documentElement.dataset.theme;
-    setTheme(t === "dark" ? "dark" : "light");
-  }, []);
-  function toggle() {
-    const next = theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    syncThemeColor(next);
-    try {
-      localStorage.setItem("cm-theme", next);
-    } catch {}
-    setTheme(next);
-  }
-  return (
-    <button
-      className="icon-btn theme-toggle"
-      onClick={toggle}
-      aria-label="Toggle color theme"
-      title="Toggle theme"
-    >
-      {theme === "dark" ? (
-        // sun
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5" />
-        </svg>
-      ) : (
-        // moon
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-        </svg>
-      )}
-    </button>
-  );
-}
 
 function ShareButton() {
   const [done, setDone] = useState(false);
@@ -82,8 +43,7 @@ export default function Header({
   return (
     <header className="site-header">
       <AppLink href="/" className="brand">
-        <img className="brand-logo for-light" src={assetUrl("/codenib-logo.svg")} alt="CodeNib" width={101} height={32} />
-        <img className="brand-logo for-dark" src={assetUrl("/codenib-logo-dark.svg")} alt="CodeNib" width={101} height={32} />
+        <img className="brand-logo" src={assetUrl("/codenib-logo-dark.svg")} alt="CodeNib" width={101} height={32} />
         {/* A phone keeps the nib alone, so the page's own controls fit. */}
         <img className="brand-mark" src={assetUrl("/codenib-icon.svg")} alt="CodeNib" width={23} height={28} />
       </AppLink>
@@ -107,7 +67,6 @@ export default function Header({
         </a>
         {actions}
         <ShareButton />
-        <ThemeToggle />
       </div>
     </header>
   );

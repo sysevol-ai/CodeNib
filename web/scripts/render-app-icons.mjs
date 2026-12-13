@@ -17,7 +17,7 @@ const publicDir = path.resolve(here, "../public");
 const outDir = path.join(publicDir, "icons");
 const svg = readFileSync(path.join(publicDir, "codenib-icon.svg"), "utf8");
 const logo = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-// --bg-page in the dark theme (app/globals.css).
+// --bg-page (app/globals.css).
 const PAGE = "#121315";
 
 const ICONS = [

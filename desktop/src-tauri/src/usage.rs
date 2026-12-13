@@ -37,6 +37,7 @@ pub const EVENTS: &[&str] = &[
     "note.add",
     "task.question",
     "task.change",
+    "task.request",
     "task.followup",
     "task.accept",
     "task.reject",

@@ -41,10 +41,7 @@ pub fn exec() -> Exec {
 }
 
 fn hosts_file(app: &AppHandle) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|folder| folder.join("hosts.json"))
+    crate::config_dir(app).map(|folder| folder.join("hosts.json"))
 }
 
 pub fn load_hosts(app: &AppHandle) -> Vec<HostConfig> {
@@ -185,7 +182,10 @@ pub fn list(config: &RepoConfig) -> Vec<CheckoutView> {
                 task: None,
                 dirty: 0,
                 clone: clone.clone(),
-                error: Some(error),
+                error: Some(match &at.host {
+                    Host::Ssh(alias) => plain_ssh(alias, &error),
+                    _ => error,
+                }),
             }),
         }
     }
@@ -333,6 +333,11 @@ pub struct HostAgent {
     pub installed: bool,
     pub signed_in: bool,
     pub detail: Option<String>,
+    /// Why its sign-in could not be read (a version too old to report it),
+    /// said instead of "Not signed in".
+    pub problem: Option<String>,
+    /// What `--version` printed.
+    pub version: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -416,7 +421,7 @@ pub fn read_probe(
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty())
-            .map(str::to_owned)
+            .map(|l| plain_ssh(alias, l))
             .or_else(|| (!ok).then(|| "The host did not answer".to_owned()));
         return view;
     }
@@ -427,12 +432,28 @@ pub fn read_probe(
         .filter(|s| !s.is_empty())
         .map(|s| s.lines().last().unwrap_or(s).trim().to_owned());
     let claude = section(out, "claude");
+    let claude_version = section(out, "claude-version")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.lines().next().unwrap_or(s).trim().to_owned());
     let (signed_in, detail) = claude.map(accounts::claude_detail).unwrap_or((false, None));
+    // Before `auth status --json` existed, the option is refused: the sign-in
+    // cannot be read, which is not the same as signed out.
+    let problem = claude
+        .filter(|text| !signed_in && text.contains("unknown option"))
+        .map(|_| {
+            format!(
+                "{} is too old to report its sign-in; update it",
+                claude_version.as_deref().unwrap_or("This version")
+            )
+        });
     view.agents.push(HostAgent {
         id: "claude-code",
         installed: claude.is_some(),
         signed_in,
         detail,
+        problem,
+        version: claude_version,
     });
     let codex = section(out, "codex");
     let codex_ok = section(out, "codex-ok").is_some();
@@ -444,6 +465,8 @@ pub fn read_probe(
         installed: codex.is_some(),
         signed_in,
         detail,
+        problem: None,
+        version: None,
     });
     view
 }
@@ -454,7 +477,7 @@ fn probe_script(program: &str) -> String {
 echo '#cn:git'; command -v git; \
 echo '#cn:herdr'; command -v herdr; \
 if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; fi; \
-if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>/dev/null; fi; \
+if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>&1 </dev/null; echo '#cn:claude-version'; claude --version 2>/dev/null </dev/null; fi; \
 if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
 echo '#cn:end'",
         p = program
@@ -560,9 +583,12 @@ pub fn install_on_host(alias: String) -> Result<(), String> {
     if !workbench::valid_alias(&alias) {
         return Err(format!("{alias} is not a host name"));
     }
-    let install = "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade codenib; \
-elif command -v pipx >/dev/null 2>&1; then pipx install --force codenib; \
-else python3 -m pip install --user --upgrade codenib; fi";
+    // With the graph extra, as this app bundles it: a repository added with
+    // analysis on starts `codenib wiki --preset graph`, which needs igraph.
+    let install =
+        "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
+elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
+else python3 -m pip install --user --upgrade 'codenib[graph]'; fi";
     accounts::run_in_terminal(&format!(
         "ssh -t {} {}",
         workbench::quote(&alias),
@@ -570,9 +596,156 @@ else python3 -m pip install --user --upgrade codenib; fi";
     ))
 }
 
+/// The command that installs CodeNib for the person on a host: uv, else
+/// pipx, else pip for the user, with the graph extra the app's presets need.
+/// Refuses a Python older than 3.10 in plain words.
+const INSTALL_SCRIPT: &str = "set -e; \
+if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
+elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
+else \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
+    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
+  python3 -m pip install --user --upgrade 'codenib[graph]'; \
+fi; \
+echo '#cn:installed'; codenib --version";
+
+#[derive(Clone, Serialize)]
+pub struct HostInstall {
+    pub ok: bool,
+    /// The last lines the install printed, for a failure.
+    pub log: String,
+}
+
+/// Install CodeNib on a host in the background, as an editor installs its
+/// server: no Terminal, a few minutes at most.
+#[tauri::command]
+pub async fn install_codenib_on_host(alias: String) -> Result<HostInstall, String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    blocking(move || {
+        let ran = workbench::finish(
+            exec().remote_script(&alias, INSTALL_SCRIPT),
+            Duration::from_secs(900),
+        )?;
+        let ok = ran.ok && ran.out.contains("#cn:installed");
+        let all = format!("{}\n{}", ran.out, ran.err);
+        let tail: Vec<&str> = all.lines().filter(|l| !l.trim().is_empty()).collect();
+        let log = tail[tail.len().saturating_sub(12)..].join("\n");
+        Ok(HostInstall { ok, log })
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+pub struct HostFolder {
+    /// The folder listed, absolute.
+    pub dir: String,
+    /// Its subfolders: (name, is a git checkout).
+    pub entries: Vec<(String, bool)>,
+}
+
+/// The subfolders of a folder on a host, to complete a path as it is typed.
+/// An empty `dir` lists the home folder; `~` is expanded there.
+#[tauri::command]
+pub async fn list_host_folders(alias: String, dir: String) -> Result<HostFolder, String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    if dir.contains('\n') || dir.contains('\0') {
+        return Err("not a folder name".to_owned());
+    }
+    blocking(move || {
+        let ran = workbench::finish(
+            exec().remote_script(&alias, &list_folders_script(&dir)),
+            Duration::from_secs(20),
+        )?;
+        read_folders(&ran.out).ok_or_else(|| format!("{dir} is not a folder on {alias}"))
+    })
+    .await
+}
+
+fn list_folders_script(dir: &str) -> String {
+    let target = match dir.strip_prefix('~') {
+        _ if dir.is_empty() || dir == "~" => "\"$HOME\"".to_owned(),
+        Some(rest) => format!("\"$HOME\"{}", workbench::quote(rest)),
+        None => workbench::quote(dir),
+    };
+    format!(
+        "cd -- {target} 2>/dev/null || exit 4; echo \"#cn:dir $(pwd)\"; \
+for f in * .[!.]*; do [ -d \"$f\" ] || continue; \
+if [ -e \"$f/.git\" ]; then echo \"g $f\"; else echo \"d $f\"; fi; done | head -n 400"
+    )
+}
+
+pub fn read_folders(out: &str) -> Option<HostFolder> {
+    let mut lines = out.lines();
+    let dir = lines.find_map(|l| l.strip_prefix("#cn:dir "))?.to_owned();
+    let entries = lines
+        .filter_map(|l| {
+            let (kind, name) = l.split_once(' ')?;
+            (kind == "g" || kind == "d").then(|| (name.to_owned(), kind == "g"))
+        })
+        .collect();
+    Some(HostFolder { dir, entries })
+}
+
+/// Open Terminal on a host to sign an agent in or update it: a fixed set of
+/// commands, never one the page names.
+#[tauri::command]
+pub fn agent_on_host(alias: String, agent: String, action: String) -> Result<(), String> {
+    if !workbench::valid_alias(&alias) {
+        return Err(format!("{alias} is not a host name"));
+    }
+    let line = match (agent.as_str(), action.as_str()) {
+        // Claude Code signs in from its own prompt: /login prints a link.
+        ("claude-code", "sign-in") => "echo 'Type /login, then follow the link.'; claude",
+        ("claude-code", "update") => "claude update",
+        ("codex", "sign-in") => "codex login --device-auth || codex login",
+        ("codex", "update") => "npm install -g @openai/codex@latest",
+        _ => return Err(format!("nothing to do for {agent} {action}")),
+    };
+    accounts::run_in_terminal(&format!(
+        "ssh -t {} {}",
+        workbench::quote(&alias),
+        workbench::quote(&format!("{}{line}", workbench::USER_PATH))
+    ))
+}
+
 // ---- A Wiki whose source is on a host --------------------------------------------
 
+/// SSH's own failure line, said in plain words for the person: which host,
+/// what went wrong, and what to try. Lines it does not know pass through.
+pub fn plain_ssh(alias: &str, error: &str) -> String {
+    let low = error.to_lowercase();
+    let check = format!("Check that `ssh {alias}` works in Terminal.");
+    let said = if low.contains("connection closed by")
+        || low.contains("kex_exchange_identification")
+        || low.contains("connection reset")
+        || low.contains("broken pipe")
+    {
+        format!("{alias} is unreachable: the connection was closed before signing in (a jump host or firewall refusing it, or the network dropping).")
+    } else if low.contains("connection refused") {
+        format!("{alias} is unreachable: it (or its jump host) refused the connection.")
+    } else if low.contains("could not resolve hostname") || low.contains("name or service not known") {
+        format!("{alias} is unreachable: its host name could not be found (offline, or off the VPN?).")
+    } else if low.contains("timed out") || low.contains("no route to host") || low.contains("network is unreachable") {
+        format!("{alias} is unreachable: it did not answer in time.")
+    } else if low.contains("permission denied") {
+        format!("{alias} refused the sign-in: its SSH key was not accepted.")
+    } else if low.contains("host key verification failed") || low.contains("remote host identification has changed") {
+        format!("{alias}'s host key does not match the one this Mac knows.")
+    } else {
+        return error.to_owned();
+    };
+    format!("{said} {check}")
+}
+
 fn set_failed(app: &AppHandle, key: &str, error: String) {
+    let error = match workbench::parse_key(key).map(|at| at.host) {
+        Some(Host::Ssh(alias)) => plain_ssh(&alias, &error),
+        _ => error,
+    };
     {
         let state = app.state::<State>();
         let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
@@ -824,6 +997,14 @@ mod tests {
     }
 
     #[test]
+    fn says_an_ssh_failure_in_plain_words() {
+        let said = plain_ssh("build-box", "CodeNib did not start on build-box: Connection closed by UNKNOWN port 65535");
+        assert!(said.starts_with("build-box is unreachable: the connection was closed"), "{said}");
+        assert!(said.contains("ssh build-box"));
+        assert_eq!(plain_ssh("box", "CodeNib stopped on box: done"), "CodeNib stopped on box: done");
+    }
+
+    #[test]
     fn says_why_a_host_did_not_answer() {
         let view = read_probe(
             "box",
@@ -835,9 +1016,70 @@ mod tests {
         assert!(!view.reachable);
         assert_eq!(
             view.error.as_deref(),
-            Some("ssh: Could not resolve hostname box")
+            Some("box is unreachable: its host name could not be found (offline, or off the VPN?). Check that `ssh box` works in Terminal.")
         );
         assert!(view.agents.is_empty());
+    }
+
+    #[test]
+    fn says_an_old_claude_code_cannot_report_its_sign_in() {
+        // lab-a: Claude Code 2.0.76 has no `auth status --json`.
+        let out = "#cn:hello\n#cn:claude\nerror: unknown option '--json'\n#cn:claude-version\n2.0.76 (Claude Code)\n#cn:end\n";
+        let view = read_probe("lab-a", None, true, out, "");
+        let claude = &view.agents[0];
+        assert!(claude.installed && !claude.signed_in);
+        assert_eq!(claude.version.as_deref(), Some("2.0.76 (Claude Code)"));
+        assert_eq!(
+            claude.problem.as_deref(),
+            Some("2.0.76 (Claude Code) is too old to report its sign-in; update it")
+        );
+        // lab-b: signed in, and nothing to say.
+        let out = "#cn:hello\n#cn:claude\n{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}\n#cn:claude-version\n2.1.337 (Claude Code)\n#cn:end\n";
+        let view = read_probe("lab-b", None, true, out, "");
+        assert!(view.agents[0].signed_in && view.agents[0].problem.is_none());
+    }
+
+    #[test]
+    fn lists_a_hosts_folders_marking_checkouts() {
+        let folder = read_folders("motd\n#cn:dir /home/me\ng code-nib\nd data\nx junk\n").unwrap();
+        assert_eq!(folder.dir, "/home/me");
+        assert_eq!(
+            folder.entries,
+            vec![("code-nib".to_owned(), true), ("data".to_owned(), false)]
+        );
+        assert!(read_folders("cd failed").is_none());
+        assert!(list_folders_script("").contains("cd -- \"$HOME\""));
+        assert!(list_folders_script("~/a b").contains("cd -- \"$HOME\"'/a b'"));
+        assert!(list_folders_script("/x'y").contains(r"cd -- '/x'\''y'"));
+    }
+
+    /// The probe against a real host, as the app runs it:
+    /// `CODENIB_LIVE_HOST=box cargo test --lib -- --ignored probes_a_real_host --nocapture`
+    #[test]
+    #[ignore]
+    fn probes_a_real_host() {
+        let alias = std::env::var("CODENIB_LIVE_HOST").expect("set CODENIB_LIVE_HOST");
+        let ran = workbench::finish(
+            exec().remote_script(&alias, &probe_script("codenib")),
+            Duration::from_secs(40),
+        )
+        .unwrap();
+        let view = read_probe(&alias, None, ran.ok, &ran.out, &ran.err);
+        for agent in &view.agents {
+            println!(
+                "{alias}: {} installed={} signed_in={} detail={:?} problem={:?} version={:?}",
+                agent.id, agent.installed, agent.signed_in, agent.detail, agent.problem, agent.version
+            );
+        }
+        println!("{alias}: codenib={:?} git={}", view.version, view.git);
+        let folders = workbench::finish(
+            exec().remote_script(&alias, &list_folders_script("~")),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        let listed = read_folders(&folders.out).unwrap();
+        println!("{alias}: {} has {} folders, {} checkouts", listed.dir, listed.entries.len(), listed.entries.iter().filter(|e| e.1).count());
+        assert!(view.reachable);
     }
 
     #[test]
@@ -845,5 +1087,70 @@ mod tests {
         let script = probe_script("/opt/codenib/bin/codenib");
         assert!(script.contains("command -v /opt/codenib/bin/codenib"));
         assert!(script.contains("#cn:end"));
+    }
+
+    /// The steps `start_remote` takes, against a real host: start the Wiki
+    /// there, read its address and session key from the log, forward a port
+    /// and call the API. `CODENIB_LIVE_HOST=box CODENIB_LIVE_PATH=/home/me/x
+    /// cargo test --lib -- --ignored opens_a_wiki_on_a_real_host --nocapture`
+    #[test]
+    #[ignore]
+    fn opens_a_wiki_on_a_real_host() {
+        let (Ok(alias), Ok(path)) = (
+            std::env::var("CODENIB_LIVE_HOST"),
+            std::env::var("CODENIB_LIVE_PATH"),
+        ) else {
+            panic!("set CODENIB_LIVE_HOST and CODENIB_LIVE_PATH");
+        };
+        let exec = exec();
+        let extra = ["--preset", "graph", "--writer", "codex"].map(str::to_owned);
+        let started = workbench::finish(
+            exec.remote_script(&alias, &workbench::start_script("codenib", &path, &extra)),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        println!(
+            "start: ok={} out={:?} err={:?}",
+            started.ok, started.out, started.err
+        );
+        assert!(started.ok);
+        let deadline = Instant::now() + Duration::from_secs(20 * 60);
+        let (ready, api_port) = loop {
+            assert!(Instant::now() < deadline, "the Wiki took too long");
+            let ran = workbench::finish(
+                exec.remote_script(&alias, &workbench::status_script(&path)),
+                Duration::from_secs(30),
+            )
+            .unwrap();
+            let service = workbench::parse_status(&ran.out, crate::READY);
+            if let (Some(ready), Some(port), true) =
+                (service.ready.clone(), service.api_port, service.running)
+            {
+                break (ready, port);
+            }
+            assert!(service.running, "stopped: {:?}", service.tail);
+            thread::sleep(Duration::from_secs(2));
+        };
+        let session = session_key(&ready).expect("a session key").to_owned();
+        let local = free_port().unwrap();
+        let mut tunnel = exec
+            .tunnel(&alias, local, api_port)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let up = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < up && std::net::TcpStream::connect(("127.0.0.1", local)).is_err() {
+            thread::sleep(Duration::from_millis(150));
+        }
+        let answer = ureq::get(&format!("http://127.0.0.1:{local}/api/repos"))
+            .set("X-CodeNib-Session", &session)
+            .call()
+            .map(|r| r.into_string().unwrap_or_default());
+        let _ = tunnel.kill();
+        let _ = tunnel.wait();
+        let answer = answer.unwrap();
+        println!("api/repos: {}", &answer[..answer.len().min(300)]);
+        assert!(answer.contains("\"id\""));
     }
 }

@@ -269,3 +269,54 @@ def test_a_paragraph_without_citations_gets_the_pages_code(repo: Path) -> None:
     assert "def get_adapter(url):" in wiki_revise._cited_code(
         repo, bare, "No cites here."
     )
+
+
+SECTIONS = (
+    "# Overview\n\nWhat it is.\n\n"
+    "## From `parse()` to `connect()`\n\n"
+    "1. **`parse()`** reads the date.\n2. **`run()`** loads sources.\n\n"
+    "```python\n# not a heading\nrun()\n```\n\n"
+    "### A detail\n\nStill inside.\n\n"
+    "## Next part\n\nOutside.\n"
+)
+
+
+def test_a_comment_on_a_heading_takes_its_whole_section() -> None:
+    section = wiki_revise.paragraph_with(SECTIONS, "From parse() to connect()")
+
+    assert section is not None
+    assert section.startswith("## From `parse()` to `connect()`")
+    assert "2. **`run()`** loads sources." in section
+    assert "# not a heading" in section and "Still inside." in section
+    assert "Next part" not in section and "Outside." not in section
+    # Accepting replaces it as one piece of the page.
+    assert SECTIONS.count(section) == 1
+
+
+def test_the_rewriter_is_told_the_wikis_other_pages(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = {}
+
+    def complete(agent, prompt):
+        seen["prompt"] = prompt
+        return {"replacement": "New.", "summary": "s"}
+
+    monkeypatch.setattr(wiki_revise, "_complete", complete)
+    proposal = {
+        "id": "a" * 20,
+        "page": "sending",
+        "original": "Old.",
+        "quote": "Old",
+        "comment": "Link the adapters page.",
+        "agent": "claude-code",
+    }
+    pages = [
+        {"id": "sending", "title": "Sending"},
+        {"id": "adapters", "title": "Adapters"},
+    ]
+
+    wiki_revise._work(repo, {"title": "Sending"}, proposal, pages)
+
+    assert "- [Adapters](?p=adapters)" in seen["prompt"]
+    assert "(?p=sending)" not in seen["prompt"]

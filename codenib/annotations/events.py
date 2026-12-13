@@ -16,7 +16,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``text``: it said something on the way (``text``);
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
-- ``you``: the person sent this follow-up message (``text``).
+- ``you``: the person sent this follow-up message (``text``);
+- ``given``: what CodeNib sent the agent along with the request (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
 streams, so a running task can be followed live by asking for the events
@@ -40,7 +41,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from .model import utc_now
 
 EVENTS_FILE = "events.jsonl"
-EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you")
+EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
 
@@ -128,6 +129,45 @@ class EventLog:
 
         found = [r for r in self._records() if r["seq"] > after]
         return found[: max(limit, 0)]
+
+
+def search_logs(
+    logs: Dict[str, Path], query: str, limit: int = 20
+) -> List[Dict[str, Any]]:
+    """The tasks whose steps mention every word of ``query``, newest first.
+
+    ``logs`` maps a task id to its event log. Each hit names the first
+    matching step: ``{"task", "seq", "kind", "snippet"}``, the snippet a
+    short piece of its text around the first word.
+    """
+
+    words = [w.lower() for w in query.split() if w.strip()]
+    if not words:
+        return []
+    hits: List[Dict[str, Any]] = []
+    for task_id, path in reversed(list(logs.items())):
+        for record in EventLog(path)._records():
+            body = " ".join(
+                str(record.get(key) or "") for key in ("text", "command", "path")
+            )
+            low = body.lower()
+            if not all(word in low for word in words):
+                continue
+            at = low.find(words[0])
+            start = max(0, at - 60)
+            snippet = " ".join(body[start : at + 140].split())
+            hits.append(
+                {
+                    "task": task_id,
+                    "seq": record["seq"],
+                    "kind": record.get("kind", ""),
+                    "snippet": ("…" if start else "") + snippet,
+                }
+            )
+            break
+        if len(hits) >= limit:
+            break
+    return hits
 
 
 # --- Paths -----------------------------------------------------------------

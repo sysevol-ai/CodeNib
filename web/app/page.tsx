@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import BrowseField, { type FieldFocus } from "@/components/BrowseField";
 import Header from "@/components/Header";
 import { fetchRepos, type RepoInfo } from "@/lib/api";
 import { plainSummary, primaryLanguage } from "@/lib/landing";
@@ -49,13 +50,14 @@ function incrementalNote(r: RepoInfo): string | null {
   return `${commits} · ${s.speedup}× warm-patch speedup`;
 }
 
-function RepoCard({ r }: { r: RepoInfo }) {
+function RepoCard({ r, active = false }: { r: RepoInfo; active?: boolean }) {
   const incremental = incrementalNote(r);
   return (
     <AppLink
-      className="repo-card"
+      className={`repo-card${active ? " is-field" : ""}`}
       href={`/${r.id}`}
       aria-label={`Open ${r.repo} wiki`}
+      data-field={`repo:${r.id}`}
     >
       {!isStaticRuntime() && <MapThumb repoId={r.id} />}
       <div className="repo-card-title">{r.repo}</div>
@@ -135,12 +137,13 @@ function CardArrow() {
 
 type LibraryWiki = { id: string; repository: string; wiki?: SavedWiki };
 
-function CommunityCard({ wiki }: { wiki: PublicWiki }) {
+function CommunityCard({ wiki, active = false }: { wiki: PublicWiki; active?: boolean }) {
   return (
     <AppLink
-      className="repo-card"
+      className={`repo-card${active ? " is-field" : ""}`}
       href={`/wiki/${wiki.id}`}
       aria-label={`Open ${wiki.repository} wiki`}
+      data-field={`wiki:${wiki.id}`}
     >
       <MapThumb wikiId={wiki.id} />
       <div className="repo-card-title">{wiki.repository}</div>
@@ -162,7 +165,7 @@ function CommunityCard({ wiki }: { wiki: PublicWiki }) {
   );
 }
 
-function LibraryCard({ item }: { item: LibraryWiki }) {
+function LibraryCard({ item, active = false }: { item: LibraryWiki; active?: boolean }) {
   const wiki = item.wiki;
   const total = Object.keys(wiki?.page_states || {}).length;
   const ready = Object.values(wiki?.page_states || {}).filter(
@@ -177,9 +180,10 @@ function LibraryCard({ item }: { item: LibraryWiki }) {
         : "Generating";
   return (
     <AppLink
-      className="repo-card"
+      className={`repo-card${active ? " is-field" : ""}`}
       href={`/wiki/${item.id}`}
       aria-label={`Open ${item.repository} wiki`}
+      data-field={`wiki:${item.id}`}
     >
       <MapThumb wikiId={item.id} />
       <div className="repo-card-title">{item.repository}</div>
@@ -390,6 +394,42 @@ function HostedLanding({ browse = false }: { browse?: boolean }) {
     (tab === "mine" && mineLoading);
   const catalogError =
     (showFeatured ? error : "") || (showCommunity ? communityError : "");
+  // Browse: the card the reader points at is drawn large beside the list.
+  const focusable = useMemo(() => {
+    const entries: Array<[string, FieldFocus]> = [];
+    if (tab === "mine")
+      personal.forEach((item) =>
+        entries.push([`wiki:${item.id}`, { kind: "wiki", id: item.id, name: item.repository, href: `/wiki/${item.id}` }]),
+      );
+    if (showCommunity)
+      published.forEach((wiki) =>
+        entries.push([
+          `wiki:${wiki.id}`,
+          { kind: "wiki", id: wiki.id, name: wiki.repository, summary: plainSummary(wiki.summary || ""), href: `/wiki/${wiki.id}` },
+        ]),
+      );
+    if (showFeatured)
+      featured.forEach((r) =>
+        entries.push([
+          `repo:${r.id}`,
+          { kind: "repo", id: r.id, name: r.repo, summary: r.summary ? plainSummary(r.summary) : undefined, href: `/${r.id}` },
+        ]),
+      );
+    return new Map(entries);
+  }, [tab, personal, published, featured, showCommunity, showFeatured]);
+  const [pointed, setPointed] = useState<string | null>(null);
+  const pointTimer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(pointTimer.current), []);
+  const focusKey = pointed && focusable.has(pointed) ? pointed : (focusable.keys().next().value ?? null);
+  const focus = focusKey ? (focusable.get(focusKey) ?? null) : null;
+  const pointAt = (event: SyntheticEvent) => {
+    const card = (event.target as Element | null)?.closest?.("[data-field]");
+    const next = card?.getAttribute("data-field");
+    if (!next || next === pointed) return;
+    window.clearTimeout(pointTimer.current);
+    // A short rest, so sweeping across the list does not redraw every map passed.
+    pointTimer.current = window.setTimeout(() => setPointed(next), 90);
+  };
   return (
     <div className="landing">
       <Header />
@@ -406,7 +446,7 @@ function HostedLanding({ browse = false }: { browse?: boolean }) {
         </section>
       ) : !staticRuntime ? (
         <div className="home-stage">
-          <section className="home-hero" aria-label="CodeNib Wiki">
+          <section className="home-hero has-field" aria-label="CodeNib Wiki">
             <div className="home-hero-intro">
               <div>
                 <h1>
@@ -570,18 +610,29 @@ function HostedLanding({ browse = false }: { browse?: boolean }) {
             )}
           </div>
         )}
-        <div className={`repo-grid${!browse && !needle ? " is-preview" : ""}`}>
-          {tab === "mine" &&
-            personal.map((item) => <LibraryCard key={item.id} item={item} />)}
-          {showCommunity &&
-            published
-              .slice(0, browse ? undefined : 3)
-              .map((wiki) => <CommunityCard key={wiki.id} wiki={wiki} />)}
-          {showFeatured &&
-            (browse || needle
-              ? featured
-              : featuredPreview.slice(0, HOME_CARDS - Math.min(published.length, 3))
-            ).map((r) => <RepoCard key={r.id} r={r} />)}
+        <div className={browse ? "browse-split" : "catalog-list"}>
+          <div
+            className={`repo-grid${!browse && !needle ? " is-preview" : ""}`}
+            onPointerOver={browse ? pointAt : undefined}
+            onFocus={browse ? pointAt : undefined}
+          >
+            {tab === "mine" &&
+              personal.map((item) => (
+                <LibraryCard key={item.id} item={item} active={browse && focusKey === `wiki:${item.id}`} />
+              ))}
+            {showCommunity &&
+              published
+                .slice(0, browse ? undefined : 3)
+                .map((wiki) => (
+                  <CommunityCard key={wiki.id} wiki={wiki} active={browse && focusKey === `wiki:${wiki.id}`} />
+                ))}
+            {showFeatured &&
+              (browse || needle
+                ? featured
+                : featuredPreview.slice(0, HOME_CARDS - Math.min(published.length, 3))
+              ).map((r) => <RepoCard key={r.id} r={r} active={browse && focusKey === `repo:${r.id}`} />)}
+          </div>
+          {browse && !staticRuntime && visibleCount > 0 && <BrowseField focus={focus} />}
         </div>
         {!browse && (
           <AppLink className="browse-more" href="/browse">

@@ -601,3 +601,25 @@ def test_one_file_converted_alone_resolves_into_the_rest(tmp_path, case, alone):
         if not o.symbol_roles & 1 and alone.removesuffix(".py") not in o.symbol
     ):
         assert MessageToString(unresolved.documents[0]) != MessageToString(expected)
+
+
+def test_a_global_rebound_in_a_function_is_read_as_the_module_global(tmp_path):
+    # `configure` and `reset` rebind `_state` with `global`; pyrefly gives the
+    # assignments the module's name, and they are locals of nested.py. A read
+    # anywhere else, in `read` or in other.py, names the module global: a
+    # local of nested.py read from other.py named other.py's own locals.
+    index, _, _ = _convert(tmp_path, "global_rebinding")
+    state = "scip-python python fixture 1 nested/_state."
+
+    def at(file, line, column):
+        [document] = [d for d in index.documents if d.relative_path == file]
+        return {
+            o.symbol
+            for o in document.occurrences
+            if list(o.range)[:2] == [line, column] and not o.symbol_roles & 1
+        }
+
+    assert at("other.py", 5, 19) == {state}
+    assert at("nested.py", 15, 11) == {state}
+    # Inside a function that rebinds it, a read is that function's binding.
+    assert at("nested.py", 6, 11) == {"local 0"}

@@ -20,7 +20,7 @@ SPDX-License-Identifier: Apache-2.0
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://codenib.ai/blogs/contextbench-500-tasks/">
   <meta property="article:published_time" content="2026-10-21T20:00:00Z">
-  <meta property="article:modified_time" content="2026-11-19T12:00:00Z">
+  <meta property="article:modified_time" content="2026-12-12T12:00:00Z">
   <meta property="article:section" content="Coding agents">
   <meta property="article:tag" content="ContextBench">
   <meta property="article:tag" content="Code retrieval">
@@ -32,7 +32,8 @@ SPDX-License-Identifier: Apache-2.0
   <link rel="canonical" href="https://codenib.ai/blogs/contextbench-500-tasks/">
   <link rel="icon" href="/assets/codenib-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/blogs.css">
-  <link rel="stylesheet" href="/assets/blogs/contextbench-results.css">
+  <link rel="stylesheet" href="/assets/blogs/post.css">
+  <link rel="stylesheet" href="/assets/blogs/contextbench-500-tasks.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -41,7 +42,7 @@ SPDX-License-Identifier: Apache-2.0
     "description": "Search alone reaches 77.07% line recall. The complete CodeNib agent ranks #1 for line recall and Pass@1 on ContextBench's Agent systems leaderboard as of October 23, 2026 (UTC).",
     "image": "https://codenib.ai/assets/blogs/contextbench-search-handoff.png",
     "datePublished": "2026-10-21T20:00:00Z",
-    "dateModified": "2026-11-19T12:00:00Z",
+    "dateModified": "2026-12-12T12:00:00Z",
     "inLanguage": "en",
     "mainEntityOfPage": "https://codenib.ai/blogs/contextbench-500-tasks/",
     "author": { "@type": "Organization", "name": "CodeNib Team", "url": "https://codenib.ai/" },
@@ -67,168 +68,117 @@ SPDX-License-Identifier: Apache-2.0
   </header>
 
   <main id="main-content">
-    <article aria-labelledby="article-title">
-      <header class="article-head wrap">
-        <a class="back" href="/blogs/"><span aria-hidden="true">←</span> All posts</a>
-        <div class="post-meta">
-          <span class="tag">Coding agents</span>
-          <time datetime="2026-10-21">October 21, 2026</time>
-          <span>11 min read</span>
-        </div>
-        <h1 id="article-title">CodeNib on ContextBench: 77% Line Recall Before Repair</h1>
-        <p class="deck">How two search agents find relevant code, how the coordinator routes their work, and how source locations become a handoff to a repair agent.</p>
-      </header>
+    <article class="page" aria-labelledby="article-title">
+      <nav class="toc" aria-label="On this page"><ol>
+        <li><a href="#search-only">Search before repair</a></li>
+        <li><a href="#how-it-works">Routing and the search loop</a></li>
+        <li><a href="#why-search">Why this can cover more code</a></li>
+        <li><a href="#results">Results by task source</a></li>
+        <li><a href="#cost">Where the cost goes</a></li>
+        <li><a href="#held-out">Held-out check</a></li>
+        <li><a href="#scope">Scope and evidence</a></li>
+        <li><a href="#try-codenib">Explore CodeNib</a></li>
+      </ol></nav>
+      <a class="back" href="/blogs/"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>All posts</a>
+      <h1 id="article-title">CodeNib on ContextBench: <span class="tail">77% Line Recall Before Repair</span></h1>
+      <p class="deck">How two search agents find relevant code, how the coordinator routes their work, and how source locations become a handoff to a repair agent.</p>
+      <p class="byline"><span>CodeNib Team</span><time datetime="2026-10-21">October 21, 2026</time><span>11 min read</span><a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md">Submission on GitHub</a></p>
 
-      <div class="article-body article-lead">
-        <p>CodeNib's search-only stage reached <strong>77.07% line recall on 500 ContextBench tasks</strong>, using two workers that explored source without editing code or running repairs. They used iterative file discovery, grep and source reads, with recorded search model usage of about <strong>$0.0114 per task</strong>. The complete search-and-repair system resolved <strong>388 of 500 tasks</strong>.</p>
+      <section class="band" aria-label="Results on ContextBench">
+        <div class="stat"><b>77.07%</b><span>line recall from <b>search alone</b>, before repair, on 500 tasks</span></div>
+        <div class="stat"><b>388</b><span>of 500 tasks resolved by the <b>complete agent</b>, 77.60% Pass@1</span></div>
+        <div class="stat"><b>56.59%</b><span>line recall on <b>559 held-out tasks</b>, against 55.10% for Opus at 6.7% of its search usage</span></div>
+        <p class="band-note">The complete agent is #1 in line recall (77.90%) and Pass@1 (77.60%) among Agent systems on the <a href="https://contextbench.github.io/">official ContextBench leaderboard</a> as of October 23, 2026 (UTC). We developed it on about 105 of the 500 tasks, so the 500-task score is not a held-out result; the 559 tasks were never used to develop, choose or check it.</p>
+      </section>
 
-        <p class="submission-status"><a href="https://contextbench.github.io/">#1 in line recall and Pass@1 · Agent systems</a><span>Official ContextBench leaderboard, as of October 23, 2026 (UTC): 77.90% line recall and 77.60% Pass@1 for the complete agent.</span></p>
+      <p>CodeNib's search-only stage reached <b>77.07% line recall on 500 ContextBench tasks</b>, using two workers that explored source without editing code or running repairs. They used iterative file discovery, grep and source reads, with recorded search model usage of about <b>$0.0114 per task</b>. The complete search-and-repair system resolved <b>388 of 500 tasks</b>.</p>
+      <p>The search workers use Claude Haiku 5.5; Claude Opus 5.5 handles repair through an adapted mini SWE-agent loop. The <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md">public submission</a> contains the configuration and evidence. We developed the system on about 105 of these 500 tasks, so the 500-task score is not a held-out result. After freezing the configuration, we ran its search stage on <a href="#held-out">all 559 remaining ContextBench tasks</a>: the pair reached 56.59% line recall against 55.10% for Opus, at 6.7% of Opus’s search cost.</p>
 
-        <dl class="result-metrics" aria-label="Search and repair results on all 500 submitted tasks">
-          <div><dt>Search line recall</dt><dd>77.07%<span>Before repair</span></dd></div>
-          <div><dt>Final line recall</dt><dd>77.90%<span>Including confirmed repair reads</span></dd></div>
-          <div><dt>Native Pass@1</dt><dd>77.60%<span>388 / 500 resolved</span></dd></div>
-          <div><dt>Search usage / task</dt><dd>$0.0114<span>Two Haiku workers; model usage only</span></dd></div>
-        </dl>
-
-        <p>The search workers use Claude Haiku 5.5; Claude Opus 5.5 handles repair through an adapted mini SWE-agent loop. The <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md">public submission</a> contains the configuration and evidence. We developed the system on about 105 of these 500 tasks, so the 500-task score is not a held-out result. After freezing the configuration, we ran its search stage on <a href="#held-out">all 559 remaining ContextBench tasks</a>: the pair reached 56.59% line recall against 55.10% for Opus, at 6.7% of Opus’s search cost.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/contextbench-search-handoff-narrow.svg" width="640" height="2869">
-          <img src="/assets/blogs/contextbench-search-handoff.svg" width="1600" height="840" alt="How CodeNib searches before repair on ContextBench: a first Haiku 5.5 search and a complementary Haiku scout each run their own glob, grep and read loop; the CodeNib coordinator passes navigation of locations only between them and unions the source both observed, reaching 77.07% line recall before repair. An Opus 5.5 repair window then resolves 388 of 500 tasks, and confirmed repair reads bring final line recall to 77.90%. On the official ContextBench Agent systems leaderboard as of October 23, 2026 (UTC), the complete agent ranks #1 in line recall and Pass@1.">
-        </picture>
-        <figcaption>Each window reads the source it needs. Between windows, the coordinator passes only locations, and it keeps the union of everything both search windows observed. That union is what the 77.07% line recall scores.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/contextbench-search-handoff.svg">Open the full-size diagram <span aria-hidden="true">↗</span></a>
+      <figure class="fig" id="pipeline" data-drawn aria-labelledby="pipeline-title">
+        <div class="fig-head"><p class="fig-title" id="pipeline-title">What each stage added, over all 500 tasks</p><span class="meta">line recall · recorded model usage</span></div>
+        <div class="fig-body"><svg class="stages" role="img" aria-label="Search, two Haiku 5.5 windows passing at most 2,048 tokens of locations between them, found 77.07% of the annotated lines for $5.68 of model usage, 1.68% of the $338.88 total. Repair with Opus 5.5 added 0.83 points of line recall, to 77.90%, for $333.20, 98.32% of the total, and resolved 388 of 500 tasks."></svg></div>
+        <figcaption>Search found most of the annotated code that was ever found; repair spent almost all of the model usage. The search score is the union of what both Haiku windows read. Between windows the coordinator passes only locations, never source.</figcaption>
       </figure>
 
-      <div class="article-body before-figure">
-        <nav class="article-contents" aria-label="In this article">
-          <a href="#search-only">Search before repair</a>
-          <a href="#how-it-works">Routing and the search loop</a>
-          <a href="#why-search">Why this can cover more code</a>
-          <a href="#results">Results by task source</a>
-          <a href="#cost">Where the cost goes</a>
-          <a href="#held-out">Held-out check</a>
-          <a href="#scope">Scope and evidence</a>
-        </nav>
-
-        <h2 id="search-only">Most annotated coverage is found before repair</h2>
-        <p><a href="https://contextbench.github.io/">ContextBench</a> annotates source code relevant to repository issues. <strong>Line recall</strong> measures how much of that annotated code the system retrieves. Our 500-task verified split spans eight languages and four source benchmarks. We average each task's scores, keeping all 500 tasks in the denominator.</p>
-        <div class="data-table compact" role="region" tabindex="0" aria-label="Search-only and final context on the same 500 tasks">
-          <table>
-            <caption class="sr-only">Line-level context metrics before and after repair, macro averaged over the same 500 tasks</caption>
-            <thead><tr><th scope="col">Stage</th><th scope="col">Recall</th><th scope="col">Precision</th><th scope="col">F1</th></tr></thead>
+      <h2 id="search-only">Most annotated coverage is found before repair</h2>
+      <p><a href="https://contextbench.github.io/">ContextBench</a> annotates source code relevant to repository issues. <b>Line recall</b> measures how much of that annotated code the system retrieves. Our 500-task verified split spans eight languages and four source benchmarks.<span class="side" role="note"><b>Averages.</b> We average each task's scores, keeping all 500 tasks in the denominator.</span></p>
+      <figure class="fig" aria-labelledby="stages-title">
+        <div class="fig-head"><p class="fig-title" id="stages-title">Line scores before and after repair</p><span class="meta">the same 500 tasks</span></div>
+        <div class="fig-body">
+          <table class="res">
+            <thead><tr><th>Stage</th><th>Recall</th><th>Precision</th><th>F1</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Search pair, before repair</th><td>77.07%</td><td>20.52%</td><td>28.16%</td></tr>
-              <tr><th scope="row">Final selected context</th><td>77.90%</td><td>20.39%</td><td>28.11%</td></tr>
+              <tr class="focus"><td>Search pair, before repair</td><td class="n">77.07%</td><td class="n">20.52%</td><td class="n">28.16%</td></tr>
+              <tr><td>Final selected context</td><td class="n">77.90%</td><td class="n">20.39%</td><td class="n">28.11%</td></tr>
             </tbody>
           </table>
         </div>
-        <p>Adding confirmed original-source reads from repair increases recall by <strong>0.83 percentage points</strong>. The search phase already supplies most of the eventually covered annotated code. This is a <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/RESULTS.md#search-stage-and-final-selected-context-on-the-same-500-ids">comparison of stages in one pipeline</a>; there is no search-only Pass@1 result.</p>
-        <p>Search-only here means two agents repeatedly choosing where to search and what to read, before any patch generation. Its context is the union of source actually observed by either worker. That cumulative search context can be much larger than the compact navigation message passed to the repair model.</p>
-
-        <h2 id="how-it-works">Fixed role routing, adaptive search inside each worker</h2>
-        <p>CodeNib's coordinator decides which role runs next and what information crosses model windows. In this run, that routing is fixed: <strong>first Haiku search → complementary Haiku scout → Opus repair</strong>. Within each search, the model chooses its next tool call from the evidence it has just read. The steps below follow the diagram above from left to right.</p>
-        <p>This is role routing with two search workers on every task. The submitted system does not use an issue classifier to choose Haiku or Opus as the search model. The 500-task result therefore cannot establish a gain from dynamic model selection.</p>
-
-        <ol class="agent-stages">
-          <li><h3>The first worker follows evidence through the repository</h3><p>The issue supplies an initial hypothesis. <code>glob</code> finds likely files; <code>grep</code> locates names and uses; <code>read</code> exposes implementation behavior. New identifiers, called helpers and unanswered questions drive the next search. The prompt asks for relevant functions, callers, configuration, interfaces and validation tests, with up to 20 worker turns. The worker can revise an unproductive query and continue a truncated read.</p></li>
-          <li><h3>The coordinator creates a map of observed locations</h3><p>It merges duplicate or adjacent observed ranges and encodes file paths, line intervals and handles bound to the source version. At most 2,048 tokens of this navigation enter the scout's prompt, alongside the unchanged issue. Omitted intervals are counted explicitly. Source bodies and the first worker's generated explanation stay outside this handoff.</p></li>
-          <li><h3>The scout searches for missing evidence</h3><p>The scout gets a separate model window and an explicit complementary role: investigate connected entry points, callers or callees, alternate paths, tests and configuration that the first search may have missed. It reads source itself whenever it needs to understand behavior. Earlier locations are anchors; revisiting them is allowed, and the navigation is explicitly incomplete.</p></li>
-          <li><h3>The coordinator unions observations and hands off to repair</h3><p>After authenticating both workers against one source version, CodeNib unions their observed intervals. Overlapping lines count once. It creates another bounded navigation message from this combined search context for Opus. The repair agent then requests source through <code>codenib-read</code> and <code>codenib-grep</code>, edits code, and runs self-tests through the container shell.</p></li>
-        </ol>
-        <p>The navigation cap limits metadata at model boundaries. Source bodies read later have their own tool limits; they do not share a total 2,048-token source budget. For evaluation, a location or summary alone earns no source credit: the source must appear in a confirmed model input. The final selected context retains search observations and adds confirmed original-version repair reads. This is a system-wide record of observed source; Opus does not receive the whole union as an initial code dump.</p>
-        <p class="scope-note">Inspect the pinned <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/benchmark_context_agent.py#L71-L90">search instructions</a>, <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/contextbench_search_pair.py">scout navigation and source union</a>, and <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/contextbench_search_pair_solver.py">repair handoff</a>.</p>
-
-        <div class="callout">
-          <p class="callout-label">An illustrative search</p>
-          <p>Suppose an issue says a retry setting is ignored. The first worker might find the setting's name, read the request path and follow the helper that consumes it. Given those locations, the scout might inspect configuration loading, alternate callers and tests that override the default. Each discovery changes the next query. This example explains the search policy; it is not a recorded benchmark trajectory.</p>
-        </div>
-
-        <h2 id="why-search">Why this can cover more relevant code</h2>
-        <p><strong>Search adapts to code that has actually been read.</strong> An issue may name a symptom while the relevant helper uses different vocabulary. Following identifiers, interfaces and call sites gives the model new search terms beyond the original issue text. Caller relationships in this route are investigated through source tools; no graph expansion is enabled.</p>
-        <p><strong>The second window has an explicit coverage task.</strong> Its job is to look for evidence missing from the first investigation. The coordinator preserves both workers' observed source, so an additional relevant span can add coverage without displacing an earlier one. Deduplication prevents double counting; it does not prevent workers from reading the same code.</p>
-        <p><strong>The search record retains cumulative reads.</strong> It has no fixed top-k chunk selection or 4K final-source cap. That supports broad coverage, with a visible precision tradeoff: search-only line precision is 20.52% and F1 is 28.16%. These scores measure overlap with annotations; they do not establish that every other line read was useless.</p>
-        <p>Those are design reasons to expect broader coverage. The full 500-task run evaluates them together. In a <a href="https://docs.codenib.ai/assets/contextbench_search_pair_independent_summary.json">separate 32-task search study</a>, one Haiku worker reached 33.98% line recall, two independent searches reached 38.82%, and the complementary pair reached 40.00%. The complementary pair's advantage over a plain repeat was +1.17 points, with a 95% repository-cluster interval of [−2.41, +5.12]. The study supports investigating a second search window; it does not establish a stable extra gain from the complementary policy or metadata alone. Those 32 tasks are a different population from the submitted 500.</p>
-        <p>The measured route uses file discovery, grep and reads throughout. Embeddings, Jev reranking and graph expansion were outside it. The result measures the <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md#system-and-context-strategy">complete search/repair configuration</a>, including its models, prompts and budgets.</p>
-
-        <h2 id="results">388 resolved, with all 500 attempts counted</h2>
-        <p><strong>Native Pass@1</strong> is the fraction of attempts whose final patch passed the pinned task-specific grading criteria. It does not mean every test in each repository passed. All 112 unresolved attempts remain included. The evaluated tasks span C, C++, Go, Java, JavaScript, Python, Rust and TypeScript.</p>
-        <p>The overall resolution rate is <strong>77.60%</strong>. The source groups show where the outcome varies: 152 of 174 SWE-Bench-Verified tasks were resolved, compared with 34 of 54 SWE-Bench-Pro tasks. These groups have different repository, language and grading compositions; their differences describe this run rather than isolate a benchmark or language effect.</p>
-      </div>
-
-      <figure class="hero-figure responsive-figure in-article">
-        <picture>
-          <source media="(max-width: 900px)" srcset="/assets/blogs/contextbench-task-sources-narrow.svg" width="640" height="996">
-          <img src="/assets/blogs/contextbench-task-sources.svg" width="1600" height="728" loading="lazy" alt="Native Pass@1 and model usage by task source, sorted by Pass@1: SWE-Bench-Verified 152 of 174 resolved, 87.36%, $0.39 model usage per task; SWE-PolyBench 92 of 116, 79.31%, $0.65; Multi-SWE-Bench 110 of 156, 70.51%, $0.79; SWE-Bench-Pro 34 of 54, 62.96%, $1.33. All 500 tasks: 77.60% and $0.68 per task. All unresolved attempts remain included.">
-        </picture>
-        <figcaption>The source with the lowest resolution rate also used the most model usage: SWE-Bench-Pro resolved 62.96% of attempts at $1.33 per task. The dashed lines mark all 500 tasks.</figcaption>
-        <a class="diagram-open" href="/assets/blogs/contextbench-task-sources.svg">Open the full-size chart <span aria-hidden="true">↗</span></a>
       </figure>
+      <p>Adding confirmed original-source reads from repair increases recall by <b>0.83 percentage points</b>. The search phase already supplies most of the eventually covered annotated code. This is a <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/RESULTS.md#search-stage-and-final-selected-context-on-the-same-500-ids">comparison of stages in one pipeline</a>; there is no search-only Pass@1 result.</p>
+      <p>Search-only here means two agents repeatedly choosing where to search and what to read, before any patch generation. Its context is the union of source actually observed by either worker. That cumulative search context can be much larger than the compact navigation message passed to the repair model.</p>
 
-      <div class="article-body">
-        <div class="data-table compact" role="region" tabindex="0" aria-label="Native outcomes by task source">
-          <table>
-            <caption class="sr-only">Native outcomes and recorded model usage by task source</caption>
-            <thead><tr><th scope="col">Task source</th><th scope="col">Resolved</th><th scope="col">Pass@1</th><th scope="col">Model USD/task</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">SWE-Bench-Verified</th><td>152 / 174</td><td>87.36%</td><td>$0.3910</td></tr>
-              <tr><th scope="row">SWE-PolyBench</th><td>92 / 116</td><td>79.31%</td><td>$0.6486</td></tr>
-              <tr><th scope="row">Multi-SWE-Bench</th><td>110 / 156</td><td>70.51%</td><td>$0.7939</td></tr>
-              <tr><th scope="row">SWE-Bench-Pro</th><td>34 / 54</td><td>62.96%</td><td>$1.3289</td></tr>
-              <tr><th scope="row">All tasks</th><td><strong>388 / 500</strong></td><td><strong>77.60%</strong></td><td><strong>$0.6778</strong></td></tr>
-            </tbody>
-          </table>
+      <h2 id="how-it-works">Fixed role routing, adaptive search inside each worker</h2>
+      <p>CodeNib's coordinator decides which role runs next and what information crosses model windows. In this run, that routing is fixed: <b>first Haiku search → complementary Haiku scout → Opus repair</b>. Within each search, the model chooses its next tool call from the evidence it has just read. The four steps below follow that order.</p>
+      <p>This is role routing with two search workers on every task. The submitted system does not use an issue classifier to choose Haiku or Opus as the search model. The 500-task result therefore cannot establish a gain from dynamic model selection.</p>
+
+      <h3>1. The first worker follows evidence through the repository</h3>
+      <p>The issue supplies an initial hypothesis. <code>glob</code> finds likely files; <code>grep</code> locates names and uses; <code>read</code> exposes implementation behavior. New identifiers, called helpers and unanswered questions drive the next search. The prompt asks for relevant functions, callers, configuration, interfaces and validation tests, with up to 20 worker turns. The worker can revise an unproductive query and continue a truncated read.</p>
+      <h3>2. The coordinator creates a map of observed locations</h3>
+      <p>It merges duplicate or adjacent observed ranges and encodes file paths, line intervals and handles bound to the source version. At most 2,048 tokens of this navigation enter the scout's prompt, alongside the unchanged issue. Omitted intervals are counted explicitly. Source bodies and the first worker's generated explanation stay outside this handoff.</p>
+      <h3>3. The scout searches for missing evidence</h3>
+      <p>The scout gets a separate model window and an explicit complementary role: investigate connected entry points, callers or callees, alternate paths, tests and configuration that the first search may have missed. It reads source itself whenever it needs to understand behavior. Earlier locations are anchors; revisiting them is allowed, and the navigation is explicitly incomplete.</p>
+      <h3>4. The coordinator unions observations and hands off to repair</h3>
+      <p>After authenticating both workers against one source version, CodeNib unions their observed intervals. Overlapping lines count once. It creates another bounded navigation message from this combined search context for Opus. The repair agent then requests source through <code>codenib-read</code> and <code>codenib-grep</code>, edits code, and runs self-tests through the container shell.</p>
+      <p>The navigation cap limits metadata at model boundaries. Source bodies read later have their own tool limits; they do not share a total 2,048-token source budget. For evaluation, a location or summary alone earns no source credit: the source must appear in a confirmed model input. The final selected context retains search observations and adds confirmed original-version repair reads. This is a system-wide record of observed source; Opus does not receive the whole union as an initial code dump.<span class="side" role="note"><b>The code.</b> Inspect the pinned <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/benchmark_context_agent.py#L71-L90">search instructions</a>, <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/contextbench_search_pair.py">scout navigation and source union</a>, and <a href="https://github.com/sysevol-ai/CodeNib/blob/25d4580c1d5b0e1fd90bcd1483ba3e31e04a770d/scripts/contextbench_search_pair_solver.py">repair handoff</a>.</span></p>
+      <p><b>An illustrative search.</b> Suppose an issue says a retry setting is ignored. The first worker might find the setting's name, read the request path and follow the helper that consumes it. Given those locations, the scout might inspect configuration loading, alternate callers and tests that override the default. Each discovery changes the next query. This example explains the search policy; it is not a recorded benchmark trajectory.</p>
+
+      <h2 id="why-search">Why this can cover more relevant code</h2>
+      <p><b>Search adapts to code that has actually been read.</b> An issue may name a symptom while the relevant helper uses different vocabulary. Following identifiers, interfaces and call sites gives the model new search terms beyond the original issue text. Caller relationships in this route are investigated through source tools; no graph expansion is enabled.</p>
+      <p><b>The second window has an explicit coverage task.</b> Its job is to look for evidence missing from the first investigation. The coordinator preserves both workers' observed source, so an additional relevant span can add coverage without displacing an earlier one. Deduplication prevents double counting; it does not prevent workers from reading the same code.</p>
+      <p><b>The search record retains cumulative reads.</b> It has no fixed top-k chunk selection or 4K final-source cap. That supports broad coverage, with a visible precision tradeoff: search-only line precision is 20.52% and F1 is 28.16%. These scores measure overlap with annotations; they do not establish that every other line read was useless.</p>
+      <p>Those are design reasons to expect broader coverage. The full 500-task run evaluates them together. In a <a href="https://docs.codenib.ai/assets/contextbench_search_pair_independent_summary.json">separate 32-task search study</a>, one Haiku worker reached 33.98% line recall, two independent searches reached 38.82%, and the complementary pair reached 40.00%. The complementary pair's advantage over a plain repeat was +1.17 points, with a 95% repository-cluster interval of [−2.41, +5.12]. The study supports investigating a second search window; it does not establish a stable extra gain from the complementary policy or metadata alone. Those 32 tasks are a different population from the submitted 500.</p>
+      <p>The measured route uses file discovery, grep and reads throughout. Embeddings, Jev reranking and graph expansion were outside it. The result measures the <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md#system-and-context-strategy">complete search/repair configuration</a>, including its models, prompts and budgets.</p>
+
+      <h2 id="results">388 resolved, with all 500 attempts counted</h2>
+      <p><b>Native Pass@1</b> is the fraction of attempts whose final patch passed the pinned task-specific grading criteria. It does not mean every test in each repository passed. All 112 unresolved attempts remain included. The evaluated tasks span C, C++, Go, Java, JavaScript, Python, Rust and TypeScript.</p>
+      <p>The overall resolution rate is <b>77.60%</b>. The source groups show where the outcome varies: 152 of 174 SWE-Bench-Verified tasks were resolved, compared with 34 of 54 SWE-Bench-Pro tasks. These groups have different repository, language and grading compositions; their differences describe this run rather than isolate a benchmark or language effect.<span class="side" role="note"><b>By language.</b> The <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/RESULTS.md">frozen result breakdown</a> also includes all eight language slices and their sample sizes.</span></p>
+      <figure class="fig" id="sources" data-drawn aria-labelledby="sources-title">
+        <div class="fig-head"><p class="fig-title" id="sources-title">Native outcomes by task source</p><span class="meta">recorded model usage per task, search and repair</span></div>
+        <div class="fig-body"><svg class="sources" role="img" aria-label="Native Pass@1 and model usage per task by task source, sorted by Pass@1: SWE-Bench-Verified 152 of 174 resolved, 87.36%, $0.39 per task; SWE-PolyBench 92 of 116, 79.31%, $0.65; Multi-SWE-Bench 110 of 156, 70.51%, $0.79; SWE-Bench-Pro 34 of 54, 62.96%, $1.33. All 500 tasks: 388 resolved, 77.60%, $0.68 per task."></svg></div>
+        <figcaption>The source with the lowest resolution rate also used the most model usage: SWE-Bench-Pro resolved 62.96% of attempts at $1.33 per task. All unresolved attempts remain included.</figcaption>
+      </figure>
+      <p>The context scores expose a tradeoff that the resolution rate alone would hide. Final line recall is high at <b>77.90%</b>, while line precision is <b>20.39%</b>. The agent found much of the annotated code, but its selected context also extended well beyond those annotations. F1 remains <b>28.11%</b>; useful surrounding code may be unannotated, but broad reading is still a reason to inspect precision alongside recall.</p>
+      <p>Precision measures the share of selected source overlapping the annotations. F1 balances recall and precision; all context means average per-task scores, including per-task F1. A high search recall and a high repair rate are distinct outcomes. Without a matched repair comparison, this run cannot assign the 77.60% resolution rate to one retrieval component.</p>
+
+      <h2 id="cost">Almost all model usage goes into repair</h2>
+      <p>Recorded search-plus-repair model usage totals <b>$338.88</b>, or <b>$0.6778 per task</b>. The two search workers account for $5.68 across the run; repair accounts for $333.20, or <b>98.32%</b> of recorded model usage, as the <a href="#pipeline">first figure</a> shows. Failures and stopped attempts stay in both the cost and outcome totals.<span class="side" role="note"><b>What usage counts.</b> The <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md#complete-system-model-usage">cost accounting</a> uses recorded SDK model-usage values, including caching. It excludes compute, native-test containers and earlier strategy development, and is not a reconciled cash invoice.</span></p>
+      <p>In this configuration, making search cheaper on its own would affect a small part of the total. A more useful next question is whether better source selection can reduce the repair work while preserving resolution quality. That needs a controlled repair comparison; these results do not answer it yet.</p>
+
+      <h2 id="held-out">Held-out check on all 559 remaining tasks</h2>
+      <p>After the configuration was frozen, we ran its search stage once on <b>every remaining default ContextBench task</b> that we had not used to develop, choose or check it: 559 tasks from the uncurated full release, with nothing sampled out. Code, prompts, models, budgets and evaluator were unchanged. Each task also got one Haiku search and one Opus search on the same issue.<span class="side" role="note"><b>Sealed first.</b> Annotations were opened only after all 1,665 searches were sealed, and there were no retries or replacements.</span></p>
+      <figure class="fig" id="heldout" data-drawn aria-labelledby="heldout-title">
+        <div class="fig-head"><p class="fig-title" id="heldout-title">Search only, on all 559 held-out tasks</p><span class="meta">recorded search usage over the run</span></div>
+        <div class="fig-body"><svg class="searches" role="img" aria-label="Line recall and recorded search usage on 559 held-out tasks: one Haiku search 51.54% for $3.49; the CodeNib Haiku pair 56.59% for $6.93; Opus search 55.10% for $103.08. The pair costs 6.7% of the Opus search. Line precision: 34.26%, 28.78% and 32.58%; line F1: 34.41%, 32.18% and 34.51%."></svg></div>
+        <div class="fig-body">
+          <p class="sub"><b>The pair minus each other search,</b> in points of line recall, with 95% intervals</p>
+          <svg class="diffs" role="img" aria-label="The pair minus Opus search: +1.49 points, interval −0.16 to +3.34, which crosses zero. The pair minus one Haiku search: +5.06 points, interval +4.04 to +6.22."></svg>
         </div>
-        <p class="scope-note">Source: <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/RESULTS.md">frozen result breakdown</a>, which also includes all eight language slices and their sample sizes.</p>
+        <figcaption>The pair matches Opus recall at a small fraction of the usage. Its interval against Opus crosses zero, so this run does not show that it finds more.</figcaption>
+      </figure>
+      <p>The pair’s recall is <b>1.49 points above Opus</b>, with a 95% repository-cluster interval of [−0.16, +3.34], at <b>6.7%</b> of Opus’s recorded search usage. It is 5.06 points above one Haiku search [+4.04, +6.22]. So the pair matches Opus recall at a small fraction of the cost. Because the interval crosses zero, this run does not show that it finds more than Opus. The margin is also smaller than the +4.24 points on the 500 tasks.</p>
+      <p>Precision is the cost of the union. The scout adds about 182 selected lines per task, and only about 13% of them are annotated, against 34% for the first search. Line F1 is 2.32 points below Opus [−4.63, −0.38]. That is the same tradeoff as on the 500 tasks, where the precision gap to Opus was wider.</p>
+      <p>Every configuration scores lower here, Opus included (72.83% on the 500, 55.10% here), because the full release is harder and uncurated. Compare the rankings and gaps, not the absolute numbers.<span class="side" role="note"><b>Four tasks</b> could not run and count as zero for every configuration: one has no issue text in the dataset, and three have submodules that can no longer be fetched. The <a href="https://docs.codenib.ai/evaluation/contextbench-results/#held-out559-every-remaining-task-search-only">held-out results</a> include the per-language breakdown, the four tasks, and the <a href="https://docs.codenib.ai/assets/contextbench_search_pair_heldout_559.csv">per-task rows</a>.</span></p>
 
-        <p>The context scores expose a tradeoff that the resolution rate alone would hide. Final line recall is high at <strong>77.90%</strong>, while line precision is <strong>20.39%</strong>. The agent found much of the annotated code, but its selected context also extended well beyond those annotations. F1 remains <strong>28.11%</strong>; useful surrounding code may be unannotated, but broad reading is still a reason to inspect precision alongside recall.</p>
-        <p>Precision measures the share of selected source overlapping the annotations. F1 balances recall and precision; all context means average per-task scores, including per-task F1. A high search recall and a high repair rate are distinct outcomes. Without a matched repair comparison, this run cannot assign the 77.60% resolution rate to one retrieval component.</p>
+      <h2 id="scope">How to read and verify this result</h2>
+      <p>ContextBench <a href="https://github.com/ContextBench/contextbench.github.io/pull/4">merged our submission on October 22, 2026 (UTC)</a> and published the complete agent on the <a href="https://contextbench.github.io/">official leaderboard</a>. As of October 23, 2026 (UTC), CodeNib ranks <b>#1 in line recall (77.90%) and Pass@1 (77.60%) in Agent systems</b>. Those ranks describe the complete search-and-repair agent; the 77.07% search-only result is a stage of that pipeline. The <a href="https://github.com/ContextBench/contextbench.github.io/blob/4f979971e04a1fe0a743fbe45e60fa8edf79440d/src/data/agent_results.json">published score snapshot</a> preserves the leaderboard values behind this dated comparison.</p>
+      <p>The 500-task score is not a held-out result. About 105 of the 500 tasks were our development set: we scored variants on them, examined which annotated lines each one missed, and chose the final configuration from those scores. Three earlier 32-task validation sets were also drawn from the 500, and a native Opus baseline had been scored on all 500 before this run. The models never received annotations: inference ran with the annotation field empty, annotations were loaded only after outputs were sealed, and the prompts contain nothing specific to a task.</p>
+      <p>Two checks use unseen tasks. One is the <a href="#held-out">559-task run above</a>. Before it, 32 tasks were selected from outside the 500, four per language, and scored only after every search had finished. There the pair reached <a href="https://docs.codenib.ai/evaluation/contextbench-results/#independent32-complementary-source-search">40.00% line recall</a>, against 37.91% for native Opus and 33.98% for one Haiku worker. These tasks come from ContextBench's uncurated full release. On <a href="https://docs.codenib.ai/evaluation/contextbench-results/#independent-32-task-validation">32 tasks inside the 500</a> that were not used to develop or choose this configuration, also four per language, the pair reached 69.54% in this run, so most of the drop reflects the harder population rather than tuning.</p>
+      <p>Three original development repairs are reused, with their selected-context exports assembled retrospectively; the other 497 retain their first repair executions. Reference fixes, native test patches and grading feedback stayed outside model inputs. Arbitrary shell-output source attribution remains partial, so the context scores describe the selected source supported by the submission's delivery evidence, rather than a complete inventory of everything the solver may have read.</p>
+      <p>The public package includes the exact task list, pinned evaluator and implementation versions, outcome records, usage receipts, and raw search and repair trajectories. Its aggregation and report checks run without model keys or Docker. Replaying those records verifies the submitted accounting; it does not rerun inference or the native tests. See the <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/REPRODUCE.md">reproduction guide</a> and <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/REVIEW_NOTES.md">review notes</a> for the full protocol and limitations.</p>
 
-        <h2 id="cost">Almost all model usage goes into repair</h2>
-        <p>Recorded search-plus-repair model usage totals <strong>$338.88</strong>, or <strong>$0.6778 per task</strong>. The two search workers account for $5.68 across the run; repair accounts for $333.20, or <strong>98.32%</strong> of recorded model usage. Failures and stopped attempts stay in both the cost and outcome totals.</p>
-        <figure class="cost-split">
-          <div class="cost-bar" role="img" aria-label="Recorded model usage across all 500 tasks: search $5.68, 1.68%; repair $333.20, 98.32%.">
-            <span class="cost-search" style="width: 1.68%"></span>
-            <span class="cost-repair" style="width: 98.32%"></span>
-          </div>
-          <figcaption>
-            <span class="cost-key"><i class="cost-search" aria-hidden="true"></i>Search, two Haiku windows <strong>$5.68</strong> · 1.68%</span>
-            <span class="cost-key"><i class="cost-repair" aria-hidden="true"></i>Repair, Opus <strong>$333.20</strong> · 98.32%</span>
-          </figcaption>
-        </figure>
-        <p>In this configuration, making search cheaper on its own would affect a small part of the total. A more useful next question is whether better source selection can reduce the repair work while preserving resolution quality. That needs a controlled repair comparison; these results do not answer it yet.</p>
-        <p class="scope-note">The <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/README.md#complete-system-model-usage">cost accounting</a> uses recorded SDK model-usage values, including caching. It excludes compute, native-test containers and earlier strategy development, and is not a reconciled cash invoice.</p>
-
-        <h2 id="held-out">Held-out check on all 559 remaining tasks</h2>
-        <p>After the configuration was frozen, we ran its search stage once on <strong>every remaining default ContextBench task</strong> that we had not used to develop, choose or check it: 559 tasks from the uncurated full release, with nothing sampled out. Code, prompts, models, budgets and evaluator were unchanged. Each task also got one Haiku search and one Opus search on the same issue. Annotations were opened only after all 1,665 searches were sealed, and there were no retries or replacements.</p>
-        <div class="data-table compact" role="region" tabindex="0" aria-label="Search-only results on all 559 held-out tasks">
-          <table>
-            <caption class="sr-only">Line-level search results, macro averaged over all 559 held-out tasks, with recorded search usage</caption>
-            <thead><tr><th scope="col">Search</th><th scope="col">Recall</th><th scope="col">Precision</th><th scope="col">F1</th><th scope="col">Search usage</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">One Haiku search</th><td>51.54%</td><td>34.26%</td><td>34.41%</td><td>$3.49</td></tr>
-              <tr><th scope="row">CodeNib Haiku pair</th><td><strong>56.59%</strong></td><td>28.78%</td><td>32.18%</td><td>$6.93</td></tr>
-              <tr><th scope="row">Opus search</th><td>55.10%</td><td>32.58%</td><td>34.51%</td><td>$103.08</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>The pair’s recall is <strong>1.49 points above Opus</strong>, with a 95% repository-cluster interval of [−0.16, +3.34], at <strong>6.7%</strong> of Opus’s recorded search usage. It is 5.06 points above one Haiku search [+4.04, +6.22]. So the pair matches Opus recall at a small fraction of the cost. Because the interval crosses zero, this run does not show that it finds more than Opus. The margin is also smaller than the +4.24 points on the 500 tasks.</p>
-        <p>Precision is the cost of the union. The scout adds about 182 selected lines per task, and only about 13% of them are annotated, against 34% for the first search. Line F1 is 2.32 points below Opus [−4.63, −0.38]. That is the same tradeoff as on the 500 tasks, where the precision gap to Opus was wider.</p>
-        <p>Every configuration scores lower here, Opus included (72.83% on the 500, 55.10% here), because the full release is harder and uncurated. Compare the rankings and gaps, not the absolute numbers. Four tasks could not run and count as zero for every configuration: one has no issue text in the dataset, and three have submodules that can no longer be fetched. The <a href="https://docs.codenib.ai/evaluation/contextbench-results/#held-out559-every-remaining-task-search-only">held-out results</a> include the per-language breakdown, the four tasks, and the <a href="https://docs.codenib.ai/assets/contextbench_search_pair_heldout_559.csv">per-task rows</a>.</p>
-
-        <h2 id="scope">How to read and verify this result</h2>
-        <p>ContextBench <a href="https://github.com/ContextBench/contextbench.github.io/pull/4">merged our submission on October 22, 2026 (UTC)</a> and published the complete agent on the <a href="https://contextbench.github.io/">official leaderboard</a>. As of October 23, 2026 (UTC), CodeNib ranks <strong>#1 in line recall (77.90%) and Pass@1 (77.60%) in Agent systems</strong>. Those ranks describe the complete search-and-repair agent; the 77.07% search-only result is a stage of that pipeline. The <a href="https://github.com/ContextBench/contextbench.github.io/blob/4f979971e04a1fe0a743fbe45e60fa8edf79440d/src/data/agent_results.json">published score snapshot</a> preserves the leaderboard values behind this dated comparison.</p>
-        <p>The 500-task score is not a held-out result. About 105 of the 500 tasks were our development set: we scored variants on them, examined which annotated lines each one missed, and chose the final configuration from those scores. Three earlier 32-task validation sets were also drawn from the 500, and a native Opus baseline had been scored on all 500 before this run. The models never received annotations: inference ran with the annotation field empty, annotations were loaded only after outputs were sealed, and the prompts contain nothing specific to a task.</p>
-        <p>Two checks use unseen tasks. One is the <a href="#held-out">559-task run above</a>. Before it, 32 tasks were selected from outside the 500, four per language, and scored only after every search had finished. There the pair reached <a href="https://docs.codenib.ai/evaluation/contextbench-results/#independent32-complementary-source-search">40.00% line recall</a>, against 37.91% for native Opus and 33.98% for one Haiku worker. These tasks come from ContextBench's uncurated full release. On <a href="https://docs.codenib.ai/evaluation/contextbench-results/#independent-32-task-validation">32 tasks inside the 500</a> that were not used to develop or choose this configuration, also four per language, the pair reached 69.54% in this run, so most of the drop reflects the harder population rather than tuning.</p>
-        <p>Three original development repairs are reused, with their selected-context exports assembled retrospectively; the other 497 retain their first repair executions. Reference fixes, native test patches and grading feedback stayed outside model inputs. Arbitrary shell-output source attribution remains partial, so the context scores describe the selected source supported by the submission's delivery evidence, rather than a complete inventory of everything the solver may have read.</p>
-        <p>The public package includes the exact task list, pinned evaluator and implementation versions, outcome records, usage receipts, and raw search and repair trajectories. Its aggregation and report checks run without model keys or Docker. Replaying those records verifies the submitted accounting; it does not rerun inference or the native tests. See the <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/REPRODUCE.md">reproduction guide</a> and <a href="https://github.com/ContextBench/contextbench.github.io/blob/5fddce90e136f73a36ad0e16a5e15205cc18a375/submissions/2026-10-19_codenib-agent-haiku55-opus55/REVIEW_NOTES.md">review notes</a> for the full protocol and limitations.</p>
-
-        <h2 id="try-codenib">Explore CodeNib</h2>
-        <p>CodeNib provides repository context and typed code navigation for coding agents. To see source-linked explanations in the browser, <a href="https://demo.codenib.ai/">open the Wiki demo</a>. To connect the released CodeGraph tools to Claude Code or Codex, follow the <a href="https://docs.codenib.ai/quickstart/">quickstart</a>. The ContextBench agent configuration described here is a separate benchmark setup, available in the submission evidence.</p>
-      </div>
+      <h2 id="try-codenib">Explore CodeNib</h2>
+      <p>CodeNib provides repository context and typed code navigation for coding agents. To see source-linked explanations in the browser, <a href="https://demo.codenib.ai/">open the Wiki demo</a>. To connect the released CodeGraph tools to Claude Code or Codex, follow the <a href="https://docs.codenib.ai/quickstart/">quickstart</a>. The ContextBench agent configuration described here is a separate benchmark setup, available in the submission evidence.</p>
+      <noscript><p class="small">The figures in this post are drawn by script from <a href="/assets/blogs/contextbench-500-tasks.json">the recorded results</a>.</p></noscript>
     </article>
   </main>
 
@@ -242,5 +192,7 @@ SPDX-License-Identifier: Apache-2.0
       <span>© 2026 CodeNib</span>
     </div>
   </footer>
+  <script src="/assets/blogs/post.js" defer></script>
+  <script src="/assets/blogs/contextbench-500-tasks.js" defer></script>
 </body>
 </html>

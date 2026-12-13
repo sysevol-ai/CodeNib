@@ -47,3 +47,86 @@ def test_document_markers_resolve_by_evidence_id() -> None:
     found = cited_code(PAGE, "See [D1](#evidence-D1) and [E2](#evidence-E2).")
 
     assert [c["file"] for c in found] == ["docs/guide.md", "calc.py"]
+
+
+def _doc(path: str) -> dict:
+    return {
+        "id": "doc--" + path.replace("/", "-"),
+        "title": "Resolver",
+        "markdown": "# Resolver\n\nIt lives in `linkrot/resolver.py`.\n",
+        "citations": [],
+        "generation": {"mode": "document", "path": path},
+    }
+
+
+def test_a_change_on_a_design_records_its_choices_and_tests_itself(
+    tmp_path: Path,
+) -> None:
+    store = AnnotationStore(tmp_path)
+    design = _doc("docs/design/resolver.md")
+    build = store.create(
+        kind="change",
+        text="Build `linkrot/resolver.py` as the Resolver section describes.",
+        on={"page": design["id"], "section": "Resolver"},
+    )
+    asked = store.create(kind="question", text="Why?", on={"page": design["id"]})
+
+    prompt = build_prompt([build], store, lambda page_id: design)
+
+    assert "(the design document docs/design/resolver.md)" in prompt
+    assert "## Building from a design" in prompt
+    assert "docs/design/resolver.md is a design" in prompt
+    assert "write each choice into the design document itself" in prompt
+    assert "run them until they pass" in prompt
+    assert "Write tests for what you build" in prompt
+    # A question on a design, and a change on an ordinary doc, are as before.
+    assert "Building from a design" not in build_prompt(
+        [asked], store, lambda page_id: design
+    )
+    guide = _doc("docs/guide.md")
+    plain = store.create(kind="change", text="Fix it.", on={"page": guide["id"]})
+    assert "Building from a design" not in build_prompt(
+        [plain], store, lambda page_id: guide
+    )
+
+
+def test_writing_an_answer_into_a_design_carries_the_whole_answer(
+    tmp_path: Path,
+) -> None:
+    store = AnnotationStore(tmp_path)
+    design = _doc("docs/design/resolver.md")
+    asked = store.create(
+        kind="question", text="Slugs: GitHub's rules?", on={"page": design["id"]}
+    )
+    long_answer = (
+        "Use GitHub's rules. " + "Reason. " * 150 + "Delete the open question."
+    )
+    answer = store.create(
+        kind="answer",
+        text=long_answer,
+        on=asked.on,
+        reply_to=asked.id,
+        author="agent",
+    )
+    record = store.create(
+        kind="change",
+        text="Write what this thread settled into this document. Build nothing yet.",
+        on=asked.on,
+        reply_to=answer.id,
+    )
+
+    prompt = build_prompt([record], store, lambda page_id: design)
+
+    # The decision is at the end of a long answer: it still reaches the agent.
+    assert "Delete the open question." in prompt
+    assert "change only the design document and build nothing" in prompt
+
+
+def test_a_new_task_is_about_the_whole_repository(tmp_path: Path) -> None:
+    store = AnnotationStore(tmp_path)
+    task = store.create(kind="change", text="Add a --version flag.", on={})
+
+    prompt = build_prompt([task], store, lambda page_id: PAGE)
+
+    assert "About the repository as a whole, not one page." in prompt
+    assert "Add a --version flag." in prompt

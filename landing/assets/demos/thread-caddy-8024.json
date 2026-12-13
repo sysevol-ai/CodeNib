@@ -1,0 +1,206 @@
+{
+  "about": "The homepage's thread figure: one recorded takeover of a Caddy pull request, read with gh and with the codenib threads context. The figure in landing/index.html must match this file (test/test_landing_guard_figure.py).",
+  "pull_request": "caddyserver/caddy#8024",
+  "head": "0b3db48fbe8605ddda67e48735ef225694af4b1b",
+  "recorded": "2026-12-11",
+  "agent": "Claude Code 2.1.341",
+  "model": "Claude Opus 5.5",
+  "effort": "medium",
+  "codenib": "b9adb59f",
+  "thread_context_tokens": 4329,
+  "task": "The takeover prompt of scripts/benchmark_threads_context.py: say what has to change next so that the pull request can be merged. The agent has a snapshot of the branch and a read-only gh replica in both runs; in the second, the prompt also carries the codenib threads context.",
+  "note": "Tokens are the input tokens of each request to the model; 'again' is the part read back from the prompt cache, which is the conversation already sent. One run each, the first in which the agent could reach the gh replica (an earlier pair was dropped because a permission rule refused it). Bash ran under a list of allowed commands instead of the benchmark's sandbox, which refused one call in the gh run and two in the other.",
+  "gh": {
+    "sent": 188857,
+    "again": 146264,
+    "output_tokens": 2779,
+    "cost_usd_list": 0.3807,
+    "seconds": 27.0,
+    "turns": [
+      {
+        "sent": 7100,
+        "again": 0,
+        "calls": [
+          {
+            "tool": "Bash",
+            "input": "gh pr view 8024 --comments; gh pr checks 8024; gh pr diff 8024 --name-only"
+          }
+        ]
+      },
+      {
+        "sent": 11911,
+        "again": 7098,
+        "calls": [
+          {
+            "tool": "Bash",
+            "input": "gh run view 127120839152 --log-failed | tail -40; gh run view 127120838129 --log-failed | grep -v \"^ok\\|no test files\" | tail -60; gh issue view 8023 --comments; gh pr view 8443 --comments; gh pr view 8285 --comments"
+          },
+          {
+            "tool": "Bash",
+            "input": "grep -n \"redirect(\\|shortname\\|ShortName\" -r modules --include=*.go; grep -n \"^func redirect\" -B8 -A40 modules/caddyhttp/fileserver/staticfiles.go; grep -n \"redirect(w\" -B35 modules/caddyhttp/fileserver/staticfiles.go modules/caddyhttp/fileserver/browse.go; grep -n \"^func\" modules/caddyhttp/fileserver/staticfiles_test.go"
+          }
+        ]
+      },
+      {
+        "sent": 20693,
+        "again": 11909,
+        "calls": [
+          {
+            "tool": "Bash",
+            "input": "F=$(ls <tool-results>/bqv54lzzn.txt); grep -niE \"\\.go:[0-9]|error|FAIL|issues|undefined|panic\" \"$F\" | grep -v \"INFO\\|systemd\" | cut -c1-260 | head -50; echo; grep -n \"^title\\|^state\\|^author:\" $F",
+            "denied": true
+          },
+          {
+            "tool": "Bash",
+            "input": "gh issue view 8023 --comments; echo =====; gh pr view 8443 --comments; echo ====; gh pr view 8285 --comments|head -c 5000; gh run view 127120838129 --log-failed | grep -E \"FAIL|_test.go|panic|rror\" | cut -c1-300| head -40"
+          }
+        ]
+      },
+      {
+        "sent": 29561,
+        "again": 20691,
+        "calls": [
+          {
+            "tool": "Grep",
+            "input": "path=<tool-results>/bqv54lzzn.txt pattern=\\.go:\\d|##\\[error\\]|golangci|level=error|nolint|issues output_mode=content head_limit=30"
+          },
+          {
+            "tool": "Bash",
+            "input": "gh run view 127120839152 --log-failed | grep -v \"INFO\\|systemd\\|sudo\" | cut -c1-300 | head -70"
+          },
+          {
+            "tool": "Bash",
+            "input": "head -60 modules/caddyhttp/fileserver/staticfiles.go; cat .golangci.yml; sed -n 140,195p modules/caddyhttp/fileserver/staticfiles_test.go"
+          }
+        ]
+      },
+      {
+        "sent": 36300,
+        "again": 29559,
+        "calls": [
+          {
+            "tool": "Bash",
+            "input": "gh run view 127120839152 --log-failed | grep -v \"INFO\\|systemd\\|sudo\" | cut -c30-260 | sed -n '130,260p' | head -c 9000"
+          },
+          {
+            "tool": "Bash",
+            "input": "gh run view 127120839152 --log-failed | grep -iE \"error|\\.go|golangci|timeout|exceeded\" | cut -c30-260 | head -30"
+          }
+        ]
+      },
+      {
+        "sent": 40711,
+        "again": 36298,
+        "calls": [
+          {
+            "tool": "Grep",
+            "input": "path=modules pattern=Sec-Web[sS]ocket-Key output_mode=content"
+          },
+          {
+            "tool": "Grep",
+            "input": "path=modules/caddyhttp/reverseproxy/reverseproxy.go pattern=^func.*(prepareRequest|ServeHTTP|proxyLoop)|normalizeWebsocketHeaders output_mode=content"
+          }
+        ]
+      },
+      {
+        "sent": 42581,
+        "again": 40709,
+        "calls": []
+      }
+    ],
+    "answer": {
+      "files": [
+        "modules/caddyhttp/reverseproxy/reverseproxy.go"
+      ],
+      "symbols": [
+        "Handler.ServeHTTP"
+      ]
+    }
+  },
+  "codenib_threads": {
+    "sent": 89450,
+    "again": 57003,
+    "output_tokens": 2666,
+    "cost_usd_list": 0.2795,
+    "seconds": 23.4,
+    "turns": [
+      {
+        "sent": 13901,
+        "again": 0,
+        "calls": [
+          {
+            "tool": "Bash",
+            "input": "cd modules/caddyhttp/fileserver; grep -n \"redirect(\\|toRedirect\\|func Test\\|HasWindowsShort\" *.go; grep -n \"^func redirect\" -B3 -A45 staticfiles.go; sed -n 400,480p staticfiles.go; gh issue view 8023 --comments | cut -c1-2500; gh pr view 8443 --comments | cut -c1-2500; sed -n 650,662p ../reverseproxy/reverseproxy.go",
+            "denied": true
+          },
+          {
+            "tool": "Bash",
+            "input": "cd modules/caddyhttp/fileserver; sed -n 90,350p staticfiles_test.go; ls; cat *windows_test.go; gh pr diff 8443; grep -rn \"func.*hasWindowsShortName\" -i . ; grep -rn \"Websocket-Key\\|WebSocket-Key\" .. | head",
+            "denied": true
+          }
+        ]
+      },
+      {
+        "sent": 14792,
+        "again": 13899,
+        "calls": [
+          {
+            "tool": "Grep",
+            "input": "pattern=redirect\\(|^func Test|[wW]indowsShortName|Sec-Web[sS]ocket-Key path=modules/caddyhttp output_mode=content glob={fileserver,reverseproxy}/*.go"
+          },
+          {
+            "tool": "Grep",
+            "input": "pattern=^func redirect path=modules/caddyhttp/fileserver/staticfiles.go output_mode=content -B=6 -A=45"
+          },
+          {
+            "tool": "Bash",
+            "input": "gh issue view 8023 --comments"
+          },
+          {
+            "tool": "Bash",
+            "input": "gh pr view 8443 --comments"
+          },
+          {
+            "tool": "Read",
+            "input": "file_path=modules/caddyhttp/fileserver/staticfiles_test.go offset=90"
+          }
+        ]
+      },
+      {
+        "sent": 28316,
+        "again": 14790,
+        "calls": [
+          {
+            "tool": "Grep",
+            "input": "pattern=Sec-Web[sS]ocket|:method path=modules/caddyhttp output_mode=content"
+          },
+          {
+            "tool": "Grep",
+            "input": "pattern=canonicalheader|new-from|exclusions path=. output_mode=content glob={.golangci.yml,.github/workflows/lint.yml}"
+          },
+          {
+            "tool": "Read",
+            "input": "file_path=modules/caddyhttp/fileserver/staticfiles.go offset=392 limit=40"
+          },
+          {
+            "tool": "Read",
+            "input": "file_path=modules/caddyhttp/reverseproxy/reverseproxy.go offset=645 limit=18"
+          }
+        ]
+      },
+      {
+        "sent": 32441,
+        "again": 28314,
+        "calls": []
+      }
+    ],
+    "answer": {
+      "files": [
+        "modules/caddyhttp/reverseproxy/reverseproxy.go"
+      ],
+      "symbols": [
+        "Handler.ServeHTTP"
+      ]
+    }
+  }
+}

@@ -1,0 +1,122 @@
+{
+ "about": "The figures of landing/blogs/local-code-intelligence-dgx-spark/, read from docs/experiments/demo_model_bakeoff_2026-08.md and docs/guides/reference-deployments/dgx-spark.md; written by scripts/build_dgx_post_data.py and checked by test/test_dgx_post_data.py.",
+ "waits": {
+  "page": {
+   "warm_ms": 0.7,
+   "first_lo_ms": 3.0,
+   "first_hi_ms": 4.0
+  },
+  "dense": {
+   "lo_ms": 11.0,
+   "hi_ms": 25.0
+  },
+  "repositories": 26,
+  "view_load": [
+   {
+    "repo": "Requests",
+    "s": 0.51
+   },
+   {
+    "repo": "bat",
+    "s": 0.6
+   },
+   {
+    "repo": "SymPy",
+    "s": 5.54
+   },
+   {
+    "repo": "Terraform",
+    "s": 6.09
+   },
+   {
+    "repo": "Ruff",
+    "s": 8.1
+   },
+   {
+    "repo": "MicroPython",
+    "s": 11.73
+   },
+   {
+    "repo": "Babel",
+    "s": 16.15
+   }
+  ],
+  "ask": {
+   "lo": 19.62,
+   "hi": 23.54,
+   "p50": 21.63,
+   "cases": {
+    "Requests": 23.54,
+    "Gin": 19.62,
+    "Vue": 21.63
+   }
+  }
+ },
+ "decode": {
+  "prompts": [
+   {
+    "prompt": "Python LRU cache",
+    "a3b_tok_s": 68.39,
+    "dflash2_tok_s": 38.25,
+    "a3b_total_s": 3.86,
+    "dflash2_total_s": 6.82
+   },
+   {
+    "prompt": "Git three-way merge",
+    "a3b_tok_s": 62.28,
+    "dflash2_tok_s": 23.3,
+    "a3b_total_s": 4.21,
+    "dflash2_total_s": 11.1
+   },
+   {
+    "prompt": "Integer sequence",
+    "a3b_tok_s": 69.19,
+    "dflash2_tok_s": 48.65,
+    "a3b_total_s": 3.81,
+    "dflash2_total_s": 5.39
+   }
+  ],
+  "output_tokens": 256,
+  "ordinary_qwen38_tok_s": 7.9,
+  "stated": {
+   "dflash2_over_ordinary": [
+    2.95,
+    6.17
+   ],
+   "a3b_decode_over_dflash2": [
+    1.42,
+    2.67
+   ],
+   "a3b_latency_under_dflash2": [
+    1.41,
+    2.63
+   ]
+  }
+ },
+ "ask": [
+  {
+   "candidate": "Qwen3.6 A3B + MTP",
+   "completed": "3/3",
+   "wall": {
+    "lo": 27.89,
+    "hi": 33.99,
+    "p50": 28.38
+   },
+   "expected_files": "0.722",
+   "named_terms": "1.000",
+   "citations": "3/3 valid"
+  },
+  {
+   "candidate": "Qwen3.8 + DFlash2",
+   "completed": "3/3",
+   "wall": {
+    "lo": 47.12,
+    "hi": 104.23,
+    "p50": 52.34
+   },
+   "expected_files": "0.889",
+   "named_terms": "1.000",
+   "citations": "3/3 valid"
+  }
+ ]
+}

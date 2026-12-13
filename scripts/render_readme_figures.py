@@ -26,7 +26,7 @@ import logging
 import re
 from pathlib import Path
 
-from render_contextbench_blog_figures import ROOT, Figure
+from render_contextbench_blog_figures import ROOT, Figure, element
 
 OUT = ROOT / "assets" / "readme"
 
@@ -41,6 +41,7 @@ THEMES = {
         "base": "#afb8c1",
         "rule": "#d1d9e0",
         "accent": "#0969da",
+        "fail": "#d1242f",
     },
     "dark": {
         "ink": "#f0f6fc",
@@ -48,6 +49,7 @@ THEMES = {
         "base": "#656c76",
         "rule": "#3d444d",
         "accent": "#4493f8",
+        "fail": "#f85149",
     },
 }
 
@@ -63,8 +65,8 @@ TAKEOVERS = [
 SCALE_MIN = -70
 TICKS = (-60, -40, -20, 0)
 
-# The recorded Claude Code session the homepage replays.
-RECORD = ROOT / "landing" / "assets" / "demos" / "codegraph-claude.json"
+# The guard's report on a real change to Requests, which the homepage also draws.
+RECORD = ROOT / "landing" / "assets" / "demos" / "guard-requests.json"
 
 _BACKGROUND = re.compile(r'<rect width="\d+" height="\d+" fill="#[0-9a-fA-F]+"/>\n?')
 
@@ -78,10 +80,11 @@ def thread_tokens(c: dict[str, str]) -> str:
     styles = {
         "agent": {"size": 16, "weight": 620, "fill": c["ink"]},
         "tasks": {"size": 13, "fill": c["muted"]},
-        "change": {"size": 21, "weight": 650, "spacing": -0.02, "fill": c["accent"]},
+        "change": {"size": 36, "weight": 600, "spacing": -0.03, "fill": c["ink"]},
+        "unit": {"size": 18, "weight": 500, "fill": c["muted"]},
         "tick": {"size": 13, "fill": c["muted"]},
     }
-    x0, x1, row = 286, 800, 78
+    x0, x1, row = 272, 674, 78
     bottom = row * len(TAKEOVERS)
     fig = Figure(WIDTH, bottom + 34, styles)
 
@@ -90,13 +93,14 @@ def thread_tokens(c: dict[str, str]) -> str:
 
     for i, (agent, tasks, change, low, high) in enumerate(TAKEOVERS):
         top = i * row
+        y = top + row / 2
         fig.path(f"M 0 {top + 0.5} H {WIDTH}", stroke=c["rule"], sw=1)
-        fig.text(0, top + 35, agent, "agent")
-        fig.text(0, top + 56, tasks, "tasks")
-        y = top + 52
+        fig.text(0, y - 4, agent, "agent")
+        fig.text(0, y + 17, tasks, "tasks")
         fig.path(f"M {at(low):.1f} {y} H {at(high):.1f}", stroke=c["accent"], sw=3)
         fig.circle(at(change), y, 8, c["accent"])
-        fig.text(at(change), top + 31, _percent(change), "change", anchor="middle")
+        fig.text(WIDTH - 20, y + 13, _percent(change)[:-1], "change", anchor="end")
+        fig.text(WIDTH, y + 13, "%", "unit", anchor="end")
     fig.path(f"M 0 {bottom + 0.5} H {WIDTH}", stroke=c["rule"], sw=1)
     # Zero is the agent reading the thread itself: the line each row is read
     # against.
@@ -118,93 +122,139 @@ def thread_tokens(c: dict[str, str]) -> str:
     )
 
 
-def _symbol(name: str) -> tuple[str, str]:
-    """Split ``src/requests/api.py:Session.get()`` into file stem and symbol."""
-    file, _, symbol = name.rpartition(":")
-    return Path(file).stem, symbol
+def _bare(name: str) -> str:
+    return name.rpartition(".")[2]
 
 
-def _entry_label(name: str) -> str:
-    """A method keeps its class; a module function is named by its module."""
-    stem, symbol = _symbol(name)
-    return symbol if "." in symbol else f"{stem}.{symbol}"
+def _pulse(fig: Figure, track: str, color: str, span: float) -> None:
+    """A point of light along ``track`` for the first ``span`` of each cycle.
 
-
-def _chain_label(name: str) -> str:
-    """``Class.method()`` when it is short, otherwise the method alone."""
-    symbol = _symbol(name)[1]
-    return symbol if len(symbol) <= 18 else symbol.rpartition(".")[2]
-
-
-def caller_path(c: dict[str, str]) -> str:
-    """What one dependency_subgraph call returned in the recorded session."""
-    record = json.loads(RECORD.read_text(encoding="utf-8"))
-    result = record["dependency_result"]
-    nodes = sorted(result["nodes"], key=lambda node: -node["depth"])
-    deepest = nodes[0]["depth"]
-    entries = [node for node in nodes if node["depth"] == deepest]
-    chain = [node for node in nodes if node["depth"] < deepest]
-    if [node["depth"] for node in chain] != list(range(deepest - 1, 0, -1)):
-        raise ValueError("the recorded callers are not one path")
-    anchor = next(a for a in record["source_anchors"] if a["symbol"] == result["root"])
-    chain.append(
-        {"name": result["root"], "file": anchor["file"], "line": anchor["start_line"]}
+    It is drawn only where animation runs and the reader has not turned motion
+    off; without it the figure says the same thing.
+    """
+    cycle = {"dur": "4.5s", "repeatCount": "indefinite"}
+    move = element(
+        "animateMotion",
+        path=track,
+        calcMode="linear",
+        keyPoints="0;1;1",
+        keyTimes=f"0;{span};1",
+        **cycle,
+    )
+    fade = element(
+        "animate",
+        attributeName="opacity",
+        values="0;1;1;0;0",
+        keyTimes=f"0;0.04;{span - 0.04:.2f};{span};1",
+        **cycle,
+    )
+    fig.parts.append(
+        element("circle", move + fade, class_="pulse", r=4, fill=color, opacity=0)
     )
 
-    styles = {
-        "entry": {"family": "mono", "size": 13, "fill": c["muted"]},
-        "name": {"family": "mono", "size": 14, "weight": 500, "fill": c["ink"]},
-        "root": {"family": "mono", "size": 14, "weight": 680, "fill": c["ink"]},
-        "where": {"family": "mono", "size": 13, "fill": c["muted"]},
-    }
-    pitch, pad = 23, 10
-    # The entry points meet at ``join``, left of the first name on the path.
-    label_x, dot_x, join = 150, 163, 236
-    xs = [312, 464, 616, 766]
-    if len(chain) != len(xs):
-        raise ValueError("the figure is laid out for a path of four functions")
-    mid = pad + (len(entries) - 1) * pitch / 2
-    fig = Figure(WIDTH, int(2 * mid + 1), styles)
 
-    for i, node in enumerate(entries):
-        y = pad + i * pitch
-        fig.text(label_x, y + 4.5, _entry_label(node["name"]), "entry", anchor="end")
-        bend = (dot_x + join) / 2
+def change_impact(c: dict[str, str]) -> str:
+    """The tests that reach one change, and the calls they reach it through."""
+    record = json.loads(RECORD.read_text(encoding="utf-8"))
+    change, tests = record["change"], record["guard"]["tests"]
+    listed, full = record["run"]["listed"], record["run"]["full_suite"]
+    failed = {_bare(test.rpartition("::")[2]) for test in listed["failed"]}
+    direct = [test for test in tests if test["depth"] == 1]
+    through = [test for test in tests if test["depth"] > 1]
+    routes = {tuple(test["path"][1:]) for test in through}
+    if len(direct) + len(through) != len(tests) or len(routes) != 1:
+        raise ValueError("the figure draws one call path to the changed function")
+    # From the change out: what calls it, then what calls that.
+    hops = [_bare(name) for name in reversed(routes.pop())]
+    if len(hops) != 3:
+        raise ValueError("the figure is laid out for a path of three functions")
+
+    styles = {
+        "change": {"family": "mono", "size": 15, "weight": 680, "fill": c["ink"]},
+        "hop": {"family": "mono", "size": 14, "weight": 500, "fill": c["ink"]},
+        "where": {"size": 13, "fill": c["muted"]},
+        "test": {"family": "mono", "size": 13, "fill": c["muted"]},
+        "failed": {"family": "mono", "size": 13, "weight": 680, "fill": c["fail"]},
+        "result": {"size": 13, "fill": c["fail"]},
+        "number": {"size": 36, "weight": 600, "spacing": -0.03, "fill": c["ink"]},
+        "says": {"size": 14, "fill": c["muted"]},
+    }
+    # The change and the last hop each head a column of tests.
+    xs, line, rows, pitch = [9, 256, 446], 42, 106, 27
+    last_row = rows + (max(len(direct), len(through)) - 1) * pitch
+    rule = last_row + 34
+    fig = Figure(WIDTH, rule + 58, styles)
+    still = "@media (prefers-reduced-motion: reduce) { .pulse { display: none } }"
+    fig.parts.append(f"<style>{still}</style>")
+
+    def arrow(x: float, y: float, dx: int, dy: int) -> None:
+        """An arrowhead at a point, along a call, towards the function called."""
         fig.path(
-            f"M {dot_x} {y} C {bend} {y} {bend} {mid} {join} {mid}",
-            stroke=c["base"],
-            sw=1.25,
-        )
-        fig.circle(dot_x, y, 3, c["base"])
-    fig.path(f"M {join} {mid} H {xs[-1]}", stroke=c["muted"], sw=1.5)
-    for i, (x, node) in enumerate(zip(xs, chain, strict=True)):
-        last = i == len(chain) - 1
-        tip = x - (16 if last else 13)
-        fig.path(
-            f"M {tip - 6} {mid - 5} L {tip} {mid} L {tip - 6} {mid + 5}",
+            f"M {x - 6 * dx - 5 * dy} {y - 6 * dy - 5 * dx} L {x} {y} "
+            f"L {x - 6 * dx + 5 * dy} {y - 6 * dy + 5 * dx}",
             stroke=c["muted"],
             sw=1.5,
         )
-        fig.circle(x, mid, 8 if last else 5, c["accent"] if last else c["muted"])
-        style = "root" if last else "name"
-        fig.text(x, mid - 20, _chain_label(node["name"]), style, anchor="middle")
-        where = f"{Path(node['file']).name}:{node['line']}"
-        fig.text(x, mid + 31, where, "where", anchor="middle")
-    names = [_chain_label(node["name"]) for node in chain]
+
+    fig.path(f"M {xs[0]} {line} H {xs[-1]}", stroke=c["muted"], sw=1.5)
+    arrow(xs[0] + 13, line, -1, 0)
+    arrow(xs[1] + 9, line, -1, 0)
+    where = f"{Path(change['file']).name}:{change['line']}"
+    lines = f"{change['deleted_lines']} lines removed"
+    for x, group, label in (
+        (xs[0], direct, f"{where}, {lines}"),
+        (xs[-1], through, ""),
+    ):
+        end = rows + (len(group) - 1) * pitch
+        fig.path(f"M {x} {line} V {end - 6}", stroke=c["base"], sw=1.25)
+        arrow(x, line + (13 if x == xs[0] else 9), 0, -1)
+        if label:
+            fig.text(x + 17, line + 29, label, "where")
+        for i, test in enumerate(group):
+            y = rows + i * pitch
+            name = _bare(test["path"][0])
+            bad = name in failed
+            fig.path(
+                f"M {x} {y - 8} Q {x} {y} {x + 8} {y} H {x + 22}",
+                stroke=c["fail"] if bad else c["base"],
+                sw=1.25,
+            )
+            fig.circle(x + 26, y, 5 if bad else 3.5, c["fail"] if bad else c["muted"])
+            fig.text(x + 38, y + 4.5, name, "failed" if bad else "test")
+            if bad:
+                width = fig.measure(name, "failed")
+                fig.text(x + 38 + width + 10, y + 4.5, "failed", "result")
+    # Light runs from the change out to the tests, the way its effect spreads.
+    for x, span in ((xs[0], 0.3), (xs[-1], 0.6)):
+        _pulse(fig, f"M {xs[0]} {line} H {x} V {last_row - 6}", c["accent"], span)
+    for x, hop in zip(xs, hops, strict=True):
+        first = x == xs[0]
+        fig.circle(x, line, 8 if first else 5, c["accent"] if first else c["muted"])
+        fig.text(x - 9, 17, f"{hop}()", "change" if first else "hop")
+    fig.path(f"M 0 {rule + 0.5} H {WIDTH}", stroke=c["rule"], sw=1)
+    total = record["guard"]["total_tests"]
+    for x, number, says in (
+        (0, f"{len(tests)}", f"of {total} test functions reach the change"),
+        (
+            xs[-1] - 9,
+            f"{listed['seconds']:.1f} s",
+            f"to find the failure, not {full['seconds']:.0f} s",
+        ),
+    ):
+        fig.text(x, rule + 48, number, "number")
+        fig.text(x + fig.measure(number, "number") + 12, rule + 48, says, "says")
+    names = [_bare(test["path"][0]) for test in tests]
     return fig.svg(
-        f"The callers of {names[-1]} in Requests, from one dependency_subgraph call",
-        f"{len(entries)} public entry points, "
-        + ", ".join(_entry_label(node["name"]) for node in entries)
-        + f", each reach {names[0]}. From there one path leads to {names[-1]}: "
-        + ", then ".join(
-            f"{name} at {Path(node['file']).name} line {node['line']}"
-            for name, node in zip(names, chain, strict=True)
-        )
-        + ".",
+        f"The tests that reach a change to {hops[0]}() in Requests",
+        f"{len(tests)} of {total} test functions reach the change. "
+        f"{len(direct)} call {hops[0]}() directly and {len(through)} call it through "
+        f"{hops[2]}() and {hops[1]}(): {', '.join(names)}. "
+        f"Running them takes {listed['seconds']:.1f} seconds and finds the failure, "
+        f"{', '.join(sorted(failed))}; the full suite takes {full['seconds']:.0f}.",
     )
 
 
-FIGURES = {"thread-tokens": thread_tokens, "caller-path": caller_path}
+FIGURES = {"thread-tokens": thread_tokens, "change-impact": change_impact}
 
 
 def on_page(svg: str) -> str:
