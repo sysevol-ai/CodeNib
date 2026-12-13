@@ -55,6 +55,11 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
+try:  # POSIX; elsewhere the ledger is locked within one process only
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
 from . import trajectories
 from .repo_docs import find_conventions, find_docs
 
@@ -809,19 +814,35 @@ def new_breakage(grounder: Any, path: str, before: str, after: str) -> List[str]
 
 
 def missing_names(repo: Path, new: str, old: str = "") -> List[str]:
-    """Bare names the new passage puts in backticks that no tracked file of
-    this checkout contains: what the agent took from a thread without
-    checking. (Paths, links and members are ``new_breakage``'s.)"""
+    """Bare names the new passage puts in backticks that no file of this
+    checkout contains or is named for (a module): what the agent took from a
+    thread without checking. (Paths, links and members are
+    ``new_breakage``'s.) A file the session made and did not commit counts."""
 
     missing = []
+    stems: Optional[set] = None
     for token in dict.fromkeys(_TICKED.findall(new)):
         if f"`{token}`" in old:
             continue
         if _IDENT.match(token):
             name = token[:-2] if token.endswith("()") else token
+            if stems is None:
+                stems = {PurePosixPath(f).stem for f in repository_files(repo)}
+            if name in stems:
+                continue
             try:
                 found = subprocess.run(
-                    ["git", "-C", str(repo), "grep", "-q", "-F", "-w", name],
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "grep",
+                        "--untracked",
+                        "-q",
+                        "-F",
+                        "-w",
+                        name,
+                    ],
                     capture_output=True,
                     timeout=20,
                 )
@@ -959,17 +980,55 @@ def apply_edits(repo: Path, edits: Sequence[Dict[str, Any]]) -> List[str]:
 # --- Proposals and the record of threads read -------------------------------
 
 
-_locks: Dict[str, threading.RLock] = {}
+class _StoreLock:
+    """The lock on one repository's proposals and ledger: a thread lock in
+    this process and a file lock across processes, so the app and a reader a
+    session's hook started (``doc_watch``) change the ledger in turn. It can
+    be taken again by the thread that holds it."""
+
+    def __init__(self, repo: Path):
+        self._thread = threading.RLock()
+        self._path = repo / STORE_DIR / ".lock"
+        self._depth = 0
+        self._handle: Any = None
+
+    def __enter__(self) -> "_StoreLock":
+        self._thread.acquire()
+        if self._depth == 0 and fcntl is not None:
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                handle = open(self._path, "a+")
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                self._handle = handle
+            except OSError:
+                self._handle = None
+        self._depth += 1
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._depth -= 1
+        if self._depth == 0 and self._handle is not None:
+            try:
+                fcntl.flock(self._handle, fcntl.LOCK_UN)
+            finally:
+                self._handle.close()
+                self._handle = None
+        self._thread.release()
+
+
+_locks: Dict[str, _StoreLock] = {}
 _locks_lock = threading.Lock()
 
 
-def _repo_lock(repo: Path) -> threading.RLock:
+def _repo_lock(repo: Path) -> _StoreLock:
     """One lock per repository, so every store there (a request's, the
     background reader's) changes the ledger in turn."""
 
     key = str(repo.resolve())
     with _locks_lock:
-        return _locks.setdefault(key, threading.RLock())
+        if key not in _locks:
+            _locks[key] = _StoreLock(Path(key))
+        return _locks[key]
 
 
 class ProposalStore:
@@ -1025,6 +1084,12 @@ class ProposalStore:
         data.setdefault("threads", {})
         data.setdefault("watching", True)
         return data
+
+    def has_ledger(self) -> bool:
+        """Whether doc updates were ever used here (the app's Inbox, or
+        ``codenib docs watch on``)."""
+
+        return (self.directory / LEDGER).is_file()
 
     def save_ledger(self, data: Dict[str, Any]) -> None:
         self.directory.mkdir(parents=True, exist_ok=True)

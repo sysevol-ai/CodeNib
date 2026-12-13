@@ -245,6 +245,29 @@ def test_names_the_checkout_lacks_are_flagged(repo: Path) -> None:
     assert edits[0]["unverified"] == ["ghostHelper", "pkg/gone.py"]
 
 
+def test_a_module_or_a_name_in_a_file_not_committed_yet_is_found(
+    repo: Path,
+) -> None:
+    import subprocess
+
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    # The session wrote these and did not commit them.
+    (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (repo / "pkg" / "a.py").write_text("def fresh_helper():\n    return 1\n")
+    edits, _ = core.check_updates(
+        repo,
+        [
+            _update(
+                path="CLAUDE.md",
+                old="",
+                new="- Plain pytest imports the installed `calc`; call "
+                "`fresh_helper()`, not `ghostHelper`.",
+            )
+        ],
+    )
+    assert edits[0]["unverified"] == ["ghostHelper"]
+
+
 def test_every_store_of_a_repository_shares_one_ledger_lock(repo: Path) -> None:
     reader, request = core.ProposalStore(repo), core.ProposalStore(repo)
     assert reader.lock is request.lock
