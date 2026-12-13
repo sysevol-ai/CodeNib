@@ -672,23 +672,47 @@ cat > \"$f.part\"; mv \"$f.part\" \"$f\"; echo '#cn:received'"
     )
 }
 
-/// Install the source package at `$HOME/<at>` as `INSTALL_SCRIPT` installs
-/// the one on PyPI. Its version may equal the installed one's, so each
-/// installer is told to install it again.
-fn install_source_script(at: &str) -> String {
+/// Install the source package at `$HOME/<at>` for `program`, the command
+/// that runs CodeNib on the host. For plain `codenib` that is uv, pipx or
+/// pip, as `INSTALL_SCRIPT` installs PyPI's; a command the person set (a
+/// virtual environment's `bin/codenib`) is updated with the Python beside it.
+/// The package's version may equal the installed one's, so each installer is
+/// told to install it again. Ends with what `program` now reports, which the
+/// caller checks: an update that left `program` behind is no update.
+fn install_source_script(at: &str, program: &str) -> String {
     let at = workbench::quote(at);
-    format!(
-        "set -e; f=\"$HOME\"/{at}; spec=\"codenib[graph] @ file://$f\"; \
-if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.10' \"$spec\"; \
+    let install = if program == "codenib" {
+        "if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.10' \"$spec\"; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force \"$spec\"; \
 else \
   python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
-    || {{ echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }}; \
+    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
   python3 -m pip install --user --force-reinstall --no-deps \"$f\"; \
   python3 -m pip install --user \"$spec\"; \
-fi; \
-echo '#cn:installed'; codenib --version; codenib --api-level"
+fi; "
+            .to_owned()
+    } else {
+        format!(
+            "p=\"$(command -v {program})\" || {{ echo 'CodeNib is set to run as {program}, which is not there' >&2; exit 5; }}; \
+py=\"$(dirname \"$p\")/python\"; \
+[ -x \"$py\" ] || {{ echo 'CodeNib is set to run as {program}; update it there, or clear that command to use codenib' >&2; exit 5; }}; \
+\"$py\" -m pip install --force-reinstall --no-deps \"$f\"; \
+\"$py\" -m pip install \"$spec\"; "
+        )
+    };
+    format!(
+        "set -e; f=\"$HOME\"/{at}; spec=\"codenib[graph] @ file://$f\"; {install}\
+echo '#cn:installed'; {program} --version; echo '#cn:codenib-api'; {program} --api-level"
     )
+}
+
+/// The install worked and left `program` at this app's API level.
+fn installed(ran: &workbench::Ran) -> bool {
+    ran.ok
+        && ran.out.contains("#cn:installed")
+        && section(&ran.out, "codenib-api")
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .is_some_and(|api| api >= CODENIB_API)
 }
 
 fn last_lines(ran: &workbench::Ran) -> String {
@@ -707,13 +731,15 @@ pub async fn install_codenib_on_host(app: AppHandle, alias: String) -> Result<Ho
         return Err(format!("{alias} is not a host name"));
     }
     let source = app_source(&app);
-    blocking(move || install_codenib(&exec(), &alias, source.as_deref())).await
+    let program = codenib_program(&app, &alias);
+    blocking(move || install_codenib(&exec(), &alias, &program, source.as_deref())).await
 }
 
 /// Send `source` (else install from PyPI) and install it on `alias`.
 pub fn install_codenib(
     exec: &Exec,
     alias: &str,
+    program: &str,
     source: Option<&std::path::Path>,
 ) -> Result<HostInstall, String> {
     let Some(source) = source else {
@@ -752,11 +778,11 @@ pub fn install_codenib(
         });
     }
     let ran = workbench::finish(
-        exec.remote_script(alias, &install_source_script(&at)),
+        exec.remote_script(alias, &install_source_script(&at, program)),
         Duration::from_secs(900),
     )?;
     Ok(HostInstall {
-        ok: ran.ok && ran.out.contains("#cn:installed"),
+        ok: installed(&ran),
         log: last_lines(&ran),
         from_app: true,
     })
@@ -1159,7 +1185,8 @@ mod tests {
         assert_ne!(at, source_on_host("codenib-0.2.7.tar.gz", b"other bytes"));
         for script in [
             receive_script(&at),
-            install_source_script(&at),
+            install_source_script(&at, "codenib"),
+            install_source_script(&at, "~/venv/bin/codenib"),
             probe_script("codenib"),
         ] {
             let checked = std::process::Command::new("sh")
@@ -1172,7 +1199,24 @@ mod tests {
                 String::from_utf8_lossy(&checked.stderr)
             );
         }
-        assert!(install_source_script(&at).contains("codenib[graph] @ file://$f"));
+        assert!(install_source_script(&at, "codenib").contains("codenib[graph] @ file://$f"));
+        // A command the person set is updated in its own environment, and
+        // is the one asked for its API level afterwards.
+        let own = install_source_script(&at, "~/venv/bin/codenib");
+        assert!(own.contains("dirname") && !own.contains("uv tool install"));
+        assert!(own.ends_with("~/venv/bin/codenib --api-level"));
+        let ran = |out: &str| workbench::Ran {
+            ok: true,
+            out: out.to_owned(),
+            err: String::new(),
+        };
+        assert!(installed(&ran(&format!(
+            "#cn:installed\ncodenib 0.2.7\n#cn:codenib-api\n{CODENIB_API}\n"
+        ))));
+        // It ran, but the command still answers as the old CodeNib.
+        assert!(!installed(&ran(
+            "#cn:installed\ncodenib 0.2.7\n#cn:codenib-api\n"
+        )));
     }
 
     #[test]
@@ -1225,7 +1269,13 @@ mod tests {
             view
         };
         probe("before");
-        let done = install_codenib(&exec, &alias, Some(std::path::Path::new(&source))).unwrap();
+        let done = install_codenib(
+            &exec,
+            &alias,
+            "codenib",
+            Some(std::path::Path::new(&source)),
+        )
+        .unwrap();
         println!("{}", done.log);
         assert!(done.ok && done.from_app);
         let after = probe("after");
@@ -1272,10 +1322,22 @@ mod tests {
             Stdio::from(std::fs::File::open(&source).unwrap()),
         );
         assert!(sent.ok, "{}", sent.err);
-        let ran = run(install_source_script(&at), Stdio::null());
+        let ran = run(install_source_script(&at, "codenib"), Stdio::null());
         println!("{}", last_lines(&ran));
-        assert!(ran.ok && ran.out.contains("#cn:installed"), "{}", ran.err);
-        assert!(ran.out.trim_end().ends_with(&CODENIB_API.to_string()));
+        assert!(installed(&ran), "{}", ran.err);
+        // A command the person set, in a virtual environment of their own
+        // that runs an older CodeNib (here a stand-in that knows no flags).
+        let venv = run(
+            "uv venv --seed --python '>=3.10' \"$HOME/venv\" && printf '#!/bin/sh\\nexit 2\\n' > \"$HOME/venv/bin/codenib\" && chmod +x \"$HOME/venv/bin/codenib\"".to_owned(),
+            Stdio::null(),
+        );
+        assert!(venv.ok, "{}", venv.err);
+        let ran = run(
+            install_source_script(&at, "~/venv/bin/codenib"),
+            Stdio::null(),
+        );
+        println!("{}", last_lines(&ran));
+        assert!(installed(&ran), "{}", ran.err);
         let _ = std::fs::remove_dir_all(&home);
     }
 

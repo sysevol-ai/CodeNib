@@ -180,7 +180,10 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
  *  something may have changed it. One that cannot be edited whole (too large,
  *  not UTF-8) is read a part at a time, to look at. */
 function useText(repo: string, file: string, at: string, want: boolean) {
-  const { data, call } = useStore();
+  const { data, call, repos } = useStore();
+  // Read again when the service comes back (restarted, or updated on its
+  // host): what failed against the old one may open now.
+  const status = repos.find((r) => r.path === repo)?.status;
   const d = data[repo];
   const id = d?.info?.id ?? "";
   const base = id ? `/api/repos/${encodeURIComponent(id)}` : null;
@@ -220,7 +223,7 @@ function useText(repo: string, file: string, at: string, want: boolean) {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, tree, working, asked, upTo]);
+  }, [path, tree, working, asked, upTo, status]);
   const saved = useCallback((now: string) => (path && rememberText(path, now), setText(now)), [path]);
   return { text, part, error, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
 }
@@ -228,7 +231,8 @@ function useText(repo: string, file: string, at: string, want: boolean) {
 /** What the file defines, for the path bar: the class and function the
  *  cursor is in. */
 function useOutline(repo: string, file: string, at: string, text: string | null) {
-  const { data, call } = useStore();
+  const { data, call, repos } = useStore();
+  const status = repos.find((r) => r.path === repo)?.status;
   const path = repoPath(data[repo], "/files/outline");
   const [items, setItems] = useState<OutlineItem[]>([]);
   useEffect(() => {
@@ -240,7 +244,7 @@ function useOutline(repo: string, file: string, at: string, text: string | null)
     return () => {
       live = false;
     };
-  }, [repo, file, at, text, path, call]);
+  }, [repo, file, at, text, path, call, status]);
   return items;
 }
 
