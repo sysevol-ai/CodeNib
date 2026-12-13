@@ -1,6 +1,7 @@
-import { Sparkles } from "lucide-react";
+import { Maximize2, Minimize2, PanelLeft, PanelRight } from "lucide-react";
 import type { Ref } from "react";
-import { toggleAgent, useAgent } from "@/lib/agent";
+import { closeAgent, showAgent, useAgent } from "@/lib/agent";
+import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
@@ -56,10 +57,21 @@ export function Toolbar({
 }) {
   const { view } = useStore();
   const { open } = useAgent();
+  const sidebar = useSidebarShown();
   // A task is itself a conversation with the agent.
   const agent = "repo" in view && view.kind !== "task";
+  const focused = !sidebar && (!agent || !open);
   return (
     <header className="toolbar" data-tauri-drag-region>
+      <IconButton
+        label={sidebar ? "Hide the sidebar" : "Show the sidebar"}
+        keys={"⌘\\"}
+        className="pane-toggle"
+        on={sidebar}
+        onClick={toggleSidebar}
+      >
+        <PanelLeft />
+      </IconButton>
       <div className="toolbar-path">
         {path ? (
           <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
@@ -72,9 +84,24 @@ export function Toolbar({
       </div>
       <div className="toolbar-tools">
         {tools && <span ref={tools} className="toolbar-own" />}
+        <IconButton
+          label={focused ? "Leave focus mode" : "Focus mode: hide both panes"}
+          keys={"⇧⌘\\"}
+          className="pane-toggle"
+          on={focused}
+          onClick={toggleFocus}
+        >
+          {focused ? <Minimize2 /> : <Maximize2 />}
+        </IconButton>
         {agent && (
-          <IconButton label="Ask the agent" keys="⌘L" on={open} onClick={toggleAgent}>
-            <Sparkles />
+          <IconButton
+            label={open ? "Hide the tasks" : "Show the tasks"}
+            keys={"⌥⌘\\"}
+            className="pane-toggle"
+            on={open}
+            onClick={() => (open ? closeAgent() : showAgent())}
+          >
+            <PanelRight />
           </IconButton>
         )}
       </div>

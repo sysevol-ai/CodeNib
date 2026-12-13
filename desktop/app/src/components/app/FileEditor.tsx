@@ -189,18 +189,21 @@ const commentClicks = [
   }),
 ];
 
-/** The read view's colours, so a file keeps its look when it is edited. */
+/** The same colours as code everywhere else in the window (themes/code.css),
+ *  so a file looks alike in the editor, a Wiki page and a diff. */
 const colours = HighlightStyle.define([
   {
     tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.moduleKeyword, t.definitionKeyword, t.modifier, t.self],
     color: "var(--hl-kw)",
   },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName, t.meta], color: "var(--hl-fn)" },
-  { tag: [t.typeName, t.className, t.namespace, t.tagName], color: "var(--hl-type)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.macroName], color: "var(--hl-fn)" },
+  { tag: [t.typeName, t.className, t.namespace, t.tagName, t.meta], color: "var(--hl-type)" },
   { tag: [t.string, t.special(t.string), t.regexp, t.character], color: "var(--hl-str)" },
   { tag: [t.number, t.bool, t.null, t.atom, t.escape, t.constant(t.variableName)], color: "var(--hl-num)" },
+  { tag: [t.standard(t.variableName)], color: "var(--hl-builtin)" },
   { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: "var(--hl-com)", fontStyle: "italic" },
   { tag: [t.attributeName, t.propertyName, t.labelName], color: "var(--hl-attr)" },
+  { tag: [t.operator, t.punctuation, t.bracket, t.separator, t.derefOperator], color: "var(--hl-punct)" },
   { tag: [t.heading], fontWeight: "600", color: "var(--hl-fn)" },
   { tag: [t.link, t.url], color: "var(--hl-attr)", textDecoration: "underline" },
   { tag: [t.emphasis], fontStyle: "italic" },
@@ -214,21 +217,24 @@ const BRANCH = `url("data:image/svg+xml,${encodeURIComponent(
 
 /** The window's own surface, type and lines, light or dark. */
 const look = EditorView.theme({
-  "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--code-bg)", color: "var(--ink-2)" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "20px" },
+  "&": { height: "100%", fontSize: "var(--code-size)", backgroundColor: "var(--code-bg)", color: "var(--hl-text)" },
+  ".cm-scroller": { fontFamily: "var(--code-font)", lineHeight: "var(--code-line)" },
   ".cm-content": { padding: "10px 0", caretColor: "var(--ink)" },
-  ".cm-gutters": { backgroundColor: "var(--code-bg)", color: "var(--muted-ink)", border: "none" },
+  // A quiet gutter, as an editor's: faint numbers, no rule beside them.
+  ".cm-gutters": { backgroundColor: "var(--code-bg)", color: "var(--gutter-ink)", border: "none" },
   // Room for four digits, so the code starts at the same place in every file.
-  ".cm-lineNumbers .cm-gutterElement": { padding: "0 4px 0 8px", minWidth: "calc(4ch + 12px)" },
-  ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--ink) 5%, transparent)" },
-  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--ink)" },
+  ".cm-lineNumbers .cm-gutterElement": { padding: "0 6px 0 12px", minWidth: "calc(4ch + 18px)" },
+  ".cm-activeLine": { backgroundColor: "var(--code-line-here)" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--gutter-ink-here)" },
+  // Fold arrows show only while the pointer is over the gutter.
+  ".cm-foldGutter .cm-gutterElement": { padding: "0 6px 0 2px", color: "var(--gutter-ink)", opacity: "0", transition: "opacity 120ms ease" },
+  ".cm-gutters:hover .cm-foldGutter .cm-gutterElement": { opacity: "1" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--ink)", borderLeftWidth: "2px" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
     backgroundColor: "color-mix(in oklab, var(--nib) 28%, transparent) !important",
   },
   ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--mark) 22%, transparent)" },
   ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--nib) 20%, transparent)", outline: "none" },
-  ".cm-foldGutter .cm-gutterElement": { padding: "0 4px", color: "var(--muted-ink)" },
   ".cm-panels": { backgroundColor: "var(--sheet)", color: "var(--ink)", borderColor: "var(--line-soft)" },
   ".cm-panels-top": { borderBottom: "1px solid var(--line-soft)" },
   ".cm-search": {

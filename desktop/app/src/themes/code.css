@@ -1,0 +1,168 @@
+/* ---------- reading code ----------
+   One look for code wherever the window shows it: the file editor
+   (CodeMirror), the Wiki's code blocks, cited excerpts and diffs
+   (highlight.js). Both highlighters map their tokens onto these names, so a
+   line of Python is the same colours in a file, a page and a change.
+
+   The palette is tuned for long reading on the dark sheet: plain code is a
+   soft grey rather than white, colour marks what you scan for (keywords,
+   names being defined or called, types, literals), and punctuation and
+   comments step back. No pure hues; every colour clears 4.5:1 on --code-bg. */
+
+:root {
+  --code-font: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --code-size: 14px;
+  --code-line: 22px;
+
+  --hl-text: #c8ccd2;
+  --hl-kw: #c39ce8;
+  --hl-fn: #80b2f2;
+  --hl-type: #e2c07c;
+  --hl-str: #a5cf8c;
+  --hl-num: #e59f6e;
+  --hl-com: #7b828c;
+  --hl-attr: #7cc4cc;
+  --hl-builtin: #7cc4cc;
+  --hl-punct: #959ba4;
+
+  /* The gutter is furniture: numbers only just visible, the current line's
+     number a step up. */
+  --gutter-ink: #50555d;
+  --gutter-ink-here: #b5bac1;
+  --code-line-here: rgba(255, 255, 255, 0.035);
+}
+
+/* Code text everywhere: no ligatures, so `!=` and `->` read as typed; the
+   interface's stylistic set does not reach it. */
+.code-lines,
+.diff,
+.cm-editor .cm-scroller,
+.nav-code,
+pre code,
+.md-code {
+  font-family: var(--code-font);
+  font-variant-ligatures: none;
+  font-feature-settings: normal;
+}
+
+.code-lines,
+.diff {
+  font-size: var(--code-size);
+  line-height: var(--code-line);
+  color: var(--hl-text);
+}
+
+.code-n,
+.diff-n {
+  color: var(--gutter-ink);
+}
+
+.code-row.is-hl .code-n {
+  color: var(--gutter-ink-here);
+}
+
+/* ---------- highlight.js tokens ---------- */
+.hljs .hljs-keyword,
+.hljs .hljs-meta .hljs-keyword,
+.hljs .hljs-variable.language_ {
+  color: var(--hl-kw);
+}
+
+.hljs .hljs-title,
+.hljs .hljs-title.function_,
+.hljs .hljs-section {
+  color: var(--hl-fn);
+}
+
+.hljs .hljs-section {
+  font-weight: 600;
+}
+
+.hljs .hljs-title.class_,
+.hljs .hljs-title.class_.inherited__,
+.hljs .hljs-type,
+.hljs .hljs-tag .hljs-name,
+.hljs .hljs-meta {
+  color: var(--hl-type);
+}
+
+.hljs .hljs-string,
+.hljs .hljs-regexp,
+.hljs .hljs-char,
+.hljs .hljs-meta .hljs-string {
+  color: var(--hl-str);
+}
+
+.hljs .hljs-number,
+.hljs .hljs-symbol,
+.hljs .hljs-literal {
+  color: var(--hl-num);
+}
+
+.hljs .hljs-built_in {
+  color: var(--hl-builtin);
+}
+
+.hljs .hljs-comment,
+.hljs .hljs-quote,
+.hljs .hljs-doctag {
+  color: var(--hl-com);
+  font-style: italic;
+}
+
+.hljs .hljs-attr,
+.hljs .hljs-attribute,
+.hljs .hljs-property,
+.hljs .hljs-selector-class,
+.hljs .hljs-selector-id {
+  color: var(--hl-attr);
+}
+
+.hljs .hljs-params,
+.hljs .hljs-variable,
+.hljs .hljs-subst {
+  color: var(--hl-text);
+}
+
+.hljs .hljs-operator,
+.hljs .hljs-punctuation,
+.hljs .hljs-tag {
+  color: var(--hl-punct);
+}
+
+.hljs .hljs-addition {
+  color: var(--add-fg);
+}
+
+.hljs .hljs-deletion {
+  color: var(--del-fg);
+}
+
+.hljs .hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs .hljs-strong {
+  font-weight: 600;
+}
+
+/* ---------- diffs ----------
+   A changed line keeps its syntax colour, as an editor's diff does: the row
+   is tinted and its sign and number say added or removed. */
+.diff-row.is-add .diff-sign,
+.diff-row.is-add .diff-n {
+  color: var(--add-fg);
+}
+
+.diff-row.is-del .diff-sign,
+.diff-row.is-del .diff-n {
+  color: var(--del-fg);
+}
+
+.diff-row.is-add {
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--ok) 70%, transparent);
+}
+
+.diff-row.is-del {
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--danger) 70%, transparent);
+}

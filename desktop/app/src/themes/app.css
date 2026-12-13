@@ -678,7 +678,7 @@ mark.anchor.is-focus {
 }
 
 /* A block of a long file's rows: skipped by layout and paint while off screen.
-   Its height is reserved (20 px a row) so the scrollbar does not jump. */
+   Its height is reserved (a row's measured height) so the scrollbar does not jump. */
 .code-chunk {
   display: block;
   content-visibility: auto;
@@ -694,69 +694,6 @@ mark.anchor.is-focus {
   padding-right: 16px;
   color: var(--muted-ink);
   user-select: none;
-}
-
-/* Syntax colour: restrained, from the Paper & Ink palette. Keywords and
-   names carry the weight; strings, numbers and comments step back. The
-   file editor uses the same palette, so a file looks alike read or edited. */
-.hljs,
-.file-editor,
-.outline-palette {
-  --hl-kw: #c79bff;
-  --hl-fn: #8ab4f8;
-  --hl-str: #7fd3a3;
-  --hl-num: #f5b971;
-  --hl-com: #868c95;
-  --hl-type: #ff8fa8;
-  --hl-attr: #7fd0e6;
-}
-
-.hljs .hljs-keyword,
-.hljs .hljs-literal,
-.hljs .hljs-built_in,
-.hljs .hljs-meta .hljs-keyword {
-  color: var(--hl-kw);
-}
-
-.hljs .hljs-title,
-.hljs .hljs-title.function_,
-.hljs .hljs-section {
-  color: var(--hl-fn);
-}
-
-.hljs .hljs-title.class_,
-.hljs .hljs-type {
-  color: var(--hl-type);
-}
-
-.hljs .hljs-string,
-.hljs .hljs-regexp,
-.hljs .hljs-char {
-  color: var(--hl-str);
-}
-
-.hljs .hljs-number,
-.hljs .hljs-symbol {
-  color: var(--hl-num);
-}
-
-.hljs .hljs-comment,
-.hljs .hljs-quote,
-.hljs .hljs-doctag {
-  color: var(--hl-com);
-  font-style: italic;
-}
-
-.hljs .hljs-attr,
-.hljs .hljs-attribute,
-.hljs .hljs-params,
-.hljs .hljs-variable,
-.hljs .hljs-property {
-  color: var(--hl-attr);
-}
-
-.hljs .hljs-meta {
-  color: var(--hl-com);
 }
 
 /* ---------- diagrams ---------- */
@@ -1180,20 +1117,8 @@ mark.anchor.is-focus {
   background: var(--add-bg);
 }
 
-.diff-row.is-add .diff-sign,
-.diff-row.is-add .diff-t,
-.diff-row.is-add .diff-t span {
-  color: var(--add-fg);
-}
-
 .diff-row.is-del {
   background: var(--del-bg);
-}
-
-.diff-row.is-del .diff-sign,
-.diff-row.is-del .diff-t,
-.diff-row.is-del .diff-t span {
-  color: var(--del-fg);
 }
 
 .diff-row.is-meta .diff-t {
