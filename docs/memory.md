@@ -93,6 +93,9 @@ task describes the problem in different words.
   the current tree: a qualified name like `Retrier.run`, a file path, or a bare
   name specific enough not to be an ordinary word (`MAX_ATTEMPTS`,
   `under2camel`, `slugify()`). A rare name counts for more than a common one.
+  A long session that named far more code than most counts for less per
+  name, so one that touched the whole tree does not outrank a session about
+  the code in question.
 - **Follow-ups.** An amendment often names no code at all ("the budget we
   settled last week"). A session that shares the matched session's distinctive
   words far more than any other session does is shown with it, and the later

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { message } from "@/lib/backend";
-import { agentName, ago, threadSource, type DocEdit } from "@/lib/model";
+import { agentName, ago, threadSource, type DocEdit, type LessonOutcome } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { StatusMark } from "./StatusMark";
@@ -40,6 +40,40 @@ function DiffRows({ diff }: { diff: string }) {
         })}
       </code>
     </pre>
+  );
+}
+
+/** After a lesson was written: later threads read on its code, and those
+ *  that hit it again anyway. */
+function LessonSince({ outcome, repo }: { outcome?: LessonOutcome; repo: string }) {
+  const { go } = useStore();
+  if (!outcome) return null;
+  const n = outcome.threads;
+  return (
+    <div className="doc-edit-recurs doc-lesson-since">
+      <span>
+        {!outcome.in_docs
+          ? "No longer in the docs as written."
+          : n === 0
+            ? "No later thread on this code read yet."
+            : outcome.hit_again.length === 0
+              ? `Since written: ${n} later ${n === 1 ? "thread" : "threads"} on this code, none hit it again.`
+              : `Since written: ${n} later ${n === 1 ? "thread" : "threads"} on this code, ${outcome.hit_again.length} hit it again:`}
+      </span>
+      {outcome.in_docs &&
+        outcome.hit_again.map((h) => (
+          <button
+            key={h.proposal}
+            type="button"
+            className="doc-edit-recur doc-lesson-link"
+            onClick={() => go({ kind: "docupdate", repo, id: h.proposal })}
+          >
+            {threadSource(h.source)}
+            {h.ended ? ` · ${h.ended.slice(0, 10)}` : ""} · “{h.title}”
+            {h.evidence && <span className="doc-lesson-quote">{h.evidence}</span>}
+          </button>
+        ))}
+    </div>
   );
 }
 
@@ -98,6 +132,12 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     }
   };
 
+  const fix = update.thread.source === "docs";
+  const lessons = new Map((d?.docUpdates?.lessons ?? []).map((l) => [l.id, l]));
+  const hitAgain = (update.hit_again ?? []).flatMap((id) => (lessons.has(id) ? [lessons.get(id)!] : []));
+  const quote = (id: string) => update.hits?.find((h) => h.id === id)?.evidence ?? "";
+  const refs = update.broken ?? [];
+  const still = update.still_broken ?? [];
   const need = waiting
     ? "needs"
     : update.status === "working"
@@ -109,15 +149,45 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     <div className="view revision doc-update">
       <div className="note-who">
         <StatusMark status={need} />
-        {threadSource(update.thread.source)} · {update.thread.requests}{" "}
-        {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+        {fix ? (
+          <>
+            {threadSource(update.thread.source)} · {refs.length}{" "}
+            {refs.length === 1 ? "reference" : "references"} · found {ago(update.thread.updated)} ago
+          </>
+        ) : (
+          <>
+            {threadSource(update.thread.source)} · {update.thread.requests}{" "}
+            {update.thread.requests === 1 ? "request" : "requests"} · ended {ago(update.thread.updated)} ago
+          </>
+        )}
       </div>
       <h1 className="view-title">
-        What this thread taught. <span className="two-tone">{update.thread.title}</span>
+        {fix ? "What no longer holds." : "What this thread taught."}{" "}
+        <span className="two-tone">{update.thread.title}</span>
       </h1>
+      {fix && refs.length > 0 && (
+        <section className="doc-fix-refs" aria-label="References that no longer hold">
+          <p className="view-sub">
+            The code moved under this document: {refs.length === 1 ? "this reference" : "these references"} now{" "}
+            {refs.length === 1 ? "points" : "point"} at nothing.
+          </p>
+          <ul>
+            {refs.map((r, i) => (
+              <li key={i}>
+                <code>{r.text}</code>
+                {r.doc_line ? <span className="muted"> · line {r.doc_line}</span> : null}
+                <span className="doc-fix-why">{r.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {update.status === "working" && (
         <p className="view-sub">
-          <StatusMark status="working" /> {who} is reading the thread and the docs it touches…
+          <StatusMark status="working" />{" "}
+          {fix
+            ? `${who} is finding what each reference points at now…`
+            : `${who} is reading the thread and the docs it touches…`}
         </p>
       )}
       {update.status === "failed" && (
@@ -125,14 +195,38 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           <p className="add-warn">{update.error || `${who} could not finish.`}</p>
           <div className="walk-nav">
             <Button size="sm" disabled={busy} onClick={() => void retry()}>
-              Read it again
+              {fix ? "Try again" : "Read it again"}
             </Button>
           </div>
         </>
       )}
       {update.summary && <p className="view-sub">{update.summary}</p>}
+      {hitAgain.length > 0 && (
+        <section className="doc-hit-again" aria-label="Lessons hit again">
+          <p className="add-warn">
+            This thread hit again {hitAgain.length === 1 ? "a lesson" : `${hitAgain.length} lessons`} already in the
+            docs. {hitAgain.length === 1 ? "It was" : "They were"} not found, not clear, or not followed:
+          </p>
+          <ul>
+            {hitAgain.map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  className="doc-lesson-link"
+                  onClick={() => go({ kind: "docupdate", repo, id: l.proposal })}
+                >
+                  <code>{l.path}</code> · {l.why}
+                </button>
+                {quote(l.id) && <blockquote className="revision-comment doc-edit-evidence">{quote(l.id)}</blockquote>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {update.status === "nothing" && (
-        <p className="view-sub">Nothing here the docs need: no edit proposed.</p>
+        <p className="view-sub">
+          {fix ? "No fix proposed: the document is left as it is." : "Nothing here the docs need: no edit proposed."}
+        </p>
       )}
 
       {update.edits.map((edit, i) => {
@@ -154,8 +248,8 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
                   }
                 />
               )}
-              <span className="doc-edit-kind" data-kind={edit.kind}>
-                {KIND[edit.kind]}
+              <span className="doc-edit-kind" data-kind={fix ? "fix" : edit.kind}>
+                {fix ? "Fix" : KIND[edit.kind]}
               </span>
               <FileText aria-hidden="true" />
               <span className="doc-edit-path">{edit.path}</span>
@@ -163,6 +257,20 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
               {done && <span className="hunk-done">Applied</span>}
             </header>
             <p className="doc-edit-why">{edit.why}</p>
+            {done && <LessonSince outcome={lessons.get(`l:${update.id}:${i}`)} repo={repo} />}
+            {(edit.recurs?.length ?? 0) > 0 && (
+              <div className="doc-edit-recurs">
+                <span>
+                  Also came up in {edit.recurs!.length} other {edit.recurs!.length === 1 ? "session" : "sessions"}:
+                </span>
+                {edit.recurs!.map((r) => (
+                  <span key={r.key} className="doc-edit-recur">
+                    {r.agent === "transcript" ? "Transcript" : threadSource(r.agent)}
+                    {r.started ? ` · ${r.started.slice(0, 10)}` : ""} · “{r.title}”
+                  </span>
+                ))}
+              </div>
+            )}
             {(edit.unverified?.length ?? 0) > 0 && (
               <p className="add-warn">
                 Not found in this checkout: {edit.unverified!.map((n) => `\`${n}\``).join(", ")}. The agent may have
@@ -174,6 +282,13 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
           </section>
         );
       })}
+
+      {fix && still.length > 0 && update.edits.length > 0 && (
+        <p className="add-warn">
+          Still pointing at nothing after these edits:{" "}
+          {still.map((r) => `\`${r.text}\``).join(", ")}.
+        </p>
+      )}
 
       {update.dropped.length > 0 && (
         <details className="doc-dropped">

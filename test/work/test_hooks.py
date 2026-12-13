@@ -4,6 +4,7 @@
 
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -363,3 +364,104 @@ def test_a_merge_in_progress_of_another_branch_is_not_a_meeting(capsys, busy):
     assert merge.returncode != 0  # stopped on the conflict, being resolved
     assert git(busy.b, "rev-parse", "-q", "--verify", "MERGE_HEAD")
     assert _hook(capsys, "post-tool", _bash_payload(busy.b)) == ""
+
+
+# --- Doc updates from finished work (codenib.wiki.doc_watch) ----------------
+
+
+@pytest.fixture()
+def docs(monkeypatch):
+    from codenib.wiki import doc_watch
+
+    monkeypatch.delenv(doc_watch.READER_ENV, raising=False)
+    monkeypatch.delenv(doc_watch.OFF_ENV, raising=False)
+    monkeypatch.delenv("CODENIB_MEMORY_READ_ONLY", raising=False)
+    started = []
+    monkeypatch.setattr(
+        doc_watch,
+        "spawn",
+        lambda root, ended=(): started.append((Path(root).resolve(), list(ended)))
+        or "reader started",
+    )
+    return started
+
+
+def _turn_on(root):
+    from codenib.wiki.doc_updates import ProposalStore
+
+    store = ProposalStore(root)
+    store.ledger()
+    return store
+
+
+def _waiting(store, title="Push rules"):
+    import time
+    import uuid
+
+    return store.save(
+        {
+            "id": uuid.uuid4().hex[:20],
+            "status": "needs_review",
+            "created": time.time(),
+            "thread": {"key": "claude-code:x", "title": title, "source": "claude-code"},
+            "edits": [{"path": "CLAUDE.md", "kind": "gotcha", "old": "", "new": "x"}],
+        }
+    )
+
+
+def test_a_session_that_ends_starts_a_reader_for_it(capsys, repo, docs):
+    end = {
+        "session_id": "s1",
+        "cwd": str(repo.a),
+        "transcript_path": "/home/p/.claude/projects/x/s1.jsonl",
+    }
+    assert _hook(capsys, "session-end", end) == ""
+    assert docs == []  # doc updates are not on in this repository
+
+    _turn_on(repo.main)
+    assert _hook(capsys, "session-end", end) == ""
+    # The ledger is the main checkout's, whichever worktree the session ran in.
+    assert docs == [(repo.main.resolve(), ["claude-code:s1"])]
+    _hook(capsys, "stop", {"session_id": "s1", "cwd": str(repo.b)})
+    assert docs[-1] == (repo.main.resolve(), [])
+
+
+def test_session_start_tells_of_doc_updates_waiting_once(capsys, repo, docs):
+    store = _turn_on(repo.main)
+    waiting = _waiting(store)
+    start = {"session_id": "s", "cwd": str(repo.a)}
+    assert run_hook("claude", "session-start", json.dumps(start)) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["systemMessage"].startswith("CodeNib: 1 doc update from finished work")
+    told = out["hookSpecificOutput"]["additionalContext"]
+    assert waiting["id"] in told and "1 edit to CLAUDE.md" in told
+    assert "Apply or reject only when the person says so" in told
+    assert _hook(capsys, "session-start", start) == ""  # told once
+
+    # Codex shows no system message; its agent is told.
+    other = _waiting(store, title="Another")
+    assert other["id"] in _hook(capsys, "session-start", start, agent="codex")
+
+
+def test_the_hooks_do_nothing_for_a_doc_readers_own_agent(
+    capsys, busy, docs, monkeypatch
+):
+    from codenib.wiki import doc_watch
+
+    _waiting(_turn_on(busy.main))
+    monkeypatch.setenv(doc_watch.READER_ENV, "1")
+    start = {"session_id": "s-b", "cwd": str(busy.b)}
+    assert run_hook("claude", "session-start", json.dumps(start)) == 0
+    assert capsys.readouterr().out == "" and docs == []
+    # Nor is the reader's agent marked busy on the board.
+    assert run_hook("claude", "stop", json.dumps(start)) == 0
+    assert docs == []
+
+
+def test_a_change_the_app_runs_leaves_doc_updates_to_the_app(
+    capsys, repo, docs, monkeypatch
+):
+    _waiting(_turn_on(repo.main))
+    monkeypatch.setenv("CODENIB_MEMORY_READ_ONLY", "1")
+    assert _hook(capsys, "session-start", {"session_id": "s", "cwd": str(repo.a)}) == ""
+    assert docs == []

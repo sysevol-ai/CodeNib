@@ -8,7 +8,8 @@
 # agent's turn: a missing or older CodeNib just means no message.
 #
 # Usage: work-hook.sh EVENT [AGENT]   EVENT is session-start, prompt, pre-edit,
-# post-tool or stop; AGENT is claude or codex (auto-detected when omitted).
+# post-tool, stop or session-end; AGENT is claude or codex (auto-detected when
+# omitted).
 # The event's JSON arrives on stdin.
 set -u
 

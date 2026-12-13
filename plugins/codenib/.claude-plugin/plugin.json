@@ -1,7 +1,7 @@
 {
   "name": "codenib",
   "displayName": "CodeNib",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Source-linked answers about your repository: ranked search, compiler-indexed calls and references, a Wiki whose every claim links to the exact lines, and word of what agents in your other worktrees are changing.",
   "author": {
     "name": "CodeNib Contributors",
@@ -74,6 +74,17 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh stop claude",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/work-hook.sh session-end claude",
             "timeout": 20
           }
         ]

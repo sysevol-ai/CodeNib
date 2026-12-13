@@ -310,3 +310,127 @@ def test_a_long_investigation_does_not_crowd_out_the_answer(repo: Path) -> None:
     assert "Resolved: the key was right; the clock was skewed." in (
         trajectories.condense(thread)
     )
+
+
+def _rollout(folder: Path, name: str, meta: list, items: list) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    records = [{"type": "session_meta", **m} for m in meta]
+    records += [{"type": "response_item", "payload": item} for item in items]
+    (folder / f"rollout-{name}.jsonl").write_text(_lines(records))
+
+
+def _said(role: str, text: str) -> dict:
+    kind = "input_text" if role == "user" else "output_text"
+    return {"type": "message", "role": role, "content": [{"type": kind, "text": text}]}
+
+
+def test_codex_ide_context_is_not_the_request(repo: Path) -> None:
+    folder = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01"
+    _rollout(
+        folder,
+        "ide",
+        [{"timestamp": "2026-12-01T09:00:00Z", "payload": {"cwd": str(repo)}}],
+        [
+            _said(
+                "user",
+                "# Context from my IDE setup:\n\n## Active file: pkg/a.py\n\n"
+                "## My request for Codex:\nWhy is x one?",
+            ),
+            _said("assistant", "It is a default."),
+        ],
+    )
+    [listed] = trajectories.list_threads(repo, now=_now())
+    assert listed.title == "Why is x one?"
+    thread = trajectories.load(repo, listed.key)
+    assert thread.turns[0].text == "Why is x one?"
+
+
+def test_a_codex_subagent_rollout_is_not_a_thread_of_its_own(repo: Path) -> None:
+    folder = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01"
+    parent = {
+        "timestamp": "2026-12-01T09:00:00Z",
+        "payload": {"id": "p", "cwd": str(repo)},
+    }
+    _rollout(folder, "lead", [parent], [_said("user", "Rename the flag")])
+    # A subagent's file repeats its parent's metadata and history after its own.
+    _rollout(
+        folder,
+        "worker",
+        [
+            {
+                "timestamp": "2026-12-01T09:01:00Z",
+                "payload": {
+                    "id": "w",
+                    "cwd": str(repo),
+                    "thread_source": "subagent",
+                    "parent_thread_id": "p",
+                },
+            },
+            parent,
+        ],
+        [_said("user", "Rename the flag")],
+    )
+    listed = trajectories.list_threads(repo, now=_now())
+    assert [t.key for t in listed] == ["codex:rollout-lead"]
+
+
+def test_sessions_of_every_worktree_count(repo: Path, tmp_path: Path) -> None:
+    import subprocess
+
+    def git(*args: str) -> None:
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "init")
+    tree = (tmp_path / "elsewhere" / "wt").resolve()
+    git("worktree", "add", "-q", str(tree), "-b", "side")
+    folder = (
+        Path(os.environ["CLAUDE_CONFIG_DIR"])
+        / "projects"
+        / trajectories.claude_slug(tree)
+    )
+    folder.mkdir(parents=True)
+    (folder / "s-wt.jsonl").write_text(
+        _lines(
+            [
+                {**_person("Make x two"), "cwd": str(tree)},
+                {
+                    "type": "assistant",
+                    "timestamp": "2026-12-01T10:01:00Z",
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "name": "Edit",
+                                "input": {"file_path": str(tree / "pkg" / "a.py")},
+                            },
+                            {"type": "text", "text": "Done."},
+                        ],
+                    },
+                },
+            ]
+        )
+    )
+    [listed] = trajectories.list_threads(repo, now=_now())
+    assert listed.key == "claude-code:s-wt"
+    thread = trajectories.load(repo, listed.key)
+    # The worktree's file is the repository's file.
+    assert thread.edited == ["pkg/a.py"]
+    assert thread.path == str(folder / "s-wt.jsonl")

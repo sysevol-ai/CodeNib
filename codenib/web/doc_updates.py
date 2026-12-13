@@ -10,11 +10,21 @@ person keeps watching on (the default), the same call starts reading the next
 thread that ended since watching began: a task once the person finished it,
 a session once it has been quiet for ``IDLE_SECONDS``, and a session again
 when it went on for more requests after it was read. One thread is read at a
-time per repository, by the person's own agent, in the background.
+time per repository, by the person's own agent, in the background; a
+reader a session's hook started (``wiki.doc_watch``) counts as that one.
+
+With no thread to read, the same call checks the repository's documents
+against the checkout, at most every ``DOC_CHECK_SECONDS``, and starts fixing
+the first document with references that no longer hold that was not
+proposed for as it reads now (``core.broken_docs``).
+
+The overview also counts, per lesson written, the later threads read on
+its code and those that hit it again (``core.lesson_outcomes``).
 
 ``POST /doc-updates`` reads a thread the person picks (an older one, or one
-read before). ``.../{id}/accept`` writes the edits they kept into the
-repository's files; ``.../{id}/reject`` drops the proposal.
+read before), or with ``docs:<path>`` fixes that document's references.
+``.../{id}/accept`` writes the edits they kept into the repository's files;
+``.../{id}/reject`` drops the proposal.
 """
 
 from __future__ import annotations
@@ -30,22 +40,23 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..wiki import doc_updates as core
-from ..wiki import trajectories
+from ..wiki import doc_watch, trajectories
 from . import annotations as local
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 
-#: A Claude Code or Codex session this quiet is taken as finished.
-IDLE_SECONDS = 15 * 60
-#: A session read before is read again after this many more requests.
-MORE_REQUESTS = 2
+IDLE_SECONDS = doc_watch.IDLE_SECONDS
+MORE_REQUESTS = doc_watch.MORE_REQUESTS
 MAX_THREADS_SHOWN = 30
+DOC_CHECK_SECONDS = doc_watch.DOC_CHECK_SECONDS
 AGENTS = ("claude-code", "codex")
 
 #: repository folder -> the thread key being read now.
 _reading: Dict[str, str] = {}
 _reading_lock = threading.Lock()
+#: repository folder -> when its documents were last checked.
+_docs_checked: Dict[str, float] = {}
 
 
 class ReadIn(BaseModel):
@@ -63,6 +74,12 @@ class AcceptIn(BaseModel):
     edits: Optional[List[int]] = None
 
 
+def _let_go(key: str, held: Any) -> None:
+    with _reading_lock:
+        _reading.pop(key, None)
+        held.close()
+
+
 def _start(
     repo: Path,
     thread: trajectories.Thread,
@@ -75,14 +92,16 @@ def _start(
     with _reading_lock:
         if key in _reading:
             return None
+        held = doc_watch.reader_lock(repo)
+        if held is None:
+            return None
         _reading[key] = thread.key
     store = core.ProposalStore(repo)
     try:
         full = trajectories.load(repo, thread.key) or thread
         proposal = core.begin(store, full, agent, from_request)
     except Exception:
-        with _reading_lock:
-            _reading.pop(key, None)
+        _let_go(key, held)
         raise
 
     def work() -> None:
@@ -91,11 +110,64 @@ def _start(
         except Exception:  # noqa: BLE001 - finish records its own failures
             log.exception("reading thread %s failed", thread.key)
         finally:
-            with _reading_lock:
-                _reading.pop(key, None)
+            _let_go(key, held)
 
     threading.Thread(target=work, name="codenib-doc-updates", daemon=True).start()
     return proposal
+
+
+def _start_fix(repo: Path, doc: Dict[str, Any], agent: str) -> Optional[Dict[str, Any]]:
+    """Begin fixing ``doc``'s broken references; None when another thread or
+    document is being read here."""
+
+    key = str(repo.resolve())
+    with _reading_lock:
+        if key in _reading:
+            return None
+        held = doc_watch.reader_lock(repo)
+        if held is None:
+            return None
+        _reading[key] = core.doc_fix_key(doc["path"])
+    store = core.ProposalStore(repo)
+    try:
+        proposal = core.begin_fix(store, doc, agent)
+    except Exception:
+        _let_go(key, held)
+        raise
+
+    def work() -> None:
+        try:
+            core.finish_fix(store, dict(proposal))
+        except Exception:  # noqa: BLE001 - finish_fix records its own failures
+            log.exception("fixing %s failed", doc["path"])
+        finally:
+            _let_go(key, held)
+
+    threading.Thread(target=work, name="codenib-doc-fix", daemon=True).start()
+    return proposal
+
+
+def _check_docs(repo: Path, agent: str) -> None:
+    """In the background, unless checked lately: fix the first broken
+    document not yet proposed for as it reads now."""
+
+    key = str(repo.resolve())
+    now = time.time()
+    with _reading_lock:
+        if now - _docs_checked.get(key, 0.0) < DOC_CHECK_SECONDS:
+            return
+        _docs_checked[key] = now
+
+    def work() -> None:
+        try:
+            store = core.ProposalStore(repo)
+            doc = core.next_doc_fix(store, core.broken_docs(repo))
+            if doc is not None:
+                _start_fix(repo, doc, agent)
+        except Exception:  # noqa: BLE001 - checked again next time
+            log.exception("could not check the documents of %s", repo)
+
+    threading.Thread(target=work, name="codenib-doc-check", daemon=True).start()
 
 
 def _settle_interrupted(
@@ -108,6 +180,13 @@ def _settle_interrupted(
     working on disk with no reader for its thread is truly cut off."""
 
     key = str(repo.resolve())
+    if not any(p.get("status") == "working" for p in proposals):
+        return proposals
+    with _reading_lock:
+        ours = key in _reading
+    if not ours and doc_watch.reader_busy(repo):
+        # A reader in another process (a session's hook started it) is at it.
+        return proposals
     settled = []
     for proposal in proposals:
         if proposal.get("status") == "working":
@@ -123,34 +202,7 @@ def _settle_interrupted(
     return settled
 
 
-def _next(
-    threads: List[trajectories.Thread],
-    ledger: Dict[str, Any],
-    now: float,
-) -> Optional[tuple]:
-    """The oldest thread that ended since watching began and was not read
-    (or went on since), with the request to read it from."""
-
-    since = float(ledger.get("since") or now)
-    seen = ledger.get("threads") or {}
-    for thread in sorted(threads, key=trajectories.updated_seconds):
-        updated = trajectories.updated_seconds(thread)
-        if updated < since:
-            continue
-        if thread.source == "codenib":
-            if thread.outcome not in ("done", "rejected"):
-                continue
-        elif now - updated < IDLE_SECONDS:
-            continue
-        entry = seen.get(thread.key)
-        if entry is None:
-            return thread, 0
-        if thread.source == "codenib" or entry.get("status") == "working":
-            continue
-        done = int(entry.get("requests") or 0)
-        if thread.requests - done >= MORE_REQUESTS:
-            return thread, done
-    return None
+_next = doc_watch.next_thread
 
 
 def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
@@ -160,24 +212,30 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
     if watch and ledger.get("watching"):
         with _reading_lock:
             busy = str(repo.resolve()) in _reading
-        if not busy:
+        if not busy and not doc_watch.reader_busy(repo):
             picked = _next(threads, ledger, time.time())
-            agent = core.default_agent() if picked else None
+            agent = core.default_agent()
             if picked and agent:
                 try:
                     _start(repo, picked[0], agent, picked[1])
                 except Exception:  # noqa: BLE001 - the list is still shown
                     log.exception("could not start reading %s", picked[0].key)
                 ledger = store.ledger()
+            elif agent:
+                _check_docs(repo, agent)
     proposals = _settle_interrupted(repo, store, store.list())
     with _reading_lock:
         reading = _reading.get(str(repo.resolve()))
     seen = ledger.get("threads") or {}
+    # The ledger was read before the proposals were listed: a reader that
+    # finished in between left its proposal newer than the ledger's word.
+    by_id = {p.get("id"): p for p in proposals}
     shown = []
     for thread in threads[:MAX_THREADS_SHOWN]:
         entry = seen.get(thread.key) or {}
-        status = entry.get("status") or "new"
-        if thread.key == reading:
+        proposal = by_id.get(entry.get("proposal"))
+        status = (proposal or {}).get("status") or entry.get("status") or "new"
+        if thread.key == reading and (proposal is None or status == "working"):
             status = "working"
         shown.append(
             {
@@ -187,11 +245,17 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
                 "read_requests": entry.get("requests", 0),
             }
         )
+    try:
+        lessons = core.lesson_outcomes(repo, proposals)
+    except Exception:  # noqa: BLE001 - the rest is still shown
+        log.exception("could not count the lessons of %s", repo)
+        lessons = []
     return {
         "watching": bool(ledger.get("watching")),
         "since": ledger.get("since"),
         "proposals": proposals,
         "threads": shown,
+        "lessons": lessons,
     }
 
 
@@ -216,6 +280,21 @@ async def read_thread(repo_id: str, body: ReadIn, request: Request) -> dict:
     repo = Path(space.repo)
 
     def go() -> Dict[str, Any]:
+        if body.thread.startswith("docs:"):
+            path = body.thread[len("docs:") :]
+            doc = next((d for d in core.broken_docs(repo) if d["path"] == path), None)
+            if doc is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Every reference in this document holds now",
+                )
+            fixing = _start_fix(repo, doc, agent)
+            if fixing is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Another thread is being read; try again when it finishes",
+                )
+            return fixing
         thread = trajectories.load(repo, body.thread)
         if thread is None:
             raise HTTPException(status_code=404, detail="No such thread here")

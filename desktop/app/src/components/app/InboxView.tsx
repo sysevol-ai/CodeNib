@@ -1,4 +1,4 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, List, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, List, MessageSquare, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -138,6 +138,9 @@ export function InboxView() {
     data[r.path]!.docUpdates!.threads.filter((t) => t.state === "new").map((thread) => ({ repo: r.path, repoName: r.name, thread })),
   );
   const watching = docRepos.some((r) => data[r.path]!.docUpdates!.watching);
+  const lessons = docRepos.flatMap((r) => data[r.path]!.docUpdates!.lessons ?? []);
+  const lessonThreads = lessons.reduce((n, l) => n + l.threads, 0);
+  const lessonsHit = lessons.filter((l) => l.hit_again.length > 0).length;
   const readThread = async (repo: string, thread: DocThread) => {
     const path = repoPath(data[repo], "/doc-updates");
     if (!path) return;
@@ -391,6 +394,18 @@ export function InboxView() {
                   </Button>
                 </span>
               </h2>
+              {lessons.length > 0 && (
+                <p className="inbox-lessons">
+                  {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"} written ·{" "}
+                  {lessonThreads === 0
+                    ? "no thread on their code read since"
+                    : `${lessonThreads} later ${lessonThreads === 1 ? "thread" : "threads"} on their code, ${
+                        lessonsHit === 0
+                          ? "none hit one again"
+                          : `${lessonsHit} ${lessonsHit === 1 ? "lesson" : "lessons"} hit again`
+                      }`}
+                </p>
+              )}
               {docUpdates.map(({ repo, repoName, update }) => (
                 <button
                   key={update.id}
@@ -404,20 +419,23 @@ export function InboxView() {
                   <span className="task-main">
                     <span className="task-title">{update.thread.title}</span>
                     <span className="task-where">
+                      <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+                        {update.status === "needs_review"
+                          ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
+                          : update.status === "working"
+                            ? update.thread.source === "docs"
+                              ? "Fixing references"
+                              : "Reading the thread"
+                            : "Did not finish"}
+                      </span>
                       {repoName} · {threadSource(update.thread.source)} ·{" "}
                       {update.status === "needs_review"
                         ? [...new Set(update.edits.map((e) => e.path))].join(", ")
                         : agentName(update.agent)}
                     </span>
                   </span>
-                  <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
-                    {update.status === "needs_review"
-                      ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
-                      : update.status === "working"
-                        ? "Reading the thread"
-                        : "Did not finish"}
-                  </span>
                   <span className="task-age">{ago(update.thread.updated)}</span>
+                  <ChevronRight className="task-chev" aria-hidden="true" />
                 </button>
               ))}
               {docUpdates.length === 0 && (
@@ -429,11 +447,14 @@ export function InboxView() {
               {unread.length > 0 && (
                 <details className="inbox-more">
                   <summary>
-                    {unread.length} earlier {unread.length === 1 ? "thread" : "threads"} not read
+                    <ChevronRight className="task-chev" aria-hidden="true" />
+                    {unread.length} earlier {unread.length === 1 ? "thread" : "threads"} not read yet
                   </summary>
                   {unread.map(({ repo, repoName, thread }) => (
-                    <div key={`${repo}:${thread.key}`} className="task-row thread-draft">
-                      <StatusMark status="done" />
+                    <div key={`${repo}:${thread.key}`} className="task-row doc-thread">
+                      <span className="status-mark" role="img" aria-label="Ended thread">
+                        <MessageSquare />
+                      </span>
                       <span className="task-main">
                         <span className="task-title">{thread.title}</span>
                         <span className="task-where">
@@ -441,12 +462,11 @@ export function InboxView() {
                           {thread.requests === 1 ? "request" : "requests"}
                         </span>
                       </span>
-                      <span className="thread-actions">
-                        <Button size="sm" variant="outline" onClick={() => void readThread(repo, thread)}>
-                          Read it
-                        </Button>
-                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => void readThread(repo, thread)}>
+                        Look for doc edits
+                      </Button>
                       <span className="task-age">{ago(thread.updated)}</span>
+                      <span aria-hidden="true" />
                     </div>
                   ))}
                 </details>
