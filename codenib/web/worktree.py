@@ -156,7 +156,9 @@ class WorktreeFollower:
             # committing it changes nothing. Any other path was clean then.
             if path in old:
                 now = new[path] if path in new else self._stat(path)
-                if now == old[path] and (now is None or self._named_exactly(path, listed)):
+                if now == old[path] and (
+                    now is None or self._named_exactly(path, listed)
+                ):
                     continue
             changed.add(path)
         return changed
