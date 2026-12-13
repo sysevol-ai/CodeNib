@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { pick, showOnScreen } from "@/lib/agent";
-import { message } from "@/lib/backend";
+import { explain, message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readPages, readText, rememberText } from "@/lib/fileCache";
 import type { OutlineItem } from "@/lib/outline";
 import { useShown, withPlace } from "@/lib/places";
@@ -213,8 +213,8 @@ function useText(repo: string, file: string, at: string, want: boolean) {
         const pages = await readPages(call, repo, filePages(key), pagePaths(base, file, upTo, at), false);
         if (!live) return;
         const joined = joinPages(pages);
-        if (joined) setPart({ text: joined.content, why: message(e), more: joined.end_line >= upTo });
-        else setError(message(e));
+        if (joined) setPart({ text: joined.content, why: explain(repo, e), more: joined.end_line >= upTo });
+        else setError(explain(repo, e));
       });
     return () => {
       live = false;

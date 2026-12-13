@@ -25,6 +25,12 @@ use crate::{
 /// large repository from scratch.
 const REMOTE_START: Duration = Duration::from_secs(45 * 60);
 
+/// The API level of the CodeNib this app carries (`codenib/_api.py`). A
+/// host whose `codenib --api-level` prints less, or nothing (CodeNib from
+/// before the flag), lacks endpoints the window calls: the Hosts list says so
+/// and offers to update it. Raise both together.
+pub const CODENIB_API: u32 = 1;
+
 /// A host the person added, as it is saved between launches.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct HostConfig {
@@ -352,6 +358,11 @@ pub struct HostView {
     pub error: Option<String>,
     /// What `codenib --version` printed there.
     pub version: Option<String>,
+    /// What `codenib --api-level` printed there; none before the flag.
+    pub api: Option<u32>,
+    /// CodeNib is installed there but older than this app's
+    /// ([`CODENIB_API`]): files, outlines and history fail with "Not Found".
+    pub outdated: bool,
     pub git: bool,
     pub agents: Vec<HostAgent>,
     /// herdr is installed there, so a checkout can open in it.
@@ -368,6 +379,8 @@ impl HostView {
             reachable: false,
             error: None,
             version: None,
+            api: None,
+            outdated: false,
             git: false,
             agents: Vec::new(),
             herdr: false,
@@ -431,6 +444,8 @@ pub fn read_probe(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.lines().last().unwrap_or(s).trim().to_owned());
+    view.api = section(out, "codenib-api").and_then(|s| s.trim().parse().ok());
+    view.outdated = view.version.is_some() && view.api.unwrap_or(0) < CODENIB_API;
     let claude = section(out, "claude");
     let claude_version = section(out, "claude-version")
         .map(str::trim)
@@ -476,7 +491,7 @@ fn probe_script(program: &str) -> String {
         "echo '#cn:hello'; \
 echo '#cn:git'; command -v git; \
 echo '#cn:herdr'; command -v herdr; \
-if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; fi; \
+if command -v {p} >/dev/null 2>&1; then echo '#cn:codenib'; {p} --version 2>/dev/null; echo '#cn:codenib-api'; {p} --api-level 2>/dev/null; fi; \
 if command -v claude >/dev/null 2>&1; then echo '#cn:claude'; claude auth status --json 2>&1 </dev/null; echo '#cn:claude-version'; claude --version 2>/dev/null </dev/null; fi; \
 if command -v codex >/dev/null 2>&1; then echo '#cn:codex'; if codex login status 2>&1; then echo '#cn:codex-ok'; fi; fi; \
 echo '#cn:end'",
@@ -614,27 +629,137 @@ pub struct HostInstall {
     pub ok: bool,
     /// The last lines the install printed, for a failure.
     pub log: String,
+    /// It installed the CodeNib this app carries (else the one on PyPI).
+    pub from_app: bool,
 }
 
-/// Install CodeNib on a host in the background, as an editor installs its
-/// server: no Terminal, a few minutes at most.
+/// The source package of the CodeNib this app carries, which
+/// `bundle-python.sh` puts beside the bundled Python. None in a development
+/// run, which installs from PyPI instead.
+fn app_source(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app
+        .path()
+        .resource_dir()
+        .ok()?
+        .join("python/codenib-source");
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("codenib-") && n.ends_with(".tar.gz"))
+        })
+}
+
+/// Where a source package lands on a host: a folder named by its contents,
+/// so a later build never reuses an earlier one's file, and the package's own
+/// name, which installers read the version from.
+fn source_on_host(name: &str, bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!(".codenib/install/{:016x}/{name}", hasher.finish())
+}
+
+/// Receive a file on stdin at `$HOME/<at>`, whole or not at all.
+fn receive_script(at: &str) -> String {
+    let at = workbench::quote(at);
+    format!(
+        "set -e; f=\"$HOME\"/{at}; mkdir -p \"$(dirname \"$f\")\"; \
+cat > \"$f.part\"; mv \"$f.part\" \"$f\"; echo '#cn:received'"
+    )
+}
+
+/// Install the source package at `$HOME/<at>` as `INSTALL_SCRIPT` installs
+/// the one on PyPI. Its version may equal the installed one's, so each
+/// installer is told to install it again.
+fn install_source_script(at: &str) -> String {
+    let at = workbench::quote(at);
+    format!(
+        "set -e; f=\"$HOME\"/{at}; spec=\"codenib[graph] @ file://$f\"; \
+if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.10' \"$spec\"; \
+elif command -v pipx >/dev/null 2>&1; then pipx install --force \"$spec\"; \
+else \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
+    || {{ echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }}; \
+  python3 -m pip install --user --force-reinstall --no-deps \"$f\"; \
+  python3 -m pip install --user \"$spec\"; \
+fi; \
+echo '#cn:installed'; codenib --version; codenib --api-level"
+    )
+}
+
+fn last_lines(ran: &workbench::Ran) -> String {
+    let all = format!("{}\n{}", ran.out, ran.err);
+    let lines: Vec<&str> = all.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(12)..].join("\n")
+}
+
+/// Install or update CodeNib on a host in the background, as an editor
+/// installs its server: no Terminal, a few minutes at most. The app sends the
+/// CodeNib it carries, so the host serves every endpoint this window calls
+/// (PyPI can be behind it); a development run installs from PyPI.
 #[tauri::command]
-pub async fn install_codenib_on_host(alias: String) -> Result<HostInstall, String> {
+pub async fn install_codenib_on_host(app: AppHandle, alias: String) -> Result<HostInstall, String> {
     if !workbench::valid_alias(&alias) {
         return Err(format!("{alias} is not a host name"));
     }
-    blocking(move || {
+    let source = app_source(&app);
+    blocking(move || install_codenib(&exec(), &alias, source.as_deref())).await
+}
+
+/// Send `source` (else install from PyPI) and install it on `alias`.
+pub fn install_codenib(
+    exec: &Exec,
+    alias: &str,
+    source: Option<&std::path::Path>,
+) -> Result<HostInstall, String> {
+    let Some(source) = source else {
         let ran = workbench::finish(
-            exec().remote_script(&alias, INSTALL_SCRIPT),
+            exec.remote_script(alias, INSTALL_SCRIPT),
             Duration::from_secs(900),
         )?;
-        let ok = ran.ok && ran.out.contains("#cn:installed");
-        let all = format!("{}\n{}", ran.out, ran.err);
-        let tail: Vec<&str> = all.lines().filter(|l| !l.trim().is_empty()).collect();
-        let log = tail[tail.len().saturating_sub(12)..].join("\n");
-        Ok(HostInstall { ok, log })
+        return Ok(HostInstall {
+            ok: ran.ok && ran.out.contains("#cn:installed"),
+            log: last_lines(&ran),
+            from_app: false,
+        });
+    };
+    let bytes =
+        std::fs::read(source).map_err(|e| format!("could not read {}: {e}", source.display()))?;
+    let name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("codenib.tar.gz");
+    let at = source_on_host(name, &bytes);
+    let file = std::fs::File::open(source)
+        .map_err(|e| format!("could not read {}: {e}", source.display()))?;
+    let sent = workbench::finish_with_input(
+        exec.remote_script(alias, &receive_script(&at)),
+        Duration::from_secs(300),
+        Stdio::from(file),
+    )?;
+    if !(sent.ok && sent.out.contains("#cn:received")) {
+        return Ok(HostInstall {
+            ok: false,
+            log: format!(
+                "CodeNib could not be sent to {alias}\n{}",
+                last_lines(&sent)
+            ),
+            from_app: true,
+        });
+    }
+    let ran = workbench::finish(
+        exec.remote_script(alias, &install_source_script(&at)),
+        Duration::from_secs(900),
+    )?;
+    Ok(HostInstall {
+        ok: ran.ok && ran.out.contains("#cn:installed"),
+        log: last_lines(&ran),
+        from_app: true,
     })
-    .await
 }
 
 #[derive(Clone, Serialize)]
@@ -727,13 +852,22 @@ pub fn plain_ssh(alias: &str, error: &str) -> String {
         format!("{alias} is unreachable: the connection was closed before signing in (a jump host or firewall refusing it, or the network dropping).")
     } else if low.contains("connection refused") {
         format!("{alias} is unreachable: it (or its jump host) refused the connection.")
-    } else if low.contains("could not resolve hostname") || low.contains("name or service not known") {
-        format!("{alias} is unreachable: its host name could not be found (offline, or off the VPN?).")
-    } else if low.contains("timed out") || low.contains("no route to host") || low.contains("network is unreachable") {
+    } else if low.contains("could not resolve hostname")
+        || low.contains("name or service not known")
+    {
+        format!(
+            "{alias} is unreachable: its host name could not be found (offline, or off the VPN?)."
+        )
+    } else if low.contains("timed out")
+        || low.contains("no route to host")
+        || low.contains("network is unreachable")
+    {
         format!("{alias} is unreachable: it did not answer in time.")
     } else if low.contains("permission denied") {
         format!("{alias} refused the sign-in: its SSH key was not accepted.")
-    } else if low.contains("host key verification failed") || low.contains("remote host identification has changed") {
+    } else if low.contains("host key verification failed")
+        || low.contains("remote host identification has changed")
+    {
         format!("{alias}'s host key does not match the one this Mac knows.")
     } else {
         return error.to_owned();
@@ -997,11 +1131,169 @@ mod tests {
     }
 
     #[test]
+    fn says_when_codenib_on_a_host_is_older_than_the_app() {
+        let probe = |api: &str| {
+            let out =
+                format!("#cn:hello\n#cn:codenib\ncodenib 0.2.7\n#cn:codenib-api\n{api}#cn:end\n");
+            read_probe("box", None, true, &out, "")
+        };
+        // Before `--api-level` existed it prints nothing (argparse refuses).
+        let old = probe("");
+        assert_eq!(old.version.as_deref(), Some("codenib 0.2.7"));
+        assert_eq!(old.api, None);
+        assert!(old.outdated);
+        let current = probe(&format!("{CODENIB_API}\n"));
+        assert_eq!(current.api, Some(CODENIB_API));
+        assert!(!current.outdated);
+        let newer = probe(&format!("{}\n", CODENIB_API + 1));
+        assert!(!newer.outdated);
+        // Not installed is not "outdated": the window offers an install.
+        let none = read_probe("box", None, true, "#cn:hello\n#cn:end\n", "");
+        assert!(none.version.is_none() && !none.outdated);
+    }
+
+    #[test]
+    fn the_scripts_that_send_and_install_codenib_parse() {
+        let at = source_on_host("codenib-0.2.7.tar.gz", b"bytes");
+        assert!(at.starts_with(".codenib/install/") && at.ends_with("/codenib-0.2.7.tar.gz"));
+        assert_ne!(at, source_on_host("codenib-0.2.7.tar.gz", b"other bytes"));
+        for script in [
+            receive_script(&at),
+            install_source_script(&at),
+            probe_script("codenib"),
+        ] {
+            let checked = std::process::Command::new("sh")
+                .args(["-n", "-c", &script])
+                .output()
+                .unwrap();
+            assert!(
+                checked.status.success(),
+                "{script}: {}",
+                String::from_utf8_lossy(&checked.stderr)
+            );
+        }
+        assert!(install_source_script(&at).contains("codenib[graph] @ file://$f"));
+    }
+
+    #[test]
+    fn receives_a_file_whole() {
+        let home = std::env::temp_dir().join(format!("cn-receive-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let at = source_on_host("codenib-0.2.7.tar.gz", b"package");
+        let mut sh = std::process::Command::new("sh");
+        sh.args(["-c", &receive_script(&at)]).env("HOME", &home);
+        let ran = workbench::finish_with_input(
+            sh,
+            Duration::from_secs(10),
+            Stdio::from(std::fs::File::open(file!()).unwrap()),
+        )
+        .unwrap();
+        assert!(ran.ok && ran.out.contains("#cn:received"), "{}", ran.err);
+        assert_eq!(
+            std::fs::read(home.join(&at)).unwrap(),
+            std::fs::read(file!()).unwrap()
+        );
+        assert!(!home.join(format!("{at}.part")).exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Send a source package to a real host, install it, and see the probe
+    /// call that host current: `CODENIB_LIVE_HOST=<alias>
+    /// CODENIB_LIVE_SOURCE=<codenib-*.tar.gz> cargo test --lib -- --ignored
+    /// updates_codenib_on_a_real_host --nocapture`.
+    #[test]
+    #[ignore]
+    fn updates_codenib_on_a_real_host() {
+        let (Ok(alias), Ok(source)) = (
+            std::env::var("CODENIB_LIVE_HOST"),
+            std::env::var("CODENIB_LIVE_SOURCE"),
+        ) else {
+            return;
+        };
+        let exec = exec();
+        let probe = |label: &str| {
+            let ran = workbench::finish(
+                exec.remote_script(&alias, &probe_script("codenib")),
+                Duration::from_secs(40),
+            )
+            .unwrap();
+            let view = read_probe(&alias, None, ran.ok, &ran.out, &ran.err);
+            println!(
+                "{label}: {:?} api {:?} outdated {}",
+                view.version, view.api, view.outdated
+            );
+            view
+        };
+        probe("before");
+        let done = install_codenib(&exec, &alias, Some(std::path::Path::new(&source))).unwrap();
+        println!("{}", done.log);
+        assert!(done.ok && done.from_app);
+        let after = probe("after");
+        assert_eq!(after.api, Some(CODENIB_API));
+        assert!(!after.outdated);
+    }
+
+    /// Receive and install a source package as a host does, in a scratch
+    /// home on this machine (needs uv and the network):
+    /// `CODENIB_LIVE_SOURCE=<codenib-*.tar.gz> cargo test --lib -- --ignored
+    /// installs_a_source_package_in_a_scratch_home --nocapture`.
+    #[test]
+    #[ignore]
+    fn installs_a_source_package_in_a_scratch_home() {
+        let Ok(source) = std::env::var("CODENIB_LIVE_SOURCE") else {
+            return;
+        };
+        let home = std::env::temp_dir().join(format!("cn-install-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let bytes = std::fs::read(&source).unwrap();
+        let name = std::path::Path::new(&source)
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap();
+        let at = source_on_host(name, &bytes);
+        let path = format!(
+            "{}/.local/bin:{}",
+            home.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        let run = |script: String, input: Stdio| {
+            let mut sh = std::process::Command::new("sh");
+            sh.args(["-c", &script])
+                .env("HOME", &home)
+                .env("PATH", &path)
+                .env_remove("XDG_BIN_HOME")
+                .env_remove("UV_TOOL_DIR")
+                .env_remove("UV_TOOL_BIN_DIR");
+            workbench::finish_with_input(sh, Duration::from_secs(900), input).unwrap()
+        };
+        let sent = run(
+            receive_script(&at),
+            Stdio::from(std::fs::File::open(&source).unwrap()),
+        );
+        assert!(sent.ok, "{}", sent.err);
+        let ran = run(install_source_script(&at), Stdio::null());
+        println!("{}", last_lines(&ran));
+        assert!(ran.ok && ran.out.contains("#cn:installed"), "{}", ran.err);
+        assert!(ran.out.trim_end().ends_with(&CODENIB_API.to_string()));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn says_an_ssh_failure_in_plain_words() {
-        let said = plain_ssh("build-box", "CodeNib did not start on build-box: Connection closed by UNKNOWN port 65535");
-        assert!(said.starts_with("build-box is unreachable: the connection was closed"), "{said}");
+        let said = plain_ssh(
+            "build-box",
+            "CodeNib did not start on build-box: Connection closed by UNKNOWN port 65535",
+        );
+        assert!(
+            said.starts_with("build-box is unreachable: the connection was closed"),
+            "{said}"
+        );
         assert!(said.contains("ssh build-box"));
-        assert_eq!(plain_ssh("box", "CodeNib stopped on box: done"), "CodeNib stopped on box: done");
+        assert_eq!(
+            plain_ssh("box", "CodeNib stopped on box: done"),
+            "CodeNib stopped on box: done"
+        );
     }
 
     #[test]
@@ -1068,7 +1360,12 @@ mod tests {
         for agent in &view.agents {
             println!(
                 "{alias}: {} installed={} signed_in={} detail={:?} problem={:?} version={:?}",
-                agent.id, agent.installed, agent.signed_in, agent.detail, agent.problem, agent.version
+                agent.id,
+                agent.installed,
+                agent.signed_in,
+                agent.detail,
+                agent.problem,
+                agent.version
             );
         }
         println!("{alias}: codenib={:?} git={}", view.version, view.git);
@@ -1078,7 +1375,12 @@ mod tests {
         )
         .unwrap();
         let listed = read_folders(&folders.out).unwrap();
-        println!("{alias}: {} has {} folders, {} checkouts", listed.dir, listed.entries.len(), listed.entries.iter().filter(|e| e.1).count());
+        println!(
+            "{alias}: {} has {} folders, {} checkouts",
+            listed.dir,
+            listed.entries.len(),
+            listed.entries.iter().filter(|e| e.1).count()
+        );
         assert!(view.reachable);
     }
 
