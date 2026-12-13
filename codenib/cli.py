@@ -4777,6 +4777,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_memory_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
 
+    from .wiki.doc_cli import add_docs_parser
+
+    add_docs_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
+
     toolchain_parser = subparsers.add_parser(
         "toolchain",
         help="inspect or install repository language providers",

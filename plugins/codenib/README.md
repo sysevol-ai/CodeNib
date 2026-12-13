@@ -50,6 +50,7 @@ your path and uses `uvx`; without uv, it tells you to upgrade.
 | `/codenib:setup` | Installs CodeNib and the language providers, and builds the search index and code graph |
 | `/codenib:wiki` | Opens the repository's Wiki locally, where you can annotate pages and send questions and change requests to your Claude Code, or sets up publishing it on GitHub Pages |
 | Parallel-agent hooks | When agents work in several worktrees of one repository, tells each one what the others are changing: at session start, and when its edits, by tool or shell command, meet another worktree's or will stop `git merge` (CodeNib 0.2.8) |
+| Doc updates | Where you turned them on with `codenib docs watch on`, reads each session once it finishes and proposes edits to the repository's own docs for you to review with `codenib docs` |
 
 The agent uses `explain`, `impact` and `thread` on its own when a question
 fits; `setup` and `wiki` run only when you ask. In Codex the skills are named
@@ -85,6 +86,13 @@ you trust them in `/hooks`. See
 [Parallel agents](https://docs.codenib.ai/work/) for what agents are told and
 the `codenib work` commands.
 
+The same hooks keep the repository's docs current, in a repository where you
+ran `codenib docs watch on`. When a session ends, or has been quiet for 15
+minutes, your own Claude Code or Codex reads it in the background and proposes
+edits to `CLAUDE.md`, `AGENTS.md` or `docs/`. The next session tells you when
+edits are waiting; nothing is written until you apply it. See
+[Doc updates](https://docs.codenib.ai/doc-updates/).
+
 ## What happens when it starts
 
 In each Git checkout you open, the MCP server first builds or refreshes
@@ -112,7 +120,7 @@ tools only; a change runs in a separate git worktree and reaches your working
 tree only when you apply it. Notes and tasks are saved under `.codenib/` in the
 repository. `/codenib:thread` reads the
 issue or pull request from GitHub with your `GH_TOKEN` or signed-in `gh`, and
-keeps what it read under `~/.codenib/threads`. The parallel-agent hooks keep what each worktree is working on, including the first prompt of each session, in the repository's `.git/codenib/work/`, where only agents in its other worktrees read it. What people wrote in the thread
+keeps what it read under `~/.codenib/threads`. The parallel-agent hooks keep what each worktree is working on, including the first prompt of each session, in the repository's `.git/codenib/work/`, where only agents in its other worktrees read it. Doc updates send a finished session's transcript only to your own Claude Code or Codex, and keep the proposed edits under `.codenib/doc-updates/` in the repository. What people wrote in the thread
 reaches the agent, as it would if the agent read GitHub itself. The plugin has
 no hooks.
 

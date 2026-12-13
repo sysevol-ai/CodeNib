@@ -21,6 +21,15 @@ them where they already are. Claude Code and Codex take the same hook output,
   told once per session, whichever hook told it.
 - **Stop**: look at the checkout again, so committed work is seen before it
   is merged and its worktree removed.
+- **SessionEnd** (Claude Code): nothing for the board; see doc updates below.
+
+The same hooks keep the repository's docs from finished work
+(``codenib.wiki.doc_watch``) where doc updates are on: SessionStart, Stop and
+SessionEnd start ``codenib docs read`` in the background, which reads the
+sessions that finished (one that just ended, at once), and SessionStart tells
+the agent, and Claude Code the person, of edits waiting for review with
+``codenib docs``. ``CODENIB_DOC_UPDATES=0`` leaves this out. The reader's own
+agent runs these hooks too; they do nothing there.
 
 The same hooks carry the repository's memory (``codenib.memory``): past
 sessions and commits about the code a task names or a tool touches. Set
@@ -42,14 +51,17 @@ from .board import Board, EditHit, load_board
 from .render import edit_warning, session_brief
 from .store import WorkStore, clip, utc_now
 
-EVENTS = ("session-start", "prompt", "pre-edit", "post-tool", "stop")
+EVENTS = ("session-start", "prompt", "pre-edit", "post-tool", "stop", "session-end")
 _EVENT_NAMES = {
     "session-start": "SessionStart",
     "prompt": "UserPromptSubmit",
     "pre-edit": "PreToolUse",
     "post-tool": "PostToolUse",
     "stop": "Stop",
+    "session-end": "SessionEnd",
 }
+#: Events whose hook output can add to the agent's context.
+_CONTEXT_EVENTS = ("session-start", "prompt", "pre-edit", "post-tool")
 _AGENTS = {"claude": "claude-code", "codex": "codex"}
 #: Claude Code's file tools and Codex's patch tool.
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "apply_patch")
@@ -62,15 +74,20 @@ MAX_PROMPT_INTENT = 240
 _LOG_LIMIT = 200_000
 
 
-def _output(event: str, text: str) -> str:
-    return json.dumps(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": _EVENT_NAMES[event],
-                "additionalContext": text[:9_500],
-            }
+def _output(event: str, text: str, notice: str = "") -> str:
+    out: dict[str, Any] = {}
+    if text and event in _CONTEXT_EVENTS:
+        out["hookSpecificOutput"] = {
+            "hookEventName": _EVENT_NAMES[event],
+            "additionalContext": text[:9_500],
         }
-    )
+    if notice:
+        out["systemMessage"] = notice
+    return json.dumps(out) if out else ""
+
+
+#: What the person sees from this hook (Claude Code shows ``systemMessage``).
+_notices: list[str] = []
 
 
 def _signature(board: Board) -> str:
@@ -157,9 +174,77 @@ def _joined(*parts: tuple[str, str]) -> tuple[str, str]:
     return text, reason
 
 
+def _doc_updates(event: str, agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    """The doc-updates part of a hook: start a reader, and at a session's
+    start tell of edits waiting for review. Never costs the other parts."""
+
+    try:
+        from ..memory.hooks import READ_ONLY_ENV
+        from ..wiki import doc_watch
+
+        if not doc_watch.hooks_on():
+            return "", "docs off"
+        if os.environ.get(READ_ONLY_ENV, "").strip() == "1":
+            # A change the app runs: the app reads it once it is finished.
+            return "", "docs: the app's task"
+        root = doc_watch.repository_root(str(payload.get("cwd") or os.getcwd()))
+        if root is None or not doc_watch.watched(root):
+            return "", "docs not on here"
+        ended = []
+        if event == "session-end" and agent == "claude":
+            name = Path(str(payload.get("transcript_path") or "")).stem
+            name = name or str(payload.get("session_id") or "")
+            if name:
+                ended.append(f"claude-code:{name}")
+        did = doc_watch.spawn(root, ended)
+        text = _doc_news(root, agent) if event == "session-start" else ""
+        return text, f"docs: {did}"
+    except Exception as exc:  # noqa: BLE001 - logged by run_hook's caller
+        return "", f"docs error {exc!r}"
+
+
+def _doc_news(root: Path, agent: str) -> str:
+    """Edits waiting for review that no session was told of yet."""
+
+    from ..wiki import doc_updates as core
+    from ..wiki import doc_watch
+
+    fresh = doc_watch.untold(core.ProposalStore(root))
+    if not fresh:
+        return ""
+    lines = []
+    for proposal in fresh[:5]:
+        edits = proposal.get("edits") or []
+        paths = sorted({str(e.get("path") or "") for e in edits})
+        title = str((proposal.get("thread") or {}).get("title") or "").strip()
+        lines.append(
+            f"- {proposal['id']}: {len(edits)} edit"
+            f"{'' if len(edits) == 1 else 's'} to {', '.join(paths)}"
+            + (f", from {clip(title, 80)!r}" if title else "")
+        )
+    count = len(fresh)
+    if agent == "claude":
+        _notices.append(
+            f"CodeNib: {count} doc update{'' if count == 1 else 's'} from finished "
+            "work ready to review (codenib docs list)"
+        )
+    return (
+        "CodeNib read finished work on this repository and proposes edits to "
+        "its docs, waiting for the person's review:\n"
+        + "\n".join(lines)
+        + "\nMention this to the person once, in a line, where it fits; do not "
+        "stop their task for it. `codenib docs show ID` prints an edit set, "
+        "`codenib docs apply ID` writes it (`--keep 1,3` writes some of its "
+        "edits) and `codenib docs reject ID` drops it. Apply or reject only "
+        "when the person says so."
+    )
+
+
 def session_start(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     return _joined(
-        _work_session_start(agent, payload), _memory("session-start", payload)
+        _work_session_start(agent, payload),
+        _memory("session-start", payload),
+        _doc_updates("session-start", agent, payload),
     )
 
 
@@ -402,6 +487,10 @@ def _messages_only(cwd: str) -> str:
 
 
 def stop(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    return _joined(_work_stop(agent, payload), _doc_updates("stop", agent, payload))
+
+
+def _work_stop(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     board = load_board(str(payload.get("cwd") or os.getcwd()))
     if board is None:
         return "", "skipped: not a git repository"
@@ -413,12 +502,17 @@ def stop(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
     return "", "seen"
 
 
+def session_end(agent: str, payload: dict[str, Any]) -> tuple[str, str]:
+    return _doc_updates("session-end", agent, payload)
+
+
 _HANDLERS = {
     "session-start": session_start,
     "prompt": prompt,
     "pre-edit": pre_edit,
     "post-tool": post_tool,
     "stop": stop,
+    "session-end": session_end,
 }
 
 
@@ -435,6 +529,12 @@ def detect_agent(payload: dict[str, Any]) -> str:
 def run_hook(agent: str, event: str, stdin: str) -> int:
     """Entry point of ``codenib work hook``. Always exits 0."""
 
+    from ..wiki.doc_watch import READER_ENV
+
+    if os.environ.get(READER_ENV):
+        # The agent of a doc-updates reader: CodeNib's own, not work.
+        return 0
+    del _notices[:]
     try:
         try:
             payload = json.loads(stdin or "{}")
@@ -445,8 +545,9 @@ def run_hook(agent: str, event: str, stdin: str) -> int:
         if agent == "auto":
             agent = detect_agent(payload)
         text, reason = _HANDLERS[event](agent, payload)
-        if text:
-            print(_output(event, text), flush=True)
+        out = _output(event, text, " ".join(_notices))
+        if out:
+            print(out, flush=True)
         try:
             from .git import common_dir
 

@@ -358,3 +358,32 @@ def test_the_overview_counts_what_each_written_lesson_did(
     assert outcome["id"] == lesson
     assert outcome["threads"] == 1
     assert [h["title"] for h in outcome["hit_again"]] == ["later"]
+
+
+def test_a_reader_in_another_process_is_left_to_finish(
+    client: TestClient, repo: Path, agent: list
+) -> None:
+    from codenib.wiki import doc_watch
+
+    store = core.ProposalStore(repo)
+    ledger = store.ledger()
+    ledger["since"] = 0
+    store.save_ledger(ledger)
+    thread = trajectories.Thread(
+        "claude-code", "s1", title="Push", turns=[trajectories.Turn("person", "x")]
+    )
+    proposal = core.begin(store, thread, "claude-code")
+    _session(repo, "quiet", time.time() - web_docs.IDLE_SECONDS - 60)
+    held = doc_watch.reader_lock(repo)  # as a hook's reader holds it
+    try:
+        body = client.get("/api/repos/r/doc-updates").json()
+        assert [p["status"] for p in body["proposals"]] == ["working"]
+        assert agent == []  # nor is a second reader started
+        reply = client.post(
+            "/api/repos/r/doc-updates", json={"thread": "claude-code:quiet"}
+        )
+        assert reply.status_code == 409
+    finally:
+        held.close()
+    body = client.get("/api/repos/r/doc-updates").json()
+    assert store.get(proposal["id"])["status"] == "failed"
