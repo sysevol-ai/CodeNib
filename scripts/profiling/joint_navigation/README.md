@@ -41,3 +41,28 @@ The fixtures command creates a new tree. Only use the experiment's private copie
 The `runs` directory holds inputs, per-query IDs, outcome digests, timing samples and matched call pairs. The summary module only needs the Python standard library and those result files. It writes `summary.json`. The construction fields `join_ms` and `projection_bytes` refer to the last projection built on that split (V2 on dev and held, V4 on extra and check). On extra the frozen ranking under evaluation is V3. Use the V3 query timings in `scores` for that comparison. Reproducing the results requires matching the contents of the installed Python sources. Package versions alone are insufficient. Repeated traces may vary in event counts. Compare distinct pairs, visits and source identities before comparing ranks.
 
 For definitions require the full set of targets in one or two slots. Direct lookup returns declared source spans with different score and formatting conventions from repository search. For behavior require at least one observed callable in ten slots. Timing of paired queries includes live embedding on fallback. The lookup route is intentionally narrow and only recognizes the two explicit English question forms. An exact qualified-name map has the same ceiling. General language understanding and production readiness cannot be inferred here.
+
+## Cross-file follow-up
+
+See [the second-cycle findings](cross_findings.md), [the eight-package protocol](cross_file.md) and [the final six-package check](refill.md). This follow-up uses only the Python graph path in the research checkout based on main 5f9fea30. No model or acceleration branch is needed. Use CPython 3.11.5, Pyrefly 1.4.0, CodeNib's graph dependencies and an isolated environment with the following subjects. Each exercise runs in its own Python process on the **installed** package. Only run these trusted fixtures. Use the same offline environment and thread limits as above.
+
+* First group used Jinja2 3.1.6, Werkzeug 2.2.3, httpx 0.28.1, tomlkit 0.11.1, rich 14.0.0, packaging 25.0, tinycss2 1.2.1 and tenacity 9.1.2.
+* Final group used starlette 0.46.2, urllib3 2.4.0, itsdangerous 2.0.1, Babel 2.11.0, chardet 5.2.0 and Flask 2.2.2.
+
+Start from the repository root with the pinned Pyrefly on PATH or set CODENIB_PYREFLY to its absolute path.
+
+```bash
+export PYTHONPATH="$PWD/scripts/profiling:$PWD"
+export CODENIB_PYTHON_GRAPH_PROVIDER=pyrefly PYTHONHASHSEED=0
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=5 MKL_NUM_THREADS=5 RAYON_NUM_THREADS=4
+lab=$(mktemp -d)
+cd "$lab" || exit 1
+python -B -m joint_navigation.cross_cases study
+python -B -m joint_navigation.cross_bench study
+python -BS -m joint_navigation.cross_report study
+python -B -m joint_navigation.cross_cases fresh --fresh
+python -B -m joint_navigation.cross_bench fresh --complete
+python -BS -m joint_navigation.cross_report fresh --complete
+```
+
+The report reads only the runs directory and writes cross-summary.json. Each per-package file retains candidate counts, first and second exercise provenance, timings or ranks. The report validates both directions of each target set. To run V7 retrospectively on the first group, capture it in a fresh output directory and pass `--complete jinja2 werkzeug httpx tomlkit rich packaging tinycss2 tenacity` to cross_bench after that directory. Report this run separately. Never overwrite an independent result with a retrospective one.
