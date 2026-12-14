@@ -136,7 +136,8 @@ _DARK_SOURCE = re.compile(
 _SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 # CommonMark's HTML blocks: a line that opens one of these block tags, or holds
 # nothing but one tag after a blank line, starts raw HTML that runs to the next
-# blank line. Its indentation is layout, never an indented code block.
+# blank line. Its indentation is layout, never an indented code block. Not so
+# in a <pre>, whose indentation is its text.
 _HTML_BLOCK_TAGS = (
     "address|article|aside|base|basefont|blockquote|body|caption|center|col|"
     "colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|"
@@ -147,7 +148,11 @@ _HTML_BLOCK_TAGS = (
 _HTML_BLOCK_START = re.compile(
     rf"^ {{0,3}}</?(?:{_HTML_BLOCK_TAGS})(?:\s|/?>|$)", re.IGNORECASE
 )
-_HTML_TAG_LINE = re.compile(r"^ {0,3}</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>\s*$")
+_HTML_TAG_LINE = re.compile(
+    r"^ {0,3}</?(?!(?:pre|script|style|textarea)\b)"
+    r"[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>\s*$",
+    re.IGNORECASE,
+)
 _HTML_HEADING = re.compile(r"^\s*<h([1-6])\b[^>]*>(.*?)</h\1\s*>\s*$", re.IGNORECASE)
 _MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 

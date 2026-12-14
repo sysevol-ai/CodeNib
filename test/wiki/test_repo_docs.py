@@ -257,3 +257,10 @@ def test_an_html_header_reads_as_markdown_not_code() -> None:
         "",
         "    indented code stays code",
     ]
+
+
+def test_a_pre_block_keeps_its_indentation() -> None:
+    text = "Usage:\n\n<pre>\n    tool run\n        --fast\n</pre>\n\nAfter."
+    assert clean_markdown(text, "README.md", {}) == (
+        "Usage:\n\n    tool run\n        --fast\n\nAfter."
+    )
