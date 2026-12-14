@@ -315,9 +315,18 @@ fn first_line(text: &str) -> Option<String> {
 }
 
 /// Run a command to its end within `limit`, reading both streams as it goes.
-pub fn finish(mut command: Command, limit: Duration) -> Result<Ran, String> {
+pub fn finish(command: Command, limit: Duration) -> Result<Ran, String> {
+    finish_with_input(command, limit, Stdio::null())
+}
+
+/// [`finish`], with `input` as the command's stdin (a file sent to a host).
+pub fn finish_with_input(
+    mut command: Command,
+    limit: Duration,
+    input: Stdio,
+) -> Result<Ran, String> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -1171,7 +1180,9 @@ mod tests {
              CodeNib Wiki is ready: http://127.0.0.1:43095/repo?session=KEY\n",
         );
         for n in 0..1000 {
-            log.push_str(&format!("INFO: 127.0.0.1:{n} - \"GET /api/repos HTTP/1.1\" 200 OK\n"));
+            log.push_str(&format!(
+                "INFO: 127.0.0.1:{n} - \"GET /api/repos HTTP/1.1\" 200 OK\n"
+            ));
         }
         std::fs::write(dir.join("log"), log).expect("log");
         std::fs::write(dir.join("pid"), std::process::id().to_string()).expect("pid");

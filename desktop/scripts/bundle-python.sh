@@ -42,6 +42,15 @@ PY="$TARGET/bin/python3.12"
 "$PY" -m pip install --quiet --no-cache-dir --upgrade pip
 "$PY" -m pip install --quiet --no-cache-dir "$REPO[graph]"
 
+# The same CodeNib as a source package, which the app sends to an SSH host
+# to install or update CodeNib there: PyPI can be behind this build, and a
+# host older than the window lacks endpoints it calls. It carries the built
+# Wiki frontend (MANIFEST.in grafts web/), so the host needs no Node.
+"$PY" -m pip install --quiet --no-cache-dir --target "$WORK/build" build
+mkdir -p "$TARGET/codenib-source"
+PYTHONPATH="$WORK/build" "$PY" -m build --sdist --outdir "$TARGET/codenib-source" "$REPO" >/dev/null
+ls "$TARGET"/codenib-source/codenib-*.tar.gz
+
 # Drop what the app never runs.
 rm -rf "$TARGET"/lib/python3.12/{test,idlelib,tkinter,turtledemo,ensurepip}
 rm -rf "$TARGET"/lib/{tcl*,tk*,itcl*,thread*} "$TARGET"/share
