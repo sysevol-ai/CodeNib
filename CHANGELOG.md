@@ -102,6 +102,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Stopping a task in the Mac app or the local Wiki also ends the command its
+  agent was running, such as a test run, instead of leaving it to finish.
 - A file's history in the Mac app lists the commits that changed it however
   old they are; it looked only at the newest 200 commits of the repository.
 - The graph of a repository in several languages keeps the positions each
