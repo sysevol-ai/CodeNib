@@ -17,7 +17,10 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
 - ``you``: the person sent this follow-up message (``text``);
-- ``given``: what CodeNib sent the agent along with the request (``text``).
+- ``given``: what CodeNib sent the agent along with the request (``text``);
+- ``task``: a lead agent started, read, messaged or merged one of its tasks
+  (``text``, which names the task by its id);
+- ``lead``: the lead agent this task works for sent this message (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
 streams, so a running task can be followed live by asking for the events
@@ -41,7 +44,18 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from .model import utc_now
 
 EVENTS_FILE = "events.jsonl"
-EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
+EVENT_KINDS = (
+    "read",
+    "edit",
+    "run",
+    "text",
+    "result",
+    "error",
+    "you",
+    "given",
+    "task",
+    "lead",
+)
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
 
@@ -72,7 +86,9 @@ class EventLog:
 
     def _records(self) -> List[Dict[str, Any]]:
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            # One record a line. Not ``splitlines``: a message may hold other
+            # line breaks, such as U+2028, which JSON leaves as they are.
+            lines = self.path.read_text(encoding="utf-8").split("\n")
         except FileNotFoundError:
             return []
         records = []
@@ -233,7 +249,27 @@ _CLAUDE_EDIT = {
 }
 
 
+_LEAD_TOOL = "mcp__codenib_lead__"
+
+
+def _lead_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What a lead agent does with its tasks, each named by its id."""
+
+    task = str(data.get("task") or "").strip()
+    said = {
+        "start_task": f"Starting “{str(data.get('title') or 'a task').strip()}”",
+        "wait_for_tasks": "Waiting for its tasks",
+        "read_task": f"Reading the work of {task}",
+        "message_task": f"Telling {task}: {str(data.get('text') or '').strip()}",
+        "merge_task": f"Merging {task}",
+        "stop_task": f"Stopping {task}",
+    }.get(name)
+    return {"kind": "task", "text": said} if said else None
+
+
 def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if name.startswith(_LEAD_TOOL):
+        return _lead_tool(name[len(_LEAD_TOOL) :], data)
     if name in _CLAUDE_READ and data.get(_CLAUDE_READ[name]):
         return {"kind": "read", "path": str(data[_CLAUDE_READ[name]])}
     if name in _CLAUDE_EDIT and data.get(_CLAUDE_EDIT[name]):

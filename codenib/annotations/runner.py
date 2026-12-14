@@ -62,7 +62,7 @@ from .prompt import (
     planning_prompt,
     says_go,
 )
-from .tasks import Task, TaskStore
+from .tasks import ACTIVE, Task, TaskStore
 
 log = logging.getLogger(__name__)
 
@@ -125,7 +125,9 @@ def _fork_base(repo: Path, task: Task) -> str:
     return found.stdout.strip() if found.returncode == 0 else ""
 
 
-def _fork_note(repo: Path, parent: str, state: Optional[Path]) -> str:
+def _fork_note(
+    repo: Path, parent: str, state: Optional[Path], by_lead: bool = False
+) -> str:
     """What a forked change's agent is told about the change it builds on."""
 
     try:
@@ -134,6 +136,16 @@ def _fork_note(repo: Path, parent: str, state: Optional[Path]) -> str:
         asked = " / ".join(store.get(i).text.strip() for i in source.inputs)[:600]
     except AnnotationError:
         asked = ""
+    if asked and by_lead:
+        return (
+            "A lead agent is working on a larger request and gave you one part of "
+            "it, below. Your worktree starts from the lead's, with the work merged "
+            "so far. Other agents may be doing other parts at the same time in "
+            "worktrees of their own. Do only your part and stay out of files it "
+            "does not need; the lead reads your change and merges it. In your "
+            "answer tell the lead what you did, what you checked and anything the "
+            f"other parts must know.\n\nThe larger request: {asked}\n\n"
+        )
     files = (
         ", ".join(
             str(f.get("path") if isinstance(f, dict) else f)
@@ -381,6 +393,8 @@ def dispatch(
     model: str = "",
     effort: str = "",
     mode: str = "",
+    lead: bool = False,
+    by_lead: bool = False,
 ) -> Task:
     """Make one task of these annotations and mark them dispatched.
 
@@ -390,6 +404,9 @@ def dispatch(
     With another task queued or running, it is refused, unless ``wait``: then
     it is made ``queued`` all the same, for the caller to run when there is
     room (a local Wiki runs a few at once, each change in its own worktree).
+
+    ``lead``: a change whose agent may hand parts of it to others (``lead.py``).
+    ``by_lead``: a lead agent wrote the request, not the person.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -401,11 +418,8 @@ def dispatch(
             raise AnnotationError("a task is already running; wait for it to finish")
         annotations = [store.get(i) for i in ids]
         for annotation in annotations:
-            if annotation.author != "human" or annotation.kind not in (
-                "question",
-                "change",
-                "request",
-            ):
+            asks = annotation.kind in ("question", "change", "request")
+            if annotation.author != ("agent" if by_lead else "human") or not asks:
                 raise AnnotationError(
                     f"{annotation.id} is a {annotation.kind}; only questions and "
                     "change requests are dispatched"
@@ -433,7 +447,7 @@ def dispatch(
                 raise AnnotationError("that change's branch is gone; start a new task")
             kind = "change"
         task = tasks.create(
-            ids, kind, agent=agent, model=model, effort=effort, mode=mode
+            ids, kind, agent=agent, model=model, effort=effort, mode=mode, lead=lead
         )
         if parent:
             task = tasks.update(task.id, parent=parent)
@@ -468,6 +482,15 @@ def _near(annotation: Annotation, task: Task, inputs: Sequence[Annotation]) -> b
     )
 
 
+def asked_by_lead(store: AnnotationStore, task: Task) -> bool:
+    """Whether a lead agent wrote this task's request, not the person."""
+
+    try:
+        return store.get(task.inputs[0]).author == "agent"
+    except (AnnotationError, IndexError):
+        return False
+
+
 def route_change(
     repo: Path, annotation_id: str, *, state: Optional[Path] = None
 ) -> Optional[Task]:
@@ -486,9 +509,13 @@ def route_change(
         return None
     if annotation.status not in DISPATCHABLE:
         return None
-    for task in reversed(tasks.list()):
+    listed = tasks.list()
+    led = {t.id for t in listed if t.lead and t.status in ACTIVE}
+    for task in reversed(listed):
         if task.kind != "change" or task.status != "needs_review":
             continue
+        if task.parent in led and asked_by_lead(store, task):
+            continue  # its lead agent is about to read it
         if not task.session or task.pull_request or (task.diff or {}).get("accepted"):
             continue
         worktree = own_worktree(repo, task)
@@ -798,6 +825,8 @@ def _describe(event: Dict[str, Any], label: str) -> str:
         return f"{label} is editing {event.get('path')}"
     if kind == "run":
         return f"{label} ran {str(event.get('command') or '')[:80]}"
+    if kind == "task":
+        return f"{label} is directing its tasks"
     if kind == "text":
         first = str(event.get("text") or "").strip().splitlines()[:1]
         return f"{label}: {first[0][:100]}" if first else ""
@@ -1029,7 +1058,8 @@ def run_task(
                 context=given.text,
             )
             if task.parent and base:
-                prompt = _fork_note(repo, task.parent, state) + prompt
+                by_lead = pending[0].author == "agent"
+                prompt = _fork_note(repo, task.parent, state, by_lead) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
             command = (
@@ -1079,6 +1109,8 @@ def run_task(
             if not pending or run.error == STOPPED:
                 # A run the person stopped is not tried again.
                 break
+        if keep and task.lead:
+            _settle_lead(repo, task.id, state)
         if keep and last_error != STOPPED and _has_changes(worktree, base):
             _checks(tasks, task.id, worktree, repo, base)
         tasks.update(task.id, usage=usage, progress="Writing results back")
@@ -1170,7 +1202,12 @@ def run_task(
         if edit and shared:
             # A private clone is not needed once its diff is saved.
             _remove_worktree(repo, worktree, shared)
-        elif edit and not diff and (not results or _only_asked(store, task)):
+        elif (
+            edit
+            and not diff
+            and not _tasks_left(store, task)
+            and (not results or _only_asked(store, task))
+        ):
             # No change to review. An answered request makes its worktree anew
             # if a follow-up needs one (``start_follow_up``).
             _remove_worktree(repo, worktree, shared)
@@ -1218,11 +1255,38 @@ def run_task(
             _remove_worktree(repo, reading, shared=True)
 
 
+def _last_message_by(events: EventLog) -> str:
+    """Who wrote the newest message to a task's agent: ``you`` or ``lead``."""
+
+    for record in reversed(events._records()):
+        if record.get("kind") in ("you", "lead"):
+            return str(record["kind"])
+    return "you"
+
+
+def _settle_lead(repo: Path, task_id: str, state: Optional[Path]) -> None:
+    from .lead import settle
+
+    try:
+        settle(repo, task_id, state)
+    except Exception:  # noqa: BLE001 - tidying up must not fail the lead's run
+        log.exception("could not settle the worktree of lead %s", task_id)
+
+
+def _tasks_left(store: AnnotationStore, task: Task) -> bool:
+    """Whether a lead's tasks still work, or hold work to merge into its own."""
+
+    return task.lead and any(
+        t.parent == task.id and (t.worktree or t.status in ACTIVE)
+        for t in TaskStore(store.repo, store.state).list()
+    )
+
+
 def _only_asked(store: AnnotationStore, task: Task) -> bool:
     """Whether the task is a request whose agent decides if code changes: with
     no change made, it was a question, and leaves no worktree behind."""
 
-    if task.mode == "plan":
+    if task.mode == "plan" or _tasks_left(store, task):
         return False
     try:
         return all(store.get(i).kind == "request" for i in task.inputs)
@@ -1308,12 +1372,14 @@ def start_follow_up(
     *,
     state: Optional[Path] = None,
     shared: bool = False,
+    by: str = "you",
     go: bool = False,
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
     Only a local change whose worktree is still there, whose agent saved a
     session, and that is not running takes a message. Run ``follow_up`` next.
+    ``by`` says who wrote it: ``you``, the person, or ``lead``, a lead agent.
     ``go``: the person told the agent to carry out its plan.
     """
 
@@ -1343,7 +1409,7 @@ def start_follow_up(
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
-        EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
+        EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append(by, text=text)
         return tasks.update(
             task.id,
             status="running",
@@ -1436,7 +1502,12 @@ def follow_up(
             prompt = planning_prompt(text, may_go=worker is not None) + more
             run = turn(agent, prompt, task.session)
         else:
-            run = turn(agent, follow_up_prompt(text) + more + hint, task.session)
+            by_lead = _last_message_by(events) == "lead"
+            run = turn(
+                agent,
+                follow_up_prompt(text, by_lead=by_lead) + more + hint,
+                task.session,
+            )
         if task.planning and not command and says_go(run.text) and not run.error:
             emit.drop(run.text)
             if worker is None:
@@ -1453,6 +1524,8 @@ def follow_up(
             run.usage = add_usage(judged.usage, run.usage)
             run.session = run.session or judged.session
         _record_end(emit, run)
+        if task.lead:
+            _settle_lead(repo, task.id, state)
         if run.error != STOPPED and _has_changes(worktree, base):
             _checks(tasks, task.id, worktree, repo, base)
         tasks.update(task.id, progress="Looking at the change")
@@ -1843,21 +1916,29 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             found.pop("ranges", None)
             diff.update(found)
         tasks.update(parent.id, diff=diff)
-        changes = _close_change(repo, task, "applied", state)
-        if _git_run(repo, "branch", "-D", branch).returncode == 0:
-            changes["branch"] = ""
-        return tasks.update(
-            task.id,
-            status="done",
-            finished=utc_now(),
-            diff={
-                **task.diff,
-                "accepted": every,
-                "rejected": [],
-                "merged_into": branch_name(parent.id),
-            },
-            **changes,
-        )
+        return close_merged_fork(repo, task, parent, every, state)
+
+
+def close_merged_fork(
+    repo: Path, task: Task, parent: Task, hunks: List[str], state: Optional[Path]
+) -> Task:
+    """Finish a fork whose branch is merged into its parent's worktree."""
+
+    changes = _close_change(repo, task, "applied", state)
+    if _git_run(repo, "branch", "-D", branch_name(task.id)).returncode == 0:
+        changes["branch"] = ""
+    return TaskStore(repo, state).update(
+        task.id,
+        status="done",
+        finished=utc_now(),
+        diff={
+            **task.diff,
+            "accepted": hunks,
+            "rejected": [],
+            "merged_into": branch_name(parent.id),
+        },
+        **changes,
+    )
 
 
 def _merge_into_empty(

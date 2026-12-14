@@ -35,6 +35,8 @@ TASK_STATUSES = (
     "failed",
 )
 TASK_KINDS = ("question", "change")
+#: A task that has an agent at work, or waits for one.
+ACTIVE = ("queued", "running")
 
 
 @dataclass
@@ -53,6 +55,9 @@ class Task:
     mode: str = ""
     #: The person told the agent to carry out its plan.
     approved: bool = False
+    #: The change's agent may hand parts of the work to tasks of its own (see
+    #: ``lead.py``), in either mode, though not while it plans.
+    lead: bool = False
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -93,6 +98,8 @@ class Task:
 
     @classmethod
     def from_json(cls, data: Dict[str, Any]) -> "Task":
+        if data.get("mode") == "lead":  # written while this was a mode
+            data = {**data, "mode": "", "lead": True}
         if "approved" not in data and (data.get("diff") or {}).get("files"):
             data = {**data, "approved": True}  # any message used to be a go-ahead
         known = {name for name in cls.__dataclass_fields__}
@@ -161,6 +168,7 @@ class TaskStore:
         model: str = "",
         effort: str = "",
         mode: str = "",
+        lead: bool = False,
     ) -> Task:
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
@@ -172,6 +180,7 @@ class TaskStore:
             model=model,
             effort=effort,
             mode=mode if kind == "change" else "",
+            lead=lead and kind == "change",
             created=utc_now(),
         )
         return self.save(task)

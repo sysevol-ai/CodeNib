@@ -83,7 +83,7 @@ Standing notes come from the people who maintain this code. Never contradict \
 them; if a request conflicts with one, say so instead of doing it."""
 
 _FOLLOW_UP = """\
-The person you are working for sent you another message. You are in the same \
+{who} sent you another message. You are in the same \
 worktree, with your change so far, if any. If it is a question, answer it \
 from the code and edit nothing. If it asks for a change, make it, and check \
 it as before by running the tests that cover it; keep it as small as the \
@@ -124,11 +124,17 @@ are not sure they mean this, they do not: say what you would need to know.
 """
 
 
-def follow_up_prompt(message: str, go: bool = False) -> str:
+def follow_up_prompt(message: str, go: bool = False, by_lead: bool = False) -> str:
     """The prompt that continues a change's session with the person's message;
-    with ``go``, one its agent took as the go-ahead for its plan."""
+    with ``go``, one its agent took as the go-ahead for its plan. With
+    ``by_lead``, the lead agent that gave it the work wrote the message."""
 
-    prompt = _FOLLOW_UP.format(message=message.strip())
+    who = (
+        "The lead agent that gave you this part of its work read what you did and"
+        if by_lead
+        else "The person you are working for"
+    )
+    prompt = _FOLLOW_UP.format(who=who, message=message.strip())
     if go:
         prompt = (
             "You took this message as the go-ahead for your plan: carry the plan "

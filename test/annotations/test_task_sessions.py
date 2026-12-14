@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
-from codenib.annotations.agents import ClaudeCode, Codex
+from codenib.annotations.agents import ClaudeCode, Codex, parse_claude_stream
 from codenib.annotations.events import (
     EVENTS_FILE,
     EventLog,
@@ -34,7 +34,8 @@ from codenib.annotations.runner import (
 PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
-FAKE_CLAUDE = textwrap.dedent("""
+FAKE_CLAUDE = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -85,10 +86,12 @@ FAKE_CLAUDE = textwrap.dedent("""
              "input": structured})
         result["structured_output"] = structured
     emit(result)
-    """)
+    """
+)
 
 # Codex's ``exec --json`` events, canned.
-FAKE_CODEX = textwrap.dedent("""
+FAKE_CODEX = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -125,7 +128,8 @@ FAKE_CODEX = textwrap.dedent("""
     emit({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}})
     out = Path(argv[argv.index("--output-last-message") + 1])
     out.write_text(final)
-    """)
+    """
+)
 
 
 def _launcher(tmp_path: Path, name: str, source: str) -> Path:
@@ -503,3 +507,27 @@ def test_task_steps_are_searched_by_every_word(tmp_path: Path) -> None:
     assert "Session pool" in hits[0]["snippet"]
     assert search_logs({"A": old, "B": new}, "pool hooks") == []
     assert search_logs({"A": old}, "  ") == []
+
+
+def test_tokens_are_those_of_one_run_not_of_the_session_so_far():
+    record = {
+        "type": "result",
+        "subtype": "success",
+        "result": "ok",
+        "total_cost_usd": 0.5,
+        "usage": {"input_tokens": 6, "output_tokens": 5},
+        "modelUsage": {
+            "opus": {"inputTokens": 10, "cacheReadInputTokens": 90, "outputTokens": 7},
+            "haiku": {
+                "inputTokens": 1,
+                "cacheCreationInputTokens": 2,
+                "outputTokens": 3,
+            },
+        },
+    }
+
+    run = parse_claude_stream(json.dumps(record))
+
+    # ``modelUsage`` counts from the session's start, so a run that continues
+    # one would add the earlier runs again.
+    assert (run.usage["input_tokens"], run.usage["output_tokens"]) == (6, 5)

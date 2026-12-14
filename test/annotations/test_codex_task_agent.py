@@ -204,6 +204,13 @@ def test_a_plan_first_turn_only_reads(fake_codex: Path, tmp_path: Path):
     system = claude[claude.index("--append-system-prompt") + 1]
     assert system.startswith("Be brief.") and agents.PLAN_FIRST in system
     assert agent_for("claude-code", plan=True).plan is True
+    # One that will lead others plans without their tools.
+    link = agents.LeadLink("http://localhost/lead", "key")
+    lead = agent_for("claude-code", plan=True, lead=link)
+    argv = lead._argv(system="", schema=None, edit=True)
+    assert "--mcp-config" not in argv and not lead._extra_env()
+    assert agents.PLAN_LEAD in argv[argv.index("--append-system-prompt") + 1]
+    assert lead.timeout == agents.DEFAULT_TIMEOUT_SECONDS
 
     agent_for("codex", plan=True).run(
         "Clearer error",

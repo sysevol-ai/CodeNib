@@ -21,7 +21,7 @@ import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
 import { TaskList } from "./TaskList";
-import { Checks, StepList, useTaskEvents } from "./TaskPane";
+import { Checks, LedTasks, StepList, tasksAtWork, useTaskEvents } from "./TaskPane";
 import { useComposerMenu } from "./ComposerMenu";
 import { PATH_TYPE } from "./RepoFiles";
 import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
@@ -91,6 +91,9 @@ export function AgentPanel({ repo }: { repo: string }) {
   const [pending, setPending] = useState<string | null>(null);
   /** Typed while the agent works: sent when it is done. */
   const [waiting, setWaiting] = useState("");
+  /** The conversation the waiting message was written in: it is not sent in
+   *  another one the person opened meanwhile. */
+  const waitingIn = useRef<string | null>(null);
   /** The file the agent was last told the person is looking at. */
   const told = useRef("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -174,14 +177,17 @@ export function AgentPanel({ repo }: { repo: string }) {
     const words = text.trim();
     if (!words || busy) return;
     setText("");
-    if (running) setWaiting((was) => (was ? `${was}\n\n${words}` : words));
-    else void send(words);
+    if (running) {
+      waitingIn.current = talk;
+      setWaiting((was) => (was ? `${was}\n\n${words}` : words));
+    } else void send(words);
   };
   useEffect(() => {
-    if (!waiting || running || busy || task?.error === "stopped by you") return;
+    if (!waiting || waitingIn.current !== talk) return;
+    if (running || busy || task?.error === "stopped by you") return;
     setWaiting("");
     void send(waiting);
-  }, [waiting, running, busy, task?.error, send]);
+  }, [waiting, talk, running, busy, task?.error, send]);
   const carryOut = async () => {
     setBusy(true);
     setPending(GO_AHEAD.text);
@@ -273,7 +279,7 @@ export function AgentPanel({ repo }: { repo: string }) {
             since={task.started}
             lead={
               first && (
-                <li className="tp-say" data-kind="you">
+                <li className="tp-say" data-kind={first.author === "agent" ? "lead" : "you"}>
                   {(first.on.path || opening.about) && (
                     <span className="ag-about mono">
                       {first.on.path
@@ -281,6 +287,7 @@ export function AgentPanel({ repo }: { repo: string }) {
                         : opening.about}
                     </span>
                   )}
+                  {first.author === "agent" && <span className="tp-say-who">Lead agent</span>}
                   <p className="tp-say-text">{opening.words}</p>
                 </li>
               )
@@ -288,6 +295,7 @@ export function AgentPanel({ repo }: { repo: string }) {
             onPage={(page) => go({ kind: "page", repo, page })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
+          <LedTasks repo={repo} task={task} onOpen={(id) => talkTo(repo, id)} />
         </div>
       ) : (
         <div className="ag-log ag-start" onClick={openNamed}>
@@ -443,7 +451,13 @@ export function AgentPanel({ repo }: { repo: string }) {
             </>
           )}
           {running && task?.kind === "change" && !text.trim() ? (
-            <button type="button" className="ag-send" aria-label="Stop" title="Stop (Esc)" onClick={stop}>
+            <button
+              type="button"
+              className="ag-send"
+              aria-label="Stop"
+              title={tasksAtWork(task, notes) ? "Stop only the lead agent (Esc); its tasks go on" : "Stop (Esc)"}
+              onClick={stop}
+            >
               <Square />
             </button>
           ) : (

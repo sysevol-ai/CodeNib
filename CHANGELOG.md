@@ -34,6 +34,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   parent session, instead of a second record under the parent's id. A
   subagent's requests are quoted as the lead agent's, not the developer's.
   Indexes built before are rebuilt once.
+- A task in the Mac app can run with *Orchestrator* on: Claude Code decides
+  whether to hand parts of the request to other agents, each in a worktree of
+  its own, reads and tests what they did, sends work back, and merges it into
+  one change to review. With *Plan first*, it starts them only once told to
+  carry out its plan.
 - The Mac app shows why code is the way it is: a file's *History* lists the
   past agent sessions that discussed it, with the exchanges that name it
   quoted, and the recent commits that changed it, marking lines later commits
@@ -102,6 +107,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A task's agent no longer finds the key of the local Wiki's own routes in its
+  environment, where a command it ran could have read it.
 - Stopping a task in the Mac app or the local Wiki also ends the command its
   agent was running, such as a test run, instead of leaving it to finish.
 - A file's history in the Mac app lists the commits that changed it however

@@ -576,7 +576,7 @@ def test_two_launches_at_once_cannot_both_find_the_repository_idle(monkeypatch):
         pass
     try:
         assert routes._launch(space, "B", None) is False
-        assert [t for t, _ in routes._waiting[routes._line(space)]] == ["B"]
+        assert [item[0] for item in routes._waiting[routes._line(space)]] == ["B"]
     finally:
         held.set()
         first.join(5)

@@ -3,20 +3,25 @@ import {
   EFFORTS,
   MODELS,
   MODES,
+  canLead,
   setTaskEffort,
+  setTaskLead,
   setTaskMode,
   setTaskModel,
   useTaskEffort,
+  useTaskLead,
   useTaskMode,
   useTaskModel,
 } from "@/lib/taskModel";
 
 /** Which model the agent runs the task on, how hard it thinks and, for a
- *  change, whether it plans first: beside the agent's name. */
+ *  change, whether it plans first and may hand work to other agents: beside
+ *  the agent's name. */
 export function ModelPick({ agent, change = false }: { agent: WriterId; change?: boolean }) {
   const model = useTaskModel(agent);
   const effort = useTaskEffort(agent);
   const mode = useTaskMode();
+  const lead = useTaskLead(agent);
   const models = MODELS[agent] ?? [];
   const efforts = EFFORTS[agent] ?? [];
   return (
@@ -65,6 +70,22 @@ export function ModelPick({ agent, change = false }: { agent: WriterId; change?:
             </option>
           ))}
         </select>
+      )}
+      {change && canLead(agent) && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={lead}
+          className="model-pick model-switch"
+          title={
+            "The agent decides whether to hand parts of the work to other agents, each in a worktree of its own. " +
+            "It reads what they did and merges it, and you review one change. Every agent it starts costs extra."
+          }
+          onClick={() => setTaskLead(!lead)}
+        >
+          <span className="model-switch-dot" aria-hidden="true" />
+          Orchestrator
+        </button>
       )}
     </span>
   );

@@ -25,6 +25,10 @@ request), reject it, or drop the worktree of a change they parked. While it
 waits they can send the agent follow-up messages, and the task's events say
 what the agent read, edited and ran. Merging, pushing, follow-ups and
 worktrees are local only.
+
+A local change sent with ``lead`` may start and merge tasks of its own. Its
+agent's tools call ``POST .../tasks/{id}/lead`` with a key made for that one
+task (``X-CodeNib-Lead``), which opens no other route.
 """
 
 from __future__ import annotations
@@ -43,12 +47,20 @@ import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from ..annotations import AnnotationError, AnnotationStore, TaskStore
-from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
+from ..annotations.agents import (
+    AGENTS,
+    EFFORTS,
+    STOPPED,
+    LeadLink,
+    agent_for,
+    detect_agents,
+)
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.edits import (
     apply_edit,
@@ -58,6 +70,7 @@ from ..annotations.edits import (
     save_page,
 )
 from ..annotations.events import EVENTS_FILE, EventLog, search_logs
+from ..annotations.lead import LeadDesk, asked_by_lead, children
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.runner import (
@@ -79,13 +92,14 @@ from ..annotations.runner import (
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
-from ..annotations.tasks import Task
+from ..annotations.tasks import ACTIVE, Task
 from ..wiki.repo_docs import is_doc_id
 from .tokens import TOKEN_ENV
 
 log = logging.getLogger(__name__)
 
 HEADER = "x-codenib-session"
+LEAD_HEADER = "x-codenib-lead"
 HOSTED_ENV = "CODENIB_HOSTED_ANNOTATIONS"
 VISITOR_HEADER = "x-codenib-visitor"
 _VISITOR = re.compile(r"\A[A-Za-z0-9_-]{32,128}\Z")
@@ -139,6 +153,8 @@ _access: Optional[RepoAccess] = None
 #: repository (a task it does not hold was cut off by a restart).
 _running: set = set()
 _running_lock = threading.Lock()
+#: Leads the person stopped: what their agent still asks for is refused.
+_halted: set = set()
 #: Per repository (see ``_line``), how many tasks run now, each on a thread.
 _busy: Dict[str, int] = {}
 #: Per repository, the tasks waiting for a free place, oldest first.
@@ -209,18 +225,22 @@ def _authorize(request: Request) -> None:
     token = os.environ.get(TOKEN_ENV, "").strip()
     if not token or _access is None:
         raise HTTPException(status_code=404, detail="Not Found")
-    host = request.headers.get("host", "")
-    hostname = (
-        host.rsplit(":", 1)[0] if not host.startswith("[") else host[1:].split("]")[0]
-    )
-    if hostname not in _LOOPBACK:
-        raise HTTPException(status_code=403, detail="Annotations are local only")
+    _loopback_only(request)
     supplied = request.headers.get(HEADER, "")
     if not hmac.compare_digest(supplied.encode(), token.encode()):
         raise HTTPException(
             status_code=403,
             detail="Open the Wiki from the link `codenib wiki` printed to annotate it",
         )
+
+
+def _loopback_only(request: Request) -> None:
+    host = request.headers.get("host", "")
+    hostname = (
+        host.rsplit(":", 1)[0] if not host.startswith("[") else host[1:].split("]")[0]
+    )
+    if hostname not in _LOOPBACK:
+        raise HTTPException(status_code=403, detail="Annotations are local only")
 
 
 def _repo(repo_id: str) -> tuple:
@@ -297,11 +317,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
             continue
         if local and task.status == "queued":
             try:
-                _launch(
-                    space,
-                    task.id,
-                    _agent_of(task),
-                )
+                _launch(space, task.id, _agent_of(space, task))
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
                 log.exception("could not restart waiting task %s", task.id)
@@ -313,7 +329,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 _start(
                     space,
                     task.id,
-                    _agent_of(task),
+                    _agent_of(space, task),
                     message=RESUME_MESSAGE,
                 )
                 continue
@@ -352,6 +368,8 @@ class TaskIn(BaseModel):
     effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
     # "plan": a change's agent plans first and edits only once told to.
     mode: Literal["", "plan"] = ""
+    # The change's agent may hand parts of the work to tasks of its own.
+    lead: bool = False
     # A change request near an open change joins it unless this is set.
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
@@ -370,6 +388,14 @@ def _hosted_agents() -> List[Dict[str, Any]]:
     ]
 
 
+def _task_json(store: AnnotationStore, task: Task) -> Dict[str, Any]:
+    data = task.to_json()
+    if task.parent and asked_by_lead(store, task):
+        # A fork the person made of a lead's change is theirs, not the lead's.
+        data["by_lead"] = True
+    return data
+
+
 def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     repo = space.repo
     _recover(repo, space.state, space)
@@ -382,9 +408,13 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     active = tasks.active()
     if active is not None and active not in shown:
         shown.append(active)
+    # A lead's view counts and stops its tasks: they come with it, however
+    # many tasks were made since.
+    leads, listed = {t.id for t in shown if t.lead}, {t.id for t in shown}
+    shown += [t for t in recent if t.parent in leads and t.id not in listed]
     return {
         "annotations": [a.to_json() for a in annotations],
-        "tasks": [t.to_json() for t in shown],
+        "tasks": [_task_json(store, t) for t in shown],
         "agents": _hosted_agents() if space.hosted else detect_agents(),
         "kinds": list(HUMAN_KINDS),
         "mode": "hosted" if space.hosted else "local",
@@ -608,50 +638,164 @@ def _pages_citing(
     return find
 
 
-def _line(space: Space) -> str:
-    """The queue a task waits in: one per repository (and hosted visitor)."""
-
-    return f"{space.repo}\0{space.state or ''}"
+def _leads(agent: Any) -> bool:
+    return getattr(agent, "lead", None) is not None
 
 
-def _capacity(space: Space) -> int:
+def _line(space: Space, lead: bool = False) -> str:
+    """The queue a task waits in: one per repository (and hosted visitor).
+
+    Leads have one of their own. A lead waits for its tasks, so leads that
+    filled every place would leave none for the tasks they wait for.
+    """
+
+    return f"{space.repo}\0{space.state or ''}" + ("\0lead" if lead else "")
+
+
+def _capacity(space: Space, lead: bool = False) -> int:
     """How many tasks of one repository run at once.
 
     Each change has a worktree of its own, so a local Wiki runs several, as a
     person runs several agents in several worktrees (``CODENIB_TASK_PARALLEL``,
-    3 by default). A hosted visitor's run one at a time.
+    3 by default), and two leads beside them (``CODENIB_LEAD_PARALLEL``). A
+    hosted visitor's run one at a time.
     """
 
     if space.hosted:
         return 1
+    name, usual = ("CODENIB_LEAD_PARALLEL", 2) if lead else ("CODENIB_TASK_PARALLEL", 3)
     try:
-        return max(1, int(os.environ.get("CODENIB_TASK_PARALLEL", "") or 3))
+        return max(1, int(os.environ.get(name, "") or usual))
     except ValueError:
-        return 3
+        return usual
 
 
-def _full(space: Space) -> bool:
-    return _busy.get(_line(space), 0) >= _capacity(space)
+def _full(space: Space, lead: bool = False) -> bool:
+    return _busy.get(_line(space, lead), 0) >= _capacity(space, lead)
 
 
-def _launch(space: Space, task_id: str, agent: Any) -> bool:
-    """Run a queued task now, or once a task of its repository ends.
+def _launch(
+    space: Space, task_id: str, agent: Any, message: Optional[str] = None
+) -> bool:
+    """Run a queued task now, or once a task of its repository ends; with
+    ``message``, one already marked running goes on with it instead.
 
     True when it started now.
     """
 
-    line = _line(space)
+    lead = _leads(agent)
+    line = _line(space, lead)
     with _running_lock:
-        if _full(space):
+        if _full(space, lead):
             _running.add(task_id)
-            _waiting.setdefault(line, []).append((task_id, agent))
+            _waiting.setdefault(line, []).append((task_id, agent, message))
             return False
         # Take the slot with the check, so two requests at once cannot both
         # find the repository idle and both start.
         _running.add(task_id)
         _busy[line] = _busy.get(line, 0) + 1
-    _start(space, task_id, agent, reserved=True)
+    _start(space, task_id, agent, message, reserved=True)
     return True
+
+
+def _lead_key(repo_id: str, task_id: str) -> str:
+    """The key of one lead's tools: good for its own route and no other."""
+
+    token = os.environ.get(TOKEN_ENV, "").strip()
+    return hmac.new(
+        token.encode(), f"lead\0{repo_id}\0{task_id}".encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def _agent_of(space: Space, task: Task) -> Any:
+    """The agent a stored task runs with: one that only reads while its plan
+    waits for a go-ahead, and with a lead's tools when it leads."""
+
+    link = None
+    base = os.environ.get("CODENIB_API_BASE", "").strip().rstrip("/")
+    if task.lead and not space.hosted:
+        if not base:
+            raise AnnotationError("a lead needs the Wiki that `codenib wiki` starts")
+        link = LeadLink(
+            f"{base}/api/repos/{quote(space.repo_id, safe='')}/tasks/{task.id}/lead",
+            _lead_key(space.repo_id, task.id),
+        )
+    return agent_for(task.agent, task.model, task.effort, plan=task.planning, lead=link)
+
+
+def _stop(space: Space, task: Task) -> bool:
+    """Stop a task's agent, or take the task out of the queue it waits in."""
+
+    with _running_lock:
+        for waiting in _waiting.values():
+            held = [item for item in waiting if item[0] == task.id]
+            if held:
+                waiting[:] = [item for item in waiting if item[0] != task.id]
+                break
+        else:
+            held = []
+    if not held:
+        return stop_task(space.repo, task.id, space.state)
+    try:
+        _leave_queue(space, task, went_on=held[0][2] is not None)
+    finally:
+        # Held until its state is stored: ``_recover`` takes a waiting task
+        # that nobody holds for one a restart cut off, and starts it.
+        with _running_lock:
+            _running.discard(task.id)
+    return True
+
+
+def _leave_queue(space: Space, task: Task, went_on: bool) -> None:
+    """Store what a task taken out of the queue is now."""
+
+    tasks = TaskStore(space.repo, space.state)
+    if went_on:
+        # It waited with a message for its agent: it is what it was before
+        # that message, with its change or its answer.
+        if task.diff.get("files"):
+            status = "needs_review"
+        else:
+            status = "done" if task.results else "failed"
+        tasks.update(
+            task.id,
+            status=status,
+            error="" if status == "done" else STOPPED,
+            progress="",
+        )
+        return
+    tasks.update(task.id, status="failed", error=STOPPED, progress="")
+    store = AnnotationStore(space.repo, space.state)
+    for annotation_id in task.inputs:
+        try:
+            store.update(annotation_id, status="failed")
+        except AnnotationError:
+            continue
+
+
+#: How long a stopped lead's tasks are told to stop. One between its queue and
+#: its agent's first moment cannot be stopped yet.
+STOP_SECONDS = 60.0
+
+
+def _stop_tasks_of(space: Space, lead_id: str) -> None:
+    """Stop what a lead started, until none of it works or the lead goes on."""
+
+    def work() -> None:
+        tasks = TaskStore(space.repo, space.state)
+        until = time.monotonic() + STOP_SECONDS
+        while time.monotonic() < until and lead_id in _halted:
+            # A task the lead was starting is stored and held by now, or refused.
+            with _recover_lock:
+                left = [t for t in children(tasks, lead_id) if t.status in ACTIVE]
+            if not left:
+                return
+            # Those that wait first, or they take the place of one that stops.
+            for task in sorted(left, key=lambda t: t.created, reverse=True):
+                _stop(space, task)
+            time.sleep(0.2)
+
+    threading.Thread(target=work, name=f"codenib-stop-{lead_id}", daemon=True).start()
 
 
 def _start(
@@ -670,7 +814,7 @@ def _start(
     assert _access is not None
     access = _access
     repo, repo_id = space.repo, space.repo_id
-    line = _line(space)
+    line = _line(space, _leads(agent))
 
     def work() -> None:
         if not space.hosted:
@@ -689,7 +833,11 @@ def _start(
                     pages_citing=_pages_citing(repo_id),
                     state=space.state,
                     # A restart's own words never tell an agent to start.
-                    worker=None if message == RESUME_MESSAGE else _agent_of,
+                    worker=(
+                        None
+                        if message == RESUME_MESSAGE
+                        else lambda task: _agent_of(space, task)
+                    ),
                 )
                 return
             run_task(
@@ -722,6 +870,7 @@ def _start(
             if following is not None:
                 _start(space, *following, reserved=True)
 
+    _halted.discard(task_id)
     with _running_lock:
         _running.add(task_id)
         if not reserved:
@@ -782,6 +931,11 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise HTTPException(
             status_code=400, detail=f"No adapter for {body.agent!r} yet"
         )
+    if body.lead and (space.hosted or body.agent != "claude-code"):
+        raise HTTPException(
+            status_code=422,
+            detail="Only Claude Code on your machine can lead other agents for now",
+        )
     if body.effort and body.effort not in EFFORTS.get(body.agent, ()):
         raise HTTPException(
             status_code=422, detail=f"{body.agent} takes no effort {body.effort!r}"
@@ -807,13 +961,14 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             model="" if space.hosted else body.model,
             effort="" if space.hosted else body.effort,
             mode="" if space.hosted else body.mode,
+            lead=body.lead,
         )
         if space.hosted:
             with _running_lock:
                 _hosted_runs.append(time.monotonic())
             _start(space, task.id, agent)
         else:
-            _launch(space, task.id, _agent_of(task))
+            _launch(space, task.id, _agent_of(space, task))
         return task.to_json()
 
     try:
@@ -822,13 +977,6 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         if agent is not None:
             agent.forget_key()
         raise _fail(exc) from exc
-
-
-def _agent_of(task: Task) -> Any:
-    """The agent a stored task runs with: one that only reads while its plan
-    waits for a go-ahead."""
-
-    return agent_for(task.agent, task.model, task.effort, plan=task.planning)
 
 
 def _route(space: Space, body: TaskIn) -> Optional[dict]:
@@ -840,15 +988,16 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
         or body.separate
         or body.parent
         or body.mode
+        or body.lead
         or len(body.annotations) != 1
     ):
         return None
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:
         return None
-    agent = _agent_of(target)
+    agent = _agent_of(space, target)
     with _running_lock:
-        if _full(space):
+        if _full(space, _leads(agent)):
             return None
         _running.add(target.id)
     message = attach_change(
@@ -1163,7 +1312,7 @@ async def send_task_message(
         _recover(space.repo, space.state, space)
         # 404 when there is no such task.
         task = TaskStore(space.repo, space.state).get(task_id)
-        agent = _agent_of(replace(task, approved=task.approved or body.go))
+        agent = _agent_of(space, replace(task, approved=task.approved or body.go))
         # Counted as running before it is marked so, or a concurrent
         # ``_recover`` would take it for one a restart cut off.
         with _running_lock:
@@ -1186,15 +1335,83 @@ async def send_task_message(
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/stop")
-async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
-    """Stop the agent working on a change, as Esc does in a terminal."""
+async def stop_task_run(
+    repo_id: str, task_id: str, request: Request, everything: bool = False
+) -> dict:
+    """Stop the agent working on a change, as Esc does in a terminal.
+
+    The tasks a lead started go on without it, unless ``everything`` stops
+    them too, also when the lead itself has ended.
+    """
 
     space = await _space(request, repo_id)
+
+    def stop() -> bool:
+        tasks = TaskStore(space.repo, space.state)
+        task = tasks.get(task_id)
+        if not task.lead:
+            return _stop(space, task)
+        left = everything and any(t.status in ACTIVE for t in children(tasks, task.id))
+        if task.status not in ACTIVE and not left:
+            return False
+        _halted.add(task.id)
+        stopped = task.status in ACTIVE and _stop(space, task)
+        if everything:
+            _stop_tasks_of(space, task.id)
+        return stopped or left
+
     try:
-        stopped = await asyncio.to_thread(stop_task, space.repo, task_id, space.state)
+        stopped = await asyncio.to_thread(stop)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"stopped": stopped}
+
+
+class LeadCall(BaseModel):
+    tool: str = Field(min_length=1, max_length=40)
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/lead")
+async def lead_call(
+    repo_id: str, task_id: str, body: LeadCall, request: Request
+) -> dict:
+    """One tool call of a lead agent, made by its ``lead_server.py``."""
+
+    if not enabled() or _access is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    _loopback_only(request)
+    supplied = request.headers.get(LEAD_HEADER, "")
+    if not hmac.compare_digest(supplied.encode(), _lead_key(repo_id, task_id).encode()):
+        raise HTTPException(status_code=403, detail="Not this task's key")
+    repo, name = await asyncio.to_thread(_repo, repo_id)
+    space = Space(repo_id, repo, name)
+    desk = LeadDesk(
+        space.repo,
+        task_id,
+        launch=lambda task: _launch(space, task.id, _agent_of(space, task)),
+        resume=lambda task, text: _launch(
+            space, task.id, _agent_of(space, task), message=text
+        ),
+        stop=lambda task: _stop(space, task),
+    )
+
+    def carry_out() -> dict:
+        if task_id in _halted:
+            raise AnnotationError("the person stopped this work")
+        if body.tool not in ("start_task", "message_task"):
+            return desk.call(body.tool, body.arguments)
+        # Between being stored and being held here, a task looks like one a
+        # restart cut off; ``_recover`` would start it a second time.
+        with _recover_lock:
+            if task_id in _halted:
+                raise AnnotationError("the person stopped this work")
+            return desk.call(body.tool, body.arguments)
+
+    try:
+        return await asyncio.to_thread(carry_out)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")

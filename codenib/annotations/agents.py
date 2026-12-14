@@ -73,6 +73,77 @@ PLAN_FIRST = (
 )
 
 
+#: Added to a plan whose agent will lead others once told to go ahead.
+PLAN_LEAD = (
+    "Once told to go ahead you may hand parts of the work to other agents, each "
+    "in a git worktree of its own, and merge what they did. Say in the plan which "
+    "parts you would hand out, if any, and which you would do yourself."
+)
+
+#: Added to the instructions of a change whose agent leads others.
+LEAD = """\
+You lead this work: you may hand parts of it to other agents with the \
+codenib_lead tools. Each task you start runs in its own git worktree, made \
+from yours, and changes nothing in yours until you merge it.
+
+- Decide first whether to split at all. Do a small or tightly coupled request \
+yourself. Split when parts are independent, when one part can be checked \
+before the next builds on it, or when a second agent should review the work.
+- Start tasks together only when they touch different files. Start a task that \
+builds on another after you merged that one.
+- The agents do not see this conversation. Put everything they need in the \
+instructions, including names and signatures two parts must agree on.
+- Wait with wait_for_tasks. Read a task's answer, tests and diff before you \
+merge it. Send it back with message_task when it is wrong or unfinished.
+- Once everything is merged, check the whole in your worktree: run the tests, \
+and look for parts that merged cleanly but do not fit together.
+- Before you end, every task must be merged, stopped or explained. The person \
+reviews one change, yours. In your answer say what each task did and what \
+you left out.
+- If you were cut off and start again, call list_tasks first."""
+
+#: The longest a lead may run (``CODENIB_LEAD_TIMEOUT_SECONDS``): most of it
+#: is spent waiting for its tasks.
+LEAD_TIMEOUT_SECONDS = 4 * 3600.0
+
+
+@dataclass(frozen=True)
+class LeadLink:
+    """Where a lead's tools reach the Wiki, and the key for this lead alone."""
+
+    url: str
+    token: str
+
+    def config(self) -> str:
+        """``--mcp-config`` JSON that starts ``lead_server.py``.
+
+        The key is named, not written: a command line is readable by every
+        process on the machine. Claude Code fills it in from its environment.
+        """
+
+        import sys
+
+        server = {
+            "type": "stdio",
+            "command": sys.executable,
+            "args": ["-I", str(Path(__file__).with_name("lead_server.py"))],
+            "env": {
+                "CODENIB_LEAD_URL": self.url,
+                "CODENIB_LEAD_TOKEN": "${CODENIB_LEAD_TOKEN}",
+            },
+        }
+        return json.dumps(
+            {"mcpServers": {"codenib_lead": server}}, separators=(",", ":")
+        )
+
+
+def lead_timeout() -> float:
+    try:
+        return max(60.0, float(os.environ.get("CODENIB_LEAD_TIMEOUT_SECONDS", "")))
+    except ValueError:
+        return LEAD_TIMEOUT_SECONDS
+
+
 def task_permission_mode() -> str:
     explicit = os.environ.get("CODENIB_TASK_PERMISSION_MODE", "").strip()
     return explicit or ("auto" if task_shell() else "acceptEdits")
@@ -173,7 +244,15 @@ def _end(process: "subprocess.Popen[str]") -> None:
 
 
 DEFAULT_TIMEOUT_SECONDS = 900.0
-_SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
+#: Kept from an agent: the person's GitHub credentials, and the key of the
+#: local Wiki's own routes (``web.tokens.TOKEN_ENV``), which would let it act
+#: there as the person does.
+_SECRET_ENV = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "CODENIB_LOCAL_SESSION_TOKEN",
+)
 
 
 @dataclass
@@ -278,6 +357,9 @@ def _from_result(result: Dict[str, Any]) -> AgentRun:
             "cache_read_input_tokens",
         )
     )
+    # This run's own tokens. ``modelUsage`` counts from the session's start:
+    # added up over the runs of a session that goes on, it would count the
+    # earlier ones again.
     summary = {
         "input_tokens": tokens_in,
         "output_tokens": int(usage.get("output_tokens") or 0),
@@ -556,6 +638,7 @@ class ClaudeCode(_ProcessAgent):
         model: Optional[str] = None,
         effort: Optional[str] = None,
         plan: bool = False,
+        lead: Optional[LeadLink] = None,
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ):
@@ -563,6 +646,7 @@ class ClaudeCode(_ProcessAgent):
         self.model = model
         self.effort = effort
         self.plan = plan
+        self.lead = lead
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
 
@@ -572,7 +656,15 @@ class ClaudeCode(_ProcessAgent):
         if self.plan:
             # Plan first: this turn may only read; the plan is its answer.
             edit = False
-            system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
+            more = [PLAN_FIRST, PLAN_LEAD] if self.lead else [PLAN_FIRST]
+        elif edit:
+            more = [LEAD] if self.lead else []
+        else:
+            more = []
+        system = "\n\n".join(part for part in (system, *more) if part)
+        tools = READ_TOOLS
+        if edit:
+            tools = CODE_TOOLS if task_shell() else EDIT_TOOLS
         # stream-json needs --verbose with -p; the final ``result`` record
         # still carries ``structured_output`` when --json-schema is given.
         argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
@@ -581,7 +673,7 @@ class ClaudeCode(_ProcessAgent):
         argv += [
             "--restricted",
             "--tools",
-            (CODE_TOOLS if task_shell() else EDIT_TOOLS) if edit else READ_TOOLS,
+            tools,
             "--strict-mcp-config",
             "--permission-prompts",
             "none",
@@ -589,6 +681,9 @@ class ClaudeCode(_ProcessAgent):
             system,
         ]
         if edit:
+            if self.lead:
+                argv += ["--mcp-config", self.lead.config()]
+                argv += ["--allowedTools", "mcp__codenib_lead"]
             argv += ["--permission-mode", task_permission_mode()]
             settings = work_hooks_settings()
             if settings:
@@ -600,6 +695,17 @@ class ClaudeCode(_ProcessAgent):
         if self.max_budget_usd:
             argv += ["--max-budget-usd", str(self.max_budget_usd)]
         return argv
+
+    def _extra_env(self, **_: Any) -> Dict[str, str]:
+        if not self.lead or self.plan:
+            return {}
+        from .lead_server import MAX_WAIT
+
+        return {
+            "CODENIB_LEAD_TOKEN": self.lead.token,
+            # One wait_for_tasks call is quiet for as long as it waits.
+            "MCP_TOOL_TIMEOUT": str((MAX_WAIT + 60) * 1000),
+        }
 
 
 class CommandAgent(_ProcessAgent):
@@ -903,11 +1009,17 @@ EFFORTS: Dict[str, Tuple[str, ...]] = {
 
 
 def agent_for(
-    name: str = "claude-code", model: str = "", effort: str = "", plan: bool = False
+    name: str = "claude-code",
+    model: str = "",
+    effort: str = "",
+    plan: bool = False,
+    lead: Optional[LeadLink] = None,
 ) -> Agent:
     """The agent a task runs with; ``model`` and ``effort`` (chosen for the
     task) win over the service's ``CODENIB_TASK_MODEL`` setting. With
-    ``plan``, it only plans: it reads, and changes nothing."""
+    ``plan``, it only plans: it reads, and changes nothing. With ``lead``, it
+    may start tasks of its own, though not while it plans; only Claude Code
+    takes that."""
 
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
@@ -933,5 +1045,7 @@ def agent_for(
         model=model or None,
         effort=effort or None,
         plan=plan,
+        lead=lead,
         max_budget_usd=float(budget) if budget else None,
+        timeout=lead_timeout() if lead and not plan else DEFAULT_TIMEOUT_SECONDS,
     )

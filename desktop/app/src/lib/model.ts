@@ -160,6 +160,13 @@ export interface Task {
   mode?: string;
   /** It was told to carry out its plan. */
   approved?: boolean;
+  /** Its agent may start tasks of its own, whose `parent` it is. */
+  lead?: boolean;
+  /** A lead agent asked for it, not the person. */
+  by_lead?: boolean;
+  /** Started by a lead agent that is still at work: what it did is for that
+   *  agent to read, not yet for the person (set by `withLeads`). */
+  led?: boolean;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
@@ -177,7 +184,11 @@ export interface Task {
     pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
     /** The last follow-up changed something of its own, shown apart. */
     turn?: boolean;
+    /** The branch of the change this one was merged into. */
+    merged_into?: string;
   };
+  /** What the agent used, as it reports it. */
+  usage?: { cost_usd?: number };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
   branch?: string;
@@ -249,7 +260,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "task" | "lead";
   path?: string;
   command?: string;
   text?: string;
@@ -475,8 +486,31 @@ export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   return !!task.worktree || (task.status === "done" && isAnswer(task, annotations));
 }
 
+/** The same tasks, those of a lead agent still at work marked as such. */
+export function withLeads<T extends Pick<NotesState, "tasks">>(notes: T): T {
+  const leads = new Set(
+    notes.tasks
+      .filter((t) => t.lead && (t.status === "queued" || t.status === "running"))
+      .map((t) => t.id),
+  );
+  if (!leads.size) return notes;
+  return {
+    ...notes,
+    tasks: notes.tasks.map((t) => (t.by_lead && t.parent && leads.has(t.parent) ? { ...t, led: true } : t)),
+  };
+}
+
+/** The tasks an agent started for this one, oldest first. */
+export function ledTasks(task: Task, notes: Pick<NotesState, "tasks" | "annotations"> | undefined): Task[] {
+  if (!task.lead || !notes) return [];
+  return notes.tasks
+    .filter((t) => t.parent === task.id && t.by_lead)
+    .sort((a, b) => a.created.localeCompare(b.created));
+}
+
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
+  if (task.led && task.status !== "failed") return "done";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
   if (planWaits(task)) return "needs";
@@ -493,7 +527,9 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
 /** The words a task is about: its first input's text. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
-  const text = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  const whole = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  // A lead agent names its tasks: the name, then a blank line and the rest.
+  const text = first?.author === "agent" ? whole.split("\n")[0] : whole;
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 

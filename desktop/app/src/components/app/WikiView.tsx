@@ -21,7 +21,7 @@ import { SourceMark } from "./SourceMark";
 import { useChangedRanges } from "./Checkouts";
 import { DesignPlanCallout, DocHealthCallout, PromoteButton, RelatedDocs } from "./DocsChain";
 import { StatusMark } from "./StatusMark";
-import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
+import { taskEffort, taskLead, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
 import { StepList, useTaskEvents } from "./TaskPane";
 
@@ -98,6 +98,7 @@ export function useAnnotate(repo: string, at = "") {
           model: taskModel(agent),
           effort: taskEffort(agent),
           mode: api === "note" ? "" : taskMode(),
+          lead: api !== "note" && taskLead(agent),
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,

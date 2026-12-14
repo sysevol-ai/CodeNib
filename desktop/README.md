@@ -136,6 +136,35 @@ Finish a change from its pane or its review:
 
 Questions still run read-only in the Wiki source; they need no worktree.
 
+### Orchestrator: one agent leading others
+
+Turn on **Orchestrator** beside the model when you start a task, for a request
+with separate parts. Claude Code then decides whether to split it: a small
+request it does itself, and parts that stand alone it may hand to other agents,
+each in a worktree of its own. It reads what they did, sends work back when it
+is wrong, and merges the parts into its own worktree. You review one change: the
+lead's. It is off until you turn it on, and then stays on for the next tasks.
+
+It goes with either way to start. With *Edit at once* the lead may hand out work
+straight away. With *Plan first* it only reads and writes the plan, which says
+what it would hand out; it can start other agents once you tell it to go ahead.
+
+With *Plan first*, and Orchestrator on or off, nothing changes until you say so.
+Press **Carry out the plan**, or write it in your own words: the agent reads
+your message, still without a way to change anything, and decides whether you
+mean *start* or want a different plan. If it is not sure, it asks.
+
+The lead's view lists its tasks with where each stands, and you can open any of
+them to follow it. **Stop** stops only the lead: its tasks go on, and a message
+to the lead lets it pick them up again. **Stop all** stops its tasks too. A part
+the lead could not merge stays in its worktree for you to take or discard.
+
+It suits parts that do not depend on each other. A single tightly coupled
+change is better left to one agent, and every agent started is paid for. A lead
+starts at most 8 tasks (`CODENIB_LEAD_MAX_TASKS`), sends each at most 4
+messages (`CODENIB_LEAD_MAX_MESSAGES`), and each of its runs ends after 4 hours
+(`CODENIB_LEAD_TIMEOUT_SECONDS`).
+
 ## History: why the code is the way it is
 
 A file opened from **Files** lists, under *History*, the past agent sessions

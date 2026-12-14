@@ -282,3 +282,19 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
     monkeypatch.setattr(checks, "changed_files", lambda w, b: ["notes.txt"])
     quiet = checks.run_checks(tmp_path, tmp_path, tmp_path / "run", base=base)
     assert quiet["status"] == "none"
+
+
+def test_the_tests_are_not_given_the_wiki_s_own_key(tmp_path, monkeypatch):
+    # They are code the agent may have written, and their output is kept.
+    monkeypatch.setenv("CODENIB_LOCAL_SESSION_TOKEN", "the-session-key")
+    show = (
+        "import os; print(os.environ.get('CODENIB_LOCAL_SESSION_TOKEN', 'not given'))"
+    )
+    monkeypatch.setattr(
+        checks, "detect", lambda *found: ([sys.executable, "-c", show], {}, "tests")
+    )
+
+    result = checks.run_checks(tmp_path, tmp_path, tmp_path / "run")
+
+    assert "the-session-key" not in result["output"]
+    assert "not given" in result["output"]

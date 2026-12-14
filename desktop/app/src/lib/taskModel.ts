@@ -96,8 +96,10 @@ export function modelLabel(model?: string, effort?: string): string {
   return parts.join(" · ");
 }
 
-/** How a change starts: editing at once, or with a plan to agree first. */
-export const MODES: { id: "" | "plan"; label: string }[] = [
+export type TaskMode = "" | "plan";
+
+/** How a change is worked on: editing at once, or with a plan to agree first. */
+export const MODES: { id: TaskMode; label: string }[] = [
   { id: "", label: "Edit at once" },
   { id: "plan", label: "Plan first" },
 ];
@@ -105,9 +107,10 @@ export const MODES: { id: "" | "plan"; label: string }[] = [
 const MODE_KEY = "codenib.task-mode";
 
 /** The way changes started last, kept on this Mac. */
-export function taskMode(): "" | "plan" {
+export function taskMode(): TaskMode {
   try {
-    return localStorage.getItem(MODE_KEY) === "plan" ? "plan" : "";
+    const id = localStorage.getItem(MODE_KEY) ?? "";
+    return MODES.find((m) => m.id === id)?.id ?? "";
   } catch {
     return "";
   }
@@ -122,6 +125,36 @@ export function setTaskMode(mode: string) {
   for (const l of listeners) l();
 }
 
-export function useTaskMode(): "" | "plan" {
+export function useTaskMode(): TaskMode {
   return useSyncExternalStore(subscribe, taskMode);
+}
+
+const LEAD_KEY = "codenib.task-lead";
+
+/** Whether an agent can hand parts of its work to others; only Claude Code
+ *  so far. */
+export function canLead(agent: WriterId | string): boolean {
+  return agent === "claude-code";
+}
+
+/** Whether changes are sent with Orchestrator on, kept on this Mac. */
+export function taskLead(agent: WriterId | string): boolean {
+  try {
+    return canLead(agent) && localStorage.getItem(LEAD_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function setTaskLead(on: boolean) {
+  try {
+    localStorage.setItem(LEAD_KEY, on ? "on" : "");
+  } catch {
+    // The choice holds for this send only.
+  }
+  for (const l of listeners) l();
+}
+
+export function useTaskLead(agent: WriterId): boolean {
+  return useSyncExternalStore(subscribe, () => taskLead(agent));
 }

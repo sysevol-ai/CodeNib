@@ -3453,6 +3453,63 @@ button.sb-service:hover {
   color: var(--muted-ink);
 }
 
+.tv-led h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tv-led-sum {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tv-led-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tv-led-stop:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.tv-led-stop:disabled {
+  opacity: 0.5;
+}
+
+.tv-led-stop svg {
+  width: 9px;
+  height: 9px;
+}
+
+.tv-led .tv-file {
+  align-items: center;
+}
+
+.tv-led .tv-file .status-mark {
+  flex: none;
+}
+
+.tv-led-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tv-files ul {
   margin: 0;
   padding: 0;
@@ -3709,7 +3766,23 @@ button.sb-service:hover {
 .new-task {
   max-width: 640px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+
+/* The agent and how it works fill a line or two; Cancel and Send go below. */
+.new-task .composer-row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 10px;
+}
+
+.new-task .composer-hint {
+  flex: 1 0 100%;
+}
+
+.new-task .model-pick:first-child {
+  margin-left: 0;
 }
 
 .nt-row {
@@ -4901,7 +4974,9 @@ mark.match {
 /* The model a task runs on and its effort, beside the agent's name. */
 .model-picks {
   display: inline-flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  max-width: 100%;
   align-items: center;
 }
 
@@ -4920,6 +4995,32 @@ mark.match {
 .model-pick:hover {
   color: var(--ink);
   border-color: var(--muted-ink);
+}
+
+/* Orchestrator, on or off: a dot beside its name, filled when on. */
+.model-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.model-switch-dot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.model-switch[aria-checked="true"] {
+  color: var(--ink);
+}
+
+.model-switch[aria-checked="true"] .model-switch-dot {
+  background: currentColor;
 }
 
 /* A diff line's number that comments on the line: a quiet button that shows

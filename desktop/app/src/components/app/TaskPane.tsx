@@ -21,10 +21,11 @@ import {
   TerminalSquare,
   Trash2,
   UserRound,
+  Users,
   X,
   Quote,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,6 +35,7 @@ import {
   ago,
   isAnswer,
   isDocPage,
+  ledTasks,
   mergedNote,
   GO_AHEAD,
   planWaits,
@@ -49,7 +51,6 @@ import { splitAbout } from "@/lib/agent";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
-/** The message that tells a plan-first change to carry out its plan. */
 /** A command run in the change's worktree from the reply box. */
 interface Run {
   command: string;
@@ -85,6 +86,8 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   error: <AlertTriangle />,
   given: <Paperclip />,
   you: <UserRound />,
+  task: <Users />,
+  lead: <Users />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -96,6 +99,8 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   error: "Failed",
   given: "Sent along",
   you: "You",
+  task: "",
+  lead: "Lead agent",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
@@ -166,7 +171,24 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     return () => window.clearInterval(timer);
   }, [poll, running]);
 
-  return { task, events, missing, running };
+  // A lead's steps name its tasks by id; the person knows them by title.
+  const notes = d?.notes;
+  const named = useMemo(() => {
+    const tasks = notes?.tasks ?? [];
+    return events.map((e) =>
+      e.kind === "task" && e.text
+        ? {
+            ...e,
+            text: e.text.replace(/\b[0-9A-HJKMNP-TV-Z]{26}\b/g, (id) => {
+              const t = tasks.find((x) => x.id === id);
+              return t ? `“${taskTitle(t, notes?.annotations ?? [])}”` : "a task";
+            }),
+          }
+        : e,
+    );
+  }, [events, notes]);
+
+  return { task, events: named, missing, running };
 }
 
 /** The steps as a list; a page chip opens the page it touched. */
@@ -221,7 +243,7 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
         {ICONS[e.kind] ?? <MessageSquare />}
       </span>
       <span className="tp-what">
-        <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
+        {VERBS[e.kind] !== "" && <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>}{" "}
         {e.path && <span className="mono">{e.path}</span>}
         {e.command && <span className="mono">{e.command}</span>}
         {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
@@ -279,6 +301,7 @@ function StepSay({ e }: { e: TaskEvent }) {
   return (
     <li className="tp-say" data-kind={e.kind}>
       {e.kind === "you" && <span className="tp-say-who">You</span>}
+      {e.kind === "lead" && <span className="tp-say-who">Lead agent</span>}
       {about && <span className="ag-about mono">{about}</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
@@ -345,7 +368,7 @@ export function StepList({
             live={running && i === items.length - 1}
             onPage={onPage}
           />
-        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
+        ) : ["text", "you", "lead", "error", "result"].includes(item.one.kind) ? (
           <StepSay key={item.one.seq} e={item.one} />
         ) : (
           <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
@@ -373,6 +396,81 @@ export function StepList({
         <li className="tp-thinking">Working…</li>
       )}
     </ol>
+  );
+}
+
+/** How many of a lead agent's tasks work or wait; they go on when it stops. */
+export const tasksAtWork = (task: Task, notes: Parameters<typeof ledTasks>[1]) =>
+  ledTasks(task, notes).filter((t) => t.status === "queued" || t.status === "running").length;
+
+/** The tasks a lead agent started, each with where it stands. */
+export function LedTasks({ repo, task, onOpen }: { repo: string; task: Task; onOpen: (id: string) => void }) {
+  const { data, call, refreshNotes } = useStore();
+  const [stopping, setStopping] = useState(false);
+  const notes = data[repo]?.notes;
+  const tasks = ledTasks(task, notes);
+  if (!tasks.length) return null;
+  const leading = task.status === "queued" || task.status === "running";
+  const atWork = tasksAtWork(task, notes);
+  const stopAll = () => {
+    const path = repoPath(data[repo], `/tasks/${task.id}/stop?everything=true`);
+    if (!path) return;
+    setStopping(true);
+    void call(repo, "POST", path)
+      .then(() => refreshNotes(repo))
+      .catch((e) => toast.error(message(e)))
+      .finally(() => setStopping(false));
+  };
+  const merged = tasks.filter((t) => t.diff?.merged_into).length;
+  const cost = [task, ...tasks].reduce((sum, t) => sum + (t.usage?.cost_usd ?? 0), 0);
+  const stands = (t: Task) =>
+    t.diff?.merged_into
+      ? "merged"
+      : t.status === "needs_review"
+        ? t.error === "stopped by you"
+          ? "stopped"
+          : t.led
+            ? "to be merged"
+            : "not merged"
+        : t.status === "done"
+          ? "answered"
+          : t.status === "queued"
+            ? "waiting"
+            : t.error === "stopped by you"
+              ? "stopped"
+              : t.status;
+  return (
+    <section className="tv-files tv-led" aria-label="Its tasks">
+      <h3>
+        Its tasks
+        <span className="tv-led-sum" title={cost ? "Merged tasks, and what all the agents cost so far as they report it" : undefined}>
+          {merged} of {tasks.length} merged{cost ? ` · $${cost.toFixed(2)}` : ""}
+        </span>
+        {atWork > 0 && (
+          <button
+            type="button"
+            className="tv-led-stop"
+            disabled={stopping}
+            onClick={stopAll}
+            title={`Stop ${leading ? "the lead agent and " : ""}its ${plural(atWork, "task", "tasks")} still at work. What they changed so far stays.`}
+          >
+            <Square />
+            Stop all
+          </button>
+        )}
+      </h3>
+      <ul>
+        {tasks.map((t) => (
+          <li key={t.id}>
+            <button type="button" className="tv-file" onClick={() => onOpen(t.id)} title={t.progress || t.error || undefined}>
+              <StatusMark status={taskNeed(t, notes?.annotations ?? [])} />
+              <span className="tv-led-name">{taskTitle(t, notes?.annotations ?? [])}</span>
+              <span className="tv-count">{stands(t)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -598,6 +696,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
+  const first = taskInput(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);
   const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
@@ -677,6 +776,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // message: comment on several lines, then send them together.
   // It ended in words, not a change: a question, or a request with no edit.
   const answer = isAnswer(task, annotations) && !running;
+  const atWork = tasksAtWork(task, d?.notes);
   const canComment = task.kind === "change" && !running && !!task.worktree;
   const commentOn = (line: DiffLine) => {
     const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
@@ -784,16 +884,21 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   ? `Plan from ${agentName(task.agent)}: go ahead, or say what to change`
                   : need === "needs"
                     ? "Waiting for your review"
-                    : task.status.replace("_", " ")}
+                    : task.diff?.merged_into
+                      ? "Merged"
+                      : task.led
+                        ? "Its lead agent has it"
+                        : task.status.replace("_", " ")}
           {task.status === "running" && (
             <>
               {" · "}
               <Elapsed since={task.started} />
             </>
           )}
+          {!running && atWork > 0 && ` · ${plural(atWork, "task", "tasks")} still at work`}
           {parentTask && (
             <>
-              {" · forked from "}
+              {first?.author === "agent" ? " · led by " : " · forked from "}
               <button
                 type="button"
                 className="tv-parent"
@@ -905,7 +1010,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 size="sm"
                 variant="outline"
                 disabled={busy}
-                title="Stop the agent (Esc). What it changed so far stays here."
+                title={
+                  atWork > 0
+                    ? "Stop only the lead agent (Esc). Its tasks go on; a message lets it pick them up again."
+                    : "Stop the agent (Esc). What it changed so far stays here."
+                }
                 onClick={() => void act(() => call(repo, "POST", `${base}/stop`), "Stopped")}
               >
                 <Square />
@@ -1067,6 +1176,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 <dd>
                   {agentName(task.agent)}
                   {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
+                  {task.lead ? " · Orchestrator on" : ""}
                 </dd>
                 <dt>Asked</dt>
                 <dd>{since(task.created)}</dd>
@@ -1079,6 +1189,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </dl>
             </section>
           )}
+          <LedTasks repo={repo} task={task} onOpen={(id) => go({ kind: "task", repo, task: id })} />
           {task.kind === "change" && !answer && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>

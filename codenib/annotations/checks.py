@@ -35,6 +35,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .agents import agent_env
+
 #: Longest a test run may take before it is stopped.
 TIMEOUT_SECONDS = 300.0
 #: How much of the end of the output is kept for the review.
@@ -532,7 +534,9 @@ def run_checks(
                 scope = f" ({len(near)} of {every} test files, near the change)"
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    env = {**os.environ, **extra}
+    # The tests are code the agent may have written: they get no more of the
+    # person's keys than the agent did.
+    env = {**agent_env(), **extra}
     try:
         done = subprocess.run(
             argv,

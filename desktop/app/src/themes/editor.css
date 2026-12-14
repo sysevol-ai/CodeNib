@@ -332,6 +332,7 @@
   display: none;
 }
 
+.ag-steps .tp-say[data-kind="lead"] .tp-say-who,
 .ag-steps .tp-say[data-kind="error"] .tp-say-who {
   display: block;
 }
@@ -350,6 +351,14 @@
 .ag-log pre code {
   cursor: inherit;
   text-decoration: none !important;
+}
+
+.ag-log > .tv-led {
+  flex: none;
+  max-height: 34%;
+  overflow: auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--line-soft);
 }
 
 .ag-about {
@@ -497,6 +506,14 @@
   border-color: transparent;
   color: var(--muted-ink);
   text-overflow: ellipsis;
+}
+
+.ag-row .model-switch {
+  max-width: none;
+}
+
+.ag-row .model-switch[aria-checked="true"] {
+  color: var(--ink);
 }
 
 .ag-who {

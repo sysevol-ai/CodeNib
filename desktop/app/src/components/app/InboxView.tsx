@@ -54,6 +54,7 @@ interface Row {
 }
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
+  if (task.led && need === "done") return "Its lead agent has it";
   if (task.status === "needs_review") return "Review the change";
   if (need === "needs") return "New answer";
   if (need === "working") return task.progress || (task.status === "queued" ? "Waiting" : "Working");

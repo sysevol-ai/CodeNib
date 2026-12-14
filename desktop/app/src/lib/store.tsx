@@ -21,7 +21,7 @@ import {
   type WriterId,
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, withLeads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
@@ -408,7 +408,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!notesPath) return;
       try {
         const [notes, revisions, docUpdates] = await Promise.all([
-          backend.api<NotesState>(path, "GET", notesPath),
+          backend.api<NotesState>(path, "GET", notesPath).then(withLeads),
           backend
             .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
             // One about a page this app does not show has nowhere to go.
@@ -472,7 +472,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             // Still preparing: show what is cached, or keep it opening.
             (error: unknown) => (early ? { full: early, partial: true } : { error }),
           ),
-          backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
+          backend
+            .api<NotesState>(path, "GET", `${base}/annotations`)
+            .then(withLeads)
+            .catch(() => undefined),
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
             .catch(() => ({ available: false, areas: [] })),
