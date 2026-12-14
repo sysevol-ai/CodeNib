@@ -8,16 +8,18 @@ import json
 import os
 import re
 import stat
+from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
+from heapq import heappush, heappushpop
 from typing import TYPE_CHECKING, Any, Callable, Iterable, List, Mapping, Optional
-
-from rank_bm25 import BM25Okapi
 
 from ..._contained_source import read_repository_file
 from ...code_chunker import CodeChunk
 from ...log_utils import get_logger
 from ...types import NODE_TYPE_DIRECTORY, NODE_TYPE_FILE, NodeInfo, is_symbol_node
 from ...utils import is_test_file, wrap_code_snippet
+from ._postings import BM25Postings
 
 if TYPE_CHECKING:
     from ...graph.code_graph import CodeGraph
@@ -382,13 +384,13 @@ class Document:
 
 
 class BM25Retriever:
-    """Small ``invoke``-compatible wrapper around :class:`BM25Okapi`."""
+    """Rank documents with the in-memory Okapi postings."""
 
     def __init__(self, documents: List[Document], *, k: int) -> None:
         self.documents = list(documents)
         self.k = k
-        tokenized = []
-        for document in self.documents:
+
+        def tokenized(document: Document) -> list[str]:
             text = document.page_content
             context = document.metadata.get("contextualization")
             if context is not None:
@@ -399,8 +401,11 @@ class BM25Retriever:
                 # Generated words affect ranking only. Other consumers inspect
                 # page_content for identifier occurrences or source evidence.
                 text = context["index_prefix"] + " " + text
-            tokenized.append(text.split())
-        self._index = BM25Okapi(tokenized) if tokenized else None
+            return text.split()
+
+        self._index = (
+            BM25Postings(map(tokenized, self.documents)) if self.documents else None
+        )
 
     @classmethod
     def from_documents(
@@ -658,7 +663,7 @@ class BM25CodeIndexer:
         project_root: Optional[str],
         check_cancelled: Callable[[], None] | None,
     ) -> None:
-        """Prepare canonical chunk documents without constructing BM25Okapi."""
+        """Prepare canonical chunk documents without constructing postings."""
 
         # Reset the index; a full build always uses the current tokenizer.
         self.tokenizer = BM25_TOKENIZER
@@ -703,7 +708,7 @@ class BM25CodeIndexer:
 
         if check_cancelled is not None:
             check_cancelled()
-        # The serving runtime reconstructs the unchanged BM25Okapi state from
+        # The serving runtime reconstructs the in-memory Okapi postings from
         # these canonical documents. Compiler preparation intentionally avoids
         # the uninterruptible duplicate rank build.
 
@@ -1078,55 +1083,59 @@ class BM25CodeIndexer:
         wrap_with_ln: bool = True,
         filter_test: bool = False,
     ) -> List[NodeInfo]:
-        if self.source_mode == SOURCE_MODE_BOUND_REPOSITORY:
-            if self._source_binding is None:  # pragma: no cover - invariant
-                raise RuntimeError("BM25 bound source mode has no source authority")
-            with self._source_binding.read_session():
-                return self._search_identifier_occurrences(
-                    identifier,
-                    context_query=context_query,
-                    top_k=top_k,
-                    wrap_with_ln=wrap_with_ln,
-                    filter_test=filter_test,
-                )
-        return self._search_identifier_occurrences(
-            identifier,
+        """Find exact identifier references, including in live, unindexed text."""
+        return self.search_identifier_occurrences_batch(
+            [identifier],
             context_query=context_query,
             top_k=top_k,
             wrap_with_ln=wrap_with_ln,
             filter_test=filter_test,
-        )
+        )[0]
 
-    def _search_identifier_occurrences(
+    def search_identifier_occurrences_batch(
         self,
-        identifier: str,
+        identifiers: Iterable[str],
         *,
         context_query: Optional[str] = None,
         top_k: int = 20,
         wrap_with_ln: bool = True,
         filter_test: bool = False,
-    ) -> List[NodeInfo]:
-        """Find source chunks that reference an exact code identifier.
+    ) -> list[list[NodeInfo]]:
+        """Rank each identifier independently in one source read session.
 
-        BM25 ranks lexical relevance, but it does not guarantee exhaustive
-        exact-symbol coverage. This complementary path scans persisted chunk
-        ranges so a symbol query can return callers/usages without requiring a
-        graph index.
+        Always check the source, even for skeletons, graph documents and
+        changed working trees whose text may be absent from lexical postings.
         """
-        symbol = str(identifier or "").strip().removesuffix("()")
-        symbol = symbol.rsplit(".", 1)[-1]
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol):
-            raise ValueError("identifier must be a single code identifier")
-        if top_k <= 0:
-            return []
-
-        occurrence = re.compile(
-            rf"(?<![A-Za-z0-9_]){re.escape(symbol)}(?![A-Za-z0-9_])"
+        if self.source_mode == SOURCE_MODE_BOUND_REPOSITORY:
+            if self._source_binding is None:  # pragma: no cover - invariant
+                raise RuntimeError("BM25 bound source mode has no source authority")
+            with self._source_binding.read_session():
+                return self._search_identifier_occurrences(
+                    identifiers, context_query, top_k, wrap_with_ln, filter_test
+                )
+        return self._search_identifier_occurrences(
+            identifiers, context_query, top_k, wrap_with_ln, filter_test
         )
-        invocation = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(symbol)}\s*\(")
-        context_terms = set(self._apply_stemming(context_query or "").split())
-        context_terms -= set(self._apply_stemming(symbol).split())
-        context_terms -= {
+
+    def _search_identifier_occurrences(
+        self,
+        identifiers: Iterable[str],
+        context_query: Optional[str],
+        top_k: int,
+        wrap_with_ln: bool,
+        filter_test: bool,
+    ) -> list[list[NodeInfo]]:
+        symbols = []
+        for identifier in identifiers:
+            symbol = str(identifier or "").strip().removesuffix("()").rsplit(".", 1)[-1]
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", symbol):
+                raise ValueError("identifier must be a single code identifier")
+            symbols.append(symbol)
+        if not symbols or top_k <= 0:
+            return [[] for _ in symbols]
+
+        terms = set(self._apply_stemming(context_query or "").split())
+        terms -= {
             "call",
             "caller",
             "calls",
@@ -1138,89 +1147,121 @@ class BM25CodeIndexer:
             "used",
             "where",
         }
-        files: dict[str, List[str]] = {}
-        matches: List[tuple[int, int, int, NodeInfo]] = []
+        terms = {term for term in terms if len(term) >= 3}
+        patterns = {}
+        matches: dict[str, list[tuple[int, int, int, str]]] = {}
+        for symbol in dict.fromkeys(symbols):
+            tokens = set(self._apply_stemming(symbol).split())
+            patterns[symbol] = (
+                re.compile(rf"(?<![A-Za-z0-9_]){re.escape(symbol)}(?![A-Za-z0-9_])"),
+                re.compile(rf"(?<![A-Za-z0-9_]){re.escape(symbol)}\s*\("),
+                terms - tokens,
+            )
+            matches[symbol] = []
 
+        for position, code, declared in self._occurrence_chunks(
+            patterns.keys(), filter_test
+        ):
+            metadata = self.documents[position].metadata
+            searchable = None
+            for symbol, (occurrence, invocation, context) in patterns.items():
+                if (
+                    symbol == declared
+                    or symbol not in code
+                    or not occurrence.search(code)
+                ):
+                    continue
+                calls = len(invocation.findall(code))
+                # Invocations break ties. Properties, callbacks and dynamic
+                # attribute lookups are also useful references without "()".
+                if searchable is None and context:
+                    name = metadata.get("node_id") or metadata.get("name") or ""
+                    searchable = self._apply_stemming(
+                        f"{name} {metadata['file']} {code}"
+                    )
+                relevance = (
+                    sum(searchable.count(term) for term in context) if context else 0
+                )
+                # Document order breaks ties even when spans were grouped
+                # by file for I/O. Only the winning spans survive the scan.
+                hit = (relevance, calls, -position, code)
+                heap = matches[symbol]
+                if len(heap) < top_k:
+                    heappush(heap, hit)
+                else:
+                    heappushpop(heap, hit)
+
+        return [
+            [
+                self._occurrence_result(-position, calls, code, wrap_with_ln)
+                for _, calls, position, code in sorted(matches[symbol], reverse=True)
+            ]
+            for symbol in symbols
+        ]
+
+    def _occurrence_chunks(
+        self, symbols: Collection[str], filter_test: bool
+    ) -> Iterable[tuple[int, str, str]]:
+        """Read a candidate file once and release its lines before the next."""
+        by_file: dict[str, list[tuple[int, str]]] = defaultdict(list)
         for position, doc in enumerate(self.documents):
             metadata = doc.metadata
-            file_path = metadata.get("file")
-            start_line = metadata.get("start_line")
-            end_line = metadata.get("end_line")
-            if (
-                not file_path
-                or not isinstance(start_line, int)
-                or not isinstance(end_line, int)
+            if not isinstance(metadata.get("start_line"), int) or not isinstance(
+                metadata.get("end_line"), int
             ):
                 continue
-            node_name = str(metadata.get("node_id") or metadata.get("name") or "")
-            if filter_test and is_test_file(node_name or file_path):
-                continue
-
-            declared_name = str(metadata.get("name") or "").removesuffix("()")
-            if declared_name.rsplit(".", 1)[-1] == symbol:
-                continue
-
             try:
-                source_key = os.fspath(file_path)
+                path = os.fspath(metadata.get("file"))
             except TypeError:
                 continue
-            if not isinstance(source_key, str):
+            if not isinstance(path, str) or not path:
+                continue
+            name = str(metadata.get("node_id") or metadata.get("name") or "")
+            if filter_test and is_test_file(name or path):
+                continue
+            declared = (
+                str(metadata.get("name") or "").removesuffix("()").rsplit(".", 1)[-1]
+            )
+            if len(symbols) == 1 and declared in symbols:
                 continue
             if self.source_mode == SOURCE_MODE_PERSISTED_ONLY:
-                selected = _split_source_lines(doc.page_content)
-                start_idx = max(0, start_line)
+                yield position, doc.page_content, declared
             else:
-                if source_key not in files:
-                    source_text = self._read_result_source(source_key)
-                    files[source_key] = (
-                        _split_source_lines(source_text)
-                        if source_text is not None
-                        else []
-                    )
-                lines = files[source_key]
-                if not lines:
-                    continue
-                start_idx = max(0, start_line)
-                end_idx = min(len(lines), end_line + 1)
-                selected = lines[start_idx:end_idx]
-            code_content = "".join(selected)
-            if not occurrence.search(code_content):
+                by_file[path].append((position, declared))
+
+        for path, spans in by_file.items():
+            text = self._read_result_source(path)
+            if not text or not any(symbol in text for symbol in symbols):
                 continue
+            lines = _split_source_lines(text)
+            for position, declared in spans:
+                metadata = self.documents[position].metadata
+                start = max(0, metadata["start_line"])
+                end = metadata["end_line"] + 1
+                if start < end:
+                    yield position, "".join(lines[start:end]), declared
+            del lines
 
-            call_count = len(invocation.findall(code_content))
-            searchable = self._apply_stemming(f"{node_name} {file_path} {code_content}")
-            context_score = sum(
-                searchable.count(term) for term in context_terms if len(term) >= 3
+    def _occurrence_result(
+        self, position: int, calls: int, code: str, wrap_with_ln: bool
+    ) -> NodeInfo:
+        metadata = self.documents[position].metadata
+        name = str(metadata.get("node_id") or metadata.get("name") or "")
+        if wrap_with_ln:
+            start = max(0, metadata["start_line"])
+            code = wrap_code_snippet(
+                code, start + 1, start + len(_split_source_lines(code))
             )
-            content = (
-                wrap_code_snippet(
-                    code_content,
-                    start_idx + 1,
-                    start_idx + len(selected),
-                )
-                if wrap_with_ln
-                else code_content
-            )
-            matches.append(
-                (
-                    -context_score,
-                    -call_count,
-                    position,
-                    NodeInfo(
-                        score=float(call_count or 1),
-                        node_name=node_name,
-                        node_id=node_name,
-                        type=metadata.get("type", "unknown"),
-                        file=file_path,
-                        start_line=start_line,
-                        end_line=end_line,
-                        content=content,
-                    ),
-                )
-            )
-
-        matches.sort(key=lambda item: (item[0], item[1], item[2]))
-        return [node for _, _, _, node in matches[:top_k]]
+        return NodeInfo(
+            score=float(calls or 1),
+            node_name=name,
+            node_id=name,
+            type=metadata.get("type", "unknown"),
+            file=metadata["file"],
+            start_line=metadata["start_line"],
+            end_line=metadata["end_line"],
+            content=code,
+        )
 
     def bind_repository_source(self, binding: RepositorySourceBinding) -> None:
         """Attach a retained source authority chosen by the runtime caller."""

@@ -122,3 +122,100 @@ def test_identifier_occurrences_rank_by_query_context(tmp_path: Path) -> None:
         "pkg/loaders.py:load_vector()",
         "pkg/loaders.py:load_graph()",
     ]
+
+
+def test_batch_reads_once_and_honors_skeletons_and_changed_source(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "calls.py"
+    source.write_text("alpha_call()\nbeta_call()\nalpha_call()\n", encoding="utf-8")
+    index = BM25CodeIndexer(
+        chunks=[_chunk("calls.py", f"f{i}", i, i, "signature") for i in range(3)],
+        project_root=str(tmp_path),
+    )
+    reads = []
+    read = index._read_result_source
+
+    def counted(path):
+        reads.append(path)
+        return read(path)
+
+    monkeypatch.setattr(index, "_read_result_source", counted)
+    first, second = index.search_identifier_occurrences_batch(
+        ["pkg.alpha_call()", "beta_call"], top_k=1, wrap_with_ln=False
+    )
+    assert reads == ["calls.py"]
+    assert [node.content for node in first] == ["alpha_call()\n"]
+    assert [node.start_line for node in second] == [1]
+
+    source.write_text("beta_call()\n", encoding="utf-8")
+    first, second = index.search_identifier_occurrences_batch(
+        ["alpha_call", "beta_call"]
+    )
+    assert first == []
+    assert [node.start_line for node in second] == [0]
+    assert reads == ["calls.py", "calls.py"]
+
+
+def test_batch_keeps_original_document_order_when_files_are_interleaved(tmp_path):
+    (tmp_path / "a.py").write_text("pass\nrun_task()\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("run_task()\n", encoding="utf-8")
+    index = BM25CodeIndexer(
+        chunks=[
+            _chunk("a.py", "first", 0, 0, "pass"),
+            _chunk("b.py", "second", 0, 0, "run_task()"),
+            _chunk("a.py", "third", 1, 1, "run_task()"),
+        ],
+        project_root=str(tmp_path),
+    )
+    (result,) = index.search_identifier_occurrences_batch(["run_task"], top_k=1)
+    assert result[0].file == "b.py"
+
+
+def test_batch_rejects_source_changes_before_returning_hits(tmp_path, monkeypatch):
+    import pytest
+
+    from codenib.source_fingerprint import (
+        RepositoryChangedError,
+        capture_repository_source,
+    )
+
+    path = tmp_path / "file.py"
+    path.write_text("check_one(); check_two()\n", encoding="utf-8")
+    index = BM25CodeIndexer(
+        chunks=[_chunk("file.py", "use", 0, 0, "check_one(); check_two()")],
+        project_root=str(tmp_path),
+    )
+    binding = capture_repository_source(tmp_path)
+    try:
+        index.bind_repository_source(binding)
+        read = index._read_result_source
+
+        def read_then_change(name):
+            text = read(name)
+            path.write_text("changed\n", encoding="utf-8")
+            return text
+
+        monkeypatch.setattr(index, "_read_result_source", read_then_change)
+        with pytest.raises(RepositoryChangedError):
+            index.search_identifier_occurrences_batch(["check_one", "check_two"])
+    finally:
+        binding.close()
+
+
+def test_batch_uses_persisted_text_and_preserves_duplicate_queries(tmp_path):
+    from codenib.index.sparse_idx.bm25_index import SOURCE_MODE_PERSISTED_ONLY
+
+    index = BM25CodeIndexer(
+        chunks=[_chunk("a.py", "run", 3, 3, "run() alpha() beta beta_call()")],
+        project_root=str(tmp_path),
+    )
+    index.source_mode = SOURCE_MODE_PERSISTED_ONLY
+    index.documents[0].page_content = "run() alpha() beta beta_call()"
+    groups = index.search_identifier_occurrences_batch(
+        ["run", "pkg.alpha()", "beta", "alpha", "bet"]
+    )
+    assert [len(group) for group in groups] == [0, 1, 1, 1, 0]
+    assert groups[1] == groups[3]
+    assert groups[1][0] is not groups[3][0]
+    assert "4 | run()" in groups[2][0].content

@@ -333,16 +333,27 @@ def create_executor(
                     normalized_query,
                     branches,
                 )
-            for identifier in identifiers:
-                occurrences = to_queried_nodes(
-                    occurrence_search(
-                        identifier,
-                        context_query=normalized_query,
-                        top_k=candidate_limit,
-                        wrap_with_ln=True,
-                        filter_test=not include_supporting,
-                    )
+            options = dict(
+                context_query=normalized_query,
+                top_k=candidate_limit,
+                wrap_with_ln=True,
+                filter_test=not include_supporting,
+            )
+            # Providers implementing only the single-symbol API still contribute
+            # one independent ranking per identifier.
+            batch = getattr(
+                type(retrieve.bm25), "search_identifier_occurrences_batch", None
+            )
+            if len(identifiers) > 1 and callable(batch):
+                groups = retrieve.bm25.search_identifier_occurrences_batch(
+                    identifiers, **options
                 )
+            else:
+                groups = (
+                    occurrence_search(symbol, **options) for symbol in identifiers
+                )
+            for group in groups:
+                occurrences = to_queried_nodes(group)
                 if occurrences:
                     branches.append(occurrences)
                     # Exact source occurrences are stronger evidence than a
