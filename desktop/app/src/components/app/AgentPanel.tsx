@@ -6,7 +6,9 @@ import { message, type WriterId } from "@/lib/backend";
 import {
   agentName,
   fileThreadRoots,
+  GO_AHEAD,
   isAnswer,
+  planWaits,
   takesMessages,
   taskInput,
   taskNeed,
@@ -180,6 +182,19 @@ export function AgentPanel({ repo }: { repo: string }) {
     setWaiting("");
     void send(waiting);
   }, [waiting, running, busy, task?.error, send]);
+  const carryOut = async () => {
+    setBusy(true);
+    setPending(GO_AHEAD.text);
+    try {
+      await call(repo, "POST", `${base}/messages`, GO_AHEAD);
+      await refreshNotes(repo);
+    } catch (e) {
+      setPending(null);
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const stop = () => {
     if (waiting) setText((t) => t || waiting);
     setWaiting("");
@@ -319,6 +334,13 @@ export function AgentPanel({ repo }: { repo: string }) {
         </button>
       )}
 
+      {task && planWaits(task) && !running && !busy && (
+        <button type="button" className="ag-diff" onClick={() => void carryOut()}>
+          <span>The plan waits for you</span>
+          <span className="ag-diff-go">Carry out the plan</span>
+        </button>
+      )}
+
       <form
         className="ag-box"
         onDragOver={(e) => {
@@ -371,8 +393,10 @@ export function AgentPanel({ repo }: { repo: string }) {
           placeholder={
             !ready
               ? "Starting CodeNib…"
-              : task
-                ? "Follow up · @ for files, / for commands"
+              : task && planWaits(task)
+                ? "Go ahead, or say what to change in the plan"
+                : task
+                  ? "Follow up · @ for files, / for commands"
                 : "Ask, or say what to change · @ for files, / for commands"
           }
           onChange={(e) => (setText(e.target.value), composer.track(e))}

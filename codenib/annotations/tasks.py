@@ -48,9 +48,11 @@ class Task:
     model: str = ""
     #: How hard the agent thinks (``low`` … ``max``); "" for its default.
     effort: str = ""
-    #: ``plan``: the agent's first turn only plans, and changes nothing until
-    #: a follow-up says to go ahead; "" to change the code at once.
+    #: ``plan``: the agent only plans, and changes nothing until the person
+    #: tells it to go ahead; "" to change the code at once.
     mode: str = ""
+    #: The person told the agent to carry out its plan.
+    approved: bool = False
     status: str = "queued"
     created: str = ""
     started: str = ""
@@ -80,11 +82,19 @@ class Task:
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def planning(self) -> bool:
+        """Whether the agent may only read and plan: no go-ahead came yet."""
+
+        return self.mode == "plan" and not self.approved
+
     def to_json(self) -> Dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_json(cls, data: Dict[str, Any]) -> "Task":
+        if "approved" not in data and (data.get("diff") or {}).get("files"):
+            data = {**data, "approved": True}  # any message used to be a go-ahead
         known = {name for name in cls.__dataclass_fields__}
         task = cls(**{k: v for k, v in data.items() if k in known})
         if not is_id(task.id):
