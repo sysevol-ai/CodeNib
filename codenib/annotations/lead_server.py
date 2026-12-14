@@ -50,12 +50,19 @@ TOOLS = [
                 },
                 "agent": {
                     "type": "string",
-                    "enum": ["claude-code", "codex"],
-                    "description": "Who does it; your own kind when left out",
+                    "enum": ["claude-code", "codex", "opencode", "antigravity"],
+                    "description": (
+                        "Who does it; your own kind when left out. Use opencode "
+                        "or antigravity (Google's agy) only when the person "
+                        "asked for it"
+                    ),
                 },
                 "model": {
                     "type": "string",
-                    "description": "Such as opus, sonnet or haiku; yours by default",
+                    "description": (
+                        "Such as opus, sonnet or haiku, or provider/model for "
+                        "opencode; by default yours, or the other agent's own"
+                    ),
                 },
             },
             "required": ["title", "instructions"],

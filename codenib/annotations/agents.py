@@ -38,9 +38,20 @@ import subprocess
 import tempfile
 import threading
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+)
 
 from .events import ClaudeStream, CodexStream, OnEvent, parse_lines
 
@@ -201,9 +212,25 @@ def work_hooks_settings() -> Optional[str]:
     return json.dumps({"hooks": hooks}, separators=(",", ":"))
 
 
-# Agents running now, by working directory: a change has a worktree of its own.
-_LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
+# How to stop each agent running now, by its working directory: a change has a
+# worktree of its own.
+_LIVE_RUNS: Dict[str, Callable[[], None]] = {}
 _LIVE_LOCK = threading.Lock()
+
+
+@contextmanager
+def live_run(cwd: Path | str, stop: Callable[[], None]) -> Iterator[None]:
+    """While this lasts, ``stop_agent(cwd)`` calls ``stop``."""
+
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        _LIVE_RUNS[key] = stop
+    try:
+        yield
+    finally:
+        with _LIVE_LOCK:
+            if _LIVE_RUNS.get(key) is stop:
+                del _LIVE_RUNS[key]
 
 
 def stop_agent(cwd: Path | str) -> bool:
@@ -211,12 +238,10 @@ def stop_agent(cwd: Path | str) -> bool:
 
     key = str(Path(cwd).resolve())
     with _LIVE_LOCK:
-        live = _LIVE_RUNS.get(key)
-    if live is None:
+        stop = _LIVE_RUNS.get(key)
+    if stop is None:
         return False
-    process, stopped = live
-    stopped.set()
-    _end(process)
+    stop()
     return True
 
 
@@ -433,12 +458,13 @@ def _stream(
         return None, "", "", "missing"
     timed_out = threading.Event()
     stopped = threading.Event()
-    key = str(Path(cwd).resolve())
-    with _LIVE_LOCK:
-        _LIVE_RUNS[key] = (process, stopped)
 
     def kill() -> None:
         timed_out.set()
+        _end(process)
+
+    def stop() -> None:
+        stopped.set()
         _end(process)
 
     errors: List[str] = []
@@ -468,18 +494,16 @@ def _stream(
     lines: List[str] = []
     try:
         assert process.stdout is not None
-        for line in process.stdout:
-            lines.append(line)
-            try:
-                on_line(line)
-            except Exception:  # noqa: BLE001 - following along must not stop it
-                log.exception("could not record an event of the agent")
-        process.wait()
+        with live_run(cwd, stop):
+            for line in process.stdout:
+                lines.append(line)
+                try:
+                    on_line(line)
+                except Exception:  # noqa: BLE001 - following must not stop it
+                    log.exception("could not record an event of the agent")
+            process.wait()
     finally:
         timer.cancel()
-        with _LIVE_LOCK:
-            if _LIVE_RUNS.get(key, (None,))[0] is process:
-                del _LIVE_RUNS[key]
         if process.poll() is None:
             process.kill()
             process.wait()
@@ -993,11 +1017,13 @@ def detect_agents() -> List[Dict[str, Any]]:
     ]
 
 
+#: The agents a person picks from; a lead may also use ``acp.WORKERS``.
 AGENTS = ("claude-code", "codex")
 
 
-#: A model name as an agent's ``--model`` takes it: an alias or a full id.
-MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
+#: A model name as an agent takes it: an alias, a full id or, for opencode,
+#: ``provider/model``.
+MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$")
 
 
 #: The effort each agent takes: Claude Code's ``--effort`` levels, Codex's
@@ -1036,6 +1062,10 @@ def agent_for(
             effort=effort or None,
             plan=plan,
         )
+    from .acp import HARNESSES, AcpAgent
+
+    if name in HARNESSES and not plan and lead is None:
+        return AcpAgent(HARNESSES[name], model=model or None)
     model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
         raise ValueError(f"no adapter for agent {name!r}")

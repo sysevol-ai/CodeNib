@@ -1095,8 +1095,9 @@ def run_task(
             usage = add_usage(usage, run.usage)
             last_error = run.error
             results.update(_match_results(run.structured, pending))
+            plain = len(pending) == 1 and getattr(agent, "plain_answers", False)
             if (
-                command
+                (command or plain)
                 and not run.error
                 and pending[0].id not in results
                 and run.text.strip()

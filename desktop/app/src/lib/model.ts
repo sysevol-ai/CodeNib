@@ -150,7 +150,8 @@ export interface Annotation {
 
 export interface Task {
   id: string;
-  /** The agent that ran it: "claude-code" or "codex". */
+  /** The agent that ran it: "claude-code", "codex" or, for a lead's task,
+   *  "opencode" or "antigravity". */
   agent?: string;
   /** The model it ran on ("opus"…); "" or absent for the agent's default. */
   model?: string;
@@ -268,7 +269,13 @@ export interface TaskEvent {
   pages?: { id: string; title: string }[];
 }
 
-const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENT_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  // Only a lead agent gives these two work.
+  opencode: "opencode",
+  antigravity: "Antigravity",
+};
 
 /** "Claude Code" or "Codex" for an agent id. */
 export function agentName(id: string | undefined | null): string {

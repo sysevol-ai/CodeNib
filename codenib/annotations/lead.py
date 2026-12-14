@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from .agents import AGENTS, MODEL_NAME, STOPPED
+from .acp import HARNESSES, WORKERS
+from .agents import MODEL_NAME, STOPPED
 from .model import AnnotationError, AnnotationStore
 from .runner import (
     _EXCLUDE,
@@ -257,8 +259,11 @@ class LeadDesk:
                     "one of them a message, or do the rest yourself"
                 )
             agent = str(arguments.get("agent") or lead.agent)
-            if agent not in AGENTS:
-                raise AnnotationError(f"agent must be one of {', '.join(AGENTS)}")
+            if agent not in WORKERS:
+                raise AnnotationError(f"agent must be one of {', '.join(WORKERS)}")
+            harness = HARNESSES.get(agent)
+            if harness and shutil.which(harness.executable) is None:
+                raise AnnotationError(f"{harness.label} is not installed here")
             model = str(
                 arguments.get("model") or (lead.model if agent == lead.agent else "")
             )

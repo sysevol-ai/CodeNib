@@ -159,6 +159,15 @@ them to follow it. **Stop** stops only the lead: its tasks go on, and a message
 to the lead lets it pick them up again. **Stop all** stops its tasks too. A part
 the lead could not merge stays in its worktree for you to take or discard.
 
+The lead gives work to Claude Code or Codex, and, when your request says so, to
+[opencode](https://opencode.ai) or Google's Antigravity CLI (`agy`): for example
+*have opencode write the tests, with alibaba/qwen3.8-flash*. Both need to be
+installed and signed in on this machine. opencode needs version 2 or later,
+which `opencode upgrade` in version 1 does not reach: remove version 1 and
+install again. File edits outside the worktree are refused (Antigravity may also
+write to the system's temporary folder), but a command they run can write
+wherever you can.
+
 It suits parts that do not depend on each other. A single tightly coupled
 change is better left to one agent, and every agent started is paid for. A lead
 starts at most 8 tasks (`CODENIB_LEAD_MAX_TASKS`), sends each at most 4

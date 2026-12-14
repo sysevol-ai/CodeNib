@@ -568,6 +568,83 @@ def test_leads_do_not_take_their_tasks_places(
     assert said[2][1] and "the most one lead may" in said[2][2]
 
 
+#: An agent on the Agent Client Protocol: writes the files its prompt names.
+FAKE_ACP = textwrap.dedent(
+    """
+    #!PYTHON
+    import json, sys
+    from pathlib import Path
+
+    def send(**message):
+        print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+    for line in sys.stdin:
+        message = json.loads(line)
+        result = {"agentInfo": {"name": "Fake", "version": "2.5.1"}}
+        if message["method"] in ("session/new", "session/resume"):
+            result = {"sessionId": "s1"}
+        elif message["method"] == "session/prompt":
+            text = message["params"]["prompt"][0]["text"]
+            wrote = []
+            for step in text.splitlines():
+                if step.startswith("WRITE "):
+                    _, path, body = step.split(" ", 2)
+                    Path(path).write_text(body + chr(10))
+                    wrote.append(path)
+            said = "Wrote " + ", ".join(wrote) + " by another hand."
+            send(method="session/update", params={"update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": said}}})
+            result = {"stopReason": "end_turn"}
+        send(id=message["id"], result=result)
+    """
+).lstrip()
+
+
+def test_a_lead_gives_work_to_opencode(
+    wiki: Wiki, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    script = folder / "opencode"
+    script.write_text(FAKE_ACP.replace("PYTHON", sys.executable, 1))
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}:/usr/bin:/bin")
+    lead = wiki.send(
+        """
+        give = lambda agent: tool("start_task", title="Part", agent=agent,
+                                  instructions="WRITE one.txt 1", model="lab/small")
+        give("antigravity")
+        part = ID.search(give("opencode")).group()
+        tool("wait_for_tasks")
+        tool("read_task", task=part)
+        tool("message_task", task=part, text="WRITE two.txt 2")
+        tool("wait_for_tasks")
+        tool("merge_task", task=part)
+        """
+    )
+    task = wiki.wait(lead)
+    said = wiki.said()
+    assert task.status == "needs_review", (task.error, said)
+    assert said[0][1] and "Antigravity is not installed here" in said[0][2]
+    assert not any(failed for _, failed, _ in said[1:]), said
+    assert "Wrote one.txt by another hand." in said[3][2]
+    assert {f["path"] for f in task.diff["files"]} == {"one.txt", "two.txt"}
+    (part,) = wiki.children(lead)
+    assert (part.agent, part.model, part.attempts) == ("opencode", "lab/small", 1)
+
+
+def test_only_a_lead_uses_opencode(wiki: Wiki) -> None:
+    note = wiki.client.post(
+        "/api/repos/calc/annotations", json={"kind": "request", "text": "Build it"}
+    ).json()
+    sent = wiki.client.post(
+        "/api/repos/calc/tasks",
+        json={"annotations": [note["id"]], "agent": "opencode"},
+    )
+    assert sent.status_code == 400
+
+
 def _until(ready) -> None:
     until = time.time() + 20
     while not ready():
