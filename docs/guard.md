@@ -342,6 +342,21 @@ lists the added IDs. Only calls at the original line anchors contribute
 to `observations.base_hits`. Setup, collection and teardown never count
 as calls.
 
+The file option also looks for direct reads of changed module variables.
+Suppose `pricing.py` imports `RATE` from `config.py`. A test might only
+execute the line in `pricing.py` that reads `RATE`. Guard checks the base
+source for a simple module assignment and a matching
+`from config import RATE`, then looks up tests that ran a line reading
+that name. `observations.import_uses` shows the candidate name, consumer,
+base line and test IDs. This works with existing recordings.
+
+The lookup covers one import step, including aliases, relative imports
+and common repository-root and `src/` layouts. It uses names and line
+events. Shadowing or another expression on the same line can add unrelated
+tests. Re-exports, module attributes, star imports, dynamic imports and
+code without recorded lines can be missed. The extra tests do not erase
+gaps in the changed file's own execution record.
+
 Both plans report `observations.unmatched_hunks`. Each entry gives the
 one-based start and length of a replaced or deleted range on the base
 with no matching call from an untouched test. The range can include
@@ -349,7 +364,7 @@ comments or blank lines. A hit elsewhere in the file does not clear it.
 Pure insertions have no base lines and use the neighbor hints above.
 
 If `observations.unmatched_source` still lists files, run the relevant
-suite. New modules, imported constants used entirely in another file,
+suite. New modules, indirect imports,
 and code run by a child process can escape both selections. A passing
 run describes only the selected tests. Check `current_tests.not_run`,
 `current_tests.collection_errors` and `current_tests.fixture_errors`

@@ -379,7 +379,7 @@ def add_guard_parser(subparsers, formatter) -> None:
     plan.add_argument(
         "--all-callers",
         action="store_true",
-        help="add all recorded tests that executed any changed Python file",
+        help="include tests of changed files and recorded uses of direct imports",
     )
     plan.set_defaults(handler=_run_plan)
 
@@ -402,7 +402,7 @@ def add_guard_parser(subparsers, formatter) -> None:
     verify.add_argument(
         "--all-callers",
         action="store_true",
-        help="with --current-tests, include callers anywhere in each changed file",
+        help="with --current-tests, include file callers and direct import uses",
     )
     verify.add_argument(
         "--observations",

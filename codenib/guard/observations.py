@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from .compare import changed_python_files, is_test_input, python_diff
 from .impact import base_changed_lines, base_rewritten_lines, file_hunks
+from .import_uses import imported_reads
 from .snapshot import SnapshotError
 
 SCHEMA = "codenib.guard.observations.v1"
@@ -163,7 +164,27 @@ def select_observed(
     if all_callers:
         # Keep line matches first. A test that only executed another
         # function in a file cannot establish a changed-line hit.
-        additional = sorted(set().union(*file_callers.values()).difference(ranked))
+        wide = set().union(*file_callers.values())
+        uses = []
+        for path, name, consumer, line in imported_reads(
+            repo, commit, rewritten, files
+        ):
+            table = files[consumer]
+            if not isinstance(table, dict):
+                raise SnapshotError("Invalid line table in test recording.")
+            tests = callers(table.get(str(line), []))
+            if tests:
+                wide.update(tests)
+                uses.append(
+                    {
+                        "path": path,
+                        "name": name,
+                        "consumer": consumer,
+                        "line": line,
+                        "tests": sorted(tests),
+                    }
+                )
+        additional = sorted(wide.difference(ranked))
         selected.extend(additional)
     result = {
         "base_python_sha256": data["base_python_sha256"],
@@ -181,6 +202,7 @@ def select_observed(
         result.update(
             file_callers=file_callers,
             additional_tests=additional,
+            import_uses=uses,
         )
     if planning or all_callers:
         matched = {name for name, _ in hits} | file_callers.keys()

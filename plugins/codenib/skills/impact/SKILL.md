@@ -35,6 +35,8 @@ Find the tests a change can reach, run them, and report what you ran.
    add `--all-callers` to the plan and current test command before `--`.
    Compare the cost and inspect `observations.additional_tests`. Run a
    wider suite for files still listed in `observations.unmatched_source`.
+   Treat `observations.import_uses` as selection hints. A recorded caller
+   of an imported name may reveal a failure outside the edited file.
    Report collection and fixture errors separately from failed test calls.
    To compare existing tests on both trusted versions, use
    `codenib guard verify --base <revision> --check-regressions --observations <file> --json -- -q`

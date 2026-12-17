@@ -355,6 +355,12 @@ def _selection_notes(selection: dict) -> list[str]:
             f"File selection added {len(selection['additional_tests'])} "
             "beyond the line matches."
         )
+    if selection.get("import_uses"):
+        lines.append("Recorded lines with possible imported reads (up to five)")
+        for use in selection["import_uses"][:5]:
+            lines.append(
+                f"  {use['path']} {use['name']} — {use['consumer']}:{use['line']}"
+            )
     if selection.get("unmatched_source"):
         lines.append(
             "No matching recorded call for " + ", ".join(selection["unmatched_source"])

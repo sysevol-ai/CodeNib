@@ -10,16 +10,104 @@ from types import SimpleNamespace
 import pytest
 
 from codenib.cli import run
+from codenib.guard.import_uses import imported_reads
 from codenib.guard.observations import SCHEMA, rank_observed, select_observed
 from codenib.guard.report import working_tree_digest
 from codenib.guard.snapshot import SnapshotError
-from codenib.guard.verify import record, render_verification, verify
+from codenib.guard.verify import plan_current, record, render_verification, verify
 
 
 @pytest.fixture(autouse=True)
 def _plain_pytest(monkeypatch):
     monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+
+def test_import_candidates_use_base_scope_and_ignore_unrecorded_sources(git_repo):
+    base = git_repo.commit(
+        {
+            "src/shop/__init__.py": "",
+            "src/shop/config.py": "LIMIT = (\n    10\n)\nIGNORED = 2\n",
+            "src/shop/api.py": (
+                "from shop.config import LIMIT as cutoff, IGNORED\n"
+                "def price(): return cutoff\n"
+                "def other(): return IGNORED\n"
+            ),
+            "src/shop/other.py": "from ..elsewhere import LIMIT\ndef price(): return LIMIT\n",
+            "src/shop/unused.py": "from .config import LIMIT\ndef price(): return LIMIT\n",
+            "src/shop/invalid.py": "from shop.config import LIMIT\nif bad syntax\n",
+            "test_shop.py": "from shop.config import LIMIT\ndef test_x(): assert LIMIT\n",
+        }
+    )
+    root = git_repo.root
+    (root / "src/shop/config.py").unlink()
+    (root / "src/shop/api.py").write_text("raise AssertionError()\n")
+    observed = {
+        "src/shop/api.py",
+        "src/shop/other.py",
+        "src/shop/invalid.py",
+        "test_shop.py",
+        "../outside.py",
+    }
+    assert list(imported_reads(root, base, {"src/shop/config.py": {2}}, observed)) == [
+        ("src/shop/config.py", "LIMIT", "src/shop/api.py", 2)
+    ]
+
+
+def test_changed_constant_reaches_a_recorded_use_in_another_module(git_repo, tmp_path):
+    git_repo.commit(
+        {
+            "app/__init__.py": "",
+            "app/config.py": "LIMIT: int = 10\nOTHER = 2\n",
+            "app/search.py": (
+                "def results():\n"
+                "    from .config import LIMIT as cap\n"
+                "    return cap\n"
+                "def unrelated():\n"
+                "    cap = 7\n"
+                "    return cap\n"
+            ),
+            "app/other.py": "from app.config import OTHER\ndef extra(): return OTHER\n",
+            "test_search.py": (
+                "from app.search import results, unrelated\nfrom app.other import extra\n"
+                "def test_limit(): assert results()==10\n"
+                "def test_unrelated(): assert unrelated()==7\n"
+                "def test_other(): assert extra()==2\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    data = record(root, "HEAD", ["-q", "."])
+    path = tmp_path / "calls.json"
+    path.write_text(json.dumps(data))
+    (root / "app/config.py").write_text("LIMIT: int = 3\nOTHER = 2\n")
+    assert not plan_current(root, "HEAD", path)["targets"]
+    plan = plan_current(root, "HEAD", path, all_callers=True)
+    target = "test_search.py::test_limit"
+    assert plan["targets"] == [target]
+    obs = plan["observations"]
+    assert not obs["base_hits"] and not obs["file_callers"]
+    assert obs["unmatched_source"] == ["app/config.py"]
+    assert obs["import_uses"] == [
+        {
+            "path": "app/config.py",
+            "name": "LIMIT",
+            "consumer": "app/search.py",
+            "line": 3,
+            "tests": [target],
+        }
+    ]
+    result = verify(
+        root, "HEAD", ["-q"], observations=path, current_tests=True, all_callers=True
+    )
+    assert result["failed_tests"] == [target]
+    assert result["observations"] == obs
+    assert "import" in render_verification(result)
+    # A changed test is selected by its current path, never by the old ID.
+    (root / "test_search.py").write_text("def test_new(): pass\n")
+    updated = plan_current(root, "HEAD", path, all_callers=True)
+    assert updated["targets"] == ["test_search.py"]
+    assert not updated["observations"]["import_uses"]
 
 
 def test_record_and_replay_select_a_dynamic_call_on_base(

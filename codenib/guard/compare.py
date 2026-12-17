@@ -135,14 +135,13 @@ def prepare_pair(repo: Path, commit: str, current: Path, previous: Path) -> None
             dest.chmod(0o755)
 
 
-def committed_python_digest(repo: Path, commit: str) -> str:
-    """Reproduce python_digest from Git blobs without exporting the repository.
+def python_sources(repo: Path, commit: str, names=None):
+    """Read regular Python blobs in digest order, optionally filtering Git paths.
 
     Ask by object ID so newlines and non-ASCII names never enter the batch
     protocol. Use Path ordering just like the private checkout's digest.
     """
     entries = sorted(_python_blobs(repo, commit), key=lambda item: Path(item[0]))
-    digest = hashlib.sha256()
     with subprocess.Popen(
         ["git", "-C", str(repo), "cat-file", "--batch"],
         stdin=subprocess.PIPE,
@@ -151,6 +150,8 @@ def committed_python_digest(repo: Path, commit: str) -> str:
     ) as proc:
         assert proc.stdin is not None and proc.stdout is not None
         for name, (_, oid) in entries:
+            if names is not None and name not in names:
+                continue
             key = oid.encode("ascii")
             proc.stdin.write(key + b"\n")
             proc.stdin.flush()
@@ -165,10 +166,17 @@ def committed_python_digest(repo: Path, commit: str) -> str:
             data = proc.stdout.read(size)
             if len(data) != size or proc.stdout.read(1) != b"\n":
                 raise SnapshotError(f"Incomplete base Python blob for {name!r}.")
-            digest.update(os.fsencode(Path(name)) + b"\0")
-            digest.update(hashlib.sha256(data).digest())
+            yield name, data
     if proc.returncode:
         raise SnapshotError("Git could not verify the base Python inputs.")
+
+
+def committed_python_digest(repo: Path, commit: str) -> str:
+    """Reproduce python_digest from Git blobs without exporting the repository."""
+    digest = hashlib.sha256()
+    for name, data in python_sources(repo, commit):
+        digest.update(os.fsencode(Path(name)) + b"\0")
+        digest.update(hashlib.sha256(data).digest())
     return digest.hexdigest()
 
 
