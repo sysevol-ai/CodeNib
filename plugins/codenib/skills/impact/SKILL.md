@@ -20,7 +20,12 @@ Find the tests a change can reach, run them, and report what you ran.
    `codenib guard original-tests` command. Check that the same tests ran on
    both versions and passed on the base. If an assertion fails only on the
    patch, check whether the requested change requires that behavior.
-3. Check pytest failures first. Discard stale results. On a measured run,
+3. Check pytest failures first. If a previously existing test fails,
+   both revisions are trusted and the budget allows, run
+   `codenib guard verify --base <revision> --check-regressions --json -- -q <test-id>`.
+   Use the base test ID and the project's marker filters. Check
+   `comparison.witnesses`, `new_errors` and `failed_on_both` before attributing
+   a failure to the change. Discard stale results. On a measured run,
    inspect each file's `test_gaps`. Read the branch and its `example_test` to
    see whether a realistic input can reach an important untested outcome.
    When testing is in scope, reuse the setup and assert the expected behavior.

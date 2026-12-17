@@ -114,6 +114,21 @@ def test_verify_targets_keep_one_selection_per_python_test():
     assert report.changed_test_files == ["tests/test_new.py", "@shop_test.py"]
 
 
+def test_regression_targets_skip_touched_files_before_applying_limit():
+    report = _report(edited=True)
+    report.impact.tests = [
+        AtRisk(f"test_moved.py::test_{i}", "old", 1, ()) for i in range(21)
+    ] + [
+        AtRisk("unrelated.py::test_other", "zero", 0, ()),
+        AtRisk("tests/new_test.go::TestFlag", "go", 1, ()),
+        AtRisk("@test_keep.py::test_ok", "keep", 3, ()),
+        AtRisk("@test_keep.py::test_ok", "duplicate", 3, ()),
+    ]
+    assert report.untouched_pytest_targets({"test_moved.py"}) == [
+        "./@test_keep.py::test_ok"
+    ]
+
+
 def test_only_files_in_the_first_command_displace_duplicate_selections():
     report = _report(edited=False)
     report.impact.changed.append(ChangedSymbol("shop.py:f", "shop.py", 1, "function"))

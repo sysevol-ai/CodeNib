@@ -116,6 +116,20 @@ class GuardReport:
             for target in dict.fromkeys(targets)
         ]
 
+    def untouched_pytest_targets(self, changed: set[str]) -> List[str]:
+        """Keep the regression budget for calls from unchanged Python test files."""
+        ids = dict.fromkeys(
+            t.test_id
+            for t in self.impact.tests
+            if t.depth > 0
+            and t.test_id.partition("::")[0].endswith(".py")
+            and t.test_id.partition("::")[0] not in changed
+        )
+        return [
+            "./" + name if name.startswith(("-", "@")) else name
+            for name in list(ids)[:COMMAND_TESTS]
+        ]
+
     def pytest_command(self, limit: int = COMMAND_TESTS) -> str:
         """The commands as one shell line; kept under its first name."""
 

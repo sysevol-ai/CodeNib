@@ -187,6 +187,56 @@ By default a successful measurement returns 0. Add `--fail-uncovered` to return 
 if `missing` is nonempty. A failing pytest run keeps its exit code. Missing
 inputs, a stale report or a run without a measured test or statement return 2.
 
+### Did this patch break an existing test?
+
+If a pytest assertion fails, compare it against the last known working
+commit. Use two trusted revisions. Guard runs project code in private
+copies that share your environment and external services.
+
+```bash
+# Check one test directly, without building a graph.
+codenib guard verify --base main --check-regressions --json -- -q tests/test_cart.py::test_total
+
+# Or let the graph suggest tests outside this patch.
+codenib guard verify --base main --check-regressions --recommended -- -q
+```
+
+Both runs use the **base tests and configuration**. Only the Python
+implementation changes. This mode uses the same archive and overlay rules
+as `original-tests` below. It runs the current implementation first,
+then the base if pytest reached a test call and produced usable measurements.
+With `--recommended`, Guard selects up to 20 reachable Python tests from files
+the change left untouched. A renamed file counts as touched. Explicit
+targets refer to their paths and test IDs at the base revision.
+
+Read `comparison.status` alongside the current pytest result.
+
+| Result | Evidence |
+| --- | --- |
+| `new_failure` | A test passed on the base and failed an assertion in its test file on the current implementation. |
+| `new_error` | A test passed on the base and raised an exception on the current implementation, with a changed statement in the traceback. |
+| `both_passed` | Both runs passed and at least one test exercised relevant code on both versions. |
+| `inconclusive` | The runs lack comparable evidence, or an existing failure prevents a clean comparison. |
+
+Guard checks that the selected and executed test IDs agree. During the test
+call, each reported witness executed a changed statement here and code in
+the same file on the base. A failing fixture, a collection error or a
+skipped control cannot supply that evidence. See `comparison.witnesses` for
+the implicated files, `assertion_lines` for the base test lines, and
+`failed_on_both` for tests that already failed. Inspect `new_errors` for
+exception types and the changed lines in their tracebacks. These can be
+calls to a helper that raised elsewhere. If both kinds of failure occur,
+the status is `new_failure` and both collections are available. An exception
+with no changed frame remains in `call_errors`. When the current command
+stops before a comparison can run, there is no `comparison` field.
+
+The command preserves a failing current pytest exit code, even for a
+pre-existing failure. When the current run passes, a usable `both_passed`
+result returns 0 and an inconclusive comparison returns 2.
+`--fail-uncovered` still applies. A missing path in a graph can leave a
+regression untested. Review the assertion and rerun it alone before
+attributing a failure to the patch.
+
 ### Did an edited test hide a behavior change?
 
 Suppose a patch changes how prices are rounded and also updates the expected

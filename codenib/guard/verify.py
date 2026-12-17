@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 from .compare import (
+    changed_python_files,
     compare_runs,
     is_test_input,
     prepare_original_pair,
@@ -170,15 +171,23 @@ def verify(
     python: str = sys.executable,
     recommended: bool = False,
     compare_base: bool = False,
+    check_regressions: bool = False,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
+    if compare_base and check_regressions:
+        raise ValueError("Choose current tests or base tests for the comparison.")
+    paired = compare_base or check_regressions
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     if recommended:
         from .report import run_guard, working_tree_digest
 
         plan = run_guard(repo, commit)
-        targets = plan.pytest_targets()
+        targets = (
+            plan.untouched_pytest_targets(changed_python_files(repo, commit))
+            if check_regressions
+            else plan.pytest_targets()
+        )
         if not targets:
             raise SnapshotError(
                 "Guard found no pytest targets. Select a test after --."
@@ -200,14 +209,19 @@ def verify(
         "test_files": skipped,
         "pytest_exit_code": None,
     }
+    if check_regressions:
+        result["test_inputs"] = "base"
     if not files:
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
-        scratch = Path(directory)
+        scratch = Path(directory).resolve()
         root = repo
-        if compare_base:
+        if paired:
             root, previous = scratch / "repo", scratch / "base"
-            prepare_pair(repo, commit, root, previous)
+            if check_regressions:
+                prepare_original_pair(repo, commit, previous, root)
+            else:
+                prepare_pair(repo, commit, root, previous)
             current_hash = python_digest(root)
             previous_hash = python_digest(previous)
             if _snapshot(repo, commit)[0] != digest:
@@ -219,20 +233,20 @@ def verify(
             python,
             pytest_args,
             files,
-            "current" if compare_base else "",
+            "current" if paired else "",
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
         if set(entries) != set(files):
             raise SnapshotError("The coverage report is incomplete.")
-        if compare_base:
+        if paired:
             if (
                 python_digest(root) != current_hash
                 or python_digest(previous) != previous_hash
             ):
                 return {**result, "status": "stale"}
             if (
-                not exit_code
+                (not exit_code or (check_regressions and exit_code == 1))
                 and measured["tests_run"]
                 and all("error" not in v for v in measured["files"].values())
             ):
@@ -252,7 +266,13 @@ def verify(
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
                 result["comparison"] = {
-                    **compare_runs(measured, old, old_status),
+                    **compare_runs(
+                        measured,
+                        old,
+                        old_status,
+                        check_regressions=check_regressions,
+                        current_exit=exit_code,
+                    ),
                     "current_python_sha256": current_hash,
                     "base_python_sha256": previous_hash,
                 }
@@ -280,6 +300,8 @@ def verify(
 
 def render_verification(result: dict) -> str:
     lines = [f"Guard verification at {result['base_commit'][:12]} — {result['status']}"]
+    if result.get("test_inputs") == "base":
+        lines.append("Using the tests and configuration from the base commit.")
     if result["status"] == "stale":
         lines.append("Python changes moved during pytest. Discarded the observations.")
     if "counts" in result:
@@ -327,13 +349,34 @@ def render_verification(result: dict) -> str:
         )
         for test, paths in comparison["witnesses"].items():
             line = comparison["assertion_lines"][test]
+            if comparison["status"] == "new_failure":
+                lines.append(
+                    f"  {test} passed on base and failed an assertion at line {line} "
+                    f"on current code ({', '.join(paths)})."
+                )
+            else:
+                lines.append(
+                    f"  {test} passed here and failed an assertion at line {line} "
+                    f"on base ({', '.join(paths)})."
+                )
+        for test, error in sorted(comparison["new_errors"].items()):
+            sites = ", ".join(
+                f"{name}:{line}"
+                for name, numbers in error["changed_lines"].items()
+                for line in numbers
+            )
             lines.append(
-                f"  {test} passed here and failed an assertion at line {line} "
-                f"on base ({', '.join(paths)})."
+                f"  {test} passed on base and raised {error['type']} on current code. "
+                f"Changed statements in the traceback — {sites}."
             )
         if comparison["selection_mismatch"]:
             lines.append("  The test selection or executed IDs differed.")
+        if result.get("test_inputs") == "base":
+            base_only = set(comparison["base_failed"]) - set(result["failed_tests"])
+            if base_only:
+                lines.append(f"  Failed only on base — {', '.join(sorted(base_only))}")
         for key in (
+            "failed_on_both",
             "collection_errors",
             "fixture_errors",
             "call_errors",

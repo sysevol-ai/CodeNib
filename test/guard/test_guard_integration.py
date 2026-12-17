@@ -135,6 +135,15 @@ def test_guard_reports_constructor_change_and_hook_reports_once(
     assert "tests/test_shop.py::test_items_copied" in context
     assert hooks.stop("claude", payload)[0] == ""  # the same change is reported once
 
+    write_files(git_repo.root, {"tests/test_new.py": "def test_new(): assert False\n"})
+    result = verify(
+        git_repo.root, "HEAD", ["-q"], recommended=True, check_regressions=True
+    )
+    assert result["pytest_args"] == ["-q", *ids]
+    assert result["pytest_exit_code"] == 1
+    assert result["comparison"]["status"] == "new_failure"
+    assert result["comparison"]["witnesses"] == {ids[0]: ["shop/pricing.py"]}
+
 
 def test_new_source_and_test_get_a_command_without_a_base_edge(
     git_repo, tmp_path, monkeypatch, write_files

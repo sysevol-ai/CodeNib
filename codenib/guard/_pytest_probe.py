@@ -122,12 +122,15 @@ class _Comparison:
     def __init__(self):
         self.selection = []
         self.calls = []
+        self.passed = []
         self.file_tests = {}
         self.failed = []
         self.assertions = {}
         self.collection_errors = []
         self.fixture_errors = []
         self.call_errors = {}
+        self.error_frames = {}
+        self.changed_error_lines = {}
 
     def pytest_collection_finish(self, session):
         import pytest
@@ -154,6 +157,8 @@ class _Comparison:
             and not hasattr(report, "wasxfail")
         ):
             self.calls.append(report.nodeid)
+            if report.passed:
+                self.passed.append(report.nodeid)
 
     def pytest_runtest_makereport(self, item, call):
         error = call.excinfo
@@ -166,6 +171,15 @@ class _Comparison:
             self.assertions[item.nodeid] = error.traceback[-1].lineno + 1
         else:
             self.call_errors[item.nodeid] = error.typename
+            # Keep locations only. A helper may raise several frames below
+            # the changed call site. Never record arguments or exception text.
+            root = Path.cwd()
+            frames = []
+            for entry in error.traceback:
+                path = Path(entry.path).resolve()
+                if path.is_relative_to(root):
+                    frames.append((str(path.relative_to(root)), entry.lineno + 1))
+            self.error_frames[item.nodeid] = frames
 
 
 def main() -> int:
@@ -280,6 +294,20 @@ def main() -> int:
                 hits[start].update(contexts)
         if side:
             comparison.file_tests[name] = sorted(calls)
+            for test in calls.intersection(comparison.error_frames):
+                changed_frames = (
+                    {
+                        starts.get(line, line)
+                        for file, line in comparison.error_frames[test]
+                        if file == name
+                    }
+                    & changed
+                    & statements
+                )
+                if changed_frames:
+                    comparison.changed_error_lines.setdefault(test, {})[name] = sorted(
+                        changed_frames
+                    )
         unexecuted = set(unexecuted)
         tests = {}
         outside, missing = [], []

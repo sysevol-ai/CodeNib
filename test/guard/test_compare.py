@@ -377,3 +377,130 @@ def test_original_runner_rejects_missing_archived_tests(git_repo, capfd):
     out, err = capfd.readouterr()
     assert "running" not in out
     assert "does not reproduce 'tests/test_hidden.py'" in err
+
+
+def test_check_regressions_pairs_old_expectations_and_keeps_failure(
+    git_repo, capfd, monkeypatch
+):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    base = git_repo.commit(
+        {
+            "shop.py": "def price(n): return n\n",
+            "test_price.py": "from shop import price\n"
+            "def test_round(): assert price(3) == 3\n"
+            "def test_old_failure(): assert price(3) == 9\n",
+        }
+    )
+    root = git_repo.root
+    (root / "shop.py").write_text("def price(n): return n + 1\n")
+    (root / "conftest.py").write_text("raise AssertionError('changed fixture')\n")
+    args = [
+        "guard",
+        "verify",
+        "--repo",
+        str(root),
+        "--base",
+        base,
+        "--check-regressions",
+        "--json",
+        "--",
+        "-q",
+        "test_price.py",
+    ]
+    assert run(args) == 1
+    result = json.loads(capfd.readouterr().out)
+    assert result["status"] == "pytest_failed"
+    assert result["test_inputs"] == "base"
+    diff = result["comparison"]
+    assert diff["status"] == "new_failure"
+    assert diff["witnesses"] == {"test_price.py::test_round": ["shop.py"]}
+    assert diff["assertion_lines"]["test_price.py::test_round"] == 2
+    assert diff["failed_on_both"] == ["test_price.py::test_old_failure"]
+    assert "passed on base" in render_verification(result)
+    (root / "shop.py").write_text("def price(n): return n + 0\n")
+    assert run([*args[:-1], "test_price.py::test_round"]) == 0
+    assert json.loads(capfd.readouterr().out)["comparison"]["status"] == "both_passed"
+    (root / "shop.py").write_text("def price(n): return 9\n")
+    assert run([*args[:-1], "test_price.py::test_old_failure"]) == 2
+    improved = json.loads(capfd.readouterr().out)
+    assert improved["comparison"]["status"] == "inconclusive"
+    assert "Failed only on base" in render_verification(improved)
+
+
+@pytest.mark.parametrize("fault", ["setup", "skipped", "not_executed", "error"])
+def test_regression_check_needs_a_real_passing_control(git_repo, monkeypatch, fault):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    body = {
+        "setup": "def setup_function(): assert shop.price() == 1\n"
+        "def test_price(): assert shop.price() == 1\n",
+        "skipped": "def test_price():\n"
+        "    if shop.price() == 1: pytest.skip('only on base')\n    assert False\n",
+        "not_executed": "def test_price(): assert shop.old() == 1\n",
+        "error": "def test_price():\n"
+        "    if shop.price() == 2: raise ValueError('error')\n",
+    }[fault]
+    git_repo.commit(
+        {
+            "shop.py": "def price(): return 1\n\ndef old(): return 1\n",
+            "test_price.py": "import pytest, shop\n" + body,
+        }
+    )
+    (git_repo.root / "shop.py").write_text(
+        "def price(): return 2\n\ndef old(): return 1\n"
+    )
+    result = verify(
+        git_repo.root, "HEAD", ["-q", "test_price.py"], check_regressions=True
+    )
+    if fault == "setup":
+        assert result["status"] == "pytest_failed" and "comparison" not in result
+        return
+    diff = result["comparison"]
+    assert diff["status"] == "inconclusive" and not diff["witnesses"]
+    if fault == "skipped":
+        assert diff["selection_mismatch"]
+    elif fault == "not_executed":
+        assert diff["paired_with_execution"] == 0
+    else:
+        assert diff["call_errors"] == {"test_price.py::test_price": "ValueError"}
+
+
+def test_do_not_mix_base_and_current_test_inputs(shop):
+    with pytest.raises(ValueError, match="Choose current tests or base tests"):
+        verify(
+            shop, "HEAD", ["test_shop.py"], compare_base=True, check_regressions=True
+        )
+
+
+def test_regression_error_requires_a_changed_frame_in_the_test_call(
+    git_repo, monkeypatch
+):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    helper = "def allowed(request):\n    return request.user.active\n\n"
+    git_repo.commit(
+        {
+            "admin.py": helper + "def get_form(request):\n    return 1\n",
+            "test_form.py": "from admin import get_form\n"
+            "def test_form(): assert get_form(None) == 1\n",
+        }
+    )
+    (git_repo.root / "admin.py").write_text(
+        helper + "def get_form(request):\n    return 1 if allowed(request) else 0\n"
+    )
+    result = verify(
+        git_repo.root, "HEAD", ["-q", "test_form.py"], check_regressions=True
+    )
+    comparison = result["comparison"]
+    assert result["pytest_exit_code"] == 1
+    assert comparison["status"] == "new_error"
+    assert comparison["new_errors"] == {
+        "test_form.py::test_form": {
+            "type": "AttributeError",
+            "changed_lines": {"admin.py": [5]},
+        }
+    }
+    assert not comparison["witnesses"]
+    assert "AttributeError" in render_verification(result)
+    assert "admin.py:5" in render_verification(result)

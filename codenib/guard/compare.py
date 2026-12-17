@@ -57,6 +57,15 @@ def _matches_blob(path: Path, oid: str) -> bool:
     return digest.hexdigest() == oid
 
 
+def changed_python_files(repo: Path, commit: str) -> set[str]:
+    """Include both paths of a rename so a moved test cannot appear untouched."""
+    changed = git(
+        repo, "diff", "--name-only", "--no-renames", "-z", commit, "--", "*.py"
+    )
+    new = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py")
+    return set((changed + new).split("\0")[:-1])
+
+
 def prepare_original_pair(
     repo: Path, commit: str, previous: Path, current: Path
 ) -> None:
@@ -74,11 +83,7 @@ def prepare_original_pair(
     shutil.copytree(previous, current, symlinks=True)
     # Expand renames into deletion and addition, including moves between
     # implementation and test directories. Keep base fixtures and config.
-    changed = git(
-        repo, "diff", "--name-only", "--no-renames", "-z", commit, "--", "*.py"
-    )
-    new = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py")
-    for name in sorted(set((changed + new).split("\0")[:-1])):
+    for name in sorted(changed_python_files(repo, commit)):
         if is_test_input(name):
             continue
         source, target = repo / name, current / name
@@ -147,7 +152,14 @@ def python_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-def compare_runs(current: dict, previous: dict, base_exit: int) -> dict:
+def compare_runs(
+    current: dict,
+    previous: dict,
+    base_exit: int,
+    *,
+    check_regressions: bool = False,
+    current_exit: int = 0,
+) -> dict:
     """Pair exact test IDs. An import or fixture error cannot be a witness."""
     now = current.pop("run")
     old = previous["run"]
@@ -166,23 +178,48 @@ def compare_runs(current: dict, previous: dict, base_exit: int) -> dict:
         and base_exit in (0, 1)
         and not old["fixture_errors"]
         and not old["collection_errors"]
-        and not now["failed"]
+        and current_exit in (0, 1)
         and not now["fixture_errors"]
         and not now["collection_errors"]
     )
-    failed = set(old["failed"])
+    observed, control = (now, old) if check_regressions else (old, now)
+    failed = set(observed["failed"])
+    control_failed = set(control["failed"])
+    failed_on_both = failed.intersection(control_failed)
     assertions = {
-        name: line for name, line in old["assertions"].items() if name in failed
+        name: line for name, line in observed["assertions"].items() if name in failed
     }
     witnesses = {}
-    if comparable and base_exit == 1:
+    new_errors = {}
+    observed_exit = current_exit if check_regressions else base_exit
+    if comparable and observed_exit == 1:
+        passed = set(control["passed"]) - control_failed
         for test in assertions:
-            if test in shared:
+            if test in shared and test in passed:
                 witnesses[test] = sorted(shared[test])
+        if check_regressions:
+            for test in passed.intersection(shared, failed, now["call_errors"]):
+                frames = {
+                    path: lines
+                    for path, lines in now["changed_error_lines"].get(test, {}).items()
+                    if path in shared[test]
+                }
+                if frames:
+                    new_errors[test] = {
+                        "type": now["call_errors"][test],
+                        "changed_lines": frames,
+                    }
     status = "inconclusive"
     if witnesses:
-        status = "distinguished"
-    elif comparable and shared and base_exit == 0 and not old["failed"]:
+        status = "new_failure" if check_regressions else "distinguished"
+    elif new_errors:
+        status = "new_error"
+    elif (
+        comparable
+        and shared
+        and base_exit == current_exit == 0
+        and not (failed or control_failed)
+    ):
         status = "both_passed"
     return {
         "status": status,
@@ -191,9 +228,18 @@ def compare_runs(current: dict, previous: dict, base_exit: int) -> dict:
         "paired_with_execution": len(shared),
         "selection_mismatch": mismatch,
         "witnesses": witnesses,
+        "new_errors": new_errors,
         "assertion_lines": assertions,
-        "unmatched_assertions": sorted(assertions.keys() - witnesses.keys()),
-        "call_errors": {k: v for k, v in old["call_errors"].items() if k in failed},
-        "collection_errors": old["collection_errors"],
-        "fixture_errors": old["fixture_errors"],
+        "failed_on_both": sorted(failed_on_both),
+        "base_failed": sorted(set(old["failed"])),
+        "unmatched_assertions": sorted(
+            assertions.keys() - witnesses.keys() - failed_on_both
+        ),
+        "call_errors": {
+            k: v for k, v in observed["call_errors"].items() if k in failed
+        },
+        "collection_errors": sorted(
+            set(old["collection_errors"] + now["collection_errors"])
+        ),
+        "fixture_errors": sorted(set(old["fixture_errors"] + now["fixture_errors"])),
     }
