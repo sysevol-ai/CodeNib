@@ -30,6 +30,7 @@ from .compare import (
     python_diff,
     python_digest,
 )
+from .early_exits import find_early_exits
 from .impact import added_lines, base_rewritten_lines
 from .isolate import isolate as replay_changes
 from .languages import is_pytest_file
@@ -163,6 +164,7 @@ def _run_probe(
     *,
     counterpart: tuple[str, ...] = (),
     inspect_imports: bool = False,
+    error_frames: dict | None = None,
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
@@ -173,6 +175,7 @@ def _run_probe(
                 "side": side,
                 "counterpart": counterpart,
                 "inspect_imports": inspect_imports,
+                "error_frames": error_frames,
             }
         ),
         encoding="utf-8",
@@ -746,6 +749,11 @@ def verify(
                     "base",
                     counterpart=traced or tuple(files),
                     inspect_imports=inspect_imports,
+                    error_frames=(
+                        measured["run"]["error_frames"]
+                        if check_regressions and exit_code
+                        else None
+                    ),
                 )
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
@@ -754,6 +762,34 @@ def verify(
                 if removed:
                     measured["deletions"] = old["files"]
                     measured["deletion_counts"] = _counts(old["files"])
+                comparison = measured["comparison"] = {
+                    **compare_runs(
+                        measured,
+                        old,
+                        old_status,
+                        check_regressions=check_regressions,
+                        current_exit=exit_code,
+                        targets=tuple(targets) if check_regressions else (),
+                    ),
+                    "current_python_sha256": current_hash,
+                    "base_python_sha256": previous_hash,
+                }
+                if (
+                    check_regressions
+                    and exit_code == 1
+                    and old_status == 0
+                    and comparison["call_errors"]
+                    and not comparison["selection_mismatch"]
+                    and not comparison["not_run"]
+                    and not comparison["collection_errors"]
+                    and not comparison["fixture_errors"]
+                ):
+                    latest = scratch / ("seed-current" if replaying else "finished")
+                    exits = find_early_exits(
+                        diff, root, latest, measured["run"], old["run"]
+                    )
+                    if exits:
+                        comparison["early_exits"] = exits
                 if replaying:
                     replay = partial(
                         _run_probe,
@@ -791,22 +827,8 @@ def verify(
                         or python_digest(scratch / "seed-base") != previous_hash
                     ):
                         return {**result, "status": "stale"}
-                result["comparison"] = {
-                    **compare_runs(
-                        measured,
-                        old,
-                        old_status,
-                        check_regressions=check_regressions,
-                        current_exit=exit_code,
-                        targets=tuple(targets) if check_regressions else (),
-                    ),
-                    "current_python_sha256": current_hash,
-                    "base_python_sha256": previous_hash,
-                }
-            else:
-                measured.pop("run", None)
+            measured.pop("run", None)
         if _snapshot(repo, commit)[0] != digest:
-            result.pop("comparison", None)
             return {**result, "status": "stale"}
     counts = _counts(entries)
     base_entries = measured.get("deletions", {})
@@ -831,7 +853,7 @@ def verify(
     if (
         continuation
         and status == "measured"
-        and result["comparison"]["status"] == "both_passed"
+        and measured["comparison"]["status"] == "both_passed"
     ):
         result["next_tests"] = continuation
     if calls_only:
@@ -992,6 +1014,16 @@ def render_verification(result: dict) -> str:
                     f"  {test} — {comparison['call_errors'][test]} in the "
                     f"{location['version']} traceback at "
                     f"{location['path']}:{location['line']} (diagnostic only)."
+                )
+        for test, exits in comparison.get("early_exits", {}).items():
+            for hint in exits:
+                path = hint["path"]
+                lines.append(
+                    f"  {test} (test line {hint['test_lines'][0]}) reached the "
+                    f"base {hint['kind']} at {path}:{hint['base_exit']} "
+                    f"under the edited condition on base line {hint['base_condition']}. "
+                    f"The current traceback includes {path}:{hint['current_frame']} "
+                    "(replay hint only)."
                 )
         if comparison["selection_mismatch"]:
             lines.append("  The test selection or executed IDs differed.")

@@ -601,3 +601,267 @@ def test_group_restores_a_parameter_but_never_a_whole_file(git_repo, extra):
     (trial,) = report["trials"]
     assert trial["supporting_lines"] == [1]
     assert trial["runs"][0]["outcomes"]["test_shop.py::test_total"] == ("assertion", 2)
+
+
+def _change_exit(git_repo, replacement):
+    guard = "    if item is None:\n        return None\n"
+    original = (
+        "def lookup(item):\n"
+        "    label = 'before'\n"
+        "    item = item\n" + guard + "    def display(value):\n"
+        "        return value.number\n"
+        "    return display(item)\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": original,
+            "test_app.py": (
+                "from app import lookup\n"
+                "def test_missing(): assert lookup(None) is None\n"
+                "def test_found(): assert lookup(type('Order', (), {'number': 1})) == 1\n"
+            ),
+        }
+    )
+    (git_repo.root / "app.py").write_text(
+        original.replace(guard, replacement).replace("'before'", "'after'")
+    )
+
+
+@pytest.mark.parametrize(
+    "replacement,frame",
+    [("    if False:\n        return None\n", 8), ("", 6)],
+    ids=["changed", "deleted"],
+)
+def test_missing_exit_prioritizes_the_callers_edit(git_repo, replacement, frame):
+    _change_exit(git_repo, replacement)
+    result = verify(
+        git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True, isolate=1
+    )
+    comparison = result["comparison"]
+    test = "test_app.py::test_missing"
+    assert comparison["status"] == "inconclusive" and not comparison["new_errors"]
+    assert comparison["error_locations"][test]["line"] == frame - 1
+    report = result["isolation"]
+    (trial,) = report["trials"]
+    assert trial["base_start"] == 4, "Spent the only trial on the unrelated label"
+    assert trial["early_exit_tests"] == trial["tests"] == [test]
+    assert report["status"] == "isolated"
+    assert report["extra_runs"] == 4 and all(r["exit_code"] == 0 for r in trial["runs"])
+    (hint,) = comparison["early_exits"][test]
+    assert hint["path"] == "app.py" and hint["kind"] == "return"
+    assert hint["base_condition"] == 4 and hint["base_exit"] == 5
+    assert hint["base_frame"] == 8 and hint["current_frame"] == frame
+    assert hint["hunk"]["base_start"] == 4
+    assert "base return at app.py:5" in render_verification(result)
+    assert "value.number" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        "for item in [1, None]: lookup(item)",  # Same call site twice.
+        "lookup(-1)\n    lookup(None)",  # The edit still reaches the old exit.
+    ],
+)
+def test_invocations_of_one_test_cannot_be_joined_into_a_path(git_repo, calls):
+    src = (
+        "def lookup(item):\n"
+        "    if item is None or item == -1:\n"
+        "        return None\n"
+        "    return item + 1\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": "from app import lookup\ndef test_missing():\n    "
+            + calls
+            + "\n",
+        }
+    )
+    (git_repo.root / "app.py").write_text(src.replace("item is None or ", ""))
+    result = verify(
+        git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True
+    )
+    c = result["comparison"]
+    assert c["status"] == "inconclusive" and c["call_errors"]
+    assert not c.get("early_exits")
+
+
+def test_fixture_and_another_test_cannot_supply_a_base_exit(git_repo):
+    src = (
+        "def lookup(item):\n"
+        "    if item is None:\n"
+        "        return None\n"
+        "    return item + 1\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": (
+                "import pytest\nfrom app import lookup\nfrom settings import broken\n"
+                "@pytest.fixture(autouse=True)\ndef setup():\n"
+                "    if not broken: lookup(None)\n"
+                "def test_ok():\n    if not broken: lookup(None)\n"
+                "def test_missing():\n    if broken: lookup(None)\n"
+            ),
+            "settings.py": "broken = False\n",
+        }
+    )
+    (git_repo.root / "app.py").write_text(src.replace("item is None", "False"))
+    (git_repo.root / "settings.py").write_text("broken = True\n")
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True)
+    assert r["comparison"]["call_errors"] == {"test_app.py::test_missing": "TypeError"}
+    assert not r["comparison"].get("early_exits")
+
+
+def test_diagnosis_keeps_other_edits_when_a_raise_was_removed(git_repo):
+    guard = "    if item is None:\n        raise LookupError('private detail')\n"
+    src = (
+        "def lookup(item):\n    label = 0\n    item = item\n"
+        + guard
+        + "    return item + 1\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": (
+                "import app, pytest\ndef test_missing():\n"
+                "    with pytest.raises(LookupError): app.lookup(None)\n"
+                "def test_ok(): assert app.lookup(1)==2\n"
+            ),
+        }
+    )
+    edited = "def label(): return 'new'\n\n" + src.replace(guard, "").replace(
+        "label = 0", "label = 1"
+    )
+    (git_repo.root / "app.py").write_text(edited)
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], diagnose=1)
+    assert r["diagnosis"]["selected"] == 1
+    (trial,) = r["diagnosis"]["trials"]
+    assert trial["kind"] == "hunk" and trial["restored"] == [
+        "test_app.py::test_missing"
+    ]
+    (hint,) = r["comparison"]["early_exits"]["test_app.py::test_missing"]
+    assert (
+        hint["kind"] == "raise"
+        and hint["base_exit"] == 5
+        and hint["current_frame"] == 6
+    )
+    assert trial["files"] == {"app.py": [hint["hunk"]]}
+    assert r["comparison"]["status"] == "inconclusive" and r["pytest_exit_code"] == 1
+    assert "private detail" not in json.dumps(r)
+    assert (git_repo.root / "app.py").read_text() == edited
+
+
+def test_comment_on_unchanged_condition_cannot_explain_a_new_path(git_repo):
+    src = (
+        "def lookup():\n"
+        "    item = None\n"
+        "    label = 'item'\n"
+        "    if item is None:\n"
+        "        return None\n"
+        "    return item.number\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": "from app import lookup\ndef test_missing(): lookup()\n",
+        }
+    )
+    (git_repo.root / "app.py").write_text(
+        src.replace("item = None", "item = 1").replace(
+            "is None:", "is None:  # missing"
+        )
+    )
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True)
+    assert r["comparison"]["call_errors"] == {
+        "test_app.py::test_missing": "AttributeError"
+    }
+    assert not r["comparison"].get("early_exits")
+
+
+def test_exit_is_bound_to_the_failing_test_site(git_repo):
+    src = (
+        "def lookup(item):\n"
+        "    if item is None:\n"
+        "        return None\n"
+        "    return item + 1\n"
+    )
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": (
+                "from app import lookup\ndef helper(value): return lookup(value)\n"
+                "def test_missing():\n    helper(None)\n    helper(1)\n"
+            ),
+        }
+    )
+    (git_repo.root / "app.py").write_text(src.replace("item is None", "False"))
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True)
+    assert r["comparison"]["status"] == "inconclusive"
+    (hint,) = (
+        r["comparison"].get("early_exits", {}).get("test_app.py::test_missing", [])
+    )
+    assert hint["test_lines"] == [4, 2] and hint["base_exit"] == 3
+    assert "test line 4" in render_verification(r)
+
+
+_LOOKUP = (
+    "def lookup(value):\n"
+    "    if value is None:\n"
+    "        return None\n"
+    "    return value.number\n"
+)
+
+
+def test_exit_from_a_different_test_line_cannot_support_the_error(git_repo):
+    git_repo.commit(
+        {
+            "app.py": _LOOKUP,
+            "test_app.py": (
+                "from app import lookup\nfrom settings import broken\n"
+                "def test_order():\n"
+                "    if broken: lookup(None)\n"
+                "    lookup(None)\n"
+            ),
+            "settings.py": "broken = False\n",
+        }
+    )
+    (git_repo.root / "app.py").write_text(_LOOKUP.replace("value is None", "False"))
+    (git_repo.root / "settings.py").write_text("broken = True\n")
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True)
+    assert r["comparison"]["call_errors"] == {
+        "test_app.py::test_order": "AttributeError"
+    }
+    assert not r["comparison"].get("early_exits")
+
+
+def test_base_observer_leaves_an_existing_profiler_alone(git_repo):
+    src = _LOOKUP
+    git_repo.commit(
+        {
+            "app.py": src,
+            "test_app.py": (
+                "import pytest, sys\nfrom app import lookup\n"
+                "def profile(frame, event, arg): pass\n"
+                "@pytest.fixture(autouse=True)\ndef setup():\n"
+                "    sys.setprofile(profile)\n"
+                "    yield\n"
+                "    assert sys.getprofile() is profile\n"
+                "    sys.setprofile(None)\n"
+                "def test_missing():\n"
+                "    assert sys.getprofile() is profile\n"
+                "    lookup(None)\n"
+            ),
+        }
+    )
+    (git_repo.root / "app.py").write_text(src.replace("value is None", "False"))
+    r = verify(git_repo.root, "HEAD", ["-q", "test_app.py"], check_regressions=True)
+    assert r["comparison"]["call_errors"] == {
+        "test_app.py::test_missing": "AttributeError"
+    }
+    assert (
+        r["comparison"]["base_pytest_exit_code"] == 0
+        and not r["comparison"]["fixture_errors"]
+    )
+    assert not r["comparison"].get("early_exits")

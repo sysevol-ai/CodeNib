@@ -90,6 +90,7 @@ class _Trial:
     tests: set[str]
     hunks: list[DiffHunk]
     supporting_lines: tuple[int, ...] = ()
+    early_exit_tests: frozenset[str] = frozenset()
 
 
 def _links(source, hunks, *, current=False):
@@ -154,6 +155,10 @@ def _expand(touched, links):
 def _candidates(diff, current, base, changed, *, group_root=None):
     """Try direct hits first. Keep other edits in reached files eligible."""
     candidates = []
+    exits = defaultdict(set)
+    for test, hints in current.get("comparison", {}).get("early_exits", {}).items():
+        for hint in hints:
+            exits[hint["path"], DiffHunk(**hint["hunk"])].add(test)
     for old, new, hunks in file_hunks(diff):
         if old is None or old != new:
             continue
@@ -169,7 +174,10 @@ def _candidates(diff, current, base, changed, *, group_root=None):
                 base["run"], old, h.base_start, h.base_count, tests
             )
             if group_root is None:
-                candidates.append(_Trial(old, (h,), direct, tests, hunks))
+                linked = frozenset(tests.intersection(exits.get((old, h), ())))
+                candidates.append(
+                    _Trial(old, (h,), direct, tests, hunks, early_exit_tests=linked)
+                )
             else:
                 for test in direct:
                     per_test[test].add(h)
@@ -201,9 +209,16 @@ def _ranked(candidates, limit):
     )
     seen = set()
     for _ in range(min(limit, len(remaining))):
-        # Break ties by total support, then the stable source order. Reaching
-        # a statement is a scheduling hint, never a reproduced outcome.
-        best = max(remaining, key=lambda row: (len(row.hits - seen), len(row.hits)))
+        # A lost early exit breaks ties after hit counts. Replay still
+        # decides whether restoring this edit reproduces the old outcome.
+        best = max(
+            remaining,
+            key=lambda row: (
+                len(row.hits - seen),
+                len(row.hits),
+                len(row.early_exit_tests),
+            ),
+        )
         remaining.remove(best)
         seen.update(best.hits)
         yield best
@@ -512,6 +527,8 @@ def isolate(
             "priority": "statement" if trial.hits else "file",
             "statement_tests": sorted(trial.hits),
         }
+        if trial.early_exit_tests:
+            row["early_exit_tests"] = sorted(trial.early_exit_tests)
         if len(trial.restore) > 1:
             row["hunks"] = [asdict(h) for h in trial.restore]
             row["file_hunks"] = len(trial.hunks)

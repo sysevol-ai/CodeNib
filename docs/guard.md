@@ -512,6 +512,37 @@ result returns 0 and an inconclusive comparison returns 2.
 regression untested. Review the assertion and rerun it alone before
 attributing a failure to the patch.
 
+#### Look upstream of an exception
+
+A changed check can let a missing value reach a helper that was never
+edited. For example, `lookup` used to return before calling `display`.
+Now `display` raises an exception when it reads a field of the missing
+value. The traceback can include both the field access and its caller.
+
+With `--check-regressions`, inspect `comparison.early_exits` when present.
+For example, a test might call `lookup` first for a missing item and
+later for a valid one. Guard matches the failing call to its position
+in the test file, including helper calls in that file. On the passing
+base it observed a single exit there at a `return` or `raise` line.
+It reports the edited condition, the Git hunk and the unchanged
+statement in the current traceback with its line on both versions.
+
+This check covers simple guard clauses directly in a function body,
+without an `else`. Guard skips a condition whose syntax tree stayed the
+same. Guard ignores fixtures and skips a hint when the same site calls
+the function repeatedly on base or the current call phase still reaches
+the old exit. A matching call site cannot establish a unique cause.
+
+For tests that raised an exception in edited code, Guard can temporarily
+use Python's profiling hook during the base test call. This adds tracing
+work to that call. Guard leaves an existing profiler alone and skips
+the hint. The observer keeps line numbers and paths, omitting argument
+values, return values and exception messages.
+
+The original comparison can still be `inconclusive`. To check the lead,
+add `--isolate 1` to the same command and inspect the repeated outcomes
+in `isolation.trials`. This can start up to four additional pytest runs.
+
 #### Check a deletion
 
 Suppose a patch removes a guard clause that returned zero for negative
@@ -675,8 +706,10 @@ project's marker filters. You can also select tests with `--observations`.
 Run other isolation and reduction modes separately.
 
 Guard tries changed files connected by a Python import reached by a failing
-test, then considers files reached by the outstanding failures. Within a
-file it can try related edits, the whole file or a single edit. A different
+test. On the original failure it can next try a changed guard clause
+identified by `comparison.early_exits`. It then considers files reached by
+the outstanding failures. Within a file it can try related edits, the
+whole file or a single edit. A different
 failing assertion (`shifted`) can guide the next trial. It still counts as
 a failure. When that test reaches a file after the assertion changes, Guard
 can try edits within a function the test reached on the base. These
@@ -807,8 +840,9 @@ that the test called on both versions. It tries up to `N` zero-context Git
 hunks. With several failing cases, Guard first tries the hunk reached by
 the most distinct tests whose outcomes flipped. It then favors tests that
 did not reach earlier attempts, even if an attempt failed. Ties favor more
-total hits, then file and line order. A continuation line can correspond
-to an executed statement without its own expression ever running.
+total hits, then more tests with matching early exits, then file and
+line order. A continuation line can correspond to an executed statement
+without its own expression ever running.
 
 Guard repeats both controls, then restores one hunk from the base in a
 fresh copy of the current implementation. It holds the test inputs and
@@ -818,8 +852,9 @@ run still shares the external environment and may have side effects.
 
 Read `isolation.trials` for the path, base and current line ranges, and
 test IDs. A zero line count denotes the gap after the given line.
-`statement_tests` lists the IDs used for ordering. Check `tests` to see
-which outcomes the replay actually restored. When a variant cannot run,
+`statement_tests` lists the IDs used for ordering. When present,
+`early_exit_tests` identifies tests supporting the tie break. Check
+`tests` to see which outcomes the replay actually restored. When a variant cannot run,
 look for `collection_failed` or `fixture_failed` in its run records.
 `reproduced` means two runs restored the base outcome for the listed
 tests. A failure must match the assertion line in the test file, or the

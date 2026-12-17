@@ -240,7 +240,7 @@ def compare_runs(
     targets: tuple[str, ...] = (),
 ) -> dict:
     """Pair exact test IDs. An import or fixture error cannot be a witness."""
-    now = current.pop("run")
+    now = current["run"]
     old = previous["run"]
     shared = {}
     paired = set(now["calls"]).intersection(old["calls"])

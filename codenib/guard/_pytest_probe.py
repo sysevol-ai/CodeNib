@@ -15,6 +15,7 @@ import json
 import sys
 import tokenize
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
@@ -135,6 +136,7 @@ class _Comparison:
         self.call_errors = {}
         self.error_frames = {}
         self.changed_error_lines = {}
+        self.exit_sites = {}
 
     def pytest_collection_finish(self, session):
         import pytest
@@ -184,6 +186,61 @@ class _Comparison:
                 if path.is_relative_to(root):
                     frames.append((str(path.relative_to(root)), entry.lineno + 1))
             self.error_frames[item.nodeid] = frames
+
+
+@contextmanager
+def _watch_exits(item, trace, paths, comparison):
+    """Observe base returns from the failing test site, without recording values."""
+    source = Path(item.path).resolve()
+    target = str(source.relative_to(Path.cwd()))
+    sites = [line for name, line in trace if name == target]
+    files = {paths[name]: name for name, _ in trace if name in paths}
+    if not sites or not files or sys.getprofile() is not None:
+        yield
+        return
+    test_path = str(source)
+    observed = defaultdict(dict)
+
+    def observe(frame, event, _value):
+        if event != "return" or frame.f_code.co_filename not in files:
+            return
+        # Match the complete stack within the test file (including helpers).
+        caller = frame.f_back
+        lines = []
+        while caller is not None:
+            if caller.f_code.co_filename == test_path:
+                lines.append(caller.f_lineno)
+            caller = caller.f_back
+        if lines[::-1] == sites:
+            entries = observed[files[frame.f_code.co_filename]]
+            start = frame.f_code.co_firstlineno
+            # Multiple calls at one site cannot identify the failing invocation.
+            entries[start] = frame.f_lineno if start not in entries else None
+
+    sys.setprofile(observe)
+    try:
+        yield
+    finally:
+        if sys.getprofile() is observe:
+            sys.setprofile(None)
+            comparison.exit_sites[item.nodeid] = {"lines": sites, "exits": observed}
+
+
+def _frame_hits(data, paths, frames):
+    """Only return call-phase lines for errors in the requested source files."""
+    wanted = defaultdict(dict)
+    for test, trace in frames.items():
+        for name, _ in trace:
+            if name in paths:
+                wanted[name]["call|" + test] = test
+    hits = {}
+    for name, contexts in wanted.items():
+        lines = defaultdict(list)
+        for line, ids in data.contexts_by_lineno(paths[name]).items():
+            for key in contexts.keys() & set(ids):
+                lines[contexts[key]].append(line)
+        hits[name] = lines
+    return hits
 
 
 def _loaded_modules(sources):
@@ -355,7 +412,12 @@ def main() -> int:
             if side:
                 cov.switch_context("call|" + item.nodeid)
             try:
-                yield
+                trace = (spec.get("error_frames") or {}).get(item.nodeid)
+                if side == "base" and trace:
+                    with _watch_exits(item, trace, source | counterpart, comparison):
+                        yield
+                else:
+                    yield
             finally:
                 if side:
                     cov.switch_context("fixture|" + item.nodeid)
@@ -387,6 +449,14 @@ def main() -> int:
             record["call_ns"] = [call_ns[node] for node in record["tests"]]
         response.write_text(json.dumps(record), encoding="utf-8")
         return int(status)
+    if side in ("current", "base"):
+        frames = (
+            comparison.error_frames if side == "current" else spec.get("error_frames")
+        )
+        if frames:
+            comparison.frame_hits = _frame_hits(
+                cov.get_data(), source | counterpart, frames
+            )
     for name, path in counterpart.items():
         hits = cov.get_data().contexts_by_lineno(path)
         comparison.file_tests[name] = sorted(
