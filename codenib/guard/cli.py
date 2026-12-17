@@ -96,6 +96,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             recommended=args.recommended,
             compare_base=args.compare_base,
             check_regressions=args.check_regressions,
+            rewritten=args.rewritten,
             current_tests=args.current_tests,
             observations=args.observations,
             isolate=args.isolate,
@@ -384,6 +385,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--check-regressions",
         action="store_true",
         help="run base tests on both Python implementations and report new failures",
+    )
+    verify.add_argument(
+        "--rewritten",
+        action="store_true",
+        help="with --check-regressions, replay every replaced or deleted base test",
     )
     verify.add_argument(
         "--isolate",

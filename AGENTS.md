@@ -322,6 +322,11 @@ ones for the README.
   estimates whether selection is worth trying. Keep the
   normal focused and wider verification tiers. This single current run cannot
   establish a regression. See `docs/guard.md` for selection and cost limits.
+- When both implementation and existing pytest expectations change, inspect
+  `python -m codenib guard original-tests --base HEAD --plan`. For trusted
+  revisions, its `verify_rewritten_command` replays the old expectations on
+  both implementations. Preserve the unit markers, check missing calls,
+  and distinguish intended behavior changes from regressions.
 
 - Dependency and optional-extra changes in `pyproject.toml` must update
   `uv.lock` in the same change. Run `uv lock --check`; the documentation CI

@@ -413,23 +413,38 @@ tree. It builds no graph and never imports the test modules.
 codenib guard original-tests --base main --plan
 ```
 
-The JSON lists `edited_tests_at_risk` and pins `original_tests_command` to the
-resolved base commit. The suggested command includes up to 20 test IDs.
-`omitted_from_command` gives the count beyond that limit. Review the IDs and
-run the remaining tests separately if needed.
-
-The plan checks replaced or deleted lines in Python test functions and direct
+Review `edited_tests_at_risk` before running code. The plan checks replaced
+or deleted lines in Python test functions and direct
 class methods, including their decorators. It can miss new assertions added
 by insertion alone, generated tests and behavior inherited from fixtures.
 Use `guard check` to also find tests outside the patch through calls.
-Run the current test first. Then check the original expectation.
+
+For trusted pytest projects, first run the current tests as usual. Then
+use `verify_rewritten_command` from the plan to compare the original tests
+against both implementations. The command pins the base commit and selects
+all rewritten tests from the diff at execution time. Keep your project's
+pytest filters. For example, in a project with a `slow` marker, run
 
 ```bash
-python -m pytest tests/test_cart.py::test_total
+codenib guard verify --base main --check-regressions --rewritten --json -- -q -m "not slow"
+```
+
+Inspect `rewritten_tests`, `comparison.not_run` and the paired results above.
+An old assertion can fail because a requirement changed. Review the old
+assertion at `comparison.assertion_lines` and the requested behavior before
+editing the implementation. No rewritten tests means the command stops
+before starting pytest. For a smaller run, omit `--rewritten` and pass
+specific base test IDs after `--`.
+
+For a custom runner or a project without coverage.py, the plan also gives
+`original_tests_command` with up to 20 IDs and `omitted_from_command` for
+the remainder. For example, to replay one test, run
+
+```bash
 codenib guard original-tests --base main -- python -m pytest tests/test_cart.py::test_total
 ```
 
-Guard runs the command after `--` on the base commit first. If that succeeds,
+`original-tests` runs the command after `--` on the base commit first. If that succeeds,
 it repeats the command in a fresh copy with the current Python implementation.
 Both copies use the base tests, fixtures, `conftest.py`, configuration and
 non-Python files. The checkout and staging area stay in place. Guard also

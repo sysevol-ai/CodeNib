@@ -391,6 +391,7 @@ def verify(
     recommended: bool = False,
     compare_base: bool = False,
     check_regressions: bool = False,
+    rewritten: bool = False,
     current_tests: bool = False,
     observations: Path | None = None,
     isolate: int | None = None,
@@ -398,6 +399,10 @@ def verify(
     """Run selected tests in a fresh interpreter and discard stale observations."""
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
+    if rewritten and (not check_regressions or recommended or observations is not None):
+        raise ValueError(
+            "Use --rewritten with --check-regressions and no other automatic selector."
+        )
     if current_tests and (
         compare_base or check_regressions or recommended or observations is None
     ):
@@ -425,7 +430,19 @@ def verify(
         }
     selection = None
     targets = []
-    if current_tests:
+    if rewritten:
+        from .report import rewritten_test_ids
+
+        targets = rewritten_test_ids(repo, commit, diff)
+        if not targets:
+            raise SnapshotError("No rewritten Python tests found in the base revision.")
+        # Pass each selector as one positional argument, even for names that
+        # pytest would otherwise treat as switches or response files.
+        pytest_args = [
+            *pytest_args,
+            *("./" + t if t.startswith(("-", "@")) else t for t in targets),
+        ]
+    elif current_tests:
         targets, selection, edited = _current_targets(repo, commit, observations)
         pytest_args = [*pytest_args, *targets]
     elif recommended or observations is not None:
@@ -446,6 +463,8 @@ def verify(
     }
     if check_regressions:
         result["test_inputs"] = "base"
+    if rewritten:
+        result["rewritten_tests"] = targets
     if selection is not None:
         result["observations"] = selection
     if not files and not removed and not current_tests:
@@ -603,6 +622,11 @@ def render_verification(result: dict) -> str:
     lines = [f"Guard verification at {result['base_commit'][:12]} — {result['status']}"]
     if result.get("test_inputs") == "base":
         lines.append("Using the tests and configuration from the base commit.")
+    if "rewritten_tests" in result:
+        lines.append(
+            f"Selected {len(result['rewritten_tests'])} rewritten base tests. "
+            "Check whether any behavior change was intended."
+        )
     if "current_tests" in result:
         current = result["current_tests"]
         lines.append(

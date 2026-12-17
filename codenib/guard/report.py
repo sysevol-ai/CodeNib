@@ -225,24 +225,37 @@ def _original_command(commit: str, tests: List[str], limit: int) -> str:
     )
 
 
-def original_test_plan(repo: Path, base: str) -> Dict[str, object]:
-    """Inspect only the base versions of Python tests with rewritten lines."""
-    commit = resolve_commit(repo, base)
-    diff = python_diff(repo, commit)
+def rewritten_test_ids(repo: Path, commit: str, diff: str) -> List[str]:
+    """Use the same base-side test definitions for the preview and paired run."""
     tests = set()
     for path, lines in base_rewritten_lines(diff).items():
         if not is_test_file(path):
             continue
         raw = git(repo, "cat-file", "blob", f"{commit}:{path}", binary=True)
         try:
-            tests.update(rewritten_python_tests(path, raw, lines))
+            ids = rewritten_python_tests(path, raw, lines)
         except SyntaxError as exc:
             raise SnapshotError(f"Cannot parse base test {path!r}: {exc}") from exc
-    ids = sorted(tests)
+        if ids and ":" in path:
+            raise SnapshotError(f"Ambiguous pytest path in base test {path!r}")
+        tests.update(ids)
+    return sorted(tests)
+
+
+def original_test_plan(repo: Path, base: str) -> Dict[str, object]:
+    """Inspect only the base versions of Python tests with rewritten lines."""
+    commit = resolve_commit(repo, base)
+    ids = rewritten_test_ids(repo, commit, python_diff(repo, commit))
     return {
         "base_commit": commit,
         "edited_tests_at_risk": ids,
         "original_tests_command": _original_command(commit, ids, COMMAND_TESTS),
+        "verify_rewritten_command": (
+            f"python -m codenib guard verify --base {commit} "
+            "--check-regressions --rewritten --json -- -q"
+            if ids
+            else ""
+        ),
         "omitted_from_command": max(0, len(ids) - COMMAND_TESTS),
     }
 

@@ -16,10 +16,14 @@ Find the tests a change can reach, run them, and report what you ran.
    project uses a different runner, run the suggested tests with that runner.
    To check only for rewritten Python tests without an index, use
    `codenib guard original-tests --plan` with the same base.
-   For rewritten tests in a trusted project, also run the suggested
-   `codenib guard original-tests` command. Check that the same tests ran on
-   both versions and passed on the base. If an assertion fails only on the
-   patch, check whether the requested change requires that behavior.
+   If the plan lists rewritten tests, review the scope. In a trusted pytest
+   project with coverage.py, use the plan's `verify_rewritten_command` with
+   project filters to run all those base tests on both implementations.
+   For a subset, replace `--rewritten` with explicit base IDs after `--`.
+   Other runners can use `codenib guard original-tests`. Check that the same
+   tests ran on both versions and passed on the base. For automatic paired
+   checks, report `comparison.not_run`. A changed expectation can be
+   intentional. Check the old assertion against the requested behavior.
    For repeated edits with a trusted `guard record` JSON for this exact
    base, preview `codenib guard plan --base <revision> --observations <file> --json`.
    Check `advice` and `observations.unmatched_source`. The plan runs no
