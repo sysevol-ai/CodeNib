@@ -473,7 +473,16 @@ def isolate(
             return _variant(previous, latest, path, restore, hunks, allow_whole=True)
 
         return follow_failures(
-            report, files, previous, run, patch, trials, expected, base["run"], now
+            report,
+            files,
+            previous,
+            run,
+            patch,
+            trials,
+            expected,
+            base["run"],
+            now,
+            diff,
         )
     if by_import:
         return check_pair(report, files, previous, run, base["run"], now, old)

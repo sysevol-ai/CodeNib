@@ -621,9 +621,12 @@ Guard tries changed files connected by a Python import reached by a failing
 test, then considers files reached by the outstanding failures. Within a
 file it can try related edits, the whole file or a single edit. A different
 failing assertion (`shifted`) can guide the next trial. It still counts as
-a failure. A candidate needs repeatable outcomes, continued execution of
-relevant files and no loss of a previously passing test. Guard skips the
-complete base implementation.
+a failure. When that test reaches a file after the assertion changes, Guard
+can try edits within a function the test reached on the base. These
+`function` trials can preserve changes to other functions in the same file.
+A candidate needs repeatable outcomes, continued execution of relevant
+files and no loss of a previously passing test. Guard skips the complete
+base implementation.
 
 Read `comparison` for the original verdict. A diagnosis leaves a failing
 checkout and its failing exit status intact.
@@ -639,7 +642,9 @@ checkout and its failing exit status intact.
 - A result identifies one sufficient change for those tests. To establish
   whether both sides of an import matter, use
   [the separate import check](#does-this-regression-need-both-sides-of-an-import).
-  Review the intended behavior and run wider tests on the actual fix.
+  Check the proposed diff for removed features. A whole-file restoration
+  can erase a new API while every base test passes. Run the current tests
+  for the feature as well as wider regression tests on the actual fix.
 
 ### Which edit changed the result?
 

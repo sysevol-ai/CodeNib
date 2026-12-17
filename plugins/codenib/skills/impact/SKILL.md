@@ -68,8 +68,9 @@ Find the tests a change can reach, run them, and report what you ran.
    with the project filters and nearby passing tests. Budget up to eight
    pytest runs. Keep the original verdict. Read `diagnosis.selected` as a
    one-based trial index when present. Report the cumulative `files` and
-   `remaining` failures. A shifted assertion is unresolved. A match needs
-   review and wider testing before applying a fix.
+   `remaining` failures. A shifted assertion is unresolved. Check each
+   whole-file restoration for lost features. Run current feature tests on
+   the proposed fix, since diagnosis used only the base tests.
 4. Run the focused tests again. With the same source, look for the test ID at
    the suggested line in `tests_by_line` or `branch_tests` (unchanged code
    behind a changed condition). A suggestion disappearing alone proves

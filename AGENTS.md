@@ -342,7 +342,8 @@ ones for the README.
   Guard offers this check separately with `--check-regressions --isolate-imports`.
   To follow remaining failures on trusted tests, use `--diagnose N` separately.
   Count only the selected cumulative trial. A change in the failed assertion
-  is still a failure. Preserve the original verdict and run wider tests.
+  is still a failure. Preserve the original verdict and run wider tests,
+  including current feature tests that a whole-file revert could break.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
+import ast
 from dataclasses import asdict, dataclass
 from functools import partial
 
+from .impact import file_hunks
 from .import_pair import candidates
+from .import_uses import _parse
 
 
 @dataclass
@@ -19,13 +22,52 @@ class _State:
     outcomes: dict
     calls: dict
     witnesses: dict
+    moved: frozenset[str] = frozenset()
 
 
 def _failed(outcomes):
     return {t for t, result in outcomes.items() if result != ("pass",)}
 
 
-def _proposals(state, files, imports, trials, base):
+def _functions(previous, path, hunks, base, reached):
+    """A later assertion can expose another function in an already visited file.
+
+    Use base coordinates only. Other changes, including a new API, can be
+    in this file but outside the function that the base test exercised.
+    """
+    if len(hunks) < 2:
+        return
+    hits = {
+        int(line)
+        for line, ids in base["hunk_tests"].get(path, {}).items()
+        if reached.intersection(ids)
+    }
+    if not hits:
+        return
+    tree = _parse((previous / path).read_bytes())
+    if tree is None:
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        start, end = node.lineno, node.end_lineno
+        if not any(start <= line <= end for line in hits):
+            continue
+        local = tuple(
+            h
+            for h in hunks
+            if start <= h.base_start
+            and (
+                h.base_start + h.base_count - 1 <= end
+                if h.base_count
+                else h.base_start < end
+            )
+        )
+        if 0 < len(local) < len(hunks):
+            yield "function", {path: local}, None
+
+
+def _proposals(state, files, imports, trials, base, previous, hunks_by_path):
     """Use the latest failing calls. None denotes a complete file restoration."""
     edits = state.edits
     pending = _failed(state.outcomes)
@@ -42,6 +84,12 @@ def _proposals(state, files, imports, trials, base):
         if pending & reached:
             support[path] = pending & reached
     for path in sorted(support, key=lambda p: (-len(support[p]), p)):
+        if state.moved and path not in edits:
+            reached = state.moved.intersection(state.calls["file_tests"].get(path, ()))
+            if reached:
+                yield from _functions(
+                    previous, path, hunks_by_path.get(path, ()), base, reached
+                )
         local = [t for t in trials if t.path == path and pending & t.hits]
         local.sort(key=lambda t: -len(pending & t.hits))
         # Prefer a related group over discarding all edits in the file.
@@ -110,20 +158,24 @@ def _trial(row, state, replay, base, initial):
     row["moved"] = sorted(t for t in pending if after[t] != initial[t])
     row["restored"] = sorted(_failed(initial) - pending)
     row["status"] = "shifted" if row["moved"] else ("partial" if pending else "matched")
-    return after, calls, witnesses
+    return after, calls, witnesses, frozenset(row["moved"])
 
 
-def follow_failures(report, files, previous, run, patch, trials, current, base, now):
+def follow_failures(
+    report, files, previous, run, patch, trials, current, base, now, diff
+):
     """Explore an improving prefix first. Never score an endpoint or sum siblings."""
     imports = candidates(previous, files, base, _failed(now))
-    hunks = {t.path: t.hunks for t in trials}
+    hunks = {old: edits for old, new, edits in file_hunks(diff) if old == new}
     seen = {r["python_sha256"] for r in report["controls"]}
     report.update(status="no_match", remaining=sorted(_failed(now)))
     tried = set()
     stack = [_State(0, {}, now, current, {})]
     while stack and len(report["trials"]) < report["limit"]:
         state = stack.pop()
-        for kind, delta, edge in _proposals(state, files, imports, trials, base):
+        for kind, delta, edge in _proposals(
+            state, files, imports, trials, base, previous, hunks
+        ):
             plan = state.edits | delta
             key = tuple(sorted(plan.items()))
             if key in tried:

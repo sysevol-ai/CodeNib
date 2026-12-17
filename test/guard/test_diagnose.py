@@ -241,3 +241,44 @@ def test_reject_flaky_success_in_isolated_copy(git_repo, tmp_path):
     first = d["trials"][0]
     assert first["status"] == "unstable_variant"
     assert [r["exit_code"] for r in first["runs"]] == [0, 1]
+
+
+@pytest.mark.parametrize("entered_before_failure", [False, True])
+def test_shifted_assertion_restores_only_the_affected_function(
+    git_repo, entered_before_failure
+):
+    root = _receipt(git_repo)
+    (root / "label.py").write_text(
+        "def label():\n    text = 'correct'\n    prefix = ''\n    return prefix + text\n"
+        "\ndef feature(): return 1\n"
+    )
+    if entered_before_failure:
+        test = root / "test_order.py"
+        test.write_text(
+            test.read_text().replace(
+                "    assert price() == 5",
+                "    from label import feature\n"
+                "    assert feature() > 0\n    assert price() == 5",
+            )
+        )
+    git_repo.git("add", "label.py", "test_order.py")
+    git_repo.git(
+        "commit",
+        "-qm",
+        "test(order): extend receipt labels",
+        "--",
+        "label.py",
+        "test_order.py",
+    )
+    (root / "label.py").write_text(
+        "def label():\n    prefix = ''\n    return prefix + 'bad'\n"
+        "\ndef feature(): return 2\n"
+    )
+    r = verify(root, "HEAD", ["-q", "test_order.py"], diagnose=2)
+    d = r["diagnosis"]
+    assert d["status"] == "matched" and d["selected"] == 2
+    first, second = d["trials"]
+    assert first["status"] == "shifted" and second["parent"] == 1
+    assert second["kind"] == "function"
+    assert [h["base_start"] for h in second["files"]["label.py"]] == [2, 4]
+    assert len(second["runs"]) == 2
