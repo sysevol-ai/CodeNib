@@ -4,16 +4,21 @@
 
 """Use the previous passing suite to exercise this checkout in one pytest run."""
 
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codenib.cli import run
+from codenib.guard import compare
+from codenib.guard import verify as verification
 from codenib.guard.compare import committed_python_digest, prepare_base, python_digest
 from codenib.guard.snapshot import SnapshotError
 from codenib.guard.verify import record, render_verification, verify
@@ -109,6 +114,7 @@ def test_current_test_only_change_runs_without_claiming_statement_coverage(
     assert code == 0 and result["status"] == "tests_only"
     assert result["tests_run"] == 1 and not result["files"]
     assert result["current_tests"]["files"] == ["test_new_name.py"]
+    assert "No current implementation lines" in render_verification(result)
 
 
 def test_current_checks_the_recorded_source_digest(git_repo, recorded):
@@ -118,6 +124,64 @@ def test_current_checks_the_recorded_source_digest(git_repo, recorded):
     (git_repo.root / "test_new.py").write_text("def test_new(): assert False\n")
     with pytest.raises(SnapshotError, match="base Python"):
         verify(git_repo.root, "HEAD", ["-q"], observations=recorded, current_tests=True)
+
+
+def test_edit_during_selection_discards_the_plan_before_running_pytest(
+    git_repo, recorded, monkeypatch
+):
+    source = git_repo.root / "cart.py"
+    source.write_text("def total(n): return n\n")
+
+    def check_then_edit(repo, commit):
+        digest = committed_python_digest(repo, commit)
+        source.write_text("def total(n): return n + 2\n")
+        return digest
+
+    monkeypatch.setattr(verification, "committed_python_digest", check_then_edit)
+    result = verify(
+        git_repo.root, "HEAD", ["-q"], observations=recorded, current_tests=True
+    )
+    assert result["status"] == "stale" and result["pytest_exit_code"] is None
+    assert "current_tests" not in result and "files" not in result
+
+
+@pytest.mark.skipif(os.name == "nt", reason="colon is not a Windows filename character")
+def test_current_rejects_a_test_path_that_looks_like_a_selector(git_repo, recorded):
+    (git_repo.root / "test_bad::name.py").write_text("def test_bad(): pass\n")
+    with pytest.raises(SnapshotError, match="Cannot select changed"):
+        verify(git_repo.root, "HEAD", ["-q"], observations=recorded, current_tests=True)
+
+
+@pytest.mark.parametrize(
+    ("reply", "exit_code", "message"),
+    [
+        (b"wrong blob 1\nx\n", 0, "Cannot read"),
+        (b"{oid} blob 2\nx", 0, "Incomplete"),
+        (b"{oid} blob 1\nx\n", 1, "could not verify"),
+    ],
+)
+def test_git_digest_requires_complete_replies_from_the_requested_blob(
+    git_repo, monkeypatch, reply, exit_code, message
+):
+    commit = git_repo.commit({"one.py": "x"})
+    oid = git_repo.git("rev-parse", "HEAD:one.py").strip().encode()
+    proc = SimpleNamespace(
+        stdin=io.BytesIO(),
+        stdout=io.BytesIO(reply.replace(b"{oid}", oid)),
+        returncode=exit_code,
+    )
+    monkeypatch.setattr(
+        compare,
+        "subprocess",
+        SimpleNamespace(
+            PIPE=subprocess.PIPE,
+            DEVNULL=subprocess.DEVNULL,
+            Popen=lambda *a, **kw: nullcontext(proc),
+        ),
+    )
+    with pytest.raises(SnapshotError, match=message):
+        committed_python_digest(git_repo.root, commit)
+    assert proc.stdin.getvalue() == oid + b"\n"
 
 
 def test_git_digest_uses_the_same_raw_bytes_and_path_order_as_record(
