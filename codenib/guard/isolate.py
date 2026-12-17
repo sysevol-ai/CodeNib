@@ -91,6 +91,7 @@ class _Trial:
     hunks: list[DiffHunk]
     supporting_lines: tuple[int, ...] = ()
     early_exit_tests: frozenset[str] = frozenset()
+    assertion_tests: frozenset[str] = frozenset()
 
 
 def _links(source, hunks, *, current=False):
@@ -153,10 +154,14 @@ def _expand(touched, links):
 
 
 def _candidates(diff, current, base, changed, *, group_root=None):
-    """Try direct hits first. Keep other edits in reached files eligible."""
+    """Attach replay hints separately from observed execution in a reached file."""
     candidates = []
     exits = defaultdict(set)
-    for test, hints in current.get("comparison", {}).get("early_exits", {}).items():
+    assertions = defaultdict(set)
+    comparison = current.get("comparison", {})
+    for test, hint in comparison.get("asserted_literals", {}).items():
+        assertions[hint["path"], DiffHunk(**hint["hunk"])].add(test)
+    for test, hints in comparison.get("early_exits", {}).items():
         for hint in hints:
             exits[hint["path"], DiffHunk(**hint["hunk"])].add(test)
     for old, new, hunks in file_hunks(diff):
@@ -176,7 +181,17 @@ def _candidates(diff, current, base, changed, *, group_root=None):
             if group_root is None:
                 linked = frozenset(tests.intersection(exits.get((old, h), ())))
                 candidates.append(
-                    _Trial(old, (h,), direct, tests, hunks, early_exit_tests=linked)
+                    _Trial(
+                        old,
+                        (h,),
+                        direct,
+                        tests,
+                        hunks,
+                        early_exit_tests=linked,
+                        assertion_tests=frozenset(
+                            tests.intersection(assertions.get((old, h), ()))
+                        ),
+                    )
                 )
             else:
                 for test in direct:
@@ -209,18 +224,19 @@ def _ranked(candidates, limit):
     )
     seen = set()
     for _ in range(min(limit, len(remaining))):
-        # A lost early exit breaks ties after hit counts. Replay still
-        # decides whether restoring this edit reproduces the old outcome.
+        # A changed default may never execute during the test. Give its
+        # exact assertion match one opportunity before using direct hits.
         best = max(
             remaining,
             key=lambda row: (
+                len(row.assertion_tests - seen),
                 len(row.hits - seen),
                 len(row.hits),
                 len(row.early_exit_tests),
             ),
         )
         remaining.remove(best)
-        seen.update(best.hits)
+        seen.update(best.hits | best.assertion_tests)
         yield best
 
 
@@ -527,6 +543,9 @@ def isolate(
             "priority": "statement" if trial.hits else "file",
             "statement_tests": sorted(trial.hits),
         }
+        if trial.assertion_tests:
+            row["priority"] = "assertion"
+            row["assertion_tests"] = sorted(trial.assertion_tests)
         if trial.early_exit_tests:
             row["early_exit_tests"] = sorted(trial.early_exit_tests)
         if len(trial.restore) > 1:

@@ -18,6 +18,7 @@ import time
 from functools import partial
 from pathlib import Path
 
+from .asserted_literals import confirmed_assertion_reads, plan_assertion_reads
 from .compare import (
     changed_non_python_files,
     changed_python_files,
@@ -165,6 +166,7 @@ def _run_probe(
     counterpart: tuple[str, ...] = (),
     inspect_imports: bool = False,
     error_frames: dict | None = None,
+    assertion_reads: dict | None = None,
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
@@ -176,6 +178,7 @@ def _run_probe(
                 "counterpart": counterpart,
                 "inspect_imports": inspect_imports,
                 "error_frames": error_frames,
+                "assertion_reads": assertion_reads,
             }
         ),
         encoding="utf-8",
@@ -739,6 +742,13 @@ def verify(
                 else:
                     root.rename(scratch / "finished")
                 previous.rename(root)
+                latest = scratch / ("seed-current" if replaying else "finished")
+                plan = {}
+                if check_regressions and exit_code == 1:
+                    plan = plan_assertion_reads(diff, root, latest, measured["run"])
+                reads = {}
+                for test, hint in plan.items():
+                    reads.setdefault(hint["path"], {})[test] = hint["reads"]
                 old_status, old = _run_probe(
                     repo,
                     root,
@@ -749,6 +759,7 @@ def verify(
                     "base",
                     counterpart=traced or tuple(files),
                     inspect_imports=inspect_imports,
+                    assertion_reads=reads,
                     error_frames=(
                         measured["run"]["error_frames"]
                         if check_regressions and exit_code
@@ -778,18 +789,20 @@ def verify(
                     check_regressions
                     and exit_code == 1
                     and old_status == 0
-                    and comparison["call_errors"]
                     and not comparison["selection_mismatch"]
                     and not comparison["not_run"]
                     and not comparison["collection_errors"]
                     and not comparison["fixture_errors"]
                 ):
-                    latest = scratch / ("seed-current" if replaying else "finished")
-                    exits = find_early_exits(
-                        diff, root, latest, measured["run"], old["run"]
-                    )
-                    if exits:
-                        comparison["early_exits"] = exits
+                    if comparison["call_errors"]:
+                        exits = find_early_exits(
+                            diff, root, latest, measured["run"], old["run"]
+                        )
+                        if exits:
+                            comparison["early_exits"] = exits
+                    literals = confirmed_assertion_reads(plan, old["run"])
+                    if literals:
+                        comparison["asserted_literals"] = literals
                 if replaying:
                     replay = partial(
                         _run_probe,
@@ -1025,6 +1038,13 @@ def render_verification(result: dict) -> str:
                     f"The current traceback includes {path}:{hint['current_frame']} "
                     "(replay hint only)."
                 )
+        for test, hint in comparison.get("asserted_literals", {}).items():
+            lines.append(
+                f"  {test} (test line {hint['test_line']}) compares a string "
+                f"removed from {hint['path']}:{hint['base_line']}. "
+                f"It reached a possible read on base line {hint['base_read']} "
+                "(replay hint only)."
+            )
         if comparison["selection_mismatch"]:
             lines.append("  The test selection or executed IDs differed.")
         if comparison.get("not_run"):

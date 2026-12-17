@@ -77,11 +77,13 @@ def _proposals(state, files, imports, trials, base, previous, hunks_by_path):
         if paths <= remaining and pending.intersection(edge["shared"]):
             yield "import", dict.fromkeys(sorted(paths)), edge
 
-    # Only the original error stack was compared to the base call. Try
-    # its guard clause before reverting unrelated edits in the same file.
+    # The assertion or exception site belongs to the original failure.
+    # Never carry its hint forward after the failure moves.
     if not edits:
         for trial in trials:
-            if trial.path in remaining and pending.intersection(trial.early_exit_tests):
+            if trial.path in remaining and pending.intersection(
+                trial.early_exit_tests | trial.assertion_tests
+            ):
                 if len(trial.hunks) > 1:
                     yield "hunk", {trial.path: trial.restore}, None
                 else:

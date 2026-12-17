@@ -131,6 +131,7 @@ class _Comparison:
         self.hunk_tests = {}
         self.failed = []
         self.assertions = {}
+        self.assertion_reads = {}
         self.collection_errors = []
         self.fixture_errors = []
         self.call_errors = {}
@@ -457,11 +458,21 @@ def main() -> int:
             comparison.frame_hits = _frame_hits(
                 cov.get_data(), source | counterpart, frames
             )
-    for name, path in counterpart.items():
+    # A changed default can run at import time. Even without isolation,
+    # check calls elsewhere in that source file on a failed comparison.
+    observed = counterpart
+    if (side == "current" and status) or spec.get("assertion_reads"):
+        observed = source | counterpart
+    for name, path in observed.items():
         hits = cov.get_data().contexts_by_lineno(path)
         comparison.file_tests[name] = sorted(
             {t[5:] for ids in hits.values() for t in ids if t.startswith("call|")}
         )
+        for test, lines in (spec.get("assertion_reads") or {}).get(name, {}).items():
+            for line in lines:
+                if "call|" + test in hits.get(line, ()):
+                    comparison.assertion_reads[test] = line
+                    break
     results = {}
     for name, path in source.items():
         try:

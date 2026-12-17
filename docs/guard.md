@@ -512,6 +512,27 @@ result returns 0 and an inconclusive comparison returns 2.
 regression untested. Review the assertion and rerun it alone before
 attributing a failure to the patch.
 
+#### Find a changed default in a failing assertion
+
+A test expects `"No results"`. The patch edits both that default and the
+formatter. The test calls the formatter, but the module set the default
+at import time. Replaying the default alone can preserve the new formatter.
+
+With `--check-regressions`, look for `comparison.asserted_literals`.
+Each hint gives the test line, the start of the old string, a possible
+read on the base (`base_read`) and the Git hunk to try. The hint omits
+the string itself.
+
+Guard looks for exact strings in simple equality and membership assertions,
+including `assertEqual`, `assertIn` and `assertContains`. The string must
+occur once in the base file, in a module or class assignment, and disappear
+from the edited file. Guard skips ambiguous matches.
+
+The same test must call code in that file on both versions. On the passing
+base it must reach a line that reads the same name, attribute or dictionary
+key. Even then, a different object might use the same key. Replay the edit
+and check the new feature before deciding what to keep.
+
 #### Look upstream of an exception
 
 A changed check can let a missing value reach a helper that was never
@@ -706,8 +727,9 @@ project's marker filters. You can also select tests with `--observations`.
 Run other isolation and reduction modes separately.
 
 Guard tries changed files connected by a Python import reached by a failing
-test. On the original failure it can next try a changed guard clause
-identified by `comparison.early_exits`. It then considers files reached by
+test. On the original failure it can next try a default identified by
+`comparison.asserted_literals` or a guard clause identified by
+`comparison.early_exits`. It then considers files reached by
 the outstanding failures. Within a file it can try related edits, the
 whole file or a single edit. A different
 failing assertion (`shifted`) can guide the next trial. It still counts as
@@ -837,12 +859,13 @@ codenib guard verify --base main --compare-base --isolate 2 --json -- -q tests/t
 Guard looks for a test that passed on one implementation and failed on the
 other. It considers tracked Python implementation files at the same path
 that the test called on both versions. It tries up to `N` zero-context Git
-hunks. With several failing cases, Guard first tries the hunk reached by
-the most distinct tests whose outcomes flipped. It then favors tests that
-did not reach earlier attempts, even if an attempt failed. Ties favor more
-total hits, then more tests with matching early exits, then file and
-line order. A continuation line can correspond to an executed statement
-without its own expression ever running.
+hunks. With `--check-regressions`, matches to strings in failing assertions
+get the first opportunity. Guard then tries edits with the most direct
+hits on changed statements. Both counts favor tests whose outcomes flipped
+and that earlier attempts have yet to address. Ties favor more total
+direct hits, then more tests with
+matching early exits, then file and line order. A continuation line can
+correspond to an executed statement without its own expression ever running.
 
 Guard repeats both controls, then restores one hunk from the base in a
 fresh copy of the current implementation. It holds the test inputs and
@@ -852,10 +875,11 @@ run still shares the external environment and may have side effects.
 
 Read `isolation.trials` for the path, base and current line ranges, and
 test IDs. A zero line count denotes the gap after the given line.
-`statement_tests` lists the IDs used for ordering. When present,
-`early_exit_tests` identifies tests supporting the tie break. Check
-`tests` to see which outcomes the replay actually restored. When a variant cannot run,
-look for `collection_failed` or `fixture_failed` in its run records.
+`statement_tests` lists direct hits. When present, `assertion_tests`
+lists tests with matching strings and `early_exit_tests` identifies
+tests supporting the tie break. A string match alone gives no execution
+credit for the assignment. Check `tests` to see which outcomes the replay
+actually restored. When a variant cannot run, look for `collection_failed` or `fixture_failed` in its run records.
 `reproduced` means two runs restored the base outcome for the listed
 tests. A failure must match the assertion line in the test file, or the
 exception type and innermost repository frame. Guard checks test selection,
