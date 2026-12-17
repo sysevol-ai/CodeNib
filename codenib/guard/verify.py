@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from functools import partial
 from pathlib import Path
 
@@ -182,6 +183,7 @@ def record(
     """Run a trusted base suite once, without touching the working tree."""
     if not pytest_args:
         raise SnapshotError("Select a base suite after --, for example -- tests/")
+    started = time.monotonic_ns()
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     with tempfile.TemporaryDirectory(prefix="guard-record-") as directory:
@@ -189,9 +191,11 @@ def record(
         root = scratch / "repo"
         prepare_base(repo, commit, root)
         digest = python_digest(root)
+        probe_start = time.monotonic_ns()
         status, data = _run_probe(
             repo, root, scratch / "trace", python, pytest_args, {}, "record"
         )
+        probe_ns = time.monotonic_ns() - probe_start
         if status:
             raise SnapshotError(f"Base pytest exited {status}. No recording produced.")
         if digest != python_digest(root):
@@ -205,13 +209,18 @@ def record(
         }
         if not files:
             raise SnapshotError("No passing test calls reached Python source on base.")
-        return {
-            "schema": SCHEMA,
-            "base_commit": commit,
-            "base_python_sha256": digest,
-            "tests": data["tests"],
-            "files": files,
-        }
+    return {
+        "schema": SCHEMA,
+        "base_commit": commit,
+        "base_python_sha256": digest,
+        "tests": data["tests"],
+        "files": files,
+        "timing": {
+            "call_ns": data["call_ns"],
+            "probe_ns": probe_ns,
+            "record_ns": time.monotonic_ns() - started,
+        },
+    }
 
 
 def _automatic_targets(
@@ -255,9 +264,9 @@ def _automatic_targets(
     return targets, selection
 
 
-def _current_targets(repo: Path, commit: str, recording: Path):
+def _current_targets(repo: Path, commit: str, recording: Path, *, planning=False):
     """Prefer whole edited test files, then every recorded match outside them."""
-    selection = select_observed(repo, commit, recording, limit=None)
+    selection = select_observed(repo, commit, recording, limit=None, planning=planning)
     edited = []
     for name in sorted(changed_python_files(repo, commit)):
         path = repo / name
@@ -268,12 +277,90 @@ def _current_targets(repo: Path, commit: str, recording: Path):
         edited.append(name)
     targets = ["./" + p if p.startswith(("-", "@")) else p for p in edited]
     targets.extend(selection["targets"])
-    if not targets:
+    if not targets and not planning:
         raise SnapshotError(
             "No changed pytest files or matching recorded calls. "
             "Run the relevant suite directly."
         )
     return targets, selection, edited
+
+
+def _check_recording(repo: Path, commit: str, selection: dict) -> None:
+    if committed_python_digest(repo, commit) != selection["base_python_sha256"]:
+        raise SnapshotError("Recording does not match base Python inputs.")
+
+
+def plan_current(repo: Path, base: str, observations: Path) -> dict:
+    """Preview the exact automatic targets without importing tests or running pytest."""
+    repo = repo.resolve()
+    commit = resolve_commit(repo, base)
+    digest = _snapshot(repo, commit)[0]
+    targets, selection, edited = _current_targets(
+        repo, commit, observations, planning=True
+    )
+    _check_recording(repo, commit, selection)
+    if _snapshot(repo, commit)[0] != digest:
+        raise SnapshotError(
+            "Python changes moved while planning. Run guard plan again."
+        )
+    cost = selection.pop("timing")
+    # Conservative screen for a warm run. Charge the entire non-call
+    # portion of the base probe against the saving, including fixtures.
+    if not targets:
+        advice = "suite"
+    elif cost is None:
+        advice = "unknown"
+    else:
+        advice = "selected" if cost["omitted_call_ns"] > cost["other_ns"] else "suite"
+    return {
+        "base_commit": commit,
+        "snapshot_sha256": digest,
+        "targets": targets,
+        "changed_test_files": edited,
+        "observations": selection,
+        "cost": cost,
+        "advice": advice,
+    }
+
+
+def render_plan(plan: dict) -> str:
+    selection = plan["observations"]
+    lines = [
+        f"Test plan at {plan['base_commit'][:12]} — no tests run.",
+        f"Recorded tests {selection['recorded_tests']}, "
+        f"untouched matches {selection['matched_tests']}, "
+        f"changed test files {len(plan['changed_test_files'])}.",
+    ]
+    cost = plan["cost"]
+    if cost:
+        lines.append(
+            f"Past call time — selected {cost['selected_call_ns']/1e9:.3f}s, "
+            f"changed files {cost['touched_call_ns']/1e9:.3f}s, "
+            f"potentially skipped {cost['omitted_call_ns']/1e9:.3f}s."
+        )
+        lines.append(
+            f"Other test runner time {cost['other_ns']/1e9:.3f}s. "
+            f"Original recording {cost['record_ns']/1e9:.3f}s."
+        )
+    if plan["changed_test_files"]:
+        lines.append("Current cost of changed tests is unknown.")
+    if selection["unmatched_source"]:
+        lines.append(
+            "No matching recorded call for " + ", ".join(selection["unmatched_source"])
+        )
+    if selection["insertion_anchors"]:
+        lines.append("Insertions use nearby base lines as hints.")
+    if not plan["targets"]:
+        lines.append("No automatic targets. Run the relevant suite directly.")
+    elif plan["advice"] == "unknown":
+        lines.append("No timing data. Use guard record again to compare costs.")
+    elif plan["advice"] == "suite":
+        lines.append("Run the relevant suite directly. Selection may save little.")
+    else:
+        lines.append(
+            "Consider the selected tests for quick feedback before the wider suite."
+        )
+    return "\n".join(lines)
 
 
 def _current_receipt(run, edited, targets):
@@ -367,8 +454,7 @@ def verify(
         root = repo
         traced = tuple(sorted(files.keys() | removed.keys())) if isolate else ()
         if current_tests:
-            if committed_python_digest(repo, commit) != selection["base_python_sha256"]:
-                raise SnapshotError("Recording does not match base Python inputs.")
+            _check_recording(repo, commit, selection)
             if _snapshot(repo, commit)[0] != digest:
                 return {**result, "status": "stale"}
             if not files:

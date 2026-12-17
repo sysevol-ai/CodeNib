@@ -247,6 +247,7 @@ def main() -> int:
     )
     called = set()
     failed = set()
+    call_ns = {}
 
     class Observe:
         def pytest_configure(self, config):
@@ -280,6 +281,10 @@ def main() -> int:
         def pytest_runtest_logreport(self, report):
             if report.when == "call" and not report.skipped:
                 called.add(report.nodeid)
+                if side == "record":
+                    # A shared fixture can move to the first remaining test.
+                    # Only the test's own call is a candidate saving.
+                    call_ns[report.nodeid] = int(report.duration * 1_000_000_000)
             if report.failed:
                 failed.add(report.nodeid)
 
@@ -298,6 +303,8 @@ def main() -> int:
         cov.stop()
     if side == "record":
         record = _record(cov.get_data(), comparison) if not status else {}
+        if record:
+            record["call_ns"] = [call_ns[node] for node in record["tests"]]
         response.write_text(json.dumps(record), encoding="utf-8")
         return int(status)
     for name, path in counterpart.items():

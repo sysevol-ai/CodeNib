@@ -250,6 +250,38 @@ selection flags and pass explicit targets after `--`. Historical execution
 only guides selection. Guard still runs the selected tests against both
 implementations to check the patch.
 
+#### Decide whether selecting tests is worth it
+
+With a passing recording, preview the automatic targets for
+`--current-tests` before starting pytest.
+
+```bash
+codenib guard plan --base "$base" --observations "$observations" --json
+```
+
+The plan checks the base commit, Python digest and working diff. It runs
+no tests. Inspect `targets`, `changed_test_files` and
+`observations.unmatched_source`. A file without a matching recorded call
+may need a test chosen by hand. A successful plan only confirms that the
+plan was produced.
+
+The `advice` field compares costs for a repeat run. Guard counts the past
+call time of omitted tests in untouched files as a possible saving. It
+compares this with the rest of the recorded pytest process, including
+startup, collection, fixture setup and teardown. A shared fixture can move
+to a different test when the original first test is omitted.
+
+- `selected` suggests trying the targets when the possible saving exceeds
+  that remaining time.
+- `suite` suggests running the relevant suite directly when savings look
+  small or there are no targets.
+- `unknown` means an older recording lacks timings. Its targets still work.
+
+Timings in `cost` are nanoseconds. `record_ns` includes preparing the
+base checkout and is a separate up-front cost. The heuristic cannot price
+new or modified tests, predict exact wall time, or establish coverage.
+The plan never changes the tests a verification command will run.
+
 #### Run new and existing tests together while editing
 
 If you have a passing recording and want feedback on your working tree,
@@ -283,11 +315,12 @@ same marker exclusions as `make test`.
 
 ```bash
 make record-impact IMPACT_SUITE=test/guard
-# Edit the code and its tests, then repeat this check as needed.
+# After editing, preview the costs and run the selection if useful.
+make plan-impact
 make test-impact
 ```
 
-Both targets default to `HEAD`. Set `IMPACT_BASE=<commit>` on both for
+All three targets default to `HEAD`. Set `IMPACT_BASE=<commit>` consistently for
 another base. Recording defaults to `test`. A successful recording replaces
 the previous one at `git rev-parse --git-path codenib-guard-tests.json`
 in this worktree's Git directory. A failed run leaves the previous file

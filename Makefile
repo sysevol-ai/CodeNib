@@ -213,7 +213,7 @@ endef
 .PHONY: scip-php-info scip-php-tool scip-php-docker-tool scip-php-system-deps-ubuntu php-project-scip-tool
 .PHONY: lsp-smoke-tools lsp-smoke-env lsp-smoke-system-deps-ubuntu
 .PHONY: jdtls-tool csharp-lsp-tool ruby-lsp-tool intelephense-tool kotlin-lsp-tool
-.PHONY: dev test record-impact test-impact test-all test-slow ask-quality branding-assets branding-check
+.PHONY: dev test record-impact plan-impact test-impact test-all test-slow ask-quality branding-assets branding-check
 .PHONY: web-deps web-start web-stop web-restart web-reclaim web-status web-logs web-follow
 .PHONY: wiki-cache-audit wiki-cache-prewarm demo-index-rebuild
 .PHONY: demo-ask-benchmark demo-wiki-benchmark
@@ -916,7 +916,7 @@ test:
 
 IMPACT_BASE ?= HEAD
 IMPACT_SUITE ?= test
-record-impact test-impact: export IMPACT_BASE := $(IMPACT_BASE)
+record-impact plan-impact test-impact: export IMPACT_BASE := $(IMPACT_BASE)
 record-impact: export IMPACT_SUITE := $(IMPACT_SUITE)
 
 # Keep a single private recording per worktree. Replace only after a passing run.
@@ -928,9 +928,12 @@ record-impact:
 		-q --tb=short -m "$(UNIT_MARKERS)" "$$IMPACT_SUITE" > "$$tmp"; \
 	mv -f "$$tmp" "$$out"
 
-test-impact:
+plan-impact test-impact:
 	@set -eu; out=$$(git rev-parse --git-path codenib-guard-tests.json); \
 	test -s "$$out" || { echo 'Run make record-impact IMPACT_SUITE=test/<area> first.' >&2; exit 2; }; \
+	if test "$@" = plan-impact; then \
+		exec python -m codenib guard plan --base "$$IMPACT_BASE" --observations "$$out"; \
+	fi; \
 	python -m codenib guard verify --base "$$IMPACT_BASE" --current-tests \
 		--observations "$$out" -- -q --tb=short -m "$(UNIT_MARKERS)"
 

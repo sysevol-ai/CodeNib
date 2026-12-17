@@ -68,6 +68,18 @@ def _run_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_plan(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import plan_current, render_plan
+
+    try:
+        plan = plan_current(_repo(args.repo), args.base, args.observations)
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(plan, indent=2) if args.json else render_plan(plan))
+    return 0
+
+
 def _run_verify(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError
     from .verify import render_verification, verify
@@ -323,6 +335,17 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="pass base pytest targets after --",
     )
     record.set_defaults(handler=_run_record)
+
+    plan = commands.add_parser(
+        "plan",
+        help="preview current tests and compare recorded costs without running pytest",
+        formatter_class=formatter,
+    )
+    plan.add_argument("--repo", default=".", help="working tree to inspect")
+    plan.add_argument("--base", default="HEAD", help="recorded revision")
+    plan.add_argument("--observations", required=True, type=Path, metavar="FILE")
+    plan.add_argument("--json", action="store_true", help="include pytest selectors")
+    plan.set_defaults(handler=_run_plan)
 
     verify = commands.add_parser(
         "verify",

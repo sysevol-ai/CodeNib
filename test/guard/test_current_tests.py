@@ -273,6 +273,9 @@ def test_make_reuses_the_last_passing_unit_recording(git_repo, monkeypatch):
     assert make("record-impact", "IMPACT_SUITE=absent.py").returncode != 0
     assert output.read_bytes() == saved and not git_repo.git("status", "--porcelain")
     (git_repo.root / "cart.py").write_text("def total(n): return n+1\n")
+    plan = make("plan-impact")
+    assert plan.returncode == 0 and "no tests run" in plan.stdout, plan.stderr
+    assert "suite directly" in plan.stdout
     failure = make("test-impact")
     assert failure.returncode != 0 and "pytest_failed" in failure.stdout, failure.stderr
     (git_repo.root / "cart.py").write_text("def total(n): return n+0\n")

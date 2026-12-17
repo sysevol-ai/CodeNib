@@ -21,8 +21,10 @@ Find the tests a change can reach, run them, and report what you ran.
    both versions and passed on the base. If an assertion fails only on the
    patch, check whether the requested change requires that behavior.
    For repeated edits with a trusted `guard record` JSON for this exact
-   base, one current run can check changed test files and all matching
-   untouched tests together. Use
+   base, preview `codenib guard plan --base <revision> --observations <file> --json`.
+   Check `advice` and `observations.unmatched_source`. The plan runs no
+   tests. If selection looks useful, check changed test files and all
+   matching untouched tests together with
    `codenib guard verify --base <revision> --current-tests --observations <file> --json -- -q`
    with the project's filters. Check `current_tests.not_run` for omissions.
    To compare existing tests on both trusted versions, use
