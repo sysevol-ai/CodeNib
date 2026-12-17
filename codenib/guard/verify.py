@@ -479,29 +479,24 @@ def verify(
             "--observations requires --check-regressions or --current-tests."
         )
     paired = compare_base or check_regressions
-    if isolate_groups is not None:
-        if (
-            isolate is not None
-            or reduce_files is not None
-            or not paired
-            or isolate_groups < 1
-        ):
-            raise ValueError(
-                "--isolate-groups needs a positive limit and a paired check "
-                "without --isolate or --reduce-files."
-            )
-        isolate = isolate_groups
+    if isolate_groups is not None and (
+        reduce_files is not None or not paired or isolate_groups < 1
+    ):
+        raise ValueError(
+            "--isolate-groups needs a positive limit and a paired check "
+            "without --reduce-files."
+        )
     if reduce_files is not None and (
         isolate is not None or not paired or reduce_files < 1
     ):
         raise ValueError(
             "--reduce-files needs a positive limit, a paired check and no --isolate."
         )
-    replay_limit = reduce_files if reduce_files is not None else isolate
     if isolate is not None and (not paired or isolate < 1):
         raise ValueError(
             "--isolate needs a positive limit and --compare-base or --check-regressions."
         )
+    replaying = bool(reduce_files or isolate or isolate_groups)
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     digest, files, skipped, diff = _snapshot(repo, commit)
@@ -567,7 +562,7 @@ def verify(
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory).resolve()
         root = repo
-        traced = tuple(sorted(files.keys() | removed.keys())) if replay_limit else ()
+        traced = tuple(sorted(files.keys() | removed.keys())) if replaying else ()
         if current_tests:
             _check_recording(repo, commit, selection)
             if _snapshot(repo, commit)[0] != digest:
@@ -590,7 +585,7 @@ def verify(
                 raise SnapshotError("Recording does not match base Python inputs.")
             if _snapshot(repo, commit)[0] != digest:
                 return {**result, "status": "stale"}
-            if replay_limit:
+            if replaying:
                 # Never use a test's working directory as a template for another run.
                 shutil.copytree(root, scratch / "seed-current", symlinks=True)
         side = "current" if paired or current_tests else ""
@@ -629,7 +624,7 @@ def verify(
             ):
                 # Reuse the cwd but never the first run's working files
                 # or pytest cache. Only private disposable trees move.
-                if replay_limit:
+                if replaying:
                     # Keep at most two clean seeds and one active copy.
                     shutil.rmtree(root)
                     shutil.copytree(previous, scratch / "seed-base", symlinks=True)
@@ -653,7 +648,7 @@ def verify(
                 if removed:
                     measured["deletions"] = old["files"]
                     measured["deletion_counts"] = _counts(old["files"])
-                if replay_limit:
+                if replaying:
                     replay = partial(
                         _run_probe,
                         repo,
@@ -667,14 +662,14 @@ def verify(
                     measured[key] = replay_changes(
                         scratch,
                         diff,
-                        replay_limit,
+                        reduce_files or isolate or 0,
                         measured,
                         old,
                         exit_code,
                         old_status,
                         replay,
                         by_file=reduce_files is not None,
-                        groups=isolate_groups is not None,
+                        group_limit=isolate_groups or 0,
                     )
                     if (
                         python_digest(scratch / "seed-current") != current_hash
@@ -912,8 +907,9 @@ def render_verification(result: dict) -> str:
                 lines.append("  Budget exhausted. Some combinations remain untested.")
     if "isolation" in result:
         isolation = result["isolation"]
-        grouped = isolation.get("mode") == "groups"
-        unit = "groups" if grouped else "hunks"
+        unit = {"groups": "groups", "single_then_groups": "candidates"}.get(
+            isolation.get("mode"), "hunks"
+        )
         tried = str(len(isolation["trials"]))
         if "eligible" in isolation:
             tried += f" of {isolation['eligible']} eligible"
@@ -922,6 +918,7 @@ def render_verification(result: dict) -> str:
             f"{tried} {unit} tried, {isolation['extra_runs']} extra runs."
         )
         for trial in isolation["trials"]:
+            grouped = "hunks" in trial
             spans = " ".join(
                 f"@@ -{h['base_start']},{h['base_count']} "
                 f"+{h['current_start']},{h['current_count']} @@"

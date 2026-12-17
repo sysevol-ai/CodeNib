@@ -234,7 +234,7 @@ def isolate(
     replay,
     *,
     by_file=False,
-    groups=False,
+    group_limit=0,
 ) -> dict:
     """Repeat both controls and require two consistent runs of a positive variant.
 
@@ -242,18 +242,23 @@ def isolate(
     same private cwd with a fresh copy of one seed, and is discarded after
     the probe returns. Hunk trials restore selected edits on the current seed.
     File trials start from the base and apply only selected files.
+    With both hunk budgets, groups run only if no single reproduced a
+    contrast. Both stages use the same seeds, test IDs and controls.
     """
     expected = current["run"]
     now = _outcomes(current_exit, expected, expected)
     old = _outcomes(base_exit, base["run"], expected)
     report = {
         "status": "inconclusive",
-        "limit": limit,
+        "limit": limit + group_limit,
         "controls": [],
         "trials": [],
         "extra_runs": 0,
     }
-    if groups:
+    if limit and group_limit:
+        report["mode"] = "single_then_groups"
+        report["fallback"] = {"limit": group_limit}
+    elif group_limit:
         report["mode"] = "groups"
     if now is None or old is None:
         return report
@@ -268,7 +273,7 @@ def isolate(
         implementation_changes(previous, latest)
         if by_file
         else _candidates(
-            diff, current, base, changed, group_root=previous if groups else None
+            diff, current, base, changed, group_root=None if limit else previous
         )
     )
     report["eligible"] = len(candidates)
@@ -331,8 +336,7 @@ def isolate(
             lambda kept, receipts: run(previous, receipts, kept=kept),
         )
 
-    isolated = False
-    for trial in _ranked(candidates, limit):
+    def attempt(trial):
         path = trial.path
         row = {
             "path": path,
@@ -341,7 +345,7 @@ def isolate(
             "priority": "statement" if trial.hits else "file",
             "statement_tests": sorted(trial.hits),
         }
-        if groups:
+        if len(trial.restore) > 1:
             row["hunks"] = [asdict(h) for h in trial.restore]
             row["file_hunks"] = len(trial.hunks)
             row["supporting_lines"] = list(trial.supporting_lines)
@@ -351,11 +355,11 @@ def isolate(
         data = _variant(previous, latest, path, trial.restore, trial.hunks)
         if data is None:
             row["status"] = "unmatched_source"
-            continue
+            return
         outcomes, calls = run(latest, row["runs"], (path, data))
         if outcomes is None:
             row["status"] = "invalid_run"
-            continue
+            return
         if any(outcomes[t] not in (now[t], old[t]) for t in now):
             row["status"] = "different_failure"
             row["failed_only_in_trial"] = sorted(
@@ -363,13 +367,13 @@ def isolate(
                 for t in now
                 if now[t] == old[t] == ("pass",) and outcomes[t] != ("pass",)
             )
-            continue
+            return
         flipped = {
             t for t in trial.tests & _reached(calls, path) if outcomes[t] == old[t]
         }
         if not flipped:
             row["status"] = "no_match"
-            continue
+            return
         repeat, again = run(latest, row["runs"], (path, data))
         first, second = row["runs"]
         if (
@@ -378,7 +382,16 @@ def isolate(
             or not flipped.issubset(_reached(again, path))
         ):
             row["status"] = "unstable_variant"
-            continue
+            return
         row.update(status="reproduced", tests=sorted(flipped))
-        isolated = True
+
+    for trial in _ranked(candidates, limit or group_limit):
+        attempt(trial)
+    if limit and group_limit and not any(t["tests"] for t in report["trials"]):
+        groups = _candidates(diff, current, base, changed, group_root=previous)
+        report["fallback"]["eligible"] = len(groups)
+        report["eligible"] += len(groups)
+        for trial in _ranked(groups, group_limit):
+            attempt(trial)
+    isolated = any(t["tests"] for t in report["trials"])
     return {**report, "status": "isolated" if isolated else "no_match"}

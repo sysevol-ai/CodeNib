@@ -84,9 +84,11 @@ Find the tests a change can reach, run them, and report what you ran.
    Include passing tests for nearby behavior when available. A partial
    edit can make one test pass by disabling functionality. Check
    `failed_only_in_trial` for failures absent in both controls.
-   If a partial edit loses an import or a parameter, a separate
-   `--isolate-groups 1` check can try related edits together in one file.
-   Allow up to four extra pytest runs beyond that command's paired check.
+   When edits depend on a changed import or parameter, consider
+   `--isolate 1 --isolate-groups 1` on the same paired check. Allow up to
+   six extra pytest runs. The group stage shares the controls and runs
+   only if no single edit reproduced a contrast. A single success can
+   leave other failures unexplained. Inspect each trial with `hunks`.
    Report how many of the file's edits the group restores. Keep each
    trial separate and verify any proposed fix on a wider suite.
 7. When a focused test depends on several files, use `--reduce-files N`

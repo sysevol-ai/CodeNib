@@ -438,12 +438,12 @@ def add_guard_parser(subparsers, formatter) -> None:
         action="store_true",
         help="with --check-regressions, replay every replaced or deleted base test",
     )
-    experiments = verify.add_mutually_exclusive_group()
+    experiments = verify.add_argument_group("Paired replay")
     experiments.add_argument(
         "--reduce-files",
         type=int,
         metavar="N",
-        help="repeat paired controls and try up to N smaller sets of Python edits",
+        help="try up to N smaller file sets, incompatible with hunk isolation",
     )
     experiments.add_argument(
         "--isolate",
@@ -455,7 +455,7 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--isolate-groups",
         type=int,
         metavar="N",
-        help="try up to N groups of edits reached by the same test in one file",
+        help="try up to N related groups in one file, only on a miss if --isolate is set",
     )
     verify.add_argument(
         "--fail-uncovered",

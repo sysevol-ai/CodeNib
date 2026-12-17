@@ -661,11 +661,34 @@ For a trusted, repeatable test, try related edits together.
 codenib guard verify --base main --check-regressions --isolate-groups 2 --json -- -q tests/test_cart.py
 ```
 
-Choose one of `--isolate-groups N`, `--isolate N` and `--reduce-files N`.
-The same controls, replay limits and side effects apply. Each group
-contains at least two edits and leaves at least one edit in the file
-untouched. A file with fewer than three edits has no eligible group.
-Group and single-edit checks each have their own run budget.
+Each group contains at least two edits and leaves at least one edit in
+the file untouched. A file with fewer than three edits has no eligible
+group. Use `--reduce-files` separately from both hunk options.
+
+For a single investigation, pass both hunk options. In CodeNib's own
+checkout, after `make record-impact` on a trusted base and a subsequent
+edit, you can reuse the recording to select existing regression tests.
+
+```bash
+python -m codenib guard verify --base HEAD --check-regressions \
+  --observations "$(git rev-parse --git-path codenib-guard-tests.json)" \
+  --isolate 2 --isolate-groups 2 --json -- -q --tb=short \
+  -m "not slow and not integration and not integration_serial and not integration_serial_consumer"
+```
+
+Guard finishes the single-edit budget first. If any single edit restores
+an outcome twice, it skips groups, even if other tests still fail.
+Otherwise it tries groups against the same controls. Both stages stop
+on unstable controls. Every trial still starts in a fresh copy. With
+limits `N` and `M`, allow up to `4 + 2N + 2M` pytest runs in total.
+The original pytest exit and comparison still apply.
+
+In combined mode, `isolation.limit` is the sum of both budgets.
+`isolation.eligible` counts candidates in the stages reached.
+`isolation.fallback.limit` gives the group budget. A missing
+`isolation.fallback.eligible` means the group stage was skipped.
+A zero means it found no eligible groups. Only grouped trials have
+a `hunks` list.
 
 Guard starts with edits in statements reached by the same test on either
 version. It follows names in those edits to changed imports, module-level

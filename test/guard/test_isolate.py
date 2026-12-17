@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Revert one Git hunk at a time, keeping the tests and all other edits fixed."""
+"""Replay single and related edits with the tests and all other edits fixed."""
 
 import json
 
@@ -207,10 +207,15 @@ def test_different_failure_in_a_partial_patch_is_not_a_reproduction(git_repo):
 
 
 @pytest.mark.parametrize(
-    "flag, key", [("--isolate", "isolation"), ("--reduce-files", "reduction")]
+    "flags, key",
+    [
+        (["--isolate", "1"], "isolation"),
+        (["--isolate", "1", "--isolate-groups", "1"], "isolation"),
+        (["--reduce-files", "1"], "reduction"),
+    ],
 )
 def test_unstable_control_stops_before_any_edits(
-    git_repo, tmp_path, monkeypatch, capfd, flag, key
+    git_repo, tmp_path, monkeypatch, capfd, flags, key
 ):
     monkeypatch.setenv("SEEN", str(tmp_path / "seen"))
     root = _shop(
@@ -228,8 +233,7 @@ def test_unstable_control_stops_before_any_edits(
                 "--repo",
                 str(root),
                 "--compare-base",
-                flag,
-                "1",
+                *flags,
                 "--json",
                 "--",
                 "-q",
@@ -272,10 +276,16 @@ def test_discard_modified_or_unstable_variants(
     assert source == (root / "shop.py").read_bytes()
 
 
-def test_matching_passes_do_not_run_extra_suites(git_repo):
+@pytest.mark.parametrize("group_limit", [None, 1])
+def test_matching_passes_do_not_run_extra_suites(git_repo, group_limit):
     root = _shop(git_repo, "def test_cost(): assert shop.cost() > 0\n")
     result = verify(
-        root, "HEAD", ["-q", "test_shop.py"], check_regressions=True, isolate=1
+        root,
+        "HEAD",
+        ["-q", "test_shop.py"],
+        check_regressions=True,
+        isolate=1,
+        isolate_groups=group_limit,
     )
     assert result["isolation"]["status"] == "no_contrast"
     assert result["isolation"]["extra_runs"] == 0
@@ -303,16 +313,27 @@ def test_new_module_never_becomes_a_same_path_trial(git_repo, test_source, expec
     assert report["extra_runs"] == 0 and not report["trials"]
 
 
-def test_executing_an_edit_is_insufficient_to_blame_it(git_repo):
+@pytest.mark.parametrize("group_limit", [None, 1])
+def test_executing_an_edit_is_insufficient_to_blame_it(git_repo, group_limit):
     root = _shop(
         git_repo,
         "def test_label():\n"
         "    assert shop.cost() > 0\n"
         "    assert shop.label() == 'new'\n",
     )
-    result = verify(root, "HEAD", ["-q", "test_shop.py"], compare_base=True, isolate=1)
+    result = verify(
+        root,
+        "HEAD",
+        ["-q", "test_shop.py"],
+        compare_base=True,
+        isolate=1,
+        isolate_groups=group_limit,
+    )
     report = result["isolation"]
     assert report["status"] == "no_match" and report["eligible"] == 2
+    if group_limit:
+        assert report["fallback"] == {"limit": 1, "eligible": 0}
+        assert report["extra_runs"] == 3
     (trial,) = report["trials"]
     assert trial["current_start"] == 2 and trial["priority"] == "statement"
     assert trial["status"] == "no_match" and not trial["tests"]
@@ -325,13 +346,23 @@ def test_replays_require_explicit_pair_and_budget(git_repo):
         verify(git_repo.root, "HEAD", ["-q"], check_regressions=True, isolate=0)
     for incompatible in (
         {},
-        {"compare_base": True, "isolate": 1},
+        {"isolate": 1},
         {"check_regressions": True, "reduce_files": 1},
+        {"compare_base": True, "reduce_files": 1, "isolate": 1},
     ):
         with pytest.raises(ValueError, match="--isolate-groups"):
             verify(git_repo.root, "HEAD", ["-q"], isolate_groups=1, **incompatible)
     with pytest.raises(ValueError, match="positive limit"):
         verify(git_repo.root, "HEAD", ["-q"], compare_base=True, isolate_groups=0)
+    with pytest.raises(ValueError, match="positive limit"):
+        verify(
+            git_repo.root,
+            "HEAD",
+            ["-q"],
+            compare_base=True,
+            isolate=0,
+            isolate_groups=1,
+        )
 
 
 def test_small_budget_spreads_trials_across_distinct_failing_calls(git_repo):
@@ -370,7 +401,8 @@ def test_small_budget_spreads_trials_across_distinct_failing_calls(git_repo):
     assert second["statement_tests"] == second["tests"]
 
 
-def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd):
+@pytest.mark.parametrize("singles", [False, True])
+def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd, singles):
     source = (
         "def total(n):\n    price = 10\n    amount = price * n\n    return amount\n\n"
         "def currency():\n    return 'EUR'\n"
@@ -397,6 +429,7 @@ def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd):
                 "--repo",
                 str(git_repo.root),
                 "--check-regressions",
+                *(["--isolate", "1"] if singles else []),
                 "--isolate-groups",
                 "2",
                 "--json",
@@ -409,9 +442,18 @@ def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd):
     )
     result = json.loads(capfd.readouterr().out)
     report = result["isolation"]
-    assert report["mode"] == "groups" and report["eligible"] == 1
-    assert report["status"] == "isolated" and report["extra_runs"] == 4
-    (trial,) = report["trials"]
+    assert report["status"] == "isolated" and len(report["controls"]) == 2
+    if singles:
+        assert report["mode"] == "single_then_groups" and report["limit"] == 3
+        assert report["eligible"] == 4 and report["extra_runs"] == 5
+        assert report["fallback"] == {"limit": 2, "eligible": 1}
+        single, trial = report["trials"]
+        assert single["status"] == "no_match" and single["base_start"] == 2
+        assert len(single["runs"]) == 1
+    else:
+        assert report["mode"] == "groups" and report["eligible"] == 1
+        assert report["extra_runs"] == 4
+        (trial,) = report["trials"]
     assert [h["base_start"] for h in trial["hunks"]] == [2, 4]
     assert trial["tests"] == [
         "test_shop.py::test_total[2]",
@@ -425,6 +467,35 @@ def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd):
     assert "shop.py @@ -2,1 +2,1 @@ @@ -4,1 +4,1 @@" in output
     assert trial["file_hunks"] == 3 and "2 of 3 edits" in output
     assert "together" in output and "just this hunk" not in output
+    if singles:
+        assert "2 of 4 eligible candidates tried" in output
+        assert "shop.py @@ -2,1 +2,1 @@ — no_match" in output
+
+
+def test_single_reproduction_skips_even_an_eligible_group(git_repo):
+    source = "def price():\n    x = 1\n    y = x\n    return y\n\nname = 'old'\n"
+    git_repo.commit(
+        {
+            "shop.py": source,
+            "test_shop.py": "import shop\ndef test_price(): assert shop.price() == 1\n",
+        }
+    )
+    edited = source.replace("1", "2").replace("return y", "return int(y)")
+    (git_repo.root / "shop.py").write_text(edited.replace("old", "new"))
+    result = verify(
+        git_repo.root,
+        "HEAD",
+        ["-q", "test_shop.py"],
+        check_regressions=True,
+        isolate=1,
+        isolate_groups=1,
+    )
+    report = result["isolation"]
+    assert report["status"] == "isolated" and report["extra_runs"] == 4
+    assert report["fallback"] == {"limit": 1}
+    (single,) = report["trials"]
+    assert single["tests"] == ["test_shop.py::test_price"]
+    assert "just this hunk" in render_verification(result)
 
 
 def test_group_follows_an_import_that_never_ran_in_a_test_call(git_repo):
