@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import ast
 import shutil
-from dataclasses import asdict
+from collections import defaultdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .compare import python_digest
@@ -80,7 +82,73 @@ def _statement_tests(run, path, start, count, tests):
     }
 
 
-def _candidates(diff, current, base, changed):
+@dataclass
+class _Trial:
+    path: str
+    restore: tuple[DiffHunk, ...]
+    hits: set[str]
+    tests: set[str]
+    hunks: list[DiffHunk]
+    supporting_lines: tuple[int, ...] = ()
+
+
+def _links(source, hunks):
+    """Find changed base declarations referenced by other edits in this file.
+
+    A test call may reach a use but never execute its import or signature.
+    These lexical matches only propose groups. Replays decide the outcome.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return {}
+    owner = {
+        line: h
+        for h in hunks
+        for line in range(h.base_start, h.base_start + h.base_count)
+    }
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    bindings = {}
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bindings[alias.asname or alias.name.split(".")[0]] = alias.lineno
+        elif isinstance(node, functions):
+            bindings[node.name] = node.lineno
+
+    links = defaultdict(set)
+    stack = [(tree, bindings)]
+    while stack:
+        node, scope = stack.pop()
+        if isinstance(node, (*functions, ast.Lambda)):
+            scope = scope.copy()
+            for arg in ast.iter_child_nodes(node.args):
+                if isinstance(arg, ast.arg):
+                    scope[arg.arg] = arg.lineno
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            use = owner.get(node.lineno)
+            line = scope.get(node.id)
+            if use and line in owner and owner[line] != use:
+                links[use].add((owner[line], line))
+        stack.extend((child, scope) for child in ast.iter_child_nodes(node))
+    return links
+
+
+def _expand(touched, links):
+    selected = set(touched)
+    pending = list(touched)
+    lines = set()
+    while pending:
+        for other, line in links.get(pending.pop(), ()):
+            if other not in touched:
+                lines.add(line)
+            if other not in selected:
+                selected.add(other)
+                pending.append(other)
+    return tuple(sorted(selected, key=lambda h: h.base_start)), lines
+
+
+def _candidates(diff, current, base, changed, *, group_root=None):
     """Try direct hits first. Keep other edits in reached files eligible."""
     candidates = []
     for old, new, hunks in file_hunks(diff):
@@ -89,6 +157,7 @@ def _candidates(diff, current, base, changed):
         tests = changed & _reached(current["run"], old) & _reached(base["run"], old)
         if not tests:
             continue
+        per_test = defaultdict(set)
         for h in hunks:
             direct = _statement_tests(
                 current["run"], old, h.current_start, h.current_count, tests
@@ -96,24 +165,48 @@ def _candidates(diff, current, base, changed):
             direct |= _statement_tests(
                 base["run"], old, h.base_start, h.base_count, tests
             )
-            candidates.append((direct, old, h, tests, hunks))
+            if group_root is None:
+                candidates.append(_Trial(old, (h,), direct, tests, hunks))
+            else:
+                for test in direct:
+                    per_test[test].add(h)
+        if not per_test or len(hunks) < 3:
+            continue
+        links = _links(b"".join(_read(group_root, old)), hunks)
+        grouped = defaultdict(set)
+        support = defaultdict(set)
+        for test, touched in per_test.items():
+            restore, lines = _expand(touched, links)
+            # Avoid spending a trial on a single edit or a whole-file reset.
+            if 1 < len(restore) < len(hunks):
+                grouped[restore].add(test)
+                support[restore].update(lines)
+        for restore, hits in grouped.items():
+            candidates.append(
+                _Trial(
+                    old, restore, hits, tests, hunks, tuple(sorted(support[restore]))
+                )
+            )
     return candidates
 
 
 def _ranked(candidates, limit):
     """Spend a small trial budget on distinct test calls before repeating hits."""
-    remaining = sorted(candidates, key=lambda row: (row[1], row[2].base_start))
+    remaining = sorted(
+        candidates,
+        key=lambda row: (row.path, tuple(h.base_start for h in row.restore)),
+    )
     seen = set()
     for _ in range(min(limit, len(remaining))):
         # Break ties by total support, then the stable source order. Reaching
         # a statement is a scheduling hint, never a reproduced outcome.
-        best = max(remaining, key=lambda row: (len(row[0] - seen), len(row[0])))
+        best = max(remaining, key=lambda row: (len(row.hits - seen), len(row.hits)))
         remaining.remove(best)
-        seen.update(best[0])
+        seen.update(best.hits)
         yield best
 
 
-def _variant(base: Path, current: Path, path, hunk, hunks):
+def _variant(base: Path, current: Path, path, restore, hunks):
     original = _read(base, path)
     edited = _read(current, path)
     # A filter or newline conversion can make Git's hunk coordinates
@@ -123,7 +216,10 @@ def _variant(base: Path, current: Path, path, hunk, hunks):
         _restore(original, check, item)
     if check != original:
         return None
-    _restore(original, edited, hunk)
+    for item in reversed(restore):
+        _restore(original, edited, item)
+    if len(restore) > 1 and edited == original:
+        return None
     return b"".join(edited)
 
 
@@ -138,12 +234,13 @@ def isolate(
     replay,
     *,
     by_file=False,
+    groups=False,
 ) -> dict:
     """Repeat both controls and require two consistent runs of a positive variant.
 
     The two pristine seeds are never executed. Each replay starts at the
     same private cwd with a fresh copy of one seed, and is discarded after
-    the probe returns. Hunk trials restore one edit on the current seed.
+    the probe returns. Hunk trials restore selected edits on the current seed.
     File trials start from the base and apply only selected files.
     """
     expected = current["run"]
@@ -156,6 +253,8 @@ def isolate(
         "trials": [],
         "extra_runs": 0,
     }
+    if groups:
+        report["mode"] = "groups"
     if now is None or old is None:
         return report
     changed = {t for t in now if now[t] != old[t] and ("pass",) in (now[t], old[t])}
@@ -168,7 +267,9 @@ def isolate(
     candidates = (
         implementation_changes(previous, latest)
         if by_file
-        else _candidates(diff, current, base, changed)
+        else _candidates(
+            diff, current, base, changed, group_root=previous if groups else None
+        )
     )
     report["eligible"] = len(candidates)
     if not candidates:
@@ -231,17 +332,23 @@ def isolate(
         )
 
     isolated = False
-    for direct, path, hunk, tests, hunks in _ranked(candidates, limit):
+    for trial in _ranked(candidates, limit):
+        path = trial.path
         row = {
             "path": path,
-            **asdict(hunk),
             "runs": [],
             "tests": [],
-            "priority": "statement" if direct else "file",
-            "statement_tests": sorted(direct),
+            "priority": "statement" if trial.hits else "file",
+            "statement_tests": sorted(trial.hits),
         }
+        if groups:
+            row["hunks"] = [asdict(h) for h in trial.restore]
+            row["file_hunks"] = len(trial.hunks)
+            row["supporting_lines"] = list(trial.supporting_lines)
+        else:
+            row.update(asdict(trial.restore[0]))
         report["trials"].append(row)
-        data = _variant(previous, latest, path, hunk, hunks)
+        data = _variant(previous, latest, path, trial.restore, trial.hunks)
         if data is None:
             row["status"] = "unmatched_source"
             continue
@@ -251,13 +358,25 @@ def isolate(
             continue
         if any(outcomes[t] not in (now[t], old[t]) for t in now):
             row["status"] = "different_failure"
+            row["failed_only_in_trial"] = sorted(
+                t
+                for t in now
+                if now[t] == old[t] == ("pass",) and outcomes[t] != ("pass",)
+            )
             continue
-        flipped = {t for t in tests & _reached(calls, path) if outcomes[t] == old[t]}
+        flipped = {
+            t for t in trial.tests & _reached(calls, path) if outcomes[t] == old[t]
+        }
         if not flipped:
             row["status"] = "no_match"
             continue
         repeat, again = run(latest, row["runs"], (path, data))
-        if repeat != outcomes or not flipped.issubset(_reached(again, path)):
+        first, second = row["runs"]
+        if (
+            repeat != outcomes
+            or first["python_sha256"] != second["python_sha256"]
+            or not flipped.issubset(_reached(again, path))
+        ):
             row["status"] = "unstable_variant"
             continue
         row.update(status="reproduced", tests=sorted(flipped))

@@ -81,6 +81,14 @@ Find the tests a change can reach, run them, and report what you ran.
    and coordinates of `reproduced` entries in `isolation.trials`. Explain
    which result returned when that edit alone was reverted. Preserve the
    original comparison verdict and report unstable controls explicitly.
+   Include passing tests for nearby behavior when available. A partial
+   edit can make one test pass by disabling functionality. Check
+   `failed_only_in_trial` for failures absent in both controls.
+   If a partial edit loses an import or a parameter, a separate
+   `--isolate-groups 1` check can try related edits together in one file.
+   Allow up to four extra pytest runs beyond that command's paired check.
+   Report how many of the file's edits the group restores. Keep each
+   trial separate and verify any proposed fix on a wider suite.
 7. When a focused test depends on several files, use `--reduce-files N`
    on a trusted, repeatable paired check instead of `--isolate`. Allow up
    to `2 + 2N` extra runs. Read `reduction.kept`, `without_file` and

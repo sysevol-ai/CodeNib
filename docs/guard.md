@@ -638,6 +638,47 @@ inconclusive in that case. Review the assertion or exception before editing.
 Several changes may interact, and matching a failure location cannot
 establish a unique cause. `no_match` only covers the trials attempted.
 
+Include passing tests that protect nearby behavior. For example, dropping
+a file filter could make a failing exclusion test pass while breaking a
+test for the filter itself. With a trusted base recording, try
+
+```bash
+codenib guard verify --base main --check-regressions --observations ../base.json --isolate 2 --json -- -q
+```
+
+The usual limit of 20 recorded tests applies. Check `observations.targets`
+and `comparison.not_run`. In a `different_failure` trial,
+`failed_only_in_trial` lists tests that passed both controls but failed
+with the partial edit. Guard rejects that trial after one run. Check the
+failure before relying on the edit. Other tests may still be missing.
+
+### Which edits in one file interact?
+
+Restoring just a call can fail if the same patch removed its import.
+For a trusted, repeatable test, try related edits together.
+
+```bash
+codenib guard verify --base main --check-regressions --isolate-groups 2 --json -- -q tests/test_cart.py
+```
+
+Choose one of `--isolate-groups N`, `--isolate N` and `--reduce-files N`.
+The same controls, replay limits and side effects apply. Each group
+contains at least two edits and leaves at least one edit in the file
+untouched. A file with fewer than three edits has no eligible group.
+Group and single-edit checks each have their own run budget.
+
+Guard starts with edits in statements reached by the same test on either
+version. It follows names in those edits to changed imports, module-level
+functions and parameters in the base file. These hints can miss dynamic
+bindings or confuse shadowed names. The tests decide whether the proposed
+group restores an outcome.
+
+In `isolation.trials`, compare the size of `hunks` with `file_hunks` and
+check `supporting_lines` for base declarations used to expand a group.
+Only `tests` identifies reproduced outcomes. The result describes one
+group at a time. Some members may be unnecessary. Run a wider suite on
+the actual change before accepting it, even if every focused test passed.
+
 ### Which files need to change together?
 
 If a focused test distinguishes two versions and the patch spans several

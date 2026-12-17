@@ -328,6 +328,10 @@ ones for the README.
   For repeated checks that only need outcomes, `make test-impact IMPACT_TRACE=0`
   keeps the execution checks and skips line tracing. Use the default mode
   before drawing conclusions about changed line coverage.
+- When isolating a Python regression, include passing tests for behavior
+  the change must preserve. For example, check both glob filtering and
+  recursive exclusions. Review `failed_only_in_trial` and run wider tests
+  before treating a partial revert as a repair.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

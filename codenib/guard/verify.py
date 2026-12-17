@@ -454,6 +454,7 @@ def verify(
     observations: Path | None = None,
     all_callers: bool = False,
     isolate: int | None = None,
+    isolate_groups: int | None = None,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
@@ -478,6 +479,18 @@ def verify(
             "--observations requires --check-regressions or --current-tests."
         )
     paired = compare_base or check_regressions
+    if isolate_groups is not None:
+        if (
+            isolate is not None
+            or reduce_files is not None
+            or not paired
+            or isolate_groups < 1
+        ):
+            raise ValueError(
+                "--isolate-groups needs a positive limit and a paired check "
+                "without --isolate or --reduce-files."
+            )
+        isolate = isolate_groups
     if reduce_files is not None and (
         isolate is not None or not paired or reduce_files < 1
     ):
@@ -661,6 +674,7 @@ def verify(
                         old_status,
                         replay,
                         by_file=reduce_files is not None,
+                        groups=isolate_groups is not None,
                     )
                     if (
                         python_digest(scratch / "seed-current") != current_hash
@@ -898,20 +912,34 @@ def render_verification(result: dict) -> str:
                 lines.append("  Budget exhausted. Some combinations remain untested.")
     if "isolation" in result:
         isolation = result["isolation"]
+        grouped = isolation.get("mode") == "groups"
+        unit = "groups" if grouped else "hunks"
         tried = str(len(isolation["trials"]))
         if "eligible" in isolation:
             tried += f" of {isolation['eligible']} eligible"
         lines.append(
             f"Hunk isolation — {isolation['status']}, "
-            f"{tried} hunks tried, {isolation['extra_runs']} extra runs."
+            f"{tried} {unit} tried, {isolation['extra_runs']} extra runs."
         )
         for trial in isolation["trials"]:
-            lines.append(
-                f"  {trial['path']} @@ -{trial['base_start']},{trial['base_count']} "
-                f"+{trial['current_start']},{trial['current_count']} @@ — {trial['status']}"
+            spans = " ".join(
+                f"@@ -{h['base_start']},{h['base_count']} "
+                f"+{h['current_start']},{h['current_count']} @@"
+                for h in trial.get("hunks", [trial])
             )
-            for test in trial["tests"]:
+            lines.append(f"  {trial['path']} {spans} — {trial['status']}")
+            if grouped:
                 lines.append(
-                    f"    Reverting just this hunk restored the base outcome twice for {test}."
+                    f"    Group covers {len(trial['hunks'])} of "
+                    f"{trial['file_hunks']} edits in this file."
+                )
+            for test in trial.get("failed_only_in_trial", []):
+                lines.append(
+                    f"    {test} passed both controls but failed in this trial."
+                )
+            for test in trial["tests"]:
+                edit = "these hunks together" if grouped else "just this hunk"
+                lines.append(
+                    f"    Reverting {edit} restored the base outcome twice for {test}."
                 )
     return "\n".join(lines)

@@ -11,7 +11,7 @@ import pytest
 from codenib.cli import run
 from codenib.guard.impact import file_hunks
 from codenib.guard.isolate import _variant
-from codenib.guard.verify import render_verification, verify
+from codenib.guard.verify import record, render_verification, verify
 
 
 @pytest.fixture(autouse=True)
@@ -182,12 +182,12 @@ def test_reverting_an_insertion_preserves_crlf_and_missing_final_lf(tmp_path):
     )
     before, after, hunks = next(file_hunks(diff))
     assert before == after == name
-    assert _variant(old, new, name, hunks[0], hunks) == b"return 0"
+    assert _variant(old, new, name, (hunks[0],), hunks) == b"return 0"
     (old / name).write_bytes(b"return 0\r\nafter")
     _, _, hunks = next(file_hunks(diff.replace("-1 +1,3", "-0,0 +1")))
-    assert _variant(old, new, name, hunks[0], hunks) == b"return 0\r\nafter"
+    assert _variant(old, new, name, (hunks[0],), hunks) == b"return 0\r\nafter"
     (old / name).write_bytes(b"return 1\r\nafter")
-    assert _variant(old, new, name, hunks[0], hunks) is None
+    assert _variant(old, new, name, (hunks[0],), hunks) is None
 
 
 def test_different_failure_in_a_partial_patch_is_not_a_reproduction(git_repo):
@@ -323,6 +323,15 @@ def test_replays_require_explicit_pair_and_budget(git_repo):
         verify(git_repo.root, "HEAD", ["-q"], isolate=1)
     with pytest.raises(ValueError, match="positive limit"):
         verify(git_repo.root, "HEAD", ["-q"], check_regressions=True, isolate=0)
+    for incompatible in (
+        {},
+        {"compare_base": True, "isolate": 1},
+        {"check_regressions": True, "reduce_files": 1},
+    ):
+        with pytest.raises(ValueError, match="--isolate-groups"):
+            verify(git_repo.root, "HEAD", ["-q"], isolate_groups=1, **incompatible)
+    with pytest.raises(ValueError, match="positive limit"):
+        verify(git_repo.root, "HEAD", ["-q"], compare_base=True, isolate_groups=0)
 
 
 def test_small_budget_spreads_trials_across_distinct_failing_calls(git_repo):
@@ -359,3 +368,165 @@ def test_small_budget_spreads_trials_across_distinct_failing_calls(git_repo):
     assert second["tests"] == ["test_shop.py::test_fee"]
     assert first["statement_tests"] == first["tests"]
     assert second["statement_tests"] == second["tests"]
+
+
+def test_group_can_restore_two_changes_while_keeping_another(git_repo, capfd):
+    source = (
+        "def total(n):\n    price = 10\n    amount = price * n\n    return amount\n\n"
+        "def currency():\n    return 'EUR'\n"
+    )
+    git_repo.commit(
+        {
+            "shop.py": source,
+            "test_shop.py": (
+                "import shop, pytest\n"
+                "@pytest.mark.parametrize('n', [2, 3])\n"
+                "def test_total(n): assert shop.total(n) == 10 * n\n"
+                "def test_currency(): assert shop.currency() == 'EUR'\n"
+            ),
+        }
+    )
+    edited = source.replace("10", "11").replace("return amount", "return amount + 1")
+    edited = edited.replace("EUR", "USD")
+    (git_repo.root / "shop.py").write_text(edited)
+    assert (
+        run(
+            [
+                "guard",
+                "verify",
+                "--repo",
+                str(git_repo.root),
+                "--check-regressions",
+                "--isolate-groups",
+                "2",
+                "--json",
+                "--",
+                "-q",
+                "test_shop.py",
+            ]
+        )
+        == 1
+    )
+    result = json.loads(capfd.readouterr().out)
+    report = result["isolation"]
+    assert report["mode"] == "groups" and report["eligible"] == 1
+    assert report["status"] == "isolated" and report["extra_runs"] == 4
+    (trial,) = report["trials"]
+    assert [h["base_start"] for h in trial["hunks"]] == [2, 4]
+    assert trial["tests"] == [
+        "test_shop.py::test_total[2]",
+        "test_shop.py::test_total[3]",
+    ]
+    first, second = trial["runs"]
+    assert first == second
+    assert first["outcomes"]["test_shop.py::test_currency"] == ["assertion", 4]
+    assert (git_repo.root / "shop.py").read_text() == edited
+    output = render_verification(result)
+    assert "shop.py @@ -2,1 +2,1 @@ @@ -4,1 +4,1 @@" in output
+    assert trial["file_hunks"] == 3 and "2 of 3 edits" in output
+    assert "together" in output and "just this hunk" not in output
+
+
+def test_group_follows_an_import_that_never_ran_in_a_test_call(git_repo):
+    source = (
+        "from math import ceil as up\n\n"
+        "def shipping(n):\n    return up(n / 2)\n\n"
+        "def currency():\n    return 'EUR'\n"
+    )
+    git_repo.commit(
+        {
+            "shop.py": source,
+            "test_shop.py": "import shop\ndef test_shipping(): assert shop.shipping(3) == 2\n",
+        }
+    )
+    edited = (
+        source.split("\n", 1)[1].replace("up(n / 2)", "n // 2").replace("EUR", "USD")
+    )
+    (git_repo.root / "shop.py").write_text(edited)
+    result = verify(
+        git_repo.root,
+        "HEAD",
+        ["-q", "test_shop.py"],
+        check_regressions=True,
+        isolate_groups=1,
+    )
+    report = result["isolation"]
+    assert report["status"] == "isolated"
+    (trial,) = report["trials"]
+    assert [h["base_start"] for h in trial["hunks"]] == [1, 4]
+    assert trial["tests"] == ["test_shop.py::test_shipping"]
+    assert trial["supporting_lines"] == [1]
+
+
+def test_recorded_neighbor_exposes_a_false_fix(git_repo, tmp_path):
+    source = (
+        "def select(paths):\n"
+        "    allowed = [p for p in paths if not p.startswith('.')]\n"
+        "    allowed.sort()\n"
+        "    return [p for p in allowed if p.endswith('.py')]\n"
+    )
+    git_repo.commit(
+        {
+            "files.py": source,
+            "test_files.py": (
+                "from files import select\n"
+                "def test_exclude_hidden(): assert select(['ok.py', '.x.py']) == ['ok.py']\n"
+                "def test_filter_suffix(): assert select(['ok.py', 'file.md']) == ['ok.py']\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    recording = tmp_path / "observations.json"
+    recording.write_text(json.dumps(record(root, "HEAD", ["-q", "test_files.py"])))
+    (root / "files.py").write_text(
+        source.replace("if not p.startswith('.')", "if p.endswith('.py')").replace(
+            "return [p for p in allowed if p.endswith('.py')]", "return allowed"
+        )
+    )
+    result = verify(
+        root, "HEAD", ["-q"], check_regressions=True, observations=recording, isolate=2
+    )
+    trial = next(t for t in result["isolation"]["trials"] if t["base_start"] == 2)
+    assert trial["status"] == "different_failure" and not trial["tests"]
+    assert trial["failed_only_in_trial"] == ["test_files.py::test_filter_suffix"]
+    assert "passed both controls" in render_verification(result)
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_group_restores_a_parameter_but_never_a_whole_file(git_repo, extra):
+    source = (
+        "def total(n, factor=2):\n"
+        "    n = int(n)\n"
+        "    amount = n * factor\n"
+        "    assert amount >= 0\n"
+        "    return amount + 3\n"
+        "\nDEFAULT_CURRENCY = 'EUR'\n"
+    )
+    git_repo.commit({"shop.py": source})
+    current = (
+        source.replace(", factor=2", "")
+        .replace("n * factor", "n")
+        .replace("+ 3", "+ 1")
+    )
+    if extra:
+        current += "\ndef unrelated(): return 42\n"
+    (git_repo.root / "shop.py").write_text(current)
+    (git_repo.root / "test_shop.py").write_text(
+        "import shop\ndef test_total(): assert shop.total(3) == 4\n"
+    )
+    result = verify(
+        git_repo.root,
+        "HEAD",
+        ["-q", "test_shop.py"],
+        compare_base=True,
+        isolate_groups=1,
+    )
+    report = result["isolation"]
+    assert result["comparison"]["status"] == "distinguished"
+    if not extra:
+        assert report["status"] == "no_candidates" and report["extra_runs"] == 0
+        return
+    assert report["status"] == "isolated"
+    (trial,) = report["trials"]
+    assert trial["supporting_lines"] == [1]
+    assert trial["runs"][0]["outcomes"]["test_shop.py::test_total"] == ("assertion", 2)

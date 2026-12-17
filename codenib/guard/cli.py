@@ -104,6 +104,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             all_callers=args.all_callers,
             observations=args.observations,
             isolate=args.isolate,
+            isolate_groups=args.isolate_groups,
             reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -449,6 +450,12 @@ def add_guard_parser(subparsers, formatter) -> None:
         type=int,
         metavar="N",
         help="repeat paired controls and revert up to N hunks in private test copies",
+    )
+    experiments.add_argument(
+        "--isolate-groups",
+        type=int,
+        metavar="N",
+        help="try up to N groups of edits reached by the same test in one file",
     )
     verify.add_argument(
         "--fail-uncovered",
