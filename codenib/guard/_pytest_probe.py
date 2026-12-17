@@ -462,8 +462,25 @@ def main() -> int:
                 if side:
                     cov.switch_context("fixture|" + item.nodeid)
 
-    trace = side != "calls"
-    plugins = [Observe() if trace else Events()]
+    trace = side not in ("calls", "fields")
+    if side == "fields":
+        from _field_probe import FieldTrace
+
+        class Fields(Events):
+            @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+            def pytest_runtest_call(self, item):
+                plan = spec["field_plan"].get(item.nodeid)
+                if plan is None:
+                    yield
+                    return
+                observer = FieldTrace(plan)
+                with observer.watch():
+                    outcome = yield
+                comparison.fields[item.nodeid] = observer.result(outcome.excinfo)
+
+        plugins = [Fields()]
+    else:
+        plugins = [Observe() if trace else Events()]
     if side:
         if spec.get("inspect_imports"):
             comparison = _PairComparison(counterpart)
@@ -471,6 +488,8 @@ def main() -> int:
             comparison = _ImportComparison(counterpart)
         else:
             comparison = _Comparison()
+        if side == "fields":
+            comparison.fields = {}
         plugins.append(comparison)
     sys.path.insert(0, str(Path.cwd()))
     if trace:

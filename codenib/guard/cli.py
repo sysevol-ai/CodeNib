@@ -109,6 +109,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             combine=args.combine,
             isolate_imports=args.isolate_imports,
             diagnose=args.diagnose,
+            trace_fields=args.trace_fields,
             reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -431,6 +432,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="include Guard's changed Python files and reachable pytest tests",
     )
     verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--trace-fields",
+        action="store_true",
+        help="follow field writes on the failing object with at most one extra regression run",
+    )
     verify.add_argument(
         "--all-callers",
         action="store_true",

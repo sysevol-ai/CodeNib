@@ -564,6 +564,40 @@ The original comparison can still be `inconclusive`. To check the lead,
 add `--isolate 1` to the same command and inspect the repeated outcomes
 in `isolation.trials`. This can start up to four additional pytest runs.
 
+#### Trace a field on the object that failed
+
+Suppose two constructors set `self.limit`. An unchanged method checks
+that field and another method raises an exception. Which write ran on
+the object that failed?
+
+```bash
+codenib guard verify --base main --check-regressions --trace-fields --json -- -q tests/test_box.py::test_read
+```
+
+For a test that passed on base, Guard looks for an executed change to a
+simple assignment such as `self.limit = 1` in a file reached on both runs.
+If an exception and a candidate write qualify, Guard can run the same
+selection once more in a fresh copy of the current code. This is **one
+extra pytest run** on top of any isolation or diagnosis budget. Use
+repeatable tests in a trusted project. Opcode tracing can be expensive.
+
+Read `field_trace.links` by test ID. Each entry gives the field name and
+three source locations in the current code. Guard observed the write,
+a later read on that object and the exception in a frame with that same
+`self`. The trace stores no field values, object IDs or exception messages.
+It discards links if the Python inputs, selected tests, outcomes or exception
+frames change on the repeat. The original verdict, coverage and exit status
+stand. A read alone cannot establish that the value caused the exception.
+
+This check uses CPython's opcode events during the test call in the
+current thread. It needs a receiver that supports weak references. A
+direct overwrite or deletion that Guard sees cancels the earlier write.
+Dynamic access, descriptors, native code, other threads and fixture setup
+can hide accesses or intervening writes. An existing trace hook or a
+tracing limit can prevent observation. Check `field_trace.status`,
+`extra_runs` and any per-test `skipped` reasons. An empty result leaves
+the role of the field open.
+
 #### Check a deletion
 
 Suppose a patch removes a guard clause that returned zero for negative
@@ -733,7 +767,8 @@ test. On the original failure it can next try a default identified by
 the outstanding failures. Within a file it can try related edits, the
 whole file or a single edit. When single edits tie on the original failure,
 `diagnosis.return_links` can show which edit returned the result the test
-checked.
+checked. With `--trace-fields`, a write linked to the failing instance
+can break a remaining tie on that original failure.
 
 A different failing assertion (`shifted`) can guide the next trial. It
 still counts as a failure. When that test reaches a file after the
@@ -889,7 +924,9 @@ get the first opportunity. Guard then tries edits with the most direct
 hits on changed statements. Both counts favor tests whose outcomes flipped
 and that earlier attempts have yet to address. Ties favor more total
 direct hits, then more tests with matching early exits, then returns
-linked to an assertion, then file and line order. A continuation line can
+linked to an assertion. With `--trace-fields`, Guard next favors writes
+linked to the failing object and lists the matching tests in `field_tests`.
+File and line order settle any remaining tie. A continuation line can
 correspond to an executed statement without its own expression ever running.
 
 Suppose a test calls `record()` and then checks `assert fees() == 3`.

@@ -107,6 +107,7 @@ def _proposals(state, files, imports, trials, base, previous, hunks_by_path):
             key=lambda t: (
                 -len(pending & t.hits),
                 -len(pending & t.return_tests) if not edits else 0,
+                -len(pending & t.field_tests) if not edits else 0,
             )
         )
         # Prefer a related group over discarding all edits in the file.

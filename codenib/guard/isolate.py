@@ -94,6 +94,7 @@ class _Trial:
     early_exit_tests: frozenset[str] = frozenset()
     assertion_tests: frozenset[str] = frozenset()
     return_tests: set[str] = field(default_factory=set)
+    field_tests: frozenset[str] = frozenset()
 
 
 def _links(source, hunks, *, current=False):
@@ -160,6 +161,10 @@ def _candidates(diff, current, base, changed, *, group_root=None):
     candidates = []
     exits = defaultdict(set)
     assertions = defaultdict(set)
+    writes = defaultdict(set)
+    for test, links in current.get("field_trace", {}).get("links", {}).items():
+        for link in links:
+            writes[tuple(link["write"])].add(test)
     comparison = current.get("comparison", {})
     for test, hint in comparison.get("asserted_literals", {}).items():
         assertions[hint["path"], DiffHunk(**hint["hunk"])].add(test)
@@ -182,6 +187,18 @@ def _candidates(diff, current, base, changed, *, group_root=None):
             )
             if group_root is None:
                 linked = frozenset(tests.intersection(exits.get((old, h), ())))
+                fields = (
+                    frozenset(
+                        test
+                        for line in range(
+                            h.current_start, h.current_start + h.current_count
+                        )
+                        for test in writes.get((old, line), ())
+                        if test in direct
+                    )
+                    if writes
+                    else frozenset()
+                )
                 candidates.append(
                     _Trial(
                         old,
@@ -190,6 +207,7 @@ def _candidates(diff, current, base, changed, *, group_root=None):
                         tests,
                         hunks,
                         early_exit_tests=linked,
+                        field_tests=fields,
                         assertion_tests=frozenset(
                             tests.intersection(assertions.get((old, h), ()))
                         ),
@@ -236,6 +254,7 @@ def _ranked(candidates, limit):
                 len(row.hits),
                 len(row.early_exit_tests),
                 len(row.return_tests - seen),
+                len(row.field_tests - seen),
             ),
         )
         remaining.remove(best)
@@ -568,6 +587,8 @@ def isolate(
         if trial.assertion_tests:
             row["priority"] = "assertion"
             row["assertion_tests"] = sorted(trial.assertion_tests)
+        if trial.field_tests:
+            row["field_tests"] = sorted(trial.field_tests)
         if trial.return_tests:
             row["return_tests"] = sorted(trial.return_tests)
         if trial.early_exit_tests:

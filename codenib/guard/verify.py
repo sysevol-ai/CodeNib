@@ -174,6 +174,7 @@ def _run_probe(
     error_frames: dict | None = None,
     assertion_reads: dict | None = None,
     result_calls: dict | None = None,
+    field_plan: dict | None = None,
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
@@ -187,6 +188,7 @@ def _run_probe(
                 "error_frames": error_frames,
                 "assertion_reads": assertion_reads,
                 "result_calls": result_calls,
+                "field_plan": field_plan,
             }
         ),
         encoding="utf-8",
@@ -196,6 +198,10 @@ def _run_probe(
     # to the file under test. A real import of the latter still counts.
     probe = scratch / "probe.py"
     shutil.copyfile(Path(__file__).with_name("_pytest_probe.py"), probe)
+    if side == "fields":
+        shutil.copyfile(
+            Path(__file__).with_name("_field_probe.py"), scratch / "_field_probe.py"
+        )
     # Avoid stale bytecode and inherited coverage sessions. Leave the
     # project's pytest output on stderr so stdout can hold one JSON result.
     env = _private_environment(repo, root) if side else os.environ
@@ -534,6 +540,7 @@ def verify(
     combine: bool = False,
     isolate_imports: bool = False,
     diagnose: int | None = None,
+    trace_fields: bool = False,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
@@ -572,6 +579,8 @@ def verify(
         raise ValueError(
             "--observations requires --check-regressions or --current-tests."
         )
+    if trace_fields and not check_regressions:
+        raise ValueError("--trace-fields requires --check-regressions or --diagnose.")
     paired = compare_base or check_regressions
     if combine and isolate is None and isolate_groups is None:
         raise ValueError("--combine requires --isolate or --isolate-groups.")
@@ -651,6 +660,12 @@ def verify(
         "test_files": skipped,
         "pytest_exit_code": None,
     }
+    if trace_fields:
+        result["field_trace"] = {
+            "status": "no_comparable_failure",
+            "extra_runs": 0,
+            "links": {},
+        }
     if check_regressions:
         result["test_inputs"] = "base"
     if calls_only:
@@ -680,7 +695,11 @@ def verify(
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory).resolve()
         root = repo
-        traced = tuple(sorted(files.keys() | removed.keys())) if replaying else ()
+        traced = (
+            tuple(sorted(files.keys() | removed.keys()))
+            if replaying or trace_fields
+            else ()
+        )
         if current_tests:
             _check_recording(repo, commit, selection)
             if _snapshot(repo, commit)[0] != digest:
@@ -703,7 +722,7 @@ def verify(
                 raise SnapshotError("Recording does not match base Python inputs.")
             if _snapshot(repo, commit)[0] != digest:
                 return {**result, "status": "stale"}
-            if replaying:
+            if replaying or trace_fields:
                 # Never use a test's working directory as a template for another run.
                 shutil.copytree(root, scratch / "seed-current", symlinks=True)
         side = "current" if paired or current_tests else ""
@@ -811,6 +830,23 @@ def verify(
                     literals = confirmed_assertion_reads(plan, old["run"])
                     if literals:
                         comparison["asserted_literals"] = literals
+                    if trace_fields:
+                        from .field_trace import trace_fields as field_replay
+
+                        measured["field_trace"] = field_replay(
+                            scratch,
+                            scratch / "seed-current",
+                            measured,
+                            old,
+                            partial(
+                                _run_probe,
+                                repo,
+                                python=python,
+                                pytest_args=pytest_args,
+                                files={},
+                                side="fields",
+                            ),
+                        )
                 if replaying:
                     replay = partial(
                         _run_probe,
@@ -1076,6 +1112,21 @@ def render_verification(result: dict) -> str:
                 items = [test for test in items if test not in locations]
             if items:
                 lines.append(f"  {key.replace('_', ' ')} — {', '.join(items)}")
+    if "field_trace" in result:
+        evidence = result["field_trace"]
+        runs = "one extra run" if evidence["extra_runs"] else "no extra run"
+        lines.append(f"Field trace — {evidence['status']}, {runs}.")
+        for test, links in evidence["links"].items():
+            for entry in links:
+                sites = " -> ".join(
+                    f"{entry[k][0]}:{entry[k][1]}" for k in ("write", "read", "error")
+                )
+                lines.append(
+                    f"  {test} — {entry['field']} on the same object "
+                    f"(write, read, error) — {sites}"
+                )
+        for test, reason in evidence.get("skipped", {}).items():
+            lines.append(f"  {test} — skipped ({reason})")
     if "reduction" in result:
         reduction = result["reduction"]
         lines.append(
