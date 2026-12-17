@@ -84,6 +84,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             recommended=args.recommended,
             compare_base=args.compare_base,
             check_regressions=args.check_regressions,
+            current_tests=args.current_tests,
             observations=args.observations,
             isolate=args.isolate,
         )
@@ -92,6 +93,8 @@ def _run_verify(args: argparse.Namespace) -> int:
     print(json.dumps(result, indent=2) if args.json else render_verification(result))
     if result["status"] == "pytest_failed":
         return result["pytest_exit_code"]
+    if result["status"] == "tests_only":
+        return 2 if args.fail_uncovered else 0
     if result["status"] != "measured":
         return 2
     if result.get("isolation", {}).get("status") == "unstable_controls":
@@ -341,9 +344,14 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--observations",
         type=Path,
         metavar="FILE",
-        help="prioritize tests from guard record for --check-regressions",
+        help="select tests from guard record for --current-tests or --check-regressions",
     )
     comparison = verify.add_mutually_exclusive_group()
+    comparison.add_argument(
+        "--current-tests",
+        action="store_true",
+        help="run changed test files and all untouched matches from --observations once",
+    )
     comparison.add_argument(
         "--compare-base",
         action="store_true",

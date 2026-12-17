@@ -20,8 +20,12 @@ Find the tests a change can reach, run them, and report what you ran.
    `codenib guard original-tests` command. Check that the same tests ran on
    both versions and passed on the base. If an assertion fails only on the
    patch, check whether the requested change requires that behavior.
-   If a trusted `guard record` JSON exists for that exact base and both
-   revisions are trusted, use
+   For repeated edits with a trusted `guard record` JSON for this exact
+   base, one current run can check changed test files and all matching
+   untouched tests together. Use
+   `codenib guard verify --base <revision> --current-tests --observations <file> --json -- -q`
+   with the project's filters. Check `current_tests.not_run` for omissions.
+   To compare existing tests on both trusted versions, use
    `codenib guard verify --base <revision> --check-regressions --observations <file> --json -- -q`
    with the same marker filters to check tests that previously ran the
    edited lines. Add `--recommended` for graph suggestions in remaining

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .compare import (
     changed_python_files,
+    committed_python_digest,
     compare_runs,
     is_test_input,
     prepare_base,
@@ -28,6 +29,7 @@ from .compare import (
 )
 from .impact import added_lines, base_rewritten_lines
 from .isolate import isolate as isolate_hunks
+from .languages import is_pytest_file
 from .observations import SCHEMA, select_observed, valid_node
 from .snapshot import SnapshotError, git, resolve_commit
 
@@ -253,6 +255,39 @@ def _automatic_targets(
     return targets, selection
 
 
+def _current_targets(repo: Path, commit: str, recording: Path):
+    """Prefer whole edited test files, then every recorded match outside them."""
+    selection = select_observed(repo, commit, recording, limit=None)
+    edited = []
+    for name in sorted(changed_python_files(repo, commit)):
+        path = repo / name
+        if not is_pytest_file(name) or not path.is_file():
+            continue
+        if not name.isprintable() or "::" in name or path.resolve() != path:
+            raise SnapshotError(f"Cannot select changed test file {name!r}.")
+        edited.append(name)
+    targets = ["./" + p if p.startswith(("-", "@")) else p for p in edited]
+    targets.extend(selection["targets"])
+    if not targets:
+        raise SnapshotError(
+            "No changed pytest files or matching recorded calls. "
+            "Run the relevant suite directly."
+        )
+    return targets, selection, edited
+
+
+def _current_receipt(run, edited, targets):
+    # An unrelated passing test must not hide an omitted target. Require
+    # a real call per edited file and per exact recorded parameter.
+    calls = set(run["calls"])
+    paths = {path for node, path in run["selection"] if node in calls}
+    return {
+        "files": edited,
+        "passed": sorted(run["passed"]),
+        "not_run": sorted((set(edited) - paths) | (set(targets) - calls)),
+    }
+
+
 def _counts(entries: dict) -> dict[str, int]:
     return {
         key: sum(len(entry.get(key, ())) for entry in entries.values())
@@ -269,14 +304,23 @@ def verify(
     recommended: bool = False,
     compare_base: bool = False,
     check_regressions: bool = False,
+    current_tests: bool = False,
     observations: Path | None = None,
     isolate: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
-    if observations is not None and not check_regressions:
-        raise ValueError("--observations requires --check-regressions.")
+    if current_tests and (
+        compare_base or check_regressions or recommended or observations is None
+    ):
+        raise ValueError(
+            "--current-tests requires --observations alone as the selector."
+        )
+    if observations is not None and not (check_regressions or current_tests):
+        raise ValueError(
+            "--observations requires --check-regressions or --current-tests."
+        )
     paired = compare_base or check_regressions
     if isolate is not None and (not paired or isolate < 1):
         raise ValueError(
@@ -293,7 +337,10 @@ def verify(
             if not is_test_input(name)
         }
     selection = None
-    if recommended or observations is not None:
+    if current_tests:
+        targets, selection, edited = _current_targets(repo, commit, observations)
+        pytest_args = [*pytest_args, *targets]
+    elif recommended or observations is not None:
         targets, selection = _automatic_targets(
             repo, commit, recommended, check_regressions, observations
         )
@@ -313,12 +360,20 @@ def verify(
         result["test_inputs"] = "base"
     if selection is not None:
         result["observations"] = selection
-    if not files and not removed:
+    if not files and not removed and not current_tests:
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory).resolve()
         root = repo
         traced = tuple(sorted(files.keys() | removed.keys())) if isolate else ()
+        if current_tests:
+            if committed_python_digest(repo, commit) != selection["base_python_sha256"]:
+                raise SnapshotError("Recording does not match base Python inputs.")
+            if _snapshot(repo, commit)[0] != digest:
+                return {**result, "status": "stale"}
+            if not files:
+                # Keep the probe scoped even for test-only changes and pure deletions.
+                traced = tuple(t.partition("::")[0] for t in targets)
         if paired:
             root, previous = scratch / "repo", scratch / "base"
             if check_regressions:
@@ -344,13 +399,17 @@ def verify(
             python,
             pytest_args,
             files,
-            "current" if paired else "",
+            "current" if paired or current_tests else "",
             counterpart=traced or tuple(removed),
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
         if set(entries) != set(files):
             raise SnapshotError("The coverage report is incomplete.")
+        if current_tests:
+            measured["current_tests"] = _current_receipt(
+                measured.pop("run"), edited, selection["targets"]
+            )
         if paired:
             if (
                 python_digest(root) != current_hash
@@ -435,6 +494,10 @@ def verify(
         status = "pytest_failed"
     elif not measured["tests_run"]:
         status = "no_tests"
+    elif current_tests and measured["current_tests"]["not_run"]:
+        status = "incomplete"
+    elif current_tests and not files:
+        status = "tests_only"
     elif any("error" in item for item in (*entries.values(), *base_entries.values())):
         status = "incomplete"
     elif not any(
@@ -452,12 +515,29 @@ def render_verification(result: dict) -> str:
     lines = [f"Guard verification at {result['base_commit'][:12]} — {result['status']}"]
     if result.get("test_inputs") == "base":
         lines.append("Using the tests and configuration from the base commit.")
+    if "current_tests" in result:
+        current = result["current_tests"]
+        lines.append(
+            f"Current checkout — {len(current['files'])} changed test "
+            f"{'file' if len(current['files']) == 1 else 'files'}, "
+            f"{len(current['passed'])} passed. No base comparison."
+        )
+        if current["not_run"]:
+            lines.append("No test call for " + ", ".join(current["not_run"]))
+        if result["status"] == "tests_only":
+            lines.append("No current implementation lines to measure.")
     if "observations" in result:
         selection = result["observations"]
-        lines.append(
-            f"Selected {len(selection['targets'])} of {selection['matched_tests']} "
-            "tests matching recorded execution on base."
-        )
+        if "current_tests" in result:
+            lines.append(
+                f"Selected {len(selection['targets'])} untouched tests from "
+                f"{selection['recorded_tests']} passing tests recorded on base."
+            )
+        else:
+            lines.append(
+                f"Selected {len(selection['targets'])} of {selection['matched_tests']} "
+                "tests matching recorded execution on base."
+            )
         if selection["insertion_anchors"]:
             lines.append("Insertions use nearby base lines as hints.")
     if result["status"] == "stale":

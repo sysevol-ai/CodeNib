@@ -250,6 +250,51 @@ selection flags and pass explicit targets after `--`. Historical execution
 only guides selection. Guard still runs the selected tests against both
 implementations to check the patch.
 
+#### Run new and existing tests together while editing
+
+If you have a passing recording and want feedback on your working tree,
+run the following command with the same interpreter and marker filters.
+It runs pytest **once in the current checkout**. Tests can write files or
+use external services. Use a trusted project and recording.
+
+```bash
+codenib guard verify --base "$base" --current-tests --observations "$observations" --json -- -q
+```
+
+Guard checks the commit and Python digest against Git. It selects every
+added or edited `test_*.py` and `*_test.py` file, including untracked files
+visible to Git and rename destinations. It then adds every matching
+recorded test ID from untouched files, including individual parameters.
+There is no 20-test cap in this mode. The recording limits which untouched
+tests Guard can find. The changed files can be outside the recorded suite.
+The command stops before pytest if it has no targets.
+
+Check `current_tests.passed` and `failed_tests`. An edited file must
+contribute at least one actual test call, and each recorded target must
+run. If a marker filter removes a target, check `current_tests.not_run`.
+A missing call prevents a successful exit. Other tests in a file can
+still be skipped. A passing `tests_only` result means there were no current
+implementation lines to measure, for example after a pure deletion.
+`--fail-uncovered` returns 2 in that case. Use `--check-regressions`
+separately to check a failure against the base.
+
+In the CodeNib source checkout the following optional shortcuts use the
+same marker exclusions as `make test`.
+
+```bash
+make record-impact IMPACT_SUITE=test/guard
+# Edit the code and its tests, then repeat this check as needed.
+make test-impact
+```
+
+Both targets default to `HEAD`. Set `IMPACT_BASE=<commit>` on both for
+another base. Recording defaults to `test`. A successful recording replaces
+the previous one at `git rev-parse --git-path codenib-guard-tests.json`
+in this worktree's Git directory. A failed run leaves the previous file
+in place. Refresh the recording when its suite, base or environment changes.
+For small suites, direct pytest can be faster even with a recording.
+Run the appropriate wider tier before landing a change.
+
 #### Interpret the paired result
 
 Read `comparison.status` alongside the current pytest result.

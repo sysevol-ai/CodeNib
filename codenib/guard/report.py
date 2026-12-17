@@ -22,7 +22,7 @@ from .impact import (
     base_rewritten_lines,
     rewritten_python_tests,
 )
-from .languages import convention_for, test_commands
+from .languages import convention_for, is_pytest_file, test_commands
 from .notes import AnchorStatus, Note, anchor_states, load_notes
 from .snapshot import (
     SnapshotError,
@@ -304,11 +304,7 @@ def _changed_test_files(repo: Path, commit: str, untracked: List[str]) -> List[s
     for path in sorted(paths, key=lambda p: (paths[p] != "A", p)):
         if paths[path] == "D":
             continue
-        name = Path(path).name
-        if not (
-            name.endswith(".py")
-            and (name.startswith("test_") or name.endswith("_test.py"))
-        ):
+        if not is_pytest_file(path):
             continue
         # Keep the shell snippet on one line and avoid pytest node selectors.
         if not path.isprintable() or "`" in path or "::" in path:

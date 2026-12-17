@@ -149,6 +149,8 @@ scroll long excerpts only inside the source pane.
 ```bash
 make dev          # pip install -e ".[dev,test]"
 make test         # run the local unit tier; never makes billed API calls
+make record-impact IMPACT_SUITE=test/guard # record one trusted base suite
+make test-impact  # current changed tests and recorded callers, unit markers
 make test-all     # run every marker tier, including external/slow tests
 make test-slow    # run credential- and model-dependent slow tests explicitly
 make bootstrap-ubuntu # install Ubuntu system deps, Python dev deps, and all local toolchains
@@ -312,6 +314,12 @@ ones for the README.
   page still makes sense without the image.
 
 ## Testing Guidance
+
+- For repeated edits on a trusted Python checkout, optional `make record-impact`
+  and `make test-impact` use one private test recording per worktree. Set
+  `IMPACT_BASE` consistently on both commands (default `HEAD`). Keep the
+  normal focused and wider verification tiers. This single current run cannot
+  establish a regression. See `docs/guard.md` for selection and cost limits.
 
 - Dependency and optional-extra changes in `pyproject.toml` must update
   `uv.lock` in the same change. Run `uv lock --check`; the documentation CI

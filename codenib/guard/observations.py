@@ -43,7 +43,9 @@ def rank_observed(hits: dict[tuple[str, int], set[str]]) -> list[str]:
     return sorted(scores, key=lambda node: (-scores[node], node))
 
 
-def select_observed(repo: Path, commit: str, recording: Path, limit: int) -> dict:
+def select_observed(
+    repo: Path, commit: str, recording: Path, limit: int | None
+) -> dict:
     data = json.loads(recording.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise SnapshotError("Expected a JSON report from guard record.")
