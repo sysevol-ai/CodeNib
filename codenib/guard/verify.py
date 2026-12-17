@@ -25,12 +25,14 @@ from .compare import (
     python_diff,
     python_digest,
 )
-from .impact import added_lines
+from .impact import added_lines, base_rewritten_lines
 from .observations import SCHEMA, select_observed, valid_node
 from .snapshot import SnapshotError, git, resolve_commit
 
 
-def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[str]]:
+def _snapshot(
+    repo: Path, commit: str
+) -> tuple[str, dict[str, list[int]], list[str], str]:
     """Bind the result to this base, diff and working bytes, including new tests."""
     diff = python_diff(repo, commit)
     changed = added_lines(diff)
@@ -65,7 +67,7 @@ def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[
         else:
             files[name] = list(range(1, len(raw.splitlines()) + 1))
     digest = hashlib.sha256(json.dumps([commit, diff, hashes]).encode()).hexdigest()
-    return digest, files, skipped
+    return digest, files, skipped, diff
 
 
 def _private_environment(repo: Path, root: Path) -> dict[str, str]:
@@ -128,10 +130,15 @@ def _run_probe(
     pytest_args: list[str],
     files: dict[str, list[int]],
     side: str = "",
+    *,
+    counterpart: tuple[str, ...] = (),
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
-    request.write_text(json.dumps({"files": files, "side": side}), encoding="utf-8")
+    request.write_text(
+        json.dumps({"files": files, "side": side, "counterpart": counterpart}),
+        encoding="utf-8",
+    )
     # On a CodeNib checkout the observer can itself be changed source.
     # Trace events from its pytest callbacks belong to the runner, never
     # to the file under test. A real import of the latter still counts.
@@ -244,6 +251,13 @@ def _automatic_targets(
     return targets, selection
 
 
+def _counts(entries: dict) -> dict[str, int]:
+    return {
+        key: sum(len(entry.get(key, ())) for entry in entries.values())
+        for key in ("tests_by_line", "outside_tests", "missing", "excluded")
+    }
+
+
 def verify(
     repo: Path,
     base: str,
@@ -263,7 +277,14 @@ def verify(
     paired = compare_base or check_regressions
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
-    digest, files, skipped = _snapshot(repo, commit)
+    digest, files, skipped, diff = _snapshot(repo, commit)
+    removed = {}
+    if paired:
+        removed = {
+            name: sorted(lines)
+            for name, lines in base_rewritten_lines(diff, deletions_only=True).items()
+            if not is_test_input(name)
+        }
     selection = None
     if recommended or observations is not None:
         targets, selection = _automatic_targets(
@@ -285,7 +306,7 @@ def verify(
         result["test_inputs"] = "base"
     if selection is not None:
         result["observations"] = selection
-    if not files:
+    if not files and not removed:
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory).resolve()
@@ -313,6 +334,7 @@ def verify(
             pytest_args,
             files,
             "current" if paired else "",
+            counterpart=tuple(removed),
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
@@ -339,11 +361,17 @@ def verify(
                     scratch / "second",
                     python,
                     pytest_args,
-                    files,
+                    removed,
                     "base",
+                    counterpart=tuple(files),
                 )
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
+                if set(old["files"]) != set(removed):
+                    raise SnapshotError("The base coverage report is incomplete.")
+                if removed:
+                    measured["deletions"] = old["files"]
+                    measured["deletion_counts"] = _counts(old["files"])
                 result["comparison"] = {
                     **compare_runs(
                         measured,
@@ -360,17 +388,19 @@ def verify(
         if _snapshot(repo, commit)[0] != digest:
             result.pop("comparison", None)
             return {**result, "status": "stale"}
-    counts = {
-        key: sum(len(entry.get(key, ())) for entry in entries.values())
-        for key in ("tests_by_line", "outside_tests", "missing", "excluded")
-    }
+    counts = _counts(entries)
+    base_entries = measured.get("deletions", {})
     if exit_code:
         status = "pytest_failed"
     elif not measured["tests_run"]:
         status = "no_tests"
-    elif any("error" in item for item in entries.values()):
+    elif any("error" in item for item in (*entries.values(), *base_entries.values())):
         status = "incomplete"
-    elif not (counts["tests_by_line"] + counts["outside_tests"] + counts["missing"]):
+    elif not any(
+        summary.get(key)
+        for summary in (counts, measured.get("deletion_counts", {}))
+        for key in ("tests_by_line", "outside_tests", "missing")
+    ):
         status = "no_changed_statements"
     else:
         status = "measured"
@@ -427,6 +457,19 @@ def render_verification(result: dict) -> str:
                 )
             if len(gaps) > 5:
                 lines.append(f"  See --json for all {len(gaps)} suggestions.")
+    if "deletion_counts" in result:
+        removed = result["deletion_counts"]
+        lines.append(
+            f"Deleted statements on base — {removed['tests_by_line']} hit by test calls, "
+            f"{removed['outside_tests']} outside calls, {removed['missing']} unobserved, "
+            f"{removed['excluded']} excluded."
+        )
+        for name, entry in result["deletions"].items():
+            if "error" in entry:
+                lines.append(f"  {name} on base — {entry['error']}")
+            elif entry["missing"]:
+                missing = ", ".join(map(str, entry["missing"][:20]))
+                lines.append(f"  {name} — unobserved deleted lines on base {missing}")
     if "comparison" in result:
         comparison = result["comparison"]
         lines.append(
@@ -446,6 +489,13 @@ def render_verification(result: dict) -> str:
                     f"  {test} passed here and failed an assertion at line {line} "
                     f"on base ({', '.join(paths)})."
                 )
+            for name, numbers in (
+                comparison.get("deletion_hits", {}).get(test, {}).items()
+            ):
+                sites = ", ".join(map(str, numbers))
+                lines.append(
+                    f"    Deleted statements executed on base — {name}:{sites}"
+                )
         for test, error in sorted(comparison["new_errors"].items()):
             sites = ", ".join(
                 f"{name}:{line}"
@@ -456,6 +506,14 @@ def render_verification(result: dict) -> str:
                 f"  {test} passed on base and raised {error['type']} on current code. "
                 f"Changed statements in the traceback — {sites}."
             )
+        locations = comparison.get("error_locations", {})
+        for test, location in sorted(locations.items()):
+            if test not in comparison["new_errors"]:
+                lines.append(
+                    f"  {test} — {comparison['call_errors'][test]} in the "
+                    f"{location['version']} traceback at "
+                    f"{location['path']}:{location['line']} (diagnostic only)."
+                )
         if comparison["selection_mismatch"]:
             lines.append("  The test selection or executed IDs differed.")
         if result.get("test_inputs") == "base":
@@ -469,8 +527,9 @@ def render_verification(result: dict) -> str:
             "call_errors",
             "unmatched_assertions",
         ):
-            if comparison[key]:
-                lines.append(
-                    f"  {key.replace('_', ' ')} — {', '.join(comparison[key])}"
-                )
+            items = sorted(comparison[key])
+            if key == "call_errors":
+                items = [test for test in items if test not in locations]
+            if items:
+                lines.append(f"  {key.replace('_', ' ')} — {', '.join(items)}")
     return "\n".join(lines)

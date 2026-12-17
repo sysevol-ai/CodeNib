@@ -131,10 +131,11 @@ as the terminal report. It skips the separate replay of rewritten tests at
 the base revision. Keep that check when the change updates old assertions.
 With no suggested Python targets it stops before invoking pytest.
 
-The report measures added or replaced Python statements, including untracked
-source files. Lines are 1-based. A change inside a multi-line statement
-points to its first line. Pure deletions have no line to measure. A change
-with no current Python source lines stops before pytest starts.
+By default the report measures added or replaced Python statements,
+including untracked source files. Lines are 1-based. A change inside a
+multi-line statement points to its first line. With only deletions the
+default check stops before pytest. Use `--check-regressions` or
+`--compare-base` to measure the deleted statements on the base.
 
 In `--json` mode pytest output goes to stderr. Check `pytest_exit_code` and
 `failed_tests` alongside the execution report. A failing test can also
@@ -261,8 +262,8 @@ Read `comparison.status` alongside the current pytest result.
 | `inconclusive` | The runs lack comparable evidence, or an existing failure prevents a clean comparison. |
 
 Guard checks that the selected and executed test IDs agree. During the test
-call, each reported witness executed a changed statement here and code in
-the same file on the base. A failing fixture, a collection error or a
+call, each reported witness executed a changed statement on one side and
+code in the same file on the other. A failing fixture, a collection error or a
 skipped control cannot supply that evidence. See `comparison.witnesses` for
 the implicated files, `assertion_lines` for the base test lines, and
 `failed_on_both` for tests that already failed. Inspect `new_errors` for
@@ -278,6 +279,42 @@ result returns 0 and an inconclusive comparison returns 2.
 `--fail-uncovered` still applies. A missing path in a graph can leave a
 regression untested. Review the assertion and rerun it alone before
 attributing a failure to the patch.
+
+#### Check a deletion
+
+Suppose a patch removes a guard clause that returned zero for negative
+prices. The test still calls the pricing function, but the old return
+statement has no line in the current file. Run the existing test on both
+versions.
+
+```bash
+codenib guard verify --base main --check-regressions --json -- -q tests/test_cart.py::test_negative_price
+```
+
+For a diff hunk with no replacement lines, Guard measures the deleted
+statement starts in a fresh run on the base. The same test must reach the
+same source file on the current implementation during its call phase.
+Setup, teardown and earlier recordings cannot establish this link.
+The report keeps coordinates separate.
+
+- `files` and `counts` refer to the current implementation.
+- `deletions` and `deletion_counts` refer to the base. Here `tests_by_line`
+  includes only test calls. `outside_tests` includes fixture-only hits.
+- `comparison.deletion_hits` maps paired test IDs to base paths and line
+  numbers. A hit can also come from a passing test. Check `witnesses`
+  and `assertion_lines` to identify failures.
+
+If the whole file disappeared, an assertion may fail without a current
+call in that file. Guard preserves the failure and leaves it unmatched.
+Removing only a continuation line within a retained statement also lacks
+evidence of a deleted statement start. Exceptions still need a changed
+current traceback location to qualify as `new_error`. For example, removing
+one item from a set may change a later validation check. Inspect
+`comparison.error_locations` for the innermost traceback frame in an
+edited implementation file, with its version and 1-based line. That frame
+can be unchanged and offers a place to investigate. It cannot establish
+causation. When the base run takes place, `--fail-uncovered` also checks
+missing deleted statements.
 
 ### Did an edited test hide a behavior change?
 
@@ -354,7 +391,8 @@ When `status` is `measured`, check `comparison.status` as well.
 
 The first two results require matching selected and executed test IDs.
 During the test call itself, a test must execute a changed statement here
-and code in the same file on the base. Setup and teardown still count
+and code in the same file on the base, or execute a deleted statement on
+the base and code in that file here. Setup and teardown still count
 towards ordinary statement coverage. `comparison.witnesses` maps each
 distinguishing test to the files it exercised. Check `assertion_lines` for
 the 1-based location in the current test file. Other exceptions, unmatched

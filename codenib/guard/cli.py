@@ -99,7 +99,10 @@ def _run_verify(args: argparse.Namespace) -> int:
             return 1 if outcome == "both_passed" else 2
     if args.check_regressions and result["comparison"]["status"] != "both_passed":
         return 2
-    return int(args.fail_uncovered and bool(result["counts"]["missing"]))
+    missing = result["counts"]["missing"] + result.get("deletion_counts", {}).get(
+        "missing", 0
+    )
+    return int(args.fail_uncovered and bool(missing))
 
 
 def _run_original_tests(args: argparse.Namespace) -> int:

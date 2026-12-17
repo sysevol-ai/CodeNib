@@ -13,7 +13,7 @@ import tarfile
 from pathlib import Path
 
 from ..utils import is_test_file
-from .snapshot import SnapshotError, _extract, git
+from .snapshot import SnapshotError, _extract, git, source_diff
 
 
 def is_test_input(name: str) -> bool:
@@ -22,20 +22,7 @@ def is_test_input(name: str) -> bool:
 
 def python_diff(repo: Path, commit: str) -> str:
     """Use the same zero-context hunks for planning and measurement."""
-    return git(
-        repo,
-        "diff",
-        "--unified=0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--find-renames",
-        commit,
-        "--",
-        "*.py",
-    )
+    return source_diff(repo, commit, "*.py")
 
 
 def _python_blobs(repo: Path, commit: str):
@@ -170,9 +157,21 @@ def compare_runs(
     old = previous["run"]
     shared = {}
     paired = set(now["calls"]).intersection(old["calls"])
-    for name, tests in now["file_tests"].items():
+    for name, tests in now["changed_tests"].items():
         for test in paired.intersection(tests, old["file_tests"].get(name, ())):
             shared.setdefault(test, set()).add(name)
+    # Removed statements have no coordinates in the current implementation.
+    # Require the very same test call to reach the file there. A prior
+    # recording, a fixture or an import cannot substitute for either run.
+    deletion_hits = {}
+    for name, entry in previous["files"].items():
+        live = paired.intersection(now["file_tests"].get(name, ()))
+        for line, tests in entry.get("tests_by_line", {}).items():
+            for test in live.intersection(tests):
+                shared.setdefault(test, set()).add(name)
+                deletion_hits.setdefault(test, {}).setdefault(name, []).append(
+                    int(line)
+                )
     mismatch = (
         now["selection"] != old["selection"]
         or now["calls"] != old["calls"]
@@ -186,6 +185,7 @@ def compare_runs(
         and current_exit in (0, 1)
         and not now["fixture_errors"]
         and not now["collection_errors"]
+        and all("error" not in v for v in previous["files"].values())
     )
     observed, control = (now, old) if check_regressions else (old, now)
     failed = set(observed["failed"])
@@ -194,6 +194,21 @@ def compare_runs(
     assertions = {
         name: line for name, line in observed["assertions"].items() if name in failed
     }
+    # A deleted operand may have no independent trace event. Keep the
+    # closest traceback frame in an edited file as a diagnostic only.
+    edited = current["files"].keys() | previous["files"].keys()
+    locations = {}
+    for test, frames in observed["error_frames"].items():
+        if test not in failed:
+            continue
+        for path, line in reversed(frames):
+            if path in edited:
+                locations[test] = {
+                    "version": "current" if check_regressions else "base",
+                    "path": path,
+                    "line": line,
+                }
+                break
     witnesses = {}
     new_errors = {}
     observed_exit = current_exit if check_regressions else base_exit
@@ -231,6 +246,7 @@ def compare_runs(
         "base_pytest_exit_code": base_exit,
         "base_tests_run": len(old["calls"]),
         "paired_with_execution": len(shared),
+        "deletion_hits": deletion_hits,
         "selection_mismatch": mismatch,
         "witnesses": witnesses,
         "new_errors": new_errors,
@@ -243,6 +259,7 @@ def compare_runs(
         "call_errors": {
             k: v for k, v in observed["call_errors"].items() if k in failed
         },
+        "error_locations": locations,
         "collection_errors": sorted(
             set(old["collection_errors"] + now["collection_errors"])
         ),

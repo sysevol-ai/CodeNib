@@ -30,6 +30,7 @@ from .snapshot import (
     cached_snapshot,
     git,
     resolve_commit,
+    source_diff,
 )
 
 SHOWN_TESTS = 10
@@ -249,16 +250,7 @@ def original_test_plan(repo: Path, base: str) -> Dict[str, object]:
 def working_tree_diff(repo: Path, commit: str) -> Tuple[str, List[str]]:
     """``git diff --unified=0`` from ``commit`` to the working tree, and new files."""
 
-    diff = git(
-        repo,
-        "diff",
-        "--unified=0",
-        "--no-color",
-        "--no-ext-diff",
-        "--find-renames",
-        commit,
-        "--",
-    )
+    diff = source_diff(repo, commit)
     untracked = [
         path
         for path in git(repo, "ls-files", "--others", "--exclude-standard", "-z").split(

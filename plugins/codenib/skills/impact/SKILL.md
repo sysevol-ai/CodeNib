@@ -31,7 +31,12 @@ Find the tests a change can reach, run them, and report what you ran.
    `codenib guard verify --base <revision> --check-regressions --json -- -q <test-id>`.
    Use the base test ID and the project's marker filters. Check
    `comparison.witnesses`, `new_errors` and `failed_on_both` before attributing
-   a failure to the change. Discard stale results. On a measured run,
+   a failure to the change. For a pure deletion, use this paired check
+   even when ordinary verification reports `no_changed_source`. Look up
+   `comparison.deletion_hits` in the base source. Check the actual assertion
+   before treating a hit as a regression. Use `comparison.error_locations`
+   to inspect exceptions in the indicated version. A frame in an edited
+   file alone cannot confirm a regression. Discard stale results. On a measured run,
    inspect each file's `test_gaps`. Read the branch and its `example_test` to
    see whether a realistic input can reach an important untested outcome.
    When testing is in scope, reuse the setup and assert the expected behavior.

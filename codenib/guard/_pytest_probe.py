@@ -124,6 +124,7 @@ class _Comparison:
         self.calls = []
         self.passed = []
         self.file_tests = {}
+        self.changed_tests = {}
         self.failed = []
         self.assertions = {}
         self.collection_errors = []
@@ -231,10 +232,17 @@ def main() -> int:
     files = spec["files"]
     side = spec["side"]
     source = {name: str(Path(name).resolve()) for name in files}
+    # For each hunk we need exact statement hits on the side that has
+    # those lines and independent file-level execution on the other side.
+    counterpart = {name: str(Path(name).resolve()) for name in spec["counterpart"]}
     cov = coverage.Coverage(
         data_file=None,
         config_file=False,
-        include=[str(Path.cwd() / "*")] if side == "record" else list(source.values()),
+        include=(
+            [str(Path.cwd() / "*")]
+            if side == "record"
+            else list((source | counterpart).values())
+        ),
     )
     called = set()
     failed = set()
@@ -291,17 +299,11 @@ def main() -> int:
         record = _record(cov.get_data(), comparison) if not status else {}
         response.write_text(json.dumps(record), encoding="utf-8")
         return int(status)
-    if side == "base":
-        for name, path in source.items():
-            hits = cov.get_data().contexts_by_lineno(path)
-            comparison.file_tests[name] = sorted(
-                {t[5:] for ids in hits.values() for t in ids if t.startswith("call|")}
-            )
-        response.write_text(
-            json.dumps({"run": vars(comparison)}),
-            encoding="utf-8",
+    for name, path in counterpart.items():
+        hits = cov.get_data().contexts_by_lineno(path)
+        comparison.file_tests[name] = sorted(
+            {t[5:] for ids in hits.values() for t in ids if t.startswith("call|")}
         )
-        return int(status)
     results = {}
     for name, path in source.items():
         try:
@@ -317,7 +319,13 @@ def main() -> int:
             continue
         # analysis2 reports logical statements, whereas contexts_by_lineno
         # reports raw trace events, sometimes only on a continuation line.
-        changed = {starts.get(line, line) for line in files[name]}
+        # A deletion of only a continuation in a retained statement does
+        # not show that the removed expression was evaluated on the base.
+        changed = (
+            set(files[name])
+            if side == "base"
+            else {starts.get(line, line) for line in files[name]}
+        )
         statements = set(statements)
         hits = defaultdict(set)
         calls = set()
@@ -327,10 +335,14 @@ def main() -> int:
                 if side:
                     if start in changed:
                         calls.update(t[5:] for t in contexts if t.startswith("call|"))
-                    contexts = [t.partition("|")[2] for t in contexts]
+                    contexts = [
+                        t.partition("|")[2]
+                        for t in contexts
+                        if side != "base" or t.startswith("call|")
+                    ]
                 hits[start].update(contexts)
         if side:
-            comparison.file_tests[name] = sorted(calls)
+            comparison.changed_tests[name] = sorted(calls)
             for test in calls.intersection(comparison.error_frames):
                 changed_frames = (
                     {
@@ -359,7 +371,7 @@ def main() -> int:
                 outside.append(line)
         gaps, branch_tests = (
             ([], {})
-            if status
+            if status or side == "base"
             else _branch_evidence(path, changed, unexecuted, hits, called)
         )
         results[name] = {

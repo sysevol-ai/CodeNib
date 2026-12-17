@@ -41,8 +41,15 @@ class SnapshotError(RuntimeError):
 
 
 def git(repo: Path, *arguments: str, binary: bool = False):
+    # GIT_DIFF_OPTS can override even an explicit --unified=0. Hunk
+    # ranges must never include context when they become source locations.
+    env = None
+    if "GIT_DIFF_OPTS" in os.environ and arguments[:1] == ("diff",):
+        env = os.environ.copy()
+        env.pop("GIT_DIFF_OPTS")
     completed = subprocess.run(
         ["git", "-C", str(repo), *arguments],
+        env=env,
         capture_output=True,
         encoding=None if binary else "utf-8",
         errors=None if binary else "surrogateescape",
@@ -58,6 +65,25 @@ def git(repo: Path, *arguments: str, binary: bool = False):
             f"git {arguments[0]} failed: {' '.join(detail.split())[:400]}"
         )
     return completed.stdout
+
+
+def source_diff(repo: Path, commit: str, *paths: str) -> str:
+    """Keep graph selection, recorded calls and verification on zero-context hunks."""
+    return git(
+        repo,
+        "diff",
+        "--unified=0",
+        "--inter-hunk-context=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--find-renames",
+        commit,
+        "--",
+        *paths,
+    )
 
 
 def resolve_commit(repo: Path, revision: str = "HEAD") -> str:

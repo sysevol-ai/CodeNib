@@ -95,7 +95,8 @@ def _base_hunks(
 
     Yields ``("added", path, 0, 0)`` for a file that did not exist at the base,
     ``("file", path, 0, 0)`` for a base file, and ``("hunk", path, start,
-    count)`` for each of its hunks in base line numbers.
+    count)`` for each of its hunks in base line numbers. A hunk with no
+    lines on the new side has kind ``"deletion"``.
     """
 
     old: Optional[str] = None
@@ -130,7 +131,8 @@ def _base_hunks(
         if match and current is not None:
             start = int(match.group(1))
             count = 1 if match.group(2) is None else int(match.group(2))
-            yield "hunk", current, start, count
+            kind = "deletion" if match[4] == "0" else "hunk"
+            yield kind, current, start, count
 
 
 def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
@@ -155,16 +157,19 @@ def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
     return changed, added
 
 
-def base_rewritten_lines(diff: str) -> Dict[str, Set[int]]:
+def base_rewritten_lines(
+    diff: str, *, deletions_only: bool = False
+) -> Dict[str, Set[int]]:
     """Base lines that a ``git diff --unified=0`` changes or deletes.
 
     Unlike :func:`base_changed_lines`, a pure insertion counts for no line: a
     new test added after an existing one leaves the existing one unedited.
+    Use deletions_only for verification of hunks without replacement lines.
     """
 
     rewritten: Dict[str, Set[int]] = {}
     for kind, path, start, count in _base_hunks(diff):
-        if kind == "hunk" and count:
+        if count and (kind == "deletion" or not deletions_only):
             rewritten.setdefault(path, set()).update(range(start, start + count))
     return rewritten
 
