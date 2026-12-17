@@ -333,3 +333,231 @@ def test_cli_rejects_unpinned_report_before_running_tests(git_repo, capfd):
     capture = capfd.readouterr()
     assert status == 2 and not capture.out
     assert "pinned base commit" in capture.err
+
+
+def test_refine_rechecks_a_strict_subset_with_all_tests(git_repo, capfd):
+    p = _shop(git_repo)
+    before = git_repo.git("diff", "HEAD"), git_repo.git("write-tree"), p.read_bytes()
+    capfd.readouterr()
+    code = run(
+        [
+            "guard",
+            "check-diagnosis",
+            "--repo",
+            str(git_repo.root),
+            "--report",
+            str(p),
+            "--changed-tests",
+            "--refine",
+            "1",
+            "--json",
+            "--",
+            "-q",
+            "test_old.py",
+        ]
+    )
+    out = capfd.readouterr()
+    assert code == 1, out.err
+    r = json.loads(out.out)
+    assert r["status"] == "regression" and len(r["runs"]) == 4
+    assert r["files"] == {"cost.py": None}
+    assert r["lost"] == ["test_feature.py::test_new"]
+    search = r["refinement"]
+    assert search["status"] == "passed"
+    assert search["selected"] == 1 and search["extra_runs"] == 2
+    (row,) = search["trials"]
+    assert row["files"] == {
+        "cost.py": [dict(base_start=1, base_count=1, current_start=1, current_count=1)]
+    }
+    assert row["lost"] == row["remaining"] == row["missing_execution"] == []
+    assert row["recovered"] == ["test_old.py::test_total"]
+    a, b = row["runs"]
+    assert a == b and a["exit_code"] == 0
+    assert a["outcomes"].keys() == r["runs"][0]["outcomes"].keys()
+    assert row["python_sha256"] == a["python_sha256"]
+    assert row["python_sha256"] not in (r["candidate_sha256"], r["current_sha256"])
+    assert "cost.py" in render_diagnosis_check(r)
+    assert before == (
+        git_repo.git("diff", "HEAD"),
+        git_repo.git("write-tree"),
+        p.read_bytes(),
+    )
+
+
+def test_no_search_after_success_and_limit_must_be_positive(git_repo):
+    p = _shop(git_repo, mixed=True)
+    for bad in (0, -1, True, "1"):
+        with pytest.raises(SnapshotError, match="positive"):
+            check_diagnosis(git_repo.root, p, ["-q"], refine=bad)
+    r = check_diagnosis(
+        git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=2
+    )
+    assert r["status"] == "passed" and len(r["runs"]) == 4
+    search = r["refinement"]
+    assert search["status"] == "not_run" and search["selected"] is None
+    assert search["extra_runs"] == 0 and not search["trials"]
+
+
+def test_refine_cannot_drop_a_different_failure_or_exceed_budget(git_repo):
+    p = _shop(git_repo, extra="def test_preexisting(): assert False\n")
+    r = check_diagnosis(
+        git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=1
+    )
+    search = r["refinement"]
+    assert r["status"] == "regression"
+    assert search["budget_reached"] and search["extra_runs"] == 2
+    assert search["selected"] is None and search["status"] == "no_match"
+    (row,) = search["trials"]
+    assert row["status"] == "failed" and row["remaining"] == [
+        "test_extra.py::test_preexisting"
+    ]
+    assert not row["lost"]
+    assert "Trial limit reached" in render_diagnosis_check(r)
+
+
+def test_refinement_cannot_bypass_a_previously_executing_feature_test(git_repo):
+    p = _shop(
+        git_repo,
+        extra=(
+            "from cost import rate, name\n"
+            "skip = rate()==1 and name()=='new'\n"
+            "def test_feature(): assert skip or name()=='new'\n"
+        ),
+    )
+    r = check_diagnosis(
+        git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=1
+    )
+    search = r["refinement"]
+    assert search["selected"] is None
+    (row,) = search["trials"]
+    assert all(x["exit_code"] == 0 for x in row["runs"])
+    assert row["status"] == "missing_execution"
+    assert row["missing_execution"] == ["test_extra.py::test_feature"]
+
+
+def test_stop_on_unstable_subset(git_repo, tmp_path):
+    marker = tmp_path / "seen-subset"
+    p = _shop(
+        git_repo,
+        extra=(
+            "from pathlib import Path\n"
+            "from cost import rate, name\n"
+            "def test_instability():\n"
+            "    if rate()==1 and name()=='new':\n"
+            f"        marker=Path({str(marker)!r})\n"
+            "        assert not marker.exists()\n"
+            "        marker.touch()\n"
+        ),
+    )
+    r = check_diagnosis(
+        git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=3
+    )
+    search = r["refinement"]
+    assert search["selected"] is None and search["status"] == "unstable"
+    (row,) = search["trials"]
+    assert [x["exit_code"] for x in row["runs"]] == [0, 1]
+
+
+def test_collection_error_on_subset_keeps_the_original_verdict(git_repo):
+    p = _shop(
+        git_repo,
+        extra=(
+            "from cost import rate, name\n"
+            "if rate()==1 and name()=='new': raise ImportError('invalid subset')\n"
+            "def test_ok(): pass\n"
+        ),
+    )
+    r = check_diagnosis(
+        git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=1
+    )
+    assert r["status"] == "regression" and len(r["runs"]) == 4
+    search = r["refinement"]
+    assert search["selected"] is None and search["extra_runs"] == 1
+    (row,) = search["trials"]
+    assert row["status"] == "incomparable" and "lost" not in row
+    assert row["runs"][0]["collection_errors"] == ["test_extra.py"]
+
+
+def test_inseparable_edit_does_not_make_a_candidate(git_repo):
+    git_repo.commit(
+        {
+            "pair.py": "def fields(): return 1, 'old'\n",
+            "other.py": "def other(): return False\n",
+            "test_before.py": (
+                "from pair import fields\n" "def test_rate(): assert fields()[0]==1\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    (root / "pair.py").write_text("def fields(): return 2, 'new'\n")
+    (root / "other.py").write_text("def other(): return True\n")
+    (root / "test_after.py").write_text(
+        "from pair import fields\ndef test_name(): assert fields()[1]=='new'\n"
+    )
+    report = verify(root, "HEAD", ["-q", "test_before.py"], diagnose=1)
+    assert report["diagnosis"]["selected"] == 1
+    p = root.parent / "report.json"
+    p.write_text(json.dumps(report))
+    r = check_diagnosis(root, p, ["-q", "test_before.py"], changed_tests=True, refine=2)
+    assert r["status"] == "regression"
+    s = r["refinement"]
+    assert s["status"] == "no_match" and s["trials"] == [] and s["extra_runs"] == 0
+    assert not s["budget_reached"] and s["selected"] is None
+
+
+def test_preserve_feature_parameter_even_when_only_the_body_executes(git_repo):
+    git_repo.commit(
+        {
+            "price.py": (
+                "def rate(): return 1\n\n"
+                "def amount(\n    fee=0,\n):\n"
+                "    total = 3 + fee\n    return total\n"
+            ),
+            "keep.py": "currency='USD'\n",
+            "test_rate.py": "from price import rate\ndef test_rate(): assert rate()==1\n",
+        }
+    )
+    root = git_repo.root
+    (root / "keep.py").write_text("currency='EUR'\n")
+    (root / "price.py").write_text(
+        "def rate(): return 2\n\n"
+        "def amount(\n    fee=0,\n    discount=0,\n):\n"
+        "    total = 3 + fee\n    return total - discount\n"
+    )
+    (root / "test_discount.py").write_text(
+        "from price import amount\n"
+        "def test_discount(): assert amount(discount=1)==2\n"
+    )
+    report = verify(root, "HEAD", ["-q", "test_rate.py"], diagnose=1)
+    p = root.parent / "report.json"
+    p.write_text(json.dumps(report))
+    r = check_diagnosis(root, p, ["-q", "test_rate.py"], changed_tests=True, refine=1)
+    assert r["status"] == "regression" and r["files"] == {"price.py": None}
+    assert r["lost"] == ["test_discount.py::test_discount"]
+    s = r["refinement"]
+    assert s["status"] == "passed" and s["selected"] == 1
+    (row,) = s["trials"]
+    assert row["reason"] == "protect_dependencies"
+    (only,) = row["files"]["price.py"]
+    assert only["current_start"] == only["base_start"] == 1
+
+
+def test_changed_base_cannot_supply_an_unverified_refinement(git_repo):
+    # Model a test that writes outside its private working directory. Even
+    # when both copies pass their own input checks, the seed may have moved.
+    p = _shop(
+        git_repo,
+        extra=(
+            "from pathlib import Path\n"
+            "def test_clobber():\n"
+            "    seed = Path.cwd().parent / 'base' / 'cost.py'\n"
+            "    if seed.is_file():\n"
+            "        seed.write_text('def rate(): return 4\\n')\n"
+        ),
+    )
+    before = git_repo.git("diff", "HEAD")
+    with pytest.raises(SnapshotError, match="Base inputs changed"):
+        check_diagnosis(
+            git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=1
+        )
+    assert git_repo.git("diff", "HEAD") == before

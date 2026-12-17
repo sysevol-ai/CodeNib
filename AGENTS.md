@@ -347,6 +347,10 @@ ones for the README.
   Use `guard check-diagnosis --report <file> --changed-tests -- -q <tests>`
   for a selected trial and edited pytest files. Pass the original targets
   and marker filters again. Check the current feature tests actually ran.
+  When the candidate breaks a passing test, add `--refine 2` to that
+  check if up to four additional pytest runs fit the budget. The original
+  verdict still applies. Inspect the one-based `refinement.selected` and
+  verify any actual fix separately.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

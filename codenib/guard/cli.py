@@ -150,6 +150,7 @@ def _run_check_diagnosis(args: argparse.Namespace) -> int:
             args.report,
             targets[1:] if targets[:1] == ["--"] else targets,
             python=args.python,
+            refine=args.refine,
             changed_tests=args.changed_tests,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -532,6 +533,12 @@ def add_guard_parser(subparsers, formatter) -> None:
     )
     challenge.add_argument(
         "--json", action="store_true", help="include per-run outcomes"
+    )
+    challenge.add_argument(
+        "--refine",
+        type=int,
+        metavar="N",
+        help="on regression, test up to N smaller restorations with the same tests",
     )
     challenge.add_argument(
         "--changed-tests", action="store_true", help="include edited pytest files"

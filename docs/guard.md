@@ -692,6 +692,48 @@ services and environment variables remain shared.
 The checker never applies a fix or changes the original verdict. Rerun
 the diagnosis after editing Python files, including tests.
 
+### Can a smaller change keep both behaviors?
+
+Suppose a diagnosis restores two edits. One fixes a cart total. The
+other removes the discount API. Add a trial limit to the same check.
+
+```bash
+codenib guard check-diagnosis --report ../diagnosis.json --changed-tests --refine 2 --json -- -q tests/test_cart.py
+```
+
+Guard only searches when the original candidate repeatedly breaks at
+least one test that passed on the current checkout. It uses the statements
+those tests executed to decide which edits to keep. A changed import
+or parameter can run outside the test call. Guard also looks for changed
+declarations referenced by those statements in the same file. It uses
+these links to order trials and can also try individual edits or files.
+Each proposal restores a strict subset of the
+original edits. A new or deleted file is one indivisible change.
+
+Every proposal runs the same wider selection. A passing proposal must
+pass twice on fresh copies. The recovered tests still have to execute a
+file that supported their diagnosis. When a newly broken test had called
+one of the affected files, it must still call at least one of those files.
+If a proposal gives inconsistent results, Guard stops searching.
+
+The original status and exit code stay unchanged. In the cart example,
+exit 1 still rejects the two-edit candidate. Check the separate result.
+
+- If `refinement.status` is `passed`, use the one-based
+  `refinement.selected` index into `refinement.trials`. Review that
+  trial's complete `files` and `python_sha256`. A null file value restores
+  the whole file. Otherwise, each range describes a Git hunk to restore
+  from the base. A zero count denotes a gap after the given line.
+- A null `refinement.selected` means no smaller change was confirmed.
+  A budget limit, an indivisible edit, missing calls or unstable results
+  can leave the question open. Guard orders proposals heuristically and
+  stops at the first confirmed pass. It does not establish minimality.
+
+Budget up to four pytest runs for the original check plus two per
+refinement trial. With `--refine 2` the limit is eight runs. No proposal
+is applied to the checkout. Review the suggested edits, then rerun the
+tests on your actual patch.
+
 ### Which edit changed the result?
 
 When a test reaches several edits in one file, add `--isolate N` to either

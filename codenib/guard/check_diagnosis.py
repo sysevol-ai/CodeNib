@@ -12,6 +12,7 @@ import shutil
 import sys
 import tempfile
 from dataclasses import asdict
+from itertools import count
 from pathlib import Path
 
 from .check_reduction import _repeat
@@ -25,6 +26,7 @@ from .compare import (
 from .impact import file_hunks
 from .isolate import _variant
 from .reduce import implementation_changes, overlay
+from .refine import edits, proposals, trace_lines
 from .snapshot import SnapshotError, resolve_commit
 from .verify import _current_receipt, _current_targets, _run_probe, _snapshot
 
@@ -116,7 +118,7 @@ def _reconstruct(base, current, diff, files):
     return paths
 
 
-def _check(result, repeat, focus, trial):
+def _check(result, repeat, focus, trial, refine):
     state, before, calls = repeat("current")
     if state != "stable":
         return state
@@ -134,6 +136,14 @@ def _check(result, repeat, focus, trial):
     state, after, candidate = repeat("candidate", expected=calls)
     if state != "stable":
         return state
+    witnesses = {t: trial["witnesses"][t] for t in trial["restored"]}
+    status = _verdict(result, before, after, candidate, witnesses)
+    if status == "regression" and refine:
+        refine(before, calls, candidate)
+    return status
+
+
+def _verdict(result, before, after, candidate, witnesses):
     result["recovered"] = sorted(
         t for t in before if before[t] != ("pass",) and after[t] == ("pass",)
     )
@@ -145,10 +155,8 @@ def _check(result, repeat, focus, trial):
     )
     result["missing_execution"] = sorted(
         t
-        for t in trial["restored"]
-        if not any(
-            t in candidate["file_tests"].get(p, ()) for p in trial["witnesses"][t]
-        )
+        for t in witnesses
+        if not any(t in candidate["file_tests"].get(p, ()) for p in witnesses[t])
     )
     if result["lost"]:
         return "regression"
@@ -159,6 +167,53 @@ def _check(result, repeat, focus, trial):
     return "passed"
 
 
+def _refine(result, trial, parts, before, calls, candidate, rerun, current):
+    search = result["refinement"]
+    search["status"] = "no_match"
+    options = proposals(
+        parts,
+        result["files"],
+        calls,
+        candidate,
+        result["recovered"],
+        result["lost"],
+        current,
+    )
+    seen = {result["current_sha256"], result["candidate_sha256"]}
+    for reason, files in options:
+        if len(search["trials"]) >= search["limit"]:
+            search["budget_reached"] = True
+            break
+        row = {"reason": reason, "files": files, "runs": []}
+        outcome = rerun(row, calls, seen)
+        if outcome is None:
+            continue
+        state, after, run = outcome
+        search["trials"].append(row)
+        search["extra_runs"] += len(row["runs"])
+        row["status"] = state
+        if state == "unstable":
+            search["status"] = state
+            break
+        if state != "stable":
+            continue
+        # A restored test must still execute a surviving witness. A feature
+        # test must not pass by bypassing every affected file it used to call.
+        witnesses = {
+            t: set(trial["witnesses"][t]).intersection(files) for t in trial["restored"]
+        }
+        for test in result["lost"]:
+            paths = [
+                p for p in result["files"] if test in calls["file_tests"].get(p, ())
+            ]
+            if paths:
+                witnesses[test] = paths
+        row["status"] = _verdict(row, before, after, run, witnesses)
+        if row["status"] == "passed":
+            search.update(status="passed", selected=len(search["trials"]))
+            break
+
+
 def check_diagnosis(
     repo: Path,
     report_path: Path,
@@ -166,8 +221,11 @@ def check_diagnosis(
     *,
     python: str = sys.executable,
     changed_tests: bool = False,
+    refine: int | None = None,
 ) -> dict:
     """Rebuild from local source and run only explicitly authorized test targets."""
+    if refine is not None and (type(refine) is not int or refine < 1):
+        raise SnapshotError("--refine needs a positive trial limit.")
     repo = repo.resolve()
     report = json.loads(report_path.read_text(encoding="utf-8"))
     commit = report.get("base_commit") if isinstance(report, dict) else None
@@ -193,7 +251,11 @@ def check_diagnosis(
     with tempfile.TemporaryDirectory(prefix="codenib-diagnosis-") as tmp:
         scratch = Path(tmp).resolve()
         current, candidate = scratch / "current", scratch / "candidate"
-        prepare_pair(repo, commit, current, candidate)
+        previous = scratch / "base" if refine else candidate
+        prepare_pair(repo, commit, current, previous)
+        if refine:
+            base_hash = python_digest(previous)
+            shutil.copytree(previous, candidate, symlinks=True)
         # Bind the exact original controls and candidate using the original
         # tests. The actual replays below keep all current tests and config.
         pinned = None
@@ -228,34 +290,75 @@ def check_diagnosis(
             "runs": [],
         }
 
-        def replay(root, index):
-            return _run_probe(
-                repo,
-                root,
-                scratch / f"probe-{index}",
-                python,
-                pytest_args,
-                {},
-                side="trial",
-                counterpart=tuple(sorted(paths)),
+        parts = list(edits(diff, trial["files"])) if refine else []
+        if refine:
+            result["refinement"] = dict(
+                limit=refine,
+                status="not_run",
+                selected=None,
+                trials=[],
+                extra_runs=0,
+                budget_reached=False,
             )
+        indices = count()
 
-        def repeat(stage, **kwargs):
-            seed = current if stage == "current" else candidate
+        def pair(record, seed, stage, **kwargs):
+            lines = trace_lines(parts, stage) if parts and stage != "refined" else {}
+
+            def replay(root, _index):
+                return _run_probe(
+                    repo,
+                    root,
+                    scratch / f"probe-{next(indices)}",
+                    python,
+                    pytest_args,
+                    lines,
+                    side="trial",
+                    counterpart=tuple(sorted(paths)),
+                )
+
             outcome = _repeat(
-                result, scratch / "repo", seed, seed, replay, stage, **kwargs
+                record, scratch / "repo", seed, seed, replay, stage, **kwargs
+            )
+            expected = (
+                record["python_sha256"]
+                if stage == "refined"
+                else record[stage + "_sha256"]
             )
             if any(
-                run["python_sha256"] != result[stage + "_sha256"]
-                for run in result["runs"]
+                run["python_sha256"] != expected
+                for run in record["runs"]
                 if run["stage"] == stage
             ):
                 raise SnapshotError("Python inputs changed while copying a trial.")
             return outcome
 
+        def repeat(stage, **kwargs):
+            seed = current if stage == "current" else candidate
+            return pair(result, seed, stage, **kwargs)
+
+        def rerun(row, calls, seen):
+            with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+                seed = Path(tmp) / "subset"
+                shutil.copytree(previous, seed, symlinks=True)
+                if python_digest(seed) != base_hash:
+                    raise SnapshotError("Base inputs changed during refinement.")
+                _reconstruct(seed, current, diff, row["files"])
+                digest = python_digest(seed)
+                if digest in seen:
+                    return None
+                seen.add(digest)
+                row["python_sha256"] = digest
+                return pair(row, seed, "refined", expected=calls)
+
+        def search(before, calls, candidate_run):
+            _refine(result, trial, parts, before, calls, candidate_run, rerun, current)
+
         if _snapshot(repo, commit)[0] != digest:
             raise SnapshotError("Changes moved before the diagnosis check.")
-        result["status"] = _check(result, repeat, focus, trial)
+        result["status"] = _check(
+            result, repeat, focus, trial, search if refine else None
+        )
         if (python_digest(current), python_digest(candidate)) != hashes or _snapshot(
             repo, commit
         )[0] != digest:
@@ -288,4 +391,21 @@ def render_diagnosis_check(result: dict) -> str:
         for key in ("collection_errors", "fixture_errors", "not_run"):
             for test in row.get(key, ()):
                 lines.append(f"  {row['stage']} {key.replace('_',' ')} — {test}")
+    if search := result.get("refinement"):
+        lines.append(
+            f"Refinement — {search['status']}, {search['extra_runs']} extra "
+            "pytest runs. Original verdict unchanged."
+        )
+        for index, trial in enumerate(search["trials"], 1):
+            lines.append(f"  {index}. {trial['reason']} — {trial['status']}")
+            if index == search["selected"]:
+                for path, hunks in trial["files"].items():
+                    lines.append(f"    {path}" + ("" if hunks else " (whole file)"))
+                    for h in hunks or ():
+                        lines.append(
+                            f"      restore @@ -{h['base_start']},{h['base_count']} "
+                            f"+{h['current_start']},{h['current_count']} @@"
+                        )
+        if search["budget_reached"]:
+            lines.append("  Trial limit reached.")
     return "\n".join(lines)

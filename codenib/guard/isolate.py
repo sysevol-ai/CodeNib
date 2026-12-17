@@ -92,8 +92,8 @@ class _Trial:
     supporting_lines: tuple[int, ...] = ()
 
 
-def _links(source, hunks):
-    """Find changed base declarations referenced by other edits in this file.
+def _links(source, hunks, *, current=False):
+    """Find changed declarations referenced by other edits in this file.
 
     A test call may reach a use but never execute its import or signature.
     These lexical matches only propose groups. Replays decide the outcome.
@@ -102,11 +102,14 @@ def _links(source, hunks):
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return {}
-    owner = {
-        line: h
-        for h in hunks
-        for line in range(h.base_start, h.base_start + h.base_count)
-    }
+    owner = {}
+    for h in hunks:
+        start, size = (
+            (h.current_start, h.current_count)
+            if current
+            else (h.base_start, h.base_count)
+        )
+        owner.update(dict.fromkeys(range(start, start + size), h))
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     bindings = {}
     for node in tree.body:
