@@ -105,6 +105,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             observations=args.observations,
             isolate=args.isolate,
             isolate_groups=args.isolate_groups,
+            combine=args.combine,
             reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -456,6 +457,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         type=int,
         metavar="N",
         help="try up to N related groups in one file, only on a miss if --isolate is set",
+    )
+    experiments.add_argument(
+        "--combine",
+        action="store_true",
+        help="check reproduced hunk trials together in up to two additional runs",
     )
     verify.add_argument(
         "--fail-uncovered",

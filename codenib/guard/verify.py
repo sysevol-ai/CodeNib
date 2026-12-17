@@ -455,6 +455,7 @@ def verify(
     all_callers: bool = False,
     isolate: int | None = None,
     isolate_groups: int | None = None,
+    combine: bool = False,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
@@ -479,6 +480,8 @@ def verify(
             "--observations requires --check-regressions or --current-tests."
         )
     paired = compare_base or check_regressions
+    if combine and isolate is None and isolate_groups is None:
+        raise ValueError("--combine requires --isolate or --isolate-groups.")
     if isolate_groups is not None and (
         reduce_files is not None or not paired or isolate_groups < 1
     ):
@@ -670,6 +673,7 @@ def verify(
                         replay,
                         by_file=reduce_files is not None,
                         group_limit=isolate_groups or 0,
+                        combine=combine,
                     )
                     if (
                         python_digest(scratch / "seed-current") != current_hash
@@ -917,14 +921,15 @@ def render_verification(result: dict) -> str:
             f"Hunk isolation — {isolation['status']}, "
             f"{tried} {unit} tried, {isolation['extra_runs']} extra runs."
         )
-        for trial in isolation["trials"]:
+        for index, trial in enumerate(isolation["trials"], 1):
             grouped = "hunks" in trial
             spans = " ".join(
                 f"@@ -{h['base_start']},{h['base_count']} "
                 f"+{h['current_start']},{h['current_count']} @@"
                 for h in trial.get("hunks", [trial])
             )
-            lines.append(f"  {trial['path']} {spans} — {trial['status']}")
+            prefix = f"{index}. " if "combination" in isolation else ""
+            lines.append(f"  {prefix}{trial['path']} {spans} — {trial['status']}")
             if grouped:
                 lines.append(
                     f"    Group covers {len(trial['hunks'])} of "
@@ -938,5 +943,23 @@ def render_verification(result: dict) -> str:
                 edit = "these hunks together" if grouped else "just this hunk"
                 lines.append(
                     f"    Reverting {edit} restored the base outcome twice for {test}."
+                )
+        if "combination" in isolation:
+            joint = isolation["combination"]
+            lines.append(
+                f"  Combined trials {joint['members']} — {joint['status']}, "
+                f"{len(joint['runs'])} runs."
+            )
+            if joint["status"] == "reproduced":
+                lines.append(
+                    f"    Restored {len(joint['tests'])} base outcomes together."
+                )
+            for test in joint.get("lost", []):
+                lines.append(f"    Lost the individual result for {test}.")
+            for test in joint.get("failed_only_in_trial", []):
+                lines.append(f"    {test} passed both controls but failed together.")
+            for test in joint["additional"]:
+                lines.append(
+                    f"    Only together — restored the base result twice for {test}."
                 )
     return "\n".join(lines)

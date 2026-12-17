@@ -683,7 +683,7 @@ on unstable controls. Every trial still starts in a fresh copy. With
 limits `N` and `M`, allow up to `4 + 2N + 2M` pytest runs in total.
 The original pytest exit and comparison still apply.
 
-In combined mode, `isolation.limit` is the sum of both budgets.
+With both hunk options, `isolation.limit` is the sum of both budgets.
 `isolation.eligible` counts candidates in the stages reached.
 `isolation.fallback.limit` gives the group budget. A missing
 `isolation.fallback.eligible` means the group stage was skipped.
@@ -701,6 +701,43 @@ check `supporting_lines` for base declarations used to expand a group.
 Only `tests` identifies reproduced outcomes. The result describes one
 group at a time. Some members may be unnecessary. Run a wider suite on
 the actual change before accepting it, even if every focused test passed.
+
+### Do the reproduced changes still work together?
+
+Suppose one edit restores a price test and another restores a fee test.
+The bill test still fails in each trial. Include all three tests and
+passing tests for neighboring behavior. Add `--combine` to check the
+two edits together in the same investigation.
+
+```bash
+codenib guard verify --base main --check-regressions \
+  --isolate 2 --isolate-groups 2 --combine --json -- -q tests/test_cart.py
+```
+
+Guard takes all `reproduced` trials from this invocation, including
+trials in different files. It restores overlapping hunks once in Git
+order. The union can restore a whole file if other Python edits remain.
+It skips a source state identical to either control or any earlier
+trial. Budget up to two extra pytest runs for one combination. Guard
+keeps the original exit code and comparison rules, and leaves your
+checkout unchanged.
+
+Check `isolation.combination.status` separately from the individual
+trial results. `members` uses one-based trial numbers. `files` gives the
+combined ranges by path.
+
+| Status | What to check |
+| --- | --- |
+| `reproduced` | Two matching runs preserved the individual outcomes and execution evidence. `tests` lists verified outcomes. `additional` lists those that no member restored on its own. |
+| `lost` | At least one individually restored outcome was lost. Inspect `lost` for test IDs. |
+| `different_failure` | A failure differs from both controls. Review `failed_only_in_trial` and any `lost` IDs. |
+| `missing_execution` | A previously confirmed test no longer reached its edited file. A passing test can bypass the behavior. |
+| `insufficient_trials`, `already_tested`, `not_run` | No combination was run. Check member count, source overlap and control status. |
+| `invalid_run`, `unstable_variant`, `unmatched_source` | The source or execution checks failed. Inspect the recorded runs. |
+
+The combination is a diagnostic. A smaller edit can look equivalent
+alone and behave differently when combined. Rerun the actual proposed
+patch on a wider suite. The default selector may omit affected tests.
 
 ### Which files need to change together?
 

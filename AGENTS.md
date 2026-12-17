@@ -332,6 +332,10 @@ ones for the README.
   the change must preserve. For example, check both glob filtering and
   recursive exclusions. Review `failed_only_in_trial` and run wider tests
   before treating a partial revert as a repair.
+  When several edits restore different tests, check their combination
+  before attributing all results to one patch. With Guard, add
+  `--combine` to hunk isolation and inspect `isolation.combination`.
+  An edit that looks optional in one trial may matter in the union.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

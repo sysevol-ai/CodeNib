@@ -206,7 +206,7 @@ def _ranked(candidates, limit):
         yield best
 
 
-def _variant(base: Path, current: Path, path, restore, hunks):
+def _variant(base: Path, current: Path, path, restore, hunks, *, allow_whole=False):
     original = _read(base, path)
     edited = _read(current, path)
     # A filter or newline conversion can make Git's hunk coordinates
@@ -218,9 +218,100 @@ def _variant(base: Path, current: Path, path, restore, hunks):
         return None
     for item in reversed(restore):
         _restore(original, edited, item)
-    if len(restore) > 1 and edited == original:
+    if not allow_whole and len(restore) > 1 and edited == original:
         return None
     return b"".join(edited)
+
+
+def _different_failure(row, outcomes, now, old):
+    if all(outcomes[t] in (now[t], old[t]) for t in now):
+        return False
+    row["status"] = "different_failure"
+    row["failed_only_in_trial"] = sorted(
+        t for t in now if now[t] == old[t] == ("pass",) and outcomes[t] != ("pass",)
+    )
+    return True
+
+
+def _combine(members, report, previous, latest, now, old, run):
+    """Replay one union of confirmed edits, retaining every original witness."""
+    row = report["combination"]
+    row["members"] = list(members)
+    if len(members) < 2:
+        row["status"] = "insufficient_trials"
+        return
+
+    selected = defaultdict(set)
+    paths = {}
+    for trial in members.values():
+        selected[trial.path].update(trial.restore)
+        paths[trial.path] = trial
+    patches = {}
+    for path, trial in paths.items():
+        # Keep Git order and apply each edit once, even for overlapping groups.
+        restore = [h for h in trial.hunks if h in selected[path]]
+        row["files"][path] = [asdict(h) for h in restore]
+        data = _variant(previous, latest, path, restore, trial.hunks, allow_whole=True)
+        if data is None:
+            row["status"] = "unmatched_source"
+            return
+        patches[path] = data
+
+    # Across files a whole-file revert can still be a proper subset. Exclude
+    # both full controls and every prior trial by the actual Python input.
+    seen = {item["python_sha256"] for item in report["controls"]}
+    seen.update(r["python_sha256"] for t in report["trials"] for r in t["runs"])
+    runs = row["runs"]
+    outcomes, calls = run(latest, runs, patches, skip=seen)
+    if not runs:
+        row["status"] = "already_tested"
+        return
+    if outcomes is None:
+        row["status"] = "invalid_run"
+        return
+    repeat, again = run(latest, runs, patches)
+    if repeat != outcomes or runs[0]["python_sha256"] != runs[1]["python_sha256"]:
+        row["status"] = "unstable_variant"
+        return
+
+    reached = {}
+    for path, trial in paths.items():
+        first = trial.tests & _reached(calls, path)
+        if first != trial.tests & _reached(again, path):
+            row["status"] = "unstable_variant"
+            return
+        reached[path] = first
+    # Track all pass/fail changes, even for a test without a confirmed
+    # execution in the parent file. It must not silently lose its outcome
+    # or be credited as an additional result of the combination.
+    parents = {n: report["trials"][n - 1] for n in members}
+    before = set()
+    for parent in parents.values():
+        before.update(_restored(parent["runs"][0]["outcomes"], now, old))
+    restored = _restored(outcomes, now, old)
+    row["lost"] = sorted(before - restored)
+    if _different_failure(row, outcomes, now, old):
+        return
+    if row["lost"]:
+        row["status"] = "lost"
+        return
+    if any(not reached[p["path"]].issuperset(p["tests"]) for p in parents.values()):
+        row["status"] = "missing_execution"
+        return
+    verified = restored & set().union(*reached.values())
+    row.update(
+        status="reproduced",
+        tests=sorted(verified),
+        additional=sorted(verified - before),
+    )
+
+
+def _restored(outcomes, now, old):
+    return {
+        t
+        for t in now
+        if now[t] != old[t] and ("pass",) in (now[t], old[t]) and outcomes[t] == old[t]
+    }
 
 
 def isolate(
@@ -235,6 +326,7 @@ def isolate(
     *,
     by_file=False,
     group_limit=0,
+    combine=False,
 ) -> dict:
     """Repeat both controls and require two consistent runs of a positive variant.
 
@@ -255,6 +347,15 @@ def isolate(
         "trials": [],
         "extra_runs": 0,
     }
+    if combine:
+        report["combination"] = {
+            "status": "not_run",
+            "members": [],
+            "files": {},
+            "runs": [],
+            "tests": [],
+            "additional": [],
+        }
     if limit and group_limit:
         report["mode"] = "single_then_groups"
         report["fallback"] = {"limit": group_limit}
@@ -283,14 +384,16 @@ def isolate(
     root = scratch / "repo"
     shutil.rmtree(root)
 
-    def run(seed, receipts, patch=None, *, kept=None):
+    def run(seed, receipts, patches=None, *, kept=None, skip=()):
         shutil.copytree(seed, root, symlinks=True)
         if kept is not None:
             overlay(root, latest, kept)
-        if patch is not None:
-            name, data = patch
+        for name, data in (patches or {}).items():
             (root / name).write_bytes(data)
         digest = python_digest(root)
+        if digest in skip:
+            shutil.rmtree(root)
+            return None, None
         report["extra_runs"] += 1
         receipt = {"python_sha256": digest}
         receipts.append(receipt)
@@ -336,6 +439,8 @@ def isolate(
             lambda kept, receipts: run(previous, receipts, kept=kept),
         )
 
+    reproduced = {}
+
     def attempt(trial):
         path = trial.path
         row = {
@@ -356,17 +461,11 @@ def isolate(
         if data is None:
             row["status"] = "unmatched_source"
             return
-        outcomes, calls = run(latest, row["runs"], (path, data))
+        outcomes, calls = run(latest, row["runs"], {path: data})
         if outcomes is None:
             row["status"] = "invalid_run"
             return
-        if any(outcomes[t] not in (now[t], old[t]) for t in now):
-            row["status"] = "different_failure"
-            row["failed_only_in_trial"] = sorted(
-                t
-                for t in now
-                if now[t] == old[t] == ("pass",) and outcomes[t] != ("pass",)
-            )
+        if _different_failure(row, outcomes, now, old):
             return
         flipped = {
             t for t in trial.tests & _reached(calls, path) if outcomes[t] == old[t]
@@ -374,7 +473,7 @@ def isolate(
         if not flipped:
             row["status"] = "no_match"
             return
-        repeat, again = run(latest, row["runs"], (path, data))
+        repeat, again = run(latest, row["runs"], {path: data})
         first, second = row["runs"]
         if (
             repeat != outcomes
@@ -384,14 +483,16 @@ def isolate(
             row["status"] = "unstable_variant"
             return
         row.update(status="reproduced", tests=sorted(flipped))
+        reproduced[len(report["trials"])] = trial
 
     for trial in _ranked(candidates, limit or group_limit):
         attempt(trial)
-    if limit and group_limit and not any(t["tests"] for t in report["trials"]):
+    if limit and group_limit and not reproduced:
         groups = _candidates(diff, current, base, changed, group_root=previous)
         report["fallback"]["eligible"] = len(groups)
         report["eligible"] += len(groups)
         for trial in _ranked(groups, group_limit):
             attempt(trial)
-    isolated = any(t["tests"] for t in report["trials"])
-    return {**report, "status": "isolated" if isolated else "no_match"}
+    if combine:
+        _combine(reproduced, report, previous, latest, now, old, run)
+    return {**report, "status": "isolated" if reproduced else "no_match"}

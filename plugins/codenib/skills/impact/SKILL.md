@@ -89,8 +89,13 @@ Find the tests a change can reach, run them, and report what you ran.
    six extra pytest runs. The group stage shares the controls and runs
    only if no single edit reproduced a contrast. A single success can
    leave other failures unexplained. Inspect each trial with `hunks`.
-   Report how many of the file's edits the group restores. Keep each
-   trial separate and verify any proposed fix on a wider suite.
+   Report how many of the file's edits the group restores. When you
+   need to know if two or more reproduced trials work together, add
+   `--combine` and allow up to two further runs. Check
+   `isolation.combination.status` separately. Report `additional` only
+   on `reproduced`. Call out lost outcomes and new failures. Never add
+   individual results to predict a joint result. Verify the actual
+   proposed patch on a wider suite.
 7. When a focused test depends on several files, use `--reduce-files N`
    on a trusted, repeatable paired check instead of `--isolate`. Allow up
    to `2 + 2N` extra runs. Read `reduction.kept`, `without_file` and
