@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 
 from .compare import changed_python_files, is_test_input, python_diff
-from .impact import base_changed_lines, base_rewritten_lines
+from .impact import base_changed_lines, base_rewritten_lines, file_hunks
 from .snapshot import SnapshotError
 
 SCHEMA = "codenib.guard.observations.v1"
@@ -41,6 +41,21 @@ def rank_observed(hits: dict[tuple[str, int], set[str]]) -> list[str]:
         for node in callers:
             scores[node] += 1 / len(callers)
     return sorted(scores, key=lambda node: (-scores[node], node))
+
+
+def _unmatched_hunks(diff: str, hits: dict) -> list[dict]:
+    """Do not let one matching edit obscure another edit in the same file."""
+    gaps = []
+    for old, _, hunks in file_hunks(diff):
+        if old is None or is_test_input(old):
+            continue
+        for hunk in hunks:
+            # Pure insertions have no base lines. Keep their neighbor hints
+            # separate from evidence for replaced or deleted ranges.
+            start, count = hunk.base_start, hunk.base_count
+            if count and not any((old, n) in hits for n in range(start, start + count)):
+                gaps.append({"path": old, "base_start": start, "base_count": count})
+    return gaps
 
 
 def _call_cost(data: dict, selected: set[str], changed: set[str]) -> dict | None:
@@ -89,7 +104,10 @@ def select_observed(
     limit: int | None,
     *,
     planning: bool = False,
+    all_callers: bool = False,
 ) -> dict:
+    if all_callers and limit is not None:
+        raise ValueError("File selection requires an uncapped test run.")
     data = json.loads(recording.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise SnapshotError("Expected a JSON report from guard record.")
@@ -111,33 +129,46 @@ def select_observed(
     diff = python_diff(repo, commit)
     anchors, _ = base_changed_lines(diff, both_insertion_neighbors=True)
     rewritten = base_rewritten_lines(diff)
+
+    def callers(indexes):
+        if not isinstance(indexes, list) or any(
+            type(i) is not int or not 0 <= i < len(ids) for i in indexes
+        ):
+            raise SnapshotError("Invalid test index in recording.")
+        return {ids[i] for i in indexes if ids[i].partition("::")[0] not in changed}
+
     hits = {}
     proxies = {}
-    for name, lines in anchors.items():
+    file_callers = {}
+    for name in sorted(changed if all_callers else anchors):
         if is_test_input(name) or name not in files:
             continue
         table = files[name]
         if not isinstance(table, dict):
             raise SnapshotError("Invalid line table in test recording.")
-        for line in sorted(lines):
-            indexes = table.get(str(line), [])
-            if not isinstance(indexes, list) or any(
-                type(i) is not int or not 0 <= i < len(ids) for i in indexes
-            ):
-                raise SnapshotError("Invalid test index in recording.")
-            nodes = {
-                ids[i] for i in indexes if ids[i].partition("::")[0] not in changed
-            }
+        for line in sorted(anchors.get(name, ())):
+            nodes = callers(table.get(str(line), []))
             if nodes:
                 hits[name, line] = nodes
                 if line not in rewritten.get(name, set()):
                     proxies.setdefault(name, []).append(line)
+        if all_callers:
+            reached = set()
+            for indexes in table.values():
+                reached.update(callers(indexes))
+            if reached:
+                file_callers[name] = sorted(reached)
     ranked = rank_observed(hits)
     selected = ranked[:limit]
+    if all_callers:
+        # Keep line matches first. A test that only executed another
+        # function in a file cannot establish a changed-line hit.
+        additional = sorted(set().union(*file_callers.values()).difference(ranked))
+        selected.extend(additional)
     result = {
         "base_python_sha256": data["base_python_sha256"],
         "recorded_tests": len(ids),
-        "matched_tests": len(ranked),
+        "matched_tests": len(selected) if all_callers else len(ranked),
         "targets": selected,
         "insertion_anchors": proxies,
         "base_hits": [
@@ -146,10 +177,17 @@ def select_observed(
             if not tests.isdisjoint(selected)
         ],
     }
+    if all_callers:
+        result.update(
+            file_callers=file_callers,
+            additional_tests=additional,
+        )
+    if planning or all_callers:
+        matched = {name for name, _ in hits} | file_callers.keys()
+        result["unmatched_source"] = sorted(
+            name for name in changed - matched if not is_test_input(name)
+        )
+        result["unmatched_hunks"] = _unmatched_hunks(diff, hits)
     if planning:
         result["timing"] = _call_cost(data, set(selected), changed)
-        reached = {name for name, _ in hits}
-        result["unmatched_source"] = sorted(
-            name for name in changed - reached if not is_test_input(name)
-        )
     return result

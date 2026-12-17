@@ -322,6 +322,9 @@ ones for the README.
   estimates whether selection is worth trying. Keep the
   normal focused and wider verification tiers. This single current run cannot
   establish a regression. See `docs/guard.md` for selection and cost limits.
+  For import-time defaults or missing line matches, try `IMPACT_SCOPE=file`
+  on both plan and test with the same recording. Check unmatched files,
+  missing calls and collection errors before interpreting the result.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

@@ -318,6 +318,44 @@ implementation lines to measure, for example after a pure deletion.
 `--fail-uncovered` returns 2 in that case. Use `--check-regressions`
 separately to check a failure against the base.
 
+#### Widen selection to callers of changed files
+
+The default selection uses recorded calls at edited lines and nearby
+lines for insertions. Consider a module that sets a tax rate when
+imported. The test calls a function that uses the rate. It can fail
+after a rate change even though its call never ran the assignment.
+
+For this kind of change, preview the cost of adding every recorded test
+that executed any line in each edited Python implementation file. Reuse
+the same base recording and keep your usual marker filters.
+
+```bash
+codenib guard plan --base "$base" --observations "$observations" --all-callers --json
+codenib guard verify --base "$base" --current-tests --observations "$observations" --all-callers --json -- -q
+```
+
+Edited tests still run by file. The existing ranked line matches come
+next, followed by additional untouched test IDs in lexical order. Each
+recorded ID is selected once. `observations.file_callers` maps files to
+untouched tests, including indirect calls. `observations.additional_tests`
+lists the added IDs. Only calls at the original line anchors contribute
+to `observations.base_hits`. Setup, collection and teardown never count
+as calls.
+
+Both plans report `observations.unmatched_hunks`. Each entry gives the
+one-based start and length of a replaced or deleted range on the base
+with no matching call from an untouched test. The range can include
+comments or blank lines. A hit elsewhere in the file does not clear it.
+Pure insertions have no base lines and use the neighbor hints above.
+
+If `observations.unmatched_source` still lists files, run the relevant
+suite. New modules, imported constants used entirely in another file,
+and code run by a child process can escape both selections. A passing
+run describes only the selected tests. Check `current_tests.not_run`,
+`current_tests.collection_errors` and `current_tests.fixture_errors`
+before interpreting failures. The file option applies to the current
+checkout. Paired checks have their own test limits.
+
 In the CodeNib source checkout the following optional shortcuts use the
 same marker exclusions as `make test`.
 
@@ -326,6 +364,9 @@ make record-impact IMPACT_SUITE=test/guard
 # After editing, preview the costs and run the selection if useful.
 make plan-impact
 make test-impact
+# To widen both commands, reuse the same recording.
+make plan-impact IMPACT_SCOPE=file
+make test-impact IMPACT_SCOPE=file
 ```
 
 All three targets default to `HEAD`. Set `IMPACT_BASE=<commit>` consistently for

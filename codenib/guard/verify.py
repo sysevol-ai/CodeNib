@@ -277,11 +277,23 @@ def _edited_tests(repo: Path, commit: str) -> list[str]:
 
 
 def _current_targets(
-    repo: Path, commit: str, recording: Path | None, *, planning=False
+    repo: Path,
+    commit: str,
+    recording: Path | None,
+    *,
+    planning=False,
+    all_callers: bool = False,
 ):
     """Prefer whole edited test files, then every recorded match outside them."""
     selection = (
-        select_observed(repo, commit, recording, limit=None, planning=planning)
+        select_observed(
+            repo,
+            commit,
+            recording,
+            limit=None,
+            planning=planning,
+            all_callers=all_callers,
+        )
         if recording is not None
         else {"targets": []}
     )
@@ -301,13 +313,15 @@ def _check_recording(repo: Path, commit: str, selection: dict) -> None:
         raise SnapshotError("Recording does not match base Python inputs.")
 
 
-def plan_current(repo: Path, base: str, observations: Path) -> dict:
+def plan_current(
+    repo: Path, base: str, observations: Path, *, all_callers: bool = False
+) -> dict:
     """Preview the exact automatic targets without importing tests or running pytest."""
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     digest = _snapshot(repo, commit)[0]
     targets, selection, edited = _current_targets(
-        repo, commit, observations, planning=True
+        repo, commit, observations, planning=True, all_callers=all_callers
     )
     _check_recording(repo, commit, selection)
     if _snapshot(repo, commit)[0] != digest:
@@ -317,7 +331,7 @@ def plan_current(repo: Path, base: str, observations: Path) -> dict:
     cost = selection.pop("timing")
     # Conservative screen for a warm run. Charge the entire non-call
     # portion of the base probe against the saving, including fixtures.
-    if not targets:
+    if not targets or (all_callers and selection["unmatched_source"]):
         advice = "suite"
     elif cost is None:
         advice = "unknown"
@@ -332,6 +346,31 @@ def plan_current(repo: Path, base: str, observations: Path) -> dict:
         "cost": cost,
         "advice": advice,
     }
+
+
+def _selection_notes(selection: dict) -> list[str]:
+    lines = []
+    if "additional_tests" in selection:
+        lines.append(
+            f"File selection added {len(selection['additional_tests'])} "
+            "beyond the line matches."
+        )
+    if selection.get("unmatched_source"):
+        lines.append(
+            "No matching recorded call for " + ", ".join(selection["unmatched_source"])
+        )
+    gaps = selection.get("unmatched_hunks", [])
+    if gaps:
+        lines.append(
+            f"Edited ranges without recorded line matches — {len(gaps)}. "
+            "Base locations (up to five) — "
+            + ", ".join(f"{g['path']}:{g['base_start']}" for g in gaps[:5])
+        )
+    if (gaps or selection.get("unmatched_source")) and "file_callers" not in selection:
+        lines.append("Try guard plan --all-callers with the same recording.")
+    if selection["insertion_anchors"]:
+        lines.append("Insertions use nearby base lines as hints.")
+    return lines
 
 
 def render_plan(plan: dict) -> str:
@@ -355,14 +394,11 @@ def render_plan(plan: dict) -> str:
         )
     if plan["changed_test_files"]:
         lines.append("Current cost of changed tests is unknown.")
-    if selection["unmatched_source"]:
-        lines.append(
-            "No matching recorded call for " + ", ".join(selection["unmatched_source"])
-        )
-    if selection["insertion_anchors"]:
-        lines.append("Insertions use nearby base lines as hints.")
+    lines.extend(_selection_notes(selection))
     if not plan["targets"]:
         lines.append("No automatic targets. Run the relevant suite directly.")
+    elif selection["unmatched_source"] and "file_callers" in selection:
+        lines.append("Run the relevant suite to check files without recorded callers.")
     elif plan["advice"] == "unknown":
         lines.append("No timing data. Use guard record again to compare costs.")
     elif plan["advice"] == "suite":
@@ -383,6 +419,8 @@ def _current_receipt(run, edited, targets):
         "files": edited,
         "passed": sorted(run["passed"]),
         "not_run": sorted((set(edited) - paths) | (set(targets) - calls)),
+        "collection_errors": run.get("collection_errors", []),
+        "fixture_errors": run.get("fixture_errors", []),
     }
 
 
@@ -405,12 +443,15 @@ def verify(
     rewritten: bool = False,
     current_tests: bool = False,
     observations: Path | None = None,
+    all_callers: bool = False,
     isolate: int | None = None,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
+    if all_callers and not current_tests:
+        raise ValueError("--all-callers requires --current-tests with --observations.")
     if rewritten and (not check_regressions or recommended or observations is not None):
         raise ValueError(
             "Use --rewritten with --check-regressions and no other automatic selector."
@@ -462,7 +503,9 @@ def verify(
             *("./" + t if t.startswith(("-", "@")) else t for t in targets),
         ]
     elif current_tests:
-        targets, selection, edited = _current_targets(repo, commit, observations)
+        targets, selection, edited = _current_targets(
+            repo, commit, observations, all_callers=all_callers
+        )
         pytest_args = [*pytest_args, *targets]
     elif recommended or observations is not None:
         targets, selection = _automatic_targets(
@@ -655,6 +698,11 @@ def render_verification(result: dict) -> str:
             f"{'file' if len(current['files']) == 1 else 'files'}, "
             f"{len(current['passed'])} passed. No base comparison."
         )
+        for key in ("collection_errors", "fixture_errors"):
+            if current.get(key):
+                lines.append(
+                    f"{key.replace('_', ' ').capitalize()} — " + ", ".join(current[key])
+                )
         if current["not_run"]:
             lines.append("No test call for " + ", ".join(current["not_run"]))
         if result["status"] == "tests_only":
@@ -671,8 +719,7 @@ def render_verification(result: dict) -> str:
                 f"Selected {len(selection['targets'])} of {selection['matched_tests']} "
                 "tests matching recorded execution on base."
             )
-        if selection["insertion_anchors"]:
-            lines.append("Insertions use nearby base lines as hints.")
+        lines.extend(_selection_notes(selection))
     if result["status"] == "stale":
         lines.append("Python changes moved during pytest. Discarded the observations.")
     if "counts" in result:

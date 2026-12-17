@@ -281,3 +281,10 @@ def test_make_reuses_the_last_passing_unit_recording(git_repo, monkeypatch):
     (git_repo.root / "cart.py").write_text("def total(n): return n+0\n")
     success = make("test-impact")
     assert success.returncode == 0 and "1 passed" in success.stdout, success.stderr
+    assert make("plan-impact", "IMPACT_SCOPE=invalid").returncode != 0
+    (git_repo.root / "cart.py").write_text("def total(n): return n\nRATE = 1\n")
+    wide = make("plan-impact", "IMPACT_SCOPE=file")
+    assert wide.returncode == 0 and "File selection" in wide.stdout
+    verified = make("test-impact", "IMPACT_SCOPE=file")
+    assert verified.returncode == 0 and "File selection" in verified.stdout
+    assert "1 passed" in verified.stdout and output.read_bytes() == saved

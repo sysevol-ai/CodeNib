@@ -73,7 +73,9 @@ def _run_plan(args: argparse.Namespace) -> int:
     from .verify import plan_current, render_plan
 
     try:
-        plan = plan_current(_repo(args.repo), args.base, args.observations)
+        plan = plan_current(
+            _repo(args.repo), args.base, args.observations, all_callers=args.all_callers
+        )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
     print(json.dumps(plan, indent=2) if args.json else render_plan(plan))
@@ -98,6 +100,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             check_regressions=args.check_regressions,
             rewritten=args.rewritten,
             current_tests=args.current_tests,
+            all_callers=args.all_callers,
             observations=args.observations,
             isolate=args.isolate,
             reduce_files=args.reduce_files,
@@ -373,6 +376,11 @@ def add_guard_parser(subparsers, formatter) -> None:
     plan.add_argument("--base", default="HEAD", help="recorded revision")
     plan.add_argument("--observations", required=True, type=Path, metavar="FILE")
     plan.add_argument("--json", action="store_true", help="include pytest selectors")
+    plan.add_argument(
+        "--all-callers",
+        action="store_true",
+        help="add all recorded tests that executed any changed Python file",
+    )
     plan.set_defaults(handler=_run_plan)
 
     verify = commands.add_parser(
@@ -391,6 +399,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="include Guard's changed Python files and reachable pytest tests",
     )
     verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--all-callers",
+        action="store_true",
+        help="with --current-tests, include callers anywhere in each changed file",
+    )
     verify.add_argument(
         "--observations",
         type=Path,

@@ -31,6 +31,11 @@ Find the tests a change can reach, run them, and report what you ran.
    matching untouched tests together with
    `codenib guard verify --base <revision> --current-tests --observations <file> --json -- -q`
    with the project's filters. Check `current_tests.not_run` for omissions.
+   For import-time settings, default arguments or gaps in line matches,
+   add `--all-callers` to the plan and current test command before `--`.
+   Compare the cost and inspect `observations.additional_tests`. Run a
+   wider suite for files still listed in `observations.unmatched_source`.
+   Report collection and fixture errors separately from failed test calls.
    To compare existing tests on both trusted versions, use
    `codenib guard verify --base <revision> --check-regressions --observations <file> --json -- -q`
    with the same marker filters to check tests that previously ran the

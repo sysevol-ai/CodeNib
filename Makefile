@@ -916,7 +916,9 @@ test:
 
 IMPACT_BASE ?= HEAD
 IMPACT_SUITE ?= test
+IMPACT_SCOPE ?= line
 record-impact plan-impact test-impact: export IMPACT_BASE := $(IMPACT_BASE)
+plan-impact test-impact: export IMPACT_SCOPE := $(IMPACT_SCOPE)
 record-impact: export IMPACT_SUITE := $(IMPACT_SUITE)
 
 # Keep a single private recording per worktree. Replace only after a passing run.
@@ -931,11 +933,16 @@ record-impact:
 plan-impact test-impact:
 	@set -eu; out=$$(git rev-parse --git-path codenib-guard-tests.json); \
 	test -s "$$out" || { echo 'Run make record-impact IMPACT_SUITE=test/<area> first.' >&2; exit 2; }; \
+	case "$$IMPACT_SCOPE" in \
+		line) set -- ;; \
+		file) set -- --all-callers ;; \
+		*) echo 'Use IMPACT_SCOPE=line or IMPACT_SCOPE=file.' >&2; exit 2 ;; \
+	esac; \
 	if test "$@" = plan-impact; then \
-		exec python -m codenib guard plan --base "$$IMPACT_BASE" --observations "$$out"; \
+		exec python -m codenib guard plan --base "$$IMPACT_BASE" --observations "$$out" "$$@"; \
 	fi; \
 	python -m codenib guard verify --base "$$IMPACT_BASE" --current-tests \
-		--observations "$$out" -- -q --tb=short -m "$(UNIT_MARKERS)"
+		--observations "$$out" "$$@" -- -q --tb=short -m "$(UNIT_MARKERS)"
 
 test-all:
 	pytest

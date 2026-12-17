@@ -103,6 +103,74 @@ def test_edited_and_deleted_tests_never_earn_a_saving(git_repo, example):
     assert "suite directly" in render_plan(plan)
 
 
+def test_all_callers_finds_an_import_time_default_without_claiming_a_line_hit(
+    git_repo, tmp_path, monkeypatch, capfd
+):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    base = (
+        "TAX = 5\n"
+        "def total(n, tax=TAX):\n    return n + tax\n"
+        "def title():\n    return 'book'\n"
+    )
+    git_repo.commit(
+        {
+            "shop.py": base,
+            "test_total.py": (
+                "from shop import total\n"
+                "def test_default(): assert total(1)==6\n"
+                "def test_explicit(): assert total(1, 3)==4\n"
+                "def test_unrelated(): pass\n"
+            ),
+            "test_title.py": (
+                "from shop import title\n" "def test_title(): assert title()=='book'\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    path = tmp_path / "base.json"
+    path.write_text(json.dumps(record(root, "HEAD", ["-q", "."])))
+    (root / "shop.py").write_text(
+        base.replace("TAX = 5", "TAX = 6").replace("'book'", "'BOOK'.lower()")
+    )
+    narrow = verify(root, "HEAD", ["-q"], observations=path, current_tests=True)
+    assert narrow["status"] == "measured"
+    assert narrow["current_tests"]["passed"] == ["test_title.py::test_title"]
+    preview = plan_current(root, "HEAD", path)
+    assert preview["observations"]["unmatched_source"] == []
+    assert preview["observations"]["unmatched_hunks"] == [
+        {"path": "shop.py", "base_start": 1, "base_count": 1}
+    ]
+    assert "shop.py:1" in render_plan(preview)
+    assert "--all-callers" in render_plan(preview)
+    capfd.readouterr()
+    options = [
+        "--repo",
+        str(root),
+        "--observations",
+        str(path),
+        "--all-callers",
+        "--json",
+    ]
+    assert run(["guard", "plan", *options]) == 0
+    plan = json.loads(capfd.readouterr().out)
+    extra = ["test_total.py::test_default", "test_total.py::test_explicit"]
+    selection = plan["observations"]
+    assert selection["unmatched_hunks"] == preview["observations"]["unmatched_hunks"]
+    assert selection["base_hits"] == narrow["observations"]["base_hits"]
+    assert selection["additional_tests"] == extra
+    assert selection["file_callers"] == {
+        "shop.py": ["test_title.py::test_title", *extra]
+    }
+    assert plan["targets"] == ["test_title.py::test_title", *extra]
+    assert run(["guard", "verify", "--current-tests", *options, "--", "-q"]) == 1
+    result = json.loads(capfd.readouterr().out)
+    assert result["pytest_args"] == ["-q", *plan["targets"]]
+    assert result["observations"] == selection
+    assert result["failed_tests"] == ["test_total.py::test_default"]
+    assert result["current_tests"]["not_run"] == []
+
+
 def test_equal_omitted_and_runner_costs_favor_the_suite(git_repo, example):
     path, data = example
     data["timing"] = {"call_ns": [3, 10, 7], "probe_ns": 30, "record_ns": 40}
@@ -110,6 +178,78 @@ def test_equal_omitted_and_runner_costs_favor_the_suite(git_repo, example):
     plan = plan_current(git_repo.root, "HEAD", path)
     assert plan["cost"]["omitted_call_ns"] == plan["cost"]["other_ns"] == 10
     assert plan["advice"] == "suite"
+
+
+def test_file_scope_charges_each_id_once_and_reports_unmatched_sources(
+    git_repo, example
+):
+    path, data = example
+    root = git_repo.root
+    (root / "test_edit.py").write_text("def test_new(): pass\n")
+    (root / "new_module.py").write_text("enabled = True\n")
+    data["timing"] = {"call_ns": [40, 30, 10], "probe_ns": 90, "record_ns": 120}
+    path.write_text(json.dumps(data))
+    plan = plan_current(root, "HEAD", path, all_callers=True)
+    assert plan["advice"] == "suite"
+    assert plan["cost"]["touched_call_ns"] == 40
+    assert plan["cost"]["selected_call_ns"] == 40
+    assert plan["cost"]["omitted_call_ns"] == 0
+    assert plan["targets"] == [
+        "test_edit.py",
+        "test_price.py::test_cost",
+        "test_other.py::test_name",
+    ]
+    assert plan["observations"]["unmatched_source"] == ["new_module.py"]
+    assert plan["observations"]["matched_tests"] == 2
+    assert "File selection added 1" in render_plan(plan)
+    assert "new_module.py" in render_plan(plan)
+    actual = verify(
+        root,
+        "HEAD",
+        ["-q", "-k", "not test_name"],
+        observations=path,
+        current_tests=True,
+        all_callers=True,
+    )
+    assert actual["status"] == "incomplete"
+    assert actual["current_tests"]["not_run"] == ["test_other.py::test_name"]
+    assert "new_module.py" in verification.render_verification(actual)
+
+
+def test_file_scope_rejects_corrupt_callers_even_off_the_diff(git_repo, example):
+    path, data = example
+    data["files"]["shop.py"]["4"] = [-1]
+    path.write_text(json.dumps(data))
+    with pytest.raises(SnapshotError, match="Invalid test index"):
+        plan_current(git_repo.root, "HEAD", path, all_callers=True)
+    with pytest.raises(ValueError, match="--current-tests"):
+        verify(
+            git_repo.root,
+            "HEAD",
+            ["-q"],
+            observations=path,
+            all_callers=True,
+            check_regressions=True,
+        )
+
+
+def test_all_callers_separates_collection_errors_from_test_failures(git_repo, example):
+    path, _ = example
+    (git_repo.root / "test_new.py").write_text(
+        "from shop import missing_name\ndef test_new(): assert missing_name\n"
+    )
+    result = verify(
+        git_repo.root,
+        "HEAD",
+        ["-q"],
+        observations=path,
+        current_tests=True,
+        all_callers=True,
+    )
+    assert result["status"] == "pytest_failed"
+    assert result["current_tests"]["collection_errors"] == ["test_new.py"]
+    assert result["tests_run"] == 0 and result["failed_tests"] == []
+    assert "Collection errors" in verification.render_verification(result)
 
 
 def test_missing_timings_keep_old_recordings_usable(git_repo, example):
