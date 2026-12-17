@@ -20,6 +20,24 @@ def is_test_input(name: str) -> bool:
     return Path(name).name == "conftest.py" or is_test_file(name)
 
 
+def python_diff(repo: Path, commit: str) -> str:
+    """Use the same zero-context hunks for planning and measurement."""
+    return git(
+        repo,
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--find-renames",
+        commit,
+        "--",
+        "*.py",
+    )
+
+
 def _python_blobs(repo: Path, commit: str):
     for item in git(repo, "ls-tree", "-r", "-z", commit).split("\0")[:-1]:
         header, name = item.split("\t", 1)

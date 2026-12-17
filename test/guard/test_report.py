@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
@@ -14,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib.cli import run
 from codenib.guard import hooks, snapshot
 from codenib.guard.impact import ChangedSymbol, Hop, Impact
 from codenib.guard.impact import TestAtRisk as AtRisk
@@ -173,6 +175,75 @@ def test_original_tests_command_quotes_paths_and_avoids_pytest_options():
         "./-m.py::test_x",
         "./a; echo 'x'.py::test_y",
     ]
+
+
+def test_plan_original_tests_without_an_index_or_test_imports(
+    git_repo, capsys, monkeypatch
+):
+    monkeypatch.setattr(
+        "codenib.guard.report.cached_snapshot",
+        lambda *_: pytest.fail("unexpected graph access"),
+    )
+    path = "tests/test prices.py"
+    code = (
+        "raise RuntimeError('never import a test for planning')\n"
+        "class PriceTests:\n"
+        "    @factor(1)\n"
+        "    async def test_factor(self): pass\n"
+        "    def test_removed(self): pass\n"
+        "def test_same(): pass\n"
+    )
+    base = git_repo.commit({path: code, "shop.py": "def test_helper(): pass\n"})
+    (git_repo.root / path).write_text(
+        code.replace("@factor(1)", "@factor(2)").replace(
+            "    def test_removed(self): pass\n", ""
+        )
+        + "def test_new(): pass\n"
+    )
+    (git_repo.root / "shop.py").unlink()
+    args = ["guard", "original-tests", "--repo", str(git_repo.root), "--plan"]
+    assert run(args) == 0
+    plan = json.loads(capsys.readouterr().out)
+    ids = [f"{path}::PriceTests::test_factor", f"{path}::PriceTests::test_removed"]
+    assert plan["base_commit"] == base
+    assert plan["edited_tests_at_risk"] == ids
+    assert shlex.split(plan["original_tests_command"])[-2:] == ["./" + id for id in ids]
+    assert run([*args, "--", sys.executable, "-c", "print('ran')"]) == 2
+    assert not capsys.readouterr().out
+
+
+def test_original_plan_ignores_added_tests_and_reports_omissions(git_repo, capsys):
+    tests = "".join(f"def test_{i}(): pass\n" for i in range(24))
+    git_repo.commit({"test_a.py": tests})
+    path = git_repo.root / "test_a.py"
+    args = ["guard", "original-tests", "--repo", str(git_repo.root), "--plan"]
+    path.write_text(tests + "def test_extra(): pass\n")
+    assert run(args) == 0
+    empty = json.loads(capsys.readouterr().out)
+    assert empty["edited_tests_at_risk"] == [] and not empty["original_tests_command"]
+    path.unlink()
+    assert run(args) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert len(plan["edited_tests_at_risk"]) == 24
+    assert plan["omitted_from_command"] == 4
+
+
+def test_plan_ignores_diff_markers_in_source_and_rejects_bad_base(git_repo, capsys):
+    path = "tests/test_base.py"
+    code = 'data = """\n-- a/tests/other.py\n"""\n\ndef test_ok(): assert True\n'
+    git_repo.commit({path: code})
+    (git_repo.root / path).write_text(
+        code.replace("-- a/", "++ b/").replace("True", "False")
+    )
+    args = ["guard", "original-tests", "--repo", str(git_repo.root), "--plan"]
+    assert run(args) == 0
+    assert json.loads(capsys.readouterr().out)["edited_tests_at_risk"] == [
+        f"{path}::test_ok"
+    ]
+    git_repo.commit({path: "def test_bad(\n"})
+    (git_repo.root / path).unlink()
+    assert run(args) == 2
+    assert "Cannot parse base test" in capsys.readouterr().err
 
 
 def test_agent_message_is_unchanged_without_edited_tests():

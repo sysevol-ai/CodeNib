@@ -26,6 +26,7 @@ The method and its recall on real agent regressions are in
 
 from __future__ import annotations
 
+import ast
 import codecs
 import re
 from collections import defaultdict, deque
@@ -60,8 +61,10 @@ from ..utils import is_test_file
 from .languages import (
     FILE,
     FUNCTION,
+    PYTHON,
     Convention,
     convention_for,
+    is_python_test,
     is_test_definition,
     test_id,
 )
@@ -97,8 +100,13 @@ def _base_hunks(
 
     old: Optional[str] = None
     current: Optional[str] = None
-    for line in diff.splitlines():
-        if line.startswith("--- "):
+    header = True
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            old = current = None
+            header = True
+            continue
+        if header and line.startswith("--- "):
             source = _unquote_path(line[4:].split("\t", 1)[0])
             old = (
                 None
@@ -106,7 +114,8 @@ def _base_hunks(
                 else source[2:] if source.startswith("a/") else source
             )
             continue
-        if line.startswith("+++ "):
+        if header and line.startswith("+++ "):
+            header = False
             target = _unquote_path(line[4:].split("\t", 1)[0])
             target = target[2:] if target.startswith("b/") else target
             if old is None:
@@ -158,6 +167,27 @@ def base_rewritten_lines(diff: str) -> Dict[str, Set[int]]:
         if kind == "hunk" and count:
             rewritten.setdefault(path, set()).update(range(start, start + count))
     return rewritten
+
+
+def rewritten_python_tests(path: str, source: bytes, lines: Set[int]) -> List[str]:
+    """Map replaced base lines to test definitions without importing the module."""
+    ids = []
+    tree = ast.parse(source, filename=path)
+    for top in tree.body:
+        owner = isinstance(top, ast.ClassDef)
+        for node in top.body if owner else (top,):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not is_python_test(path, node.name):
+                continue
+            start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+            if any(
+                line in lines
+                for line in range(start, (node.end_lineno or node.lineno) + 1)
+            ):
+                name = f"{top.name}.{node.name}" if owner else node.name
+                ids.append(test_id(PYTHON, f"{path}:{name}"))
+    return ids
 
 
 def added_lines(diff: str) -> Dict[str, Set[int]]:

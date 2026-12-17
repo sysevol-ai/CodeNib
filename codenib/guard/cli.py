@@ -82,11 +82,21 @@ def _run_verify(args: argparse.Namespace) -> int:
 
 def _run_original_tests(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError
-    from .verify import run_original_tests
 
-    if args.runner[:1] != ["--"] or len(args.runner) < 2:
-        raise _error("Supply a test command after --, for example -- python -m pytest")
     try:
+        if args.plan:
+            from .report import original_test_plan
+
+            if args.runner:
+                raise _error("--plan only lists tests. Remove the runner command.")
+            print(json.dumps(original_test_plan(_repo(args.repo), args.base), indent=2))
+            return 0
+        if args.runner[:1] != ["--"] or len(args.runner) < 2:
+            raise _error(
+                "Supply a test command after --, for example -- python -m pytest"
+            )
+        from .verify import run_original_tests
+
         return run_original_tests(_repo(args.repo), args.base, args.runner[1:])
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -306,6 +316,11 @@ def add_guard_parser(subparsers, formatter) -> None:
     )
     original.add_argument("--repo", default=".", help="working tree to test")
     original.add_argument("--base", default="HEAD", help="revision supplying the tests")
+    original.add_argument(
+        "--plan",
+        action="store_true",
+        help="list rewritten Python tests as JSON without indexing or executing them",
+    )
     original.add_argument(
         "runner",
         nargs=argparse.REMAINDER,

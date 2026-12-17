@@ -190,8 +190,24 @@ inputs, a stale report or a run without a measured test or statement return 2.
 ### Did an edited test hide a behavior change?
 
 Suppose a patch changes how prices are rounded and also updates the expected
-total in a test. Run the current test first. Then use the command from
-`guard check` to see what happens with the original expectation.
+total in a test. To find the old expectations directly, run the following
+command from the repository root. This step uses Git and the Python syntax
+tree. It builds no graph and never imports the test modules.
+
+```bash
+codenib guard original-tests --base main --plan
+```
+
+The JSON lists `edited_tests_at_risk` and pins `original_tests_command` to the
+resolved base commit. The suggested command includes up to 20 test IDs.
+`omitted_from_command` gives the count beyond that limit. Review the IDs and
+run the remaining tests separately if needed.
+
+The plan checks replaced or deleted lines in Python test functions and direct
+class methods, including their decorators. It can miss new assertions added
+by insertion alone, generated tests and behavior inherited from fixtures.
+Use `guard check` to also find tests outside the patch through calls.
+Run the current test first. Then check the original expectation.
 
 ```bash
 python -m pytest tests/test_cart.py::test_total

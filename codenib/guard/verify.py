@@ -20,6 +20,7 @@ from .compare import (
     is_test_input,
     prepare_original_pair,
     prepare_pair,
+    python_diff,
     python_digest,
 )
 from .impact import added_lines
@@ -28,20 +29,7 @@ from .snapshot import SnapshotError, git, resolve_commit
 
 def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[str]]:
     """Bind the result to this base, diff and working bytes, including new tests."""
-    diff = git(
-        repo,
-        "diff",
-        "--unified=0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--find-renames",
-        commit,
-        "--",
-        "*.py",
-    )
+    diff = python_diff(repo, commit)
     changed = added_lines(diff)
     untracked = git(
         repo,

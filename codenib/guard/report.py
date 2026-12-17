@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..utils import is_test_file
+from .compare import python_diff
 from .impact import (
     DEFAULT_DEPTH,
     Impact,
     ImpactGraph,
     base_changed_lines,
     base_rewritten_lines,
+    rewritten_python_tests,
 )
 from .languages import convention_for, test_commands
 from .notes import AnchorStatus, Note, anchor_states, load_notes
@@ -130,30 +132,7 @@ class GuardReport:
 
     def original_tests_command(self, limit: int = COMMAND_TESTS) -> str:
         """Replay original Python tests without checking out files in place."""
-
-        ids = [
-            "./" + test
-            for test in self.impact.edited_tests
-            if test.split("::", 1)[0].endswith((".py", ".pyi"))
-        ][:limit]
-        if not ids:
-            return ""
-        return shlex.join(
-            [
-                "python",
-                "-m",
-                "codenib",
-                "guard",
-                "original-tests",
-                "--base",
-                self.base_commit,
-                "--",
-                "python",
-                "-m",
-                "pytest",
-                *ids,
-            ]
-        )
+        return _original_command(self.base_commit, self.impact.edited_tests, limit)
 
     def to_dict(self) -> Dict[str, object]:
         def note(n: Note) -> Dict[str, object]:
@@ -203,6 +182,54 @@ class GuardReport:
             "diff_sha256": self.diff_sha256,
             "limits": NOT_SEEN,
         }
+
+
+def _original_command(commit: str, tests: List[str], limit: int) -> str:
+    ids = [
+        "./" + test
+        for test in tests
+        if test.split("::", 1)[0].endswith((".py", ".pyi"))
+    ][:limit]
+    if not ids:
+        return ""
+    return shlex.join(
+        [
+            "python",
+            "-m",
+            "codenib",
+            "guard",
+            "original-tests",
+            "--base",
+            commit,
+            "--",
+            "python",
+            "-m",
+            "pytest",
+            *ids,
+        ]
+    )
+
+
+def original_test_plan(repo: Path, base: str) -> Dict[str, object]:
+    """Inspect only the base versions of Python tests with rewritten lines."""
+    commit = resolve_commit(repo, base)
+    diff = python_diff(repo, commit)
+    tests = set()
+    for path, lines in base_rewritten_lines(diff).items():
+        if not is_test_file(path):
+            continue
+        raw = git(repo, "cat-file", "blob", f"{commit}:{path}", binary=True)
+        try:
+            tests.update(rewritten_python_tests(path, raw, lines))
+        except SyntaxError as exc:
+            raise SnapshotError(f"Cannot parse base test {path!r}: {exc}") from exc
+    ids = sorted(tests)
+    return {
+        "base_commit": commit,
+        "edited_tests_at_risk": ids,
+        "original_tests_command": _original_command(commit, ids, COMMAND_TESTS),
+        "omitted_from_command": max(0, len(ids) - COMMAND_TESTS),
+    }
 
 
 def working_tree_diff(repo: Path, commit: str) -> Tuple[str, List[str]]:
