@@ -97,7 +97,20 @@ def test_verify_cli_attributes_lines_and_keeps_prior_coverage(
     assert first["tests_run"] == 1
     assert first["files"]["fresh.py"]["missing"] == [1, 2]
     assert first["files"]["shop.py"]["missing"] == [5]
-    assert "shop.py" in render_verification(first)
+    assert first["files"]["shop.py"]["test_gaps"] == [
+        {
+            "function": "price",
+            "condition_line": 2,
+            "condition": "n < 0",
+            "arm": "if",
+            "line": 5,
+            "statement": "return 0",
+            "example_test": "test_shop.py::test_positive",
+            "test_count": 1,
+        }
+    ]
+    assert "shop.py:5" in render_verification(first)
+    assert "test_shop.py::test_positive" in render_verification(first)
     assert first["test_files"] == ["test_shop.py"]
     assert run([*args, "test_shop.py"]) == 1
     second = json.loads(capfd.readouterr().out)
@@ -108,7 +121,213 @@ def test_verify_cli_attributes_lines_and_keeps_prior_coverage(
         "5": ["test_shop.py::test_negative"],
         "6": ["test_shop.py::test_positive"],
     }
+    assert not second["files"]["shop.py"]["test_gaps"]
     assert (git_repo.root / ".coverage").read_text() == "keep my coverage"
+
+
+def test_gaps_link_a_changed_arm_or_predicate_to_the_reaching_test(
+    git_repo, write_files
+):
+    before = (
+        "class Store:\n"
+        "    def price(self, n):\n"
+        "        if n >= 0:\n"
+        "            return n\n"
+        "        else:\n"
+        "            raise TypeError('negative')\n"
+        "    def valid(self, n):\n"
+        "        if n > 0:\n"
+        "            return True\n"
+        "        else:\n"
+        "            return False\n"
+        "    def unused(self, n):\n"
+        "        if n == 0:\n"
+        "            return 0\n"
+        "        return n\n"
+    )
+    git_repo.commit({"store.py": before})
+    write_files(
+        git_repo.root,
+        {
+            "store.py": before.replace("TypeError", "ValueError")
+            .replace("n > 0", "n >= 0")
+            .replace("return 0", "return -1"),
+            "test_store.py": (
+                "from store import Store\n"
+                "def test_price(): assert Store().price(4) == 4\n"
+                "def test_valid(): assert Store().valid(4)\n"
+            ),
+        },
+    )
+    result = verify(git_repo.root, "HEAD", ["-q", "test_store.py"])
+    entry = result["files"]["store.py"]
+    assert entry["missing"] == [6, 14]
+    assert entry["tests_by_line"] == {"8": ["test_store.py::test_valid"]}
+    price, valid = entry["test_gaps"]
+    assert price["function"] == "Store.price"
+    assert price["arm"] == "else"
+    assert price["condition_line"] == 3 and price["line"] == 6
+    assert price["example_test"] == "test_store.py::test_price"
+    assert valid["condition_line"] == 8 and valid["line"] == 11
+    assert valid["example_test"] == "test_store.py::test_valid"
+    assert entry["branch_tests"] == {"9": ["test_store.py::test_valid"]}
+    # A missing suggestion on a rerun is ambiguous. Require positive test
+    # evidence for the unchanged outcome without counting it as new code.
+    with (git_repo.root / "test_store.py").open("a") as tests:
+        tests.write("def test_negative(): assert not Store().valid(-1)\n")
+    rerun = verify(git_repo.root, "HEAD", ["-q", "test_store.py"])
+    changed = rerun["files"]["store.py"]
+    assert changed["test_gaps"] == [price]
+    assert changed["branch_tests"]["11"] == ["test_store.py::test_negative"]
+    assert rerun["counts"] == result["counts"]
+
+
+def test_imports_skips_and_unrelated_changes_do_not_seed_gaps(git_repo, write_files):
+    before = "def cost(n):\n    if n < 0:\n        return 0\n    return n\n"
+    git_repo.commit({"shop.py": before})
+    write_files(
+        git_repo.root,
+        {
+            "shop.py": before.replace("return n", "return n + 1")
+            + "def discount(n):\n    if n < 0:\n        return 2\n    return 1\n",
+            "test_shop.py": (
+                "from shop import cost, discount\nimport pytest\n"
+                "discount(1)\n"
+                "def test_skipped():\n    discount(2)\n    pytest.skip()\n"
+                "def test_sale(): assert cost(1) == 2\n"
+            ),
+        },
+    )
+    result = verify(git_repo.root, "HEAD", ["-q", "test_shop.py"])
+    assert result["status"] == "measured"
+    assert not result["files"]["shop.py"]["test_gaps"]
+
+
+def test_branch_evidence_respects_excluded_statements_and_a_failing_run(
+    git_repo, write_files
+):
+    source = "def f(n):\n    if n > 0:\n        return n  # pragma: no cover\n    else:\n        return 0\n"
+    git_repo.commit({"shop.py": source})
+    write_files(
+        git_repo.root,
+        {
+            "shop.py": source.replace("n > 0", "n >= 0"),
+            "test_shop.py": (
+                "from shop import f\n"
+                "def test_positive(): assert f(3) == 3\n"
+                "def test_wrong(): assert f(3) == 0\n"
+            ),
+        },
+    )
+    limited = verify(git_repo.root, "HEAD", ["-q", "test_shop.py::test_positive"])
+    assert not limited["files"]["shop.py"]["branch_tests"]
+    assert limited["files"]["shop.py"]["test_gaps"][0]["line"] == 5
+    failed = verify(git_repo.root, "HEAD", ["-q", "test_shop.py"])
+    assert failed["status"] == "pytest_failed"
+    assert not failed["files"]["shop.py"]["test_gaps"]
+    assert not failed["files"]["shop.py"]["branch_tests"]
+
+
+def test_only_actionable_branches_reach_the_short_report(git_repo, write_files):
+    git_repo.commit({"README.md": "fresh repo"})
+    write_files(
+        git_repo.root,
+        {
+            "shop.py": (
+                "def price(n):\n"
+                "    if n == 12: return 12\n"
+                "    if n == 11:  # pragma: no cover\n"
+                "        return 11\n"
+                + "".join(
+                    f"    if n == {n}:\n        return {n}\n" for n in range(1, 7)
+                )
+                + "    if n < 0:\n"
+                "        print('bad input')\n"
+                "        raise ValueError('negative')\n"
+                "    return n\n"
+            ),
+            "test_shop.py": (
+                "from shop import price\n"
+                "def test_price(): assert price(0) == 0\n"
+                "def test_more(): assert price(10) == 10\n"
+            ),
+        },
+    )
+    result = verify(git_repo.root, "HEAD", ["-q", "test_shop.py"])
+    gaps = result["files"]["shop.py"]["test_gaps"]
+    assert len(gaps) == 7
+    assert all(gap["test_count"] == 2 for gap in gaps)
+    assert gaps[-1]["statement"] == "raise ValueError('negative')"
+    text = render_verification(result)
+    assert text.count("A test reaching this condition") == 5
+    assert "raise ValueError" in text and "all 7 suggestions" in text
+
+
+@pytest.mark.parametrize(
+    "new_source,status",
+    [("def broken(:", "incomplete"), ("# note", "no_changed_statements")],
+)
+def test_a_passing_suite_without_readable_statements_is_not_verified(
+    git_repo, write_files, capfd, new_source, status
+):
+    git_repo.commit({"shop.py": "cost = 1\n"})
+    write_files(
+        git_repo.root,
+        {"shop.py": new_source, "test_other.py": "def test_elsewhere(): pass\n"},
+    )
+    code = run(
+        ["guard", "verify", "--repo", str(git_repo.root), "--", "-q", "test_other.py"]
+    )
+    text = capfd.readouterr().out
+    assert code == 2 and status in text
+    if status == "incomplete":
+        assert "shop.py" in text
+    assert "Test ideas" not in text
+
+
+def test_clean_exit_before_pytest_finishes_cannot_be_verified(git_repo, write_files):
+    git_repo.commit({"shop.py": "cost = 1\n"})
+    write_files(
+        git_repo.root,
+        {
+            "shop.py": "cost = 2\n",
+            "test_exit.py": "import os\ndef test_exit(): os._exit(0)\n",
+        },
+    )
+    with pytest.raises(SnapshotError, match="did not produce a coverage report"):
+        verify(git_repo.root, "HEAD", ["-q", "test_exit.py"])
+
+
+def test_incomplete_file_list_from_a_successful_probe_is_rejected(
+    git_repo, tmp_path, monkeypatch
+):
+    git_repo.commit({"shop.py": "cost = 1\n"})
+    git_repo.commit({"shop.py": "cost = 2\n", "stock.py": "available = False\n"})
+    # The process boundary matters here. Simulate a child returning cleanly
+    # with a valid JSON report for only one of two requested files.
+    (tmp_path / "_pytest_probe.py").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "files = json.loads(Path(sys.argv[1]).read_text())\n"
+        "assert set(files) == {'shop.py', 'stock.py'}\n"
+        "Path(sys.argv[2]).write_text(json.dumps("
+        "{'tests_run': 1, 'files': {'shop.py': {}}}))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(verification, "__file__", str(tmp_path / "verify.py"))
+    with pytest.raises(SnapshotError, match="coverage report is incomplete"):
+        verify(git_repo.root, "HEAD^", ["-q", "test_shop.py"])
+
+
+def test_verify_rejects_source_linked_outside_the_checkout(git_repo, tmp_path):
+    git_repo.commit({"README.md": "fresh repo"})
+    outside = tmp_path / "outside.py"
+    outside.write_text("value = 1\n")
+    try:
+        (git_repo.root / "shop.py").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable on this system: {exc}")
+    with pytest.raises(SnapshotError, match="regular Python file inside"):
+        verify(git_repo.root, "HEAD", ["-q", "test_never_collected.py"])
 
 
 def test_changed_continuation_and_collection_are_distinct(git_repo, write_files):
@@ -148,6 +367,7 @@ def test_source_or_test_drift_discards_hits(git_repo, write_files, mutate):
     assert observed["status"] == "stale"
     assert observed["pytest_exit_code"] == 0
     assert "files" not in observed and "counts" not in observed
+    assert "Discarded" in render_verification(observed)
 
 
 @pytest.mark.parametrize(

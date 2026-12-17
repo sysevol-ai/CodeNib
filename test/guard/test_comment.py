@@ -106,6 +106,15 @@ def test_changed_test_command_keeps_the_path_without_running_a_file_twice():
     assert "**1 of 1,204 tests**" in text
 
 
+def test_comment_recommends_the_new_test_when_source_is_absent_from_the_base_graph():
+    report = _report()
+    report.changed_test_files = ["tests/test_new_item.py"]
+    text = render_comment(report, source_url=URL)
+    assert "base graph found no edited source definitions" in text
+    assert "python -m pytest tests/test_new_item.py" in text
+    assert "changes no source definitions" not in text
+
+
 def test_comment_is_empty_when_only_new_tests_change():
     report = _report(
         changed=[

@@ -180,6 +180,7 @@ def render_verification(result: dict) -> str:
             f"{counts['tests_by_line']}, outside tests {counts['outside_tests']}, "
             f"unobserved {counts['missing']}, excluded {counts['excluded']}."
         )
+        gaps = []
         for name, entry in result["files"].items():
             if "error" in entry:
                 lines.append(f"{name} — {entry['error']}")
@@ -191,4 +192,21 @@ def render_verification(result: dict) -> str:
                     f"{name} — unobserved lines {missing}"
                     + (f" and {more} more" if more > 0 else "")
                 )
+            gaps.extend((name, gap) for gap in entry["test_gaps"])
+        if gaps and result["status"] == "measured":
+            # A direct exception or return gives a test author something
+            # concrete to assert. Keep file and line order within each group.
+            priority = {"raise": 0, "return": 1}
+            gaps.sort(key=lambda item: priority.get(item[1]["statement"].split()[0], 2))
+            lines.append("Test ideas for unobserved branches")
+            for name, gap in gaps[:5]:
+                expected = "true" if gap["arm"] == "if" else "false"
+                lines.append(
+                    f"  {name}:{gap['line']} {gap['function']} — {gap['statement']}\n"
+                    f"    Try making the condition at line {gap['condition_line']} "
+                    f"{expected} ({gap['condition']}).\n"
+                    f"    A test reaching this condition is {gap['example_test']}."
+                )
+            if len(gaps) > 5:
+                lines.append(f"  See --json for all {len(gaps)} suggestions.")
     return "\n".join(lines)

@@ -149,6 +149,35 @@ exercise a statement. Each source file has four groups of observations.
 - `missing` lists statements unobserved in this process. `excluded` lists
   lines coverage.py excluded. Test files are listed separately.
 
+### Turn a gap into a test
+
+Suppose a patch changes a file reader's version check. All current tests
+load supported versions. The condition ran, but the exception it guards
+never did. Guard can show the condition, the unobserved action and one
+test that reached the check. Use the existing test's setup with an
+unsupported version and assert that the reader rejects it.
+
+The terminal shows up to five ideas, putting raises and returns first.
+In JSON, inspect `test_gaps` per file on a successful measurement. Each
+idea includes the enclosing scope, the condition and its line, the
+`if` or `else` arm, a statement and its line, and an example pytest ID.
+The example is a starting point. Reading the surrounding code matters,
+especially with earlier `elif` alternatives. Printed expressions are
+abbreviated Python source.
+
+After adding a test, repeat the command on the same source. Check for its
+ID at the suggested line in `tests_by_line`. If the condition changed but
+the action stayed the same, look in `branch_tests` instead. These unchanged
+lines do not increase the changed-statement counts. A suggestion can also
+disappear because no test reached the condition on the second run.
+
+Suggestions use line observations. The condition must run during a test
+and the arm's first statement must be unobserved. Either the condition
+or a direct action in that arm must have changed. This misses one-line
+branches, implicit alternatives and decisions hidden in expressions.
+Guard cannot tell whether a path is feasible or an assertion sufficient.
+Suggestions do not affect the exit code.
+
 Guard uses fresh in-memory coverage with default rules and leaves existing
 `.coverage` files alone. It checks the Python diff and changed file contents
 before and after pytest. A mismatch discards the observations. These checks

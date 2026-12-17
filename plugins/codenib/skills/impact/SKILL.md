@@ -15,10 +15,15 @@ Find the tests a change can reach, run them, and report what you ran.
    `--python PATH` for its interpreter. If the command is unavailable or the
    project uses a different runner, run the suggested tests with that runner.
    For a rewritten test, also check the original assertion at the base revision.
-3. Report the test outcome and any changed statements left unobserved. Where
-   useful, select a focused test for a missing path and verify it again.
-   Distinguish execution during a test from import-only activity. Discard a
-   stale result. Static reach and execution alone cannot prove correctness.
+3. Check pytest failures first. Discard stale results. On a measured run,
+   inspect each file's `test_gaps`. Read the branch and its `example_test` to
+   see whether a realistic input can reach an important untested outcome.
+   When testing is in scope, reuse the setup and assert the expected behavior.
+4. Run the focused tests again. With the same source, look for the test ID at
+   the suggested line in `tests_by_line` or `branch_tests` (unchanged code
+   behind a changed condition). A suggestion disappearing alone proves
+   nothing. Report the actual outcome and remaining gaps. Distinguish test
+   execution from import-only activity and from a checked assertion.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

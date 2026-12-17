@@ -10,6 +10,7 @@ lives in this process. No previous test run can contribute a hit.
 
 from __future__ import annotations
 
+import ast
 import json
 import sys
 import tokenize
@@ -35,6 +36,84 @@ def _statement_starts(path: str) -> dict[int, int]:
             ):
                 first = token.start[0]
     return starts
+
+
+def _excerpt(node: ast.AST) -> str:
+    try:
+        text = " ".join(ast.unparse(node).splitlines())
+    except RecursionError:
+        return "<see source>"
+    return text if len(text) <= 120 else text[:117] + "..."
+
+
+def _arm_action(body, changed, condition_changed):
+    """Choose the same outcome before and after a test starts exercising it."""
+    first = None
+    for stmt in body:
+        is_exit = isinstance(stmt, (ast.Return, ast.Raise))
+        if not is_exit and not isinstance(
+            stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)
+        ):
+            break
+        if stmt.lineno in changed or condition_changed:
+            if is_exit:
+                return stmt
+            first = first or stmt
+        if is_exit:
+            break
+    return first
+
+
+def _branch_evidence(path, changed, unexecuted, hits, called):
+    """Find an unobserved arm of an if whose condition a test reached.
+
+    Both the condition and the first statement need distinct line events.
+    Only suggest a direct statement in the arm. A nested function or a
+    second decision may need a different input to run its body.
+    """
+    if not changed or not called:
+        return [], {}
+    tree = ast.parse(Path(path).read_bytes(), filename=path)
+    gaps = []
+    branch_tests = {}
+    stack = [(tree, ())]
+    while stack:
+        node, scope = stack.pop()
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope = (*scope, node.name)
+        stack.extend((child, scope) for child in ast.iter_child_nodes(node))
+        if not isinstance(node, ast.If) or isinstance(node.test, ast.Constant):
+            continue
+        tests = called.intersection(hits.get(node.lineno, ()))
+        if not tests:
+            continue
+        for arm, body in (("if", node.body), ("else", node.orelse)):
+            if not body or body[0].lineno == node.lineno:
+                continue
+            action = _arm_action(body, changed, node.lineno in changed)
+            if action is None:
+                continue
+            # An edited condition can change which unchanged code runs.
+            # Keep the witness for that code separate from diff coverage.
+            if action.lineno not in changed and action.lineno not in unexecuted:
+                observed = tests.intersection(hits.get(action.lineno, ()))
+                if observed:
+                    branch_tests[action.lineno] = sorted(observed)
+            if body[0].lineno not in unexecuted or action.lineno not in unexecuted:
+                continue
+            gaps.append(
+                {
+                    "function": ".".join(scope) or "<module>",
+                    "condition_line": node.lineno,
+                    "condition": _excerpt(node.test),
+                    "arm": arm,
+                    "line": action.lineno,
+                    "statement": _excerpt(action),
+                    "example_test": min(tests, key=lambda name: (len(name), name)),
+                    "test_count": len(tests),
+                }
+            )
+    return sorted(gaps, key=lambda gap: gap["line"]), branch_tests
 
 
 def main() -> int:
@@ -107,9 +186,12 @@ def main() -> int:
         # analysis2 reports logical statements, whereas contexts_by_lineno
         # reports raw trace events, sometimes only on a continuation line.
         changed = {starts.get(line, line) for line in files[name]}
+        statements = set(statements)
         hits = defaultdict(set)
         for line, contexts in cov.get_data().contexts_by_lineno(path).items():
-            hits[starts.get(line, line)].update(contexts)
+            start = starts.get(line, line)
+            if start in statements:
+                hits[start].update(contexts)
         unexecuted = set(unexecuted)
         tests = {}
         outside, missing = [], []
@@ -122,11 +204,18 @@ def main() -> int:
                 tests[line] = observed
             else:
                 outside.append(line)
+        gaps, branch_tests = (
+            ([], {})
+            if status
+            else _branch_evidence(path, changed, unexecuted, hits, called)
+        )
         results[name] = {
             "tests_by_line": tests,
             "outside_tests": outside,
             "missing": missing,
             "excluded": sorted(changed.intersection(excluded)),
+            "test_gaps": gaps,
+            "branch_tests": branch_tests,
         }
     response.write_text(
         json.dumps(
