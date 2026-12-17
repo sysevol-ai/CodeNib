@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Test the effect of reverting one implementation hunk at a time."""
+"""Replay controlled changes in disposable copies of a Python implementation."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .compare import python_digest
 from .impact import DiffHunk, file_hunks
+from .reduce import implementation_changes, overlay, reduce_patch
 from .snapshot import SnapshotError
 
 
@@ -109,13 +110,23 @@ def _variant(base: Path, current: Path, path, hunk, hunks):
 
 
 def isolate(
-    scratch, diff, limit, current, base, current_exit, base_exit, replay
+    scratch,
+    diff,
+    limit,
+    current,
+    base,
+    current_exit,
+    base_exit,
+    replay,
+    *,
+    by_file=False,
 ) -> dict:
     """Repeat both controls and require two consistent runs of a positive variant.
 
     The two pristine seeds are never executed. Each replay starts at the
     same private cwd with a fresh copy of one seed, and is discarded after
-    the probe returns. A variant starts from current and restores one hunk.
+    the probe returns. Hunk trials restore one edit on the current seed.
+    File trials start from the base and apply only selected files.
     """
     expected = current["run"]
     now = _outcomes(current_exit, expected, expected)
@@ -132,18 +143,26 @@ def isolate(
     changed = {t for t in now if now[t] != old[t] and ("pass",) in (now[t], old[t])}
     if not changed:
         return {**report, "status": "no_contrast"}
-    candidates = _candidates(diff, current, base, changed)
+    previous = scratch / "seed-base"
+    latest = scratch / "seed-current"
+    if by_file and len(expected["calls"]) != len(expected["selection"]):
+        return report
+    candidates = (
+        implementation_changes(previous, latest)
+        if by_file
+        else _candidates(diff, current, base, changed)
+    )
     report["eligible"] = len(candidates)
     if not candidates:
         return {**report, "status": "no_candidates"}
 
-    previous = scratch / "seed-base"
-    latest = scratch / "seed-current"
     root = scratch / "repo"
     shutil.rmtree(root)
 
-    def run(seed, receipts, patch=None):
+    def run(seed, receipts, patch=None, *, kept=None):
         shutil.copytree(seed, root, symlinks=True)
+        if kept is not None:
+            overlay(root, latest, kept)
         if patch is not None:
             name, data = patch
             (root / name).write_bytes(data)
@@ -164,6 +183,13 @@ def isolate(
         calls = result["run"]
         outcomes = _outcomes(code, calls, expected)
         receipt.update(exit_code=code, outcomes=outcomes)
+        if by_file and outcomes is None:
+            if calls["collection_errors"]:
+                receipt["error"] = "collection_failed"
+            elif calls["fixture_errors"]:
+                receipt["error"] = "fixture_failed"
+            else:
+                receipt["error"] = "incomparable"
         return outcomes, calls
 
     for seed, control, original in (
@@ -173,6 +199,18 @@ def isolate(
         outcomes, calls = run(seed, report["controls"])
         if outcomes != control or calls["file_tests"] != original["file_tests"]:
             return {**report, "status": "unstable_controls"}
+
+    if by_file:
+        return reduce_patch(
+            report,
+            candidates,
+            changed,
+            expected,
+            base["run"],
+            now,
+            old,
+            lambda kept, receipts: run(previous, receipts, kept=kept),
+        )
 
     isolated = False
     for indirect, path, hunk, tests, hunks in candidates[:limit]:

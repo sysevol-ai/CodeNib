@@ -68,6 +68,12 @@ Find the tests a change can reach, run them, and report what you ran.
    and coordinates of `reproduced` entries in `isolation.trials`. Explain
    which result returned when that edit alone was reverted. Preserve the
    original comparison verdict and report unstable controls explicitly.
+7. When a focused test depends on several files, use `--reduce-files N`
+   on a trusted, repeatable paired check instead of `--isolate`. Allow up
+   to `2 + 2N` extra runs. Read `reduction.kept`, `without_file` and
+   `without_siblings` for the final combination. Distinguish a return to
+   the base result from an import failure or an untried combination.
+   Keep other edits intact and run broader checks before splitting work.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

@@ -546,6 +546,42 @@ inconclusive in that case. Review the assertion or exception before editing.
 Several changes may interact, and matching a failure location cannot
 establish a unique cause. `no_match` only covers the trials attempted.
 
+### Which files need to change together?
+
+If a focused test distinguishes two versions and the patch spans several
+files, try a smaller patch in private copies. For example, a search entry
+point and the index it calls may both need to change for a test to pass.
+
+```bash
+codenib guard verify --base main --compare-base --reduce-files 6 --json -- -q tests/test_search.py::test_first_result
+```
+
+Use `--check-regressions` to keep the original tests instead. Choose either
+`--reduce-files N` or `--isolate N`. Budget for at most `2 + 2N` extra pytest
+runs and three private copies. The same trust and side-effect limits apply.
+Guard leaves your checkout and staging area alone.
+
+Guard repeats both controls. It first tries the changed Python files
+reached during test calls whose outcomes flipped between pass and fail.
+It then tries dropping edits in the same directory together and individual
+files one at a time. New and deleted files count. Every accepted subset
+must reproduce the full patch's outcomes twice across all selected tests,
+including the failure locations described above. Skipped tests or changes
+in collection can leave the search inconclusive.
+
+Inspect `reduction.kept` and `reduction.removed`. For the final set,
+`without_file` shows what happened when one file's edits were dropped.
+`without_siblings` groups two or more files directly in the same directory
+when other files remain. Read `matches_base` as a return to the observed
+base outcomes. An import failure during collection is an `invalid_run`.
+Check `trials` for the exact sets tested. `untried` means that combination
+has no evidence. Check `budget_exhausted` before drawing conclusions.
+
+The search is greedy. Another combination may be smaller, and omitted
+edits may matter for other tests. Keep the paired comparison verdict and
+run wider checks before splitting a patch. Unstable controls stop the
+search and turn a successful exit into 2.
+
 ## Comment on pull requests
 
 A reviewer reads the diff and cannot see what the diff leaves out. The impact

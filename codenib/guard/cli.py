@@ -100,6 +100,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             current_tests=args.current_tests,
             observations=args.observations,
             isolate=args.isolate,
+            reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -110,7 +111,10 @@ def _run_verify(args: argparse.Namespace) -> int:
         return 2 if args.fail_uncovered else 0
     if result["status"] != "measured":
         return 2
-    if result.get("isolation", {}).get("status") == "unstable_controls":
+    if any(
+        result.get(key, {}).get("status") == "unstable_controls"
+        for key in ("isolation", "reduction")
+    ):
         return 2
     if args.compare_base:
         outcome = result["comparison"]["status"]
@@ -391,7 +395,14 @@ def add_guard_parser(subparsers, formatter) -> None:
         action="store_true",
         help="with --check-regressions, replay every replaced or deleted base test",
     )
-    verify.add_argument(
+    experiments = verify.add_mutually_exclusive_group()
+    experiments.add_argument(
+        "--reduce-files",
+        type=int,
+        metavar="N",
+        help="repeat paired controls and try up to N smaller sets of Python edits",
+    )
+    experiments.add_argument(
         "--isolate",
         type=int,
         metavar="N",

@@ -206,8 +206,11 @@ def test_different_failure_in_a_partial_patch_is_not_a_reproduction(git_repo):
     )
 
 
+@pytest.mark.parametrize(
+    "flag, key", [("--isolate", "isolation"), ("--reduce-files", "reduction")]
+)
 def test_unstable_control_stops_before_any_edits(
-    git_repo, tmp_path, monkeypatch, capfd
+    git_repo, tmp_path, monkeypatch, capfd, flag, key
 ):
     monkeypatch.setenv("SEEN", str(tmp_path / "seen"))
     root = _shop(
@@ -225,7 +228,7 @@ def test_unstable_control_stops_before_any_edits(
                 "--repo",
                 str(root),
                 "--compare-base",
-                "--isolate",
+                flag,
                 "1",
                 "--json",
                 "--",
@@ -236,7 +239,7 @@ def test_unstable_control_stops_before_any_edits(
         == 2
     )
     result = json.loads(capfd.readouterr().out)
-    report = result["isolation"]
+    report = result[key]
     assert report["status"] == "unstable_controls"
     assert not report["trials"] and report["extra_runs"] == 1
 
