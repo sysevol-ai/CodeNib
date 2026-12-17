@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..utils import is_test_file
+from .compare import compare_runs, is_test_input, prepare_pair, python_digest
 from .impact import added_lines
 from .snapshot import SnapshotError, git, resolve_commit
 
@@ -61,7 +61,7 @@ def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[
             )
         raw = path.read_bytes()
         hashes[name] = hashlib.sha256(raw).hexdigest()
-        if is_test_file(name):
+        if is_test_input(name):
             skipped.append(name)
         elif name in changed:
             files[name] = sorted(changed[name])
@@ -71,6 +71,70 @@ def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[
     return digest, files, skipped
 
 
+def _run_probe(
+    repo: Path,
+    root: Path,
+    scratch: Path,
+    python: str,
+    pytest_args: list[str],
+    files: dict[str, list[int]],
+    side: str = "",
+) -> tuple[int, dict]:
+    scratch.mkdir()
+    request, response = scratch / "lines.json", scratch / "observed.json"
+    request.write_text(json.dumps({"files": files, "side": side}), encoding="utf-8")
+    # On a CodeNib checkout the observer can itself be changed source.
+    # Trace events from its pytest callbacks belong to the runner, never
+    # to the file under test. A real import of the latter still counts.
+    probe = scratch / "probe.py"
+    shutil.copyfile(Path(__file__).with_name("_pytest_probe.py"), probe)
+    # Avoid stale bytecode and inherited coverage sessions. Leave the
+    # project's pytest output on stderr so stdout can hold one JSON result.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("COVERAGE_", "COV_CORE_"))
+    }
+    if side:
+        if os.path.dirname(python) and not os.path.isabs(python):
+            python = str(repo / python)
+        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+            env.pop(key, None)
+        env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+        env["PWD"] = str(root)
+        # A PYTHONPATH pointing at the original checkout can silently load
+        # the current implementation even when testing its predecessor.
+        search = []
+        for part in env.get("PYTHONPATH", "").split(os.pathsep):
+            if not part:
+                continue
+            path = (repo / part).resolve()
+            if path.is_relative_to(repo):
+                path = root / path.relative_to(repo)
+            search.append(str(path))
+        env["PYTHONPATH"] = os.pathsep.join(search)
+    completed = subprocess.run(
+        [
+            python,
+            "-B",
+            "-X",
+            f"pycache_prefix={scratch / 'cache'}",
+            str(probe),
+            str(request),
+            str(response),
+            *pytest_args,
+        ],
+        cwd=root,
+        stdout=sys.stderr,
+        env=env,
+    )
+    if not response.is_file():
+        raise SnapshotError(
+            "The pytest process did not produce a coverage report. Check its output."
+        )
+    return completed.returncode, json.loads(response.read_text(encoding="utf-8"))
+
+
 def verify(
     repo: Path,
     base: str,
@@ -78,6 +142,7 @@ def verify(
     *,
     python: str = sys.executable,
     recommended: bool = False,
+    compare_base: bool = False,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
     repo = repo.resolve()
@@ -112,51 +177,68 @@ def verify(
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory)
-        request, response = scratch / "lines.json", scratch / "observed.json"
-        request.write_text(json.dumps(files), encoding="utf-8")
-        # On a CodeNib checkout the observer can itself be changed source.
-        # Trace events from its pytest callbacks belong to the runner, never
-        # to the file under test. A real import of the latter still counts.
-        probe = scratch / "probe.py"
-        shutil.copyfile(Path(__file__).with_name("_pytest_probe.py"), probe)
-        # Avoid stale bytecode and inherited coverage sessions. Leave the
-        # project's pytest output on stderr so stdout can hold one JSON result.
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(("COVERAGE_", "COV_CORE_"))
-        }
-        completed = subprocess.run(
-            [
-                python,
-                "-B",
-                "-X",
-                f"pycache_prefix={scratch / 'cache'}",
-                str(probe),
-                str(request),
-                str(response),
-                *pytest_args,
-            ],
-            cwd=repo,
-            stdout=sys.stderr,
-            env=env,
+        root = repo
+        if compare_base:
+            root, previous = scratch / "repo", scratch / "base"
+            prepare_pair(repo, commit, root, previous)
+            current_hash = python_digest(root)
+            previous_hash = python_digest(previous)
+            if _snapshot(repo, commit)[0] != digest:
+                return {**result, "status": "stale"}
+        exit_code, measured = _run_probe(
+            repo,
+            root,
+            scratch / "first",
+            python,
+            pytest_args,
+            files,
+            "current" if compare_base else "",
         )
-        result["pytest_exit_code"] = completed.returncode
+        result["pytest_exit_code"] = exit_code
+        entries = measured["files"]
+        if set(entries) != set(files):
+            raise SnapshotError("The coverage report is incomplete.")
+        if compare_base:
+            if (
+                python_digest(root) != current_hash
+                or python_digest(previous) != previous_hash
+            ):
+                return {**result, "status": "stale"}
+            if (
+                not exit_code
+                and measured["tests_run"]
+                and all("error" not in v for v in measured["files"].values())
+            ):
+                # Reuse the cwd but never the first run's working files
+                # or pytest cache. Only private disposable trees move.
+                root.rename(scratch / "finished")
+                previous.rename(root)
+                old_status, old = _run_probe(
+                    repo,
+                    root,
+                    scratch / "second",
+                    python,
+                    pytest_args,
+                    files,
+                    "base",
+                )
+                if python_digest(root) != previous_hash:
+                    return {**result, "status": "stale"}
+                result["comparison"] = {
+                    **compare_runs(measured, old, old_status),
+                    "current_python_sha256": current_hash,
+                    "base_python_sha256": previous_hash,
+                }
+            else:
+                measured.pop("run", None)
         if _snapshot(repo, commit)[0] != digest:
+            result.pop("comparison", None)
             return {**result, "status": "stale"}
-        if not response.is_file():
-            raise SnapshotError(
-                "The pytest process did not produce a coverage report. Check its output."
-            )
-        measured = json.loads(response.read_text(encoding="utf-8"))
-    entries = measured["files"]
-    if set(entries) != set(files):
-        raise SnapshotError("The coverage report is incomplete.")
     counts = {
         key: sum(len(entry.get(key, ())) for entry in entries.values())
         for key in ("tests_by_line", "outside_tests", "missing", "excluded")
     }
-    if completed.returncode:
+    if exit_code:
         status = "pytest_failed"
     elif not measured["tests_run"]:
         status = "no_tests"
@@ -209,4 +291,29 @@ def render_verification(result: dict) -> str:
                 )
             if len(gaps) > 5:
                 lines.append(f"  See --json for all {len(gaps)} suggestions.")
+    if "comparison" in result:
+        comparison = result["comparison"]
+        lines.append(
+            f"Same tests against base — {comparison['status']}. "
+            f"Base pytest exit {comparison['base_pytest_exit_code']}, "
+            f"{comparison['paired_with_execution']} tests with execution in both versions."
+        )
+        for test, paths in comparison["witnesses"].items():
+            line = comparison["assertion_lines"][test]
+            lines.append(
+                f"  {test} passed here and failed an assertion at line {line} "
+                f"on base ({', '.join(paths)})."
+            )
+        if comparison["selection_mismatch"]:
+            lines.append("  The test selection or executed IDs differed.")
+        for key in (
+            "collection_errors",
+            "fixture_errors",
+            "call_errors",
+            "unmatched_assertions",
+        ):
+            if comparison[key]:
+                lines.append(
+                    f"  {key.replace('_', ' ')} — {', '.join(comparison[key])}"
+                )
     return "\n".join(lines)

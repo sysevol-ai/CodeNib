@@ -24,6 +24,13 @@ Find the tests a change can reach, run them, and report what you ran.
    behind a changed condition). A suggestion disappearing alone proves
    nothing. Report the actual outcome and remaining gaps. Distinguish test
    execution from import-only activity and from a checked assertion.
+5. For a Python bug fix with a focused regression test, if both revisions
+   are trusted and a second run fits the budget, use
+   `codenib guard verify --base <revision> --compare-base --json -- -q <test-id>`.
+   Keep the project's marker filters. Inspect `comparison.witnesses` and
+   `assertion_lines`. Confirm the actual failed expectation on the base.
+   Report `both_passed` or `inconclusive` honestly. A collection error,
+   an unavailable API or a changed test selection cannot establish the fix.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

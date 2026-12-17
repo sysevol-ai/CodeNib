@@ -307,7 +307,7 @@ def test_incomplete_file_list_from_a_successful_probe_is_rejected(
     # with a valid JSON report for only one of two requested files.
     (tmp_path / "_pytest_probe.py").write_text(
         "import json, sys\nfrom pathlib import Path\n"
-        "files = json.loads(Path(sys.argv[1]).read_text())\n"
+        "files = json.loads(Path(sys.argv[1]).read_text())['files']\n"
         "assert set(files) == {'shop.py', 'stock.py'}\n"
         "Path(sys.argv[2]).write_text(json.dumps("
         "{'tests_run': 1, 'files': {'shop.py': {}}}))\n",

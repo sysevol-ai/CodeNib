@@ -116,6 +116,58 @@ def _branch_evidence(path, changed, unexecuted, hits, called):
     return sorted(gaps, key=lambda gap: gap["line"]), branch_tests
 
 
+class _Comparison:
+    """Retain phase and location information only for paired executions."""
+
+    def __init__(self):
+        self.selection = []
+        self.calls = []
+        self.file_tests = {}
+        self.failed = []
+        self.assertions = {}
+        self.collection_errors = []
+        self.fixture_errors = []
+        self.call_errors = {}
+
+    def pytest_collection_finish(self, session):
+        import pytest
+
+        root = Path.cwd()
+        for item in session.items:
+            path = Path(item.path).resolve()
+            if not path.is_relative_to(root):
+                raise pytest.UsageError("Use test targets relative to the repository.")
+            self.selection.append((item.nodeid, str(path.relative_to(root))))
+
+    def pytest_collectreport(self, report):
+        if report.failed:
+            self.collection_errors.append(report.nodeid)
+
+    def pytest_runtest_logreport(self, report):
+        if report.failed:
+            self.failed.append(report.nodeid)
+            if report.when != "call":
+                self.fixture_errors.append(report.nodeid)
+        if (
+            report.when == "call"
+            and not report.skipped
+            and not hasattr(report, "wasxfail")
+        ):
+            self.calls.append(report.nodeid)
+
+    def pytest_runtest_makereport(self, item, call):
+        error = call.excinfo
+        if call.when != "call" or error is None:
+            return
+        if (
+            error.errisinstance(AssertionError)
+            and Path(error.traceback[-1].path).resolve() == Path(item.path).resolve()
+        ):
+            self.assertions[item.nodeid] = error.traceback[-1].lineno + 1
+        else:
+            self.call_errors[item.nodeid] = error.typename
+
+
 def main() -> int:
     try:
         import coverage
@@ -128,7 +180,9 @@ def main() -> int:
         return 2
 
     request, response = map(Path, sys.argv[1:3])
-    files = json.loads(request.read_text(encoding="utf-8"))
+    spec = json.loads(request.read_text(encoding="utf-8"))
+    files = spec["files"]
+    side = spec["side"]
     source = {name: str(Path(name).resolve()) for name in files}
     cov = coverage.Coverage(
         data_file=None,
@@ -149,11 +203,23 @@ def main() -> int:
         def pytest_runtest_protocol(self, item):
             # Attribute setup, call and teardown. Leave imports and collection
             # in the empty context so they cannot stand in for a test.
-            cov.switch_context(item.nodeid)
+            cov.switch_context("fixture|" + item.nodeid if side else item.nodeid)
             try:
                 yield
             finally:
                 cov.switch_context("")
+
+        @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+        def pytest_runtest_call(self, item):
+            # Teardown can exercise production code after an assertion has
+            # already failed. Only the call phase supports version comparison.
+            if side:
+                cov.switch_context("call|" + item.nodeid)
+            try:
+                yield
+            finally:
+                if side:
+                    cov.switch_context("fixture|" + item.nodeid)
 
         def pytest_runtest_logreport(self, report):
             if report.when == "call" and not report.skipped:
@@ -161,15 +227,30 @@ def main() -> int:
             if report.failed:
                 failed.add(report.nodeid)
 
+    plugins = [Observe()]
+    if side:
+        comparison = _Comparison()
+        plugins.append(comparison)
     sys.path.insert(0, str(Path.cwd()))
     cov.start()
     try:
         status = pytest.main(
             ["-p", "no:pytest_cov", "-p", "no:pytest-cov", *sys.argv[3:]],
-            plugins=[Observe()],
+            plugins=plugins,
         )
     finally:
         cov.stop()
+    if side == "base":
+        for name, path in source.items():
+            hits = cov.get_data().contexts_by_lineno(path)
+            comparison.file_tests[name] = sorted(
+                {t[5:] for ids in hits.values() for t in ids if t.startswith("call|")}
+            )
+        response.write_text(
+            json.dumps({"run": vars(comparison)}),
+            encoding="utf-8",
+        )
+        return int(status)
     results = {}
     for name, path in source.items():
         try:
@@ -188,10 +269,17 @@ def main() -> int:
         changed = {starts.get(line, line) for line in files[name]}
         statements = set(statements)
         hits = defaultdict(set)
+        calls = set()
         for line, contexts in cov.get_data().contexts_by_lineno(path).items():
             start = starts.get(line, line)
             if start in statements:
+                if side:
+                    if start in changed:
+                        calls.update(t[5:] for t in contexts if t.startswith("call|"))
+                    contexts = [t.partition("|")[2] for t in contexts]
                 hits[start].update(contexts)
+        if side:
+            comparison.file_tests[name] = sorted(calls)
         unexecuted = set(unexecuted)
         tests = {}
         outside, missing = [], []
@@ -217,12 +305,14 @@ def main() -> int:
             "test_gaps": gaps,
             "branch_tests": branch_tests,
         }
-    response.write_text(
-        json.dumps(
-            {"tests_run": len(called), "failed_tests": sorted(failed), "files": results}
-        ),
-        encoding="utf-8",
-    )
+    result = {
+        "tests_run": len(called),
+        "failed_tests": sorted(failed),
+        "files": results,
+    }
+    if side:
+        result["run"] = vars(comparison)
+    response.write_text(json.dumps(result), encoding="utf-8")
     return int(status)
 
 

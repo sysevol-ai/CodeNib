@@ -184,9 +184,52 @@ before and after pytest. A mismatch discards the observations. These checks
 cannot detect a file changed and restored during the run. Use a single pytest
 process. Worker and subprocess activity is outside this measurement.
 
-A successful measurement returns 0. Add `--fail-uncovered` to return 1
+By default a successful measurement returns 0. Add `--fail-uncovered` to return 1
 if `missing` is nonempty. A failing pytest run keeps its exit code. Missing
 inputs, a stale report or a run without a measured test or statement return 2.
+
+### Does a test catch the old behavior?
+
+For a Python fix, run the same focused regression test against both
+implementations. Pick a base commit before the fix.
+
+```bash
+codenib guard verify --base main --compare-base --json -- -q tests/test_cart.py::test_negative_price
+```
+
+This option **executes code from both versions**. Use it only when you trust
+the checkout and the base. It makes two private copies with the current
+tests, fixtures, configuration and non-Python files. Only Python implementation
+files switch back to the base. Guard treats `conftest.py` and files recognized
+as tests as test inputs. It runs the current copy first. A failing current
+suite stops the comparison and keeps its pytest exit code.
+
+When `status` is `measured`, check `comparison.status` as well.
+
+| Result | Meaning | Exit |
+| --- | --- | --- |
+| `distinguished` | At least one test passed here and failed an assertion in the test file on the base. | 0 |
+| `both_passed` | Both suites passed and at least one test exercised the implementation in both runs. | 1 |
+| `inconclusive` | The comparison lacks matching execution or assertion evidence. | 2 |
+
+The first two results require matching selected and executed test IDs.
+During the test call itself, a test must execute a changed statement here
+and code in the same file on the base. Setup and teardown still count
+towards ordinary statement coverage. `comparison.witnesses` maps each
+distinguishing test to the files it exercised. Check `assertion_lines` for
+the 1-based location in the current test file. Other exceptions, unmatched
+assertions, collection and fixture failures are listed separately. Review
+those even when another test distinguishes the versions. A difference can
+also come from a flaky test or external state. Inspect the assertion before
+attributing it to the fix. With `--fail-uncovered`, uncovered changed
+statements still turn a successful comparison into exit 1.
+
+Use repository-relative targets. The copies contain regular Git-visible
+files, including untracked files that Git does not ignore. They omit Git
+metadata, submodule contents and ignored build products. Linked files are
+unsupported. The environment and external services are shared. Tests that
+need an installed copy, Git history or a subprocess may lack usable
+execution evidence. Allow space for both copies and time for two runs.
 
 ## Comment on pull requests
 

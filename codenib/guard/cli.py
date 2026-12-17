@@ -64,6 +64,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             targets,
             python=args.python,
             recommended=args.recommended,
+            compare_base=args.compare_base,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -72,6 +73,10 @@ def _run_verify(args: argparse.Namespace) -> int:
         return result["pytest_exit_code"]
     if result["status"] != "measured":
         return 2
+    if args.compare_base:
+        outcome = result["comparison"]["status"]
+        if outcome != "distinguished":
+            return 1 if outcome == "both_passed" else 2
     return int(args.fail_uncovered and bool(result["counts"]["missing"]))
 
 
@@ -265,6 +270,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="include Guard's changed Python files and reachable pytest tests",
     )
     verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--compare-base",
+        action="store_true",
+        help="run current tests on both Python implementations in private copies",
+    )
     verify.add_argument(
         "--fail-uncovered",
         action="store_true",
