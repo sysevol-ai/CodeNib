@@ -129,31 +129,30 @@ class GuardReport:
         return " && ".join(test_commands(files, CHANGED_TEST_FILES))
 
     def original_tests_command(self, limit: int = COMMAND_TESTS) -> str:
-        """Run the edited tests as they were at the base commit, then restore them.
+        """Replay original Python tests without checking out files in place."""
 
-        The edits are saved as a patch, the test files are checked out from the
-        base commit, and the patch is applied again whether or not the tests
-        pass. ``git stash`` is avoided: with nothing to stash, its ``pop`` would
-        restore an unrelated older stash.
-        """
-
-        # Checking a test file out at the base commit is written for pytest.
         ids = [
-            test
+            "./" + test
             for test in self.impact.edited_tests
             if test.split("::", 1)[0].endswith((".py", ".pyi"))
         ][:limit]
         if not ids:
             return ""
-        files = " ".join(
-            shlex.quote(f) for f in sorted({i.split("::", 1)[0] for i in ids})
-        )
-        tests = " ".join(shlex.quote(i) for i in ids)
-        base = self.base_commit
-        return (
-            f'p=$(mktemp) && git diff {base} -- {files} > "$p" && '
-            f"git checkout {base} -- {files} && python -m pytest {tests}; "
-            f'git apply "$p" && rm -f "$p"'
+        return shlex.join(
+            [
+                "python",
+                "-m",
+                "codenib",
+                "guard",
+                "original-tests",
+                "--base",
+                self.base_commit,
+                "--",
+                "python",
+                "-m",
+                "pytest",
+                *ids,
+            ]
         )
 
     def to_dict(self) -> Dict[str, object]:
@@ -390,8 +389,8 @@ def render_text(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
         edited = set(impact.edited_tests)
         if edited:
             lines.append(
-                f"Edited by this change ({len(edited)}): these tests now check the "
-                "changed behaviour. Run them as they were at the base commit:"
+                f"Edited by this change ({len(edited)}). Check the original assertions "
+                "on the base and current implementations."
             )
             lines.extend(f"  {test_id}" for test_id in impact.edited_tests[:shown])
             if len(edited) > shown:
@@ -447,21 +446,21 @@ def render_for_agent(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
         lines.append(
             f"{len(impact.tests)} tests reach the changed code within "
             f"{impact.depth} calls. {len(edited)} of them existed at commit "
-            f"{report.base_commit[:12]} and were edited by this change. An edited "
-            "test checks the changed behaviour rather than the behaviour it "
-            "protected, so its passing shows little. Run their original versions:"
+            f"{report.base_commit[:12]} and were edited by this change. "
+            "Check whether their original assertions still hold."
         )
         lines.extend(f"- {test_id}" for test_id in edited[:shown])
         if len(edited) > shown:
             lines.append(f"- and {len(edited) - shown} more")
         if report.original_tests_command():
             lines.append(
-                "Command that runs the original versions and then restores the "
-                f"edits: {report.original_tests_command()}"
+                "Run the base tests on both Python implementations in private copies:\n"
+                f"{report.original_tests_command()}"
             )
         lines.append(
-            "If one fails, the change alters behaviour that the test protected; "
-            "keep that only if the task asks for it."
+            "Check that the same tests ran and passed on the base. If an original "
+            "assertion fails only on current code, check whether the task requires "
+            "that change in behaviour."
         )
         if others:
             lines.append(

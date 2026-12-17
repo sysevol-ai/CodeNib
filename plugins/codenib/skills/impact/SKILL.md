@@ -14,7 +14,10 @@ Find the tests a change can reach, run them, and report what you ran.
    Preserve the project's test markers and execution limits. Use
    `--python PATH` for its interpreter. If the command is unavailable or the
    project uses a different runner, run the suggested tests with that runner.
-   For a rewritten test, also check the original assertion at the base revision.
+   For rewritten tests in a trusted project, also run the suggested
+   `codenib guard original-tests` command. Check that the same tests ran on
+   both versions and passed on the base. If an assertion fails only on the
+   patch, check whether the requested change requires that behavior.
 3. Check pytest failures first. Discard stale results. On a measured run,
    inspect each file's `test_gaps`. Read the branch and its `example_test` to
    see whether a realistic input can reach an important untested outcome.

@@ -44,11 +44,10 @@ them, and keeps working.
 - **Why.** Each test comes with its path, such as
   `test_checkout_total (tests/test_checkout.py:6) -> checkout (shop/checkout.py:5) -> Cart.__init__`.
   The location after each name is the line where it makes the next call.
-- **Edited tests.** An existing test whose own lines the change rewrote now
-  checks the new behaviour, so it passing shows little. The guard lists these
-  tests first, with a command that runs them as they were at the base commit
-  and then restores your edits. A test added next to an existing one does not
-  count as an edit of it.
+- **Edited tests.** A change can update both the implementation and its
+  expected result. Guard lists rewritten tests first. For Python, it suggests
+  a command to check the original assertions in two temporary copies.
+  Adding a new test beside an existing one leaves the existing one unedited.
 - **Tests in the current change.** When source changes alongside Python test
   files, the guard suggests a separate pytest command for the current files.
   This includes tests added to existing files and files the base graph has
@@ -187,6 +186,39 @@ process. Worker and subprocess activity is outside this measurement.
 By default a successful measurement returns 0. Add `--fail-uncovered` to return 1
 if `missing` is nonempty. A failing pytest run keeps its exit code. Missing
 inputs, a stale report or a run without a measured test or statement return 2.
+
+### Did an edited test hide a behavior change?
+
+Suppose a patch changes how prices are rounded and also updates the expected
+total in a test. Run the current test first. Then use the command from
+`guard check` to see what happens with the original expectation.
+
+```bash
+python -m pytest tests/test_cart.py::test_total
+codenib guard original-tests --base main -- python -m pytest tests/test_cart.py::test_total
+```
+
+Guard runs the command after `--` on the base commit first. If that succeeds,
+it repeats the command in a fresh copy with the current Python implementation.
+Both copies use the base tests, fixtures, `conftest.py`, configuration and
+non-Python files. The checkout and staging area stay in place. Guard also
+accepts a project's own test runner. Use repository-relative test paths and
+an interpreter on PATH or an absolute interpreter path.
+
+If the base command fails or Python inputs change during replay, Guard stops
+with exit 2. Otherwise it returns the second command's exit code. Check the
+runner output for matching executed tests, skips and collection failures.
+An exit code alone cannot establish what ran. If only the original assertion
+fails on the new code, check whether the task requires that behavior change.
+
+Use this only for **trusted code and test commands**. The copies share the
+environment and external services. They start from a Git archive without
+history, ignored dependencies or submodule contents. Guard checks archived
+Python files against Git and stops if one is missing, linked or rewritten.
+It overlays added, edited and deleted `.py` implementation files, including
+non-ignored untracked ones. Test classification uses filename and directory
+conventions. Inspect this scope for mixed-language patches and projects with
+unusual layouts. Hooks and pull request comments never run this command.
 
 ### Does a test catch the old behavior?
 

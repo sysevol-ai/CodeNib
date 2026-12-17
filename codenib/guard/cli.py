@@ -80,6 +80,18 @@ def _run_verify(args: argparse.Namespace) -> int:
     return int(args.fail_uncovered and bool(result["counts"]["missing"]))
 
 
+def _run_original_tests(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import run_original_tests
+
+    if args.runner[:1] != ["--"] or len(args.runner) < 2:
+        raise _error("Supply a test command after --, for example -- python -m pytest")
+    try:
+        return run_original_tests(_repo(args.repo), args.base, args.runner[1:])
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+
+
 def _run_prepare(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError, build_snapshot, resolve_commit
 
@@ -286,6 +298,20 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="pass pytest targets and options after -- (runs repository code)",
     )
     verify.set_defaults(handler=_run_verify)
+
+    original = commands.add_parser(
+        "original-tests",
+        help="run base tests on base and current Python code in private copies",
+        formatter_class=formatter,
+    )
+    original.add_argument("--repo", default=".", help="working tree to test")
+    original.add_argument("--base", default="HEAD", help="revision supplying the tests")
+    original.add_argument(
+        "runner",
+        nargs=argparse.REMAINDER,
+        help="pass a trusted test command after -- (runs code from both versions)",
+    )
+    original.set_defaults(handler=_run_original_tests)
 
     prepare = commands.add_parser(
         "prepare",

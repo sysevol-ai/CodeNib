@@ -10,6 +10,7 @@ import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -154,6 +155,26 @@ def test_agent_message_separates_edited_tests():
     assert report.pytest_command() == f"python -m pytest {OTHER}"
 
 
+def test_original_tests_command_quotes_paths_and_avoids_pytest_options():
+    report = _report(edited=True)
+    report.impact.edited_tests = [
+        "@opts.py::test_foo",
+        "-m.py::test_x",
+        "a; echo 'x'.py::test_y",
+        "test.js::test_z",
+    ]
+    argv = shlex.split(report.original_tests_command())
+    assert argv[3:8] == ["guard", "original-tests", "--base", report.base_commit, "--"]
+    assert argv[8:] == [
+        "python",
+        "-m",
+        "pytest",
+        "./@opts.py::test_foo",
+        "./-m.py::test_x",
+        "./a; echo 'x'.py::test_y",
+    ]
+
+
 def test_agent_message_is_unchanged_without_edited_tests():
     text = render_for_agent(_report(edited=False))
     assert "2 tests reach the changed code within 3 calls. Each line shows" in text
@@ -165,7 +186,7 @@ def test_findings_digest_counts_edited_tests():
     assert _report(edited=True).findings_sha256 != _report(False).findings_sha256
 
 
-def test_original_tests_command_runs_base_tests_and_restores_edits(git_repo, bash):
+def test_original_tests_command_runs_without_touching_staged_edits(git_repo, bash):
     base = git_repo.commit(
         {
             "shop.py": "VALUE = 1\n",
@@ -178,12 +199,19 @@ def test_original_tests_command_runs_base_tests_and_restores_edits(git_repo, bas
         "from shop import VALUE\n\n\ndef test_value():\n    assert VALUE == 2\n"
     )
     (git_repo.root / "shop.py").write_text("VALUE = 2\n")
+    (git_repo.root / "tests/test_shop.py").write_text(edited_test + "# staged only\n")
+    git_repo.git("add", "tests/test_shop.py")
     (git_repo.root / "tests/test_shop.py").write_text(edited_test)
+    index = git_repo.git("write-tree")
+    status = git_repo.git("status", "--porcelain")
     command = _report(edited=True, base=base).original_tests_command()
 
     env = {
         **os.environ,
         "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"],
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2])
+        + os.pathsep
+        + os.environ.get("PYTHONPATH", ""),
     }
     done = subprocess.run(
         [bash, "-c", command],
@@ -194,7 +222,9 @@ def test_original_tests_command_runs_base_tests_and_restores_edits(git_repo, bas
     )
     # The original assertion fails against the changed code...
     assert "1 failed" in done.stdout, done.stdout + done.stderr
-    # ...and the agent's edit is back afterwards.
+    assert (done.returncode, git_repo.git("write-tree") == index) == (1, True)
+    assert git_repo.git("status", "--porcelain") == status
+    assert "1 passed" in done.stdout
     assert (git_repo.root / "tests/test_shop.py").read_text() == edited_test
     assert (git_repo.root / "shop.py").read_text() == "VALUE = 2\n"
 

@@ -15,7 +15,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .compare import compare_runs, is_test_input, prepare_pair, python_digest
+from .compare import (
+    compare_runs,
+    is_test_input,
+    prepare_original_pair,
+    prepare_pair,
+    python_digest,
+)
 from .impact import added_lines
 from .snapshot import SnapshotError, git, resolve_commit
 
@@ -71,6 +77,58 @@ def _snapshot(repo: Path, commit: str) -> tuple[str, dict[str, list[int]], list[
     return digest, files, skipped
 
 
+def _private_environment(repo: Path, root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
+        env.pop(key, None)
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    env["PWD"] = str(root)
+    # A PYTHONPATH pointing at the original checkout can silently load
+    # the current implementation even when testing its predecessor.
+    search = [str(root)]
+    for part in env.get("PYTHONPATH", "").split(os.pathsep):
+        if part:
+            path = (repo / part).resolve()
+            if path.is_relative_to(repo):
+                path = root / path.relative_to(repo)
+            search.append(str(path))
+    env["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(search))
+    return env
+
+
+def run_original_tests(repo: Path, base: str, runner: list[str]) -> int:
+    """Run a trusted command twice. A failing control makes the replay inconclusive."""
+    repo = repo.resolve()
+    commit = resolve_commit(repo, base)
+    digest = _snapshot(repo, commit)[0]
+    with tempfile.TemporaryDirectory(prefix="guard-original-") as directory:
+        scratch = Path(directory).resolve()
+        root, current = scratch / "repo", scratch / "current"
+        prepare_original_pair(repo, commit, root, current)
+        old_hash, new_hash = python_digest(root), python_digest(current)
+        env = _private_environment(repo, root)
+
+        def check_inputs(expected: str) -> None:
+            if _snapshot(repo, commit)[0] != digest or python_digest(root) != expected:
+                raise SnapshotError("Python inputs changed during replay. Run again.")
+
+        check_inputs(old_hash)
+        print(f"Original tests on base {commit[:12]}", flush=True)
+        control = subprocess.run(runner, cwd=root, env=env)
+        if control.returncode:
+            raise SnapshotError(
+                f"Base command exited {control.returncode}. Current code was not tested."
+            )
+        check_inputs(old_hash)
+        root.rename(scratch / "finished")
+        current.rename(root)
+        check_inputs(new_hash)
+        print("Original tests on current Python implementation", flush=True)
+        result = subprocess.run(runner, cwd=root, env=env)
+        check_inputs(new_hash)
+        return result.returncode
+
+
 def _run_probe(
     repo: Path,
     root: Path,
@@ -90,29 +148,10 @@ def _run_probe(
     shutil.copyfile(Path(__file__).with_name("_pytest_probe.py"), probe)
     # Avoid stale bytecode and inherited coverage sessions. Leave the
     # project's pytest output on stderr so stdout can hold one JSON result.
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("COVERAGE_", "COV_CORE_"))
-    }
-    if side:
-        if os.path.dirname(python) and not os.path.isabs(python):
-            python = str(repo / python)
-        for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-            env.pop(key, None)
-        env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
-        env["PWD"] = str(root)
-        # A PYTHONPATH pointing at the original checkout can silently load
-        # the current implementation even when testing its predecessor.
-        search = []
-        for part in env.get("PYTHONPATH", "").split(os.pathsep):
-            if not part:
-                continue
-            path = (repo / part).resolve()
-            if path.is_relative_to(repo):
-                path = root / path.relative_to(repo)
-            search.append(str(path))
-        env["PYTHONPATH"] = os.pathsep.join(search)
+    env = _private_environment(repo, root) if side else os.environ
+    env = {k: v for k, v in env.items() if not k.startswith(("COVERAGE_", "COV_CORE_"))}
+    if side and os.path.dirname(python) and not os.path.isabs(python):
+        python = str(repo / python)
     completed = subprocess.run(
         [
             python,

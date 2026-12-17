@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -206,6 +207,9 @@ def test_guard_flags_an_edited_test_and_runs_its_original(
     env = {
         **os.environ,
         "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"],
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2])
+        + os.pathsep
+        + os.environ.get("PYTHONPATH", ""),
     }
     done = subprocess.run(
         [bash, "-c", report.original_tests_command()],
@@ -215,4 +219,5 @@ def test_guard_flags_an_edited_test_and_runs_its_original(
         text=True,
     )
     assert "1 failed" in done.stdout, done.stdout + done.stderr
+    assert "1 passed" in done.stdout and done.returncode == 1
     assert (git_repo.root / "tests/test_shop.py").read_text() == edited_tests

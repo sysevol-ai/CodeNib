@@ -2,21 +2,75 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Replay current tests against two Python implementations in private copies."""
+"""Replay one set of tests against two Python implementations in private copies."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import shutil
+import tarfile
 from pathlib import Path
 
 from ..utils import is_test_file
-from .snapshot import SnapshotError, git
+from .snapshot import SnapshotError, _extract, git
 
 
 def is_test_input(name: str) -> bool:
     return Path(name).name == "conftest.py" or is_test_file(name)
+
+
+def _python_blobs(repo: Path, commit: str):
+    for item in git(repo, "ls-tree", "-r", "-z", commit).split("\0")[:-1]:
+        header, name = item.split("\t", 1)
+        mode, kind, oid = header.split()
+        if name.endswith(".py") and kind == "blob":
+            if mode == "120000":
+                raise SnapshotError(f"Cannot compare linked Python input {name!r}")
+            yield name, (mode, oid)
+
+
+def _matches_blob(path: Path, oid: str) -> bool:
+    # Git hashes the blob header together with its payload.
+    raw = path.read_bytes()
+    digest = hashlib.new("sha1" if len(oid) == 40 else "sha256", usedforsecurity=False)
+    digest.update(f"blob {len(raw)}\0".encode())
+    digest.update(raw)
+    return digest.hexdigest() == oid
+
+
+def prepare_original_pair(
+    repo: Path, commit: str, previous: Path, current: Path
+) -> None:
+    """Start both runs from the base archive. Overlay only Python implementation edits."""
+    previous.mkdir()
+    try:
+        _extract(repo, commit, previous)
+    except tarfile.TarError as exc:
+        raise SnapshotError(f"Cannot extract the base archive: {exc}") from exc
+    # export-ignore and export-subst can silently omit or rewrite tests.
+    for name, (_, oid) in _python_blobs(repo, commit):
+        path = previous / name
+        if not path.is_file() or not _matches_blob(path, oid):
+            raise SnapshotError(f"Base archive does not reproduce {name!r}")
+    shutil.copytree(previous, current, symlinks=True)
+    # Expand renames into deletion and addition, including moves between
+    # implementation and test directories. Keep base fixtures and config.
+    changed = git(
+        repo, "diff", "--name-only", "--no-renames", "-z", commit, "--", "*.py"
+    )
+    new = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py")
+    for name in sorted(set((changed + new).split("\0")[:-1])):
+        if is_test_input(name):
+            continue
+        source, target = repo / name, current / name
+        if source.resolve() != source or target.resolve() != target:
+            raise SnapshotError(f"Cannot replay linked Python input {name!r}")
+        if source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        else:
+            target.unlink(missing_ok=True)
 
 
 def prepare_pair(repo: Path, commit: str, current: Path, previous: Path) -> None:
@@ -26,14 +80,11 @@ def prepare_pair(repo: Path, commit: str, current: Path, previous: Path) -> None
     fixtures and non-Python inputs must have the same bytes on both sides.
     Submodule directories are outside the parent repository's file list.
     """
-    base = {}
-    for item in git(repo, "ls-tree", "-r", "-z", commit).split("\0")[:-1]:
-        header, name = item.split("\t", 1)
-        mode, kind, oid = header.split()
-        if name.endswith(".py") and not is_test_input(name) and kind == "blob":
-            if mode == "120000":
-                raise SnapshotError(f"Cannot compare linked Python input {name!r}")
-            base[name] = (mode, oid)
+    base = {
+        name: blob
+        for name, blob in _python_blobs(repo, commit)
+        if not is_test_input(name)
+    }
     current.mkdir()
     previous.mkdir()
     visible = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
@@ -51,15 +102,10 @@ def prepare_pair(repo: Path, commit: str, current: Path, previous: Path) -> None
                 continue
             mode, oid = base[name]
             # Reuse identical bytes without starting one Git process per
-            # unchanged file. Git object IDs include the blob header.
-            raw = target.read_bytes()
-            algorithm = "sha1" if len(oid) == 40 else "sha256"
-            digest = hashlib.new(algorithm, usedforsecurity=False)
-            digest.update(f"blob {len(raw)}\0".encode())
-            digest.update(raw)
-            if digest.hexdigest() != oid or bool(target.stat().st_mode & 0o111) != (
-                mode == "100755"
-            ):
+            # unchanged file.
+            if not _matches_blob(target, oid) or bool(
+                target.stat().st_mode & 0o111
+            ) != (mode == "100755"):
                 continue
             del base[name]
         dest = previous / name

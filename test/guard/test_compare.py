@@ -266,3 +266,114 @@ def test_unrelated_product_assertion_is_an_error_not_a_test_assertion(
     assert result["comparison"]["call_errors"] == {
         "test_shop.py::test_bad": "AssertionError"
     }
+
+
+def test_original_runner_keeps_base_inputs_and_isolates_side_effects(
+    git_repo, monkeypatch, capfd
+):
+    root = git_repo.root
+    base = git_repo.commit(
+        {
+            "shop.py": "value = 1\n",
+            "old.py": "old = True\n",
+            "tests/helper.py": "base fixture\n",
+            "conftest.py": "base config\n",
+            "pytest.ini": "[pytest]\n",
+            "tests/test_old.py": (
+                "import os, sys, shop\nfrom pathlib import Path\n"
+                "assert Path(shop.__file__).resolve().parent == Path.cwd()\n"
+                "assert os.environ['PWD'] == str(Path.cwd())\n"
+                "assert sys.argv[1:] == ['one; two']\n"
+                "assert not Path('.git').exists() and not Path('scratch').exists()\n"
+                "assert Path('pytest.ini').read_text() == '[pytest]\\n'\n"
+                "assert Path('conftest.py').read_text() == 'base config\\n'\n"
+                "assert Path('tests/helper.py').read_text() == 'base fixture\\n'\n"
+                "assert not Path('test_new.py').exists()\n"
+                "assert Path('old.py').exists() == (shop.value == 1)\n"
+                "assert Path('new.py').exists() == (shop.value == 2)\n"
+                "Path('scratch').touch()\nprint('shop value', shop.value)\n"
+                "sys.exit(7 if shop.value == 2 else 0)\n"
+            ),
+        }
+    )
+    git_repo.commit({"shop.py": "value = 2\n", "conftest.py": "changed\n"})
+    (root / "tests/test_old.py").unlink()
+    (root / "tests/helper.py").write_text("changed\n")
+    (root / "old.py").unlink()
+    (root / "pytest.ini").write_text("changed\n")
+    (root / "test_new.py").touch()
+    (root / "new.py").touch()
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    code = run(
+        [
+            "guard",
+            "original-tests",
+            "--repo",
+            str(root),
+            "--base",
+            base,
+            "--",
+            sys.executable,
+            "tests/test_old.py",
+            "one; two",
+        ]
+    )
+    out, err = capfd.readouterr()
+    assert code == 7, out + err
+    assert "shop value 1" in out and "shop value 2" in out
+    assert not (root / "tests/test_old.py").exists()
+    assert not (root / "scratch").exists()
+
+
+def test_original_runner_stops_on_failed_control(shop, capfd):
+    args = ["guard", "original-tests", "--repo", str(shop)]
+    assert run(args) == 2
+    assert "after --" in capfd.readouterr().err
+    assert run([*args, "--", sys.executable, "-c", "raise SystemExit(5)"]) == 2
+    out, err = capfd.readouterr()
+    assert "Base command exited 5" in err
+    assert "on current" not in out
+
+
+def test_original_runner_rejects_mutated_private_source(shop, capfd):
+    args = [
+        "guard",
+        "original-tests",
+        "--repo",
+        str(shop),
+        "--",
+        sys.executable,
+        "-c",
+        "open('shop.py', 'w').close()",
+    ]
+    assert run(args) == 2
+    out, err = capfd.readouterr()
+    assert "inputs changed" in err and "on current" not in out
+    assert (shop / "shop.py").read_text() == "def price(n): return max(n, 0)\n"
+
+
+def test_original_runner_rejects_missing_archived_tests(git_repo, capfd):
+    git_repo.commit(
+        {
+            ".gitattributes": "tests/** export-ignore\n",
+            "tests/test_hidden.py": "def test_hidden(): pass\n",
+        }
+    )
+    assert (
+        run(
+            [
+                "guard",
+                "original-tests",
+                "--repo",
+                str(git_repo.root),
+                "--",
+                sys.executable,
+                "-c",
+                "print('running')",
+            ]
+        )
+        == 2
+    )
+    out, err = capfd.readouterr()
+    assert "running" not in out
+    assert "does not reproduce 'tests/test_hidden.py'" in err
