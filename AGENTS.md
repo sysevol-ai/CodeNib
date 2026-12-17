@@ -344,6 +344,9 @@ ones for the README.
   Count only the selected cumulative trial. A change in the failed assertion
   is still a failure. Preserve the original verdict and run wider tests,
   including current feature tests that a whole-file revert could break.
+  Use `guard check-diagnosis --report <file> --changed-tests -- -q <tests>`
+  for a selected trial and edited pytest files. Pass the original targets
+  and marker filters again. Check the current feature tests actually ran.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

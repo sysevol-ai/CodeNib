@@ -69,8 +69,13 @@ Find the tests a change can reach, run them, and report what you ran.
    pytest runs. Keep the original verdict. Read `diagnosis.selected` as a
    one-based trial index when present. Report the cumulative `files` and
    `remaining` failures. A shifted assertion is unresolved. Check each
-   whole-file restoration for lost features. Run current feature tests on
-   the proposed fix, since diagnosis used only the base tests.
+   whole-file restoration for lost features. Save the JSON outside the
+   checkout. For a selected trial, include the original targets and new
+   behavior in `codenib guard check-diagnosis --report <file> --json -- -q <tests>`.
+   Add `--changed-tests` before `--` to include edited pytest files. Keep
+   marker filters and budget up to four more runs. Check `added_tests`,
+   `lost` and `remaining`. Only `passed` confirms the selected copy on
+   those tests. Verify the actual change separately.
 4. Run the focused tests again. With the same source, look for the test ID at
    the suggested line in `tests_by_line` or `branch_tests` (unchanged code
    behind a changed condition). A suggestion disappearing alone proves

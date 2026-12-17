@@ -646,6 +646,52 @@ checkout and its failing exit status intact.
   can erase a new API while every base test passes. Run the current tests
   for the feature as well as wider regression tests on the actual fix.
 
+### Will a diagnosis keep the new feature?
+
+A candidate can restore a cart total by removing the new discount API.
+Use `check-diagnosis` to try that exact candidate with your current
+tests before editing the checkout. Include tests for the new behavior.
+
+Save the diagnosis outside the checkout. In this example the original
+cart tests exist on the base, and the patch adds a discount test file.
+
+```bash
+codenib guard verify --base main --diagnose 2 --json -- -q tests/test_cart.py > ../diagnosis.json
+```
+
+The first command retains the failing exit status of the checkout.
+Inspect `diagnosis.selected` and continue only if it names a trial.
+
+```bash
+codenib guard check-diagnosis --report ../diagnosis.json --changed-tests --json -- -q tests/test_cart.py
+```
+
+Pass the original test targets and the project's marker filters again.
+The checker never executes arguments from the saved report. With
+`--changed-tests`, it adds current edited and new pytest files. Each
+of those files must contribute a test call. Alternatively, name the
+additional tests explicitly after `--`. Include every original test
+and at least one additional test. Filters can still omit individual
+cases, so check `added_tests` for the behavior you intend to protect.
+
+Guard rebuilds the selected trial from local Python files and Git hunks,
+then checks its source digest against the original report with base tests.
+Both implementations run with the current tests and configuration in
+fresh copies. Budget up to four pytest runs on trusted code. External
+services and environment variables remain shared.
+
+- Exit 0 means `passed`. The current version reproduced the original
+  outcomes and the selected copy passed the wider tests twice. Review
+  `recovered` and `files` before making the actual change.
+- Exit 1 means `regression` or `failed`. Tests in `lost` used to pass.
+  Those in `remaining` failed on both versions.
+- Exit 2 means the check could not confirm the result. Look for changed
+  inputs, missing calls, collection errors, unstable results or missing
+  execution of the files that supported the diagnosis.
+
+The checker never applies a fix or changes the original verdict. Rerun
+the diagnosis after editing Python files, including tests.
+
 ### Which edit changed the result?
 
 When a test reaches several edits in one file, add `--isolate N` to either

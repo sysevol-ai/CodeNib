@@ -189,12 +189,25 @@ def committed_python_digest(repo: Path, commit: str) -> str:
     return digest.hexdigest()
 
 
-def python_digest(root: Path) -> str:
+def python_digest(root: Path, *, tests_from: Path | None = None) -> str:
+    """Hash relative paths and bytes, optionally pairing code with pinned tests."""
+
+    def sources():
+        for path in root.rglob("*.py"):
+            name = path.relative_to(root)
+            if tests_from is None or not is_test_input(name.as_posix()):
+                yield name, path
+        if tests_from is not None:
+            for path in tests_from.rglob("*.py"):
+                name = path.relative_to(tests_from)
+                if is_test_input(name.as_posix()):
+                    yield name, path
+
     digest = hashlib.sha256()
-    for path in sorted(root.rglob("*.py")):
+    for name, path in sorted(sources()):
         if path.is_symlink() or not path.is_file():
             raise SnapshotError("Python inputs must be regular files")
-        digest.update(os.fsencode(path.relative_to(root)) + b"\0")
+        digest.update(os.fsencode(name) + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
