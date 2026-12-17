@@ -18,6 +18,7 @@ from functools import partial
 from pathlib import Path
 
 from .compare import (
+    changed_non_python_files,
     changed_python_files,
     committed_python_digest,
     compare_runs,
@@ -532,6 +533,13 @@ def verify(
     }
     if check_regressions:
         result["test_inputs"] = "base"
+    if paired:
+        fixed = changed_non_python_files(repo, commit)
+        if fixed:
+            result["fixed_non_python"] = {
+                "version": "base" if check_regressions else "current",
+                "paths": fixed,
+            }
     if rewritten:
         result["rewritten_tests"] = targets
     if selection is not None:
@@ -693,6 +701,18 @@ def render_verification(result: dict) -> str:
     lines = [f"Guard verification at {result['base_commit'][:12]} — {result['status']}"]
     if result.get("test_inputs") == "base":
         lines.append("Using the tests and configuration from the base commit.")
+    if fixed := result.get("fixed_non_python"):
+        paths = fixed["paths"]
+        lines.append(
+            f"Non-Python changes held at {fixed['version']} in both runs "
+            f"({len(paths)}) — " + ", ".join(repr(p) for p in paths[:5])
+        )
+        if len(paths) > 5:
+            lines.append("See fixed_non_python.paths in --json for the full list.")
+        lines.append(
+            "If these files affect the test, rebuild any native dependencies "
+            "and check the complete change before attributing a failure."
+        )
     if "rewritten_tests" in result:
         lines.append(
             f"Selected {len(result['rewritten_tests'])} rewritten base tests. "

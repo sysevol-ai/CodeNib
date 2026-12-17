@@ -75,6 +75,65 @@ def test_compare_uses_identical_live_tests_and_a_real_assertion(shop, capfd):
     assert (shop / "shop.py").read_text() == "def price(n): return max(n, 0)\n"
 
 
+def test_non_python_preview_limits_and_escapes_paths():
+    names = ["config\nlocal"] + [f"data{i}" for i in range(5)]
+    output = render_verification(
+        {
+            "base_commit": "123456789abc",
+            "status": "pytest_failed",
+            "fixed_non_python": {"version": "base", "paths": names},
+        }
+    )
+    assert "config\\nlocal" in output and "config\nlocal" not in output
+    assert "data3" in output and "data4" not in output
+    assert "fixed_non_python.paths" in output
+
+
+@pytest.mark.parametrize("side", ["base", "current"])
+def test_paired_result_identifies_non_python_edits_held_fixed(
+    git_repo, monkeypatch, side
+):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    root = git_repo.root
+    before = git_repo.commit(
+        {
+            "api.py": "def abi(): return 3\n",
+            "core/abi.h": "#define ABI 3\n",
+            "old.cfg": "remove\n",
+            ".gitignore": "*.private\n",
+            "test_version.py": (
+                "from pathlib import Path\nfrom api import abi\n"
+                "def test_compatible():\n"
+                "    assert abi() == int(Path('core/abi.h').read_text().split()[-1])\n"
+            ),
+        }
+    )
+    (root / "api.py").write_text("def abi(): return 4\n")
+    (root / "core/abi.h").write_text("#define ABI 4\n")
+    git_repo.git("add", "core/abi.h")
+    (root / "old.cfg").unlink()
+    (root / "new data.cfg").write_text("untracked\n")
+    (root / "key.private").write_text("ignored\n")
+    result = verify(
+        root,
+        before,
+        ["-q", "test_version.py"],
+        check_regressions=side == "base",
+        compare_base=side == "current",
+    )
+    expected = "new_failure" if side == "base" else "distinguished"
+    assert result["comparison"]["status"] == expected
+    assert result["fixed_non_python"] == {
+        "version": side,
+        "paths": ["core/abi.h", "new data.cfg", "old.cfg"],
+    }
+    output = render_verification(result)
+    assert "core/abi.h" in output and "key.private" not in output
+    assert f"held at {side}" in output
+    assert "complete change" in output
+
+
 @pytest.mark.parametrize(
     "source,test,reason",
     [

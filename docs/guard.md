@@ -401,6 +401,20 @@ Run the appropriate wider tier before landing a change.
 
 Read `comparison.status` alongside the current pytest result.
 
+When a patch also changes a compiled extension or a configuration file,
+check which version the two runs share. For example, new Python code
+paired with the old C++ library can fail even when both complete versions
+work. Rebuild each version with its matching dependencies to check the
+complete change.
+
+The optional `fixed_non_python.paths` field lists Git-visible changes
+outside Python when the comparison starts, including untracked files.
+Both runs keep these paths at the version named in
+`fixed_non_python.version`. This is `base` for `--check-regressions` and
+`current` for `--compare-base`. The list describes the scope of the
+comparison. It cannot tell which files the test read or which ignored
+build products the interpreter loaded.
+
 | Result | Evidence |
 | --- | --- |
 | `new_failure` | A test passed on the base and failed an assertion in its test file on the current implementation. |

@@ -45,13 +45,22 @@ def _matches_blob(path: Path, oid: str) -> bool:
     return digest.hexdigest() == oid
 
 
+def _changed_files(repo: Path, commit: str, pattern: str) -> set[str]:
+    changed = git(
+        repo, "diff", "--name-only", "--no-renames", "-z", commit, "--", pattern
+    )
+    new = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", pattern)
+    return set((changed + new).split("\0")[:-1])
+
+
 def changed_python_files(repo: Path, commit: str) -> set[str]:
     """Include both paths of a rename so a moved test cannot appear untouched."""
-    changed = git(
-        repo, "diff", "--name-only", "--no-renames", "-z", commit, "--", "*.py"
-    )
-    new = git(repo, "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py")
-    return set((changed + new).split("\0")[:-1])
+    return _changed_files(repo, commit, "*.py")
+
+
+def changed_non_python_files(repo: Path, commit: str) -> list[str]:
+    """Inventory Git-visible edits that a Python pair does not vary."""
+    return sorted(_changed_files(repo, commit, ":(exclude)*.py"))
 
 
 def prepare_base(repo: Path, commit: str, previous: Path) -> None:

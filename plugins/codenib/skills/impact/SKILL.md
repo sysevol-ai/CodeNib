@@ -48,7 +48,10 @@ Find the tests a change can reach, run them, and report what you ran.
    `codenib guard verify --base <revision> --check-regressions --json -- -q <test-id>`.
    Use the base test ID and the project's marker filters. Check
    `comparison.witnesses`, `new_errors` and `failed_on_both` before attributing
-   a failure to the change. For a pure deletion, use this paired check
+   a failure to the change. If `fixed_non_python` lists related changes,
+   both runs held them at the reported version. Verify the complete
+   revisions with matching dependencies before blaming the patch.
+   For a pure deletion, use this paired check
    even when ordinary verification reports `no_changed_source`. Look up
    `comparison.deletion_hits` in the base source. Check the actual assertion
    before treating a hit as a regression. Use `comparison.error_locations`
