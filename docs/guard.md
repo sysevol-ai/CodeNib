@@ -826,8 +826,8 @@ and at least one additional test. Filters can still omit individual
 cases, so check `added_tests` for the behavior you intend to protect.
 
 If you write a feature test **after** the diagnosis, you can still check
-the selected change without repeating the search. Use a separate pytest
-file that was new or first edited after the diagnosis. Keep the original
+the selected change without repeating the search. Use a pytest file
+that was new or first edited after the diagnosis. Keep the original
 targets after `--` and name each new check explicitly.
 
 ```bash
@@ -838,10 +838,31 @@ codenib guard check-diagnosis --report ../diagnosis.json \
 Use `--add-test` once per exact test ID, including the parameter suffix
 when applicable. Every requested ID must run. A filtered test leaves the
 check incomplete. The original diagnosis must still match when the named
-files are set aside. If you changed production code, a file containing an
-original test, or a file already edited at diagnosis time, rerun
-`verify --diagnose`. Use `--changed-tests` separately for the files
-already edited when you made the diagnosis.
+files are set aside. If you changed production code or a file already
+edited at diagnosis time, rerun `verify --diagnose`. Use `--changed-tests`
+separately for files already edited when you made the diagnosis.
+
+You can also add a test next to the failing test in the same module.
+For example, keep `test_total` intact and add a separate `test_discount`.
+Use a plain top-level test function or insert complete statements into
+another existing top-level test. Keep imports for new checks inside the
+function. Changes to the original test, module setup or shared helpers
+require a new diagnosis.
+
+```bash
+codenib guard check-diagnosis --report ../diagnosis.json \
+  --add-test tests/test_cart.py::test_discount --json -- -q tests/test_cart.py::test_total
+```
+
+For these same-file additions, Guard checks that removing the inserted
+lines reproduces the original bytes and that removing the new statements
+restores the original syntax tree. `aligned_failures` shows where an
+unchanged test failure moved. Each run records `added_hits` for each
+requested test ID in the shared file. A passing case must reach a new
+statement during its own call. A passing candidate must also reach every
+added statement observed on the working version. `missing_additions`
+means a passing test skipped required lines. This check cannot tell
+whether the assertions cover everything the feature should do.
 
 Guard rebuilds the selected trial from local Python files and Git hunks,
 then checks its source digest against the original report with base tests.
@@ -860,9 +881,10 @@ services and environment variables remain shared.
 
 A test edit can move an assertion or exception to another line, even
 after a fresh diagnosis with the base tests. For `changed_focus`, inspect
-`failure_lines` when present and compare both locations. Keep a new
-acceptance test in a separate file to preserve the original failure site.
-The checker leaves your working tree and the original verdict intact.
+`failure_lines` when present and compare both locations. If you need to
+change shared setup or a test class, a separate acceptance module can
+keep the original failure site intact. The checker leaves your working
+tree and the original verdict intact.
 
 ### Can a smaller change keep both behaviors?
 

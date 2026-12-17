@@ -29,6 +29,7 @@ from .observations import valid_node
 from .reduce import implementation_changes, overlay
 from .refine import edits, proposals, trace_lines
 from .snapshot import SnapshotError, resolve_commit
+from .supplemental import added_hits, align_tests, check_hits
 from .verify import (
     _current_receipt,
     _current_targets,
@@ -237,14 +238,11 @@ def _refine(result, trial, parts, before, calls, candidate, rerun, current):
             break
 
 
-def _supplemental_files(repo, commit, focus, tests):
+def _supplemental_files(repo, commit, tests):
     """Permit new acceptance tests without replacing the original observations."""
     if not all(valid_node(t) for t in tests) or len(set(tests)) != len(tests):
         raise SnapshotError("Use distinct relative file.py::test IDs with --add-test.")
     paths = {t.partition("::")[0] for t in tests}
-    original = {t.partition("::")[0] for t in focus}
-    if paths & original:
-        raise SnapshotError("An original test file changed. Run verify again.")
     if not paths.issubset(_edited_tests(repo, commit)):
         raise SnapshotError("--add-test requires a new or edited pytest file.")
     return sorted(paths)
@@ -279,7 +277,7 @@ def check_diagnosis(
     if add_tests:
         if changed_tests:
             raise SnapshotError("Use --add-test separately from --changed-tests.")
-        edited = _supplemental_files(repo, commit, focus, add_tests)
+        edited = _supplemental_files(repo, commit, add_tests)
         # Only the original report comparison omits these files. The full
         # snapshot and both replay digests bind the new tests during the run.
         original = _snapshot(repo, commit, omit_tests=tuple(edited))[0]
@@ -319,6 +317,7 @@ def check_diagnosis(
         paths = _reconstruct(candidate, current, diff, trial["files"])
         if python_digest(candidate, tests_from=pinned) != expected:
             raise SnapshotError("Selected Python inputs differ from the diagnosis.")
+        aligned, additions = align_tests(pinned, current, diff, focus, add_tests)
         if pinned is not None:
             shutil.rmtree(pinned)
         hashes = python_digest(current), python_digest(candidate)
@@ -339,6 +338,15 @@ def check_diagnosis(
         if add_tests:
             result.update(add_tests=list(add_tests), diagnosis_snapshot_sha256=original)
 
+        if aligned:
+            result["aligned_failures"] = aligned
+            focus = dict(focus)
+            for test, site in aligned.items():
+                focus[test] = [*focus[test][:-1], site["current"]]
+        added_lines = {}
+        for node, positions in additions.items():
+            added_lines.setdefault(node.partition("::")[0], set()).update(positions)
+
         parts = list(edits(diff, trial["files"])) if refine else []
         if refine:
             result["refinement"] = dict(
@@ -354,8 +362,11 @@ def check_diagnosis(
         def pair(record, seed, stage, **kwargs):
             lines = trace_lines(parts, stage) if parts and stage != "refined" else {}
 
+            lines.update({path: sorted(ids) for path, ids in added_lines.items()})
+            observed = []
+
             def replay(root, _index):
-                return _run_probe(
+                code, data = _run_probe(
                     repo,
                     root,
                     scratch / f"probe-{next(indices)}",
@@ -363,8 +374,11 @@ def check_diagnosis(
                     pytest_args,
                     lines,
                     side="trial",
-                    counterpart=tuple(sorted(paths)),
+                    counterpart=tuple(sorted(paths | added_lines.keys())),
                 )
+                if additions:
+                    observed.append(added_hits(data["run"], additions))
+                return code, data
 
             outcome = _repeat(
                 record, scratch / "repo", seed, seed, replay, stage, **kwargs
@@ -380,6 +394,9 @@ def check_diagnosis(
                 if run["stage"] == stage
             ):
                 raise SnapshotError("Python inputs changed while copying a trial.")
+            if additions:
+                baseline = {} if stage == "current" else result["runs"][0]["added_hits"]
+                return check_hits(record, outcome, observed, baseline)
             return outcome
 
         def repeat(stage, **kwargs):
@@ -424,6 +441,11 @@ def render_diagnosis_check(result: dict) -> str:
     ]
     for test in result.get("add_tests", ()):
         lines.append(f"  Requested after diagnosis — {test}")
+    for test, positions in result.get("aligned_failures", {}).items():
+        lines.append(
+            f"  {test} — unchanged test moved from line {positions['diagnosis']} "
+            f"to line {positions['current']}."
+        )
     for test, positions in result.get("failure_lines", {}).items():
         lines.append(
             f"  {test} failed at line {positions['current']} "
@@ -436,6 +458,7 @@ def render_diagnosis_check(result: dict) -> str:
     for key in (
         "not_run",
         "missing_focus",
+        "missing_additions",
         "recovered",
         "lost",
         "remaining",

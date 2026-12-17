@@ -668,3 +668,209 @@ def test_later_tests_cannot_hide_stale_evidence(git_repo, monkeypatch):
     git_repo.git("restore", "cost.py")
     (root / "test_feature.py").write_text("def test_currency(): pass\n")
     refused(node)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_add_neighbor_before_original_failure(git_repo, capfd, mixed):
+    path = _shop(git_repo, mixed=mixed)
+    root = git_repo.root
+    source = root / "test_old.py"
+    original = source.read_text()
+    node = "test_old.py::test_name"
+    focus = "test_old.py::test_total"
+    source.write_text(
+        original.replace(
+            "def test_total",
+            "def test_name():\n    from cost import name\n"
+            "    assert name() == 'new'\n\ndef test_total",
+        )
+    )
+    before = source.read_bytes(), path.read_bytes()
+    capfd.readouterr()
+    code = run(
+        [
+            "guard",
+            "check-diagnosis",
+            "--repo",
+            str(root),
+            "--report",
+            str(path),
+            "--add-test",
+            node,
+            "--json",
+            "--",
+            "-q",
+            "test_old.py" if mixed else focus,
+        ]
+    )
+    out = capfd.readouterr()
+    assert code == (0 if mixed else 1), out.err
+    result = json.loads(out.out)
+    assert result["status"] == ("passed" if mixed else "regression")
+    assert result["lost"] == ([] if mixed else [node])
+    assert result["recovered"] == [focus]
+    assert result["aligned_failures"] == {focus: {"diagnosis": 2, "current": 6}}
+    assert len(result["runs"]) == 4
+    assert all(r["added_hits"][node] == [3, 4] for r in result["runs"])
+    assert "line 2" in render_diagnosis_check(result)
+    assert (source.read_bytes(), path.read_bytes()) == before
+
+
+@pytest.fixture
+def neighboring_cases(git_repo):
+    git_repo.commit(
+        {
+            "cost.py": (
+                "def rate(): return 1\n\n"
+                "def total(): return rate()+1\n\n"
+                "def name(): return 'old'\n"
+            ),
+            "test_shop.py": (
+                "import pytest\n"
+                "from cost import name, total\n"
+                "@pytest.mark.parametrize('case', ['check', 'early'])\n"
+                "def test_feature(case):\n"
+                "    if case == 'early' or total() == 2:\n"
+                "        return\n"
+                "    assert name()\n\n"
+                "def test_total():\n"
+                "    if total() != 2:\n"
+                "        raise RuntimeError()\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    source = root / "cost.py"
+    source.write_text(
+        source.read_text().replace("return 1", "return 2").replace("'old'", "'new'")
+    )
+    focus = "test_shop.py::test_total"
+    r = verify(root, "HEAD", ["-q", focus], diagnose=1)
+    assert r["diagnosis"]["status"] == "matched"
+    path = root.parent / "diagnosis.json"
+    path.write_text(json.dumps(r))
+    tests = root / "test_shop.py"
+    tests.write_text(
+        tests.read_text().replace(
+            "    assert name()\n", "    assert name()\n    assert name() == 'new'\n"
+        )
+    )
+    return root, path, tests, focus
+
+
+def test_case_must_execute_its_own_inserted_statement(neighboring_cases):
+    root, path, _, focus = neighboring_cases
+    test = "test_shop.py::test_feature"
+    early = test + "[early]"
+    normal = test + "[check]"
+    partial = check_diagnosis(
+        root, path, ["-q", focus, "-k", "not early"], add_tests=(early, normal)
+    )
+    assert partial["status"] == "incomplete"
+    assert partial["not_run"] == [early]
+    r = check_diagnosis(root, path, ["-q", focus], add_tests=(early, normal))
+    assert r["status"] == "missing_additions"
+    assert r["missing_additions"] == [early]
+    assert len(r["runs"]) == 2
+    assert r["runs"][0]["added_hits"] == {normal: [8], early: []}
+    r = check_diagnosis(root, path, ["-q", focus], add_tests=(normal,))
+    assert r["aligned_failures"] == {focus: {"diagnosis": 11, "current": 12}}
+    assert r["status"] == "missing_additions"
+    assert r["missing_additions"] == [normal]
+    assert len(r["runs"]) == 4
+    assert r["runs"][-1]["outcomes"][normal] == ("pass",)
+    assert r["runs"][-1]["added_hits"] == {normal: []}
+
+
+def test_shared_file_alignment_requires_unchanged_focus_and_context(
+    neighboring_cases, monkeypatch
+):
+    root, path, source, focus = neighboring_cases
+    node = "test_shop.py::test_feature[check]"
+
+    def stopped(*args, **kwargs):
+        pytest.fail("Unverified changes reached pytest")
+
+    monkeypatch.setattr("codenib.guard.check_diagnosis._run_probe", stopped)
+    current = source.read_text()
+    for changed, target in [
+        (current, focus),
+        (current.replace("total() != 2", "total() != 3"), node),
+        (current.replace("    if total()", "    assert name()\n    if total()"), node),
+        ("import os\n" + current, node),
+        (current + "\ndef test_feature(case): pass\n", node),
+        (current.replace("    assert name()\n", "    assert name() or True\n"), node),
+        (
+            current.replace("def test_feature", "@pytest.mark.skip\ndef test_feature"),
+            node,
+        ),
+        (current + "\ndef test_new(x=total()): pass\n", "test_shop.py::test_new"),
+        (current + "\ndef test_new(", node),
+    ]:
+        source.write_text(changed)
+        with pytest.raises(SnapshotError):
+            check_diagnosis(root, path, ["-q", focus], add_tests=(target,))
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_added_setup_cannot_hide_bypassed_assertion(git_repo, nested):
+    path = _shop(git_repo)
+    source = git_repo.root / "test_old.py"
+    body = (
+        "    if name() != 'old':\n        assert name() == 'new'\n"
+        if nested
+        else "    if name() == 'old':\n        return\n    assert name() == 'new'\n"
+    )
+    source.write_text(
+        source.read_text()
+        + "\ndef test_discount():\n    from cost import name\n"
+        + body
+    )
+    test = "test_old.py::test_discount"
+    r = check_diagnosis(
+        git_repo.root, path, ["-q", "test_old.py::test_total"], add_tests=(test,)
+    )
+    assert r["status"] == "missing_additions"
+    assert r["missing_additions"] == [test]
+    assert r["runs"][0]["added_hits"][test] == [5, 6, 7 if nested else 8]
+    assert r["runs"][-1]["added_hits"][test] == ([5, 6] if nested else [5, 6, 7])
+    assert r["runs"][-1]["outcomes"][test] == ("pass",)
+
+
+def test_shifted_execution_in_added_case_is_unstable(git_repo, tmp_path):
+    path = _shop(git_repo, mixed=True)
+    source = git_repo.root / "test_old.py"
+    marker = tmp_path / "called"
+    source.write_text(
+        source.read_text() + "\ndef test_discount():\n"
+        "    from pathlib import Path\n"
+        f"    flag = Path({str(marker)!r})\n"
+        "    if not flag.exists():\n"
+        "        flag.touch()\n"
+        "    assert flag.exists()\n"
+    )
+    test = "test_old.py::test_discount"
+    r = check_diagnosis(
+        git_repo.root, path, ["-q", "test_old.py::test_total"], add_tests=(test,)
+    )
+    assert r["status"] == "unstable"
+    a, b = r["runs"]
+    assert a["outcomes"] == b["outcomes"]
+    assert a["added_hits"][test] != b["added_hits"][test]
+
+
+def test_incomplete_added_case_preserves_fixture_error(git_repo):
+    path = _shop(git_repo)
+    source = git_repo.root / "test_old.py"
+    source.write_text(
+        source.read_text() + "\ndef test_discount(missing_fixture):\n"
+        "    assert missing_fixture\n"
+    )
+    test = "test_old.py::test_discount"
+    r = check_diagnosis(
+        git_repo.root, path, ["-q", "test_old.py::test_total"], add_tests=(test,)
+    )
+    assert r["status"] == "incomparable"
+    (row,) = r["runs"]
+    assert test in row["fixture_errors"]
+    assert row["added_hits"] == {test: []}

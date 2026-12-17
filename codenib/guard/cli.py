@@ -562,7 +562,7 @@ def add_guard_parser(subparsers, formatter) -> None:
         action="append",
         default=[],
         metavar="FILE::TEST",
-        help="require a test from a separate file edited after diagnosis (repeatable)",
+        help="require a separate test added or extended after diagnosis (repeatable)",
     )
     challenge.add_argument(
         "pytest_args",
