@@ -20,6 +20,7 @@ from codenib.guard import hooks
 from codenib.guard.comment import render_comment
 from codenib.guard.notes import add_note
 from codenib.guard.report import render_for_agent, render_text, run_guard
+from codenib.guard.verify import verify
 
 pytestmark = [
     pytest.mark.integration,
@@ -159,15 +160,21 @@ def test_new_source_and_test_get_a_command_without_a_base_edge(
     assert command in render_comment(report)
     assert "1 new source file" in render_comment(report)
     # Only run the controlled fixture. A collection error also exits nonzero.
-    args = [sys.executable, *shlex.split(command)[1:]]
-    failed = subprocess.run(args, cwd=git_repo.root, capture_output=True, text=True)
-    assert failed.returncode == 1 and "1 failed" in failed.stdout
-    assert "test_end" in failed.stdout
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    failed = verify(git_repo.root, "HEAD", ["-q"], recommended=True)
+    assert failed["pytest_args"] == ["-q", *shlex.split(command)[3:]]
+    assert failed["pytest_exit_code"] == 1 and failed["tests_run"] == 1
+    assert failed["failed_tests"] == ["tests/test_new.py::test_end"]
+    assert failed["files"]["shop/new.py"]["tests_by_line"] == {
+        "1": ["tests/test_new.py::test_end"]
+    }
     write_files(
         git_repo.root, {"shop/new.py": "def in_range(line, end): return line <= end\n"}
     )
-    fixed = subprocess.run(args, cwd=git_repo.root, capture_output=True, text=True)
-    assert fixed.returncode == 0 and "1 passed" in fixed.stdout
+    fixed = verify(git_repo.root, "HEAD", ["-q"], recommended=True)
+    assert fixed["pytest_exit_code"] == 0 and fixed["status"] == "measured"
+    assert not fixed["failed_tests"]
+    assert failed["snapshot_sha256"] != fixed["snapshot_sha256"]
     payload = {"session_id": "new", "cwd": str(git_repo.root)}
     assert command in hooks.stop("codex", payload)[0]
     assert hooks.stop("codex", payload)[0] == ""

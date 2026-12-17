@@ -50,6 +50,31 @@ def _run_check(args: argparse.Namespace) -> int:
     return 1 if args.exit_code and report.impact.tests else 0
 
 
+def _run_verify(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import render_verification, verify
+
+    targets = args.pytest_args
+    if targets[:1] == ["--"]:
+        targets = targets[1:]
+    try:
+        result = verify(
+            _repo(args.repo),
+            args.base,
+            targets,
+            python=args.python,
+            recommended=args.recommended,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(result, indent=2) if args.json else render_verification(result))
+    if result["status"] == "pytest_failed":
+        return result["pytest_exit_code"]
+    if result["status"] != "measured":
+        return 2
+    return int(args.fail_uncovered and bool(result["counts"]["missing"]))
+
+
 def _run_prepare(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError, build_snapshot, resolve_commit
 
@@ -223,6 +248,34 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--exit-code", action="store_true", help="exit 1 when any test is at risk"
     )
     check.set_defaults(handler=_run_check)
+
+    verify = commands.add_parser(
+        "verify",
+        help="run selected pytest tests and measure changed Python statements",
+        formatter_class=formatter,
+    )
+    verify.add_argument("--repo", default=".", help="working tree to test")
+    verify.add_argument("--base", default="HEAD", help="revision to compare against")
+    verify.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    verify.add_argument(
+        "--recommended",
+        action="store_true",
+        help="include Guard's changed Python files and reachable pytest tests",
+    )
+    verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--fail-uncovered",
+        action="store_true",
+        help="exit 1 for unobserved changed statements even when pytest passes",
+    )
+    verify.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass pytest targets and options after -- (runs repository code)",
+    )
+    verify.set_defaults(handler=_run_verify)
 
     prepare = commands.add_parser(
         "prepare",

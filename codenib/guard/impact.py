@@ -83,6 +83,8 @@ def _unquote_path(path: str) -> str:
             "utf-8", errors="surrogateescape"
         )
     return path
+
+
 def _base_hunks(
     diff: str,
 ) -> Iterator[Tuple[str, str, int, int]]:
@@ -156,6 +158,31 @@ def base_rewritten_lines(diff: str) -> Dict[str, Set[int]]:
         if kind == "hunk" and count:
             rewritten.setdefault(path, set()).update(range(start, start + count))
     return rewritten
+
+
+def added_lines(diff: str) -> Dict[str, Set[int]]:
+    """1-based lines actually added or replaced in a zero-context Git diff.
+
+    A deletion has no executable line on the new side. Once a hunk starts,
+    even a line looking like a +++ header is content until the next file.
+    """
+    result: Dict[str, Set[int]] = {}
+    current = None
+    in_header = False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            current = None
+            in_header = True
+        elif in_header and line.startswith("+++ "):
+            name = _unquote_path(line[4:].split("\t", 1)[0])
+            current = name[2:] if name.startswith("b/") else None
+            in_header = False
+        elif current is not None and (match := _HUNK.match(line)):
+            start = int(match[3])
+            count = int(match[4] or 1)
+            if count:
+                result.setdefault(current, set()).update(range(start, start + count))
+    return result
 
 
 @dataclass(frozen=True)

@@ -82,11 +82,7 @@ class GuardReport:
         )
         return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
-    def test_commands(
-        self, limit: int = COMMAND_TESTS, *, remaining_only: bool = False
-    ) -> List[str]:
-        """Commands, one per language, for the tests the change did not edit."""
-
+    def _regression_ids(self, *, remaining_only: bool) -> List[str]:
         edited = set(self.impact.edited_tests)
         # Keep JSON's standalone graph command intact. When presenting both
         # commands, spend the available slots on tests outside the first one.
@@ -95,12 +91,28 @@ class GuardReport:
             if remaining_only
             else set()
         )
-        ids = [
+        return [
             t.test_id
             for t in self.impact.tests
             if t.test_id not in edited and t.test_id.partition("::")[0] not in covered
         ]
-        return test_commands(ids, limit)
+
+    def test_commands(
+        self, limit: int = COMMAND_TESTS, *, remaining_only: bool = False
+    ) -> List[str]:
+        """Commands, one per language, for the tests the change did not edit."""
+        return test_commands(self._regression_ids(remaining_only=remaining_only), limit)
+
+    def pytest_targets(self) -> List[str]:
+        """Select current Python files and reachable tests without parsing shell text."""
+        targets = self.changed_test_files[:CHANGED_TEST_FILES]
+        for test in self._regression_ids(remaining_only=True)[:COMMAND_TESTS]:
+            if test.partition("::")[0].endswith(".py"):
+                targets.append(test)
+        return [
+            "./" + target if target.startswith(("-", "@")) else target
+            for target in dict.fromkeys(targets)
+        ]
 
     def pytest_command(self, limit: int = COMMAND_TESTS) -> str:
         """The commands as one shell line; kept under its first name."""

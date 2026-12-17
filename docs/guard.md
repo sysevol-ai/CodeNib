@@ -109,8 +109,55 @@ files first. The JSON fields `changed_test_files` and `changed_tests_command`
 give the full candidate list and the suggested command. The text, agent and
 PR reports skip duplicate file selections across the two commands. JSON keeps
 `test_commands` independently usable, so it can overlap with the new command.
-The guard does not import those files or run pytest. Review changes before
-running tests.
+The check, Stop hook and PR action do not run pytest.
+
+## Verify a Python change
+
+Use `guard verify` in a trusted checkout to see which changed statements
+actually ran. This command **executes repository code**. It needs pytest and
+coverage.py in the test environment. Use `--python .venv/bin/python` to run
+in a different environment from the CodeNib CLI.
+
+```bash
+# Inspect the suggestions before running them.
+codenib guard check --base main
+codenib guard verify --base main --recommended -- -q
+
+# Or select tests yourself, without building a graph.
+codenib guard verify --base main --json -- -q tests/test_cart.py
+```
+
+`--recommended` uses the same current Python files and reachable test IDs
+as the terminal report. It skips the separate replay of rewritten tests at
+the base revision. Keep that check when the change updates old assertions.
+With no suggested Python targets it stops before invoking pytest.
+
+The report measures added or replaced Python statements, including untracked
+source files. Lines are 1-based. A change inside a multi-line statement
+points to its first line. Pure deletions have no line to measure. A change
+with no current Python source lines stops before pytest starts.
+
+In `--json` mode pytest output goes to stderr. Check `pytest_exit_code` and
+`failed_tests` alongside the execution report. A failing test can also
+exercise a statement. Each source file has four groups of observations.
+
+- `tests_by_line` maps statement starts to the pytest IDs active during
+  execution, including setup and teardown. A hit shows execution. It cannot
+  tell whether the test asserted the right result.
+- `outside_tests` includes lines seen only during imports, collection or
+  other work without a completed test call.
+- `missing` lists statements unobserved in this process. `excluded` lists
+  lines coverage.py excluded. Test files are listed separately.
+
+Guard uses fresh in-memory coverage with default rules and leaves existing
+`.coverage` files alone. It checks the Python diff and changed file contents
+before and after pytest. A mismatch discards the observations. These checks
+cannot detect a file changed and restored during the run. Use a single pytest
+process. Worker and subprocess activity is outside this measurement.
+
+A successful measurement returns 0. Add `--fail-uncovered` to return 1
+if `missing` is nonempty. A failing pytest run keeps its exit code. Missing
+inputs, a stale report or a run without a measured test or statement return 2.
 
 ## Comment on pull requests
 

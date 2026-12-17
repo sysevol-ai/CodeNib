@@ -96,6 +96,21 @@ def test_changed_test_paths_are_inert_arguments(git_repo, write_files):
     ]
 
 
+def test_verify_targets_keep_one_selection_per_python_test():
+    report = _report(edited=True)
+    report.impact.tests.extend(
+        AtRisk(name, name, 1, ())
+        for name in [
+            "router_test.go::TestRouter",
+            "tests/test_new.py::test_cost",
+            OTHER,
+        ]
+    )
+    report.changed_test_files = ["tests/test_new.py", "@shop_test.py"]
+    assert report.pytest_targets() == ["tests/test_new.py", "./@shop_test.py", OTHER]
+    assert report.changed_test_files == ["tests/test_new.py", "@shop_test.py"]
+
+
 def test_only_files_in_the_first_command_displace_duplicate_selections():
     report = _report(edited=False)
     report.impact.changed.append(ChangedSymbol("shop.py:f", "shop.py", 1, "function"))

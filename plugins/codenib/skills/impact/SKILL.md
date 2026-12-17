@@ -9,12 +9,16 @@ Find the tests a change can reach, run them, and report what you ran.
    tree with `HEAD`; pass `--base <revision>` for another starting point. It
    prints each reachable test with the call path from the test to the changed
    code, and the tests the change itself rewrote come first.
-2. Run the listed tests with the project's own test command. For a test the
-   change rewrote, also run it as it was at the base revision, as the report
-   shows, so that a weakened test cannot hide a regression.
-3. Report which tests you ran and their results. A test the report did not
-   list can still fail: the check follows static references and does not see
-   dynamic dispatch or code outside the index.
+2. In a trusted Python checkout with pytest and coverage.py, run
+   `codenib guard verify --recommended --json -- -q` with the same base.
+   Preserve the project's test markers and execution limits. Use
+   `--python PATH` for its interpreter. If the command is unavailable or the
+   project uses a different runner, run the suggested tests with that runner.
+   For a rewritten test, also check the original assertion at the base revision.
+3. Report the test outcome and any changed statements left unobserved. Where
+   useful, select a focused test for a missing path and verify it again.
+   Distinguish execution during a test from import-only activity. Discard a
+   stale result. Static reach and execution alone cannot prove correctness.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill
