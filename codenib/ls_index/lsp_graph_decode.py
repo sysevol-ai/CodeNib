@@ -70,8 +70,14 @@ class GenericLSPGraphDecoder:
             str(self.project_root) if self.project_root else None
         )
 
-    def decode(self) -> CodeGraph:
+    def decode(self, *, compact_graph: bool = False) -> CodeGraph:
         payload = json.loads(self.index_file_path.read_text(encoding="utf-8"))
+        return self.decode_payload(payload, compact_graph=compact_graph)
+
+    def decode_payload(
+        self, payload: dict, *, compact_graph: bool = False
+    ) -> CodeGraph:
+        """Build directly from collected records, including graph-only runs."""
         version = payload.get("schema_version")
         if version != _INDEX_SCHEMA_VERSION:
             raise ValueError(
@@ -105,7 +111,10 @@ class GenericLSPGraphDecoder:
                 payload.get("files", []),
                 project_root=self.project_root,
             )
-        graph.build_range_indexes()
+        if compact_graph:
+            # No more insertions. Future edits can rebuild the dedup map lazily.
+            graph.invalidate_caches()
+        graph.build_range_indexes(compact=compact_graph)
         self.code_graph = graph
         return graph
 
@@ -301,6 +310,8 @@ def _add_reference_edges(
     *,
     project_root: Optional[Path],
 ) -> None:
+    # One path object per URI within this snapshot, including failed lookups.
+    paths = {}
     for entry in file_entries:
         for refs in entry.get("references") or []:
             target = _target_vertex_name(refs)
@@ -309,7 +320,7 @@ def _add_reference_edges(
             target_file = refs.get("target_file")
             target_start = refs.get("target_start_line")
             for location in refs.get("locations") or []:
-                rel_path, anchor_line = _location_anchor(location, project_root)
+                rel_path, anchor_line = _location_anchor(location, project_root, paths)
                 if rel_path is None or anchor_line is None:
                     continue
                 if rel_path == target_file and anchor_line == target_start:
@@ -333,12 +344,15 @@ def _target_vertex_name(refs: dict) -> str:
 def _location_anchor(
     location: dict,
     project_root: Optional[Path],
+    paths: dict[str, Optional[str]],
 ) -> tuple[Optional[str], Optional[int]]:
     uri = location.get("uri") or location.get("targetUri")
     range_data = location.get("range") or location.get("targetSelectionRange") or {}
     if not uri:
         return None, None
-    rel_path = _uri_to_relpath(uri, project_root)
+    if uri not in paths:
+        paths[uri] = _uri_to_relpath(uri, project_root)
+    rel_path = paths[uri]
     if rel_path is None:
         return None, None
     return rel_path, _line(range_data, "start", default=-1)

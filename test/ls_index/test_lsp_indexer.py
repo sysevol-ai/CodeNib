@@ -449,3 +449,68 @@ def test_generic_lsp_indexer_collects_references_from_selection_range(tmp_path):
     assert refs[1]["target_unified_name"] == "src/Foo.java:Foo.run()"
     assert refs[1]["target_start_line"] == 3
     assert refs[1]["locations"][0]["range"]["start"]["line"] == 7
+
+
+def test_compact_graph_only_build_and_raw_replay(tmp_path, monkeypatch):
+    source = tmp_path / "lib.go"
+    source.write_text("package demo\nfunc f() {}\nfunc g() { f() }\n")
+    location = {
+        "uri": source.as_uri(),
+        "range": {"start": {"line": 2, "character": 11}},
+    }
+
+    class FakeClient:
+        fail = False
+
+        def __init__(self, *args):
+            pass
+
+        @staticmethod
+        def get_lsp_command(language):
+            return ["gopls"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def document_symbol(self, file_path):
+            return [_sym("f", 12, 1, 1), _sym("g", 12, 2, 2)]
+
+        def references(self, path, line, column, include_declaration):
+            if self.fail:
+                raise TimeoutError("unavailable")
+            return [location] if line == 1 else []
+
+    monkeypatch.setattr("codenib.ls_index.lsp_indexer.LSPClient", FakeClient)
+    idx = LSIndexer(
+        tmp_path, output_dir=tmp_path / "out", language="go", graph_route="lsp"
+    )
+    graph = idx.run_pipeline(include_references=True, report_profile=False)
+    raw = idx.index_file.read_bytes()
+    expected = graph.query_range("lib.go", 2, 2)
+    assert len(expected.outgoing) == 1
+    FakeClient.fail = True
+    replay = idx.run_pipeline(
+        skip_level="raw", report_profile=False, compact_graph=True
+    )
+    assert replay.query_range("lib.go", 2, 2) == expected
+    opts = dict(
+        include_references=True,
+        report_profile=False,
+        compact_graph=True,
+        retain_raw_index=False,
+    )
+    with pytest.raises(ValueError, match="distinct paths"):
+        idx.run_pipeline(output_file=idx.index_file, **opts)
+    assert idx.run_pipeline(**opts) is None
+    assert idx.index_file.read_bytes() == raw
+    FakeClient.fail = False
+    direct = idx.run_pipeline(**opts)
+    assert direct.query_range("lib.go", 2, 2) == expected
+    assert not idx.index_file.exists()
+    assert b"codenib.graph._compact" in idx.graph_file.read_bytes()
+    FakeClient.fail = True
+    cached = idx.run_pipeline(skip_level="graph", **opts)
+    assert cached.query_range("lib.go", 2, 2) == expected

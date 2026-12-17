@@ -4,10 +4,9 @@
 
 """Generic LSP cold-start indexer.
 
-The first generic backend captures ``textDocument/documentSymbol`` responses
-and decodes them into a definition/containment graph.  It deliberately does not
-claim cross-file reference parity yet; that belongs to the backend-alignment
-work for servers that support references/call hierarchy consistently.
+To keep only a compact graph, call a generic LSP indexer's
+``run_pipeline(include_references=True, compact_graph=True, retain_raw_index=False)``.
+The default keeps the raw responses and uses the ordinary graph encoding.
 """
 
 from __future__ import annotations
@@ -58,17 +57,20 @@ class GenericLSPIndexer:
         self.profiler = profiler or Profiler(f"lsp_{language}_indexer")
 
     def generate_index(self, **kwargs) -> bool:
+        return self._generate_payload(write_raw=True, **kwargs) is not None
+
+    def _generate_payload(self, *, write_raw: bool, **kwargs) -> Optional[dict]:
         files = list(self._iter_source_files(kwargs.get("target_dir")))
         if not files:
             logger.warning(
                 "No %s source files found under %s", self.language, self.project_root
             )
-            return False
+            return None
 
         command = LSPClient.get_lsp_command(self.language)
         if not command:
             logger.error("No LSP command registered for %s", self.language)
-            return False
+            return None
 
         logger.info(
             "Collecting document symbols for %d %s files", len(files), self.language
@@ -94,7 +96,7 @@ class GenericLSPIndexer:
                         records.append(record)
         except Exception as exc:
             logger.error("LSP index generation failed for %s: %s", self.language, exc)
-            return False
+            return None
 
         payload = {
             "schema_version": _INDEX_SCHEMA_VERSION,
@@ -102,28 +104,44 @@ class GenericLSPIndexer:
             "project_root": str(self.project_root),
             "files": records,
         }
-        self.index_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        return True
+        if write_raw:
+            self.index_file.write_text(
+                json.dumps(payload, separators=(",", ":")), encoding="utf-8"
+            )
+        return payload
 
     def decode_index(self) -> bool:
         return self.index_file.exists()
 
     def process_index(
-        self, output_file: Optional[str] = None
+        self, output_file: Optional[str] = None, *, compact_graph: bool = False
     ) -> Union[CodeGraph, None]:
         if not self.index_file.exists():
             logger.error("LSP index file not found: %s", self.index_file)
             return None
+        return self._decode_graph(output_file, compact_graph=compact_graph)
+
+    def _decode_graph(
+        self,
+        output_file: Optional[str],
+        *,
+        compact_graph: bool,
+        payload: Optional[dict] = None,
+    ) -> Optional[CodeGraph]:
         try:
             with self.profiler.section("process_index.decode"):
                 decoder = GenericLSPGraphDecoder(
                     index_file_path=str(self.index_file),
                     project_root=str(self.project_root),
                 )
-                graph = decoder.decode()
+                graph = (
+                    decoder.decode(compact_graph=compact_graph)
+                    if payload is None
+                    else decoder.decode_payload(payload, compact_graph=compact_graph)
+                )
             if output_file:
                 with self.profiler.section("process_index.save_graph"):
-                    graph.save_graph(output_file)
+                    graph.save_graph(output_file, compact=compact_graph)
             return graph
         except Exception as exc:
             logger.error("Error decoding LSP index %s: %s", self.index_file, exc)
@@ -136,10 +154,24 @@ class GenericLSPIndexer:
         *,
         reset_profiler: bool = True,
         report_profile: bool = True,
+        compact_graph: bool = False,
+        retain_raw_index: bool = True,
         **kwargs,
     ) -> Union[CodeGraph, None]:
+        """Choose graph encoding independently of raw response retention.
+
+        Compact graphs require a reader with the compact codec. A fresh
+        successful graph-only build invalidates any previous raw cache in
+        the same directory. Cache hits keep the requested artifacts intact.
+        """
+        if type(compact_graph) is not bool or type(retain_raw_index) is not bool:
+            raise ValueError("compact_graph and retain_raw_index must be booleans")
         if output_file is None:
             output_file = str(self.graph_file)
+        if Path(output_file).resolve() == self.index_file.resolve():
+            raise ValueError(
+                "The graph output and raw LSP cache must use distinct paths"
+            )
 
         if reset_profiler:
             self.profiler.reset()
@@ -153,13 +185,18 @@ class GenericLSPIndexer:
                 )
 
         if skip_level not in ("raw", "decode", "graph") or not self.index_file.exists():
-            if not self.generate_index(**kwargs):
+            payload = self._generate_payload(write_raw=retain_raw_index, **kwargs)
+            if payload is None:
                 return None
-
-        if not self.decode_index():
-            return None
-
-        graph = self.process_index(output_file=output_file)
+            graph = self._decode_graph(
+                output_file, compact_graph=compact_graph, payload=payload
+            )
+            if graph is not None and output_file and not retain_raw_index:
+                self.index_file.unlink(missing_ok=True)
+        else:
+            graph = self.process_index(
+                output_file=output_file, compact_graph=compact_graph
+            )
         if report_profile:
             self.profiler.report(reset=False)
         return graph
