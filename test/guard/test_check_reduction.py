@@ -133,6 +133,44 @@ def test_strictly_wider_matching_selection(git_repo, reduced, capfd):
     assert "test_rank.py::test_rank" not in result["pytest_args"]
 
 
+def test_missing_module_reports_collection_failure_and_related_calls(
+    git_repo, tmp_path, capfd
+):
+    root = git_repo.root
+    git_repo.commit({"search.py": "def first(): return None\n"})
+    (root / "search.py").write_text("def first(): return 'src'\n")
+    (root / "export.py").write_text("enabled = True\n")
+    (root / "test_search.py").write_text(
+        "from search import first\n"
+        "def test_result(): assert first() == 'src'\n"
+        "def test_type(): assert isinstance(first(), str)\n"
+    )
+    (root / "test_export.py").write_text(
+        "from export import enabled\ndef test_export(): assert enabled\n"
+    )
+    data = verify(
+        root,
+        "HEAD",
+        ["-q", "test_search.py::test_result"],
+        compare_base=True,
+        reduce_files=1,
+    )
+    report = tmp_path / "focus.json"
+    report.write_text(json.dumps(data))
+    code, result = _check(git_repo, report, capfd, ["--changed-tests"])
+    assert code == 2 and result["status"] == "incomparable"
+    assert "lost" not in result and result["tests_run"] == 3
+    assert result["runs"][-1]["collection_errors"] == ["test_export.py"]
+    assert result["related_tests"] == [
+        "test_search.py::test_result",
+        "test_search.py::test_type",
+    ]
+    text = render_check(result)
+    assert "subset collection errors — test_export.py" in text
+    assert "2 tests share changed code" in text
+    assert "related_tests" in text and "test_search.py" in text
+
+
 def test_related_ids_keep_individual_parameters_and_omit_unrelated_file_mates():
     from codenib.guard.check_reduction import _related_tests
 
