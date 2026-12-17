@@ -731,11 +731,15 @@ test. On the original failure it can next try a default identified by
 `comparison.asserted_literals` or a guard clause identified by
 `comparison.early_exits`. It then considers files reached by
 the outstanding failures. Within a file it can try related edits, the
-whole file or a single edit. A different
-failing assertion (`shifted`) can guide the next trial. It still counts as
-a failure. When that test reaches a file after the assertion changes, Guard
-can try edits within a function the test reached on the base. These
-`function` trials can preserve changes to other functions in the same file.
+whole file or a single edit. When single edits tie on the original failure,
+`diagnosis.return_links` can show which edit returned the result the test
+checked.
+
+A different failing assertion (`shifted`) can guide the next trial. It
+still counts as a failure. When that test reaches a file after the
+assertion changes, Guard can try edits within a function the test reached
+on the base. These `function` trials can preserve changes to other
+functions in the same file.
 A candidate needs repeatable outcomes, continued execution of relevant
 files and no loss of a previously passing test. Guard skips the complete
 base implementation.
@@ -863,9 +867,21 @@ hunks. With `--check-regressions`, matches to strings in failing assertions
 get the first opportunity. Guard then tries edits with the most direct
 hits on changed statements. Both counts favor tests whose outcomes flipped
 and that earlier attempts have yet to address. Ties favor more total
-direct hits, then more tests with
-matching early exits, then file and line order. A continuation line can
+direct hits, then more tests with matching early exits, then returns
+linked to an assertion, then file and line order. A continuation line can
 correspond to an executed statement without its own expression ever running.
+
+Suppose a test calls `record()` and then checks `assert fees() == 3`.
+If edits to both functions tie, Guard can try the return in `fees()`
+first. It can also follow a local assignment such as `bill = fees()`
+followed by `assert bill["tax"] == 3`. With `--check-regressions`,
+look in `isolation.return_links` for the call and return lines.
+
+Guard records only locations during the two repeat runs. Both calls must
+return from the same edited hunk. Guard skips this hint when a profiler
+is active or another reached edit in the file shares a name or attribute
+with the return. The returned result can still reflect a mistake earlier
+in the calculation.
 
 Guard repeats both controls, then restores one hunk from the base in a
 fresh copy of the current implementation. It holds the test inputs and

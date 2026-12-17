@@ -167,6 +167,7 @@ def _run_probe(
     inspect_imports: bool = False,
     error_frames: dict | None = None,
     assertion_reads: dict | None = None,
+    result_calls: dict | None = None,
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
@@ -179,6 +180,7 @@ def _run_probe(
                 "inspect_imports": inspect_imports,
                 "error_frames": error_frames,
                 "assertion_reads": assertion_reads,
+                "result_calls": result_calls,
             }
         ),
         encoding="utf-8",
@@ -833,6 +835,7 @@ def verify(
                         combine=combine,
                         by_import=isolate_imports,
                         diagnose=diagnose is not None,
+                        check_regressions=check_regressions,
                         targets=tuple(targets),
                     )
                     if (
@@ -1085,6 +1088,13 @@ def render_verification(result: dict) -> str:
                 lines.append(f"  Without {name} — {outcome}")
             if reduction["budget_exhausted"]:
                 lines.append("  Budget exhausted. Some combinations remain untested.")
+    for key in ("isolation", "diagnosis"):
+        for test, link in result.get(key, {}).get("return_links", {}).items():
+            lines.append(
+                f"  Replay hint for {test} at line {link['test_line']}: "
+                f"call on line {link['call_line']} returned at "
+                f"{link['path']}:{link['current_return']} (base line {link['base_return']})."
+            )
     if "diagnosis" in result:
         from .diagnose import render_diagnosis
 

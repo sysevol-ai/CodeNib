@@ -138,6 +138,7 @@ class _Comparison:
         self.error_frames = {}
         self.changed_error_lines = {}
         self.exit_sites = {}
+        self.return_sites = {}
 
     def pytest_collection_finish(self, session):
         import pytest
@@ -187,6 +188,40 @@ class _Comparison:
                 if path.is_relative_to(root):
                     frames.append((str(path.relative_to(root)), entry.lineno + 1))
             self.error_frames[item.nodeid] = frames
+
+
+@contextmanager
+def _watch_result(item, site, paths, comparison):
+    """Record a single direct call's exit location, never its arguments or value."""
+    if sys.getprofile() is not None:
+        yield
+        return
+    source = str(Path(item.path).resolve())
+    files = {path: name for name, path in paths.items()}
+    observed = []
+
+    def observe(frame, event, _value):
+        if event != "return" or len(observed) > 1:
+            return
+        code = frame.f_code
+        if code.co_name != site["name"] or code.co_filename not in files:
+            return
+        caller = frame.f_back
+        if (
+            caller is not None
+            and caller.f_code.co_filename == source
+            and caller.f_lineno == site["call_line"]
+        ):
+            observed.append((files[code.co_filename], frame.f_lineno))
+
+    sys.setprofile(observe)
+    try:
+        yield
+    finally:
+        if sys.getprofile() is observe:
+            sys.setprofile(None)
+            if len(observed) == 1:
+                comparison.return_sites[item.nodeid] = observed[0]
 
 
 @contextmanager
@@ -414,7 +449,11 @@ def main() -> int:
                 cov.switch_context("call|" + item.nodeid)
             try:
                 trace = (spec.get("error_frames") or {}).get(item.nodeid)
-                if side == "base" and trace:
+                site = (spec.get("result_calls") or {}).get(item.nodeid)
+                if side == "trial" and site:
+                    with _watch_result(item, site, counterpart, comparison):
+                        yield
+                elif side == "base" and trace:
                     with _watch_exits(item, trace, source | counterpart, comparison):
                         yield
                 else:

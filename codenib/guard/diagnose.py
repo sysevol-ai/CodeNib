@@ -103,7 +103,12 @@ def _proposals(state, files, imports, trials, base, previous, hunks_by_path):
                     previous, path, hunks_by_path.get(path, ()), base, reached
                 )
         local = [t for t in trials if t.path == path and pending & t.hits]
-        local.sort(key=lambda t: -len(pending & t.hits))
+        local.sort(
+            key=lambda t: (
+                -len(pending & t.hits),
+                -len(pending & t.return_tests) if not edits else 0,
+            )
+        )
         # Prefer a related group over discarding all edits in the file.
         for group in (True, False):
             if not group:

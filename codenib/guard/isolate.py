@@ -9,12 +9,13 @@ from __future__ import annotations
 import ast
 import shutil
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .compare import _missing_targets, python_digest
 from .impact import DiffHunk, file_hunks
 from .reduce import implementation_changes, overlay, reduce_patch
+from .return_sites import link_returns, plan_result_calls
 from .snapshot import SnapshotError
 
 
@@ -92,6 +93,7 @@ class _Trial:
     supporting_lines: tuple[int, ...] = ()
     early_exit_tests: frozenset[str] = frozenset()
     assertion_tests: frozenset[str] = frozenset()
+    return_tests: set[str] = field(default_factory=set)
 
 
 def _links(source, hunks, *, current=False):
@@ -233,6 +235,7 @@ def _ranked(candidates, limit):
                 len(row.hits - seen),
                 len(row.hits),
                 len(row.early_exit_tests),
+                len(row.return_tests - seen),
             ),
         )
         remaining.remove(best)
@@ -361,6 +364,7 @@ def isolate(
     by_file=False,
     by_import=False,
     diagnose=False,
+    check_regressions=False,
     targets=(),
     group_limit=0,
     combine=False,
@@ -448,7 +452,7 @@ def isolate(
     root = scratch / "repo"
     shutil.rmtree(root)
 
-    def run(seed, receipts, patches=None, *, kept=None, skip=()):
+    def run(seed, receipts, patches=None, *, kept=None, skip=(), result_calls=None):
         shutil.copytree(seed, root, symlinks=True)
         if kept is not None:
             overlay(root, latest, kept)
@@ -462,7 +466,10 @@ def isolate(
         receipt = {"python_sha256": digest}
         receipts.append(receipt)
         try:
-            code, result = replay(root, scratch / f"probe-{report['extra_runs']}")
+            options = {"result_calls": result_calls} if result_calls else {}
+            code, result = replay(
+                root, scratch / f"probe-{report['extra_runs']}", **options
+            )
             if python_digest(root) != digest:
                 receipt["error"] = "changed_inputs"
                 return None, None
@@ -483,11 +490,18 @@ def isolate(
                 receipt["error"] = "incomparable"
         return outcomes, calls
 
+    # Only the two repeat controls need profiling. A candidate may fail
+    # at an entirely different assertion, so never inherit its call site.
+    plan = {}
+    observed = []
+    singles = _candidates(diff, current, base, changed) if diagnose else candidates
+    if check_regressions and not base_exit and limit and not (by_file or by_import):
+        plan = plan_result_calls(previous, expected, singles)
     for seed, control, original in (
         (latest, now, expected),
         (previous, old, base["run"]),
     ):
-        outcomes, calls = run(seed, report["controls"])
+        outcomes, calls = run(seed, report["controls"], result_calls=plan)
         if outcomes != control or calls["file_tests"] != original["file_tests"]:
             return {**report, "status": "unstable_controls"}
 
@@ -497,11 +511,19 @@ def isolate(
         ):
             return {**report, "status": "unstable_controls"}
 
+        if plan:
+            observed.append(calls.get("return_sites", {}))
+
+    if plan:
+        links = link_returns(plan, singles, previous, latest, *observed)
+        if links:
+            report["return_links"] = links
+
     if diagnose:
         from .diagnose import follow_failures
 
         trials = _candidates(diff, current, base, changed, group_root=previous)
-        trials.extend(_candidates(diff, current, base, changed))
+        trials.extend(singles)
 
         def patch(path, restore, hunks):
             return _variant(previous, latest, path, restore, hunks, allow_whole=True)
@@ -546,6 +568,8 @@ def isolate(
         if trial.assertion_tests:
             row["priority"] = "assertion"
             row["assertion_tests"] = sorted(trial.assertion_tests)
+        if trial.return_tests:
+            row["return_tests"] = sorted(trial.return_tests)
         if trial.early_exit_tests:
             row["early_exit_tests"] = sorted(trial.early_exit_tests)
         if len(trial.restore) > 1:
