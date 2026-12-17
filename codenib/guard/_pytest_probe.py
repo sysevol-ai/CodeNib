@@ -186,6 +186,43 @@ class _Comparison:
             self.error_frames[item.nodeid] = frames
 
 
+def _loaded_modules(sources):
+    """Only resolve modules with matching spec and file in the observed tree."""
+    for name, module in tuple(sys.modules.items()):
+        if type(module) is not ModuleType:
+            continue
+        spec = vars(module).get("__spec__")
+        if (
+            isinstance(spec, ModuleSpec)
+            and spec.name == name
+            and isinstance(spec.origin, str)
+            and spec.origin in sources
+            and vars(module).get("__file__") == spec.origin
+        ):
+            yield name, sources[spec.origin]
+
+
+class _PairComparison(_Comparison):
+    """Include imports inside test calls. Keep exception text out of the report."""
+
+    __slots__ = ("_sources",)
+
+    def __init__(self, counterpart):
+        super().__init__()
+        self._sources = {path: name for name, path in counterpart.items()}
+        self.missing = {}
+
+    def pytest_sessionfinish(self):
+        self.modules = dict(_loaded_modules(self._sources))
+
+    def pytest_runtest_makereport(self, item, call):
+        super().pytest_runtest_makereport(item, call)
+        if call.when == "call" and call.excinfo is not None:
+            error = call.excinfo.value
+            if isinstance(error, ModuleNotFoundError) and isinstance(error.name, str):
+                self.missing[item.nodeid] = error.name
+
+
 class _ImportComparison(_Comparison):
     """Observe collection without importing anything requested by an exception."""
 
@@ -200,18 +237,7 @@ class _ImportComparison(_Comparison):
     def pytest_collection_finish(self, session):
         super().pytest_collection_finish(session)
         sources = self._sources
-        for name, module in tuple(sys.modules.items()):
-            if type(module) is not ModuleType:
-                continue
-            spec = vars(module).get("__spec__")
-            if (
-                isinstance(spec, ModuleSpec)
-                and spec.name == name
-                and isinstance(spec.origin, str)
-                and spec.origin in sources
-                and vars(module).get("__file__") == spec.origin
-            ):
-                self.modules[name] = sources[spec.origin]
+        self.modules = dict(_loaded_modules(sources))
 
     def pytest_exception_interact(self, call, report):
         if report.when != "collect" or not report.failed or not call.excinfo:
@@ -337,9 +363,12 @@ def main() -> int:
     trace = side != "calls"
     plugins = [Observe() if trace else Events()]
     if side:
-        comparison = (
-            _ImportComparison(counterpart) if side == "imports" else _Comparison()
-        )
+        if spec.get("inspect_imports"):
+            comparison = _PairComparison(counterpart)
+        elif side == "imports":
+            comparison = _ImportComparison(counterpart)
+        else:
+            comparison = _Comparison()
         plugins.append(comparison)
     sys.path.insert(0, str(Path.cwd()))
     if trace:

@@ -739,6 +739,47 @@ The combination is a diagnostic. A smaller edit can look equivalent
 alone and behave differently when combined. Rerun the actual proposed
 patch on a wider suite. The default selector may omit affected tests.
 
+### Does this regression need both sides of an import?
+
+A change can remove a helper and change the function that used it. Restoring
+the function alone can make a test fail inside the import. Guard can check
+each file separately and both together while keeping your other edits.
+
+```bash
+codenib guard verify --base main --check-regressions --isolate-imports --json -- -q tests/test_cart.py
+```
+
+Include passing tests for nearby behavior. Use this option on trusted Python
+changes with repeatable tests. It runs the original tests and can start pytest
+up to eight more times after the initial two runs. Use it separately from
+hunk isolation, combination and file reduction.
+
+Look at `import_pair.status` and the original regression verdict separately.
+For `confirmed`, each test in `import_pair.tests` failed on your changes and
+with either file restored alone. It passed twice with both restored and
+executed code in both files. The checkout stays unchanged. Review the two
+files before making a fix and run wider tests on the actual patch.
+
+Guard tries one direct import between changed files. It checks which local
+modules were loaded on the base and prefers the pair reached by the most
+newly failing tests there. The source line suggests where to look. The
+experiment tests whole files and cannot establish that the import statement
+itself caused the failure.
+
+| Result | What to check |
+| --- | --- |
+| `no_candidates`, `no_contrast` | No eligible pair or no pass/fail change. Dynamic imports and modules removed from memory can escape detection. |
+| `no_match` | Inspect each trial's `restored` list. A single file may suffice. |
+| `different_outcome` | Check `lost`, `failed_in_pair` and both control outcomes before using the pair. |
+| `missing_execution` | A passing test may have bypassed one of the files. |
+| `inconclusive`, `incomparable`, `unstable_controls`, `unstable_variant` | Review skipped or missing calls, collection errors and repeatability. |
+
+The three entries in `import_pair.trials` cover the importer, the imported
+file and both. A trial can list `missing_module` for a call that raised
+`ModuleNotFoundError` at the candidate import. A collection error cannot
+establish this interaction. When the two files account for all implementation
+changes, `reused_base` points to the two base executions.
+
 ### Which files need to change together?
 
 If a focused test distinguishes two versions and the patch spans several

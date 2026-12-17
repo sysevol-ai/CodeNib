@@ -138,11 +138,19 @@ def _run_probe(
     side: str = "",
     *,
     counterpart: tuple[str, ...] = (),
+    inspect_imports: bool = False,
 ) -> tuple[int, dict]:
     scratch.mkdir()
     request, response = scratch / "lines.json", scratch / "observed.json"
     request.write_text(
-        json.dumps({"files": files, "side": side, "counterpart": counterpart}),
+        json.dumps(
+            {
+                "files": files,
+                "side": side,
+                "counterpart": counterpart,
+                "inspect_imports": inspect_imports,
+            }
+        ),
         encoding="utf-8",
     )
     # On a CodeNib checkout the observer can itself be changed source.
@@ -456,6 +464,7 @@ def verify(
     isolate: int | None = None,
     isolate_groups: int | None = None,
     combine: bool = False,
+    isolate_imports: bool = False,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
@@ -499,7 +508,14 @@ def verify(
         raise ValueError(
             "--isolate needs a positive limit and --compare-base or --check-regressions."
         )
-    replaying = bool(reduce_files or isolate or isolate_groups)
+    if isolate_imports and (
+        not check_regressions
+        or any(v is not None for v in (isolate, isolate_groups, reduce_files))
+    ):
+        raise ValueError(
+            "--isolate-imports requires --check-regressions without hunk or file trials."
+        )
+    replaying = bool(reduce_files or isolate or isolate_groups or isolate_imports)
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     digest, files, skipped, diff = _snapshot(repo, commit)
@@ -605,6 +621,7 @@ def verify(
             files,
             side,
             counterpart=traced or tuple(removed),
+            inspect_imports=isolate_imports,
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
@@ -643,6 +660,7 @@ def verify(
                     removed,
                     "base",
                     counterpart=traced or tuple(files),
+                    inspect_imports=isolate_imports,
                 )
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
@@ -660,8 +678,11 @@ def verify(
                         files={},
                         side="trial",
                         counterpart=traced,
+                        inspect_imports=isolate_imports,
                     )
                     key = "reduction" if reduce_files else "isolation"
+                    if isolate_imports:
+                        key = "import_pair"
                     measured[key] = replay_changes(
                         scratch,
                         diff,
@@ -674,6 +695,8 @@ def verify(
                         by_file=reduce_files is not None,
                         group_limit=isolate_groups or 0,
                         combine=combine,
+                        by_import=isolate_imports,
+                        targets=tuple(targets),
                     )
                     if (
                         python_digest(scratch / "seed-current") != current_hash
@@ -909,6 +932,10 @@ def render_verification(result: dict) -> str:
                 lines.append(f"  Without {name} — {outcome}")
             if reduction["budget_exhausted"]:
                 lines.append("  Budget exhausted. Some combinations remain untested.")
+    if "import_pair" in result:
+        from .import_pair import render_pair
+
+        lines.extend(render_pair(result["import_pair"]))
     if "isolation" in result:
         isolation = result["isolation"]
         unit = {"groups": "groups", "single_then_groups": "candidates"}.get(

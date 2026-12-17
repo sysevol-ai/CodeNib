@@ -106,6 +106,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             isolate=args.isolate,
             isolate_groups=args.isolate_groups,
             combine=args.combine,
+            isolate_imports=args.isolate_imports,
             reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -119,7 +120,7 @@ def _run_verify(args: argparse.Namespace) -> int:
         return 2
     if any(
         result.get(key, {}).get("status") == "unstable_controls"
-        for key in ("isolation", "reduction")
+        for key in ("isolation", "reduction", "import_pair")
     ):
         return 2
     if args.compare_base:
@@ -440,6 +441,14 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="with --check-regressions, replay every replaced or deleted base test",
     )
     experiments = verify.add_argument_group("Paired replay")
+    experiments.add_argument(
+        "--isolate-imports",
+        action="store_true",
+        help=(
+            "with --check-regressions, try two changed Python files linked by an "
+            "import separately and together (up to eight extra runs)"
+        ),
+    )
     experiments.add_argument(
         "--reduce-files",
         type=int,

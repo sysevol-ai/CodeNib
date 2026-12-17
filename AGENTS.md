@@ -336,6 +336,10 @@ ones for the README.
   before attributing all results to one patch. With Guard, add
   `--combine` to hunk isolation and inspect `isolation.combination`.
   An edit that looks optional in one trial may matter in the union.
+  For a suspected Python import dependency, check the importer alone,
+  the provider alone and both with other edits fixed. A missing module
+  during collection cannot prove the two edits are needed together.
+  Guard offers this check separately with `--check-regressions --isolate-imports`.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

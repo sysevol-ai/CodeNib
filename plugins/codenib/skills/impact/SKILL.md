@@ -96,6 +96,12 @@ Find the tests a change can reach, run them, and report what you ran.
    on `reproduced`. Call out lost outcomes and new failures. Never add
    individual results to predict a joint result. Verify the actual
    proposed patch on a wider suite.
+   For a regression involving changed files linked by a Python import,
+   try `--check-regressions --isolate-imports` as a separate check on trusted,
+   repeatable tests. Budget up to eight extra runs. Report a two-file
+   interaction only for `import_pair.tests` with status `confirmed`. Compare
+   all three trials. A single-file collection failure cannot establish that
+   both files are needed. Keep the original verdict and any remaining failures.
 7. When a focused test depends on several files, use `--reduce-files N`
    on a trusted, repeatable paired check instead of `--isolate`. Allow up
    to `2 + 2N` extra runs. Read `reduction.kept`, `without_file` and

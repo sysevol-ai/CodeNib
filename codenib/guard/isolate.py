@@ -12,7 +12,7 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .compare import python_digest
+from .compare import _missing_targets, python_digest
 from .impact import DiffHunk, file_hunks
 from .reduce import implementation_changes, overlay, reduce_patch
 from .snapshot import SnapshotError
@@ -325,6 +325,8 @@ def isolate(
     replay,
     *,
     by_file=False,
+    by_import=False,
+    targets=(),
     group_limit=0,
     combine=False,
 ) -> dict:
@@ -347,6 +349,8 @@ def isolate(
         "trials": [],
         "extra_runs": 0,
     }
+    if by_import:
+        report.update(limit=1, tests=[])
     if combine:
         report["combination"] = {
             "status": "not_run",
@@ -368,15 +372,26 @@ def isolate(
         return {**report, "status": "no_contrast"}
     previous = scratch / "seed-base"
     latest = scratch / "seed-current"
-    if by_file and len(expected["calls"]) != len(expected["selection"]):
+    if (by_file or by_import) and len(expected["calls"]) != len(expected["selection"]):
         return report
-    candidates = (
-        implementation_changes(previous, latest)
-        if by_file
-        else _candidates(
+    if by_import:
+        from .import_pair import candidates as find_pairs
+        from .import_pair import check_pair
+
+        missing = _missing_targets(targets, expected, base["run"], set(now))
+        if missing:
+            return {**report, "not_run": missing}
+        files = implementation_changes(previous, latest)
+        failures = {t for t in changed if old[t] == ("pass",)}
+        candidates = find_pairs(previous, files, base["run"], failures)
+        if candidates:
+            report.update(candidates[0])
+    elif by_file:
+        candidates = implementation_changes(previous, latest)
+    else:
+        candidates = _candidates(
             diff, current, base, changed, group_root=None if limit else previous
         )
-    )
     report["eligible"] = len(candidates)
     if not candidates:
         return {**report, "status": "no_candidates"}
@@ -427,6 +442,14 @@ def isolate(
         if outcomes != control or calls["file_tests"] != original["file_tests"]:
             return {**report, "status": "unstable_controls"}
 
+        if by_import and (
+            calls["modules"] != original["modules"]
+            or calls["missing"] != original["missing"]
+        ):
+            return {**report, "status": "unstable_controls"}
+
+    if by_import:
+        return check_pair(report, files, previous, run, base["run"], now, old)
     if by_file:
         return reduce_patch(
             report,
