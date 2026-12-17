@@ -36,14 +36,20 @@ from .impact import added_lines, base_rewritten_lines
 from .isolate import isolate as replay_changes
 from .languages import is_pytest_file
 from .observations import SCHEMA, BatchRequest, select_observed, valid_node
-from .snapshot import SnapshotError, git, resolve_commit
+from .snapshot import SnapshotError, git, resolve_commit, source_diff
 
 
 def _snapshot(
-    repo: Path, commit: str
+    repo: Path, commit: str, *, omit_tests: tuple[str, ...] = ()
 ) -> tuple[str, dict[str, list[int]], list[str], str]:
     """Bind the result to this base, diff and working bytes, including new tests."""
-    diff = python_diff(repo, commit)
+    # To recover the diagnosis snapshot, exclude only the caller's exact
+    # supplemental test paths. A bracket in a filename must not be a glob.
+    if omit_tests:
+        excludes = (f":(top,literal,exclude){path}" for path in omit_tests)
+        diff = source_diff(repo, commit, "*.py", *excludes)
+    else:
+        diff = python_diff(repo, commit)
     changed = added_lines(diff)
     untracked = git(
         repo,
@@ -57,7 +63,7 @@ def _snapshot(
     hashes = {}
     files = {}
     skipped = []
-    for name in sorted(set(changed).union(untracked)):
+    for name in sorted(set(changed).union(untracked).difference(omit_tests)):
         path = repo / name
         if (
             path.is_symlink()

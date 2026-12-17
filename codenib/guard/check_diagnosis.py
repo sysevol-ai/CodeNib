@@ -25,10 +25,17 @@ from .compare import (
 )
 from .impact import file_hunks
 from .isolate import _variant
+from .observations import valid_node
 from .reduce import implementation_changes, overlay
 from .refine import edits, proposals, trace_lines
 from .snapshot import SnapshotError, resolve_commit
-from .verify import _current_receipt, _current_targets, _run_probe, _snapshot
+from .verify import (
+    _current_receipt,
+    _current_targets,
+    _edited_tests,
+    _run_probe,
+    _snapshot,
+)
 
 
 def _selected(report):
@@ -123,12 +130,28 @@ def _check(result, repeat, focus, trial, refine):
     if state != "stable":
         return state
     result["tests_run"] = len(before)
-    result["not_run"] = _current_receipt(calls, result["edited"], [])["not_run"]
+    result["not_run"] = _current_receipt(
+        calls, result["edited"], result.get("add_tests", ())
+    )["not_run"]
     result["missing_focus"] = sorted(focus.keys() - before.keys())
     result["added_tests"] = sorted(before.keys() - focus.keys())
     if result["not_run"] or result["missing_focus"]:
         return "incomplete"
     if any(list(before[t]) != focus[t] for t in focus):
+        # An insertion can change the location of a failure in a test
+        # module. Equal exception types do not establish equal behavior.
+        moved = {}
+        for test, original in focus.items():
+            current = list(before[test])
+            if (
+                current[0] in ("assertion", "exception")
+                and current != original
+                and current[:-1] == original[:-1]
+                and type(original[-1]) is int
+            ):
+                moved[test] = {"diagnosis": original[-1], "current": current[-1]}
+        if moved:
+            result["failure_lines"] = moved
         return "changed_focus"
     if not result["added_tests"]:
         return "no_additional_tests"
@@ -214,6 +237,19 @@ def _refine(result, trial, parts, before, calls, candidate, rerun, current):
             break
 
 
+def _supplemental_files(repo, commit, focus, tests):
+    """Permit new acceptance tests without replacing the original observations."""
+    if not all(valid_node(t) for t in tests) or len(set(tests)) != len(tests):
+        raise SnapshotError("Use distinct relative file.py::test IDs with --add-test.")
+    paths = {t.partition("::")[0] for t in tests}
+    original = {t.partition("::")[0] for t in focus}
+    if paths & original:
+        raise SnapshotError("An original test file changed. Run verify again.")
+    if not paths.issubset(_edited_tests(repo, commit)):
+        raise SnapshotError("--add-test requires a new or edited pytest file.")
+    return sorted(paths)
+
+
 def check_diagnosis(
     repo: Path,
     report_path: Path,
@@ -221,6 +257,7 @@ def check_diagnosis(
     *,
     python: str = sys.executable,
     changed_tests: bool = False,
+    add_tests: tuple[str, ...] = (),
     refine: int | None = None,
 ) -> dict:
     """Rebuild from local source and run only explicitly authorized test targets."""
@@ -237,11 +274,20 @@ def check_diagnosis(
         raise SnapshotError("Expected a diagnosis with a pinned base commit.")
     trial, focus, expected = _selected(report)
     digest, _, _, diff = _snapshot(repo, commit)
-    if digest != report.get("snapshot_sha256"):
+    original = digest
+    edited = []
+    if add_tests:
+        if changed_tests:
+            raise SnapshotError("Use --add-test separately from --changed-tests.")
+        edited = _supplemental_files(repo, commit, focus, add_tests)
+        # Only the original report comparison omits these files. The full
+        # snapshot and both replay digests bind the new tests during the run.
+        original = _snapshot(repo, commit, omit_tests=tuple(edited))[0]
+        pytest_args = [*pytest_args, *add_tests]
+    if original != report.get("snapshot_sha256"):
         raise SnapshotError(
             "Python changes differ from the diagnosis. Run verify again."
         )
-    edited = []
     if changed_tests:
         selected, _, edited = _current_targets(repo, commit, None)
         pytest_args = [*pytest_args, *selected]
@@ -289,6 +335,9 @@ def check_diagnosis(
             "candidate_sha256": hashes[1],
             "runs": [],
         }
+
+        if add_tests:
+            result.update(add_tests=list(add_tests), diagnosis_snapshot_sha256=original)
 
         parts = list(edits(diff, trial["files"])) if refine else []
         if refine:
@@ -373,6 +422,13 @@ def render_diagnosis_check(result: dict) -> str:
         f"Diagnosis trial {result['selected']} with current tests — "
         f"{result['status']}, {len(result['runs'])} pytest runs."
     ]
+    for test in result.get("add_tests", ()):
+        lines.append(f"  Requested after diagnosis — {test}")
+    for test, positions in result.get("failure_lines", {}).items():
+        lines.append(
+            f"  {test} failed at line {positions['current']} "
+            f"(diagnosis line {positions['diagnosis']})."
+        )
     if "tests_run" in result:
         lines.append(
             f"  {result['tests_run']} tests, {len(result['added_tests'])} additional."

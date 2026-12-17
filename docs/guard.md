@@ -790,6 +790,24 @@ additional tests explicitly after `--`. Include every original test
 and at least one additional test. Filters can still omit individual
 cases, so check `added_tests` for the behavior you intend to protect.
 
+If you write a feature test **after** the diagnosis, you can still check
+the selected change without repeating the search. Use a separate pytest
+file that was new or first edited after the diagnosis. Keep the original
+targets after `--` and name each new check explicitly.
+
+```bash
+codenib guard check-diagnosis --report ../diagnosis.json \
+  --add-test tests/test_discount.py::test_discount --json -- -q tests/test_cart.py
+```
+
+Use `--add-test` once per exact test ID, including the parameter suffix
+when applicable. Every requested ID must run. A filtered test leaves the
+check incomplete. The original diagnosis must still match when the named
+files are set aside. If you changed production code, a file containing an
+original test, or a file already edited at diagnosis time, rerun
+`verify --diagnose`. Use `--changed-tests` separately for the files
+already edited when you made the diagnosis.
+
 Guard rebuilds the selected trial from local Python files and Git hunks,
 then checks its source digest against the original report with base tests.
 Both implementations run with the current tests and configuration in
@@ -805,8 +823,11 @@ services and environment variables remain shared.
   inputs, missing calls, collection errors, unstable results or missing
   execution of the files that supported the diagnosis.
 
-The checker never applies a fix or changes the original verdict. Rerun
-the diagnosis after editing Python files, including tests.
+A test edit can move an assertion or exception to another line, even
+after a fresh diagnosis with the base tests. For `changed_focus`, inspect
+`failure_lines` when present and compare both locations. Keep a new
+acceptance test in a separate file to preserve the original failure site.
+The checker leaves your working tree and the original verdict intact.
 
 ### Can a smaller change keep both behaviors?
 

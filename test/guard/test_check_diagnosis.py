@@ -196,6 +196,19 @@ def test_changed_expectation_not_credited(git_repo):
     assert r["status"] == "changed_focus" and len(r["runs"]) == 2
 
 
+def test_moved_failure_line_explains_inconclusive_check(git_repo):
+    p = _shop(
+        git_repo,
+        rewrite="from cost import total\n\ndef test_total(): assert total()==2\n",
+    )
+    r = check_diagnosis(git_repo.root, p, ["-q"], changed_tests=True)
+    assert r["status"] == "changed_focus" and len(r["runs"]) == 2
+    assert r["failure_lines"] == {
+        "test_old.py::test_total": {"diagnosis": 2, "current": 3}
+    }
+    assert "failed at line 3 (diagnosis line 2)" in render_diagnosis_check(r)
+
+
 def test_failure_in_collection_is_not_a_regression(git_repo):
     p = _shop(
         git_repo,
@@ -561,3 +574,97 @@ def test_changed_base_cannot_supply_an_unverified_refinement(git_repo):
             git_repo.root, p, ["-q", "test_old.py"], changed_tests=True, refine=1
         )
     assert git_repo.git("diff", "HEAD") == before
+
+
+def test_add_feature_test_after_diagnosis(git_repo, capfd):
+    report = _shop(git_repo)
+    root = git_repo.root
+    (root / "test_later.py").write_text(
+        "from cost import name\ndef test_name(): assert name() == 'new'\n"
+    )
+    node = "test_later.py::test_name"
+    with pytest.raises(SnapshotError, match="differ"):
+        check_diagnosis(root, report, ["-q", "test_old.py", node])
+    capfd.readouterr()
+    code = run(
+        [
+            "guard",
+            "check-diagnosis",
+            "--repo",
+            str(root),
+            "--report",
+            str(report),
+            "--add-test",
+            node,
+            "--json",
+            "--",
+            "-q",
+            "test_old.py",
+        ]
+    )
+    out = capfd.readouterr()
+    assert code == 1, out.err
+    result = json.loads(out.out)
+    assert result["status"] == "regression"
+    assert result["add_tests"] == result["lost"] == [node]
+    assert result["edited"] == ["test_later.py"]
+    assert result["recovered"] == ["test_old.py::test_total"]
+    assert node in render_diagnosis_check(result)
+
+
+def test_post_diagnosis_test_in_existing_module_must_run(git_repo):
+    root = git_repo.root
+    git_repo.commit({"test_catalog.py": "from cost import name\n"})
+    path = _shop(git_repo, mixed=True)
+    original = json.loads(path.read_bytes())
+    (root / "test_catalog.py").write_text(
+        "from cost import name\ndef test_current(): assert name() == 'new'\n"
+        "def test_optional(): assert name()\n"
+    )
+    extra = ("test_catalog.py::test_current", "test_catalog.py::test_optional")
+    args = ["-q", "test_old.py"]
+    partial = check_diagnosis(
+        root, path, args + ["-k", "not optional"], add_tests=extra
+    )
+    assert partial["status"] == "incomplete"
+    assert partial["not_run"] == [extra[1]]
+    result = check_diagnosis(root, path, args, add_tests=extra)
+    assert result["status"] == "passed"
+    assert result["diagnosis_snapshot_sha256"] == original["snapshot_sha256"]
+    assert result["snapshot_sha256"] != original["snapshot_sha256"]
+    assert result["added_tests"] == list(extra)
+    assert len(result["runs"]) == 4
+
+
+def test_later_tests_cannot_hide_stale_evidence(git_repo, monkeypatch):
+    root = git_repo.root
+    path = _shop(git_repo)
+
+    def blocked(*args, **kwargs):
+        pytest.fail("A stale report reached pytest")
+
+    monkeypatch.setattr("codenib.guard.check_diagnosis._run_probe", blocked)
+    node = "test_extra.py::test_added"
+    (root / "test_extra.py").write_text("def test_added(): pass\n")
+
+    def refused(*nodes, changed=False):
+        with pytest.raises(SnapshotError):
+            check_diagnosis(
+                root, path, ["test_old.py"], add_tests=nodes, changed_tests=changed
+            )
+
+    refused(node, changed=True)
+    refused(node, node)
+    refused("test_extra.py")
+    refused("../test_extra.py::test_added")
+    refused("--help.py::test_added")
+    refused("cost.py::test_added")
+    refused("test_feature.py::test_currency", node)
+    (root / "test_old.py").write_text("def test_total(): pass\n")
+    refused("test_old.py::test_total", node)
+    git_repo.git("restore", "test_old.py")
+    (root / "cost.py").write_text("def total(): return 99\n")
+    refused(node)
+    git_repo.git("restore", "cost.py")
+    (root / "test_feature.py").write_text("def test_currency(): pass\n")
+    refused(node)

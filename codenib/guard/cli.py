@@ -153,6 +153,7 @@ def _run_check_diagnosis(args: argparse.Namespace) -> int:
             python=args.python,
             refine=args.refine,
             changed_tests=args.changed_tests,
+            add_tests=tuple(args.add_test),
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -546,8 +547,16 @@ def add_guard_parser(subparsers, formatter) -> None:
         metavar="N",
         help="on regression, test up to N smaller restorations with the same tests",
     )
-    challenge.add_argument(
+    extra = challenge.add_mutually_exclusive_group()
+    extra.add_argument(
         "--changed-tests", action="store_true", help="include edited pytest files"
+    )
+    extra.add_argument(
+        "--add-test",
+        action="append",
+        default=[],
+        metavar="FILE::TEST",
+        help="require a test from a separate file edited after diagnosis (repeatable)",
     )
     challenge.add_argument(
         "pytest_args",
