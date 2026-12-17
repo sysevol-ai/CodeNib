@@ -294,13 +294,24 @@ def main() -> int:
     failed = set()
     call_ns = {}
 
-    class Observe:
+    class Events:
         def pytest_configure(self, config):
             if getattr(config.option, "numprocesses", None):
                 raise pytest.UsageError(
                     "Guard measures one pytest process. Disable xdist with -n0."
                 )
 
+        def pytest_runtest_logreport(self, report):
+            if report.when == "call" and not report.skipped:
+                called.add(report.nodeid)
+                if side == "record":
+                    # A shared fixture can move to the first remaining test.
+                    # Only the test's own call is a candidate saving.
+                    call_ns[report.nodeid] = int(report.duration * 1_000_000_000)
+            if report.failed:
+                failed.add(report.nodeid)
+
+    class Observe(Events):
         @pytest.hookimpl(hookwrapper=True, tryfirst=True)
         def pytest_runtest_protocol(self, item):
             # Attribute setup, call and teardown. Leave imports and collection
@@ -323,31 +334,24 @@ def main() -> int:
                 if side:
                     cov.switch_context("fixture|" + item.nodeid)
 
-        def pytest_runtest_logreport(self, report):
-            if report.when == "call" and not report.skipped:
-                called.add(report.nodeid)
-                if side == "record":
-                    # A shared fixture can move to the first remaining test.
-                    # Only the test's own call is a candidate saving.
-                    call_ns[report.nodeid] = int(report.duration * 1_000_000_000)
-            if report.failed:
-                failed.add(report.nodeid)
-
-    plugins = [Observe()]
+    trace = side != "calls"
+    plugins = [Observe() if trace else Events()]
     if side:
         comparison = (
             _ImportComparison(counterpart) if side == "imports" else _Comparison()
         )
         plugins.append(comparison)
     sys.path.insert(0, str(Path.cwd()))
-    cov.start()
+    if trace:
+        cov.start()
     try:
         status = pytest.main(
             ["-p", "no:pytest_cov", "-p", "no:pytest-cov", *sys.argv[3:]],
             plugins=plugins,
         )
     finally:
-        cov.stop()
+        if trace:
+            cov.stop()
     if side == "record":
         record = _record(cov.get_data(), comparison) if not status else {}
         if record:

@@ -313,10 +313,19 @@ Check `current_tests.passed` and `failed_tests`. An edited file must
 contribute at least one actual test call, and each recorded target must
 run. If a marker filter removes a target, check `current_tests.not_run`.
 A missing call prevents a successful exit. Other tests in a file can
-still be skipped. A passing `tests_only` result means there were no current
-implementation lines to measure, for example after a pure deletion.
-`--fail-uncovered` returns 2 in that case. Use `--check-regressions`
-separately to check a failure against the base.
+still be skipped.
+
+For a quick check while editing, add `--calls-only` before `--`. Guard
+keeps the same targets, checks which tests ran and skips line tracing.
+This can reduce the cost of a repeat run. Use the default mode to see
+which changed statements the tests exercised.
+
+A passing `tests_only` result means Guard has no line coverage to report.
+This happens with `--calls-only` or when there are no current implementation
+lines to measure, for example after a pure deletion. With `--calls-only`,
+the JSON sets `calls_only` to true and omits `counts`. `--fail-uncovered`
+returns 2 for `tests_only`. Use `--check-regressions` separately to check
+a failure against the base.
 
 #### Widen selection to callers of changed files
 
@@ -384,6 +393,8 @@ make record-impact IMPACT_SUITE=test/guard
 # After editing, preview the costs and run the selection if useful.
 make plan-impact
 make test-impact
+# During an edit, check the outcomes without tracing lines.
+make test-impact IMPACT_TRACE=0
 # To widen both commands, reuse the same recording.
 make plan-impact IMPACT_SCOPE=file
 make test-impact IMPACT_SCOPE=file

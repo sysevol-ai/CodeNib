@@ -325,6 +325,9 @@ ones for the README.
   For import-time defaults or missing line matches, try `IMPACT_SCOPE=file`
   on both plan and test with the same recording. Check unmatched files,
   missing calls and collection errors before interpreting the result.
+  For repeated checks that only need outcomes, `make test-impact IMPACT_TRACE=0`
+  keeps the execution checks and skips line tracing. Use the default mode
+  before drawing conclusions about changed line coverage.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on

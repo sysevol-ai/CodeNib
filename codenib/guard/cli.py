@@ -100,6 +100,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             check_regressions=args.check_regressions,
             rewritten=args.rewritten,
             current_tests=args.current_tests,
+            calls_only=args.calls_only,
             all_callers=args.all_callers,
             observations=args.observations,
             isolate=args.isolate,
@@ -409,6 +410,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         type=Path,
         metavar="FILE",
         help="select tests from guard record for --current-tests or --check-regressions",
+    )
+    verify.add_argument(
+        "--calls-only",
+        action="store_true",
+        help="with --current-tests, check test outcomes without tracing source lines",
     )
     comparison = verify.add_mutually_exclusive_group()
     comparison.add_argument(

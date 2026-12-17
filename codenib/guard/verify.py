@@ -450,6 +450,7 @@ def verify(
     check_regressions: bool = False,
     rewritten: bool = False,
     current_tests: bool = False,
+    calls_only: bool = False,
     observations: Path | None = None,
     all_callers: bool = False,
     isolate: int | None = None,
@@ -460,6 +461,8 @@ def verify(
         raise ValueError("Choose current tests or base tests for the comparison.")
     if all_callers and not current_tests:
         raise ValueError("--all-callers requires --current-tests with --observations.")
+    if calls_only and not current_tests:
+        raise ValueError("--calls-only requires --current-tests with --observations.")
     if rewritten and (not check_regressions or recommended or observations is not None):
         raise ValueError(
             "Use --rewritten with --check-regressions and no other automatic selector."
@@ -533,6 +536,8 @@ def verify(
     }
     if check_regressions:
         result["test_inputs"] = "base"
+    if calls_only:
+        result["calls_only"] = True
     if paired:
         fixed = changed_non_python_files(repo, commit)
         if fixed:
@@ -575,6 +580,11 @@ def verify(
             if replay_limit:
                 # Never use a test's working directory as a template for another run.
                 shutil.copytree(root, scratch / "seed-current", symlinks=True)
+        side = "current" if paired or current_tests else ""
+        if calls_only:
+            # Keep the same interpreter, targets and receipt checks. There
+            # are no source observations to reconcile in this mode.
+            side, files, traced = "calls", {}, ()
         exit_code, measured = _run_probe(
             repo,
             root,
@@ -582,7 +592,7 @@ def verify(
             python,
             pytest_args,
             files,
-            "current" if paired or current_tests else "",
+            side,
             counterpart=traced or tuple(removed),
         )
         result["pytest_exit_code"] = exit_code
@@ -694,6 +704,8 @@ def verify(
         status = "no_changed_statements"
     else:
         status = "measured"
+    if calls_only:
+        return {**result, **measured, "status": status}
     return {**result, **measured, "status": status, "counts": counts}
 
 
@@ -732,7 +744,9 @@ def render_verification(result: dict) -> str:
                 )
         if current["not_run"]:
             lines.append("No test call for " + ", ".join(current["not_run"]))
-        if result["status"] == "tests_only":
+        if result.get("calls_only"):
+            lines.append("Test outcomes only — line coverage disabled.")
+        elif result["status"] == "tests_only":
             lines.append("No current implementation lines to measure.")
     if "observations" in result:
         selection = result["observations"]

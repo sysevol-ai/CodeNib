@@ -60,6 +60,97 @@ def _run(repo, path, capfd, *args):
     return code, json.loads(capfd.readouterr().out)
 
 
+def test_calls_only_runs_the_plan_and_never_reports_coverage(git_repo, recorded, capfd):
+    root = git_repo.root
+    (root / "cart.py").write_text("def total(n): return n + 1\n")
+    (root / "test_new.py").write_text(
+        "def test_new():\n"
+        "    import coverage\n"
+        "    assert coverage.Coverage.current() is None\n"
+    )
+    args = [
+        "guard",
+        "verify",
+        "--repo",
+        str(root),
+        "--observations",
+        str(recorded),
+        "--current-tests",
+        "--calls-only",
+        "--all-callers",
+        "--json",
+    ]
+    assert run([*args, "--", "-q"]) == 0
+    result = json.loads(capfd.readouterr().out)
+    assert result["status"] == "tests_only" and result["calls_only"]
+    assert result["files"] == {} and "counts" not in result
+    assert result["tests_run"] == 3
+    assert result["current_tests"]["passed"] == [
+        "test_new.py::test_new",
+        "test_price.py::test_price",
+        "test_tax.py::test_tax",
+    ]
+    assert "coverage disabled" in render_verification(result)
+    assert run([*args, "--", "-q", "-k", "not tax"]) == 2
+    partial = json.loads(capfd.readouterr().out)
+    assert partial["status"] == "incomplete"
+    assert partial["current_tests"]["not_run"] == ["test_tax.py::test_tax"]
+    assert run([*args, "--fail-uncovered", "--", "-q"]) == 2
+    capfd.readouterr()
+    (root / "cart.py").write_text("def total(n): return n * 2\n")
+    assert run([*args, "--", "-q"]) == 1
+    failed = json.loads(capfd.readouterr().out)
+    assert failed["failed_tests"] == ["test_tax.py::test_tax"]
+    assert failed["status"] == "pytest_failed" and "counts" not in failed
+
+
+def test_calls_only_requires_current_tests(git_repo):
+    with pytest.raises(ValueError, match="--calls-only requires --current-tests"):
+        verify(git_repo.root, "HEAD", ["-q"], calls_only=True, compare_base=True)
+
+
+def test_calls_only_keeps_collection_and_fixture_failures_separate(git_repo, recorded):
+    root = git_repo.root
+    path = root / "test_price.py"
+
+    def check(key):
+        result = verify(
+            root,
+            "HEAD",
+            ["-q"],
+            observations=recorded,
+            current_tests=True,
+            calls_only=True,
+        )
+        assert result["status"] == "pytest_failed"
+        assert result["current_tests"][key]
+        assert not result["current_tests"]["passed"] and not result["files"]
+        assert "counts" not in result and result["tests_run"] == 0
+
+    path.write_text("raise RuntimeError('during import')\n")
+    check("collection_errors")
+    path.write_text("def test_price(missing_fixture): pass\n")
+    check("fixture_errors")
+
+
+def test_calls_only_discards_outcomes_after_a_source_edit(git_repo, recorded):
+    root = git_repo.root
+    (root / "test_price.py").write_text(
+        "from pathlib import Path\ndef test_price():\n"
+        "    Path('cart.py').write_text('changed = True')\n"
+    )
+    result = verify(
+        root,
+        "HEAD",
+        ["-q"],
+        observations=recorded,
+        current_tests=True,
+        calls_only=True,
+    )
+    assert result["status"] == "stale"
+    assert "current_tests" not in result and "files" not in result
+
+
 def test_current_uses_edited_and_new_files_plus_untouched_calls(
     git_repo, recorded, capfd
 ):

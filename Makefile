@@ -917,8 +917,10 @@ test:
 IMPACT_BASE ?= HEAD
 IMPACT_SUITE ?= test
 IMPACT_SCOPE ?= line
+IMPACT_TRACE ?= 1
 record-impact plan-impact test-impact: export IMPACT_BASE := $(IMPACT_BASE)
 plan-impact test-impact: export IMPACT_SCOPE := $(IMPACT_SCOPE)
+test-impact: export IMPACT_TRACE := $(IMPACT_TRACE)
 record-impact: export IMPACT_SUITE := $(IMPACT_SUITE)
 
 # Keep a single private recording per worktree. Replace only after a passing run.
@@ -941,6 +943,11 @@ plan-impact test-impact:
 	if test "$@" = plan-impact; then \
 		exec python -m codenib guard plan --base "$$IMPACT_BASE" --observations "$$out" "$$@"; \
 	fi; \
+	case "$$IMPACT_TRACE" in \
+		1) ;; \
+		0) set -- "$$@" --calls-only ;; \
+		*) echo 'Use IMPACT_TRACE=1 or IMPACT_TRACE=0.' >&2; exit 2 ;; \
+	esac; \
 	python -m codenib guard verify --base "$$IMPACT_BASE" --current-tests \
 		--observations "$$out" "$$@" -- -q --tb=short -m "$(UNIT_MARKERS)"
 

@@ -31,6 +31,9 @@ Find the tests a change can reach, run them, and report what you ran.
    matching untouched tests together with
    `codenib guard verify --base <revision> --current-tests --observations <file> --json -- -q`
    with the project's filters. Check `current_tests.not_run` for omissions.
+   For a repeat check that only needs test outcomes, add `--calls-only`
+   before `--`. Report the actual test results. Run with tracing enabled
+   when you need evidence that tests reached the changed lines.
    For import-time settings, default arguments or gaps in line matches,
    add `--all-callers` to the plan and current test command before `--`.
    Compare the cost and inspect `observations.additional_tests`. Run a
