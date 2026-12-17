@@ -141,6 +141,7 @@ def _run_check_reduction(args: argparse.Namespace) -> int:
             python=args.python,
             changed_tests=args.changed_tests,
             observations=args.observations,
+            retry_imports=args.retry_imports,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -457,6 +458,11 @@ def add_guard_parser(subparsers, formatter) -> None:
     wider.add_argument("--json", action="store_true", help="include per-run outcomes")
     wider.add_argument(
         "--changed-tests", action="store_true", help="include edited pytest files"
+    )
+    wider.add_argument(
+        "--retry-imports",
+        action="store_true",
+        help="retry missing local modules observed during collection (up to 8 runs)",
     )
     wider.add_argument(
         "--observations",

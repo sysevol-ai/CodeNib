@@ -82,6 +82,10 @@ Find the tests a change can reach, run them, and report what you ran.
    from any `recheck`. For a narrower diagnostic, inspect `related_tests`
    for the exact IDs sharing changed code with the focus. This cannot
    clear a collection error on the wider suite.
+   If collection failed on a missing local module, add `--retry-imports`
+   before `--` with the same targets and filters. Allow up to eight runs.
+   Report the original error, `import_recheck` and any nested `recheck`
+   separately. Keep `not_run` visible even when every executed test passed.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

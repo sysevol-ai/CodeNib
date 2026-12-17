@@ -612,13 +612,35 @@ IDs distinct. For a separate diagnostic run, select these IDs after
 `--` with the same pytest settings. Use `related_test_files` to include
 other tests in those modules too. Keep the wider failure visible.
 
+If the smaller patch dropped a new Python module, add `--retry-imports`
+to the same wider check before `--`. For example, a test might import a
+new constant during collection and fail before any test can call it.
+Guard matches each missing module name to the local file loaded during
+collection on both full runs. It retries once with those files restored
+in private copies, only if both failed runs agree, no test ran, every
+error maps to a new omitted implementation file and the result still
+omits some edits. Other collection failures stop the check.
+
+The first failed import can hide the next one. For each failed test
+module, Guard also checks its top-level absolute imports against the
+same full-run records. It includes matching new sources in the same
+attempt and lists them under `also_imported`. These extra candidates
+may be unnecessary. Guard skips relative and nested imports in this step.
+
+Read `import_recheck` separately. It contains the observed imports,
+the new file set and the outcome of testing that set. It can reveal a
+second failure in a test that never ran before. The original comparison
+remains unresolved and exits 2. A marker filter can leave a requested
+file in `not_run` and a matching retry `incomplete`.
+
 If a passing test fails on the smaller patch, `lost` gives its ID and
 failure location. Guard identifies omitted files called by those tests.
 When adding them back still leaves a smaller patch, Guard runs that
 combination twice. Read `recheck` separately. A match only describes the
 selected tests and does not change the original verdict.
 
-Allow up to six pytest runs. Use trusted code and reports. Tests share
+Allow up to six pytest runs, or eight with `--retry-imports`.
+Use trusted code and reports. Tests share
 the external environment. Guard does not execute saved pytest arguments
 or edit the working tree. Exit 0 means a wider passing match. Exit 1
 means the smaller patch lost a passing test or matched a known failing

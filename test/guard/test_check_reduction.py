@@ -10,11 +10,14 @@ import pytest
 
 from codenib.cli import run
 from codenib.guard.check_reduction import (
+    _also_imported,
     _compare,
+    _missing_imports,
     _repeat,
     check_reduction,
     render_check,
 )
+from codenib.guard.compare import python_digest
 from codenib.guard.snapshot import SnapshotError
 from codenib.guard.verify import record, verify
 
@@ -169,6 +172,163 @@ def test_missing_module_reports_collection_failure_and_related_calls(
     assert "subset collection errors — test_export.py" in text
     assert "2 tests share changed code" in text
     assert "related_tests" in text and "test_search.py" in text
+
+
+def test_retry_imports_then_find_behavior_without_erasing_collection_failure(
+    git_repo, tmp_path, capfd
+):
+    root = git_repo.root
+    git_repo.commit({"search.py": "value = 0\n", "rank.py": "def best(): return 0\n"})
+    (root / "search.py").write_text("value = 1\n")
+    (root / "rank.py").write_text("def best(): return 1\n")
+    (root / "export.py").write_text("enabled = True\n")
+    (root / "formatting.py").write_text("version = 1\n")
+    (root / "unused.py").write_text("extra = 1\n")
+    (root / "test_search.py").write_text(
+        "def test_result():\n    import search\n    assert search.value == 1\n"
+    )
+    (root / "test_export.py").write_text(
+        "from export import enabled\nimport formatting\nfrom rank import best\n"
+        "def test_export(): assert enabled and formatting.version == best()\n"
+    )
+    data = verify(
+        root, "HEAD", ["-q", "test_search.py"], compare_base=True, reduce_files=1
+    )
+    assert data["reduction"]["kept"] == ["search.py"]
+    report = tmp_path / "focus.json"
+    report.write_text(json.dumps(data))
+    code, result = _check(
+        git_repo, report, capfd, ["--changed-tests", "--retry-imports"]
+    )
+    assert code == 2 and result["status"] == "incomparable"
+    assert "lost" not in result
+    assert [row["stage"] for row in result["runs"]] == [
+        stage for stage in ("full", "subset", "imports", "expanded") for _ in range(2)
+    ]
+    assert result["runs"][2]["collection_errors"] == ["test_export.py"]
+    retry = result["import_recheck"]
+    assert retry["kept"] == ["export.py", "formatting.py", "search.py"]
+    assert retry["imports"]["test_export.py"]["also_imported"] == {
+        "formatting": "formatting.py"
+    }
+    assert retry["status"] == "regression"
+    assert retry["lost"] == {"test_export.py::test_export": ["assertion", 4]}
+    assert retry["recheck"] == {
+        "kept": ["export.py", "formatting.py", "rank.py", "search.py"],
+        "status": "matched",
+    }
+    text = render_check(result)
+    assert "subset collection errors" in text and "export.py" in text
+    assert "regression" in text and "matched" in text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"missing": {"test_x.py": "external"}},
+        {"missing": {"test_x.py": "old"}},
+        {"collection_errors": ["test_x.py", "test_y.py"]},
+        {"collection_errors": ["test_x.py", "test_x.py"]},
+        {"calls": ["test_y.py::test_y"]},
+        {"fixture_errors": ["test_y.py::test_y"]},
+    ],
+)
+def test_only_complete_local_import_evidence_allows_retry(change):
+    run = {
+        "calls": [],
+        "fixture_errors": [],
+        "collection_errors": ["test_x.py"],
+        "missing": {"test_x.py": "x"},
+    }
+    full = {"modules": {"x": "src/x.py", "old": "old.py"}}
+    allowed = {"src/x.py"}
+    assert _missing_imports(2, run, full, allowed) == {
+        "test_x.py": {"module": "x", "file": "src/x.py"}
+    }
+    assert not _missing_imports(1, run, full, allowed)
+    assert not _missing_imports(2, run | change, full, allowed)
+
+
+def test_sibling_candidates_need_a_direct_import_and_a_verified_origin(tmp_path):
+    (tmp_path / "test_api.py").write_text(
+        "from pkg.a import A\nimport pkg.b as b, unobserved\n"
+        "from pkg.c import C\nfrom .relative import D\n"
+        "if flag:\n    import optional\n"
+        "def test_api():\n    import lazy\n"
+    )
+    sources = {
+        name: name.replace(".", "/") + ".py"
+        for name in ["pkg.a", "pkg.b", "pkg.c", "relative", "optional", "lazy"]
+    }
+    full = {
+        "modules": sources,
+        "selection": [("test_api.py::test_api", "test_api.py")],
+    }
+    allowed = set(sources.values()) | {"unobserved.py"}
+    imports = {"test_api.py": {"module": "pkg.a", "file": "pkg/a.py"}}
+    _also_imported(tmp_path, full, imports, allowed)
+    assert imports["test_api.py"]["also_imported"] == {
+        "pkg.b": "pkg/b.py",
+        "pkg.c": "pkg/c.py",
+    }
+
+
+def test_restoring_all_files_would_only_retest_the_control():
+    focus = "test_a.py::test_a"
+    extra = "test_b.py::test_b"
+    full = {focus: ("pass",), extra: ("pass",)}
+    calls = {
+        "calls": list(full),
+        "passed": list(full),
+        "selection": [(t, t.split("::")[0]) for t in full],
+        "file_tests": {},
+    }
+
+    def replay(stage, **kwargs):
+        if stage == "full":
+            return "stable", full, calls
+        assert stage == "subset"
+        return "missing_imports", None, {"test_b.py": {"file": "b.py"}}
+
+    result = {"kept": ["a.py"]}
+    assert (
+        _compare(result, replay, {focus: ["pass"]}, {"a.py", "b.py"}, [], [])
+        == "incomparable"
+    )
+    assert "import_recheck" not in result
+
+
+def test_different_missing_modules_across_runs_do_not_authorize_retry(tmp_path):
+    base = tmp_path / "base"
+    base.mkdir()
+    module_files = {"a": "a.py", "b": "b.py"}
+
+    def replay(root, index):
+        return 2, {
+            "run": {
+                "selection": [],
+                "calls": [],
+                "file_tests": {},
+                "fixture_errors": [],
+                "collection_errors": ["test_x.py"],
+                "missing": {"test_x.py": ("a", "b")[index]},
+            }
+        }
+
+    result = {"runs": [], "subset_sha256": python_digest(base)}
+    state, _, _ = _repeat(
+        result,
+        tmp_path / "repo",
+        base,
+        base,
+        replay,
+        "subset",
+        kept=frozenset(),
+        expected={"modules": module_files},
+        import_paths=set(module_files.values()),
+    )
+    assert state == "unstable"
+    assert len(result["runs"]) == 2
 
 
 def test_related_ids_keep_individual_parameters_and_omit_unrelated_file_mates():

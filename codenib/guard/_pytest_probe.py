@@ -15,7 +15,9 @@ import json
 import sys
 import tokenize
 from collections import Counter, defaultdict
+from importlib.machinery import ModuleSpec
 from pathlib import Path
+from types import ModuleType
 
 
 def _statement_starts(path: str) -> dict[int, int]:
@@ -184,6 +186,49 @@ class _Comparison:
             self.error_frames[item.nodeid] = frames
 
 
+class _ImportComparison(_Comparison):
+    """Observe collection without importing anything requested by an exception."""
+
+    __slots__ = ("_sources",)
+
+    def __init__(self, counterpart):
+        super().__init__()
+        self.modules = {}
+        self.missing = {}
+        self._sources = {path: name for name, path in counterpart.items()}
+
+    def pytest_collection_finish(self, session):
+        super().pytest_collection_finish(session)
+        sources = self._sources
+        for name, module in tuple(sys.modules.items()):
+            if type(module) is not ModuleType:
+                continue
+            spec = vars(module).get("__spec__")
+            if (
+                isinstance(spec, ModuleSpec)
+                and spec.name == name
+                and isinstance(spec.origin, str)
+                and spec.origin in sources
+                and vars(module).get("__file__") == spec.origin
+            ):
+                self.modules[name] = sources[spec.origin]
+
+    def pytest_exception_interact(self, call, report):
+        if report.when != "collect" or not report.failed or not call.excinfo:
+            return
+        # pytest wraps import errors in CollectError. Avoid parsing tracebacks
+        # or retaining exception messages, which may contain private values.
+        error = call.excinfo.value
+        seen = set()
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            if isinstance(error, ModuleNotFoundError):
+                if isinstance(error.name, str):
+                    self.missing[report.nodeid] = error.name
+                break
+            error = error.__cause__ or error.__context__
+
+
 def _record(data, run):
     """Invert call-phase hits, storing a pytest node ID only once per run."""
     root = Path.cwd()
@@ -290,7 +335,9 @@ def main() -> int:
 
     plugins = [Observe()]
     if side:
-        comparison = _Comparison()
+        comparison = (
+            _ImportComparison(counterpart) if side == "imports" else _Comparison()
+        )
         plugins.append(comparison)
     sys.path.insert(0, str(Path.cwd()))
     cov.start()

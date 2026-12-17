@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shutil
@@ -61,7 +62,67 @@ def _subset(report, paths, current_hash, base_hash):
     raise SnapshotError("Expected a confirmed reduction for these Python inputs.")
 
 
-def _repeat(result, root, base, current, replay, stage, *, kept=None, expected=None):
+def _missing_imports(code, run, full, allowed):
+    """Match every failed collector to an omitted new source from the control."""
+    errors = run["collection_errors"]
+    missing = run.get("missing", {})
+    if (
+        code != 2
+        or run["calls"]
+        or run["fixture_errors"]
+        or not errors
+        or len(errors) != len(missing)
+        or set(errors) != set(missing)
+    ):
+        return {}
+    imports = {}
+    for collector, name in missing.items():
+        path = full["modules"].get(name)
+        if path not in allowed:
+            return {}
+        imports[collector] = {"module": name, "file": path}
+    return imports
+
+
+def _also_imported(base, full, imports, allowed):
+    """A missing import hides later imports in that same test module."""
+    collected = {path for _, path in full.get("selection", ())}
+    modules = full["modules"]
+    for collector, info in imports.items():
+        if collector not in collected or not collector.endswith(".py"):
+            continue
+        path = base / collector
+        if not path.resolve().is_relative_to(base) or not path.is_file():
+            continue
+        try:
+            tree = ast.parse(path.read_bytes())
+        except (OSError, SyntaxError, RecursionError):
+            continue
+        names = set()
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Import):
+                names.update(alias.name for alias in stmt.names)
+            elif isinstance(stmt, ast.ImportFrom) and not stmt.level and stmt.module:
+                names.add(stmt.module)
+        info["also_imported"] = {
+            name: modules[name]
+            for name in sorted(names - {info["module"]})
+            if modules.get(name) in allowed
+        }
+
+
+def _repeat(
+    result,
+    root,
+    base,
+    current,
+    replay,
+    stage,
+    *,
+    kept=None,
+    expected=None,
+    import_paths=frozenset(),
+):
     """Use the same cwd and a fresh tree on each run, including both controls."""
     previous = None
     for _ in range(2):
@@ -96,11 +157,24 @@ def _repeat(result, root, base, current, replay, stage, *, kept=None, expected=N
                 not_run=sorted(selected - set(run["calls"])),
                 calls=run["calls"],
             )
-            return "incomparable", None, None
-        signature = digest, outcomes, run["file_tests"]
+            if not import_paths or not (
+                imports := _missing_imports(code, run, expected, import_paths)
+            ):
+                return "incomparable", None, None
+            _also_imported(base, expected, imports, import_paths)
+            row["imports"] = imports
+        signature = (
+            digest,
+            outcomes,
+            run["file_tests"],
+            run.get("modules"),
+            row.get("imports"),
+        )
         if previous is not None and signature != previous:
             return "unstable", None, None
         previous = signature
+    if "imports" in row:
+        return "missing_imports", None, row["imports"]
     return "stable", outcomes, run
 
 
@@ -146,11 +220,34 @@ def _compare(result, run_pair, focus, paths, edited, targets):
         return "reference_failed"
 
     kept = frozenset(result["kept"])
-    state, reduced, other = run_pair("subset", kept=kept, expected=calls)
+    attempt = run_pair("subset", kept=kept, expected=calls)
+    if attempt[0] != "missing_imports":
+        return _judge(
+            result, run_pair, full, calls, paths, kept, attempt, result["not_run"]
+        )
+
+    imports = attempt[2]
+    restored = kept.union(
+        path
+        for info in imports.values()
+        for path in (info["file"], *info.get("also_imported", {}).values())
+    )
+    if kept < restored < paths:
+        retry = {"kept": sorted(restored), "imports": imports}
+        result["import_recheck"] = retry
+        attempt = run_pair("imports", kept=restored, expected=calls)
+        retry["status"] = _judge(
+            retry, run_pair, full, calls, paths, restored, attempt, result["not_run"]
+        )
+    return "incomparable"
+
+
+def _judge(result, run_pair, full, calls, paths, kept, attempt, not_run):
+    state, reduced, other = attempt
     if state != "stable":
         return state
     if full == reduced:
-        return "incomplete" if result["not_run"] else "matched"
+        return "incomplete" if not_run else "matched"
     lost = {
         t: reduced[t] for t in full if full[t] == ("pass",) and reduced[t] != full[t]
     }
@@ -172,7 +269,7 @@ def _compare(result, run_pair, focus, paths, edited, targets):
         if state == "stable":
             state = "different_outcome"
             if restored == full:
-                state = "incomplete" if result["not_run"] else "matched"
+                state = "incomplete" if not_run else "matched"
         result["recheck"] = {"kept": sorted(expanded), "status": state}
     return "regression"
 
@@ -185,6 +282,7 @@ def check_reduction(
     python: str = sys.executable,
     changed_tests: bool = False,
     observations: Path | None = None,
+    retry_imports: bool = False,
 ) -> dict:
     """Run only user-supplied arguments and locally selected tests, never saved flags."""
     repo = repo.resolve()
@@ -243,11 +341,15 @@ def check_reduction(
                 python,
                 pytest_args,
                 {},
-                side="trial",
+                side="imports" if retry_imports else "trial",
                 counterpart=tuple(sorted(paths)),
             )
 
         def run_pair(stage, **kwargs):
+            if stage == "subset" and retry_imports:
+                kwargs["import_paths"] = {
+                    name for name in paths - kept if not (base / name).exists()
+                }
             return _repeat(
                 result, scratch / "repo", base, current, replay, stage, **kwargs
             )
@@ -273,19 +375,30 @@ def render_check(result: dict) -> str:
         "not_run",
         "focus_failures",
         "failed_reference",
-        "lost",
     ):
         for test in result.get(key, ()):
             lines.append(f"  {key.replace('_', ' ')} — {test}")
-    for path in result.get("candidates", {}):
-        lines.append(f"  Omitted file reached — {path}")
-    if "recheck" in result:
-        lines.append(f"  Adding these edits back — {result['recheck']['status']}.")
-    if result["runs"]:
-        last = result["runs"][-1]
+    seen = set()
+    for row in result["runs"]:
         for key in ("collection_errors", "fixture_errors"):
-            for name in last.get(key, ()):
-                lines.append(f"  {last['stage']} {key.replace('_', ' ')} — {name}")
+            for name in row.get(key, ()):
+                line = f"  {row['stage']} {key.replace('_', ' ')} — {name}"
+                if line not in seen:
+                    seen.add(line)
+                    lines.append(line)
+    checked = result.get("import_recheck", result)
+    if "imports" in checked:
+        for test, details in checked["imports"].items():
+            lines.append(f"  {test} missing {details['module']} — {details['file']}")
+            for name, path in details.get("also_imported", {}).items():
+                lines.append(f"  Also imported {name} — {path}")
+        lines.append(f"  After restoring imports — {checked['status']}.")
+    for test in checked.get("lost", {}):
+        lines.append(f"  lost — {test}")
+    for path in checked.get("candidates", {}):
+        lines.append(f"  Omitted file reached — {path}")
+    if "recheck" in checked:
+        lines.append(f"  Adding these edits back — {checked['recheck']['status']}.")
     if result["status"] == "incomparable" and result.get("related_test_files"):
         lines.append(
             f"  {len(result['related_tests'])} tests share changed code with the focus."
