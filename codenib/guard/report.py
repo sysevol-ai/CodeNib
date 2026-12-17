@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from ..utils import is_test_file
 from .impact import (
     DEFAULT_DEPTH,
     Impact,
@@ -19,7 +20,7 @@ from .impact import (
     base_changed_lines,
     base_rewritten_lines,
 )
-from .languages import test_commands
+from .languages import convention_for, test_commands
 from .notes import AnchorStatus, Note, anchor_states, load_notes
 from .snapshot import (
     SnapshotError,
@@ -31,6 +32,7 @@ from .snapshot import (
 
 SHOWN_TESTS = 10
 COMMAND_TESTS = 20
+CHANGED_TEST_FILES = 12
 NOT_SEEN = (
     "The graph does not see calls that frameworks make by name, operators such "
     "as == and [], or code reached only from new files. Tests it does not list "
@@ -50,10 +52,17 @@ class GuardReport:
     diff_sha256: str = ""
     tracked_diff_sha256: str = ""  # the diff of tracked files alone, without new files
     graph_seconds: Optional[float] = None
+    # Current checkout, kept separate from graph reach and rewritten base tests.
+    changed_test_files: List[str] = field(default_factory=list)
 
     @property
     def has_findings(self) -> bool:
-        return bool(self.impact.tests or self.notes_on_change or self.stale_notes)
+        return bool(
+            self.impact.tests
+            or self.changed_test_files
+            or self.notes_on_change
+            or self.stale_notes
+        )
 
     @property
     def findings_sha256(self) -> str:
@@ -61,6 +70,7 @@ class GuardReport:
 
         parts = sorted(f"test {t.test_id}" for t in self.impact.tests)
         parts += sorted(f"edited {t}" for t in self.impact.edited_tests)
+        parts += sorted(f"file {path}" for path in self.changed_test_files)
         parts += sorted(
             f"note {n.path} {' '.join(sorted(symbols))}"
             for n, symbols in self.notes_on_change
@@ -72,17 +82,39 @@ class GuardReport:
         )
         return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
-    def test_commands(self, limit: int = COMMAND_TESTS) -> List[str]:
+    def test_commands(
+        self, limit: int = COMMAND_TESTS, *, remaining_only: bool = False
+    ) -> List[str]:
         """Commands, one per language, for the tests the change did not edit."""
 
         edited = set(self.impact.edited_tests)
-        ids = [t.test_id for t in self.impact.tests if t.test_id not in edited]
+        # Keep JSON's standalone graph command intact. When presenting both
+        # commands, spend the available slots on tests outside the first one.
+        covered = (
+            set(self.changed_test_files[:CHANGED_TEST_FILES])
+            if remaining_only
+            else set()
+        )
+        ids = [
+            t.test_id
+            for t in self.impact.tests
+            if t.test_id not in edited and t.test_id.partition("::")[0] not in covered
+        ]
         return test_commands(ids, limit)
 
     def pytest_command(self, limit: int = COMMAND_TESTS) -> str:
         """The commands as one shell line; kept under its first name."""
 
         return " && ".join(self.test_commands(limit))
+
+    def changed_tests_command(self) -> str:
+        """Run current test files separately from the graph's regression tests."""
+        # Pytest accepts both options and @response files on the command line.
+        files = [
+            "./" + path if path.startswith(("-", "@")) else path
+            for path in self.changed_test_files[:CHANGED_TEST_FILES]
+        ]
+        return " && ".join(test_commands(files, CHANGED_TEST_FILES))
 
     def original_tests_command(self, limit: int = COMMAND_TESTS) -> str:
         """Run the edited tests as they were at the base commit, then restore them.
@@ -129,6 +161,8 @@ class GuardReport:
             "changed": [asdict(c) for c in self.impact.changed],
             "tests_at_risk": [asdict(t) for t in self.impact.tests],
             "edited_tests_at_risk": self.impact.edited_tests,
+            "changed_test_files": self.changed_test_files,
+            "changed_tests_command": self.changed_tests_command(),
             "original_tests_command": self.original_tests_command(),
             "total_tests": self.impact.total_tests,
             "direct_callers": self.impact.direct_callers,
@@ -200,6 +234,47 @@ def working_tree_digest(repo: Path, commit: str) -> str:
     return change_digest(*working_tree_diff(repo.resolve(), commit))
 
 
+def _changed_test_files(repo: Path, commit: str, untracked: List[str]) -> List[str]:
+    """Find pytest files alongside source edits, including newly added tests.
+
+    Use Git's current paths, including rename destinations. The graph and the
+    changed-line walker only know base names. Do not import or collect PR code.
+    """
+    changes = git(
+        repo,
+        "diff",
+        "--name-status",
+        "-z",
+        "--no-renames",
+        "--no-ext-diff",
+        commit,
+        "--",
+    ).split("\0")[:-1]
+    # With rename detection off each status has exactly one path. Treat
+    # destinations as additions and ignore the now missing old test files.
+    paths = dict.fromkeys(untracked, "A")
+    paths.update(zip(changes[1::2], changes[::2], strict=True))
+    if not any(convention_for(p) and not is_test_file(p) for p in paths):
+        return []
+    candidates = []
+    for path in sorted(paths, key=lambda p: (paths[p] != "A", p)):
+        if paths[path] == "D":
+            continue
+        name = Path(path).name
+        if not (
+            name.endswith(".py")
+            and (name.startswith("test_") or name.endswith("_test.py"))
+        ):
+            continue
+        # Keep the shell snippet on one line and avoid pytest node selectors.
+        if not path.isprintable() or "`" in path or "::" in path:
+            continue
+        file = repo / path
+        if file.is_file() and not file.is_symlink():
+            candidates.append(path)
+    return candidates
+
+
 def run_guard(
     repo: Path,
     base: str = "HEAD",
@@ -217,6 +292,7 @@ def run_guard(
             raise SnapshotError(f"no graph for {commit[:12]} yet")
         snapshot = build_snapshot(repo, commit)
     diff, untracked = working_tree_diff(repo, commit)
+    changed_test_files = _changed_test_files(repo, commit, untracked)
     changed, added = base_changed_lines(diff)
     graph = ImpactGraph(snapshot.load_graph(), snapshot.source)
     impact = graph.impact(
@@ -235,6 +311,7 @@ def run_guard(
             diff.encode("utf-8", "surrogateescape")
         ).hexdigest(),
         graph_seconds=snapshot.seconds,
+        changed_test_files=changed_test_files,
     )
     notes, report.note_errors = load_notes(repo)
     touched = {c.symbol for c in impact.changed}
@@ -268,6 +345,16 @@ def describe_path(test) -> str:
     return " -> ".join(parts)
 
 
+def changed_tests_label(report: GuardReport) -> str:
+    count = len(report.changed_test_files)
+    extra = max(0, count - CHANGED_TEST_FILES)
+    return (
+        "Run the Python test files added or modified with this change. "
+        "The base graph cannot see new tests."
+        + (f" The command omits {extra} more files listed in --json." if extra else "")
+    )
+
+
 def render_text(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
     impact = report.impact
     lines = [f"CodeNib guard: changes since {report.base_commit[:12]} ({report.base})"]
@@ -278,6 +365,10 @@ def render_text(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
         lines.extend(f"  {c.symbol}" for c in impact.changed)
     if impact.new_files:
         lines.append(f"New files, not in the graph: {', '.join(impact.new_files[:8])}")
+    if report.changed_test_files:
+        lines.extend(
+            ["", changed_tests_label(report), f"  {report.changed_tests_command()}"]
+        )
     if impact.changed:
         lines.append("")
         lines.append(
@@ -302,9 +393,11 @@ def render_text(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
             lines.append(f"      {describe_path(test)}")
         if len(others) > shown:
             lines.append(f"  ... and {len(others) - shown} more (--json lists all)")
-        command = report.pytest_command()
+        command = " && ".join(report.test_commands(remaining_only=True))
         if command:
-            lines.append("Run them:")
+            lines.append(
+                "Run additional tests" if report.changed_test_files else "Run them:"
+            )
             lines.append(f"  {command}")
     if report.notes_on_change:
         lines.append("")
@@ -336,6 +429,8 @@ def render_for_agent(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
     ]
     edited = impact.edited_tests
     others = [t for t in impact.tests if t.test_id not in set(edited)]
+    if report.changed_test_files:
+        lines.extend([changed_tests_label(report), report.changed_tests_command()])
     if edited:
         lines.append(
             f"{len(impact.tests)} tests reach the changed code within "
@@ -371,8 +466,12 @@ def render_for_agent(report: GuardReport, *, shown: int = SHOWN_TESTS) -> str:
             lines.append(f"- {test.test_id}: {describe_path(test)}")
         if len(others) > shown:
             lines.append(f"- and {len(others) - shown} more")
-        if report.pytest_command():
-            lines.append(f"Command that runs them: {report.pytest_command()}")
+        command = " && ".join(report.test_commands(remaining_only=True))
+        if command:
+            if report.changed_test_files:
+                lines.extend(["Run additional tests", command])
+            else:
+                lines.append(f"Command that runs them: {command}")
     if impact.tests:
         lines.append(
             "If the project uses another test runner, the same tests can be run with "

@@ -94,6 +94,18 @@ def test_comment_without_a_repository_address_has_no_links():
     assert "](" not in text
 
 
+def test_changed_test_command_keeps_the_path_without_running_a_file_twice():
+    report = _report(**_source_change())
+    report.changed_test_files = ["tests/test_new.py", "tests/test_checkout.py"]
+    text = render_comment(report)
+    commands = [
+        line for line in text.splitlines() if line.startswith("python -m pytest")
+    ]
+    assert commands == ["python -m pytest tests/test_new.py tests/test_checkout.py"]
+    assert "`test_total` → `checkout` → `Cart.total`" in text
+    assert "**1 of 1,204 tests**" in text
+
+
 def test_comment_is_empty_when_only_new_tests_change():
     report = _report(
         changed=[

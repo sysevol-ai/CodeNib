@@ -49,6 +49,11 @@ them, and keeps working.
   tests first, with a command that runs them as they were at the base commit
   and then restores your edits. A test added next to an existing one does not
   count as an edit of it.
+- **Tests in the current change.** When source changes alongside Python test
+  files, the guard suggests a separate pytest command for the current files.
+  This includes tests added to existing files and files the base graph has
+  never seen. It keeps the graph's full recommendation budget for regressions.
+  Use execution coverage to check which paths the tests actually exercised.
 
 The graph is built from the commit you compare against, not from your edited
 files, and kept for later runs. The first build of a commit takes from under a
@@ -95,8 +100,17 @@ codenib guard check --base main     # everything since main
 codenib guard check --json          # every test and path, for scripts
 ```
 
-`--exit-code` makes the command exit with status 1 when any test is at risk,
-for use in CI.
+`--exit-code` makes the command exit with status 1 when the graph finds a test
+at risk. The separate command for changed files does not affect this status.
+
+The guard looks for `test_*.py` and `*_test.py` in the Git diff and among
+untracked files that Git does not ignore. It suggests up to 12 files, new
+files first. The JSON fields `changed_test_files` and `changed_tests_command`
+give the full candidate list and the suggested command. The text, agent and
+PR reports skip duplicate file selections across the two commands. JSON keeps
+`test_commands` independently usable, so it can overlap with the new command.
+The guard does not import those files or run pytest. Review changes before
+running tests.
 
 ## Comment on pull requests
 
@@ -111,10 +125,13 @@ change edits:
   calls, grouped by test file, with one call path per file and the command that
   runs them. "None found" marks a definition the graph sees no test for.
 - **Rewritten tests.** Existing tests whose own lines the change rewrote.
+- **Changed Python test files.** A separate command runs these files in the
+  current checkout, including new tests absent from the graph.
 
-The comment is read from the code graph of the commit the pull request branched
-from. No model writes it and no key is needed. It is updated in place on every
-push, and a change that edits no source definition gets no comment.
+The comment combines the graph of the commit the pull request branched from
+with the files in the diff. It uses no model or API key and updates in place
+on every push. A change adding both a new source file and a Python test can
+get a test command even when the graph has no path to the new code.
 
 ```yaml
 name: CodeNib impact

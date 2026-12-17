@@ -7,18 +7,111 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 
 import pytest
 
 from codenib.guard import hooks, snapshot
-from codenib.guard.impact import Hop, Impact
+from codenib.guard.impact import ChangedSymbol, Hop, Impact
 from codenib.guard.impact import TestAtRisk as AtRisk
-from codenib.guard.report import GuardReport, render_for_agent, working_tree_diff
+from codenib.guard.report import (
+    CHANGED_TEST_FILES,
+    GuardReport,
+    _changed_test_files,
+    render_for_agent,
+    render_text,
+    working_tree_diff,
+)
 
 EDITED = "tests/test_shop.py::test_value"
 OTHER = "tests/test_other.py::test_total"
+
+
+def test_changed_tests_use_current_paths_and_put_new_files_first(git_repo, write_files):
+    base = git_repo.commit(
+        {
+            "src/x.py": "x = 1",
+            "tests/test_a.py": "def test_a(): pass",
+            "tests/test_old.py": "def test_old(): pass",
+            "tests/test_deleted.py": "def test_deleted(): pass",
+        }
+    )
+    git_repo.git("mv", "tests/test_old.py", "tests/test_renamed.py")
+    git_repo.git("rm", "tests/test_deleted.py")
+    write_files(
+        git_repo.root,
+        {
+            "tests/test_a.py": "def test_a(): pass\ndef test_extra(): pass",
+            "tests/test_new.py": "raise AssertionError('never import a PR')",
+            "tests/conftest.py": "# fixtures",
+            "tests/helper.py": "# helpers",
+        },
+    )
+    git_repo.git("add", "tests/test_new.py")
+    _, untracked = working_tree_diff(git_repo.root, base)
+    assert _changed_test_files(git_repo.root, base, untracked) == []
+    write_files(git_repo.root, {"src/x.py": "x = 2", "tests/shop_test.py": "# extra"})
+    _, untracked = working_tree_diff(git_repo.root, base)
+    assert _changed_test_files(git_repo.root, base, untracked) == [
+        "tests/shop_test.py",
+        "tests/test_new.py",
+        "tests/test_renamed.py",
+        "tests/test_a.py",
+    ]
+
+
+def test_supplement_does_not_displace_reachable_or_rewritten_tests():
+    report = _report(edited=True)
+    report.impact.changed.append(ChangedSymbol("shop.py:f", "shop.py", 1, "function"))
+    original = report.original_tests_command()
+    digest = report.findings_sha256
+    report.changed_test_files = [
+        f"tests/test_{i}.py" for i in range(CHANGED_TEST_FILES + 2)
+    ]
+    command = report.changed_tests_command()
+    assert report.findings_sha256 != digest
+    assert shlex.split(command)[3:] == report.changed_test_files[:CHANGED_TEST_FILES]
+    for text in (render_text(report), render_for_agent(report)):
+        assert command in text and "omits 2" in text
+        assert original in text and f"python -m pytest {OTHER}" in text
+    assert report.to_dict()["changed_test_files"] == report.changed_test_files
+    assert report.to_dict()["changed_tests_command"] == command
+    assert report.to_dict()["test_commands"] == [f"python -m pytest {OTHER}"]
+
+
+def test_changed_test_paths_are_inert_arguments(git_repo, write_files):
+    base = git_repo.commit({"x.py": "x = 1"})
+    names = ["--a_test.py", "@b_test.py", "test_a b.py", "test_x;exit.py"]
+    write_files(git_repo.root, {"x.py": "x = 2", **dict.fromkeys(names, "# test")})
+    _, untracked = working_tree_diff(git_repo.root, base)
+    report = _report(edited=False)
+    report.changed_test_files = _changed_test_files(git_repo.root, base, untracked)
+    assert shlex.split(report.changed_tests_command())[3:] == [
+        "./--a_test.py",
+        "./@b_test.py",
+        "test_a b.py",
+        "test_x;exit.py",
+    ]
+
+
+def test_only_files_in_the_first_command_displace_duplicate_selections():
+    report = _report(edited=False)
+    report.impact.changed.append(ChangedSymbol("shop.py:f", "shop.py", 1, "function"))
+    report.changed_test_files = [
+        "tests/test_shop.py",
+        *[f"tests/test_{i}.py" for i in range(CHANGED_TEST_FILES - 1)],
+        "tests/test_other.py",
+    ]
+    assert report.test_commands(limit=1, remaining_only=True) == [
+        f"python -m pytest {OTHER}"
+    ]
+    for text in (render_text(report), render_for_agent(report)):
+        assert report.changed_tests_command() in text
+        assert f"python -m pytest {OTHER}" in text
+        assert f"python -m pytest {EDITED}" not in text
+    assert report.to_dict()["test_commands"] == [f"python -m pytest {EDITED} {OTHER}"]
 
 
 def _report(edited, base="b" * 40):
