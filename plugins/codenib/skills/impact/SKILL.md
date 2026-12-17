@@ -72,7 +72,9 @@ Find the tests a change can reach, run them, and report what you ran.
    whole-file restoration for lost features. Save the JSON outside the
    checkout. For a selected trial, include the original targets and new
    behavior in `codenib guard check-diagnosis --report <file> --json -- -q <tests>`.
-   Add `--changed-tests` before `--` to include edited pytest files. Keep
+   Add `--changed-tests` before `--` to include edited pytest files. To
+   require a test added after diagnosis, use `--add-test <file.py::test>`
+   separately. Check `not_run` and `missing_additions`. Keep the project's
    marker filters and budget up to four more runs. Check `added_tests`,
    `lost` and `remaining`. Only `passed` confirms the selected copy on
    those tests. To try smaller restorations on a regression, include
@@ -80,7 +82,12 @@ Find the tests a change can reach, run them, and report what you ran.
    original candidate still exits 1. Only use a smaller proposal if
    `refinement.status` is `passed`. Read its complete `files` from
    `refinement.trials[refinement.selected - 1]`. Never combine trials.
-   Verify the actual change separately.
+   For a reviewable diff, add `--write-patch <new-file>` outside the
+   checkout to the same command. Only use an output with
+   `patch.status == "written"`. Check `patch.stage` for the passing
+   candidate or refinement. Review the diff against the current edits
+   and run `git apply --check <new-file>` before applying it. Verify the
+   actual change separately.
 4. Run the focused tests again. With the same source, look for the test ID at
    the suggested line in `tests_by_line` or `branch_tests` (unchanged code
    behind a changed condition). A suggestion disappearing alone proves

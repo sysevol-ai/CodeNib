@@ -26,6 +26,7 @@ from .compare import (
 from .impact import file_hunks
 from .isolate import _variant
 from .observations import valid_node
+from .patch import build_patch, destination, publish
 from .reduce import implementation_changes, overlay
 from .refine import edits, proposals, trace_lines
 from .snapshot import SnapshotError, resolve_commit
@@ -257,11 +258,13 @@ def check_diagnosis(
     changed_tests: bool = False,
     add_tests: tuple[str, ...] = (),
     refine: int | None = None,
+    write_patch: Path | None = None,
 ) -> dict:
     """Rebuild from local source and run only explicitly authorized test targets."""
     if refine is not None and (type(refine) is not int or refine < 1):
         raise SnapshotError("--refine needs a positive trial limit.")
     repo = repo.resolve()
+    output = destination(repo, write_patch) if write_patch is not None else None
     report = json.loads(report_path.read_text(encoding="utf-8"))
     commit = report.get("base_commit") if isinstance(report, dict) else None
     if (
@@ -431,6 +434,37 @@ def check_diagnosis(
             raise SnapshotError(
                 "Python inputs changed. Discarding the diagnosis check."
             )
+        if output is not None:
+            index = result.get("refinement", {}).get("selected")
+            if result["status"] == "passed":
+                winner, files, stage, verified = (
+                    candidate,
+                    trial["files"],
+                    "candidate",
+                    hashes[1],
+                )
+            elif index is not None:
+                row = result["refinement"]["trials"][index - 1]
+                winner, files, stage, verified = (
+                    previous,
+                    row["files"],
+                    "refined",
+                    row["python_sha256"],
+                )
+                if python_digest(previous) != base_hash:
+                    raise SnapshotError("Base inputs changed before patch export.")
+                _reconstruct(previous, current, diff, files)
+            else:
+                result["patch"] = {"status": "no_passing_candidate"}
+                return result
+            patch = build_patch(current, winner, files, verified)
+            if _snapshot(repo, commit)[0] != digest:
+                raise SnapshotError("Python changes moved during patch export.")
+            if destination(repo, output) != output:
+                raise SnapshotError(
+                    "Patch directory changed during the diagnosis check."
+                )
+            result["patch"] = publish(output, patch, files, stage, verified, index)
         return result
 
 
@@ -487,4 +521,9 @@ def render_diagnosis_check(result: dict) -> str:
                         )
         if search["budget_reached"]:
             lines.append("  Trial limit reached.")
+    if patch := result.get("patch"):
+        if patch["status"] == "written":
+            lines.append(f"Verified {patch['stage']} patch — {patch['path']}")
+        else:
+            lines.append("No passing candidate. No patch written.")
     return "\n".join(lines)

@@ -928,6 +928,42 @@ refinement trial. With `--refine 2` the limit is eight runs. No proposal
 is applied to the checkout. Review the suggested edits, then rerun the
 tests on your actual patch.
 
+### How do I review the passing change?
+
+Add `--write-patch` to `check-diagnosis` to save the implementation
+changes that passed your current tests twice. Choose a new file outside
+the checkout. The patch is relative to your working files, including
+uncommitted edits. It can contain private source code.
+
+```bash
+codenib guard check-diagnosis --report ../diagnosis.json --changed-tests \
+  --refine 2 --write-patch ../cart-fix.patch --json -- -q tests/test_cart.py
+```
+
+Read `patch.status` before using the file. With `written`, check
+`patch.stage` to see whether Guard saved the original `candidate` or
+a `refined` change. The original verdict and process exit code still
+describe the first candidate. **Exit 1 can accompany a verified
+refinement.** With `no_passing_candidate`, Guard writes nothing.
+An existing output file causes an error before the tests start.
+
+Guard applies the generated patch in another private directory and
+checks every Python path and file byte against the passing version's
+`patch.python_sha256`. This takes extra disk space for the Python
+sources and adds no pytest runs. `patch.sha256` identifies the patch
+itself. Your checkout and staging area stay untouched.
+
+Inspect the diff and confirm it still applies from the repository root.
+
+```bash
+git apply --stat ../cart-fix.patch
+git apply --check ../cart-fix.patch
+```
+
+If the checkout has changed, repeat the diagnosis and verification.
+After applying a reviewed change, rerun the tests on the checkout.
+A patch can apply to code that differs from what Guard tested.
+
 ### Which edit changed the result?
 
 When a test reaches several edits in one file, add `--isolate N` to either

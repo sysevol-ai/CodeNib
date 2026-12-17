@@ -155,6 +155,7 @@ def _run_check_diagnosis(args: argparse.Namespace) -> int:
             refine=args.refine,
             changed_tests=args.changed_tests,
             add_tests=tuple(args.add_test),
+            write_patch=args.write_patch,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -552,6 +553,12 @@ def add_guard_parser(subparsers, formatter) -> None:
         type=int,
         metavar="N",
         help="on regression, test up to N smaller restorations with the same tests",
+    )
+    challenge.add_argument(
+        "--write-patch",
+        type=Path,
+        metavar="FILE",
+        help="save a passing candidate as a new Git patch outside the checkout",
     )
     extra = challenge.add_mutually_exclusive_group()
     extra.add_argument(

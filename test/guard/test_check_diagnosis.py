@@ -287,11 +287,18 @@ def test_reconstruct_deleted_provider_without_reverting_new_files(git_repo):
     assert r["diagnosis"]["status"] == "matched"
     report = root.parent / "diagnosis.json"
     report.write_text(json.dumps(r))
-    result = check_diagnosis(root, report, ["-q", "test_shop.py"], changed_tests=True)
+    dest = root.parent / "restore.patch"
+    result = check_diagnosis(
+        root, report, ["-q", "test_shop.py"], changed_tests=True, write_patch=dest
+    )
     assert result["status"] == "passed"
     assert result["files"] == {"shop.py": None, "tax.py": None}
     assert result["added_tests"] == ["test_currency.py::test_currency"]
     assert not (root / "tax.py").exists()
+    git_repo.git("apply", str(dest))
+    assert python_digest(root) == result["candidate_sha256"]
+    assert (root / "tax.py").is_file()
+    assert (root / "currency.py").is_file()
 
 
 def test_reject_checkout_mutation_during_current_runs(git_repo):
@@ -511,7 +518,18 @@ def test_inseparable_edit_does_not_make_a_candidate(git_repo):
     assert report["diagnosis"]["selected"] == 1
     p = root.parent / "report.json"
     p.write_text(json.dumps(report))
-    r = check_diagnosis(root, p, ["-q", "test_before.py"], changed_tests=True, refine=2)
+    dest = root.parent / "no-match.patch"
+    r = check_diagnosis(
+        root,
+        p,
+        ["-q", "test_before.py"],
+        changed_tests=True,
+        refine=2,
+        write_patch=dest,
+    )
+    assert r["patch"] == {"status": "no_passing_candidate"}
+    assert not dest.exists()
+    assert "No patch written" in render_diagnosis_check(r)
     assert r["status"] == "regression"
     s = r["refinement"]
     assert s["status"] == "no_match" and s["trials"] == [] and s["extra_runs"] == 0
@@ -874,3 +892,241 @@ def test_incomplete_added_case_preserves_fixture_error(git_repo):
     (row,) = r["runs"]
     assert test in row["fixture_errors"]
     assert row["added_hits"] == {test: []}
+
+
+@pytest.mark.parametrize("refined", [False, True])
+def test_write_patch_delivers_only_the_passing_copy(git_repo, capfd, refined):
+    import hashlib
+
+    report = _shop(git_repo, mixed=not refined)
+    root = git_repo.root
+    destination = root.parent / "review.patch"
+    before = (
+        git_repo.git("diff", "HEAD"),
+        git_repo.git("write-tree"),
+        report.read_bytes(),
+    )
+    capfd.readouterr()
+    code = run(
+        [
+            "guard",
+            "check-diagnosis",
+            "--repo",
+            str(root),
+            "--report",
+            str(report),
+            "--changed-tests",
+            "--refine",
+            "2",
+            "--write-patch",
+            str(destination),
+            "--json",
+            "--",
+            "-q",
+            "test_old.py",
+        ]
+    )
+    capture = capfd.readouterr()
+    assert capture.out, capture.err
+    result = json.loads(capture.out)
+    assert code == int(refined)
+    assert result["status"] == ("regression" if refined else "passed")
+    assert before == (
+        git_repo.git("diff", "HEAD"),
+        git_repo.git("write-tree"),
+        report.read_bytes(),
+    )
+    receipt = result["patch"]
+    assert receipt["status"] == "written"
+    assert receipt["stage"] == ("refined" if refined else "candidate")
+    assert receipt["files"] == ["cost.py"]
+    assert receipt["sha256"] == hashlib.sha256(destination.read_bytes()).hexdigest()
+    assert str(destination) in render_diagnosis_check(result)
+    if refined:
+        runs = result["refinement"]["trials"][0]["runs"]
+        assert receipt["python_sha256"] != result["candidate_sha256"]
+        assert receipt["refinement"] == 1
+    else:
+        runs = result["runs"][2:]
+    assert len(runs) == 2 and runs[0] == runs[1]
+    assert receipt["python_sha256"] == runs[0]["python_sha256"]
+    assert python_digest(root) == result["current_sha256"]
+    git_repo.git("apply", "--check", str(destination))
+    git_repo.git("apply", str(destination))
+    assert python_digest(root) == receipt["python_sha256"]
+    assert "'new'" in (root / "cost.py").read_text()
+    assert git_repo.git("write-tree") == before[1]
+
+
+def test_write_patch_rejects_stale_or_local_output_before_testing(
+    git_repo, monkeypatch
+):
+    path = _shop(git_repo)
+    root = git_repo.root
+    before = path.read_bytes()
+
+    def blocked(*args, **kwargs):
+        pytest.fail("Unsafe output was not rejected before the test run")
+
+    monkeypatch.setattr("codenib.guard.check_diagnosis._run_probe", blocked)
+    for dest in [path, root / "fix.patch", root / ".git" / "fix.patch"]:
+        with pytest.raises(SnapshotError, match="new file outside"):
+            check_diagnosis(
+                root, path, ["-q", "test_old.py"], changed_tests=True, write_patch=dest
+            )
+    assert before == path.read_bytes()
+
+
+def test_write_patch_replays_output_and_refuses_wrong_bytes(git_repo, monkeypatch):
+    from codenib.guard import patch
+
+    report = _shop(git_repo, mixed=True)
+    root = git_repo.root
+    dest = root.parent / "wrong.patch"
+    before = python_digest(root)
+    original = patch._git
+
+    def corrupt(directory, *args, **kwargs):
+        raw = original(directory, *args, **kwargs)
+        if args[0] == "diff":
+            assert b"+def rate(): return 1" in raw
+            return raw.replace(b"+def rate(): return 1", b"+def rate(): return 9")
+        return raw
+
+    monkeypatch.setattr(patch, "_git", corrupt)
+    with pytest.raises(SnapshotError, match="differs from the tested"):
+        check_diagnosis(
+            root, report, ["-q", "test_old.py"], changed_tests=True, write_patch=dest
+        )
+    assert not dest.exists()
+    assert python_digest(root) == before
+
+
+def test_patch_publication_does_not_replace_a_concurrent_writer(tmp_path):
+    from codenib.guard.patch import destination, publish
+
+    output = destination(tmp_path / "repo", tmp_path / "candidate.patch")
+    output.write_bytes(b"another writer")
+    with pytest.raises(FileExistsError):
+        publish(output, b"correction", ["cost.py"], "candidate", "digest", None)
+    assert output.read_bytes() == b"another writer"
+    assert list(tmp_path.iterdir()) == [output]
+
+
+def test_patch_handles_unusual_names_deletion_and_crlf(tmp_path, monkeypatch):
+    from codenib.guard.patch import build_patch
+
+    current, winner = tmp_path / "before", tmp_path / "after"
+    current.mkdir()
+    winner.mkdir()
+    name = "名 字.py"
+    (current / name).write_bytes(b"x = 1\r\n")
+    (winner / name).write_bytes(b"x = 2")
+    (current / "extra.py").write_bytes(b"x = True\n")
+    (winner / "restored.py").write_bytes(b"x = False\n")
+    (current / "test_same.py").write_text("def test_same(): pass\n")
+    (winner / "test_same.py").write_text("def test_same(): pass\n")
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "absent"))
+    monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=0")
+    monkeypatch.setenv("GIT_EXTERNAL_DIFF", "invalid-command")
+    files = [name, "extra.py", "restored.py"]
+    initial = python_digest(current)
+    expected = python_digest(winner)
+    data = build_patch(current, winner, files, expected)
+    assert python_digest(current) == initial
+    assert python_digest(winner) == expected
+    assert b"test_same.py" not in data
+    with pytest.raises(SnapshotError, match="regular Python implementation"):
+        build_patch(current, winner, ["test_same.py"], expected)
+
+
+def test_write_patch_rechecks_python_after_export(git_repo, monkeypatch):
+    from codenib.guard import check_diagnosis as checker
+
+    path = _shop(git_repo, mixed=True)
+    root = git_repo.root
+    target = root.parent / "fix.patch"
+    initial = checker.build_patch
+
+    def concurrent_edit(*args):
+        data = initial(*args)
+        (root / "cost.py").write_text("pending_edit = True\n")
+        return data
+
+    monkeypatch.setattr(checker, "build_patch", concurrent_edit)
+    with pytest.raises(SnapshotError, match="moved during patch export"):
+        check_diagnosis(
+            root, path, ["-q", "test_old.py"], changed_tests=True, write_patch=target
+        )
+    assert not target.exists()
+    assert (root / "cost.py").read_text() == "pending_edit = True\n"
+
+
+def test_write_patch_requires_unchanged_base_after_refinement(git_repo):
+    # A passing refined copy can still change a different seed outside its cwd.
+    report = _shop(
+        git_repo,
+        extra=(
+            "from pathlib import Path\n"
+            "from cost import rate, name\n"
+            "def test_original_behavior():\n"
+            "    if rate() == 1 and name() == 'new':\n"
+            "        seed = Path.cwd().parent / 'base' / 'cost.py'\n"
+            "        seed.write_text('changed_after_selection = True\\n')\n"
+        ),
+    )
+    target = git_repo.root.parent / "refinement.patch"
+    with pytest.raises(SnapshotError, match="Base inputs changed before patch export"):
+        check_diagnosis(
+            git_repo.root,
+            report,
+            ["-q", "test_old.py"],
+            changed_tests=True,
+            refine=2,
+            write_patch=target,
+        )
+    assert not target.exists()
+
+
+def test_write_patch_refuses_replaced_output_parent(git_repo, monkeypatch):
+    import os
+
+    from codenib.guard import check_diagnosis as checker
+
+    if os.name == "nt":
+        pytest.skip("requires an unprivileged directory symlink")
+    root = git_repo.root
+    path = _shop(git_repo, mixed=True)
+    target = root.parent / "review" / "fix.patch"
+    target.parent.mkdir()
+    other = root.parent / "different"
+    other.mkdir()
+    original = checker.build_patch
+
+    def replace_parent(*args):
+        data = original(*args)
+        target.parent.rmdir()
+        target.parent.symlink_to(other, target_is_directory=True)
+        return data
+
+    monkeypatch.setattr(checker, "build_patch", replace_parent)
+    with pytest.raises(SnapshotError, match="Patch directory changed"):
+        check_diagnosis(
+            root, path, ["-q", "test_old.py"], changed_tests=True, write_patch=target
+        )
+    assert list(other.iterdir()) == []
+
+
+def test_patch_handles_wrong_candidate_or_empty_diff(tmp_path):
+    from codenib.guard.patch import build_patch
+
+    before = tmp_path / "current"
+    after = tmp_path / "winner"
+    for location in (before, after):
+        location.mkdir()
+        (location / "module.py").write_text("answer = 1\n")
+    files = ["module.py"]
+    with pytest.raises(SnapshotError, match="candidate changed"):
+        build_patch(before, after, files, "not-the-passing-digest")
+    with pytest.raises(SnapshotError, match="Cannot verify the candidate patch"):
+        build_patch(before, after, files, python_digest(after))

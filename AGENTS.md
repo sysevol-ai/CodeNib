@@ -349,8 +349,10 @@ ones for the README.
   and marker filters again. Check the current feature tests actually ran.
   When the candidate breaks a passing test, add `--refine 2` to that
   check if up to four additional pytest runs fit the budget. The original
-  verdict still applies. Inspect the one-based `refinement.selected` and
-  verify any actual fix separately.
+  verdict still applies. Inspect the one-based `refinement.selected`.
+  For an exact diff, add `--write-patch <new-file>` outside the checkout.
+  Check `patch.status` and `patch.stage` since a passing refinement keeps
+  exit 1. Review the diff and verify any actual fix separately.
 - When both implementation and existing pytest expectations change, inspect
   `python -m codenib guard original-tests --base HEAD --plan`. For trusted
   revisions, its `verify_rewritten_command` replays the old expectations on
