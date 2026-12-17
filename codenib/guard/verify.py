@@ -465,9 +465,21 @@ def verify(
     isolate_groups: int | None = None,
     combine: bool = False,
     isolate_imports: bool = False,
+    diagnose: int | None = None,
     reduce_files: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
+    if diagnose is not None:
+        if (
+            diagnose < 1
+            or isolate_imports
+            or combine
+            or any(v is not None for v in (isolate, isolate_groups, reduce_files))
+        ):
+            raise ValueError(
+                "--diagnose needs a positive limit without other replay strategies."
+            )
+        check_regressions = True
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
     if all_callers and not current_tests:
@@ -515,7 +527,8 @@ def verify(
         raise ValueError(
             "--isolate-imports requires --check-regressions without hunk or file trials."
         )
-    replaying = bool(reduce_files or isolate or isolate_groups or isolate_imports)
+    inspect_imports = isolate_imports or diagnose is not None
+    replaying = bool(reduce_files or isolate or isolate_groups or inspect_imports)
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     digest, files, skipped, diff = _snapshot(repo, commit)
@@ -621,7 +634,7 @@ def verify(
             files,
             side,
             counterpart=traced or tuple(removed),
-            inspect_imports=isolate_imports,
+            inspect_imports=inspect_imports,
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
@@ -660,7 +673,7 @@ def verify(
                     removed,
                     "base",
                     counterpart=traced or tuple(files),
-                    inspect_imports=isolate_imports,
+                    inspect_imports=inspect_imports,
                 )
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
@@ -678,15 +691,17 @@ def verify(
                         files={},
                         side="trial",
                         counterpart=traced,
-                        inspect_imports=isolate_imports,
+                        inspect_imports=inspect_imports,
                     )
                     key = "reduction" if reduce_files else "isolation"
                     if isolate_imports:
                         key = "import_pair"
+                    elif diagnose:
+                        key = "diagnosis"
                     measured[key] = replay_changes(
                         scratch,
                         diff,
-                        reduce_files or isolate or 0,
+                        reduce_files or isolate or diagnose or 0,
                         measured,
                         old,
                         exit_code,
@@ -696,6 +711,7 @@ def verify(
                         group_limit=isolate_groups or 0,
                         combine=combine,
                         by_import=isolate_imports,
+                        diagnose=diagnose is not None,
                         targets=tuple(targets),
                     )
                     if (
@@ -932,6 +948,10 @@ def render_verification(result: dict) -> str:
                 lines.append(f"  Without {name} — {outcome}")
             if reduction["budget_exhausted"]:
                 lines.append("  Budget exhausted. Some combinations remain untested.")
+    if "diagnosis" in result:
+        from .diagnose import render_diagnosis
+
+        lines.extend(render_diagnosis(result["diagnosis"]))
     if "import_pair" in result:
         from .import_pair import render_pair
 

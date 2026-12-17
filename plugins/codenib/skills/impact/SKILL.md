@@ -63,6 +63,13 @@ Find the tests a change can reach, run them, and report what you ran.
    inspect each file's `test_gaps`. Read the branch and its `example_test` to
    see whether a realistic input can reach an important untested outcome.
    When testing is in scope, reuse the setup and assert the expected behavior.
+   For a regression with several possible causes on trusted, repeatable
+   tests, run `codenib guard verify --base <revision> --diagnose 2 --json -- -q <tests>`
+   with the project filters and nearby passing tests. Budget up to eight
+   pytest runs. Keep the original verdict. Read `diagnosis.selected` as a
+   one-based trial index when present. Report the cumulative `files` and
+   `remaining` failures. A shifted assertion is unresolved. A match needs
+   review and wider testing before applying a fix.
 4. Run the focused tests again. With the same source, look for the test ID at
    the suggested line in `tests_by_line` or `branch_tests` (unchanged code
    behind a changed condition). A suggestion disappearing alone proves

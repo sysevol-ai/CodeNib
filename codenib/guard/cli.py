@@ -107,6 +107,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             isolate_groups=args.isolate_groups,
             combine=args.combine,
             isolate_imports=args.isolate_imports,
+            diagnose=args.diagnose,
             reduce_files=args.reduce_files,
         )
     except (SnapshotError, OSError, ValueError) as exc:
@@ -120,14 +121,17 @@ def _run_verify(args: argparse.Namespace) -> int:
         return 2
     if any(
         result.get(key, {}).get("status") == "unstable_controls"
-        for key in ("isolation", "reduction", "import_pair")
+        for key in ("isolation", "reduction", "import_pair", "diagnosis")
     ):
         return 2
     if args.compare_base:
         outcome = result["comparison"]["status"]
         if outcome != "distinguished":
             return 1 if outcome == "both_passed" else 2
-    if args.check_regressions and result["comparison"]["status"] != "both_passed":
+    if (
+        result.get("test_inputs") == "base"
+        and result["comparison"]["status"] != "both_passed"
+    ):
         return 2
     missing = result["counts"]["missing"] + result.get("deletion_counts", {}).get(
         "missing", 0
@@ -441,6 +445,15 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="with --check-regressions, replay every replaced or deleted base test",
     )
     experiments = verify.add_argument_group("Paired replay")
+    experiments.add_argument(
+        "--diagnose",
+        type=int,
+        metavar="N",
+        help=(
+            "run base tests and follow remaining failures through up to N "
+            "edits in private copies (at most 4 + 2N pytest runs)"
+        ),
+    )
     experiments.add_argument(
         "--isolate-imports",
         action="store_true",

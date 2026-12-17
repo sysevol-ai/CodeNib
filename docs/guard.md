@@ -216,6 +216,9 @@ twice. Guard then reports `inconclusive` even if all remaining tests pass.
 For a function selected by name, the check covers parameters pytest kept
 after filtering. A recording can also name an individual parameter.
 
+If the base passes and the patch fails, [follow the remaining failures](#which-changes-explain-the-remaining-failures)
+with a small trial limit. Include nearby passing tests to protect other behavior.
+
 #### Reuse a passing test run to choose regression tests
 
 For example, a framework may invoke a handler by name. A passing test
@@ -595,6 +598,48 @@ metadata, submodule contents and ignored build products. Linked files are
 unsupported. The environment and external services are shared. Tests that
 need an installed copy, Git history or a subprocess may lack usable
 execution evidence. Allow space for both copies and time for two runs.
+
+### Which changes explain the remaining failures?
+
+Suppose a receipt test stops at the wrong total. Restoring the price calculation
+might expose a second failure in the printed label. Give Guard a small budget
+to follow the next failure while keeping the same tests throughout.
+
+```bash
+codenib guard verify --base main --diagnose 2 --json -- -q tests/test_cart.py
+```
+
+Use trusted code and repeatable tests. This includes `--check-regressions`.
+It uses the base tests and configuration in private copies, with access to
+your environment and services. For a positive limit `N`, budget up to
+`4 + 2N` pytest runs. The first pair compares the two versions, the next
+repeats the controls, and each proposed change can run twice. Keep the
+project's marker filters. You can also select tests with `--observations`.
+Run other isolation and reduction modes separately.
+
+Guard tries changed files connected by a Python import reached by a failing
+test, then considers files reached by the outstanding failures. Within a
+file it can try related edits, the whole file or a single edit. A different
+failing assertion (`shifted`) can guide the next trial. It still counts as
+a failure. A candidate needs repeatable outcomes, continued execution of
+relevant files and no loss of a previously passing test. Guard skips the
+complete base implementation.
+
+Read `comparison` for the original verdict. A diagnosis leaves a failing
+checkout and its failing exit status intact.
+
+- `diagnosis.selected` is a one-based index into `diagnosis.trials`, or
+  `null` when no candidate qualifies. Follow `parent` back to the original
+  patch at zero. Each trial's `files` describes the entire proposed
+  restoration. A `null` value means the whole file, and a list identifies
+  the Git hunks. Only the private copy receives these changes.
+- `matched` means all selected tests passed twice in the chosen copy.
+  For `partial`, compare `restored` with `remaining`. Never add results from
+  separate branches. Check `budget_reached` before interpreting `no_match`.
+- A result identifies one sufficient change for those tests. To establish
+  whether both sides of an import matter, use
+  [the separate import check](#does-this-regression-need-both-sides-of-an-import).
+  Review the intended behavior and run wider tests on the actual fix.
 
 ### Which edit changed the result?
 

@@ -326,6 +326,7 @@ def isolate(
     *,
     by_file=False,
     by_import=False,
+    diagnose=False,
     targets=(),
     group_limit=0,
     combine=False,
@@ -349,6 +350,13 @@ def isolate(
         "trials": [],
         "extra_runs": 0,
     }
+    if diagnose:
+        report.update(
+            selected=None,
+            restored=[],
+            remaining=sorted(expected["failed"]),
+            budget_reached=False,
+        )
     if by_import:
         report.update(limit=1, tests=[])
     if combine:
@@ -372,16 +380,23 @@ def isolate(
         return {**report, "status": "no_contrast"}
     previous = scratch / "seed-base"
     latest = scratch / "seed-current"
-    if (by_file or by_import) and len(expected["calls"]) != len(expected["selection"]):
+    if (by_file or by_import or diagnose) and len(expected["calls"]) != len(
+        expected["selection"]
+    ):
         return report
-    if by_import:
-        from .import_pair import candidates as find_pairs
-        from .import_pair import check_pair
-
+    if by_import or diagnose:
         missing = _missing_targets(targets, expected, base["run"], set(now))
         if missing:
             return {**report, "not_run": missing}
         files = implementation_changes(previous, latest)
+    if diagnose:
+        if base_exit or set(expected["calls"]) != {t for t, _ in expected["selection"]}:
+            return report
+        candidates = files
+    elif by_import:
+        from .import_pair import candidates as find_pairs
+        from .import_pair import check_pair
+
         failures = {t for t in changed if old[t] == ("pass",)}
         candidates = find_pairs(previous, files, base["run"], failures)
         if candidates:
@@ -442,12 +457,24 @@ def isolate(
         if outcomes != control or calls["file_tests"] != original["file_tests"]:
             return {**report, "status": "unstable_controls"}
 
-        if by_import and (
+        if (by_import or diagnose) and (
             calls["modules"] != original["modules"]
             or calls["missing"] != original["missing"]
         ):
             return {**report, "status": "unstable_controls"}
 
+    if diagnose:
+        from .diagnose import follow_failures
+
+        trials = _candidates(diff, current, base, changed, group_root=previous)
+        trials.extend(_candidates(diff, current, base, changed))
+
+        def patch(path, restore, hunks):
+            return _variant(previous, latest, path, restore, hunks, allow_whole=True)
+
+        return follow_failures(
+            report, files, previous, run, patch, trials, expected, base["run"], now
+        )
     if by_import:
         return check_pair(report, files, previous, run, base["run"], now, old)
     if by_file:
