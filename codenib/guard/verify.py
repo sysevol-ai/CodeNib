@@ -424,6 +424,7 @@ def verify(
             if not is_test_input(name)
         }
     selection = None
+    targets = []
     if current_tests:
         targets, selection, edited = _current_targets(repo, commit, observations)
         pytest_args = [*pytest_args, *targets]
@@ -565,6 +566,7 @@ def verify(
                         old_status,
                         check_regressions=check_regressions,
                         current_exit=exit_code,
+                        targets=tuple(targets) if check_regressions else (),
                     ),
                     "current_python_sha256": current_hash,
                     "base_python_sha256": previous_hash,
@@ -723,6 +725,10 @@ def render_verification(result: dict) -> str:
                 )
         if comparison["selection_mismatch"]:
             lines.append("  The test selection or executed IDs differed.")
+        if comparison.get("not_run"):
+            lines.append(
+                "  No paired test call for " + ", ".join(comparison["not_run"])
+            )
         if result.get("test_inputs") == "base":
             base_only = set(comparison["base_failed"]) - set(result["failed_tests"])
             if base_only:

@@ -113,6 +113,47 @@ def test_insertion_after_early_return_finds_the_other_branch(git_repo, tmp_path)
     assert result["observations"]["insertion_anchors"] == {"shop.py": [3, 4]}
 
 
+def test_both_passing_runs_cannot_hide_a_filtered_recorded_target(
+    git_repo, tmp_path, capfd
+):
+    root = git_repo.root
+    git_repo.commit(
+        {
+            "price.py": "def price(): return 2\n",
+            "test_price.py": (
+                "from price import price\n"
+                "def test_kept(): assert price() == 2\n"
+                "def test_missed(): assert price() == 2\n"
+            ),
+        }
+    )
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps(record(root, "HEAD", ["-q", "."])))
+    (root / "price.py").write_text("def price(): return 1 + 1\n")
+    capfd.readouterr()
+    status = run(
+        [
+            "guard",
+            "verify",
+            "--repo",
+            str(root),
+            "--check-regressions",
+            "--observations",
+            str(path),
+            "--json",
+            "--",
+            "-q",
+            "-k",
+            "kept",
+        ]
+    )
+    result = json.loads(capfd.readouterr().out)
+    assert status == 2, result["comparison"]["status"]
+    assert result["comparison"]["status"] == "inconclusive"
+    assert result["comparison"]["not_run"] == ["test_price.py::test_missed"]
+    assert "test_missed" in render_verification(result)
+
+
 def test_rare_lines_receive_more_weight_and_ties_are_deterministic():
     hits = {("a", 1): {"d", "b", "a"}, ("a", 2): {"c"}, ("b", 1): {"a", "b"}}
     assert rank_observed(hits) == ["c", "a", "b", "d"]

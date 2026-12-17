@@ -182,6 +182,24 @@ def python_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+def _missing_targets(targets, now, old, paired):
+    """Check the requested IDs even when both pytest runs filtered the same test."""
+    expected = {name.removeprefix("./") for name in targets}
+    selected = set()
+    missing = set()
+    for run in (now, old):
+        for node, _ in run["selection"]:
+            # A bare function or method can select several parameters. Keep
+            # brackets in file names and exact recorded parameter IDs intact.
+            path, _, name = node.partition("::")
+            target = node if node in expected else path + "::" + name.partition("[")[0]
+            if target in expected:
+                selected.add(target)
+                if node not in paired:
+                    missing.add(node)
+    return sorted(missing | (expected - selected))
+
+
 def compare_runs(
     current: dict,
     previous: dict,
@@ -189,12 +207,14 @@ def compare_runs(
     *,
     check_regressions: bool = False,
     current_exit: int = 0,
+    targets: tuple[str, ...] = (),
 ) -> dict:
     """Pair exact test IDs. An import or fixture error cannot be a witness."""
     now = current.pop("run")
     old = previous["run"]
     shared = {}
     paired = set(now["calls"]).intersection(old["calls"])
+    not_run = _missing_targets(targets, now, old, paired) if targets else []
     for name, tests in now["changed_tests"].items():
         for test in paired.intersection(tests, old["file_tests"].get(name, ())):
             shared.setdefault(test, set()).add(name)
@@ -275,6 +295,7 @@ def compare_runs(
     elif (
         comparable
         and shared
+        and not not_run
         and base_exit == current_exit == 0
         and not (failed or control_failed)
     ):
@@ -286,6 +307,7 @@ def compare_runs(
         "paired_with_execution": len(shared),
         "deletion_hits": deletion_hits,
         "selection_mismatch": mismatch,
+        "not_run": not_run,
         "witnesses": witnesses,
         "new_errors": new_errors,
         "assertion_lines": assertions,

@@ -210,6 +210,12 @@ With `--recommended`, Guard selects up to 20 reachable Python tests from files
 the change left untouched. A renamed file counts as touched. Explicit
 targets refer to their paths and test IDs at the base revision.
 
+For automatic regression checks, inspect `comparison.not_run` for targets
+that did not run on both versions. A filter can deselect the same test
+twice. Guard then reports `inconclusive` even if all remaining tests pass.
+For a function selected by name, the check covers parameters pytest kept
+after filtering. A recording can also name an individual parameter.
+
 #### Reuse a passing test run to choose regression tests
 
 For example, a framework may invoke a handler by name. A passing test
