@@ -20,6 +20,12 @@ Find the tests a change can reach, run them, and report what you ran.
    `codenib guard original-tests` command. Check that the same tests ran on
    both versions and passed on the base. If an assertion fails only on the
    patch, check whether the requested change requires that behavior.
+   If a trusted `guard record` JSON exists for that exact base and both
+   revisions are trusted, use
+   `codenib guard verify --base <revision> --check-regressions --observations <file> --json -- -q`
+   with the same marker filters to check tests that previously ran the
+   edited lines. Add `--recommended` for graph suggestions in remaining
+   slots. Count only the fresh paired results as verification.
 3. Check pytest failures first. If a previously existing test fails,
    both revisions are trusted and the budget allows, run
    `codenib guard verify --base <revision> --check-regressions --json -- -q <test-id>`.

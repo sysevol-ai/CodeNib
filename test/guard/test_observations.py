@@ -1,0 +1,282 @@
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""Exercise the full record -> select -> paired replay path in tiny Git repos."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from codenib.cli import run
+from codenib.guard.observations import SCHEMA, rank_observed, select_observed
+from codenib.guard.report import working_tree_digest
+from codenib.guard.snapshot import SnapshotError
+from codenib.guard.verify import record, render_verification, verify
+
+
+@pytest.fixture(autouse=True)
+def _plain_pytest(monkeypatch):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+
+
+def test_record_and_replay_select_a_dynamic_call_on_base(
+    git_repo, write_files, tmp_path, capfd
+):
+    root = git_repo.root
+    commit = git_repo.commit(
+        {
+            "app/__init__.py": "",
+            "app/tax.py": "def charge(x):\n    return x + 1\ndef setup():\n    return 8\n",
+            "tests/test_tax.py": (
+                "import pytest\nfrom app import tax\n"
+                "assert tax.setup() == 8\n"
+                "@pytest.fixture(autouse=True)\n"
+                "def setup():\n    tax.setup()\n    yield\n    tax.setup()\n"
+                "@pytest.mark.parametrize('x', [2, 3])\n"
+                "def test_charge(x):\n    assert getattr(tax, 'charge')(x) == x + 1\n"
+                "def test_skip():\n    tax.charge(1)\n    pytest.skip()\n"
+                "@pytest.mark.xfail\n"
+                "def test_expected():\n    assert tax.charge(1) == 7\n"
+                "def test_unrelated(): pass\n"
+            ),
+        }
+    )
+    write_files(
+        root,
+        {
+            "app/tax.py": (
+                "def charge(x):\n    return x + (x == 2)\n"
+                "def setup():\n    return 8\n"
+            )
+        },
+    )
+    command = ["--repo", str(root), "--base", commit]
+    assert run(["guard", "record", *command, "--", "-q", "tests"]) == 0
+    report = capfd.readouterr().out
+    data = json.loads(report)
+    assert data["base_commit"] == commit
+    assert data["files"] == {"app/tax.py": {"2": [0, 1]}}
+    tests = [f"tests/test_tax.py::test_charge[{i}]" for i in (2, 3)]
+    assert data["tests"] == [*tests, "tests/test_tax.py::test_unrelated"]
+    path = tmp_path / "recording.json"
+    path.write_text(report)
+    assert (
+        run(
+            [
+                "guard",
+                "verify",
+                *command,
+                "--check-regressions",
+                "--observations",
+                str(path),
+                "--json",
+                "--",
+                "-q",
+            ]
+        )
+        == 1
+    )
+    result = json.loads(capfd.readouterr().out)
+    assert result["pytest_args"] == ["-q", *tests]
+    assert result["observations"]["base_hits"] == [
+        {"path": "app/tax.py", "line": 2, "tests": tests}
+    ]
+    assert result["comparison"]["witnesses"] == {tests[1]: ["app/tax.py"]}
+    assert "Selected 2 of 2" in render_verification(result)
+    assert not (root / ".coverage").exists()
+
+
+def test_rare_lines_receive_more_weight_and_ties_are_deterministic():
+    hits = {("a", 1): {"d", "b", "a"}, ("a", 2): {"c"}, ("b", 1): {"a", "b"}}
+    assert rank_observed(hits) == ["c", "a", "b", "d"]
+
+
+@pytest.fixture
+def observed(git_repo, write_files, tmp_path):
+    commit = git_repo.commit(
+        {
+            "app.py": "def cost():\n    x = 2\n    return x\n",
+            "test_a.py": "from app import cost\ndef test_a(): assert cost() == 2\n",
+            "test_b.py": "from app import cost\ndef test_b(): assert cost() == 2\n",
+        }
+    )
+    write_files(
+        git_repo.root, {"app.py": "def cost():\n    x = 2\n    x += 0\n    return x\n"}
+    )
+    data = {
+        "base_commit": commit,
+        "schema": SCHEMA,
+        "base_python_sha256": "wrong",
+        "files": {"app.py": {"2": [0, 1]}},
+        "tests": ["test_a.py::test_a", "test_b.py::test_b"],
+    }
+    path = tmp_path / "recording.json"
+    path.write_text(json.dumps(data))
+    return path, data
+
+
+def test_renames_are_excluded_and_insertion_is_labeled(git_repo, observed):
+    path, data = observed
+    git_repo.git("mv", "test_a.py", "test_new.py")
+    selection = select_observed(git_repo.root, data["base_commit"], path, 20)
+    assert selection["targets"] == ["test_b.py::test_b"]
+    assert selection["insertion_anchors"] == {"app.py": [2]}
+    git_repo.git("mv", "test_b.py", "test_other.py")
+    with pytest.raises(SnapshotError, match="no pytest targets"):
+        verify(git_repo.root, "HEAD", ["-q"], observations=path, check_regressions=True)
+
+
+def test_graph_fills_remaining_slots_without_repeating_tests(
+    git_repo, observed, monkeypatch
+):
+    root = git_repo.root
+    path, data = observed
+    a, b = data["tests"]
+    data = record(root, "HEAD", ["-q", a])
+    path.write_text(json.dumps(data))
+    plan = SimpleNamespace(
+        diff_sha256=working_tree_digest(root, data["base_commit"]),
+        untouched_pytest_targets=lambda _: [b, a, "test_c.py::test_c"],
+    )
+    monkeypatch.setattr("codenib.guard.report.run_guard", lambda *args: plan)
+    monkeypatch.setattr("codenib.guard.report.COMMAND_TESTS", 2)
+    result = verify(
+        root,
+        "HEAD",
+        ["-q"],
+        observations=path,
+        check_regressions=True,
+        recommended=True,
+    )
+    assert result["pytest_args"] == ["-q", a, b]
+    assert result["comparison"]["status"] == "both_passed"
+    assert "nearby base lines" in render_verification(result)
+    monkeypatch.setattr("codenib.guard.report.COMMAND_TESTS", 1)
+    monkeypatch.setattr(
+        "codenib.guard.report.run_guard", lambda *args: pytest.fail("graph")
+    )
+    result = verify(
+        root,
+        "HEAD",
+        ["-q"],
+        observations=path,
+        check_regressions=True,
+        recommended=True,
+    )
+    assert result["pytest_args"] == ["-q", a]
+
+
+def test_recordings_must_match_inputs_before_pytest(git_repo, observed):
+    path, data = observed
+    with pytest.raises(ValueError, match="requires --check-regressions"):
+        verify(git_repo.root, "HEAD", [], observations=path)
+    with pytest.raises(SnapshotError, match="does not match base Python"):
+        verify(git_repo.root, "HEAD", [], observations=path, check_regressions=True)
+    git_repo.commit({"README": "new base"})
+    with pytest.raises(SnapshotError, match="different base"):
+        verify(git_repo.root, "HEAD", [], observations=path, check_regressions=True)
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        "@args.py::x",
+        "--config=x.py::x",
+        "/x.py::x",
+        "../x.py::x",
+        "D:/x.py::x",
+        "test.py",
+        "test.py::x\n--help",
+        "x\\..\\a.py::x",
+    ],
+)
+def test_recording_cannot_inject_pytest_options_or_paths(git_repo, observed, node):
+    path, data = observed
+    data["tests"][0] = node
+    path.write_text(json.dumps(data))
+    with pytest.raises(SnapshotError, match="Invalid test recording"):
+        verify(git_repo.root, "HEAD", [], observations=path, check_regressions=True)
+
+
+@pytest.mark.parametrize(
+    "files,reason",
+    [
+        ({"app.py": {"2": [-1]}}, "Invalid test index"),
+        ({"app.py": [1]}, "Invalid line table"),
+        ({}, "no pytest targets"),
+    ],
+)
+def test_bad_or_unrelated_recording_stops_before_pytest(
+    git_repo, observed, files, reason
+):
+    path, data = observed
+    data["files"] = files
+    path.write_text(json.dumps(data))
+    with pytest.raises(SnapshotError, match=reason):
+        verify(git_repo.root, "HEAD", [], observations=path, check_regressions=True)
+
+
+def test_report_from_verify_cannot_be_used_as_a_recording(git_repo, observed):
+    path, data = observed
+    path.write_text(json.dumps({"base_commit": data["base_commit"], "files": {}}))
+    with pytest.raises(SnapshotError, match="JSON report from guard record"):
+        verify(git_repo.root, "HEAD", [], observations=path, check_regressions=True)
+
+
+def test_record_discards_a_passing_run_that_rewrites_source(git_repo, capfd):
+    source = "def charge(): return 0\n"
+    git_repo.commit(
+        {
+            "app.py": source,
+            "test_cost.py": (
+                "from pathlib import Path\nfrom app import charge\n"
+                "def test_cost():\n"
+                "    assert charge() == 0\n"
+                "    Path('app.py').write_text('def charge(): return 1')\n"
+            ),
+        }
+    )
+    assert (
+        run(
+            [
+                "guard",
+                "record",
+                "--repo",
+                str(git_repo.root),
+                "--",
+                "-q",
+                "test_cost.py",
+            ]
+        )
+        == 2
+    )
+    output = capfd.readouterr()
+    assert not output.out
+    assert "inputs changed during recording" in output.err
+    assert (git_repo.root / "app.py").read_text() == source
+
+
+def test_record_does_not_emit_a_pytest_response_file_selector(git_repo):
+    git_repo.commit(
+        {
+            "app.py": "def charge(): return 0\n",
+            "@opts.py": "from app import charge\ndef test_cost(): assert charge() == 0\n",
+        }
+    )
+    with pytest.raises(SnapshotError, match="unsafe pytest selector"):
+        record(git_repo.root, "HEAD", ["-q", "./@opts.py"])
+
+
+def test_unusable_base_never_publishes_a_recording(git_repo):
+    git_repo.commit(
+        {"test_a.py": "def test_a(): pass\ndef test_fail(): assert False\n"}
+    )
+    with pytest.raises(SnapshotError, match="Select a base suite"):
+        record(git_repo.root, "HEAD", [])
+    with pytest.raises(SnapshotError, match="No passing test calls"):
+        record(git_repo.root, "HEAD", ["-q", "test_a.py::test_a"])
+    with pytest.raises(SnapshotError, match="Base pytest exited 1"):
+        record(git_repo.root, "HEAD", ["-q", "test_a.py"])

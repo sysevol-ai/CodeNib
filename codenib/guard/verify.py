@@ -19,12 +19,14 @@ from .compare import (
     changed_python_files,
     compare_runs,
     is_test_input,
+    prepare_base,
     prepare_original_pair,
     prepare_pair,
     python_diff,
     python_digest,
 )
 from .impact import added_lines
+from .observations import SCHEMA, select_observed, valid_node
 from .snapshot import SnapshotError, git, resolve_commit
 
 
@@ -163,6 +165,85 @@ def _run_probe(
     return completed.returncode, json.loads(response.read_text(encoding="utf-8"))
 
 
+def record(
+    repo: Path, base: str, pytest_args: list[str], *, python: str = sys.executable
+) -> dict:
+    """Run a trusted base suite once, without touching the working tree."""
+    if not pytest_args:
+        raise SnapshotError("Select a base suite after --, for example -- tests/")
+    repo = repo.resolve()
+    commit = resolve_commit(repo, base)
+    with tempfile.TemporaryDirectory(prefix="guard-record-") as directory:
+        scratch = Path(directory).resolve()
+        root = scratch / "repo"
+        prepare_base(repo, commit, root)
+        digest = python_digest(root)
+        status, data = _run_probe(
+            repo, root, scratch / "trace", python, pytest_args, {}, "record"
+        )
+        if status:
+            raise SnapshotError(f"Base pytest exited {status}. No recording produced.")
+        if digest != python_digest(root):
+            raise SnapshotError("Base Python inputs changed during recording.")
+        if not all(valid_node(node) for node in data["tests"]):
+            raise SnapshotError("Base suite contains an unsafe pytest selector.")
+        files = {
+            name: lines
+            for name, lines in data["files"].items()
+            if not is_test_input(name)
+        }
+        if not files:
+            raise SnapshotError("No passing test calls reached Python source on base.")
+        return {
+            "schema": SCHEMA,
+            "base_commit": commit,
+            "base_python_sha256": digest,
+            "tests": data["tests"],
+            "files": files,
+        }
+
+
+def _automatic_targets(
+    repo: Path,
+    commit: str,
+    recommended: bool,
+    check_regressions: bool,
+    observations: Path | None,
+) -> tuple[list[str], dict | None]:
+    """Use recorded calls first and build a graph only if requested and needed."""
+    from .report import COMMAND_TESTS, run_guard, working_tree_digest
+
+    selection = None
+    targets = []
+
+    if observations is not None:
+        selection = select_observed(repo, commit, observations, COMMAND_TESTS)
+        targets = selection["targets"]
+    if recommended and len(targets) < COMMAND_TESTS:
+        plan = run_guard(repo, commit)
+        suggested = (
+            plan.untouched_pytest_targets(changed_python_files(repo, commit))
+            if check_regressions
+            else plan.pytest_targets()
+        )
+        if selection is not None:
+            # A bare graph selector would rerun every recorded parameter.
+            covered = {node.partition("[")[0] for node in targets}
+            extras = [
+                node for node in suggested if node.partition("[")[0] not in covered
+            ]
+            targets = [*targets, *extras][:COMMAND_TESTS]
+        else:
+            targets = suggested
+        if targets and working_tree_digest(repo, commit) != plan.diff_sha256:
+            raise SnapshotError(
+                "Changes moved while selecting tests. Run guard verify again."
+            )
+    if not targets:
+        raise SnapshotError("Guard found no pytest targets. Select a test after --.")
+    return targets, selection
+
+
 def verify(
     repo: Path,
     base: str,
@@ -172,36 +253,27 @@ def verify(
     recommended: bool = False,
     compare_base: bool = False,
     check_regressions: bool = False,
+    observations: Path | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
+    if observations is not None and not check_regressions:
+        raise ValueError("--observations requires --check-regressions.")
     paired = compare_base or check_regressions
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
-    if recommended:
-        from .report import run_guard, working_tree_digest
-
-        plan = run_guard(repo, commit)
-        targets = (
-            plan.untouched_pytest_targets(changed_python_files(repo, commit))
-            if check_regressions
-            else plan.pytest_targets()
+    digest, files, skipped = _snapshot(repo, commit)
+    selection = None
+    if recommended or observations is not None:
+        targets, selection = _automatic_targets(
+            repo, commit, recommended, check_regressions, observations
         )
-        if not targets:
-            raise SnapshotError(
-                "Guard found no pytest targets. Select a test after --."
-            )
-        if working_tree_digest(repo, commit) != plan.diff_sha256:
-            raise SnapshotError(
-                "Changes moved while selecting tests. Run guard verify again."
-            )
         pytest_args = [*pytest_args, *targets]
     if not pytest_args:
         raise SnapshotError(
             "Select pytest targets after --, for example -- tests/test_shop.py"
         )
-    digest, files, skipped = _snapshot(repo, commit)
     result = {
         "base_commit": commit,
         "snapshot_sha256": digest,
@@ -211,6 +283,8 @@ def verify(
     }
     if check_regressions:
         result["test_inputs"] = "base"
+    if selection is not None:
+        result["observations"] = selection
     if not files:
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
@@ -224,6 +298,11 @@ def verify(
                 prepare_pair(repo, commit, root, previous)
             current_hash = python_digest(root)
             previous_hash = python_digest(previous)
+            if (
+                selection is not None
+                and selection["base_python_sha256"] != previous_hash
+            ):
+                raise SnapshotError("Recording does not match base Python inputs.")
             if _snapshot(repo, commit)[0] != digest:
                 return {**result, "status": "stale"}
         exit_code, measured = _run_probe(
@@ -302,6 +381,14 @@ def render_verification(result: dict) -> str:
     lines = [f"Guard verification at {result['base_commit'][:12]} — {result['status']}"]
     if result.get("test_inputs") == "base":
         lines.append("Using the tests and configuration from the base commit.")
+    if "observations" in result:
+        selection = result["observations"]
+        lines.append(
+            f"Selected {len(selection['targets'])} of {selection['matched_tests']} "
+            "tests matching recorded execution on base."
+        )
+        if selection["insertion_anchors"]:
+            lines.append("Insertions use nearby base lines as hints.")
     if result["status"] == "stale":
         lines.append("Python changes moved during pytest. Discarded the observations.")
     if "counts" in result:

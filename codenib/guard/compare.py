@@ -66,10 +66,8 @@ def changed_python_files(repo: Path, commit: str) -> set[str]:
     return set((changed + new).split("\0")[:-1])
 
 
-def prepare_original_pair(
-    repo: Path, commit: str, previous: Path, current: Path
-) -> None:
-    """Start both runs from the base archive. Overlay only Python implementation edits."""
+def prepare_base(repo: Path, commit: str, previous: Path) -> None:
+    """Extract the pinned tests and implementation and check Python blob identity."""
     previous.mkdir()
     try:
         _extract(repo, commit, previous)
@@ -80,6 +78,13 @@ def prepare_original_pair(
         path = previous / name
         if not path.is_file() or not _matches_blob(path, oid):
             raise SnapshotError(f"Base archive does not reproduce {name!r}")
+
+
+def prepare_original_pair(
+    repo: Path, commit: str, previous: Path, current: Path
+) -> None:
+    """Start both runs from the base archive. Overlay only Python implementation edits."""
+    prepare_base(repo, commit, previous)
     shutil.copytree(previous, current, symlinks=True)
     # Expand renames into deletion and addition, including moves between
     # implementation and test directories. Keep base fixtures and config.

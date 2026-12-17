@@ -14,7 +14,7 @@ import ast
 import json
 import sys
 import tokenize
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -182,6 +182,39 @@ class _Comparison:
             self.error_frames[item.nodeid] = frames
 
 
+def _record(data, run):
+    """Invert call-phase hits, storing a pytest node ID only once per run."""
+    root = Path.cwd()
+    counts = Counter(node for node, _ in run.selection)
+    passed = set(run.passed) - set(run.failed)
+    tests = sorted(
+        node
+        for node, name in run.selection
+        if node in passed
+        and counts[node] == 1
+        and node.startswith(Path(name).as_posix() + "::")
+        and name.endswith(".py")
+    )
+    ids = {"call|" + test: i for i, test in enumerate(tests)}
+    inputs = {Path(name) for _, name in run.selection}
+    files = {}
+    for source in sorted(data.measured_files()):
+        path = Path(source)
+        if path.suffix != ".py" or not path.is_relative_to(root):
+            continue
+        name = path.relative_to(root)
+        if name in inputs or not path.is_file():
+            continue
+        lines = {}
+        for line, contexts in data.contexts_by_lineno(source).items():
+            hits = sorted(ids[c] for c in contexts if c in ids)
+            if hits:
+                lines[line] = hits
+        if lines:
+            files[name.as_posix()] = lines
+    return {"tests": tests, "files": files}
+
+
 def main() -> int:
     try:
         import coverage
@@ -201,7 +234,7 @@ def main() -> int:
     cov = coverage.Coverage(
         data_file=None,
         config_file=False,
-        include=list(source.values()),
+        include=[str(Path.cwd() / "*")] if side == "record" else list(source.values()),
     )
     called = set()
     failed = set()
@@ -254,6 +287,10 @@ def main() -> int:
         )
     finally:
         cov.stop()
+    if side == "record":
+        record = _record(cov.get_data(), comparison) if not status else {}
+        response.write_text(json.dumps(record), encoding="utf-8")
+        return int(status)
     if side == "base":
         for name, path in source.items():
             hits = cov.get_data().contexts_by_lineno(path)

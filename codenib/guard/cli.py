@@ -50,6 +50,24 @@ def _run_check(args: argparse.Namespace) -> int:
     return 1 if args.exit_code and report.impact.tests else 0
 
 
+def _run_record(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import record
+
+    tests = args.pytest_args
+    try:
+        data = record(
+            _repo(args.repo),
+            args.base,
+            tests[1:] if tests[:1] == ["--"] else tests,
+            python=args.python,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(data, separators=(",", ":")))
+    return 0
+
+
 def _run_verify(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError
     from .verify import render_verification, verify
@@ -66,6 +84,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             recommended=args.recommended,
             compare_base=args.compare_base,
             check_regressions=args.check_regressions,
+            observations=args.observations,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -279,6 +298,23 @@ def add_guard_parser(subparsers, formatter) -> None:
     )
     check.set_defaults(handler=_run_check)
 
+    record = commands.add_parser(
+        "record",
+        help="run a trusted base pytest suite and emit test-to-line observations as JSON",
+        formatter_class=formatter,
+    )
+    record.add_argument("--repo", default=".", help="repository containing the base")
+    record.add_argument("--base", default="HEAD", help="revision to record")
+    record.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    record.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass base pytest targets after --",
+    )
+    record.set_defaults(handler=_run_record)
+
     verify = commands.add_parser(
         "verify",
         help="run selected pytest tests and measure changed Python statements",
@@ -295,6 +331,12 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="include Guard's changed Python files and reachable pytest tests",
     )
     verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--observations",
+        type=Path,
+        metavar="FILE",
+        help="prioritize tests from guard record for --check-regressions",
+    )
     comparison = verify.add_mutually_exclusive_group()
     comparison.add_argument(
         "--compare-base",

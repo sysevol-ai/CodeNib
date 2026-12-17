@@ -209,6 +209,48 @@ With `--recommended`, Guard selects up to 20 reachable Python tests from files
 the change left untouched. A renamed file counts as touched. Explicit
 targets refer to their paths and test IDs at the base revision.
 
+#### Reuse a passing test run to choose regression tests
+
+For example, a framework may invoke a handler by name. A passing test
+that actually reached the handler can be useful even if the graph has
+no path to it. Record a trusted, relevant pytest suite once for the base
+commit. Reuse the JSON as you try different edits against that commit.
+
+```bash
+base=$(git rev-parse main)
+observations=$(mktemp)
+codenib guard record --base "$base" -- -q tests/ > "$observations" &&
+  codenib guard verify --base "$base" --check-regressions \
+    --observations "$observations" --json -- -q
+```
+
+Recording runs the suite in a private copy of the base archive, including
+its usual setup costs. Use a single pytest process, relative targets and
+the same interpreter and marker filters for both commands. The JSON contains
+repository paths, test IDs (including parameter values) and base line
+numbers. Keep it private. Use only trusted recordings. Guard checks the
+commit and Python file digest before running selected tests. Record again
+if the base, environment or dependencies change.
+
+Guard selects up to 20 test IDs from untouched files. Only successful
+pytest call phases with unique IDs count. Collection, pytest fixture setup
+and teardown, skipped tests and expected failures do not count. Each
+matching base line gives one vote split among the tests that ran it.
+Ties use test ID order. For a pure insertion, Guard uses the preceding
+base line (line 1 at the start of a file) as a hint. Inspect
+`observations.base_hits` and `observations.insertion_anchors` in the JSON.
+These are physical trace lines. New files, unexecuted paths and changes
+to a continuation line can have no match.
+
+Add `--recommended` to fill remaining slots with graph suggestions.
+Without it, the recording works without a graph. An empty automatic
+selection stops before pytest. To choose tests yourself, omit both
+selection flags and pass explicit targets after `--`. Historical execution
+only guides selection. Guard still runs the selected tests against both
+implementations to check the patch.
+
+#### Interpret the paired result
+
 Read `comparison.status` alongside the current pytest result.
 
 | Result | Evidence |
