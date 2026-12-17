@@ -166,8 +166,8 @@ def select_observed(
         # function in a file cannot establish a changed-line hit.
         wide = set().union(*file_callers.values())
         uses = []
-        for path, name, consumer, line in imported_reads(
-            repo, commit, rewritten, files
+        for path, name, consumer, line, via in imported_reads(
+            repo, commit, rewritten, files, with_bindings=True
         ):
             table = files[consumer]
             if not isinstance(table, dict):
@@ -182,6 +182,7 @@ def select_observed(
                         "consumer": consumer,
                         "line": line,
                         "tests": sorted(tests),
+                        **({"via": via} if via else {}),
                     }
                 )
         additional = sorted(wide.difference(ranked))

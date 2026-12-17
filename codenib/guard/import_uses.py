@@ -30,10 +30,8 @@ def _parse(source):
         return None
 
 
-def _assignments(source, changed):
-    tree = _parse(source)
-    if tree is None:
-        return
+def _bindings(tree):
+    """Simple module bindings, with the expression used to initialize them."""
     for node in tree.body:
         if isinstance(node, ast.Assign):
             targets = node.targets
@@ -41,11 +39,31 @@ def _assignments(source, changed):
             targets = [node.target]
         else:
             continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                yield target.id, node
+
+
+def _assignments(source, changed):
+    tree = _parse(source)
+    if tree is None:
+        return
+    for name, node in _bindings(tree):
         if not changed.isdisjoint(range(node.lineno, node.end_lineno + 1)):
-            yield from (t.id for t in targets if isinstance(t, ast.Name))
+            yield name
 
 
-def _reads(tree, package, changed):
+def _derived(tree, local):
+    """A module may build a lookup table before any recorded test starts."""
+    for target, node in _bindings(tree):
+        if any(
+            isinstance(n, ast.Name) and n.id == local and isinstance(n.ctx, ast.Load)
+            for n in ast.walk(node.value)
+        ):
+            yield target
+
+
+def _reads(tree, package, changed, with_bindings):
     """Local imports can only suggest reads in the importing lexical scope."""
     stack = [(tree, tree)]
     while stack:
@@ -62,17 +80,27 @@ def _reads(tree, package, changed):
         for alias in node.names:
             for path in changed.get((module, alias.name), ()):
                 local = alias.asname or alias.name
+                candidates = {local}
+                if with_bindings and scope is tree:
+                    # Follow just one assignment within the importing module.
+                    candidates.update(_derived(tree, local))
                 for use in ast.walk(scope):
                     if (
                         isinstance(use, ast.Name)
-                        and use.id == local
+                        and use.id in candidates
                         and isinstance(use.ctx, ast.Load)
                     ):
-                        yield path, alias.name, use.lineno
+                        via = "" if use.id == local else use.id
+                        yield path, alias.name, use.lineno, via
 
 
-def imported_reads(repo, commit, rewritten, files):
-    """Resolve candidates on the recorded Git revision, never on edited text."""
+def imported_reads(repo, commit, rewritten, files, *, with_bindings=False):
+    """Resolve reads on the recorded Git revision, never on edited text.
+
+    Direct callers receive (source, name, consumer, line). Asking for
+    bindings follows one more assignment and appends the intermediate
+    name to each result, using an empty string for a direct read.
+    """
     changed = {}
     sources = {p for p in rewritten if not is_test_input(p)}
     if not sources:
@@ -91,6 +119,11 @@ def imported_reads(repo, commit, rewritten, files):
         package = _module(consumer)
         if not consumer.endswith("/__init__.py"):
             package = package.rpartition(".")[0]
-        for path, name, line in sorted(set(_reads(tree, package, changed))):
-            if path != consumer:
+        reads = _reads(tree, package, changed, with_bindings)
+        for path, name, line, via in sorted(set(reads)):
+            if path == consumer:
+                continue
+            if with_bindings:
+                yield path, name, consumer, line, via
+            else:
                 yield path, name, consumer, line

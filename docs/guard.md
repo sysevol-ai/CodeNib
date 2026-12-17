@@ -350,6 +350,11 @@ source for a simple module assignment and a matching
 that name. `observations.import_uses` shows the candidate name, consumer,
 base line and test IDs. This works with existing recordings.
 
+If a module builds a set or a lookup table from an imported value,
+the test may read that set long after the import. Guard follows one
+top-level assignment in the importing module and records its name in
+`via`. It does not follow a second assignment or evaluate expressions.
+
 The lookup covers one import step, including aliases, relative imports
 and common repository-root and `src/` layouts. It uses names and line
 events. Shadowing or another expression on the same line can add unrelated

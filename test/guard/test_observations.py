@@ -110,6 +110,53 @@ def test_changed_constant_reaches_a_recorded_use_in_another_module(git_repo, tmp
     assert not updated["observations"]["import_uses"]
 
 
+def test_recorded_read_of_a_derived_set_adds_only_one_assignment_step(
+    git_repo, tmp_path
+):
+    git_repo.commit(
+        {
+            "kinds.py": "FUNCTION = 'fn'\n",
+            "edges.py": (
+                "from kinds import FUNCTION as kind\n"
+                "ALLOWED: frozenset = frozenset({kind, 'class'})\n"
+                "COPY = tuple(ALLOWED)\n"
+                "OTHER = frozenset({'class'})\n"
+                "def reconnect(k): return k in ALLOWED\n"
+                "def later(k): return k in COPY\n"
+                "def other(k): return k in OTHER\n"
+            ),
+            "test_edges.py": (
+                "from edges import reconnect, later, other\n"
+                "def test_incoming(): assert reconnect('fn')\n"
+                "def test_later(): assert later('class')\n"
+                "def test_class(): assert other('class')\n"
+            ),
+        }
+    )
+    root = git_repo.root
+    path = tmp_path / "calls.json"
+    path.write_text(json.dumps(record(root, "HEAD", ["-q", "."])))
+    (root / "kinds.py").write_text("FUNCTION = 'func'\n")
+    plan = plan_current(root, "HEAD", path, all_callers=True)
+    target = "test_edges.py::test_incoming"
+    assert plan["targets"] == [target]
+    assert plan["observations"]["import_uses"] == [
+        {
+            "path": "kinds.py",
+            "name": "FUNCTION",
+            "consumer": "edges.py",
+            "via": "ALLOWED",
+            "line": 5,
+            "tests": [target],
+        },
+    ]
+    result = verify(
+        root, "HEAD", ["-q"], observations=path, current_tests=True, all_callers=True
+    )
+    assert result["failed_tests"] == [target]
+    assert "ALLOWED" in render_verification(result)
+
+
 def test_record_and_replay_select_a_dynamic_call_on_base(
     git_repo, write_files, tmp_path, capfd
 ):

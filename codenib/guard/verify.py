@@ -358,8 +358,9 @@ def _selection_notes(selection: dict) -> list[str]:
     if selection.get("import_uses"):
         lines.append("Recorded lines with possible imported reads (up to five)")
         for use in selection["import_uses"][:5]:
+            via = f" via {use['via']}" if "via" in use else ""
             lines.append(
-                f"  {use['path']} {use['name']} — {use['consumer']}:{use['line']}"
+                f"  {use['path']} {use['name']}{via} — {use['consumer']}:{use['line']}"
             )
     if selection.get("unmatched_source"):
         lines.append(
