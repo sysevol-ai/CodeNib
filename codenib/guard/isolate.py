@@ -70,11 +70,14 @@ def _reached(run, path):
     return set(run["file_tests"].get(path, ()))
 
 
-def _priority(run, path, start, count, tests):
+def _statement_tests(run, path, start, count, tests):
     hits = run["hunk_tests"].get(path, {})
-    return any(
-        tests.intersection(hits.get(str(i), ())) for i in range(start, start + count)
-    )
+    return {
+        test
+        for i in range(start, start + count)
+        for test in hits.get(str(i), ())
+        if test in tests
+    }
 
 
 def _candidates(diff, current, base, changed):
@@ -87,12 +90,27 @@ def _candidates(diff, current, base, changed):
         if not tests:
             continue
         for h in hunks:
-            direct = _priority(
+            direct = _statement_tests(
                 current["run"], old, h.current_start, h.current_count, tests
             )
-            direct |= _priority(base["run"], old, h.base_start, h.base_count, tests)
-            candidates.append((not direct, old, h, tests, hunks))
-    return sorted(candidates, key=lambda row: (row[0], row[1], row[2].base_start))
+            direct |= _statement_tests(
+                base["run"], old, h.base_start, h.base_count, tests
+            )
+            candidates.append((direct, old, h, tests, hunks))
+    return candidates
+
+
+def _ranked(candidates, limit):
+    """Spend a small trial budget on distinct test calls before repeating hits."""
+    remaining = sorted(candidates, key=lambda row: (row[1], row[2].base_start))
+    seen = set()
+    for _ in range(min(limit, len(remaining))):
+        # Break ties by total support, then the stable source order. Reaching
+        # a statement is a scheduling hint, never a reproduced outcome.
+        best = max(remaining, key=lambda row: (len(row[0] - seen), len(row[0])))
+        remaining.remove(best)
+        seen.update(best[0])
+        yield best
 
 
 def _variant(base: Path, current: Path, path, hunk, hunks):
@@ -183,7 +201,7 @@ def isolate(
         calls = result["run"]
         outcomes = _outcomes(code, calls, expected)
         receipt.update(exit_code=code, outcomes=outcomes)
-        if by_file and outcomes is None:
+        if outcomes is None:
             if calls["collection_errors"]:
                 receipt["error"] = "collection_failed"
             elif calls["fixture_errors"]:
@@ -213,13 +231,14 @@ def isolate(
         )
 
     isolated = False
-    for indirect, path, hunk, tests, hunks in candidates[:limit]:
+    for direct, path, hunk, tests, hunks in _ranked(candidates, limit):
         row = {
             "path": path,
             **asdict(hunk),
             "runs": [],
             "tests": [],
-            "priority": "file" if indirect else "statement",
+            "priority": "statement" if direct else "file",
+            "statement_tests": sorted(direct),
         }
         report["trials"].append(row)
         data = _variant(previous, latest, path, hunk, hunks)

@@ -323,3 +323,39 @@ def test_replays_require_explicit_pair_and_budget(git_repo):
         verify(git_repo.root, "HEAD", ["-q"], isolate=1)
     with pytest.raises(ValueError, match="positive limit"):
         verify(git_repo.root, "HEAD", ["-q"], check_regressions=True, isolate=0)
+
+
+def test_small_budget_spreads_trials_across_distinct_failing_calls(git_repo):
+    source = (
+        "def fee():\n    return 3\n\n"
+        "def cost(n):\n    price = 10\n    total = price * n\n    return total\n"
+    )
+    git_repo.commit(
+        {
+            "shop.py": source,
+            "test_shop.py": (
+                "import shop, pytest\n"
+                "def test_fee(): assert shop.fee() == 3\n"
+                "@pytest.mark.parametrize('n', [2, 3])\n"
+                "def test_cost(n): assert shop.cost(n) == 10 * n\n"
+                "def test_ok(): assert shop.fee() > 0\n"
+            ),
+        }
+    )
+    (git_repo.root / "shop.py").write_text(
+        source.replace("return 3", "return 4")
+        .replace("price = 10", "price = 20")
+        .replace("return total", "return int(total)")
+    )
+    result = verify(
+        git_repo.root, "HEAD", ["-q", "test_shop.py"], check_regressions=True, isolate=2
+    )
+    first, second = result["isolation"]["trials"]
+    assert [first["current_start"], second["current_start"]] == [5, 2]
+    assert first["tests"] == [
+        "test_shop.py::test_cost[2]",
+        "test_shop.py::test_cost[3]",
+    ]
+    assert second["tests"] == ["test_shop.py::test_fee"]
+    assert first["statement_tests"] == first["tests"]
+    assert second["statement_tests"] == second["tests"]

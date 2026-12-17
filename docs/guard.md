@@ -609,8 +609,11 @@ codenib guard verify --base main --compare-base --isolate 2 --json -- -q tests/t
 Guard looks for a test that passed on one implementation and failed on the
 other. It considers tracked Python implementation files at the same path
 that the test called on both versions. It tries up to `N` zero-context Git
-hunks, starting with edits in statements the test reached. This ordering
-can include a continuation line without proving that the expression ran.
+hunks. With several failing cases, Guard first tries the hunk reached by
+the most distinct tests whose outcomes flipped. It then favors tests that
+did not reach earlier attempts, even if an attempt failed. Ties favor more
+total hits, then file and line order. A continuation line can correspond
+to an executed statement without its own expression ever running.
 
 Guard repeats both controls, then restores one hunk from the base in a
 fresh copy of the current implementation. It holds the test inputs and
@@ -620,6 +623,9 @@ run still shares the external environment and may have side effects.
 
 Read `isolation.trials` for the path, base and current line ranges, and
 test IDs. A zero line count denotes the gap after the given line.
+`statement_tests` lists the IDs used for ordering. Check `tests` to see
+which outcomes the replay actually restored. When a variant cannot run,
+look for `collection_failed` or `fixture_failed` in its run records.
 `reproduced` means two runs restored the base outcome for the listed
 tests. A failure must match the assertion line in the test file, or the
 exception type and innermost repository frame. Guard checks test selection,
