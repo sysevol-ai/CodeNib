@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -128,6 +129,29 @@ def run_original_tests(repo: Path, base: str, runner: list[str]) -> int:
         return result.returncode
 
 
+def _cache_free(root: Path) -> bool:
+    """Only trust ordinary import paths in a link-free, bytecode-free copy."""
+    pending = [root]
+    try:
+        while pending:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    name = entry.name.casefold()
+                    if name == "__pycache__" or name.endswith(".pyc"):
+                        return False
+                    if entry.is_symlink() or (
+                        os.name == "nt"
+                        and entry.stat(follow_symlinks=False).st_file_attributes
+                        & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
+                        return False
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+    except OSError:
+        return False
+    return True
+
+
 def _run_probe(
     repo: Path,
     root: Path,
@@ -164,12 +188,22 @@ def _run_probe(
     env = {k: v for k, v in env.items() if not k.startswith(("COVERAGE_", "COV_CORE_"))}
     if side and os.path.dirname(python) and not os.path.isabs(python):
         python = str(repo / python)
+    # -B prevents writes, but a same-size edit can still load a stale
+    # timestamp-based pyc. Only fresh private copies can reuse installed
+    # dependencies' caches. Always check hash-based pycs against source.
+    cache_args = ["-X", f"pycache_prefix={scratch / 'cache'}"]
+    if (
+        side
+        and root != repo
+        and not env.get("PYTHONPYCACHEPREFIX")
+        and _cache_free(root)
+    ):
+        cache_args = ["--check-hash-based-pycs", "always"]
     completed = subprocess.run(
         [
             python,
             "-B",
-            "-X",
-            f"pycache_prefix={scratch / 'cache'}",
+            *cache_args,
             str(probe),
             str(request),
             str(response),

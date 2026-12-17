@@ -131,6 +131,16 @@ as the terminal report. It skips the separate replay of rewritten tests at
 the base revision. Keep that check when the change updates old assertions.
 With no suggested Python targets it stops before invoking pytest.
 
+Guard starts each pytest probe in a fresh interpreter with bytecode writes
+disabled. A run in your checkout uses an empty Python cache. In a private
+copy, Guard can reuse bytecode from the installed environment after checking
+the copy for caches and links. A cache, a link or an incomplete scan keeps
+the empty cache for that run. Guard rechecks hash-based bytecode against
+its source. It trusts Python's timestamp and size checks for installed
+dependencies. If you edit those dependencies in place, set
+`PYTHONPYCACHEPREFIX` to a nonempty value to force a fresh, separate cache
+for each probe. The probe uses its own directory in place of that prefix.
+
 By default the report measures added or replaced Python statements,
 including untracked source files. Lines are 1-based. A change inside a
 multi-line statement points to its first line. With only deletions the
@@ -291,6 +301,8 @@ to a different test when the original first test is omitted.
 Timings in `cost` are nanoseconds. `record_ns` includes preparing the
 base checkout and is a separate up-front cost. The heuristic cannot price
 new or modified tests, predict exact wall time, or establish coverage.
+A private recording may load cached dependencies, so startup in your
+working checkout can take longer than the plan suggests.
 The plan never changes the tests a verification command will run.
 
 #### Run new and existing tests together while editing
