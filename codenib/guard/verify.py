@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 from .compare import (
@@ -26,6 +27,7 @@ from .compare import (
     python_digest,
 )
 from .impact import added_lines, base_rewritten_lines
+from .isolate import isolate as isolate_hunks
 from .observations import SCHEMA, select_observed, valid_node
 from .snapshot import SnapshotError, git, resolve_commit
 
@@ -268,6 +270,7 @@ def verify(
     compare_base: bool = False,
     check_regressions: bool = False,
     observations: Path | None = None,
+    isolate: int | None = None,
 ) -> dict:
     """Run selected tests in a fresh interpreter and discard stale observations."""
     if compare_base and check_regressions:
@@ -275,6 +278,10 @@ def verify(
     if observations is not None and not check_regressions:
         raise ValueError("--observations requires --check-regressions.")
     paired = compare_base or check_regressions
+    if isolate is not None and (not paired or isolate < 1):
+        raise ValueError(
+            "--isolate needs a positive limit and --compare-base or --check-regressions."
+        )
     repo = repo.resolve()
     commit = resolve_commit(repo, base)
     digest, files, skipped, diff = _snapshot(repo, commit)
@@ -311,6 +318,7 @@ def verify(
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
         scratch = Path(directory).resolve()
         root = repo
+        traced = tuple(sorted(files.keys() | removed.keys())) if isolate else ()
         if paired:
             root, previous = scratch / "repo", scratch / "base"
             if check_regressions:
@@ -326,6 +334,9 @@ def verify(
                 raise SnapshotError("Recording does not match base Python inputs.")
             if _snapshot(repo, commit)[0] != digest:
                 return {**result, "status": "stale"}
+            if isolate:
+                # Never use a test's working directory as a template for another run.
+                shutil.copytree(root, scratch / "seed-current", symlinks=True)
         exit_code, measured = _run_probe(
             repo,
             root,
@@ -334,7 +345,7 @@ def verify(
             pytest_args,
             files,
             "current" if paired else "",
-            counterpart=tuple(removed),
+            counterpart=traced or tuple(removed),
         )
         result["pytest_exit_code"] = exit_code
         entries = measured["files"]
@@ -353,7 +364,12 @@ def verify(
             ):
                 # Reuse the cwd but never the first run's working files
                 # or pytest cache. Only private disposable trees move.
-                root.rename(scratch / "finished")
+                if isolate:
+                    # Keep at most two clean seeds and one active copy.
+                    shutil.rmtree(root)
+                    shutil.copytree(previous, scratch / "seed-base", symlinks=True)
+                else:
+                    root.rename(scratch / "finished")
                 previous.rename(root)
                 old_status, old = _run_probe(
                     repo,
@@ -363,7 +379,7 @@ def verify(
                     pytest_args,
                     removed,
                     "base",
-                    counterpart=tuple(files),
+                    counterpart=traced or tuple(files),
                 )
                 if python_digest(root) != previous_hash:
                     return {**result, "status": "stale"}
@@ -372,6 +388,31 @@ def verify(
                 if removed:
                     measured["deletions"] = old["files"]
                     measured["deletion_counts"] = _counts(old["files"])
+                if isolate:
+                    replay = partial(
+                        _run_probe,
+                        repo,
+                        python=python,
+                        pytest_args=pytest_args,
+                        files={},
+                        side="trial",
+                        counterpart=traced,
+                    )
+                    measured["isolation"] = isolate_hunks(
+                        scratch,
+                        diff,
+                        isolate,
+                        measured,
+                        old,
+                        exit_code,
+                        old_status,
+                        replay,
+                    )
+                    if (
+                        python_digest(scratch / "seed-current") != current_hash
+                        or python_digest(scratch / "seed-base") != previous_hash
+                    ):
+                        return {**result, "status": "stale"}
                 result["comparison"] = {
                     **compare_runs(
                         measured,
@@ -532,4 +573,22 @@ def render_verification(result: dict) -> str:
                 items = [test for test in items if test not in locations]
             if items:
                 lines.append(f"  {key.replace('_', ' ')} — {', '.join(items)}")
+    if "isolation" in result:
+        isolation = result["isolation"]
+        tried = str(len(isolation["trials"]))
+        if "eligible" in isolation:
+            tried += f" of {isolation['eligible']} eligible"
+        lines.append(
+            f"Hunk isolation — {isolation['status']}, "
+            f"{tried} hunks tried, {isolation['extra_runs']} extra runs."
+        )
+        for trial in isolation["trials"]:
+            lines.append(
+                f"  {trial['path']} @@ -{trial['base_start']},{trial['base_count']} "
+                f"+{trial['current_start']},{trial['current_count']} @@ — {trial['status']}"
+            )
+            for test in trial["tests"]:
+                lines.append(
+                    f"    Reverting just this hunk restored the base outcome twice for {test}."
+                )
     return "\n".join(lines)

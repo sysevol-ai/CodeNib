@@ -85,6 +85,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             compare_base=args.compare_base,
             check_regressions=args.check_regressions,
             observations=args.observations,
+            isolate=args.isolate,
         )
     except (SnapshotError, OSError, ValueError) as exc:
         raise _error(str(exc)) from exc
@@ -92,6 +93,8 @@ def _run_verify(args: argparse.Namespace) -> int:
     if result["status"] == "pytest_failed":
         return result["pytest_exit_code"]
     if result["status"] != "measured":
+        return 2
+    if result.get("isolation", {}).get("status") == "unstable_controls":
         return 2
     if args.compare_base:
         outcome = result["comparison"]["status"]
@@ -350,6 +353,12 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--check-regressions",
         action="store_true",
         help="run base tests on both Python implementations and report new failures",
+    )
+    verify.add_argument(
+        "--isolate",
+        type=int,
+        metavar="N",
+        help="repeat paired controls and revert up to N hunks in private test copies",
     )
     verify.add_argument(
         "--fail-uncovered",

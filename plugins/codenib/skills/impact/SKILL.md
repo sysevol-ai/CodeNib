@@ -52,6 +52,12 @@ Find the tests a change can reach, run them, and report what you ran.
    `assertion_lines`. Confirm the actual failed expectation on the base.
    Report `both_passed` or `inconclusive` honestly. A collection error,
    an unavailable API or a changed test selection cannot establish the fix.
+6. If several edits could explain a difference, both versions are trusted
+   and the tests are repeatable, consider adding `--isolate 1` to a focused
+   paired check. Allow up to four extra pytest runs. Inspect the test IDs
+   and coordinates of `reproduced` entries in `isolation.trials`. Explain
+   which result returned when that edit alone was reverted. Preserve the
+   original comparison verdict and report unstable controls explicitly.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

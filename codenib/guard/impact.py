@@ -88,51 +88,45 @@ def _unquote_path(path: str) -> str:
     return path
 
 
-def _base_hunks(
+@dataclass(frozen=True)
+class DiffHunk:
+    """Git line coordinates. A zero count refers to the gap after start."""
+
+    base_start: int
+    base_count: int
+    current_start: int
+    current_count: int
+
+
+def file_hunks(
     diff: str,
-) -> Iterator[Tuple[str, str, int, int]]:
-    """Walk a ``git diff --unified=0``.
-
-    Yields ``("added", path, 0, 0)`` for a file that did not exist at the base,
-    ``("file", path, 0, 0)`` for a base file, and ``("hunk", path, start,
-    count)`` for each of its hunks in base line numbers. A hunk with no
-    lines on the new side has kind ``"deletion"``.
-    """
-
-    old: Optional[str] = None
-    current: Optional[str] = None
+) -> Iterator[Tuple[Optional[str], Optional[str], List[DiffHunk]]]:
+    """Group zero-context edits by file, preserving coordinates on both sides."""
+    old = new = None
+    hunks: List[DiffHunk] = []
     header = True
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
-            old = current = None
+            if not header:
+                yield old, new, hunks
+            old = new = None
+            hunks = []
             header = True
-            continue
-        if header and line.startswith("--- "):
-            source = _unquote_path(line[4:].split("\t", 1)[0])
-            old = (
-                None
-                if source == "/dev/null"
-                else source[2:] if source.startswith("a/") else source
-            )
-            continue
-        if header and line.startswith("+++ "):
+        elif header and line.startswith("--- "):
+            path = _unquote_path(line[4:].split("\t", 1)[0])
+            old = None if path == "/dev/null" else path.removeprefix("a/")
+        elif header and line.startswith("+++ "):
+            path = _unquote_path(line[4:].split("\t", 1)[0])
+            new = path[2:] if path.startswith("b/") else None
             header = False
-            target = _unquote_path(line[4:].split("\t", 1)[0])
-            target = target[2:] if target.startswith("b/") else target
-            if old is None:
-                if target != "/dev/null":
-                    yield "added", target, 0, 0
-                current = None
-            else:
-                current = old
-                yield "file", current, 0, 0
-            continue
-        match = _HUNK.match(line)
-        if match and current is not None:
-            start = int(match.group(1))
-            count = 1 if match.group(2) is None else int(match.group(2))
-            kind = "deletion" if match[4] == "0" else "hunk"
-            yield kind, current, start, count
+        elif not header and (match := _HUNK.match(line)):
+            hunks.append(
+                DiffHunk(
+                    int(match[1]), int(match[2] or 1), int(match[3]), int(match[4] or 1)
+                )
+            )
+    if not header:
+        yield old, new, hunks
 
 
 def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
@@ -145,15 +139,17 @@ def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
 
     changed: Dict[str, Set[int]] = {}
     added: List[str] = []
-    for kind, path, start, count in _base_hunks(diff):
-        if kind == "added":
-            added.append(path)
-        elif kind == "file":
-            changed.setdefault(path, set())
-        elif count == 0:
-            changed[path].add(max(start, 1))
-        else:
-            changed[path].update(range(start, start + count))
+    for old, new, hunks in file_hunks(diff):
+        if old is None:
+            if new is not None:
+                added.append(new)
+            continue
+        lines = changed.setdefault(old, set())
+        for hunk in hunks:
+            if hunk.base_count:
+                lines.update(range(hunk.base_start, hunk.base_start + hunk.base_count))
+            else:
+                lines.add(max(hunk.base_start, 1))
     return changed, added
 
 
@@ -168,9 +164,14 @@ def base_rewritten_lines(
     """
 
     rewritten: Dict[str, Set[int]] = {}
-    for kind, path, start, count in _base_hunks(diff):
-        if count and (kind == "deletion" or not deletions_only):
-            rewritten.setdefault(path, set()).update(range(start, start + count))
+    for old, _, hunks in file_hunks(diff):
+        if old is None:
+            continue
+        for hunk in hunks:
+            if hunk.base_count and (not deletions_only or not hunk.current_count):
+                rewritten.setdefault(old, set()).update(
+                    range(hunk.base_start, hunk.base_start + hunk.base_count)
+                )
     return rewritten
 
 
@@ -202,21 +203,14 @@ def added_lines(diff: str) -> Dict[str, Set[int]]:
     even a line looking like a +++ header is content until the next file.
     """
     result: Dict[str, Set[int]] = {}
-    current = None
-    in_header = False
-    for line in diff.split("\n"):
-        if line.startswith("diff --git "):
-            current = None
-            in_header = True
-        elif in_header and line.startswith("+++ "):
-            name = _unquote_path(line[4:].split("\t", 1)[0])
-            current = name[2:] if name.startswith("b/") else None
-            in_header = False
-        elif current is not None and (match := _HUNK.match(line)):
-            start = int(match[3])
-            count = int(match[4] or 1)
-            if count:
-                result.setdefault(current, set()).update(range(start, start + count))
+    for _, new, hunks in file_hunks(diff):
+        if new is None:
+            continue
+        for hunk in hunks:
+            if hunk.current_count:
+                result.setdefault(new, set()).update(
+                    range(hunk.current_start, hunk.current_start + hunk.current_count)
+                )
     return result
 
 

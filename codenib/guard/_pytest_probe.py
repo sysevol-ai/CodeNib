@@ -125,6 +125,7 @@ class _Comparison:
         self.passed = []
         self.file_tests = {}
         self.changed_tests = {}
+        self.hunk_tests = {}
         self.failed = []
         self.assertions = {}
         self.collection_errors = []
@@ -328,11 +329,16 @@ def main() -> int:
         )
         statements = set(statements)
         hits = defaultdict(set)
+        statement_calls = defaultdict(set)
         calls = set()
         for line, contexts in cov.get_data().contexts_by_lineno(path).items():
             start = starts.get(line, line)
             if start in statements:
                 if side:
+                    if name in counterpart:
+                        statement_calls[start].update(
+                            t[5:] for t in contexts if t.startswith("call|")
+                        )
                     if start in changed:
                         calls.update(t[5:] for t in contexts if t.startswith("call|"))
                     contexts = [
@@ -342,6 +348,15 @@ def main() -> int:
                     ]
                 hits[start].update(contexts)
         if side:
+            if name in counterpart:
+                # Rank a continuation edit by calls to its enclosing
+                # statement. Never use this hint as execution evidence
+                # for the removed operand itself.
+                comparison.hunk_tests[name] = {
+                    line: sorted(ids)
+                    for line in files[name]
+                    if (ids := statement_calls.get(starts.get(line, line)))
+                }
             comparison.changed_tests[name] = sorted(calls)
             for test in calls.intersection(comparison.error_frames):
                 changed_frames = (

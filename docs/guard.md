@@ -409,6 +409,42 @@ unsupported. The environment and external services are shared. Tests that
 need an installed copy, Git history or a subprocess may lack usable
 execution evidence. Allow space for both copies and time for two runs.
 
+### Which edit changed the result?
+
+When a test reaches several edits in one file, add `--isolate N` to either
+paired check. Start with one focused test and a small positive limit.
+
+```bash
+codenib guard verify --base main --check-regressions --isolate 2 --json -- -q tests/test_cart.py::test_total
+codenib guard verify --base main --compare-base --isolate 2 --json -- -q tests/test_cart.py::test_negative_price
+```
+
+Guard looks for a test that passed on one implementation and failed on the
+other. It considers tracked Python implementation files at the same path
+that the test called on both versions. It tries up to `N` zero-context Git
+hunks, starting with edits in statements the test reached. This ordering
+can include a continuation line without proving that the expression ran.
+
+Guard repeats both controls, then restores one hunk from the base in a
+fresh copy of the current implementation. It holds the test inputs and
+all other edits fixed. Budget for up to `2 + 2N` **extra** pytest runs and
+three checkout copies in total. Use trusted code and repeatable tests. Each
+run still shares the external environment and may have side effects.
+
+Read `isolation.trials` for the path, base and current line ranges, and
+test IDs. A zero line count denotes the gap after the given line.
+`reproduced` means two runs restored the base outcome for the listed
+tests. A failure must match the assertion line in the test file, or the
+exception type and innermost repository frame. Guard checks test selection,
+call order and Python inputs. A new failure signature disqualifies that
+trial. Unstable controls stop isolation and turn a successful exit into 2.
+
+Check `comparison` separately. Restoring a hunk can reproduce an exception
+even when there is no deleted statement to measure. The comparison remains
+inconclusive in that case. Review the assertion or exception before editing.
+Several changes may interact, and matching a failure location cannot
+establish a unique cause. `no_match` only covers the trials attempted.
+
 ## Comment on pull requests
 
 A reviewer reads the diff and cannot see what the diff leaves out. The impact
