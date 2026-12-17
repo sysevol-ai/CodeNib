@@ -582,6 +582,46 @@ edits may matter for other tests. Keep the paired comparison verdict and
 run wider checks before splitting a patch. Unstable controls stop the
 search and turn a successful exit into 2.
 
+### Does a smaller patch keep other behavior?
+
+Before splitting a change, save the focused report outside the checkout.
+Check the proposed files on a wider suite that includes the original
+test. For example, a search fix may pass the first-result test while
+dropping an edit needed for ranking.
+
+```bash
+codenib guard verify --base main --compare-base --reduce-files 6 --json -- -q tests/test_search.py::test_first_result > ../focused.json
+codenib guard check-reduction --report ../focused.json --json -- -q tests/test_search.py tests/test_rank.py
+```
+
+Keep the usual pytest marker filters on both commands. For a report
+with current tests, `--changed-tests` selects edited pytest files.
+`--observations FILE` includes those files and the matching untouched
+tests from a trusted base recording. An unchanged test can detect a
+missing interaction that the new tests miss. For a report produced with
+`--check-regressions`, select the base tests explicitly after `--`.
+
+Guard checks the saved Python inputs and file set, then runs the full
+patch and the smaller patch twice each in fresh copies. All focused tests
+must run again with at least one additional test. A changed selection,
+an unstable outcome or a collection error leaves the comparison unresolved.
+For a collection error on the smaller patch, inspect `related_test_files`.
+These files contain the focused tests or tests that called some of the
+same changed code on the full patch. A separate run on those files can
+help diagnose a problem. Keep the wider failure visible.
+
+If a passing test fails on the smaller patch, `lost` gives its ID and
+failure location. Guard identifies omitted files called by those tests.
+When adding them back still leaves a smaller patch, Guard runs that
+combination twice. Read `recheck` separately. A match only describes the
+selected tests and does not change the original verdict.
+
+Allow up to six pytest runs. Use trusted code and reports. Tests share
+the external environment. Guard does not execute saved pytest arguments
+or edit the working tree. Exit 0 means a wider passing match. Exit 1
+means the smaller patch lost a passing test or matched a known failing
+focus. Other unresolved comparisons exit 2.
+
 ## Comment on pull requests
 
 A reviewer reads the diff and cannot see what the diff leaves out. The impact

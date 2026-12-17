@@ -93,11 +93,12 @@ def test_keep_coupled_changes_and_a_new_dependency(git_repo, capfd):
     assert (root / "data/helper.py").read_text() == "def get(): return 'result'\n"
 
 
-def test_reduction_keeps_base_tests_and_a_pure_deletion(git_repo):
+def test_reduction_keeps_base_tests_and_a_pure_deletion(git_repo, tmp_path, capfd):
     git_repo.commit(
         {
             "price.py": "def cost(n):\n    if n<0: return 0\n    return n\n",
             "name.py": "def label(): return 1\n",
+            "test_more.py": "from price import cost\ndef test_ok(): assert cost(2)==2\n",
             "test_price.py": (
                 "from price import cost\ndef test_negative(): assert cost(-1)==0\n"
             ),
@@ -116,6 +117,31 @@ def test_reduction_keeps_base_tests_and_a_pure_deletion(git_repo):
     assert r["without_file"] == {"price.py": "matches_base"}
     assert r["extra_runs"] == 4 and not r["budget_exhausted"]
     assert not (root / "name.py").exists()
+    report = tmp_path / "failure.json"
+    report.write_text(json.dumps(x))
+    # A match on a known failure reproduces the regression. Never exit green.
+    capfd.readouterr()
+    assert (
+        run(
+            [
+                "guard",
+                "check-reduction",
+                "--repo",
+                str(root),
+                "--report",
+                str(report),
+                "--json",
+                "--",
+                "-q",
+                "test_price.py",
+                "test_more.py",
+            ]
+        )
+        == 1
+    )
+    wider = json.loads(capfd.readouterr().out)
+    assert wider["test_inputs"] == "base" and wider["status"] == "matched"
+    assert wider["focus_failures"] == ["test_price.py::test_negative"]
 
 
 @pytest.mark.parametrize(

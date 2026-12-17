@@ -264,9 +264,7 @@ def _automatic_targets(
     return targets, selection
 
 
-def _current_targets(repo: Path, commit: str, recording: Path, *, planning=False):
-    """Prefer whole edited test files, then every recorded match outside them."""
-    selection = select_observed(repo, commit, recording, limit=None, planning=planning)
+def _edited_tests(repo: Path, commit: str) -> list[str]:
     edited = []
     for name in sorted(changed_python_files(repo, commit)):
         path = repo / name
@@ -275,6 +273,19 @@ def _current_targets(repo: Path, commit: str, recording: Path, *, planning=False
         if not name.isprintable() or "::" in name or path.resolve() != path:
             raise SnapshotError(f"Cannot select changed test file {name!r}.")
         edited.append(name)
+    return edited
+
+
+def _current_targets(
+    repo: Path, commit: str, recording: Path | None, *, planning=False
+):
+    """Prefer whole edited test files, then every recorded match outside them."""
+    selection = (
+        select_observed(repo, commit, recording, limit=None, planning=planning)
+        if recording is not None
+        else {"targets": []}
+    )
+    edited = _edited_tests(repo, commit)
     targets = ["./" + p if p.startswith(("-", "@")) else p for p in edited]
     targets.extend(selection["targets"])
     if not targets and not planning:

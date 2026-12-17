@@ -74,6 +74,13 @@ Find the tests a change can reach, run them, and report what you ran.
    `without_siblings` for the final combination. Distinguish a return to
    the base result from an import failure or an untried combination.
    Keep other edits intact and run broader checks before splitting work.
+8. To check a proposed split, keep the reduction JSON outside the checkout.
+   Use `codenib guard check-reduction --report <file> --json -- -q <tests>`
+   with the project's marker filters, the focused tests and additional
+   tests. Allow up to six runs. For current tests, `--observations <file>`
+   can select edited files and recorded callers. Report `lost` separately
+   from any `recheck`. A narrower diagnostic cannot clear a collection
+   error on the wider suite.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill

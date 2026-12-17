@@ -128,6 +128,28 @@ def _run_verify(args: argparse.Namespace) -> int:
     return int(args.fail_uncovered and bool(missing))
 
 
+def _run_check_reduction(args: argparse.Namespace) -> int:
+    from .check_reduction import check_reduction, render_check
+    from .snapshot import SnapshotError
+
+    targets = args.pytest_args
+    try:
+        result = check_reduction(
+            _repo(args.repo),
+            args.report,
+            targets[1:] if targets[:1] == ["--"] else targets,
+            python=args.python,
+            changed_tests=args.changed_tests,
+            observations=args.observations,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(result, indent=2) if args.json else render_check(result))
+    if result["status"] == "matched":
+        return int(bool(result["focus_failures"]))
+    return 1 if result["status"] == "regression" else 2
+
+
 def _run_original_tests(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError
 
@@ -419,6 +441,35 @@ def add_guard_parser(subparsers, formatter) -> None:
         help="pass pytest targets and options after -- (runs repository code)",
     )
     verify.set_defaults(handler=_run_verify)
+
+    wider = commands.add_parser(
+        "check-reduction",
+        help="check a smaller patch against additional tests in private copies",
+        formatter_class=formatter,
+    )
+    wider.add_argument("--repo", default=".", help="working tree to test")
+    wider.add_argument(
+        "--report", required=True, type=Path, help="verify --reduce-files JSON"
+    )
+    wider.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    wider.add_argument("--json", action="store_true", help="include per-run outcomes")
+    wider.add_argument(
+        "--changed-tests", action="store_true", help="include edited pytest files"
+    )
+    wider.add_argument(
+        "--observations",
+        type=Path,
+        metavar="FILE",
+        help="include edited pytest files and untouched matches from guard record",
+    )
+    wider.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass pytest targets and options after -- (runs repository code)",
+    )
+    wider.set_defaults(handler=_run_check_reduction)
 
     original = commands.add_parser(
         "original-tests",
