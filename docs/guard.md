@@ -237,8 +237,10 @@ Guard selects up to 20 test IDs from untouched files. Only successful
 pytest call phases with unique IDs count. Collection, pytest fixture setup
 and teardown, skipped tests and expected failures do not count. Each
 matching base line gives one vote split among the tests that ran it.
-Ties use test ID order. For a pure insertion, Guard uses the preceding
-base line (line 1 at the start of a file) as a hint. Inspect
+Ties use test ID order. For a pure insertion, Guard looks for recorded
+calls on the base lines immediately before and after the insertion.
+For example, after an early return the following line may be the only
+one reached by the affected test. Both neighbors are hints. Inspect
 `observations.base_hits` and `observations.insertion_anchors` in the JSON.
 These are physical trace lines. New files, unexecuted paths and changes
 to a continuation line can have no match.

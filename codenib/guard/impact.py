@@ -129,12 +129,16 @@ def file_hunks(
         yield old, new, hunks
 
 
-def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
+def base_changed_lines(
+    diff: str, *, both_insertion_neighbors: bool = False
+) -> Tuple[Dict[str, Set[int]], List[str]]:
     """Base-side changed lines of a ``git diff --unified=0``, and new files.
 
     A changed or deleted line counts as itself; a pure insertion counts as the
     line it follows (or line 1), so the function that gained code counts as
-    changed. Files that did not exist at the base are returned separately.
+    changed. For recorded calls, also consider the line immediately after
+    an insertion. A preceding definition or early return can miss the
+    affected calls. New files are returned separately.
     """
 
     changed: Dict[str, Set[int]] = {}
@@ -150,6 +154,8 @@ def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
                 lines.update(range(hunk.base_start, hunk.base_start + hunk.base_count))
             else:
                 lines.add(max(hunk.base_start, 1))
+                if both_insertion_neighbors:
+                    lines.add(hunk.base_start + 1)
     return changed, added
 
 

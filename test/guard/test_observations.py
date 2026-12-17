@@ -89,6 +89,30 @@ def test_record_and_replay_select_a_dynamic_call_on_base(
     assert not (root / ".coverage").exists()
 
 
+def test_insertion_after_early_return_finds_the_other_branch(git_repo, tmp_path):
+    root = git_repo.root
+    source = "def cost(n):\n    if n < 0:\n        return 0\n    return n\n"
+    git_repo.commit(
+        {
+            "shop.py": source,
+            "test_price.py": (
+                "from shop import cost\n"
+                "def test_negative(): assert cost(-1) == 0\n"
+                "def test_positive(): assert cost(3) == 3\n"
+            ),
+        }
+    )
+    path = tmp_path / "record.json"
+    path.write_text(json.dumps(record(root, "HEAD", ["-q", "."])))
+    (root / "shop.py").write_text(
+        source.replace("    return n", "    n += 1\n    return n")
+    )
+    result = verify(root, "HEAD", ["-q"], observations=path, check_regressions=True)
+    positive = "test_price.py::test_positive"
+    assert result["comparison"]["witnesses"] == {positive: ["shop.py"]}
+    assert result["observations"]["insertion_anchors"] == {"shop.py": [3, 4]}
+
+
 def test_rare_lines_receive_more_weight_and_ties_are_deterministic():
     hits = {("a", 1): {"d", "b", "a"}, ("a", 2): {"c"}, ("b", 1): {"a", "b"}}
     assert rank_observed(hits) == ["c", "a", "b", "d"]

@@ -109,7 +109,7 @@ def select_observed(
 
     changed = changed_python_files(repo, commit)
     diff = python_diff(repo, commit)
-    anchors, _ = base_changed_lines(diff)
+    anchors, _ = base_changed_lines(diff, both_insertion_neighbors=True)
     rewritten = base_rewritten_lines(diff)
     hits = {}
     proxies = {}

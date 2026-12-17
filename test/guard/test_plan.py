@@ -174,3 +174,52 @@ def test_invalid_timing_never_generates_advice(bad):
         timing = bad
     with pytest.raises(SnapshotError, match="timing"):
         _call_cost({"tests": ["t.py::test"], "timing": timing}, set(), set())
+
+
+def test_record_aligns_costs_with_sorted_passing_ids(git_repo, monkeypatch):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    git_repo.commit(
+        {
+            "shop.py": "def cost(): return 5\n",
+            "test_cost.py": (
+                "import shop, pytest\n"
+                "def test_z(): assert shop.cost() == 5\n"
+                "def test_skip(): shop.cost(); pytest.skip()\n"
+                "@pytest.mark.xfail\n"
+                "def test_expected(): assert shop.cost() == 0\n"
+                "def test_a(): assert shop.cost() == 5\n"
+            ),
+            # Use fixed report durations to distinguish calls from fixture
+            # phases and test execution order from the sorted recording.
+            "conftest.py": (
+                "import pytest\n"
+                "@pytest.hookimpl(hookwrapper=True)\n"
+                "def pytest_runtest_makereport(item, call):\n"
+                "    result = yield\n"
+                "    times = {'test_z': .001, 'test_a': .002}\n"
+                "    duration = times.get(item.name, .003)\n"
+                "    report = result.get_result()\n"
+                "    report.duration = duration if call.when == 'call' else .004\n"
+            ),
+        }
+    )
+    data = record(git_repo.root, "HEAD", ["-q", "."])
+    assert data["tests"] == ["test_cost.py::test_a", "test_cost.py::test_z"]
+    assert data["timing"]["call_ns"] == [2_000_000, 1_000_000]
+
+
+def test_plan_cli_labels_insertions_and_rejects_corrupt_times(git_repo, example, capfd):
+    path, data = example
+    root = git_repo.root
+    (root / "shop.py").write_text(
+        "def cost():\n    assert True\n    return 5\ndef name():\n    return 'shop'\n"
+    )
+    cmd = ["guard", "plan", "--repo", str(root), "--observations", str(path)]
+    assert run(cmd) == 0
+    assert "nearby base lines as hints" in capfd.readouterr().out
+    data["timing"]["call_ns"].pop()
+    path.write_text(json.dumps(data))
+    assert run([*cmd, "--json"]) == 2
+    out, err = capfd.readouterr()
+    assert not out and "Invalid timing" in err
