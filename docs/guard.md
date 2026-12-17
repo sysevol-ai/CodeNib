@@ -605,10 +605,12 @@ Guard checks the saved Python inputs and file set, then runs the full
 patch and the smaller patch twice each in fresh copies. All focused tests
 must run again with at least one additional test. A changed selection,
 an unstable outcome or a collection error leaves the comparison unresolved.
-For a collection error on the smaller patch, inspect `related_test_files`.
-These files contain the focused tests or tests that called some of the
-same changed code on the full patch. A separate run on those files can
-help diagnose a problem. Keep the wider failure visible.
+For a collection error on the smaller patch, inspect `related_tests`.
+These pytest IDs include the focused tests and other tests that called
+one of the same changed files on the full patch. Guard keeps parameter
+IDs distinct. For a separate diagnostic run, select these IDs after
+`--` with the same pytest settings. Use `related_test_files` to include
+other tests in those modules too. Keep the wider failure visible.
 
 If a passing test fails on the smaller patch, `lost` gives its ID and
 failure location. Guard identifies omitted files called by those tests.

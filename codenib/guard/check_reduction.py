@@ -113,12 +113,12 @@ def _related_tests(calls, focus):
         if overlap:
             sources[path] = sorted(overlap)
             related.update(tests)
-    files = {
-        path
+    targets = {
+        node: path
         for node, path in calls["selection"]
         if node in related and valid_node(node) and node.startswith(path + "::")
     }
-    return sources, sorted(files)
+    return sources, sorted(set(targets.values())), sorted(targets)
 
 
 def _compare(result, run_pair, focus, paths, edited, targets):
@@ -133,7 +133,11 @@ def _compare(result, run_pair, focus, paths, edited, targets):
         return "changed_focus"
     if not result["added_tests"]:
         return "no_additional_tests"
-    result["focus_sources"], result["related_test_files"] = _related_tests(calls, focus)
+    (
+        result["focus_sources"],
+        result["related_test_files"],
+        result["related_tests"],
+    ) = _related_tests(calls, focus)
     result["focus_failures"] = sorted(t for t in focus if full[t] != ("pass",))
     result["failed_reference"] = sorted(
         t for t in result["added_tests"] if full[t] != ("pass",)
@@ -283,6 +287,9 @@ def render_check(result: dict) -> str:
             for name in last.get(key, ()):
                 lines.append(f"  {last['stage']} {key.replace('_', ' ')} — {name}")
     if result["status"] == "incomparable" and result.get("related_test_files"):
-        lines.append("  Tests sharing changed code with the focus:")
+        lines.append(
+            f"  {len(result['related_tests'])} tests share changed code with the focus."
+            " See related_tests in --json for their IDs."
+        )
         lines.extend(f"    {path}" for path in result["related_test_files"])
     return "\n".join(lines)

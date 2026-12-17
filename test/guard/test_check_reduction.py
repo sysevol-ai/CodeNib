@@ -108,6 +108,11 @@ def test_recover_lost_behavior_from_calls_and_preserve_original_verdict(
     assert result["recheck"]["status"] == "matched"
     assert result["tests_run"] == 4 and len(result["runs"]) == 6
     assert result["related_test_files"] == ["test_rank.py", "test_search.py"]
+    assert result["related_tests"] == [
+        "test_rank.py::test_rank",
+        "test_search.py::test_result",
+        "test_search.py::test_still_a_list",
+    ]
     assert result["focus_sources"] == {"search.py": ["test_search.py::test_result"]}
     assert "rank.py" in render_check(result) and "regression" in render_check(result)
     assert before == (
@@ -126,6 +131,30 @@ def test_strictly_wider_matching_selection(git_repo, reduced, capfd):
         "test_search.py::test_still_a_list",
     ]
     assert "test_rank.py::test_rank" not in result["pytest_args"]
+
+
+def test_related_ids_keep_individual_parameters_and_omit_unrelated_file_mates():
+    from codenib.guard.check_reduction import _related_tests
+
+    focus = "test_shop.py::test_result"
+    direct = "test_cli.py::test_output[price]"
+    unrelated = "test_cli.py::test_output[title]"
+    calls = {
+        "selection": [
+            (focus, "test_shop.py"),
+            (direct, "test_cli.py"),
+            (unrelated, "test_cli.py"),
+            ("@opts.py::test_hidden", "@opts.py"),
+        ],
+        "file_tests": {
+            "price.py": [direct, focus, "@opts.py::test_hidden"],
+            "banner.py": [direct, unrelated],
+        },
+    }
+    sources, files, tests = _related_tests(calls, {focus: ["pass"]})
+    assert sources == {"price.py": [focus]}
+    assert files == ["test_cli.py", "test_shop.py"]
+    assert tests == [direct, focus]
 
 
 def test_stale_tests_and_untrusted_paths_stop_before_pytest(

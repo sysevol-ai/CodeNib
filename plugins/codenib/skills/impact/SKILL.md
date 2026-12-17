@@ -79,8 +79,9 @@ Find the tests a change can reach, run them, and report what you ran.
    with the project's marker filters, the focused tests and additional
    tests. Allow up to six runs. For current tests, `--observations <file>`
    can select edited files and recorded callers. Report `lost` separately
-   from any `recheck`. A narrower diagnostic cannot clear a collection
-   error on the wider suite.
+   from any `recheck`. For a narrower diagnostic, inspect `related_tests`
+   for the exact IDs sharing changed code with the focus. This cannot
+   clear a collection error on the wider suite.
 
 This check is a preview and supports Python only. If `codenib` is missing,
 tell the user to run CodeNib's `setup` skill
