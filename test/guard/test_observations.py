@@ -480,3 +480,72 @@ def test_unusable_base_never_publishes_a_recording(git_repo):
         record(git_repo.root, "HEAD", ["-q", "test_a.py::test_a"])
     with pytest.raises(SnapshotError, match="Base pytest exited 1"):
         record(git_repo.root, "HEAD", ["-q", "test_a.py"])
+
+
+def test_graph_completes_parameters_that_missed_the_recorded_lines(
+    git_repo, tmp_path, monkeypatch
+):
+    # Only the small order used the edited fallback on base. The other
+    # parameter depends on an assignment that ran before the test call.
+    root = git_repo.root
+    src = "LIMIT = 10\ndef cost(n):\n    if n >= LIMIT:\n        return n - 2\n    return n\n"
+    commit = git_repo.commit(
+        {
+            "shop.py": src,
+            "test_shop.py": (
+                "import pytest\nfrom shop import cost\n"
+                "@pytest.mark.parametrize('n, expected', [(1,1), (20,18)])\n"
+                "def test_charge(n, expected): assert cost(n) == expected\n"
+                "def test_free(): assert cost(0) == 0\n"
+            ),
+        }
+    )
+    function = "test_shop.py::test_charge"
+    small, large = function + "[1-1]", function + "[20-18]"
+    path = tmp_path / "record.json"
+    data = record(root, commit, ["-q", function])
+    assert data["tests"] == [small, large]
+    path.write_text(json.dumps(data))
+    (root / "shop.py").write_text(
+        src.replace("= 10", "= 25").replace("return n\n", "return max(0,n)\n")
+    )
+    extra = "test_shop.py::test_free"
+    plan = SimpleNamespace(
+        diff_sha256=working_tree_digest(root, commit),
+        untouched_pytest_targets=lambda _: [function, extra],
+    )
+    monkeypatch.setattr("codenib.guard.report.run_guard", lambda *_: plan)
+
+    def check(*args):
+        return verify(
+            root,
+            commit,
+            ["-q", *args],
+            observations=path,
+            check_regressions=True,
+            recommended=True,
+        )
+
+    result = check()
+    assert result["comparison"]["status"] == "new_failure"
+    assert result["failed_tests"] == [large]
+    assert result["pytest_args"] == ["-q", small, extra, large]
+    assert result["tests_run"] == result["comparison"]["base_tests_run"] == 3
+    evidence = result["observations"]
+    assert evidence["targets"] == [small]
+    assert evidence["base_hits"] == [{"path": "shop.py", "line": 5, "tests": [small]}]
+    assert evidence["graph_targets"] == [extra]
+    assert evidence["graph_parameters"] == [large]
+    assert evidence["omitted_parameters"] == 0
+    assert "additional parameters 1" in render_verification(result)
+    filtered = check("-k", "not 20")
+    assert filtered["comparison"]["status"] == "inconclusive"
+    assert filtered["comparison"]["not_run"] == [large]
+
+    # Keep all distinct recommendations even if a family has more cases.
+    monkeypatch.setattr("codenib.guard.report.COMMAND_TESTS", 2)
+    limited = check()
+    assert limited["pytest_args"] == ["-q", small, extra]
+    assert limited["observations"]["graph_parameters"] == []
+    assert limited["observations"]["omitted_parameters"] == 1
+    assert "1 omitted" in render_verification(limited)

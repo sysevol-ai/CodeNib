@@ -276,32 +276,37 @@ def _automatic_targets(
     """Use recorded calls first and build a graph only if requested and needed."""
     from .report import COMMAND_TESTS, run_guard, working_tree_digest
 
-    selection = None
-    targets = []
-
-    if observations is not None:
-        selection = select_observed(repo, commit, observations, COMMAND_TESTS)
-        targets = selection["targets"]
-    if recommended and len(targets) < COMMAND_TESTS:
+    def recommend():
         plan = run_guard(repo, commit)
         suggested = (
             plan.untouched_pytest_targets(changed_python_files(repo, commit))
             if check_regressions
             else plan.pytest_targets()
         )
-        if selection is not None:
-            # A bare graph selector would rerun every recorded parameter.
-            covered = {node.partition("[")[0] for node in targets}
-            extras = [
-                node for node in suggested if node.partition("[")[0] not in covered
-            ]
-            targets = [*targets, *extras][:COMMAND_TESTS]
-        else:
-            targets = suggested
-        if targets and working_tree_digest(repo, commit) != plan.diff_sha256:
+        if (suggested or observations is not None) and working_tree_digest(
+            repo, commit
+        ) != plan.diff_sha256:
             raise SnapshotError(
                 "Changes moved while selecting tests. Run guard verify again."
             )
+        return suggested
+
+    selection = None
+    if observations is not None:
+        selection = select_observed(
+            repo,
+            commit,
+            observations,
+            COMMAND_TESTS,
+            recommend=recommend if recommended else None,
+        )
+        targets = [
+            *selection["targets"],
+            *selection.get("graph_targets", ()),
+            *selection.get("graph_parameters", ()),
+        ]
+    else:
+        targets = recommend() if recommended else []
     if not targets:
         raise SnapshotError("Guard found no pytest targets. Select a test after --.")
     return targets, selection
@@ -393,6 +398,12 @@ def plan_current(
 
 def _selection_notes(selection: dict) -> list[str]:
     lines = []
+    if "graph_targets" in selection:
+        lines.append(
+            f"Graph additions — distinct selectors {len(selection['graph_targets'])}, "
+            f"additional parameters {len(selection['graph_parameters'])} "
+            f"({selection['omitted_parameters']} omitted by the limit)."
+        )
     if "additional_tests" in selection:
         lines.append(
             f"File selection added {len(selection['additional_tests'])} "

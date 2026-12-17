@@ -265,11 +265,25 @@ These are physical trace lines. New files, unexecuted paths and changes
 to a continuation line can have no match.
 
 Add `--recommended` to fill remaining slots with graph suggestions.
-Without it, the recording works without a graph. An empty automatic
-selection stops before pytest. To choose tests yourself, omit both
-selection flags and pass explicit targets after `--`. Historical execution
-only guides selection. Guard still runs the selected tests against both
-implementations to check the patch.
+Guard consults the graph only if the recording leaves space. It keeps the
+line matches first, then adds distinct graph targets. For example, the
+graph might point to `test_charge` when only `test_charge[small]` ran an
+edited line on the base. If slots remain, Guard also selects other recorded
+cases such as `test_charge[large]` by exact ID, in recording order. The
+large order might depend on a threshold evaluated at import time.
+
+In the JSON, `observations.targets` and `base_hits` still describe line
+matches. When Guard consults the graph, inspect `graph_targets`,
+`graph_parameters` and `omitted_parameters` under `observations`. The last
+field counts other recorded cases of overlapping functions that did not
+fit. It cannot count parameters missing from the recording. The limit of
+20 applies to automatic selectors. A new graph target naming an entire
+function can run several parameter cases.
+
+An empty automatic selection stops before pytest. To choose tests
+yourself, omit both selection flags and pass explicit targets after `--`.
+Guard runs the selected tests against both implementations to check the
+patch. Check `comparison.not_run` for missing calls.
 
 #### Decide whether selecting tests is worth it
 

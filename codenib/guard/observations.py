@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from .compare import changed_python_files, is_test_input, python_diff
@@ -98,6 +99,35 @@ def _call_cost(data: dict, selected: set[str], changed: set[str]) -> dict | None
     }
 
 
+def _test_function(node: str) -> str:
+    path, sep, item = node.partition("::")
+    return path + sep + item.partition("[")[0]
+
+
+def _graph_additions(
+    selected: list[str], suggested: list[str], recorded: list[str], limit: int
+) -> dict:
+    """Retain distinct graph choices before filling unused slots with cases."""
+    covered = {_test_function(node) for node in selected}
+    extra = [node for node in suggested if _test_function(node) not in covered][
+        : limit - len(selected)
+    ]
+    remaining = limit - len(selected) - len(extra)
+    # A graph name selects a whole parametrized function. An execution
+    # match covers just one case. Replaying the bare name would collect
+    # the first case twice, so only add other recorded IDs by name.
+    shared = covered.intersection(suggested)
+    used = set(selected)
+    siblings = [
+        node for node in recorded if node not in used and _test_function(node) in shared
+    ]
+    return {
+        "graph_targets": extra,
+        "graph_parameters": siblings[:remaining],
+        "omitted_parameters": max(0, len(siblings) - remaining),
+    }
+
+
 def select_observed(
     repo: Path,
     commit: str,
@@ -106,6 +136,7 @@ def select_observed(
     *,
     planning: bool = False,
     all_callers: bool = False,
+    recommend: Callable[[], list[str]] | None = None,
 ) -> dict:
     if all_callers and limit is not None:
         raise ValueError("File selection requires an uncapped test run.")
@@ -199,6 +230,8 @@ def select_observed(
             if not tests.isdisjoint(selected)
         ],
     }
+    if recommend is not None and limit is not None and len(selected) < limit:
+        result.update(_graph_additions(selected, recommend(), ids, limit))
     if all_callers:
         result.update(
             file_callers=file_callers,
