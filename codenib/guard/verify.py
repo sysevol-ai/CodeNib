@@ -33,7 +33,7 @@ from .compare import (
 from .impact import added_lines, base_rewritten_lines
 from .isolate import isolate as replay_changes
 from .languages import is_pytest_file
-from .observations import SCHEMA, select_observed, valid_node
+from .observations import SCHEMA, BatchRequest, select_observed, valid_node
 from .snapshot import SnapshotError, git, resolve_commit
 
 
@@ -272,6 +272,7 @@ def _automatic_targets(
     recommended: bool,
     check_regressions: bool,
     observations: Path | None,
+    batch: BatchRequest,
 ) -> tuple[list[str], dict | None]:
     """Use recorded calls first and build a graph only if requested and needed."""
     from .report import COMMAND_TESTS, run_guard, working_tree_digest
@@ -299,6 +300,7 @@ def _automatic_targets(
             observations,
             COMMAND_TESTS,
             recommend=recommend if recommended else None,
+            batch=batch,
         )
         targets = [
             *selection["targets"],
@@ -307,7 +309,7 @@ def _automatic_targets(
         ]
     else:
         targets = recommend() if recommended else []
-    if not targets:
+    if not targets and batch.next_tests is None:
         raise SnapshotError("Guard found no pytest targets. Select a test after --.")
     return targets, selection
 
@@ -398,6 +400,12 @@ def plan_current(
 
 def _selection_notes(selection: dict) -> list[str]:
     lines = []
+    if batch := selection.get("batch"):
+        lines.append(
+            f"Batch {batch['number']} — {batch['remaining']} known selectors remaining."
+        )
+        if batch["graph_pending"]:
+            lines.append("Graph suggestions still unchecked. They may add no tests.")
     if "graph_targets" in selection:
         lines.append(
             f"Graph additions — distinct selectors {len(selection['graph_targets'])}, "
@@ -505,6 +513,7 @@ def verify(
     current_tests: bool = False,
     calls_only: bool = False,
     observations: Path | None = None,
+    next_tests: str | None = None,
     all_callers: bool = False,
     isolate: int | None = None,
     isolate_groups: int | None = None,
@@ -525,6 +534,10 @@ def verify(
                 "--diagnose needs a positive limit without other replay strategies."
             )
         check_regressions = True
+    if next_tests is not None and (observations is None or not check_regressions):
+        raise ValueError(
+            "--next-tests requires --check-regressions with --observations."
+        )
     if compare_base and check_regressions:
         raise ValueError("Choose current tests or base tests for the comparison.")
     if all_callers and not current_tests:
@@ -605,10 +618,15 @@ def verify(
         pytest_args = [*pytest_args, *targets]
     elif recommended or observations is not None:
         targets, selection = _automatic_targets(
-            repo, commit, recommended, check_regressions, observations
+            repo,
+            commit,
+            recommended,
+            check_regressions,
+            observations,
+            BatchRequest(digest, str(python), pytest_args, next_tests),
         )
         pytest_args = [*pytest_args, *targets]
-    if not pytest_args:
+    if not pytest_args and next_tests is None:
         raise SnapshotError(
             "Select pytest targets after --, for example -- tests/test_shop.py"
         )
@@ -632,8 +650,17 @@ def verify(
             }
     if rewritten:
         result["rewritten_tests"] = targets
+    continuation = None
     if selection is not None:
+        continuation = selection.pop("next_tests", None)
         result["observations"] = selection
+        if next_tests is not None and not targets:
+            # A previously deferred graph may add nothing. Never let options
+            # alone invoke the default suite or re-run explicit targets.
+            _check_recording(repo, commit, selection)
+            if _snapshot(repo, commit)[0] != digest:
+                return {**result, "status": "stale"}
+            return {**result, "status": "no_more_targets"}
     if not files and not removed and not current_tests:
         return {**result, "status": "no_changed_source"}
     with tempfile.TemporaryDirectory(prefix="codenib-verify-") as directory:
@@ -801,6 +828,12 @@ def verify(
         status = "no_changed_statements"
     else:
         status = "measured"
+    if (
+        continuation
+        and status == "measured"
+        and result["comparison"]["status"] == "both_passed"
+    ):
+        result["next_tests"] = continuation
     if calls_only:
         return {**result, **measured, "status": status}
     return {**result, **measured, "status": status, "counts": counts}
@@ -858,6 +891,13 @@ def render_verification(result: dict) -> str:
                 "tests matching recorded execution on base."
             )
         lines.extend(_selection_notes(selection))
+        if "next_tests" in result:
+            lines.append(
+                "For the next batch repeat this command with "
+                f"--next-tests {result['next_tests']} before --."
+            )
+    if result["status"] == "no_more_targets":
+        lines.append("No further automatic selectors. No tests ran.")
     if result["status"] == "stale":
         lines.append("Python changes moved during pytest. Discarded the observations.")
     if "counts" in result:

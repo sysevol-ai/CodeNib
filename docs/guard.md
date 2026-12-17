@@ -285,6 +285,37 @@ yourself, omit both selection flags and pass explicit targets after `--`.
 Guard runs the selected tests against both implementations to check the
 patch. Check `comparison.not_run` for missing calls.
 
+#### Continue after the first 20 selectors
+
+A passing batch can leave a regression untested. For example, 20 small
+orders might fill the first batch before Guard consults the graph about
+the large order. After a measured batch passes on both versions, look for
+`next_tests` in the JSON. To spend another pair of pytest runs, repeat
+the same command with `--next-tests TOKEN` before `--`. Replace the token
+on each subsequent run.
+
+```bash
+codenib guard verify --base "$base" --check-regressions --recommended \
+  --observations "$observations" --json -- -q > batch1.json &&
+  token=$(python -c 'import json; print(json.load(open("batch1.json")).get("next_tests", ""))') &&
+  test -n "$token" &&
+  codenib guard verify --base "$base" --check-regressions --recommended \
+    --observations "$observations" --next-tests "$token" --json -- -q
+```
+
+`observations.batch.remaining` counts known automatic selectors still
+waiting. With `graph_pending`, the graph may add more even when this count
+is zero. Guard considers the same top 20 graph suggestions across batches.
+If none adds a selector, Guard reports `no_more_targets` and exits with
+code 2 before starting pytest. Each report covers one
+batch. Any explicit pytest targets run again. Keep the earlier reports
+and run a wider suite when needed.
+
+Restart from the first batch after editing Python files, changing the
+base, recording, interpreter command, pytest arguments or graph option.
+The token checks for changed inputs. It does not track dependencies or
+prove that someone ran previous batches.
+
 #### Decide whether selecting tests is worth it
 
 With a passing recording, preview the automatic targets for

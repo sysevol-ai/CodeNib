@@ -482,9 +482,7 @@ def test_unusable_base_never_publishes_a_recording(git_repo):
         record(git_repo.root, "HEAD", ["-q", "test_a.py"])
 
 
-def test_graph_completes_parameters_that_missed_the_recorded_lines(
-    git_repo, tmp_path, monkeypatch
-):
+def _record_prices(git_repo, tmp_path, cases):
     # Only the small order used the edited fallback on base. The other
     # parameter depends on an assignment that ran before the test call.
     root = git_repo.root
@@ -494,21 +492,30 @@ def test_graph_completes_parameters_that_missed_the_recorded_lines(
             "shop.py": src,
             "test_shop.py": (
                 "import pytest\nfrom shop import cost\n"
-                "@pytest.mark.parametrize('n, expected', [(1,1), (20,18)])\n"
+                f"@pytest.mark.parametrize('n, expected', {cases!r})\n"
                 "def test_charge(n, expected): assert cost(n) == expected\n"
                 "def test_free(): assert cost(0) == 0\n"
             ),
         }
     )
     function = "test_shop.py::test_charge"
-    small, large = function + "[1-1]", function + "[20-18]"
     path = tmp_path / "record.json"
     data = record(root, commit, ["-q", function])
-    assert data["tests"] == [small, large]
     path.write_text(json.dumps(data))
     (root / "shop.py").write_text(
         src.replace("= 10", "= 25").replace("return n\n", "return max(0,n)\n")
     )
+    return root, commit, function, path, data
+
+
+def test_graph_completes_parameters_that_missed_the_recorded_lines(
+    git_repo, tmp_path, monkeypatch
+):
+    root, commit, function, path, data = _record_prices(
+        git_repo, tmp_path, [(1, 1), (20, 18)]
+    )
+    small, large = function + "[1-1]", function + "[20-18]"
+    assert data["tests"] == [small, large]
     extra = "test_shop.py::test_free"
     plan = SimpleNamespace(
         diff_sha256=working_tree_digest(root, commit),
@@ -549,3 +556,136 @@ def test_graph_completes_parameters_that_missed_the_recorded_lines(
     assert limited["observations"]["graph_parameters"] == []
     assert limited["observations"]["omitted_parameters"] == 1
     assert "1 omitted" in render_verification(limited)
+
+
+def test_next_tests_reaches_deferred_graph_cases(
+    git_repo, tmp_path, monkeypatch, capfd
+):
+    root, commit, function, path, data = _record_prices(
+        git_repo, tmp_path, [(1, 1), (2, 2), (20, 18)]
+    )
+    extra = "test_shop.py::test_free"
+    monkeypatch.setattr("codenib.guard.report.COMMAND_TESTS", 1)
+    monkeypatch.setattr(
+        "codenib.guard.report.run_guard", lambda *_: pytest.fail("early graph")
+    )
+    options = dict(recommended=True, observations=path, check_regressions=True)
+    first = verify(root, commit, ["-q"], **options)
+    assert first["comparison"]["status"] == "both_passed"
+    assert first.get("next_tests"), "A full batch hid the remaining recorded test"
+    assert first["observations"]["batch"] == {
+        "number": 1,
+        "remaining": 1,
+        "graph_pending": True,
+    }
+    assert f"--next-tests {first['next_tests']}" in render_verification(first)
+    second = verify(root, commit, ["-q"], next_tests=first["next_tests"], **options)
+    assert second["observations"]["batch"]["remaining"] == 0
+    assert second["observations"]["batch"]["graph_pending"]
+    assert [r["pytest_args"][1] for r in (first, second)] == data["tests"][:2]
+    assert second["observations"]["base_hits"][0]["tests"] == data["tests"][1:2]
+
+    plan = SimpleNamespace(
+        diff_sha256=working_tree_digest(root, commit),
+        untouched_pytest_targets=lambda _: [function, extra],
+    )
+    monkeypatch.setattr("codenib.guard.report.run_guard", lambda *_: plan)
+    third = verify(root, commit, ["-q"], next_tests=second["next_tests"], **options)
+    assert third["pytest_args"] == ["-q", extra]
+    assert third["observations"]["batch"] == {
+        "number": 3,
+        "remaining": 1,
+        "graph_pending": False,
+    }
+    assert third["observations"]["omitted_parameters"] == 1
+    assert third["observations"]["base_hits"] == []
+    capfd.readouterr()
+    assert (
+        run(
+            [
+                "guard",
+                "verify",
+                "--repo",
+                str(root),
+                "--base",
+                commit,
+                "--json",
+                "--recommended",
+                "--observations",
+                str(path),
+                "--check-regressions",
+                "--next-tests",
+                third["next_tests"],
+                "--",
+                "-q",
+            ]
+        )
+        == 1
+    )
+    last = json.loads(capfd.readouterr().out)
+    assert last["pytest_args"] == ["-q", data["tests"][2]]
+    assert last["comparison"]["status"] == "new_failure"
+    assert last["observations"]["graph_parameters"] == data["tests"][2:]
+    assert last["observations"]["omitted_parameters"] == 0
+    assert "next_tests" not in last
+    plan.untouched_pytest_targets = lambda _: [function]
+    with pytest.raises(SnapshotError, match="--next-tests"):
+        verify(root, commit, ["-q"], next_tests=third["next_tests"], **options)
+    plan.untouched_pytest_targets = lambda _: []
+    empty = verify(root, commit, ["-q"], next_tests=second["next_tests"], **options)
+    assert empty["status"] == "no_more_targets"
+    assert empty["pytest_exit_code"] is None and "next_tests" not in empty
+    assert "No tests ran" in render_verification(empty)
+
+
+def test_next_tests_binds_inputs_before_pytest(git_repo, observed, monkeypatch):
+    root = git_repo.root
+    path, _ = observed
+    data = record(root, "HEAD", ["-q"])
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr("codenib.guard.report.COMMAND_TESTS", 1)
+    options = dict(observations=path, check_regressions=True)
+    first = verify(root, "HEAD", ["-q"], **options)
+    token = first["next_tests"]
+    last = verify(root, "HEAD", ["-q"], next_tests=token, **options)
+    assert last["pytest_args"] == ["-q", data["tests"][1]]
+    assert last["comparison"]["status"] == "both_passed"
+    assert "next_tests" not in last
+    filtered = verify(root, "HEAD", ["-k", "test_b"], **options)
+    assert filtered["tests_run"] == 0 and "comparison" not in filtered
+    assert filtered["observations"]["batch"]["remaining"] == 1
+    assert "next_tests" not in filtered
+
+    monkeypatch.setattr(
+        "codenib.guard.verify._run_probe", lambda *_a, **_kw: pytest.fail("pytest")
+    )
+    with pytest.raises(ValueError, match="--next-tests"):
+        verify(
+            root, "HEAD", [], next_tests=token, observations=path, current_tests=True
+        )
+    with pytest.raises(ValueError, match="--next-tests"):
+        verify(
+            root, "HEAD", [], next_tests=token, recommended=True, check_regressions=True
+        )
+
+    def reject(value=token, args=("-q",), **kwargs):
+        with pytest.raises(SnapshotError, match="--next-tests"):
+            verify(root, "HEAD", list(args), next_tests=value, **options, **kwargs)
+
+    for invalid in (
+        "",
+        "-1",
+        "0." + "a" * 64,
+        "2." + "a" * 64,
+        "9" * 5000,
+        token + "\n",
+    ):
+        reject(invalid)
+    reject(args=("-q", "-k", "test_b"))
+    reject(python="other-python")
+    reject(recommended=True)
+    path.write_text(json.dumps(data) + "\n")
+    reject()
+    path.write_text(json.dumps(data))
+    (root / "app.py").write_text("def cost(): return 3\n")
+    reject()

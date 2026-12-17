@@ -103,6 +103,7 @@ def _run_verify(args: argparse.Namespace) -> int:
             calls_only=args.calls_only,
             all_callers=args.all_callers,
             observations=args.observations,
+            next_tests=args.next_tests,
             isolate=args.isolate,
             isolate_groups=args.isolate_groups,
             combine=args.combine,
@@ -439,6 +440,11 @@ def add_guard_parser(subparsers, formatter) -> None:
         type=Path,
         metavar="FILE",
         help="select tests from guard record for --current-tests or --check-regressions",
+    )
+    verify.add_argument(
+        "--next-tests",
+        metavar="TOKEN",
+        help="continue a passing --check-regressions batch with the same --observations",
     )
     verify.add_argument(
         "--calls-only",

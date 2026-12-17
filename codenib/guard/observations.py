@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from .compare import changed_python_files, is_test_input, python_diff
@@ -104,28 +107,100 @@ def _test_function(node: str) -> str:
     return path + sep + item.partition("[")[0]
 
 
+@dataclass(frozen=True)
+class BatchRequest:
+    """Inputs that must stay fixed when asking for the next paired run."""
+
+    snapshot: str
+    python: str
+    pytest_args: list[str]
+    next_tests: str | None
+
+
 def _graph_additions(
-    selected: list[str], suggested: list[str], recorded: list[str], limit: int
-) -> dict:
-    """Retain distinct graph choices before filling unused slots with cases."""
-    covered = {_test_function(node) for node in selected}
-    extra = [node for node in suggested if _test_function(node) not in covered][
-        : limit - len(selected)
-    ]
-    remaining = limit - len(selected) - len(extra)
+    ranked: list[str], suggested: list[str], recorded: list[str]
+) -> tuple[list[str], list[str]]:
+    # Account for every line match, including cases from earlier batches.
+    covered = {_test_function(node) for node in ranked}
+    extra = [node for node in suggested if _test_function(node) not in covered]
     # A graph name selects a whole parametrized function. An execution
     # match covers just one case. Replaying the bare name would collect
     # the first case twice, so only add other recorded IDs by name.
     shared = covered.intersection(suggested)
-    used = set(selected)
+    used = set(ranked)
     siblings = [
         node for node in recorded if node not in used and _test_function(node) in shared
     ]
-    return {
-        "graph_targets": extra,
-        "graph_parameters": siblings[:remaining],
-        "omitted_parameters": max(0, len(siblings) - remaining),
+    return extra, siblings
+
+
+def _select_batch(
+    request: BatchRequest | None,
+    limit: int,
+    recording: bytes,
+    ranked: list[str],
+    recorded: list[str],
+    recommend: Callable[[], list[str]] | None,
+) -> dict:
+    """Page one ordered selection without trusting test names from a prior report."""
+    start = 0
+    if request and request.next_tests is not None:
+        match = re.fullmatch(r"([1-9][0-9]{0,9})\.[0-9a-f]{64}", request.next_tests)
+        if not match or int(match[1]) % limit:
+            raise SnapshotError("Invalid --next-tests token.")
+        start = int(match[1])
+    end = start + limit
+    pending = recommend is not None and end <= len(ranked)
+    suggested = None
+    if recommend is not None and start > len(ranked):
+        suggested = recommend()
+
+    def token(offset: int, inputs: BatchRequest) -> str:
+        # Bind the graph only after it has contributed to the selection.
+        # The previous full batch may have deferred building it entirely.
+        bound = [
+            inputs.snapshot,
+            inputs.python,
+            inputs.pytest_args,
+            hashlib.sha256(recording).hexdigest(),
+            limit,
+            offset,
+            ranked,
+            recommend is not None,
+            suggested if offset > len(ranked) else None,
+        ]
+        return f"{offset}." + hashlib.sha256(json.dumps(bound).encode()).hexdigest()
+
+    if request and start and token(start, request) != request.next_tests:
+        raise SnapshotError(
+            "Inputs changed for --next-tests. Restart without the token."
+        )
+
+    # Each group occupies a consecutive interval of the same ordered list.
+    def page(nodes: list[str], preceding: int) -> list[str]:
+        return nodes[max(0, start - preceding) : max(0, end - preceding)]
+
+    result = {"targets": ranked[start:end]}
+    total = len(ranked)
+    if recommend is not None and not pending:
+        if suggested is None:
+            suggested = recommend()
+        extra, cases = _graph_additions(ranked, suggested, recorded)
+        result["graph_targets"] = page(extra, total)
+        total += len(extra)
+        result["graph_parameters"] = page(cases, total)
+        total += len(cases)
+        result["omitted_parameters"] = min(len(cases), max(0, total - end))
+    if start > total:
+        raise SnapshotError("Invalid --next-tests offset.")
+    result["batch"] = {
+        "number": start // limit + 1,
+        "remaining": max(0, total - end),
+        "graph_pending": pending,
     }
+    if request and (pending or end < total):
+        result["next_tests"] = token(end, request)
+    return result
 
 
 def select_observed(
@@ -137,10 +212,12 @@ def select_observed(
     planning: bool = False,
     all_callers: bool = False,
     recommend: Callable[[], list[str]] | None = None,
+    batch: BatchRequest | None = None,
 ) -> dict:
     if all_callers and limit is not None:
         raise ValueError("File selection requires an uncapped test run.")
-    data = json.loads(recording.read_text(encoding="utf-8"))
+    raw = recording.read_bytes()
+    data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
         raise SnapshotError("Expected a JSON report from guard record.")
     if data.get("base_commit") != commit:
@@ -191,7 +268,11 @@ def select_observed(
             if reached:
                 file_callers[name] = sorted(reached)
     ranked = rank_observed(hits)
-    selected = ranked[:limit]
+    if limit is None:
+        result = {"targets": ranked.copy()}
+    else:
+        result = _select_batch(batch, limit, raw, ranked, ids, recommend)
+    selected = result["targets"]
     if all_callers:
         # Keep line matches first. A test that only executed another
         # function in a file cannot establish a changed-line hit.
@@ -219,10 +300,10 @@ def select_observed(
         additional = sorted(wide.difference(ranked))
         selected.extend(additional)
     result = {
+        **result,
         "base_python_sha256": data["base_python_sha256"],
         "recorded_tests": len(ids),
         "matched_tests": len(selected) if all_callers else len(ranked),
-        "targets": selected,
         "insertion_anchors": proxies,
         "base_hits": [
             {"path": path, "line": line, "tests": [t for t in selected if t in tests]}
@@ -230,8 +311,6 @@ def select_observed(
             if not tests.isdisjoint(selected)
         ],
     }
-    if recommend is not None and limit is not None and len(selected) < limit:
-        result.update(_graph_additions(selected, recommend(), ids, limit))
     if all_callers:
         result.update(
             file_callers=file_callers,
