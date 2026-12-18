@@ -112,6 +112,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   *Carry out the plan* starts at once, and is now in the side panel too.
 - The graph of a repository in several languages keeps the positions each
   language's index recorded, so going to a definition is exact there too.
+- A README that opens with an HTML header, as many on GitHub do, reads as a
+  page in the Wiki: its comments are left out, its title is a heading, and
+  its logo and first lines are no longer shown as a code block.
 - A Python graph no longer takes a read of a module global, from another
   function or file, for a local variable of the function that reassigns it
   with `global`; in another file that local name pointed at one of that
