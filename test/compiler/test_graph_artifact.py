@@ -294,3 +294,19 @@ def test_load_authenticated_graph_artifact_rejects_symlink(tmp_path):
 
     with pytest.raises((RuntimeError, ValueError)):
         load_authenticated_graph_artifact(entry)
+
+
+def test_compact_graph_uses_authenticated_stream(tmp_path):
+    root = tmp_path / "symbol_graph"
+    root.mkdir()
+    path = root / "graph.pkl"
+    graph = CodeGraph(root)
+    graph.add_file_node("src/current.py")
+    graph.save_graph(path, compact=True)
+    entry = _entry(root, path)
+    assert load_authenticated_graph_artifact(entry).graph.vs["name"] == [
+        "src/current.py"
+    ]
+    path.write_bytes(path.read_bytes()[:-1])
+    with pytest.raises(ValueError, match="manifest receipt"):
+        load_authenticated_graph_artifact(entry)

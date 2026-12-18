@@ -8,7 +8,7 @@ import pickletools
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import igraph as ig
 
@@ -24,6 +24,7 @@ from ..types import (
     is_symbol_node,
     node_has_definition,
 )
+from ._anchor_rows import AnchorRow, pack_rows
 
 # Bump when the persisted graph schema changes (vertex/edge attributes,
 # top-level pickle keys). load_graph() refuses mismatching pickles so stale
@@ -152,9 +153,9 @@ class CodeGraph:
         # Range indexes — per-file, populated by build_range_indexes() after the
         # graph is fully built or after a patcher batch. Pickled with the graph.
         # _file_nodes[file] -> list of (start_line, end_line, vid), unsorted.
-        # _file_edge_anchors[file] -> sorted list of (anchor_line, eid).
+        # _file_edge_anchors[file] -> sorted sequence of (anchor_line, eid).
         self._file_nodes: Dict[str, List[Tuple[int, int, int]]] = {}
-        self._file_edge_anchors: Dict[str, List[Tuple[int, int]]] = {}
+        self._file_edge_anchors: Dict[str, Sequence[Tuple[int, int]]] = {}
 
         # Aux: unified_name (display, may collide) -> list of identity names.
         # Populated by build_range_indexes(). Pickled with the graph.
@@ -553,13 +554,12 @@ class CodeGraph:
     # Range indexes (LSP-aligned line-range queries)
     # ------------------------------------------------------------------
 
-    def build_range_indexes(self) -> None:
+    def build_range_indexes(self, *, compact: Optional[bool] = None) -> None:
         """Rebuild per-file line-range indexes from current graph state.
 
         Call this after the graph is fully constructed by a decoder, and
-        again after any incremental patcher batch. The two indexes are
-        pickled with the graph by `save_graph`, so subsequent `load_graph`
-        calls do not need to rebuild.
+        again after any incremental patcher batch. Compact graphs keep the
+        file-to-edge index in sparse rows across incremental updates.
 
         Cost: O(V + E) — one linear pass over vertices and edges. Attribute
         columns are read in bulk; a per-element ``vs[i]`` / ``es[i]`` lookup
@@ -589,19 +589,23 @@ class CodeGraph:
                 nodes[f].append((s, e, vid))
         self._file_nodes = dict(nodes)
 
-        edges: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
-        for eid, (f, line) in enumerate(
-            zip(
-                column(es, edge_attributes, "anchor_file", ecount),
-                column(es, edge_attributes, "anchor_line", ecount),
-                strict=True,
+        files = column(es, edge_attributes, "anchor_file", ecount)
+        lines = column(es, edge_attributes, "anchor_line", ecount)
+        if compact is None:
+            compact = isinstance(
+                next(iter(self._file_edge_anchors.values()), None), AnchorRow
             )
-        ):
-            if f and line is not None:
-                edges[f].append((line, eid))
-        for f in edges:
-            edges[f].sort()
-        self._file_edge_anchors = dict(edges)
+        packed = pack_rows(files, lines) if compact else None
+        if packed is None:
+            edges: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
+            for eid, (f, line) in enumerate(zip(files, lines, strict=True)):
+                if f and line is not None:
+                    edges[f].append((line, eid))
+            for row in edges.values():
+                row.sort()
+            self._file_edge_anchors = dict(edges)
+        else:
+            self._file_edge_anchors = packed
 
         unified: Dict[str, List[str]] = defaultdict(list)
         names = None
@@ -726,10 +730,14 @@ class CodeGraph:
         # `(end_line+1, 0)` (eid==0 entries at the line just past the query),
         # leaking an off-anchor edge into the slice.
         arr = self._file_edge_anchors.get(file, [])
-        lo = bisect.bisect_left(arr, (start_line, -1))
-        hi = bisect.bisect_left(arr, (end_line + 1, 0))
+        if isinstance(arr, AnchorRow):
+            edge_ids = arr.edge_ids(start_line, end_line)
+        else:
+            lo = bisect.bisect_left(arr, (start_line, -1))
+            hi = bisect.bisect_left(arr, (end_line + 1, 0))
+            edge_ids = (eid for _, eid in arr[lo:hi])
         outgoing: List[EdgeRef] = []
-        for _, eid in arr[lo:hi]:
+        for eid in edge_ids:
             edge = self.graph.es[eid]
             if edge["type"] in kinds:
                 outgoing.append(self._build_edge_ref(eid))
@@ -849,12 +857,15 @@ class CodeGraph:
                 "the provider's scope/definition identities need correction"
             )
 
-    def save_graph(self, output_path):
+    def save_graph(self, output_path, *, compact: bool = False):
         """
         Save the graph to a pickle file for fast serialization.
 
         Args:
             output_path: Path to save the pickle file
+            compact: Encode columns and reconstruct matching derived indexes.
+                Requires a reader with the compact codec. The default keeps
+                writing ordinary, older-reader-compatible graph pickles.
         """
         self.validate_containment()
         # Prepare data for pickling
@@ -869,6 +880,16 @@ class CodeGraph:
             "unified_to_names": self._unified_to_names,
         }
 
+        if compact:
+            from ._compact import compact_fields
+
+            # Finish encoding before opening an existing artifact for writing.
+            encoded = pickle.dumps(
+                compact_fields(data), protocol=pickle.HIGHEST_PROTOCOL
+            )
+            with open(output_path, "wb") as f:
+                f.write(encoded)
+            return
         with open(output_path, "wb") as f:
             pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
 
