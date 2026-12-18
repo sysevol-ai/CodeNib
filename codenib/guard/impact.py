@@ -26,6 +26,7 @@ The method and its recall on real agent regressions are in
 
 from __future__ import annotations
 
+import ast
 import codecs
 import re
 from collections import defaultdict, deque
@@ -60,8 +61,10 @@ from ..utils import is_test_file
 from .languages import (
     FILE,
     FUNCTION,
+    PYTHON,
     Convention,
     convention_for,
+    is_python_test,
     is_test_definition,
     test_id,
 )
@@ -83,79 +86,138 @@ def _unquote_path(path: str) -> str:
             "utf-8", errors="surrogateescape"
         )
     return path
-def _base_hunks(
+
+
+@dataclass(frozen=True)
+class DiffHunk:
+    """Git line coordinates. A zero count refers to the gap after start."""
+
+    base_start: int
+    base_count: int
+    current_start: int
+    current_count: int
+
+
+def file_hunks(
     diff: str,
-) -> Iterator[Tuple[str, str, int, int]]:
-    """Walk a ``git diff --unified=0``.
-
-    Yields ``("added", path, 0, 0)`` for a file that did not exist at the base,
-    ``("file", path, 0, 0)`` for a base file, and ``("hunk", path, start,
-    count)`` for each of its hunks in base line numbers.
-    """
-
-    old: Optional[str] = None
-    current: Optional[str] = None
-    for line in diff.splitlines():
-        if line.startswith("--- "):
-            source = _unquote_path(line[4:].split("\t", 1)[0])
-            old = (
-                None
-                if source == "/dev/null"
-                else source[2:] if source.startswith("a/") else source
+) -> Iterator[Tuple[Optional[str], Optional[str], List[DiffHunk]]]:
+    """Group zero-context edits by file, preserving coordinates on both sides."""
+    old = new = None
+    hunks: List[DiffHunk] = []
+    header = True
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            if not header:
+                yield old, new, hunks
+            old = new = None
+            hunks = []
+            header = True
+        elif header and line.startswith("--- "):
+            path = _unquote_path(line[4:].split("\t", 1)[0])
+            old = None if path == "/dev/null" else path.removeprefix("a/")
+        elif header and line.startswith("+++ "):
+            path = _unquote_path(line[4:].split("\t", 1)[0])
+            new = path[2:] if path.startswith("b/") else None
+            header = False
+        elif not header and (match := _HUNK.match(line)):
+            hunks.append(
+                DiffHunk(
+                    int(match[1]), int(match[2] or 1), int(match[3]), int(match[4] or 1)
+                )
             )
-            continue
-        if line.startswith("+++ "):
-            target = _unquote_path(line[4:].split("\t", 1)[0])
-            target = target[2:] if target.startswith("b/") else target
-            if old is None:
-                if target != "/dev/null":
-                    yield "added", target, 0, 0
-                current = None
-            else:
-                current = old
-                yield "file", current, 0, 0
-            continue
-        match = _HUNK.match(line)
-        if match and current is not None:
-            start = int(match.group(1))
-            count = 1 if match.group(2) is None else int(match.group(2))
-            yield "hunk", current, start, count
+    if not header:
+        yield old, new, hunks
 
 
-def base_changed_lines(diff: str) -> Tuple[Dict[str, Set[int]], List[str]]:
+def base_changed_lines(
+    diff: str, *, both_insertion_neighbors: bool = False
+) -> Tuple[Dict[str, Set[int]], List[str]]:
     """Base-side changed lines of a ``git diff --unified=0``, and new files.
 
     A changed or deleted line counts as itself; a pure insertion counts as the
     line it follows (or line 1), so the function that gained code counts as
-    changed. Files that did not exist at the base are returned separately.
+    changed. For recorded calls, also consider the line immediately after
+    an insertion. A preceding definition or early return can miss the
+    affected calls. New files are returned separately.
     """
 
     changed: Dict[str, Set[int]] = {}
     added: List[str] = []
-    for kind, path, start, count in _base_hunks(diff):
-        if kind == "added":
-            added.append(path)
-        elif kind == "file":
-            changed.setdefault(path, set())
-        elif count == 0:
-            changed[path].add(max(start, 1))
-        else:
-            changed[path].update(range(start, start + count))
+    for old, new, hunks in file_hunks(diff):
+        if old is None:
+            if new is not None:
+                added.append(new)
+            continue
+        lines = changed.setdefault(old, set())
+        for hunk in hunks:
+            if hunk.base_count:
+                lines.update(range(hunk.base_start, hunk.base_start + hunk.base_count))
+            else:
+                lines.add(max(hunk.base_start, 1))
+                if both_insertion_neighbors:
+                    lines.add(hunk.base_start + 1)
     return changed, added
 
 
-def base_rewritten_lines(diff: str) -> Dict[str, Set[int]]:
+def base_rewritten_lines(
+    diff: str, *, deletions_only: bool = False
+) -> Dict[str, Set[int]]:
     """Base lines that a ``git diff --unified=0`` changes or deletes.
 
     Unlike :func:`base_changed_lines`, a pure insertion counts for no line: a
     new test added after an existing one leaves the existing one unedited.
+    Use deletions_only for verification of hunks without replacement lines.
     """
 
     rewritten: Dict[str, Set[int]] = {}
-    for kind, path, start, count in _base_hunks(diff):
-        if kind == "hunk" and count:
-            rewritten.setdefault(path, set()).update(range(start, start + count))
+    for old, _, hunks in file_hunks(diff):
+        if old is None:
+            continue
+        for hunk in hunks:
+            if hunk.base_count and (not deletions_only or not hunk.current_count):
+                rewritten.setdefault(old, set()).update(
+                    range(hunk.base_start, hunk.base_start + hunk.base_count)
+                )
     return rewritten
+
+
+def rewritten_python_tests(path: str, source: bytes, lines: Set[int]) -> List[str]:
+    """Map replaced base lines to test definitions without importing the module."""
+    ids = []
+    tree = ast.parse(source, filename=path)
+    for top in tree.body:
+        owner = isinstance(top, ast.ClassDef)
+        for node in top.body if owner else (top,):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not is_python_test(path, node.name):
+                continue
+            start = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+            if any(
+                line in lines
+                for line in range(start, (node.end_lineno or node.lineno) + 1)
+            ):
+                name = f"{top.name}.{node.name}" if owner else node.name
+                ids.append(test_id(PYTHON, f"{path}:{name}"))
+    return ids
+
+
+def added_lines(diff: str) -> Dict[str, Set[int]]:
+    """1-based lines actually added or replaced in a zero-context Git diff.
+
+    A deletion has no executable line on the new side. Once a hunk starts,
+    even a line looking like a +++ header is content until the next file.
+    """
+    result: Dict[str, Set[int]] = {}
+    for _, new, hunks in file_hunks(diff):
+        if new is None:
+            continue
+        for hunk in hunks:
+            if hunk.current_count:
+                result.setdefault(new, set()).update(
+                    range(hunk.current_start, hunk.current_start + hunk.current_count)
+                )
+    return result
 
 
 @dataclass(frozen=True)

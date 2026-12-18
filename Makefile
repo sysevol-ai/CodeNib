@@ -213,7 +213,7 @@ endef
 .PHONY: scip-php-info scip-php-tool scip-php-docker-tool scip-php-system-deps-ubuntu php-project-scip-tool
 .PHONY: lsp-smoke-tools lsp-smoke-env lsp-smoke-system-deps-ubuntu
 .PHONY: jdtls-tool csharp-lsp-tool ruby-lsp-tool intelephense-tool kotlin-lsp-tool
-.PHONY: dev test test-all test-slow ask-quality branding-assets branding-check
+.PHONY: dev test record-impact plan-impact test-impact test-all test-slow ask-quality branding-assets branding-check
 .PHONY: web-deps web-start web-stop web-restart web-reclaim web-status web-logs web-follow
 .PHONY: wiki-cache-audit wiki-cache-prewarm demo-index-rebuild
 .PHONY: demo-ask-benchmark demo-wiki-benchmark
@@ -909,8 +909,47 @@ kotlin-lsp-tool:
 dev:
 	pip install -e ".[dev,test]"
 
+UNIT_MARKERS = not slow and not integration and not integration_serial and not integration_serial_consumer
+
 test:
-	pytest -m "not slow and not integration and not integration_serial and not integration_serial_consumer" -x --tb=short
+	pytest -m "$(UNIT_MARKERS)" -x --tb=short
+
+IMPACT_BASE ?= HEAD
+IMPACT_SUITE ?= test
+IMPACT_SCOPE ?= line
+IMPACT_TRACE ?= 1
+record-impact plan-impact test-impact: export IMPACT_BASE := $(IMPACT_BASE)
+plan-impact test-impact: export IMPACT_SCOPE := $(IMPACT_SCOPE)
+test-impact: export IMPACT_TRACE := $(IMPACT_TRACE)
+record-impact: export IMPACT_SUITE := $(IMPACT_SUITE)
+
+# Keep a single private recording per worktree. Replace only after a passing run.
+record-impact:
+	@set -eu; umask 077; \
+	out=$$(git rev-parse --git-path codenib-guard-tests.json); \
+	tmp=$$(mktemp "$$out.XXXXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
+	python -m codenib guard record --base "$$IMPACT_BASE" -- \
+		-q --tb=short -m "$(UNIT_MARKERS)" "$$IMPACT_SUITE" > "$$tmp"; \
+	mv -f "$$tmp" "$$out"
+
+plan-impact test-impact:
+	@set -eu; out=$$(git rev-parse --git-path codenib-guard-tests.json); \
+	test -s "$$out" || { echo 'Run make record-impact IMPACT_SUITE=test/<area> first.' >&2; exit 2; }; \
+	case "$$IMPACT_SCOPE" in \
+		line) set -- ;; \
+		file) set -- --all-callers ;; \
+		*) echo 'Use IMPACT_SCOPE=line or IMPACT_SCOPE=file.' >&2; exit 2 ;; \
+	esac; \
+	if test "$@" = plan-impact; then \
+		exec python -m codenib guard plan --base "$$IMPACT_BASE" --observations "$$out" "$$@"; \
+	fi; \
+	case "$$IMPACT_TRACE" in \
+		1) ;; \
+		0) set -- "$$@" --calls-only ;; \
+		*) echo 'Use IMPACT_TRACE=1 or IMPACT_TRACE=0.' >&2; exit 2 ;; \
+	esac; \
+	python -m codenib guard verify --base "$$IMPACT_BASE" --current-tests \
+		--observations "$$out" "$$@" -- -q --tb=short -m "$(UNIT_MARKERS)"
 
 test-all:
 	pytest

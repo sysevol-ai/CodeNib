@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +21,7 @@ from codenib.guard import hooks
 from codenib.guard.comment import render_comment
 from codenib.guard.notes import add_note
 from codenib.guard.report import render_for_agent, render_text, run_guard
+from codenib.guard.verify import verify
 
 pytestmark = [
     pytest.mark.integration,
@@ -132,6 +135,60 @@ def test_guard_reports_constructor_change_and_hook_reports_once(
     assert "tests/test_shop.py::test_items_copied" in context
     assert hooks.stop("claude", payload)[0] == ""  # the same change is reported once
 
+    write_files(git_repo.root, {"tests/test_new.py": "def test_new(): assert False\n"})
+    result = verify(
+        git_repo.root, "HEAD", ["-q"], recommended=True, check_regressions=True
+    )
+    assert result["pytest_args"] == ["-q", *ids]
+    assert result["pytest_exit_code"] == 1
+    assert result["comparison"]["status"] == "new_failure"
+    assert result["comparison"]["witnesses"] == {ids[0]: ["shop/pricing.py"]}
+
+
+def test_new_source_and_test_get_a_command_without_a_base_edge(
+    git_repo, tmp_path, monkeypatch, write_files
+):
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(hooks, "_report_first_run", lambda: None)
+    git_repo.commit(FILES, "init")
+    write_files(
+        git_repo.root,
+        {
+            "shop/new.py": "def in_range(line, end): return line < end\n",
+            "tests/test_new.py": (
+                "from shop.new import in_range\n"
+                "def test_end(): assert in_range(1, 1)\n"
+            ),
+        },
+    )
+    report = run_guard(git_repo.root)
+    assert report.has_findings and not report.impact.tests
+    assert not report.impact.source_tests
+    assert not report.test_commands()
+    command = "python -m pytest tests/test_new.py"
+    assert report.changed_tests_command() == command
+    assert command in render_comment(report)
+    assert "1 new source file" in render_comment(report)
+    # Only run the controlled fixture. A collection error also exits nonzero.
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    failed = verify(git_repo.root, "HEAD", ["-q"], recommended=True)
+    assert failed["pytest_args"] == ["-q", *shlex.split(command)[3:]]
+    assert failed["pytest_exit_code"] == 1 and failed["tests_run"] == 1
+    assert failed["failed_tests"] == ["tests/test_new.py::test_end"]
+    assert failed["files"]["shop/new.py"]["tests_by_line"] == {
+        "1": ["tests/test_new.py::test_end"]
+    }
+    write_files(
+        git_repo.root, {"shop/new.py": "def in_range(line, end): return line <= end\n"}
+    )
+    fixed = verify(git_repo.root, "HEAD", ["-q"], recommended=True)
+    assert fixed["pytest_exit_code"] == 0 and fixed["status"] == "measured"
+    assert not fixed["failed_tests"]
+    assert failed["snapshot_sha256"] != fixed["snapshot_sha256"]
+    payload = {"session_id": "new", "cwd": str(git_repo.root)}
+    assert command in hooks.stop("codex", payload)[0]
+    assert hooks.stop("codex", payload)[0] == ""
+
 
 def test_guard_flags_an_edited_test_and_runs_its_original(
     git_repo, tmp_path, monkeypatch, write_files, bash
@@ -159,6 +216,9 @@ def test_guard_flags_an_edited_test_and_runs_its_original(
     env = {
         **os.environ,
         "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ["PATH"],
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2])
+        + os.pathsep
+        + os.environ.get("PYTHONPATH", ""),
     }
     done = subprocess.run(
         [bash, "-c", report.original_tests_command()],
@@ -168,4 +228,5 @@ def test_guard_flags_an_edited_test_and_runs_its_original(
         text=True,
     )
     assert "1 failed" in done.stdout, done.stdout + done.stderr
+    assert "1 passed" in done.stdout and done.returncode == 1
     assert (git_repo.root / "tests/test_shop.py").read_text() == edited_tests

@@ -149,6 +149,9 @@ scroll long excerpts only inside the source pane.
 ```bash
 make dev          # pip install -e ".[dev,test]"
 make test         # run the local unit tier; never makes billed API calls
+make record-impact IMPACT_SUITE=test/guard # record one trusted base suite
+make plan-impact  # preview test selection and recorded costs without running pytest
+make test-impact  # current changed tests and recorded callers, unit markers
 make test-all     # run every marker tier, including external/slow tests
 make test-slow    # run credential- and model-dependent slow tests explicitly
 make bootstrap-ubuntu # install Ubuntu system deps, Python dev deps, and all local toolchains
@@ -312,6 +315,49 @@ ones for the README.
   page still makes sense without the image.
 
 ## Testing Guidance
+
+- For repeated edits on a trusted Python checkout, `make record-impact`,
+  `make plan-impact` and `make test-impact` use one private recording per
+  worktree. Set `IMPACT_BASE` consistently (default `HEAD`). The plan only
+  estimates whether selection is worth trying. Keep the
+  normal focused and wider verification tiers. This single current run cannot
+  establish a regression. See `docs/guard.md` for selection and cost limits.
+  For import-time defaults or missing line matches, try `IMPACT_SCOPE=file`
+  on both plan and test with the same recording. Check unmatched files,
+  missing calls and collection errors before interpreting the result.
+  For repeated checks that only need outcomes, `make test-impact IMPACT_TRACE=0`
+  keeps the execution checks and skips line tracing. Use the default mode
+  before drawing conclusions about changed line coverage.
+- When isolating a Python regression, include passing tests for behavior
+  the change must preserve. For example, check both glob filtering and
+  recursive exclusions. Review `failed_only_in_trial` and run wider tests
+  before treating a partial revert as a repair.
+  When several edits restore different tests, check their combination
+  before attributing all results to one patch. With Guard, add
+  `--combine` to hunk isolation and inspect `isolation.combination`.
+  An edit that looks optional in one trial may matter in the union.
+  For a suspected Python import dependency, check the importer alone,
+  the provider alone and both with other edits fixed. A missing module
+  during collection cannot prove the two edits are needed together.
+  Guard offers this check separately with `--check-regressions --isolate-imports`.
+  To follow remaining failures on trusted tests, use `--diagnose N` separately.
+  Count only the selected cumulative trial. A change in the failed assertion
+  is still a failure. Preserve the original verdict and run wider tests,
+  including current feature tests that a whole-file revert could break.
+  Use `guard check-diagnosis --report <file> --changed-tests -- -q <tests>`
+  for a selected trial and edited pytest files. Pass the original targets
+  and marker filters again. Check the current feature tests actually ran.
+  When the candidate breaks a passing test, add `--refine 2` to that
+  check if up to four additional pytest runs fit the budget. The original
+  verdict still applies. Inspect the one-based `refinement.selected`.
+  For an exact diff, add `--write-patch <new-file>` outside the checkout.
+  Check `patch.status` and `patch.stage` since a passing refinement keeps
+  exit 1. Review the diff and verify any actual fix separately.
+- When both implementation and existing pytest expectations change, inspect
+  `python -m codenib guard original-tests --base HEAD --plan`. For trusted
+  revisions, its `verify_rewritten_command` replays the old expectations on
+  both implementations. Preserve the unit markers, check missing calls,
+  and distinguish intended behavior changes from regressions.
 
 - Dependency and optional-extra changes in `pyproject.toml` must update
   `uv.lock` in the same change. Run `uv lock --check`; the documentation CI

@@ -20,7 +20,7 @@ from urllib.parse import quote
 from ..utils import is_test_file
 from .impact import ChangedSymbol, Hop
 from .languages import convention_for
-from .report import NOT_SEEN, GuardReport
+from .report import CHANGED_TEST_FILES, NOT_SEEN, GuardReport, changed_tests_label
 
 MARKER = "<!-- codenib-impact -->"
 SHOWN_CHANGES = 12
@@ -206,9 +206,13 @@ def _tests_section(report: GuardReport) -> str:
         )
     if len(files) > SHOWN_TESTS:
         body.append(f"- and {_count(len(files) - SHOWN_TESTS, 'more file')}")
-    commands = _file_commands(files[:SHOWN_TESTS])
+    already_shown = set(report.changed_test_files[:CHANGED_TEST_FILES])
+    commands = _file_commands(
+        [name for name in files[:SHOWN_TESTS] if name not in already_shown]
+    )
     if commands:
-        body += ["", "Run these files:", "", "```bash", *commands, "```"]
+        label = "Run additional files" if already_shown else "Run these files"
+        body += ["", label, "", "```bash", *commands, "```"]
     return _details(
         f"Tests that reach the changed code ({len(tests):,} in "
         f"{_count(len(files), 'file')})",
@@ -286,7 +290,11 @@ def _footer(report: GuardReport) -> str:
             f"The change also edits {_count(files, 'test file')}; tests it adds "
             "are not in the graph."
         )
-    new = [path for path in impact.new_files if convention_for(path) is not None]
+    new = [
+        path
+        for path in impact.new_files
+        if convention_for(path) is not None and not is_test_file(path)
+    ]
     if new:
         parts.append(
             f"{_count(len(new), 'new source file')} "
@@ -315,20 +323,27 @@ def render_comment(report: GuardReport, *, source_url: str = "") -> str:
     source = _source_changes(report)
     edited = _edited_section(report)
     notes = _notes_section(report)
-    if not (source or edited or notes):
+    if not (source or edited or notes or report.changed_test_files):
         return ""
     links = _Links(source_url, report.base_commit)
     sections = [MARKER, "### CodeNib impact"]
     if source:
         callers = _outside_callers(report)
+        sections.append(_summary(report, callers))
+    elif report.changed_test_files:
+        sections.append("The base graph found no edited source definitions.")
+    else:
+        sections.append("This pull request changes no source definitions.")
+    if report.changed_test_files:
+        sections.append(
+            f"{changed_tests_label(report)}\n\n```bash\n{report.changed_tests_command()}\n```"
+        )
+    if source:
         sections += [
-            _summary(report, callers),
             _table(report, callers, links),
             _callers_section(callers, links),
             _tests_section(report),
         ]
-    else:
-        sections.append("This pull request changes no source definitions.")
     sections += [edited, notes]
     body = "\n\n".join(section for section in sections if section)
     footer = _footer(report)

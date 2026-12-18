@@ -199,6 +199,10 @@ def test_base_changed_lines_uses_base_side_numbers():
     changed, added = base_changed_lines(diff)
     assert changed == {"shop/a.py": {3, 4, 10, 20}, "shop/gone.py": {1, 2, 3, 4}}
     assert added == ["shop/new.py"]
+    assert base_rewritten_lines(diff, deletions_only=True) == {
+        "shop/a.py": {20},
+        "shop/gone.py": {1, 2, 3, 4},
+    }
 
 
 def test_changed_lines_keep_paths_that_git_quotes(git_repo):

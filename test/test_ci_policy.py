@@ -498,11 +498,13 @@ def test_pull_request_ci_control_labels_are_synced() -> None:
 def test_default_make_target_excludes_external_and_billed_tiers() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
 
-    unit_expression = (
-        'pytest -m "not slow and not integration and not integration_serial '
-        'and not integration_serial_consumer" -x --tb=short'
+    unit_markers = (
+        "not slow and not integration and not integration_serial "
+        "and not integration_serial_consumer"
     )
-    assert f"test:\n\t{unit_expression}" in makefile
+    # The impact targets select the same tests, so the markers are shared.
+    assert f"\nUNIT_MARKERS = {unit_markers}\n" in makefile
+    assert '\ntest:\n\tpytest -m "$(UNIT_MARKERS)" -x --tb=short\n' in makefile
     assert 'test-slow:\n\tpytest -m "slow" --tb=short' in makefile
     assert "test-all:\n\tpytest" in makefile
 

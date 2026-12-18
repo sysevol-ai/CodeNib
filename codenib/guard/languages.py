@@ -70,6 +70,18 @@ def languages_in(paths: Iterable[str]) -> List[str]:
     return [c.language for c in CONVENTIONS if c.language in found]
 
 
+def is_pytest_file(path: str) -> bool:
+    """Match pytest's default Python module naming patterns."""
+    name = path.rsplit("/", 1)[-1]
+    return name.endswith(".py") and (
+        name.startswith("test_") or name.endswith("_test.py")
+    )
+
+
+def is_python_test(path: str, name: str) -> bool:
+    return is_test_file(path) and name.startswith("test")
+
+
 def is_test_definition(
     convention: Convention,
     name: str,
@@ -86,7 +98,7 @@ def is_test_definition(
     """
 
     if convention is PYTHON:
-        return is_test_file(path) and name.startswith("test")
+        return is_python_test(path, name)
     if convention is GO:
         # ``go test`` runs functions; a method named ``TestX`` is not one.
         return (

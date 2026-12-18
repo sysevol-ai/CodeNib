@@ -50,6 +50,166 @@ def _run_check(args: argparse.Namespace) -> int:
     return 1 if args.exit_code and report.impact.tests else 0
 
 
+def _run_record(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import record
+
+    tests = args.pytest_args
+    try:
+        data = record(
+            _repo(args.repo),
+            args.base,
+            tests[1:] if tests[:1] == ["--"] else tests,
+            python=args.python,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(data, separators=(",", ":")))
+    return 0
+
+
+def _run_plan(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import plan_current, render_plan
+
+    try:
+        plan = plan_current(
+            _repo(args.repo), args.base, args.observations, all_callers=args.all_callers
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(plan, indent=2) if args.json else render_plan(plan))
+    return 0
+
+
+def _run_verify(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+    from .verify import render_verification, verify
+
+    targets = args.pytest_args
+    if targets[:1] == ["--"]:
+        targets = targets[1:]
+    try:
+        result = verify(
+            _repo(args.repo),
+            args.base,
+            targets,
+            python=args.python,
+            recommended=args.recommended,
+            compare_base=args.compare_base,
+            check_regressions=args.check_regressions,
+            rewritten=args.rewritten,
+            current_tests=args.current_tests,
+            calls_only=args.calls_only,
+            all_callers=args.all_callers,
+            observations=args.observations,
+            next_tests=args.next_tests,
+            isolate=args.isolate,
+            isolate_groups=args.isolate_groups,
+            combine=args.combine,
+            isolate_imports=args.isolate_imports,
+            diagnose=args.diagnose,
+            trace_fields=args.trace_fields,
+            reduce_files=args.reduce_files,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(result, indent=2) if args.json else render_verification(result))
+    if result["status"] == "pytest_failed":
+        return result["pytest_exit_code"]
+    if result["status"] == "tests_only":
+        return 2 if args.fail_uncovered else 0
+    if result["status"] != "measured":
+        return 2
+    if any(
+        result.get(key, {}).get("status") == "unstable_controls"
+        for key in ("isolation", "reduction", "import_pair", "diagnosis")
+    ):
+        return 2
+    if args.compare_base:
+        outcome = result["comparison"]["status"]
+        if outcome != "distinguished":
+            return 1 if outcome == "both_passed" else 2
+    if (
+        result.get("test_inputs") == "base"
+        and result["comparison"]["status"] != "both_passed"
+    ):
+        return 2
+    missing = result["counts"]["missing"] + result.get("deletion_counts", {}).get(
+        "missing", 0
+    )
+    return int(args.fail_uncovered and bool(missing))
+
+
+def _run_check_diagnosis(args: argparse.Namespace) -> int:
+    from .check_diagnosis import check_diagnosis, render_diagnosis_check
+    from .snapshot import SnapshotError
+
+    targets = args.pytest_args
+    try:
+        result = check_diagnosis(
+            _repo(args.repo),
+            args.report,
+            targets[1:] if targets[:1] == ["--"] else targets,
+            python=args.python,
+            refine=args.refine,
+            changed_tests=args.changed_tests,
+            add_tests=tuple(args.add_test),
+            write_patch=args.write_patch,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(result, indent=2) if args.json else render_diagnosis_check(result))
+    if result["status"] == "passed":
+        return 0
+    return 1 if result["status"] in ("regression", "failed") else 2
+
+
+def _run_check_reduction(args: argparse.Namespace) -> int:
+    from .check_reduction import check_reduction, render_check
+    from .snapshot import SnapshotError
+
+    targets = args.pytest_args
+    try:
+        result = check_reduction(
+            _repo(args.repo),
+            args.report,
+            targets[1:] if targets[:1] == ["--"] else targets,
+            python=args.python,
+            changed_tests=args.changed_tests,
+            observations=args.observations,
+            retry_imports=args.retry_imports,
+        )
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+    print(json.dumps(result, indent=2) if args.json else render_check(result))
+    if result["status"] == "matched":
+        return int(bool(result["focus_failures"]))
+    return 1 if result["status"] == "regression" else 2
+
+
+def _run_original_tests(args: argparse.Namespace) -> int:
+    from .snapshot import SnapshotError
+
+    try:
+        if args.plan:
+            from .report import original_test_plan
+
+            if args.runner:
+                raise _error("--plan only lists tests. Remove the runner command.")
+            print(json.dumps(original_test_plan(_repo(args.repo), args.base), indent=2))
+            return 0
+        if args.runner[:1] != ["--"] or len(args.runner) < 2:
+            raise _error(
+                "Supply a test command after --, for example -- python -m pytest"
+            )
+        from .verify import run_original_tests
+
+        return run_original_tests(_repo(args.repo), args.base, args.runner[1:])
+    except (SnapshotError, OSError, ValueError) as exc:
+        raise _error(str(exc)) from exc
+
+
 def _run_prepare(args: argparse.Namespace) -> int:
     from .snapshot import SnapshotError, build_snapshot, resolve_commit
 
@@ -223,6 +383,253 @@ def add_guard_parser(subparsers, formatter) -> None:
         "--exit-code", action="store_true", help="exit 1 when any test is at risk"
     )
     check.set_defaults(handler=_run_check)
+
+    record = commands.add_parser(
+        "record",
+        help="run a trusted base pytest suite and emit test-to-line observations as JSON",
+        formatter_class=formatter,
+    )
+    record.add_argument("--repo", default=".", help="repository containing the base")
+    record.add_argument("--base", default="HEAD", help="revision to record")
+    record.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    record.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass base pytest targets after --",
+    )
+    record.set_defaults(handler=_run_record)
+
+    plan = commands.add_parser(
+        "plan",
+        help="preview current tests and compare recorded costs without running pytest",
+        formatter_class=formatter,
+    )
+    plan.add_argument("--repo", default=".", help="working tree to inspect")
+    plan.add_argument("--base", default="HEAD", help="recorded revision")
+    plan.add_argument("--observations", required=True, type=Path, metavar="FILE")
+    plan.add_argument("--json", action="store_true", help="include pytest selectors")
+    plan.add_argument(
+        "--all-callers",
+        action="store_true",
+        help="include tests of changed files and recorded uses of direct imports",
+    )
+    plan.set_defaults(handler=_run_plan)
+
+    verify = commands.add_parser(
+        "verify",
+        help="run selected pytest tests and measure changed Python statements",
+        formatter_class=formatter,
+    )
+    verify.add_argument("--repo", default=".", help="working tree to test")
+    verify.add_argument("--base", default="HEAD", help="revision to compare against")
+    verify.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    verify.add_argument(
+        "--recommended",
+        action="store_true",
+        help="include Guard's changed Python files and reachable pytest tests",
+    )
+    verify.add_argument("--json", action="store_true", help="include test IDs per line")
+    verify.add_argument(
+        "--trace-fields",
+        action="store_true",
+        help="follow field writes on the failing object with at most one extra regression run",
+    )
+    verify.add_argument(
+        "--all-callers",
+        action="store_true",
+        help="with --current-tests, include file callers and direct import uses",
+    )
+    verify.add_argument(
+        "--observations",
+        type=Path,
+        metavar="FILE",
+        help="select tests from guard record for --current-tests or --check-regressions",
+    )
+    verify.add_argument(
+        "--next-tests",
+        metavar="TOKEN",
+        help="continue a passing --check-regressions batch with the same --observations",
+    )
+    verify.add_argument(
+        "--calls-only",
+        action="store_true",
+        help="with --current-tests, check test outcomes without tracing source lines",
+    )
+    comparison = verify.add_mutually_exclusive_group()
+    comparison.add_argument(
+        "--current-tests",
+        action="store_true",
+        help="run changed test files and all untouched matches from --observations once",
+    )
+    comparison.add_argument(
+        "--compare-base",
+        action="store_true",
+        help="run current tests on both Python implementations in private copies",
+    )
+    comparison.add_argument(
+        "--check-regressions",
+        action="store_true",
+        help="run base tests on both Python implementations and report new failures",
+    )
+    verify.add_argument(
+        "--rewritten",
+        action="store_true",
+        help="with --check-regressions, replay every replaced or deleted base test",
+    )
+    experiments = verify.add_argument_group("Paired replay")
+    experiments.add_argument(
+        "--diagnose",
+        type=int,
+        metavar="N",
+        help=(
+            "run base tests and follow remaining failures through up to N "
+            "edits in private copies (at most 4 + 2N pytest runs)"
+        ),
+    )
+    experiments.add_argument(
+        "--isolate-imports",
+        action="store_true",
+        help=(
+            "with --check-regressions, try two changed Python files linked by an "
+            "import separately and together (up to eight extra runs)"
+        ),
+    )
+    experiments.add_argument(
+        "--reduce-files",
+        type=int,
+        metavar="N",
+        help="try up to N smaller file sets, incompatible with hunk isolation",
+    )
+    experiments.add_argument(
+        "--isolate",
+        type=int,
+        metavar="N",
+        help="repeat paired controls and revert up to N hunks in private test copies",
+    )
+    experiments.add_argument(
+        "--isolate-groups",
+        type=int,
+        metavar="N",
+        help="try up to N related groups in one file, only on a miss if --isolate is set",
+    )
+    experiments.add_argument(
+        "--combine",
+        action="store_true",
+        help="check reproduced hunk trials together in up to two additional runs",
+    )
+    verify.add_argument(
+        "--fail-uncovered",
+        action="store_true",
+        help="exit 1 for unobserved changed statements even when pytest passes",
+    )
+    verify.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass pytest targets and options after -- (runs repository code)",
+    )
+    verify.set_defaults(handler=_run_verify)
+
+    challenge = commands.add_parser(
+        "check-diagnosis",
+        help="verify a selected diagnosis with current tests in private copies",
+        formatter_class=formatter,
+    )
+    challenge.add_argument("--repo", default=".", help="working tree to test")
+    challenge.add_argument(
+        "--report", required=True, type=Path, help="verify --diagnose JSON"
+    )
+    challenge.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    challenge.add_argument(
+        "--json", action="store_true", help="include per-run outcomes"
+    )
+    challenge.add_argument(
+        "--refine",
+        type=int,
+        metavar="N",
+        help="on regression, test up to N smaller restorations with the same tests",
+    )
+    challenge.add_argument(
+        "--write-patch",
+        type=Path,
+        metavar="FILE",
+        help="save a passing candidate as a new Git patch outside the checkout",
+    )
+    extra = challenge.add_mutually_exclusive_group()
+    extra.add_argument(
+        "--changed-tests", action="store_true", help="include edited pytest files"
+    )
+    extra.add_argument(
+        "--add-test",
+        action="append",
+        default=[],
+        metavar="FILE::TEST",
+        help="require a separate test added or extended after diagnosis (repeatable)",
+    )
+    challenge.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass original and additional pytest targets after --",
+    )
+    challenge.set_defaults(handler=_run_check_diagnosis)
+
+    wider = commands.add_parser(
+        "check-reduction",
+        help="check a smaller patch against additional tests in private copies",
+        formatter_class=formatter,
+    )
+    wider.add_argument("--repo", default=".", help="working tree to test")
+    wider.add_argument(
+        "--report", required=True, type=Path, help="verify --reduce-files JSON"
+    )
+    wider.add_argument(
+        "--python", default=sys.executable, help="Python with pytest and coverage"
+    )
+    wider.add_argument("--json", action="store_true", help="include per-run outcomes")
+    wider.add_argument(
+        "--changed-tests", action="store_true", help="include edited pytest files"
+    )
+    wider.add_argument(
+        "--retry-imports",
+        action="store_true",
+        help="retry missing local modules observed during collection (up to 8 runs)",
+    )
+    wider.add_argument(
+        "--observations",
+        type=Path,
+        metavar="FILE",
+        help="include edited pytest files and untouched matches from guard record",
+    )
+    wider.add_argument(
+        "pytest_args",
+        nargs=argparse.REMAINDER,
+        help="pass pytest targets and options after -- (runs repository code)",
+    )
+    wider.set_defaults(handler=_run_check_reduction)
+
+    original = commands.add_parser(
+        "original-tests",
+        help="run base tests on base and current Python code in private copies",
+        formatter_class=formatter,
+    )
+    original.add_argument("--repo", default=".", help="working tree to test")
+    original.add_argument("--base", default="HEAD", help="revision supplying the tests")
+    original.add_argument(
+        "--plan",
+        action="store_true",
+        help="list rewritten Python tests as JSON without indexing or executing them",
+    )
+    original.add_argument(
+        "runner",
+        nargs=argparse.REMAINDER,
+        help="pass a trusted test command after -- (runs code from both versions)",
+    )
+    original.set_defaults(handler=_run_original_tests)
 
     prepare = commands.add_parser(
         "prepare",
