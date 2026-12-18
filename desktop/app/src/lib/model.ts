@@ -156,8 +156,10 @@ export interface Task {
   model?: string;
   /** How hard it thinks, as the agent takes it; absent for its default. */
   effort?: string;
-  /** "plan": its first turn only planned; it edits once told to. */
+  /** "plan": it only plans, and edits once told to go ahead. */
   mode?: string;
+  /** It was told to carry out its plan. */
+  approved?: boolean;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
@@ -298,15 +300,19 @@ export interface DocEdit {
   creates?: boolean;
   /** Names and paths in the new text that this checkout does not have. */
   unverified?: string[];
+  /** Other sessions on the same code where the agent saw the lesson come up
+   *  again: the stronger case for writing it down. */
+  recurs?: { key: string; agent: "claude-code" | "codex" | "transcript"; started: string; title: string }[];
   /** Unified diff of this edit (after the ones before it on the same file). */
   diff: string;
 }
 
 /** A finished work thread on the repository: a CodeNib task, or a Claude
- *  Code or Codex session. */
+ *  Code or Codex session. A proposal from source "docs" is no thread: it fixes
+ *  one document whose references to code no longer hold. */
 export interface DocThread {
   key: string;
-  source: "codenib" | "claude-code" | "codex";
+  source: "codenib" | "claude-code" | "codex" | "docs";
   id: string;
   title: string;
   started: string;
@@ -332,6 +338,40 @@ export interface DocUpdate {
   dropped: (Omit<DocEdit, "old" | "new" | "diff"> & { reason: string })[];
   applied?: number[];
   written?: string[];
+  /** A "docs" proposal: the references it fixes, and those its edits leave
+   *  still pointing at nothing. */
+  broken?: DocRef[];
+  still_broken?: DocRef[];
+  /** Lessons already written that this thread's reader was shown, and
+   *  those the thread hit again anyway. */
+  lessons_shown?: string[];
+  hit_again?: string[];
+  /** Each hit with the passage of the thread that shows it. */
+  hits?: { id: string; evidence: string }[];
+}
+
+/** One edit a thread proposal wrote into the docs, and what came after:
+ *  later threads read on its code, and those that hit it again. */
+export interface LessonOutcome {
+  id: string;
+  proposal: string;
+  index: number;
+  path: string;
+  kind: DocEdit["kind"];
+  why: string;
+  written: number;
+  seen_before: number;
+  threads: number;
+  hit_again: { proposal: string; title: string; source: DocThread["source"]; ended: string; evidence: string }[];
+  in_docs: boolean;
+}
+
+export interface DocRef {
+  kind: DocBreak["kind"];
+  text: string;
+  reason: string;
+  doc_line?: number;
+  section?: string;
 }
 
 export interface DocUpdates {
@@ -339,10 +379,17 @@ export interface DocUpdates {
   since?: number;
   proposals: DocUpdate[];
   threads: DocThread[];
+  lessons?: LessonOutcome[];
 }
 
 export function threadSource(source: DocThread["source"]): string {
-  return source === "codenib" ? "CodeNib task" : source === "codex" ? "Codex" : "Claude Code";
+  return source === "codenib"
+    ? "CodeNib task"
+    : source === "codex"
+      ? "Codex"
+      : source === "docs"
+        ? "Doc check"
+        : "Claude Code";
 }
 
 /** The local Wiki following the working tree: re-indexing after a change,
@@ -398,9 +445,17 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
 /** A plan-first change whose plan is written and waits for a go-ahead. */
 export function planWaits(task: Task): boolean {
   return (
-    task.kind === "change" && task.mode === "plan" && task.status === "done" && !!task.worktree && !task.diff?.files?.length
+    task.kind === "change" &&
+    task.mode === "plan" &&
+    !task.approved &&
+    task.status === "done" &&
+    !!task.worktree &&
+    !task.diff?.files?.length
   );
 }
+
+/** What *Carry out the plan* sends: a go-ahead the agent need not judge. */
+export const GO_AHEAD = { text: "Go ahead: carry out the plan as you wrote it.", go: true };
 
 /** Whether the person left it to the agent to see if code must change. */
 function wasRequest(task: Task, annotations: Annotation[]): boolean {

@@ -20,7 +20,8 @@ from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
 # Claude Code's stream-json, canned: reads calc.py, edits it, answers.
-CLAUDE = textwrap.dedent("""
+CLAUDE = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -37,7 +38,7 @@ CLAUDE = textwrap.dedent("""
     emit({"type": "system", "subtype": "init"})
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use",
           "name": "Read", "input": {"file_path": here + "/calc.py"}}]}})
-    if os.environ.get("CODENIB_TASK_EDIT") == "1":
+    if "Edit" in argv[argv.index("--tools") + 1].split(","):
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# " + prompt.splitlines()[-1] + chr(10))
@@ -46,11 +47,19 @@ CLAUDE = textwrap.dedent("""
         emit({"type": "assistant", "message": {"content": [{"type": "tool_use",
               "name": "Edit", "input": {"file_path": here + "/calc.py"}}]}})
     ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
-    emit({"type": "result", "subtype": "success", "result": "Did it.",
+    answer = "Did it."
+    if "while your plan waits" in prompt:
+        words = prompt.rpartition("Their message:")[2].lower()
+        go = "go ahead" in words and "CODENIB_GO_AHEAD" in prompt
+        answer = "CODENIB_GO_AHEAD" if go else "1. The plan, revised."
+        emit({"type": "assistant", "message": {"content": [
+              {"type": "text", "text": answer}]}})
+    emit({"type": "result", "subtype": "success", "result": answer,
           "structured_output": {"results": [{"annotation": i, "answer": "Done."}
                                             for i in ids]},
           "usage": {"input_tokens": 1, "output_tokens": 1}})
-    """)
+    """
+)
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -680,3 +689,71 @@ def test_a_change_can_ask_for_a_plan_first(client: TestClient) -> None:
     assert question.json()["mode"] == ""
     _wait(client, planned.json()["id"])
     _wait(client, question.json()["id"])
+
+
+def _planned(client: TestClient) -> str:
+    note = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Fix add", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [note["id"]], "mode": "plan"}
+    ).json()
+    done = _wait(client, task["id"])
+    assert (done["status"], done["approved"], done["diff"]) == ("done", False, {})
+    return task["id"]
+
+
+def _message(client: TestClient, task_id: str, text: str, **body) -> dict:
+    sent = client.post(
+        f"/api/repos/calc/tasks/{task_id}/messages", json={"text": text, **body}
+    )
+    assert sent.status_code == 200, sent.text
+    return _wait(client, task_id)
+
+
+def test_a_plan_is_revised_until_its_agent_is_told_to_start(
+    client: TestClient,
+) -> None:
+    task_id = _planned(client)
+
+    for _ in range(2):  # no number of messages is a go-ahead by itself
+        task = _message(client, task_id, "Do step 2 another way")
+        assert (task["status"], task["approved"], task["diff"]) == ("done", False, {})
+        assert Path(task["worktree"]).is_dir()
+
+    task = _message(client, task_id, "Go ahead")
+    assert (task["status"], task["approved"]) == ("needs_review", True)
+    assert [f["path"] for f in task["diff"]["files"]] == ["calc.py"]
+    events = client.get(f"/api/repos/calc/tasks/{task_id}/events").json()["events"]
+    said = [event.get("text", "") for event in events]
+    assert "1. The plan, revised." in said
+    # The word that says so is for CodeNib, not for the person.
+    assert not any("CODENIB_GO_AHEAD" in text for text in said)
+
+
+def test_the_button_starts_a_plan_without_asking_its_agent(client: TestClient) -> None:
+    # Words the fake agent would not take as a go-ahead.
+    task = _message(client, _planned(client), "Carry it out", go=True)
+
+    assert (task["status"], task["approved"]) == ("needs_review", True)
+
+
+def test_a_restart_does_not_tell_a_planning_agent_to_start() -> None:
+    from codenib.annotations.prompt import GO_AHEAD, planning_prompt, says_go
+
+    assert GO_AHEAD in planning_prompt("Carry on")
+    assert GO_AHEAD not in planning_prompt(routes.RESUME_MESSAGE, may_go=False)
+    assert says_go(GO_AHEAD) and says_go(f"You said yes.\n\n`{GO_AHEAD}`")
+    assert not says_go(f"I would reply {GO_AHEAD} once you agree.")
+    assert not says_go("")
+
+
+def test_a_plan_carried_out_before_go_aheads_were_kept_is_not_one_again() -> None:
+    from codenib.annotations.tasks import Task
+
+    old = Task(id="0" * 26, inputs=["x"], kind="change", mode="plan").to_json()
+    del old["approved"]
+
+    assert Task.from_json(old).planning
+    assert not Task.from_json({**old, "diff": {"files": [{"path": "a"}]}}).planning

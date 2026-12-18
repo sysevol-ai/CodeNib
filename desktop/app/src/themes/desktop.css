@@ -5204,10 +5204,33 @@ mark.match {
 }
 
 .inbox-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   cursor: pointer;
-  padding: 6px 10px;
+  padding: 8px 10px;
   font-size: 13px;
   color: var(--muted-ink);
+  list-style: none;
+}
+
+.inbox-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.inbox-more[open] > summary .task-chev {
+  transform: rotate(90deg);
+}
+
+/* An ended thread not read yet: its button sits before the time, which
+   lines up with every other row's time. */
+.inbox .task-row.doc-thread {
+  grid-template-columns: 16px minmax(0, 1fr) auto 72px 16px;
+  cursor: default;
+}
+
+.inbox .inbox-more > .task-row {
+  border-top: 1px solid var(--line-soft);
 }
 
 .doc-edit {
@@ -5263,6 +5286,80 @@ mark.match {
   font-size: 14.5px;
   line-height: 22px;
   color: var(--ink);
+}
+
+.inbox-lessons {
+  margin: -4px 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.doc-hit-again ul {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.doc-lesson-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.doc-lesson-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.doc-lesson-quote {
+  display: block;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-soft);
+  color: var(--muted-ink);
+}
+
+.doc-fix-refs ul {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.doc-fix-refs li code {
+  color: var(--ink);
+}
+
+.doc-fix-why {
+  display: block;
+  color: var(--muted-ink);
+}
+
+.doc-edit-recurs {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.doc-edit-recur {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
 }
 
 .doc-edit-evidence {

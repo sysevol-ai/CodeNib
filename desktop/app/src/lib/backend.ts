@@ -115,6 +115,8 @@ export interface HostInstall {
   ok: boolean;
   /** The install's last lines, for a failure. */
   log: string;
+  /** It installed the CodeNib this app carries (else PyPI's). */
+  from_app: boolean;
 }
 
 export interface HostFolder {
@@ -150,6 +152,10 @@ export interface HostView {
   reachable: boolean;
   error: string | null;
   version: string | null;
+  /** What `codenib --api-level` printed; null before the flag existed. */
+  api: number | null;
+  /** CodeNib there is older than this app's: files and outlines fail. */
+  outdated: boolean;
   git: boolean;
   agents: HostAgent[];
   /** herdr is installed there. */
@@ -310,6 +316,18 @@ export function pathOf(key: string): string {
 export function isBusy(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
   return text.startsWith("HTTP 503");
+}
+
+/** A failed call to a repository's service, said in plain words. A service on
+ *  a host that answers 404 "Not Found" (FastAPI's answer for a path it does not
+ *  have) runs a CodeNib older than this app: say that, and where to update it. */
+export function explain(repo: string, error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  const host = hostOf(repo);
+  if (host && text === "HTTP 404: Not Found") {
+    return `CodeNib on ${host} is older than this app. Update it under Accounts → Hosts.`;
+  }
+  return message(error);
 }
 
 /** An error message without the transport's prefix. */

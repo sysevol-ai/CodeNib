@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Sequence
 
+from ._api import API_LEVEL
 from ._version import package_version
 from .parser_errors import ParserUnavailableError
 from .provider_routes import (
@@ -4023,6 +4024,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="version",
         version=f"%(prog)s {package_version()}",
     )
+    parser.add_argument(
+        "--api-level",
+        action="version",
+        version=str(API_LEVEL),
+        help="print the API level the desktop app checks on a host, and exit",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     index_parser = subparsers.add_parser(
@@ -4776,6 +4783,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .memory.cli import add_memory_parser
 
     add_memory_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
+
+    from .wiki.doc_cli import add_docs_parser
+
+    add_docs_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
 
     toolchain_parser = subparsers.add_parser(
         "toolchain",

@@ -202,10 +202,20 @@ print(json.dumps([
     {"name": "1c-blame", "wait": ".cm-blame", "timeout": 20000, "settle": 300,
      "expect": "document.querySelectorAll('.cm-gutter').length === 2"},
     # Asking opens the agent beside the code, never the search.
-    {"name": "1d-ask", "click": '[aria-label="Ask the agent"]', "wait": ".agent-panel textarea", "settle": 500,
+    {"name": "1d-ask", "press": "Meta+l", "wait": ".agent-panel textarea", "settle": 500,
      "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
                " && document.querySelector('.ag-chip').textContent.includes('pricing.py')"},
     {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
+    # Each side pane closes on its own; both closed is focus mode, and the
+    # same keys bring back what was open.
+    {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .tlist", "settle": 300,
+     "expect": "!document.activeElement.closest('.agent-panel')"},
+    {"name": "1f-focus", "press": "Meta+Shift+Backslash", "settle": 300,
+     "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !!document.querySelector('.cm-content')"},
+    {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .tlist", "settle": 300,
+     "expect": "!!document.querySelector('.app-sidebar')"},
+    {"name": "1h-task-pane-off", "click": '[aria-label="Hide the tasks"] >> nth=0', "settle": 300,
+     "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": '.co-row[data-kind="worktree"]', "settle": 500},
     {"name": "2a-worktree-code", "click": '.co-row[data-kind="worktree"]', "wait": '[aria-label="This worktree"]', "settle": 1500,

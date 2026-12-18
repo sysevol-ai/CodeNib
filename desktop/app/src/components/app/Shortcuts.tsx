@@ -17,6 +17,8 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "I"], what: "Inbox" },
       { keys: ["⌥", "⌘", "↓"], what: "Next task (⌥⌘↑ previous)" },
       { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
+      { keys: ["⌥", "⌘", "\\"], what: "Show or hide the task pane" },
+      { keys: ["⇧", "⌘", "\\"], what: "Focus mode: hide both, or bring them back" },
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
       { keys: ["⌘", "O"], what: "Add a repository" },
       { keys: ["⌘", ","], what: "Accounts" },

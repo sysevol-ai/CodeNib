@@ -60,6 +60,8 @@ from .prompt import (
     build_prompt,
     checks_failed_prompt,
     follow_up_prompt,
+    planning_prompt,
+    says_go,
 )
 from .tasks import Task, TaskStore
 
@@ -358,6 +360,17 @@ def own_worktree(repo: Path, task: Task) -> Optional[Path]:
 def _branch_exists(repo: Path, branch: str) -> bool:
     found = _git_run(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")
     return found.returncode == 0
+
+
+def _edited_since(worktree: Path, tree: str) -> bool:
+    """Whether the checkout's files differ from ``tree`` (``_snapshot_tree``);
+    False when that is not known."""
+
+    try:
+        return bool(tree) and _snapshot_tree(worktree) != tree
+    except AnnotationError:
+        log.exception("could not tell what the last turn changed in %s", worktree)
+        return False
 
 
 def _has_changes(worktree: Path, base: str) -> bool:
@@ -841,6 +854,13 @@ class _Emitter:
             text=event.get("text"),
         )
 
+    def drop(self, text: str) -> None:
+        """Forget the held words if they are these: not meant for the person."""
+
+        held = self.held
+        if held is not None and str(held.get("text") or "").strip() == text.strip():
+            self.held = None
+
     def flush(self) -> None:
         held, self.held = self.held, None
         if held is not None:
@@ -1085,6 +1105,7 @@ def run_task(
                 # A run the person stopped is not tried again.
                 break
         fixes: List[str] = []
+        fix_error = ""
         if keep and last_error != STOPPED and _has_changes(worktree, base):
             fixed = _check_and_fix(
                 tasks,
@@ -1100,6 +1121,7 @@ def run_task(
             )
             usage = add_usage(usage, fixed["usage"])
             fixes = fixed["notes"]
+            fix_error = fixed["error"]
             if fixed["session"] and fixed["session"] != session:
                 session = fixed["session"]
                 tasks.update(task.id, session=session)
@@ -1175,7 +1197,7 @@ def run_task(
             )
             written.append(note.id)
 
-        if last_error == STOPPED and diff:
+        if STOPPED in (last_error, fix_error) and diff:
             # Stopped part way: what it changed is there to review or go on with.
             status, error = "needs_review", STOPPED
         elif not results:
@@ -1184,7 +1206,7 @@ def run_task(
         else:
             status = "needs_review" if diff else "done"
             error = (
-                ""
+                fix_error
                 if not pending
                 else (f"no result for {len(pending)} of {len(inputs)} annotations")
             )
@@ -1330,11 +1352,13 @@ def start_follow_up(
     *,
     state: Optional[Path] = None,
     shared: bool = False,
+    go: bool = False,
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
     Only a local change whose worktree is still there, whose agent saved a
     session, and that is not running takes a message. Run ``follow_up`` next.
+    ``go``: the person told the agent to carry out its plan.
     """
 
     if shared:
@@ -1364,7 +1388,13 @@ def start_follow_up(
                 "part of this change is already applied; finish its review first"
             )
         EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
-        return tasks.update(task.id, status="running", progress="Starting", error="")
+        return tasks.update(
+            task.id,
+            status="running",
+            progress="Starting",
+            error="",
+            approved=task.approved or go,
+        )
 
 
 def _with_fix(answer: str, answers: bool, fixes: List[str]) -> str:
@@ -1402,12 +1432,14 @@ def _check_and_fix(
 
     Only a change whose agent kept a session can be sent back, and only
     after a turn that asked for work (``fix``), not a slash command. Returns
-    ``{"usage", "session", "notes"}``: what the fix rounds cost, the session
-    they left, and what the agent said in each.
+    ``{"usage", "session", "notes", "error"}``: what the fix rounds cost, the
+    session they left, what the agent said in each, and why the last one
+    failed, if it did. A round the person stopped runs no more tests.
     """
 
     usage: Dict[str, Any] = {}
     notes: List[str] = []
+    error = ""
     _checks(tasks, task_id, worktree, repo, base)
     for _ in range(_fix_rounds() if fix else 0):
         checks = tasks.get(task_id).checks or {}
@@ -1445,10 +1477,18 @@ def _check_and_fix(
         session = run.session or session
         if run.text.strip() and not run.error:
             notes.append(run.text.strip())
-        _checks(tasks, task_id, worktree, repo, base)
-        if run.error:
+        error = run.error or ""
+        if error == STOPPED:
             break
-    return {"usage": usage, "session": session or "", "notes": notes}
+        _checks(tasks, task_id, worktree, repo, base)
+        if error:
+            break
+    return {
+        "usage": usage,
+        "session": session or "",
+        "notes": notes,
+        "error": error,
+    }
 
 
 def _checks(
@@ -1474,11 +1514,16 @@ def follow_up(
     agent: Agent,
     pages_citing: Optional[PagesCiting] = None,
     state: Optional[Path] = None,
+    worker: Optional[Callable[[Task], Agent]] = None,
 ) -> Task:
     """Continue the change's agent session in its worktree with a message.
 
     The change is then diffed against its base again; it waits for review if
     it changes anything. Never raises for a failure of the agent.
+
+    While a plan waits for a go-ahead, ``agent`` can only read, and decides
+    whether the message is one. If it is, ``worker`` makes the agent that
+    carries the plan out, in the same session; without it, no message is.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -1507,23 +1552,50 @@ def follow_up(
         given = context.for_message(repo, worktree, text)
         _say_given(emit, given)
         more = f"\n\n{given.text}" if given.text else ""
-        prompt = follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir)
+        hint = test_hint(worktree, repo, run_dir)
+
+        def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
+            return _run_agent(
+                agent,
+                prompt,
+                session=session,
+                on_event=emit,
+                cwd=worktree,
+                system=SYSTEM_PROMPT,
+                schema=None,
+                edit=True,
+                log_dir=run_dir,
+            )
+
         command = _runs_commands(agent) and is_command(text)
         if command:
-            prompt = text.strip()
-        run = _run_agent(
-            agent,
-            prompt,
-            session=task.session,
-            on_event=emit,
-            cwd=worktree,
-            system=SYSTEM_PROMPT,
-            schema=None,
-            edit=True,
-            log_dir=run_dir,
-        )
+            run = turn(agent, text.strip(), task.session)
+        elif task.planning:
+            prompt = planning_prompt(text, may_go=worker is not None) + more
+            run = turn(agent, prompt, task.session)
+        else:
+            run = turn(agent, follow_up_prompt(text) + more + hint, task.session)
+        if task.planning and not command and says_go(run.text) and not run.error:
+            emit.drop(run.text)
+            if worker is None:
+                raise AnnotationError("the plan still waits for your go-ahead")
+            judged = run
+            task = tasks.update(
+                task.id, approved=True, progress=f"{label} is carrying out the plan"
+            )
+            agent = worker(task)
+            run = turn(
+                agent,
+                follow_up_prompt(text, go=True) + more + hint,
+                judged.session or task.session,
+            )
+            run.usage = add_usage(judged.usage, run.usage)
+            run.session = run.session or judged.session
         _record_end(emit, run)
         if run.error != STOPPED and _has_changes(worktree, base):
+            # Only a turn that changed files is sent back to its tests: an
+            # answer about a change whose tests fail must edit nothing.
+            edited = _edited_since(worktree, turn_from)
             fixed = _check_and_fix(
                 tasks,
                 task.id,
@@ -1534,9 +1606,10 @@ def follow_up(
                 session=run.session or task.session,
                 emit=emit,
                 label=label,
-                fix=not command,
+                fix=edited and not command and not task.planning,
             )
             run.usage = add_usage(run.usage, fixed["usage"])
+            run.error = run.error or fixed["error"]
             if fixed["session"]:
                 run.session = fixed["session"]
         tasks.update(task.id, progress="Looking at the change")

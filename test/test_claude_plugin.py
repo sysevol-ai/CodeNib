@@ -293,6 +293,8 @@ def test_claude_code_hooks_hand_each_event_to_the_work_hook():
             f"{script} post-tool claude",
         ),
         "Stop": ("", f"{script} stop claude"),
+        # A session that ends is read for doc updates at once.
+        "SessionEnd": ("", f"{script} session-end claude"),
     }
     assert WORK_HOOK.stat().st_mode & stat.S_IXUSR
     assert subprocess.run(["bash", "-n", str(WORK_HOOK)]).returncode == 0

@@ -7,6 +7,7 @@
 @import "./themes/views.css";
 @import "./themes/desktop.css";
 @import "./themes/editor.css";
+@import "./themes/code.css";
 
 @font-face {
   font-family: "Geist";
@@ -15,10 +16,30 @@
   font-display: block;
 }
 
+/* Code reads in IBM Plex Mono (SIL OFL 1.1, public/fonts/IBMPlexMono-OFL.txt).
+   Its Text weight, a touch heavier than Regular, holds up as light text on
+   the dark sheet at small sizes. */
 @font-face {
-  font-family: "Geist Mono";
-  src: url("/fonts/GeistMono-Variable.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/IBMPlexMono-Text.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/IBMPlexMono-TextItalic.otf") format("opentype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/IBMPlexMono-SemiBold.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
   font-display: block;
 }
 
@@ -47,7 +68,7 @@
 
 @theme inline {
   --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);

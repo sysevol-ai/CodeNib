@@ -8,6 +8,7 @@
 }
 
 .toolbar-path {
+  flex: 1;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -45,9 +46,6 @@
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--muted-ink);
-  --hl-kw: #c79bff;
-  --hl-fn: #8ab4f8;
-  --hl-type: #ff8fa8;
 }
 
 .crumb-symbol::before {
@@ -256,7 +254,7 @@
 
 .ag-head {
   flex: none;
-  height: 42px;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -277,9 +275,7 @@
   text-align: left;
 }
 
-.ag-title:hover {
-  background: var(--hover);
-}
+
 
 .ag-title > span:not([class]),
 .ag-recent-title {
@@ -605,4 +601,207 @@
   padding: 6px 8px;
   color: var(--muted-ink);
   font-size: 13px;
+}
+
+/* ---------- the side panes: toggles and focus mode ---------- */
+.toolbar > .pane-toggle:first-child {
+  margin-left: -6px;
+}
+
+/* A pane's toggle stays quiet while the pane is open: the pane shows it. */
+.icon-tool.pane-toggle.is-on {
+  background: transparent;
+  color: var(--muted-ink);
+}
+
+.icon-tool.pane-toggle.is-on:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* Without the sidebar the native traffic lights sit over the toolbar. */
+.window-body[data-sidebar-shown="no"] .toolbar {
+  padding-left: 90px;
+}
+
+/* ---------- the task pane's list of conversations ---------- */
+.tlist {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 42%;
+  min-height: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tlist-head {
+  flex: none;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+}
+
+.tlist-head .icon-tool {
+  margin-left: 0;
+}
+
+.tlist-fold {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+}
+
+.tlist-fold:hover {
+  background: var(--hover);
+}
+
+.tlist-chev {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted-ink);
+  transition: transform 120ms ease;
+}
+
+.tlist-chev[data-open="yes"] {
+  transform: rotate(90deg);
+}
+
+.tlist-repo {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.tlist-host {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--well);
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.tlist-count {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+.tlist-rows {
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.tlist-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--ink-2);
+}
+
+.tlist-row:hover {
+  background: var(--hover);
+}
+
+.tlist-row.is-current {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tlist-row[data-stale="yes"] {
+  opacity: 0.6;
+}
+
+.tlist-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+
+.tlist-age {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+/* The second line: the task's state, then where it runs. */
+.tlist-where {
+  grid-column: 2 / 4;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--muted-ink);
+}
+
+.tlist-state {
+  flex: none;
+}
+
+.tlist-state.is-needs {
+  color: var(--nib);
+}
+
+.tlist-state.is-failed {
+  color: var(--danger);
+}
+
+.tlist-env {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tlist-env svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  opacity: 0.85;
+}
+
+.tlist-branch {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+}
+
+.tlist-env-host {
+  flex: none;
+}
+
+.tlist-empty {
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--muted-ink);
 }

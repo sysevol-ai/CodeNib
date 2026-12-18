@@ -167,9 +167,31 @@ def stop_agent(cwd: Path | str) -> bool:
         return False
     process, stopped = live
     stopped.set()
-    if process.poll() is None:
-        process.kill()
+    _end(process)
     return True
+
+
+#: How long an agent asked to end may take to end its commands and itself.
+STOP_GRACE_SECONDS = 5.0
+
+
+def _end(process: "subprocess.Popen[str]") -> None:
+    """Ask an agent to end, and kill it if it has not after a moment.
+
+    Asked, it also ends the command it is running, which is in a process group
+    of its own; killed, it leaves that running.
+    """
+
+    def kill_left() -> None:
+        if process.poll() is None:
+            process.kill()
+
+    if process.poll() is not None:
+        return
+    process.terminate()
+    last = threading.Timer(STOP_GRACE_SECONDS, kill_left)
+    last.daemon = True
+    last.start()
 
 
 #: A question; a change may take much longer: it plans, edits and runs tests.
@@ -336,8 +358,8 @@ def _stream(
     """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
-    installed), ``"timeout"`` (killed after ``timeout`` seconds) or
-    ``"stopped"`` (killed by ``stop_agent``).
+    installed), ``"timeout"`` (ended after ``timeout`` seconds) or
+    ``"stopped"`` (ended by ``stop_agent``).
     """
 
     try:
@@ -362,7 +384,7 @@ def _stream(
 
     def kill() -> None:
         timed_out.set()
-        process.kill()
+        _end(process)
 
     errors: List[str] = []
 
@@ -448,6 +470,25 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
     return ["--session-id", fresh], fresh
 
 
+def _recall_plan(
+    stream: ClaudeStream, log_dir: Path, session: str, attempt: int
+) -> None:
+    """Give ``stream`` the to-do list that ``session`` left in earlier runs.
+
+    The agent keeps its list, and the numbers of its items, when its session is
+    resumed; each run's output is kept here, so the list is read from there.
+    """
+
+    for earlier in range(1, attempt):
+        try:
+            text = (log_dir / f"output-{earlier}.jsonl").read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        for record in parse_lines(text.splitlines()):
+            if record.get("session_id") == session:
+                stream(record)
+
+
 class _ProcessAgent:
     name = "agent"
     label = "The agent"
@@ -487,6 +528,7 @@ class _ProcessAgent:
 
         attempt = _write_prompt(log_dir, system, prompt)
         flags, session_id = _session_flags(session)
+        resumes = bool(session) and not session.startswith(NEW_SESSION)
         argv = self._argv(system=system, schema=schema, edit=edit)
         if self.session_flags:
             argv += flags
@@ -499,10 +541,12 @@ class _ProcessAgent:
                 system=system,
                 schema=schema,
                 session=session_id,
-                resume=bool(session) and not session.startswith(NEW_SESSION),
+                resume=resumes,
             )
         )
         stream = ClaudeStream()
+        if resumes:
+            _recall_plan(stream, log_dir, session_id, attempt)
         seen = [False]
         timeout = self.change_timeout if edit else self.timeout
 

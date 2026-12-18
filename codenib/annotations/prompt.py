@@ -133,10 +133,58 @@ def checks_failed_prompt(checks: Mapping[str, Any]) -> str:
     )
 
 
-def follow_up_prompt(message: str) -> str:
-    """The prompt that continues a change's session with the person's message."""
+#: All an agent replies when the person's message says to carry out its plan.
+GO_AHEAD = "CODENIB_GO_AHEAD"
 
-    return _FOLLOW_UP.format(message=message.strip())
+_PLANNING = """\
+The person you are working for sent you a message while your plan waits for \
+their go-ahead. This turn only reads: change nothing.
+
+{choice}- They want the plan changed, or answer something you asked: reply with the \
+whole plan again, revised, or written now if there is none yet.
+- They ask a question: answer it from the code. The plan stays as it is, so \
+do not repeat it.
+
+Their message:
+
+{message}"""
+
+_MAY_GO = f"""\
+First decide, from their words and your conversation so far, what they want:
+
+- They tell you to start, with the plan as it is or with a change they spell \
+out themselves ("yes", "go ahead", "do it, but leave out step 3"): reply with \
+this line alone and do nothing else: {GO_AHEAD}
+You then get their message again, with the tools to make the change. If you \
+are not sure they mean this, they do not: say what you would need to know.
+"""
+
+
+def follow_up_prompt(message: str, go: bool = False) -> str:
+    """The prompt that continues a change's session with the person's message;
+    with ``go``, one its agent took as the go-ahead for its plan."""
+
+    prompt = _FOLLOW_UP.format(message=message.strip())
+    if go:
+        prompt = (
+            "You took this message as the go-ahead for your plan: carry the plan "
+            "out now, with whatever the message changes in it.\n\n" + prompt
+        )
+    return prompt
+
+
+def planning_prompt(message: str, may_go: bool = True) -> str:
+    """The prompt for a message to an agent whose plan waits: it decides if the
+    person tells it to start, and replies with ``GO_AHEAD`` alone if so."""
+
+    return _PLANNING.format(choice=_MAY_GO if may_go else "", message=message.strip())
+
+
+def says_go(answer: str) -> bool:
+    """Whether the agent's reply to ``planning_prompt`` is the go-ahead."""
+
+    lines = answer.strip().splitlines()
+    return bool(lines) and lines[-1].strip().strip("`*. ") == GO_AHEAD
 
 
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")

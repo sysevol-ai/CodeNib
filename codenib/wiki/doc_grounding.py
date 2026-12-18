@@ -438,7 +438,9 @@ class _Files:
             if path and not path.startswith("/"):
                 normalized.add(path)
         self.files = frozenset(normalized)
-        dirs: set[str] = set()
+        # The top folder holds files too: a link to a missing top-level file
+        # is as broken as one into a subfolder.
+        dirs: set[str] = {"."} if self.files else set()
         by_name: Dict[str, List[str]] = {}
         for path in self.files:
             parts = path.split("/")

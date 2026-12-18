@@ -35,6 +35,7 @@ import {
   isAnswer,
   isDocPage,
   mergedNote,
+  GO_AHEAD,
   planWaits,
   taskInput,
   taskNeed,
@@ -61,8 +62,6 @@ interface Run {
 
 /** How much of a command's output goes with the next message. */
 const RUN_QUOTE_LINES = 40;
-
-const GO_AHEAD = "Go ahead: carry out the plan as you wrote it.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
@@ -1169,7 +1168,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 disabled={busy}
                 onClick={() =>
                   void act(
-                    () => call(repo, "POST", `${base}/messages`, { text: GO_AHEAD }),
+                    () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
                     `${agentName(task.agent)} is carrying out the plan`,
                   )
                 }

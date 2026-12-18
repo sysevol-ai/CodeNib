@@ -162,6 +162,7 @@ nav:
       - Thread context: threads.md
       - Parallel agents: work.md
       - Repository memory: memory.md
+      - Doc updates: doc-updates.md
       - Agent-ready CodeGraph: codegraph.md
       - Compare repository tools: comparison.md
       - Web UI: web_demo.md

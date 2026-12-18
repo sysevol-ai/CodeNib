@@ -11,7 +11,9 @@ import {
   Keyboard,
   ListTree,
   MessageCircleQuestion,
+  Maximize,
   PanelLeft,
+  PanelRight,
   Plus,
   SquarePen,
   UserRound,
@@ -28,7 +30,8 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
-import { askAgent } from "@/lib/agent";
+import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
+import { toggleFocus, toggleSidebar } from "@/lib/panes";
 import { agentName, taskNeed, taskTitle } from "@/lib/model";
 import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
@@ -208,7 +211,23 @@ export function CommandPalette() {
       title: "Show or hide the sidebar",
       icon: <PanelLeft />,
       keys: ["⌘", "\\"],
-      run: () => window.dispatchEvent(new Event("codenib:toggle-sidebar")),
+      run: toggleSidebar,
+    },
+    {
+      id: "task-pane",
+      title: "Show or hide the task pane",
+      words: "agent conversations right panel",
+      icon: <PanelRight />,
+      keys: ["⌥", "⌘", "\\"],
+      run: () => (isAgentOpen() ? closeAgent() : showAgent()),
+    },
+    {
+      id: "focus",
+      title: "Focus mode: hide both side panes",
+      words: "zen distraction free code only",
+      icon: <Maximize />,
+      keys: ["⇧", "⌘", "\\"],
+      run: () => toggleFocus(),
     },
     {
       id: "typewriter",

@@ -194,3 +194,58 @@ def test_a_commit_read_before_is_not_read_again(memory_repo, monkeypatch):
     )
     again = read_history(memory_repo.repo, known=first)
     assert [c.to_json() for c in again] == [c.to_json() for c in first]
+
+
+def _entry(key: str, symbols: set, text: str = ""):
+    from codenib.memory.index import SessionEntry
+    from codenib.memory.sessions import Turn
+    from codenib.memory.symbols import Anchors
+
+    files = {s.split("::")[0] for s in symbols}
+    return SessionEntry(
+        key,
+        f"/sessions/{key}.jsonl",
+        "2026-10-01",
+        "",
+        [Turn("user", text or key)],
+        Anchors(files, set(symbols)),
+    )
+
+
+def test_a_session_that_named_everything_does_not_outrank_one_about_the_code(
+    tmp_path,
+):
+    from codenib.memory.index import MemoryIndex
+    from codenib.memory.symbols import Anchors
+
+    asked = {"pay/retry.py::Retrier.run", "pay/retry.py::MAX_ATTEMPTS"}
+    # Typical sessions each name a few symbols of their own.
+    others = [
+        _entry(f"other{i}", {f"mod{i}/x.py::f{i}", f"mod{i}/x.py::g{i}"})
+        for i in range(6)
+    ]
+    focused = _entry("decision", asked | {"pay/retry.py::GaveUp"})
+    # A long session that touched the whole tree, these two symbols among them.
+    hub = _entry("hub", asked | {f"big{i}/y.py::h{i}" for i in range(400)})
+    index = MemoryIndex(tmp_path, [*others, hub, focused], [])
+    hits = index.recall_sessions("", Anchors({"pay/retry.py"}, asked))
+    assert [h.entry.id for h in hits] == ["decision"]
+    # Nor is it taken as the decision's follow-up for naming the same code.
+    assert index.related_sessions(hits) == []
+
+
+def test_a_follow_up_of_typical_size_is_still_found(tmp_path):
+    from codenib.memory.index import MemoryIndex
+    from codenib.memory.symbols import Anchors
+
+    asked = {"pay/retry.py::Retrier.run", "pay/retry.py::MAX_ATTEMPTS"}
+    others = [
+        _entry(f"other{i}", {f"mod{i}/x.py::f{i}", f"mod{i}/x.py::g{i}"})
+        for i in range(6)
+    ]
+    decision = _entry("decision", set(asked))
+    follow = _entry("followup", asked | {"pay/retry.py::GaveUp"})
+    index = MemoryIndex(tmp_path, [*others, decision, follow], [])
+    hits = index.recall_sessions("", Anchors({"pay/retry.py"}, asked), k=1)
+    related = {e.id for e in index.related_sessions(hits)}
+    assert {hits[0].entry.id} | related == {"decision", "followup"}

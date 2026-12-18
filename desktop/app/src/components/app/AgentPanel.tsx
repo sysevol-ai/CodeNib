@@ -1,19 +1,14 @@
-import { ArrowUp, ChevronDown, FileText, Maximize2, Plus, SlidersHorizontal, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Maximize2, SlidersHorizontal, Square, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, splitAbout, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
 import {
   agentName,
   fileThreadRoots,
+  GO_AHEAD,
   isAnswer,
-  recentThreads,
+  planWaits,
   takesMessages,
   taskInput,
   taskNeed,
@@ -25,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
+import { TaskList } from "./TaskList";
 import { Checks, StepList, useTaskEvents } from "./TaskPane";
 import { useComposerMenu } from "./ComposerMenu";
 import { PATH_TYPE } from "./RepoFiles";
@@ -186,6 +182,19 @@ export function AgentPanel({ repo }: { repo: string }) {
     setWaiting("");
     void send(waiting);
   }, [waiting, running, busy, task?.error, send]);
+  const carryOut = async () => {
+    setBusy(true);
+    setPending(GO_AHEAD.text);
+    try {
+      await call(repo, "POST", `${base}/messages`, GO_AHEAD);
+      await refreshNotes(repo);
+    } catch (e) {
+      setPending(null);
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const stop = () => {
     if (waiting) setText((t) => t || waiting);
     setWaiting("");
@@ -224,7 +233,6 @@ export function AgentPanel({ repo }: { repo: string }) {
     task && pending && !events.some((e) => e.kind === "you" && e.text === pending) && pending !== first?.text
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
       : events;
-  const recent = notes ? recentThreads(notes) : [];
   const files = task?.diff?.files?.length ?? 0;
   const onFile = screen?.file
     ? threadsOf(fileThreadRoots(annotations, screen.file, screen.at), annotations, notes?.tasks ?? [])
@@ -235,37 +243,24 @@ export function AgentPanel({ repo }: { repo: string }) {
   return (
     <aside className="agent-panel" aria-label="Agent" style={{ width }}>
       <Edge width={width} setWidth={setWidth} />
-      <header className="ag-head">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" className="ag-title" title="Other conversations">
-              {task && need && need !== "done" && <StatusMark status={need} />}
-              <span>{task ? taskTitle(task, annotations) : "New conversation"}</span>
-              <ChevronDown />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="ag-recent">
-            {recent.length === 0 && <DropdownMenuItem disabled>No conversations yet</DropdownMenuItem>}
-            {recent.slice(0, 14).map((t) => (
-              <DropdownMenuItem key={t.id} onSelect={() => talkTo(repo, t.id)}>
-                <StatusMark status={t.need} />
-                <span className="ag-recent-title">{t.title}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <IconButton label="New conversation" onClick={() => (talkTo(repo, null), box.current?.focus())}>
-          <Plus />
-        </IconButton>
-        {task && (
+      <TaskList
+        repo={repo}
+        current={talk}
+        onPick={(id) => talkTo(repo, id)}
+        onNew={() => (talkTo(repo, null), box.current?.focus())}
+        onClose={closeAgent}
+      />
+      {task && (
+        <header className="ag-head">
+          <span className="ag-title" title={taskTitle(task, annotations)}>
+            {need && need !== "done" && <StatusMark status={need} />}
+            <span>{taskTitle(task, annotations)}</span>
+          </span>
           <IconButton label="Open it whole" onClick={() => go({ kind: "task", repo, task: task.id })}>
             <Maximize2 />
           </IconButton>
-        )}
-        <IconButton label="Close" keys="⌘L" onClick={closeAgent}>
-          <X />
-        </IconButton>
-      </header>
+        </header>
+      )}
 
       {task ? (
         <div className="ag-log" onClick={openNamed}>
@@ -339,6 +334,13 @@ export function AgentPanel({ repo }: { repo: string }) {
         </button>
       )}
 
+      {task && planWaits(task) && !running && !busy && (
+        <button type="button" className="ag-diff" onClick={() => void carryOut()}>
+          <span>The plan waits for you</span>
+          <span className="ag-diff-go">Carry out the plan</span>
+        </button>
+      )}
+
       <form
         className="ag-box"
         onDragOver={(e) => {
@@ -391,8 +393,10 @@ export function AgentPanel({ repo }: { repo: string }) {
           placeholder={
             !ready
               ? "Starting CodeNib…"
-              : task
-                ? "Follow up · @ for files, / for commands"
+              : task && planWaits(task)
+                ? "Go ahead, or say what to change in the plan"
+                : task
+                  ? "Follow up · @ for files, / for commands"
                 : "Ask, or say what to change · @ for files, / for commands"
           }
           onChange={(e) => (setText(e.target.value), composer.track(e))}
