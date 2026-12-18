@@ -10,6 +10,8 @@ import os
 import re
 from typing import TYPE_CHECKING
 
+from .text_words import word_count
+
 if TYPE_CHECKING:
     from .source_fingerprint import RepositorySourceReader
 
@@ -88,23 +90,12 @@ _LINK_ONLY_LINE = re.compile(
 )
 
 
-# Chinese and Japanese put no spaces between words, so splitting on spaces
-# counted a whole Chinese paragraph as two or three words and skipped it.
-# Kana and Han ideographs, which are counted two to a word:
-_CJK_CHAR = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-# The same scripts with their punctuation, which a wrapped line joins without
-# a space.
+# Chinese and Japanese scripts with their punctuation, which a wrapped line
+# joins without a space.
 _CJK_TEXT = re.compile(
     r"[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
     r"\uff00-\uffef]"
 )
-
-
-def _word_count(text: str) -> int:
-    """Count words, taking every two Chinese or Japanese characters as one."""
-
-    cjk = len(_CJK_CHAR.findall(text))
-    return len(_CJK_CHAR.sub(" ", text).split()) + (cjk + 1) // 2
 
 
 def _plain_text(line: str) -> str:
@@ -119,7 +110,7 @@ def _descriptive_heading(line: str) -> str:
     heading = _plain_text(line.lstrip("#").strip())
     normalized = re.sub(r"[^a-z0-9]+", " ", heading.lower()).strip()
     if (
-        _word_count(heading) >= 4
+        word_count(heading) >= 4
         and normalized not in _README_SECTION_TITLES
         and not _README_SKIP.search(heading)
     ):
@@ -190,7 +181,7 @@ def readme_summary(text: str, limit: int = 160) -> str:
     for line in candidates:
         if (
             line.endswith((":", "："))
-            or _word_count(line) < 6
+            or word_count(line) < 6
             or _README_SKIP.search(line)
         ):
             continue

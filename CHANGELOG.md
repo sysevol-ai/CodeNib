@@ -127,6 +127,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   Japanese now opens with the README's first paragraph. Words were counted
   by spaces, so those paragraphs looked too short and a later line that
   happened to hold spaced-out numbers was shown instead.
+- Wiki pages written in Chinese or Japanese are no longer held back as
+  unreadable. The readability check counted words by spaces, so a Chinese
+  page read as a few dozen words: its code names looked too dense and a short
+  Overview looked empty. It now counts two Chinese or Japanese characters as
+  a word, as README summaries do, and ends a sentence at a full-width stop.
 
 ## [0.2.7] - 2026-11-25
 

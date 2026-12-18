@@ -186,6 +186,92 @@ def test_long_sentences_fail():
     assert "sentence_too_long" in report["readability_failures"]
 
 
+CHINESE_PAGE = """\
+借阅模块把读者的一次借书请求变成一条完整的借阅记录，供提醒和统计共同使用。[E1]
+
+## 到期日的计算
+
+`next_due` 每次只处理一本书，并在每一次续借时重新计算到期日和剩余次数。[E1]
+规则固定下来以后，同一份馆藏日历总能得到同一个到期日，测试因此可以直接比较结果。[E1]
+`close_loan` 在书归还或者登记遗失时结束记录，并把整条记录交给调用方。[E2]
+调用方只需要关心读者和图书的编号，不必了解节假日顺延的细节。[E2]
+"""
+
+
+def test_a_chinese_page_is_measured_in_words_not_spaces():
+    report = readability_report(CHINESE_PAGE)
+
+    # Splitting on spaces read this page as about a dozen words, so its two
+    # code spans looked like a page made of identifiers.
+    assert report["readability_failures"] == []
+    assert report["prose_words"] > 60
+    assert report["code_spans_per_100_words"] < 5
+
+
+def test_a_chinese_overview_with_real_prose_is_not_empty():
+    overview = (
+        "这个仓库管理一家社区图书馆的借书和还书，并在到期之前提醒读者。[E1]\n\n"
+        "## 从借出到归还\n\n"
+        "借书时先记录读者和图书的编号，随后按照馆藏日历算出应当归还的日期。[E1]"
+        "图书归还以后，统计模块根据借出的天数更新这本书的受欢迎程度。[E2]\n"
+    )
+
+    assert readability_report(overview, overview=True)["readability_failures"] == []
+
+
+def test_a_japanese_page_counts_kana_and_kanji():
+    page = (
+        "このモジュールは貸出の申し込みから返却日を計算します。[E1]\n\n"
+        "## 返却日\n\n"
+        "`next_due` は一回の呼び出しで一冊だけを扱い、休館日を避けて日付を決めます。[E1]"
+        "同じ休館日の表を使えば、いつでも同じ返却日が得られます。[E1]"
+        "`close_loan` は本が戻ったところで記録を閉じ、その内容を返します。[E2]"
+        "呼び出し側は利用者と本の番号だけを気にすればよく、計算の細部は知らなくてよいのです。[E2]\n"
+    )
+
+    report = readability_report(page)
+
+    assert report["readability_failures"] == []
+    assert report["code_spans_per_100_words"] < 10
+
+
+def test_full_width_stops_end_chinese_sentences():
+    sentence = "系统在每一次续借时都会重新检查这本书有没有其他读者预约，直到归还为止。"
+    page = (
+        "借阅模块负责把请求变成一条借阅记录。[E1]\n\n## 续借\n\n"
+        + sentence * 4
+        + "[E1]\n"
+    )
+
+    report = readability_report(page)
+
+    # One paragraph of four sentences is about 70 words; read as one sentence
+    # it would pass the 45-word sentence limit.
+    assert report["longest_sentence_words"] < 25
+    assert "sentence_too_long" not in report["readability_failures"]
+
+
+def test_marks_that_close_a_chinese_sentence_stay_with_it():
+    page = (
+        "`next_due` 真的会跳过节假日吗？！`next_due` 会回答：“已经跳过了。”"
+        "（`next_due` 见下文。）`next_due` 到此结束。\n"
+    )
+
+    # Each sentence holds code; a mark or quote split off would count as a
+    # sentence without any.
+    assert readability_report(page)["plain_sentence_ratio"] == 0.0
+
+
+def test_an_english_page_measures_as_before():
+    report = readability_report(PLAIN_PAGE)
+
+    assert report["prose_words"] == 55
+    assert report["code_spans_per_100_words"] == 1.8
+    assert report["code_led_sentence_ratio"] == 0.2
+    assert report["plain_sentence_ratio"] == 0.8
+    assert report["longest_sentence_words"] == 13
+
+
 def test_excerpts_tables_and_navigation_are_not_prose():
     fence = "```python\n" + "\n".join("`x`" for _ in range(50)) + "\n```"
     table = "| Capability | Code |\n|---|---|\n| One | `a` |"
