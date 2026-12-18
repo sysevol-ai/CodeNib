@@ -5,12 +5,15 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
 
+from codenib.web.static_export import _normalize_page
+from codenib.web.worktree import WorktreeFollower
 from codenib.wiki import carry_forward as module
 from codenib.wiki.agent_wiki import AgentWiki
 from codenib.wiki.carry_forward import (
@@ -21,6 +24,7 @@ from codenib.wiki.carry_forward import (
     parse_symbols,
     save_snapshot,
 )
+from codenib.wiki.evidence import EvidenceItem
 from codenib.wiki.sqlite_store import SQLiteWikiStore
 
 OUTLINE = {
@@ -247,8 +251,10 @@ def test_changed_files_keeps_non_ascii_names_unquoted(repo):
     assert changed_files(root, second, third) == {"src/café.py"}
 
 
-def _page_sym(page_id: str, file: str, symbol: Optional[str] = None) -> dict:
-    citation: dict[str, Any] = {"file": file, "start_line": 1, "end_line": 1}
+def _page_sym(
+    page_id: str, file: str, symbol: Optional[str] = None, line: int = 1
+) -> dict:
+    citation: dict[str, Any] = {"file": file, "start_line": line, "end_line": line}
     if symbol is not None:
         citation["symbol"] = symbol
     return {
@@ -494,9 +500,12 @@ def test_symbol_carry_forward_case_c_renamed_and_nonexistent_functions(tmp_path)
     store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
     old = _wiki(store, root, first)
     pages = {
-        "overview": _page_sym("overview", "src/service.py", symbol="ghost_func"),
+        # Line 5 stays put, so only the missing name rewrites the overview.
+        "overview": _page_sym(
+            "overview", "src/service.py", symbol="ghost_func", line=5
+        ),
         "core": _page_sym("core", "src/service.py", symbol="func_a"),
-        "auth": _page_sym("auth", "src/service.py", symbol="func_b"),
+        "auth": _page_sym("auth", "src/service.py", symbol="func_b", line=5),
     }
     _publish(old, pages)
     snapshot = tmp_path / "carry-forward.json"
@@ -590,3 +599,182 @@ def test_uncommitted_changes_name_the_pages_to_write_again(repo, tmp_path):
     assert result.rewritten == ["overview"]
     assert new.cached_page("overview") is None
 
+
+_SERVICE = "def func_a():\n    return 'a'\n\n\ndef func_b():\n    return 'b'\n"
+_SERVICE_EDITED = (
+    "def func_a():\n    return 'edited'\n\n\ndef func_b():\n    return 'b'\n"
+)
+
+
+def _commit(root: Path, message: str) -> str:
+    _git(root, "add", "-A")
+    identity = ("-c", "user.name=t", "-c", "user.email=t@x")
+    _git(root, *identity, "commit", "--no-verify", "-qm", message)
+    return _git(root, "rev-parse", "HEAD")
+
+
+def _service_repo(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    _git(tmp_path, "init", "-q", str(root))
+    (root / "src" / "service.py").write_text(_SERVICE)
+    (root / "src" / "b.py").write_text("# b.py\n")
+    return root, _commit(root, "one")
+
+
+def _page_citing(page_id: str, symbol: str, start: int, end: int) -> dict:
+    """A page citing one function the way AgentWiki records its citations."""
+
+    node_name = f"src/service.py:{symbol}()"
+    item = EvidenceItem(
+        "E1", "src/service.py", start, end, node_name, "function", "source"
+    )
+    page = _page(page_id)
+    page["citations"] = AgentWiki._citation_payload([item])
+    return page
+
+
+def _service_pages() -> dict:
+    return {
+        "overview": _page("overview", "src/b.py"),
+        "core": _page_citing("core", "func_a", 1, 2),
+        "auth": _page_citing("auth", "func_b", 5, 6),
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "commit"),
+    [
+        (_SERVICE_EDITED, False),
+        ("def func_b():\n    return 'b'\n", False),
+        ("def func_a(:\n", False),
+        (_SERVICE_EDITED, True),
+    ],
+    ids=["edit", "delete", "syntax-error", "commit"],
+)
+def test_local_wiki_rewrites_pages_that_cite_a_changed_file(
+    tmp_path, monkeypatch, source, commit
+):
+    """Drive the web app's working-tree follower, which names no commit."""
+
+    from codenib.web import app as webapp
+
+    root, first = _service_repo(tmp_path)
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    served = [_wiki(store, root, first)]
+    _publish(served[0], _service_pages())
+
+    def refresh(_repo_id):
+        fresh = _wiki(store, root, first)
+        fresh._bundle.manifest.source_fingerprint = "fp-edited-worktree"
+        served[0] = fresh
+
+    bundle = SimpleNamespace(entry=SimpleNamespace(repo_dir=str(root)))
+    registry = SimpleNamespace(
+        list_infos=lambda: [SimpleNamespace(id="demo")],
+        get=lambda _repo_id: bundle,
+        refresh=refresh,
+    )
+    config = SimpleNamespace(
+        reindex_argv=[sys.executable, "-c", "pass"],
+        data_dir=str(tmp_path),
+        wiki_agent=True,
+    )
+    monkeypatch.delenv(webapp.wiki_annotations.HOSTED_ENV, raising=False)
+    monkeypatch.setattr(webapp, "_wiki", lambda _repo_id: served[0])
+    monkeypatch.setattr(webapp.wiki_annotations, "set_worktree", lambda _f: None)
+    monkeypatch.setattr(WorktreeFollower, "start", lambda self: self)  # polled here
+    follower = webapp._start_worktree_follower(config, registry)
+
+    (root / "src" / "service.py").write_text(source)
+    if commit:
+        _commit(root, "two")
+    follower.step()  # waits for the tree to hold still
+    assert follower.step(), follower.status()
+
+    kept = [p for p in ("overview", "core", "auth") if served[0].cached_page(p)]
+    assert kept == ["overview"]
+
+
+def _published_excerpts(wiki: AgentWiki, page_id: str) -> list:
+    page = _normalize_page(wiki, wiki.cached_page(page_id), verify_citations=True)
+    return [citation["content"] for citation in page["citations"]]
+
+
+@pytest.mark.parametrize(
+    ("source", "reused"),
+    [
+        ("def helper():\n    return 0\n\n\n" + _SERVICE, ["overview"]),
+        ("\n\n\n" + _SERVICE, ["overview"]),
+        # Only blank lines go, so no symbol changes and func_b alone moves.
+        (
+            "def func_a():\n    return 'a'\ndef func_b():\n    return 'b'\n",
+            ["core", "overview"],
+        ),
+        (_SERVICE + "\n\ndef helper():\n    return 0\n", ["auth", "core", "overview"]),
+        (_SERVICE_EDITED, ["auth", "overview"]),
+    ],
+    ids=[
+        "function-added-above",
+        "blank-lines-added-above",
+        "file-shortened",
+        "function-appended-below",
+        "other-function-edited",
+    ],
+)
+def test_a_new_commit_keeps_pages_whose_cited_lines_stay_put(tmp_path, source, reused):
+    root, first = _service_repo(tmp_path)
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    old = _wiki(store, root, first)
+    _publish(old, _service_pages())
+    snapshot = tmp_path / "carry-forward.json"
+    save_snapshot(old, snapshot, first)
+    before = {name: _published_excerpts(old, name) for name in _service_pages()}
+
+    (root / "src" / "service.py").write_text(source)
+    second = _commit(root, "two")
+    new = _wiki(store, root, second)
+    result = carry_forward(new, snapshot, root, second)
+
+    assert sorted(result.reused) == reused
+    # The export accepts every carried page and publishes the same excerpts.
+    for name in result.reused:
+        assert _published_excerpts(new, name) == before[name]
+
+
+def test_a_diff_without_readable_hunks_proves_nothing_unchanged(tmp_path):
+    root, first = _service_repo(tmp_path)
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    old = _wiki(store, root, first)
+    _publish(old, _service_pages())
+    snapshot = tmp_path / "carry-forward.json"
+    save_snapshot(old, snapshot, first)
+    # Git succeeds, but colour codes hide every file header and hunk.
+    _git(root, "config", "color.diff", "always")
+
+    (root / "src" / "service.py").write_text(_SERVICE_EDITED)
+    second = _commit(root, "two")
+    result = carry_forward(_wiki(store, root, second), snapshot, root, second)
+
+    assert result.reused == ["overview"]
+
+
+def test_a_form_feed_does_not_shift_the_cited_lines(tmp_path):
+    """``str.splitlines`` breaks on a form feed; Git and the reader do not."""
+
+    root, _ = _service_repo(tmp_path)
+    service = root / "src" / "service.py"
+    service.write_text("\f\ndef func_a():\n    value = 1\n\n    return value\n")
+    first = _commit(root, "two")
+    store = SQLiteWikiStore(tmp_path / "wiki.sqlite3")
+    old = _wiki(store, root, first)
+    _publish(old, {"core": _page_citing("core", "func_a", 2, 5)})
+    snapshot = tmp_path / "carry-forward.json"
+    save_snapshot(old, snapshot, first)
+
+    service.write_text("\f\ndef func_a():\n    value = 1\n\n    return -value\n")
+    second = _commit(root, "three")
+    new = _wiki(store, root, second)
+    carry_forward(new, snapshot, root, second)
+
+    assert new.cached_page("core") is None

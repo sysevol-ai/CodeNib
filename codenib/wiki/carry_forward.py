@@ -83,6 +83,20 @@ class FileChangeStatus:
     module_changed: bool = False
     changed_symbols: set[str] = field(default_factory=set)
     existing_symbols: set[str] = field(default_factory=set)
+    old_lines: list[str] = field(default_factory=list)
+    new_lines: list[str] = field(default_factory=list)
+
+    def same_lines(self, start: Any, end: Any) -> bool:
+        """Whether a citation of lines ``start`` to ``end`` still reads the same."""
+
+        if not isinstance(start, int) or not isinstance(end, int):
+            return start is None and end is None  # it names no lines
+        cited = self.old_lines[start - 1 : end]
+        return (
+            1 <= start <= end
+            and len(cited) == end - start + 1
+            and cited == self.new_lines[start - 1 : end]
+        )
 
 
 def _prompt_versions() -> dict[str, str]:
@@ -339,7 +353,10 @@ def analyze_changed_files(
 
     all_hunks = parse_diff_hunks(diff_text)
     for f in modified_files:
-        if not f.endswith((".py", ".pyw", ".pyi")):
+        # No hunks means Git has not shown what changed: a commit is empty or
+        # unknown, the diff failed, or its output could not be read.
+        hunks = all_hunks.get(f)
+        if not hunks or not f.endswith((".py", ".pyw", ".pyi")):
             statuses[f] = FileChangeStatus(module_changed=True)
             continue
         old_source = git_show(repo, old, f)
@@ -353,11 +370,12 @@ def analyze_changed_files(
             statuses[f] = FileChangeStatus(module_changed=True)
             continue
 
-        hunks = all_hunks.get(f, [])
         changed_symbols: set[str] = set()
         module_changed = False
-        old_lines = old_source.splitlines()
-        new_lines = new_source.splitlines()
+        # Number lines on newlines alone, as Git and the source reader do;
+        # ``str.splitlines`` also breaks on form feeds.
+        old_lines = old_source.removesuffix("\n").split("\n")
+        new_lines = new_source.removesuffix("\n").split("\n")
 
         for h in hunks:
             if h.old_count > 0:
@@ -390,6 +408,8 @@ def analyze_changed_files(
             module_changed=module_changed,
             changed_symbols=changed_symbols,
             existing_symbols=existing_symbols,
+            old_lines=old_lines,
+            new_lines=new_lines,
         )
     return statuses
 
@@ -545,6 +565,14 @@ def carry_forward(
                     break
                 status = file_statuses.get(f)
                 if status is None or status.module_changed:
+                    can_carry = False
+                    break
+                # The page is copied as it is, so cited lines must not move.
+                if not all(
+                    status.same_lines(c.get("start_line"), c.get("end_line"))
+                    for c in (page or {}).get("citations") or []
+                    if f in page_files(c)
+                ):
                     can_carry = False
                     break
                 for sym in cited_syms:
