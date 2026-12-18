@@ -145,9 +145,31 @@ def stop_agent(cwd: Path | str) -> bool:
         return False
     process, stopped = live
     stopped.set()
-    if process.poll() is None:
-        process.kill()
+    _end(process)
     return True
+
+
+#: How long an agent asked to end may take to end its commands and itself.
+STOP_GRACE_SECONDS = 5.0
+
+
+def _end(process: "subprocess.Popen[str]") -> None:
+    """Ask an agent to end, and kill it if it has not after a moment.
+
+    Asked, it also ends the command it is running, which is in a process group
+    of its own; killed, it leaves that running.
+    """
+
+    def kill_left() -> None:
+        if process.poll() is None:
+            process.kill()
+
+    if process.poll() is not None:
+        return
+    process.terminate()
+    last = threading.Timer(STOP_GRACE_SECONDS, kill_left)
+    last.daemon = True
+    last.start()
 
 
 DEFAULT_TIMEOUT_SECONDS = 900.0
@@ -309,8 +331,8 @@ def _stream(
     """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
-    installed), ``"timeout"`` (killed after ``timeout`` seconds) or
-    ``"stopped"`` (killed by ``stop_agent``).
+    installed), ``"timeout"`` (ended after ``timeout`` seconds) or
+    ``"stopped"`` (ended by ``stop_agent``).
     """
 
     try:
@@ -335,7 +357,7 @@ def _stream(
 
     def kill() -> None:
         timed_out.set()
-        process.kill()
+        _end(process)
 
     errors: List[str] = []
 

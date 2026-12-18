@@ -87,6 +87,75 @@ def test_a_running_agent_stops_when_asked(tmp_path: Path):
     assert stop_agent(worktree) is False
 
 
+def _stopped_run(script: Path, worktree: Path, ready: Path) -> str:
+    """Run ``script`` as the agent, stop it once ``ready`` exists; its error."""
+
+    agent = CommandAgent([sys.executable, str(script)], timeout=120)
+    result = {}
+
+    def run() -> None:
+        result["run"] = agent.run(
+            "prompt",
+            cwd=worktree,
+            system="s",
+            schema=None,
+            edit=True,
+            log_dir=worktree.parent / "log",
+        )
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    until = time.monotonic() + 20
+    while not ready.exists() and time.monotonic() < until:
+        time.sleep(0.05)
+    assert ready.exists() and stop_agent(worktree)
+    thread.join(timeout=20)
+    assert not thread.is_alive()
+    return result["run"].error
+
+
+def test_a_stopped_agent_ends_the_command_it_runs(tmp_path: Path):
+    # Like Claude Code: its command has a process group of its own, so only
+    # the agent can end it, when it is asked to end rather than killed.
+    worktree, ready = tmp_path / "worktree", tmp_path / "ready"
+    worktree.mkdir()
+    ended = tmp_path / "ended"
+    script = tmp_path / "agent.py"
+    script.write_text(
+        "import signal, subprocess, sys, time\n"
+        "command = subprocess.Popen([sys.executable, '-c', 'import time; "
+        "time.sleep(60)'], start_new_session=True, stdout=subprocess.DEVNULL)\n"
+        "def end(*_):\n"
+        "    command.kill()\n"
+        f"    open({str(ended)!r}, 'w').close(); sys.exit(143)\n"
+        "signal.signal(signal.SIGTERM, end)\n"
+        f"open({str(ready)!r}, 'w').close()\n"
+        "time.sleep(60)\n"
+    )
+
+    assert _stopped_run(script, worktree, ready) == STOPPED
+    assert ended.exists()
+
+
+def test_an_agent_that_will_not_end_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr("codenib.annotations.agents.STOP_GRACE_SECONDS", 0.3)
+    worktree, ready = tmp_path / "worktree", tmp_path / "ready"
+    worktree.mkdir()
+    script = tmp_path / "agent.py"
+    script.write_text(
+        "import signal, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"open({str(ready)!r}, 'w').close()\n"
+        "time.sleep(60)\n"
+    )
+    started = time.monotonic()
+
+    assert _stopped_run(script, worktree, ready) == STOPPED
+    assert time.monotonic() - started < 20
+
+
 def test_a_change_gets_the_parallel_agent_hooks(monkeypatch: pytest.MonkeyPatch):
     import json
 
