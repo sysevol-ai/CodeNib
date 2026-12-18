@@ -12,8 +12,10 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``read``: the agent read a file (``path``) or searched (``text`` holds the
   query, ``path`` the file or folder searched, when it named one);
 - ``edit``: it changed or created a file (``path``);
-- ``run``: it ran a command (``command``);
-- ``text``: it said something on the way (``text``);
+- ``run``: it ran a command (``command``), or handed work to a subagent
+  (``command`` is ``subagent: <what for>``);
+- ``text``: it said something on the way (``text``), or wrote or updated its
+  to-do list (``text`` is the whole list as a Markdown checklist);
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
 - ``you``: the person sent this follow-up message (``text``);
@@ -41,6 +43,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from .model import utc_now
 
 EVENTS_FILE = "events.jsonl"
+#: The first line of a ``text`` event that is the agent's to-do list.
+PLAN_PREFIX = "To do:"
 EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
@@ -250,9 +254,76 @@ def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {"kind": "read", "path": str(data["path"]), "text": "list"}
     if name in ("Bash", "PowerShell") and data.get("command"):
         return {"kind": "run", "command": str(data["command"])}
+    if name in ("Agent", "Task") and (data.get("description") or data.get("prompt")):
+        what = str(data.get("description") or data.get("prompt") or "").strip()
+        return {"kind": "run", "command": f"subagent: {what.splitlines()[0][:200]}"}
     # StructuredOutput carries the final result, which the runner records;
-    # to-do lists and other bookkeeping tools are not shown.
+    # the to-do tools are turned into a checklist by ``ClaudeStream``.
     return None
+
+
+class _Plan:
+    """The agent's to-do list, from TodoWrite (the whole list each time) or
+    TaskCreate/TaskUpdate (one item at a time, numbered as created)."""
+
+    def __init__(self) -> None:
+        self.items: List[Dict[str, str]] = []
+
+    def take(self, name: str, data: Dict[str, Any]) -> bool:
+        """Apply one to-do tool call; True when the list changed."""
+
+        if name == "TodoWrite" and isinstance(data.get("todos"), list):
+            self.items = [
+                {
+                    "id": str(index + 1),
+                    "text": str(todo.get("content") or "").strip(),
+                    "status": str(todo.get("status") or "pending"),
+                }
+                for index, todo in enumerate(data["todos"])
+                if isinstance(todo, dict) and str(todo.get("content") or "").strip()
+            ]
+            return True
+        if name == "TaskCreate" and str(data.get("subject") or "").strip():
+            self.items.append(
+                {
+                    "id": str(len(self.items) + 1),
+                    "text": str(data["subject"]).strip(),
+                    "status": "pending",
+                }
+            )
+            return True
+        if name == "TaskUpdate":
+            wanted = str(data.get("taskId") or data.get("id") or "")
+            item = next((i for i in self.items if i["id"] == wanted), None)
+            if item is None:
+                return False
+            status = data.get("status")
+            if status == "deleted":
+                self.items = [i for i in self.items if i is not item]
+                return True
+            changed = False
+            if isinstance(status, str) and status != item["status"]:
+                item["status"], changed = status, True
+            if str(data.get("subject") or "").strip():
+                item["text"], changed = str(data["subject"]).strip(), True
+            return changed
+        return False
+
+    def checklist(self) -> str:
+        lines = [
+            (
+                f"- [x] {item['text']}"
+                if item["status"] == "completed"
+                # The item being worked on stands out, as in Claude Code.
+                else (
+                    f"- [ ] **{item['text']}**"
+                    if item["status"] == "in_progress"
+                    else f"- [ ] {item['text']}"
+                )
+            )
+            for item in self.items
+        ]
+        return PLAN_PREFIX + "\n" + "\n".join(lines) if lines else ""
 
 
 class ClaudeStream:
@@ -260,6 +331,7 @@ class ClaudeStream:
 
     def __init__(self) -> None:
         self.session = ""
+        self.plan = _Plan()
 
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(record, dict):
@@ -267,23 +339,34 @@ class ClaudeStream:
         session = record.get("session_id")
         if isinstance(session, str) and session:
             self.session = session
+        # A subagent's own steps come with the id of the call that started
+        # it; they are its business, the call itself is shown.
+        if record.get("parent_tool_use_id"):
+            return []
         if record.get("type") != "assistant":
             return []
         message = record.get("message") or {}
         content = message.get("content") if isinstance(message, dict) else None
         events: List[Dict[str, Any]] = []
+        planned = False
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "text" and str(block.get("text") or "").strip():
                 events.append({"kind": "text", "text": str(block["text"]).strip()})
             elif block.get("type") == "tool_use":
+                name = str(block.get("name") or "")
                 data = block.get("input")
-                event = _claude_tool(
-                    str(block.get("name") or ""), data if isinstance(data, dict) else {}
-                )
+                data = data if isinstance(data, dict) else {}
+                if self.plan.take(name, data):
+                    planned = True
+                    continue
+                event = _claude_tool(name, data)
                 if event:
                     events.append(event)
+        if planned and self.plan.checklist():
+            # One list for all the to-do calls of a message.
+            events.append({"kind": "text", "text": self.plan.checklist()})
         return events
 
 

@@ -49,7 +49,7 @@ from . import context
 from .agents import NEW_SESSION, STOPPED, Agent, AgentRun, add_usage, stop_agent
 from .checks import run_checks, test_hint
 from .commands import is_command
-from .events import EVENTS_FILE, EventLog, OnEvent, relativize
+from .events import EVENTS_FILE, PLAN_PREFIX, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
@@ -58,6 +58,7 @@ from .prompt import (
     SYSTEM_PROMPT,
     PageLookup,
     build_prompt,
+    checks_failed_prompt,
     follow_up_prompt,
     planning_prompt,
     says_go,
@@ -70,6 +71,9 @@ log = logging.getLogger(__name__)
 #: citations reach them: ``[{"id", "title", "files"}]``.
 PagesCiting = Callable[[Dict[str, List[Tuple[int, int]]]], List[Dict[str, Any]]]
 DISPATCHABLE = ("draft", "failed", "rejected")
+#: How many times a change whose tests fail is sent back to its agent;
+#: ``CODENIB_TASK_FIX_ROUNDS`` sets it (0: never).
+FIX_ROUNDS = 1
 #: How ``accept`` finishes a change; ``apply`` is the default.
 ACCEPT_MODES = ("apply", "merge", "pull_request", "parent")
 WORKTREES_ENV = "CODENIB_TASK_WORKTREES"
@@ -356,6 +360,17 @@ def own_worktree(repo: Path, task: Task) -> Optional[Path]:
 def _branch_exists(repo: Path, branch: str) -> bool:
     found = _git_run(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")
     return found.returncode == 0
+
+
+def _edited_since(worktree: Path, tree: str) -> bool:
+    """Whether the checkout's files differ from ``tree`` (``_snapshot_tree``);
+    False when that is not known."""
+
+    try:
+        return bool(tree) and _snapshot_tree(worktree) != tree
+    except AnnotationError:
+        log.exception("could not tell what the last turn changed in %s", worktree)
+        return False
 
 
 def _has_changes(worktree: Path, base: str) -> bool:
@@ -804,6 +819,12 @@ def _describe(event: Dict[str, Any], label: str) -> str:
     return ""
 
 
+def _is_plan(event: Dict[str, Any]) -> bool:
+    return event.get("kind") == "text" and str(event.get("text") or "").startswith(
+        PLAN_PREFIX
+    )
+
+
 class _Emitter:
     """Appends each event to the log and keeps ``progress`` on the latest one.
 
@@ -853,6 +874,10 @@ class _Emitter:
                 == str(event.get("text") or "").strip()
             ):
                 self.held = None
+        if _is_plan(event) and self.held is not None and _is_plan(self.held):
+            # Back-to-back updates of the to-do list (one per item created
+            # or ticked) show as the latest list only.
+            self.held = None
         self.flush()
         if event.get("kind") == "text":
             self.held = event
@@ -1079,8 +1104,27 @@ def run_task(
             if not pending or run.error == STOPPED:
                 # A run the person stopped is not tried again.
                 break
+        fixes: List[str] = []
+        fix_error = ""
         if keep and last_error != STOPPED and _has_changes(worktree, base):
-            _checks(tasks, task.id, worktree, repo, base)
+            fixed = _check_and_fix(
+                tasks,
+                task.id,
+                worktree,
+                repo,
+                base,
+                agent=agent,
+                session=session,
+                emit=emit,
+                label=label,
+                fix=not command,
+            )
+            usage = add_usage(usage, fixed["usage"])
+            fixes = fixed["notes"]
+            fix_error = fixed["error"]
+            if fixed["session"] and fixed["session"] != session:
+                session = fixed["session"]
+                tasks.update(task.id, session=session)
         tasks.update(task.id, usage=usage, progress="Writing results back")
 
         diff: Dict[str, Any] = {}
@@ -1111,7 +1155,7 @@ def run_task(
             )
             reply = store.create(
                 kind="answer" if answers else "summary",
-                text=str(result["answer"]).strip(),
+                text=_with_fix(str(result["answer"]).strip(), answers, fixes),
                 on=annotation.on,
                 author="agent",
                 status="open",
@@ -1153,7 +1197,7 @@ def run_task(
             )
             written.append(note.id)
 
-        if last_error == STOPPED and diff:
+        if STOPPED in (last_error, fix_error) and diff:
             # Stopped part way: what it changed is there to review or go on with.
             status, error = "needs_review", STOPPED
         elif not results:
@@ -1162,7 +1206,7 @@ def run_task(
         else:
             status = "needs_review" if diff else "done"
             error = (
-                ""
+                fix_error
                 if not pending
                 else (f"no result for {len(pending)} of {len(inputs)} annotations")
             )
@@ -1353,6 +1397,100 @@ def start_follow_up(
         )
 
 
+def _with_fix(answer: str, answers: bool, fixes: List[str]) -> str:
+    """A change's summary, with what its agent did about failing tests: that
+    belongs with the change it reports on (not with an answer)."""
+
+    if fixes and not answers:
+        return answer + "\n\n**After CodeNib's test run:** " + fixes[-1]
+    return answer
+
+
+def _fix_rounds() -> int:
+    value = os.environ.get("CODENIB_TASK_FIX_ROUNDS", "").strip()
+    try:
+        return max(0, int(value)) if value else FIX_ROUNDS
+    except ValueError:
+        return FIX_ROUNDS
+
+
+def _check_and_fix(
+    tasks: TaskStore,
+    task_id: str,
+    worktree: Path,
+    repo: Path,
+    base: str,
+    *,
+    agent: Agent,
+    session: Optional[str],
+    emit: Optional[_Emitter],
+    label: str,
+    fix: bool = True,
+) -> Dict[str, Any]:
+    """Run the change's tests; while they fail, resume its agent's session
+    with the failure, up to ``_fix_rounds()`` times, and run them again.
+
+    Only a change whose agent kept a session can be sent back, and only
+    after a turn that asked for work (``fix``), not a slash command. Returns
+    ``{"usage", "session", "notes", "error"}``: what the fix rounds cost, the
+    session they left, what the agent said in each, and why the last one
+    failed, if it did. A round the person stopped runs no more tests.
+    """
+
+    usage: Dict[str, Any] = {}
+    notes: List[str] = []
+    error = ""
+    _checks(tasks, task_id, worktree, repo, base)
+    for _ in range(_fix_rounds() if fix else 0):
+        checks = tasks.get(task_id).checks or {}
+        if (
+            checks.get("status") not in ("failed", "timeout")
+            or not session
+            or session.startswith(NEW_SESSION)
+            or not _takes_sessions(agent)
+        ):
+            break
+        said = (
+            f"CodeNib ran `{checks.get('command') or 'the tests'}` and it failed "
+            f"({checks.get('summary') or 'see the output'}); {label} is fixing it"
+        )
+        tasks.update(task_id, progress=said)
+        if emit is not None:
+            try:
+                emit({"kind": "text", "text": said})
+                emit.flush()
+            except Exception:  # noqa: BLE001 - the log is a view
+                log.exception("could not record the fix round")
+        run = _run_agent(
+            agent,
+            checks_failed_prompt(checks),
+            session=session,
+            on_event=emit,
+            cwd=worktree,
+            system=SYSTEM_PROMPT,
+            schema=None,
+            edit=True,
+            log_dir=tasks.run_dir(task_id),
+        )
+        _record_end(emit, run)
+        usage = add_usage(usage, run.usage)
+        session = run.session or session
+        if run.text.strip() and not run.error:
+            notes.append(run.text.strip())
+        error = run.error or ""
+        if error == STOPPED:
+            break
+        _checks(tasks, task_id, worktree, repo, base)
+        if error:
+            break
+    return {
+        "usage": usage,
+        "session": session or "",
+        "notes": notes,
+        "error": error,
+    }
+
+
 def _checks(
     tasks: TaskStore, task_id: str, worktree: Path, repo: Path, base: str = ""
 ) -> None:
@@ -1445,8 +1583,9 @@ def follow_up(
             task = tasks.update(
                 task.id, approved=True, progress=f"{label} is carrying out the plan"
             )
+            agent = worker(task)
             run = turn(
-                worker(task),
+                agent,
                 follow_up_prompt(text, go=True) + more + hint,
                 judged.session or task.session,
             )
@@ -1454,7 +1593,25 @@ def follow_up(
             run.session = run.session or judged.session
         _record_end(emit, run)
         if run.error != STOPPED and _has_changes(worktree, base):
-            _checks(tasks, task.id, worktree, repo, base)
+            # Only a turn that changed files is sent back to its tests: an
+            # answer about a change whose tests fail must edit nothing.
+            edited = _edited_since(worktree, turn_from)
+            fixed = _check_and_fix(
+                tasks,
+                task.id,
+                worktree,
+                repo,
+                base,
+                agent=agent,
+                session=run.session or task.session,
+                emit=emit,
+                label=label,
+                fix=edited and not command and not task.planning,
+            )
+            run.usage = add_usage(run.usage, fixed["usage"])
+            run.error = run.error or fixed["error"]
+            if fixed["session"]:
+                run.session = fixed["session"]
         tasks.update(task.id, progress="Looking at the change")
         found = _diff(worktree, base)
         diff: Dict[str, Any] = {}

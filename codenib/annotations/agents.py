@@ -48,8 +48,11 @@ log = logging.getLogger(__name__)
 
 READ_TOOLS = "Read,Grep,Glob"
 EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
-#: A change in the person's own worktree may also run commands.
-CODE_TOOLS = EDIT_TOOLS + ",Bash"
+#: A change in the person's own worktree may also run commands, hand work to
+#: subagents and keep a to-do list, as in the person's own Claude Code.
+CODE_TOOLS = (
+    EDIT_TOOLS + ",Bash,Agent,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TodoWrite"
+)
 #: The error of a run the person stopped.
 STOPPED = "stopped by you"
 
@@ -62,6 +65,25 @@ def task_shell() -> bool:
     """Whether a change's agent may run commands in its worktree."""
 
     return _flag("CODENIB_TASK_SHELL", "1") not in ("0", "false", "no", "off")
+
+
+def _change_env(env: Dict[str, str]) -> None:
+    for name, value in _QUIET_ENV.items():
+        if name == "PYTEST_ADDOPTS" and env.get(name):
+            value = f"{env[name]} {value}"
+        env[name] = value
+
+
+def _timeouts() -> Tuple[float, float]:
+    """``(question, change)`` timeouts; ``CODENIB_TASK_TIMEOUT_SECONDS`` sets
+    the change's."""
+
+    value = os.environ.get("CODENIB_TASK_TIMEOUT_SECONDS", "").strip()
+    try:
+        change = float(value) if value else CHANGE_TIMEOUT_SECONDS
+    except ValueError:
+        change = CHANGE_TIMEOUT_SECONDS
+    return DEFAULT_TIMEOUT_SECONDS, max(change, 60.0)
 
 
 #: Added to the instructions of a change's first turn in plan-first mode.
@@ -172,7 +194,12 @@ def _end(process: "subprocess.Popen[str]") -> None:
     last.start()
 
 
+#: A question; a change may take much longer: it plans, edits and runs tests.
 DEFAULT_TIMEOUT_SECONDS = 900.0
+CHANGE_TIMEOUT_SECONDS = 3600.0
+#: What the agent's own test runs must not leave in the worktree, where the
+#: change is committed from.
+_QUIET_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
 _SECRET_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")
 
 
@@ -443,10 +470,30 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
     return ["--session-id", fresh], fresh
 
 
+def _recall_plan(
+    stream: ClaudeStream, log_dir: Path, session: str, attempt: int
+) -> None:
+    """Give ``stream`` the to-do list that ``session`` left in earlier runs.
+
+    The agent keeps its list, and the numbers of its items, when its session is
+    resumed; each run's output is kept here, so the list is read from there.
+    """
+
+    for earlier in range(1, attempt):
+        try:
+            text = (log_dir / f"output-{earlier}.jsonl").read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        for record in parse_lines(text.splitlines()):
+            if record.get("session_id") == session:
+                stream(record)
+
+
 class _ProcessAgent:
     name = "agent"
     label = "The agent"
     timeout: float = DEFAULT_TIMEOUT_SECONDS
+    change_timeout: float = CHANGE_TIMEOUT_SECONDS
     #: Whether the command line takes Claude Code's session flags.
     session_flags = True
 
@@ -481,21 +528,27 @@ class _ProcessAgent:
 
         attempt = _write_prompt(log_dir, system, prompt)
         flags, session_id = _session_flags(session)
+        resumes = bool(session) and not session.startswith(NEW_SESSION)
         argv = self._argv(system=system, schema=schema, edit=edit)
         if self.session_flags:
             argv += flags
         env = agent_env()
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
+        if edit:
+            _change_env(env)
         env.update(
             self._extra_env(
                 system=system,
                 schema=schema,
                 session=session_id,
-                resume=bool(session) and not session.startswith(NEW_SESSION),
+                resume=resumes,
             )
         )
         stream = ClaudeStream()
+        if resumes:
+            _recall_plan(stream, log_dir, session_id, attempt)
         seen = [False]
+        timeout = self.change_timeout if edit else self.timeout
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
@@ -509,7 +562,7 @@ class _ProcessAgent:
             prompt=prompt,
             cwd=cwd,
             env=env,
-            timeout=self.timeout,
+            timeout=timeout,
             on_line=on_line,
         )
         if failure == "missing":
@@ -525,7 +578,7 @@ class _ProcessAgent:
         if failure == "timeout":
             return AgentRun(
                 None,
-                error=f"the agent ran longer than {int(self.timeout)} s",
+                error=f"the agent ran longer than {int(timeout)} s",
                 session=kept,
             )
         run = parse_claude_stream(stdout)
@@ -558,6 +611,7 @@ class ClaudeCode(_ProcessAgent):
         plan: bool = False,
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        change_timeout: float = CHANGE_TIMEOUT_SECONDS,
     ):
         self.executable = executable
         self.model = model
@@ -565,6 +619,7 @@ class ClaudeCode(_ProcessAgent):
         self.plan = plan
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
+        self.change_timeout = change_timeout
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
@@ -621,11 +676,13 @@ class CommandAgent(_ProcessAgent):
         *,
         name: str = "command",
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        change_timeout: Optional[float] = None,
     ):
         self.command = list(argv)
         self.name = name
         self.label = name
         self.timeout = timeout
+        self.change_timeout = timeout if change_timeout is None else change_timeout
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
@@ -669,11 +726,13 @@ class Codex:
         effort: Optional[str] = None,
         plan: bool = False,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        change_timeout: float = CHANGE_TIMEOUT_SECONDS,
     ):
         self.model = model
         self.effort = effort
         self.plan = plan
         self.timeout = timeout
+        self.change_timeout = change_timeout
 
     def run(
         self,
@@ -705,8 +764,11 @@ class Codex:
             session = ""
         command = executable()
         sandbox = "workspace-write" if edit else "read-only"
+        timeout = self.change_timeout if edit else self.timeout
         env = agent_env()
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
+        if edit:
+            _change_env(env)
         stream = CodexStream()
 
         def on_line(line: str) -> None:
@@ -770,7 +832,7 @@ class Codex:
                 prompt=text_in,
                 cwd=cwd,
                 env=env,
-                timeout=self.timeout,
+                timeout=timeout,
                 on_line=on_line,
             )
             text = last.read_text(encoding="utf-8").strip() if last.is_file() else ""
@@ -787,7 +849,7 @@ class Codex:
         if failure == "timeout":
             return AgentRun(
                 None,
-                error=f"Codex did not answer within {int(self.timeout)} s",
+                error=f"Codex did not answer within {int(timeout)} s",
                 session=kept,
             )
         structured = None
@@ -913,16 +975,21 @@ def agent_for(
     if command:
         import shlex
 
-        return CommandAgent(shlex.split(command), name="command")
+        return CommandAgent(
+            shlex.split(command), name="command", change_timeout=_timeouts()[1]
+        )
     if model and not MODEL_NAME.match(model):
         raise ValueError(f"not a model name: {model!r}")
     if effort and effort not in EFFORTS.get(name, ()):
         raise ValueError(f"{name} takes no effort {effort!r}")
+    question_timeout, change_timeout = _timeouts()
     if name == "codex":
         return Codex(
             model=model or os.environ.get("CODENIB_TASK_CODEX_MODEL") or None,
             effort=effort or None,
             plan=plan,
+            timeout=question_timeout,
+            change_timeout=change_timeout,
         )
     model = model or os.environ.get("CODENIB_TASK_MODEL") or ""
     if name != "claude-code":
@@ -934,4 +1001,6 @@ def agent_for(
         effort=effort or None,
         plan=plan,
         max_budget_usd=float(budget) if budget else None,
+        timeout=question_timeout,
+        change_timeout=change_timeout,
     )

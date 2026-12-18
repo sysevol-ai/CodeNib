@@ -80,6 +80,15 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- A change whose tests fail is sent back to its agent once: CodeNib resumes
+  the agent's session with the failing command and the end of its output,
+  then runs the tests again, and the review shows what the agent did about
+  it. `CODENIB_TASK_FIX_ROUNDS` sets how many rounds (0 turns it off).
+- A change shows the agent's to-do list as a checklist that ticks as it
+  works, and each subagent it starts as one step. A change may take up to an
+  hour (`CODENIB_TASK_TIMEOUT_SECONDS`); a question still stops at 15
+  minutes. The agent's own test runs leave no bytecode or pytest cache in
+  the change.
 - The Wiki, the Wikis it publishes and the documentation site are dark only.
   The theme button is gone, and a light theme chosen before no longer applies.
 - The Mac app is dark only; *Toggle Light/Dark* is gone.

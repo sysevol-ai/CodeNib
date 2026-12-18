@@ -318,7 +318,8 @@ def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
     line = " ".join(shlex.quote(a) for a in argv)
     return (
         "\n\nThe repository's tests run in this worktree with the command below; "
-        "CodeNib runs it when you finish and shows the result beside your change. "
+        "CodeNib runs it when you finish and shows the result beside your change; "
+        "if it fails, you get its output to fix. "
         "Run it (or a narrower selection of it) to check your work:\n\n"
         f"    {env + ' ' if env else ''}{line}\n"
     )
