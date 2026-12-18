@@ -434,3 +434,35 @@ def test_skill_package_declares_vector_as_optional():
     requirements = {req.index_type: req for req in metadata.index_requirements}
     assert requirements["bm25"].required is True
     assert requirements["vector"].required is False
+
+
+def test_batch_occurrences_keep_per_symbol_rankings_and_provider_fallback():
+    from codenib.agent.skills.repository_search.executor import create_executor
+
+    calls = []
+
+    class Single:
+        def search(self, **kwargs):
+            return []
+
+        def search_identifier_occurrences(self, symbol, **options):
+            calls.append((symbol, options))
+            return [_node(symbol, "src/impl.py")]
+
+    class Batch(Single):
+        def search_identifier_occurrences_batch(self, symbols, **options):
+            calls.append((symbols, options))
+            return [[_node(symbol, "src/impl.py")] for symbol in symbols]
+
+    def run(provider):
+        execute = create_executor(
+            ComposerContexts(retrieve=RetrieveContext(bm25=provider))
+        )
+        return execute("Where are load_data and save_data used?")
+
+    reference = run(Single())
+    assert [symbol for symbol, _ in calls] == ["load_data", "save_data"]
+    options = calls[0][1]
+    calls.clear()
+    assert run(Batch()) == reference
+    assert calls == [(["load_data", "save_data"], options)]

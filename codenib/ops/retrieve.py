@@ -181,7 +181,9 @@ def _merge_rankings(
 
     normalized_fusion = _normalize_fusion(fusion)
 
-    accumulator: Dict[Tuple[Any, ...], QueriedNode] = {}
+    # Keep first-seen identities and all votes. Copy only the selected
+    # nodes, after stable sorting and the requested cutoff.
+    accumulator: Dict[Tuple[Any, ...], tuple[QueriedNode, float, Optional[str]]] = {}
 
     for weight, results in zip(weights, branches, strict=True):
         for rank, item in enumerate(results, start=1):
@@ -194,23 +196,21 @@ def _merge_rankings(
                 rrf_k=rrf_k,
             )
 
-            if key not in accumulator:
-                accumulator[key] = _with_score(item, weighted)
+            previous = accumulator.get(key)
+            if previous is None:
+                accumulator[key] = (item, weighted, item.content)
             else:
-                existing = accumulator[key]
-                new_score = existing.score + weighted
-                content = existing.content or item.content
-                accumulator[key] = _with_score(existing, new_score, content)
+                first, score, content = previous
+                # None means no override in _with_score. An explicit empty
+                # excerpt must survive a later hit with no excerpt at all.
+                if not content and item.content is not None:
+                    content = item.content
+                accumulator[key] = (first, score + weighted, content)
 
-    merged = sorted(
-        accumulator.values(),
-        key=lambda node: node.score,
-        reverse=True,
-    )
-
+    merged = sorted(accumulator.values(), key=lambda row: row[1], reverse=True)
     if top_k is not None:
         merged = merged[:top_k]
-    return merged
+    return [_with_score(item, score, content) for item, score, content in merged]
 
 
 def queried_node_key(item: QueriedNode) -> Tuple[Any, ...]:

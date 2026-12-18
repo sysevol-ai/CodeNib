@@ -168,3 +168,31 @@ def test_file_key_does_not_treat_a_symbol_prefix_as_a_file():
     node = QueriedNode(node_name="method", node_id="Type:method")
 
     assert queried_file_key(node)[0] == "node"
+
+
+def test_merge_copies_only_returned_nodes_and_keeps_repeat_votes(monkeypatch):
+    import codenib.ops.retrieve as retrieve
+
+    original = retrieve._with_score
+    copied = []
+
+    def counted(node, *args):
+        copied.append(node.node_id)
+        return original(node, *args)
+
+    monkeypatch.setattr(retrieve, "_with_score", counted)
+    first = QueriedNode(node_id="a", node_name="first", score=1)
+    later = QueriedNode(node_id="a", node_name="later", score=2, content="code")
+    other = QueriedNode(node_id="b", score=4)
+    result = merge_hybrid([[first, later, other], [later]], top_k=1)
+    assert copied == ["a"]
+    assert result[0].score == 5
+    assert result[0].node_name == "first"
+    assert result[0].content == "code"
+    assert first.content is None and first.score == 1
+    assert later.score == 2
+
+
+def test_merge_keeps_explicit_empty_content_when_later_hit_has_none():
+    nodes = [QueriedNode(node_id="a", content=value) for value in (None, "", None)]
+    assert merge_hybrid([nodes])[0].content == ""
