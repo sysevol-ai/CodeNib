@@ -106,6 +106,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   agent was running, such as a test run, instead of leaving it to finish.
 - A file's history in the Mac app lists the commits that changed it however
   old they are; it looked only at the newest 200 commits of the repository.
+- With *Plan first* in the Mac app, a message about the plan no longer lets the
+  agent start editing by itself. The agent first decides, with read-only
+  tools, whether the message tells it to start or asks for a different plan.
+  *Carry out the plan* starts at once, and is now in the side panel too.
 - The graph of a repository in several languages keeps the positions each
   language's index recorded, so going to a definition is exact there too.
 - A Python graph no longer takes a read of a module global, from another

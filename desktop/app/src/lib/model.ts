@@ -156,8 +156,10 @@ export interface Task {
   model?: string;
   /** How hard it thinks, as the agent takes it; absent for its default. */
   effort?: string;
-  /** "plan": its first turn only planned; it edits once told to. */
+  /** "plan": it only plans, and edits once told to go ahead. */
   mode?: string;
+  /** It was told to carry out its plan. */
+  approved?: boolean;
   inputs: string[];
   kind: "question" | "change";
   status: "queued" | "running" | "needs_review" | "done" | "rejected" | "failed";
@@ -443,9 +445,17 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
 /** A plan-first change whose plan is written and waits for a go-ahead. */
 export function planWaits(task: Task): boolean {
   return (
-    task.kind === "change" && task.mode === "plan" && task.status === "done" && !!task.worktree && !task.diff?.files?.length
+    task.kind === "change" &&
+    task.mode === "plan" &&
+    !task.approved &&
+    task.status === "done" &&
+    !!task.worktree &&
+    !task.diff?.files?.length
   );
 }
+
+/** What *Carry out the plan* sends: a go-ahead the agent need not judge. */
+export const GO_AHEAD = { text: "Go ahead: carry out the plan as you wrote it.", go: true };
 
 /** Whether the person left it to the agent to see if code must change. */
 function wasRequest(task: Task, annotations: Annotation[]): boolean {

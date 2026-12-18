@@ -59,6 +59,8 @@ from .prompt import (
     PageLookup,
     build_prompt,
     follow_up_prompt,
+    planning_prompt,
+    says_go,
 )
 from .tasks import Task, TaskStore
 
@@ -831,6 +833,13 @@ class _Emitter:
             text=event.get("text"),
         )
 
+    def drop(self, text: str) -> None:
+        """Forget the held words if they are these: not meant for the person."""
+
+        held = self.held
+        if held is not None and str(held.get("text") or "").strip() == text.strip():
+            self.held = None
+
     def flush(self) -> None:
         held, self.held = self.held, None
         if held is not None:
@@ -1299,11 +1308,13 @@ def start_follow_up(
     *,
     state: Optional[Path] = None,
     shared: bool = False,
+    go: bool = False,
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
     Only a local change whose worktree is still there, whose agent saved a
     session, and that is not running takes a message. Run ``follow_up`` next.
+    ``go``: the person told the agent to carry out its plan.
     """
 
     if shared:
@@ -1333,7 +1344,13 @@ def start_follow_up(
                 "part of this change is already applied; finish its review first"
             )
         EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
-        return tasks.update(task.id, status="running", progress="Starting", error="")
+        return tasks.update(
+            task.id,
+            status="running",
+            progress="Starting",
+            error="",
+            approved=task.approved or go,
+        )
 
 
 def _checks(
@@ -1359,11 +1376,16 @@ def follow_up(
     agent: Agent,
     pages_citing: Optional[PagesCiting] = None,
     state: Optional[Path] = None,
+    worker: Optional[Callable[[Task], Agent]] = None,
 ) -> Task:
     """Continue the change's agent session in its worktree with a message.
 
     The change is then diffed against its base again; it waits for review if
     it changes anything. Never raises for a failure of the agent.
+
+    While a plan waits for a go-ahead, ``agent`` can only read, and decides
+    whether the message is one. If it is, ``worker`` makes the agent that
+    carries the plan out, in the same session; without it, no message is.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -1392,20 +1414,44 @@ def follow_up(
         given = context.for_message(repo, worktree, text)
         _say_given(emit, given)
         more = f"\n\n{given.text}" if given.text else ""
-        prompt = follow_up_prompt(text) + more + test_hint(worktree, repo, run_dir)
-        if _runs_commands(agent) and is_command(text):
-            prompt = text.strip()
-        run = _run_agent(
-            agent,
-            prompt,
-            session=task.session,
-            on_event=emit,
-            cwd=worktree,
-            system=SYSTEM_PROMPT,
-            schema=None,
-            edit=True,
-            log_dir=run_dir,
-        )
+        hint = test_hint(worktree, repo, run_dir)
+
+        def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
+            return _run_agent(
+                agent,
+                prompt,
+                session=session,
+                on_event=emit,
+                cwd=worktree,
+                system=SYSTEM_PROMPT,
+                schema=None,
+                edit=True,
+                log_dir=run_dir,
+            )
+
+        command = _runs_commands(agent) and is_command(text)
+        if command:
+            run = turn(agent, text.strip(), task.session)
+        elif task.planning:
+            prompt = planning_prompt(text, may_go=worker is not None) + more
+            run = turn(agent, prompt, task.session)
+        else:
+            run = turn(agent, follow_up_prompt(text) + more + hint, task.session)
+        if task.planning and not command and says_go(run.text) and not run.error:
+            emit.drop(run.text)
+            if worker is None:
+                raise AnnotationError("the plan still waits for your go-ahead")
+            judged = run
+            task = tasks.update(
+                task.id, approved=True, progress=f"{label} is carrying out the plan"
+            )
+            run = turn(
+                worker(task),
+                follow_up_prompt(text, go=True) + more + hint,
+                judged.session or task.session,
+            )
+            run.usage = add_usage(judged.usage, run.usage)
+            run.session = run.session or judged.session
         _record_end(emit, run)
         if run.error != STOPPED and _has_changes(worktree, base):
             _checks(tasks, task.id, worktree, repo, base)

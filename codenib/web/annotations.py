@@ -40,7 +40,7 @@ import shlex
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
 
@@ -79,6 +79,7 @@ from ..annotations.runner import (
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
+from ..annotations.tasks import Task
 from ..wiki.repo_docs import is_doc_id
 from .tokens import TOKEN_ENV
 
@@ -299,7 +300,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 _launch(
                     space,
                     task.id,
-                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
+                    _agent_of(task),
                 )
                 continue
             except Exception:  # noqa: BLE001 - fall through to interrupted
@@ -312,7 +313,7 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                 _start(
                     space,
                     task.id,
-                    agent_for(task.agent, task.model, task.effort, plan=_plans(task)),
+                    _agent_of(task),
                     message=RESUME_MESSAGE,
                 )
                 continue
@@ -687,6 +688,8 @@ def _start(
                     agent=agent,
                     pages_citing=_pages_citing(repo_id),
                     state=space.state,
+                    # A restart's own words never tell an agent to start.
+                    worker=None if message == RESUME_MESSAGE else _agent_of,
                 )
                 return
             run_task(
@@ -810,13 +813,7 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
                 _hosted_runs.append(time.monotonic())
             _start(space, task.id, agent)
         else:
-            _launch(
-                space,
-                task.id,
-                agent_for(
-                    body.agent, body.model, body.effort, plan=task.mode == "plan"
-                ),
-            )
+            _launch(space, task.id, _agent_of(task))
         return task.to_json()
 
     try:
@@ -827,10 +824,11 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise _fail(exc) from exc
 
 
-def _plans(task: Any) -> bool:
-    """A plan-first change whose plan is not written yet: run it again so."""
+def _agent_of(task: Task) -> Any:
+    """The agent a stored task runs with: one that only reads while its plan
+    waits for a go-ahead."""
 
-    return task.mode == "plan" and not task.finished
+    return agent_for(task.agent, task.model, task.effort, plan=task.planning)
 
 
 def _route(space: Space, body: TaskIn) -> Optional[dict]:
@@ -848,7 +846,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     target = route_change(space.repo, body.annotations[0], state=space.state)
     if target is None or target.agent != body.agent:
         return None
-    agent = agent_for(target.agent, target.model, target.effort)
+    agent = _agent_of(target)
     with _running_lock:
         if _full(space):
             return None
@@ -1144,6 +1142,8 @@ async def get_task_events(
 
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
+    # The person pressed "Carry out the plan": nothing is left to judge.
+    go: bool = False
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/messages")
@@ -1163,13 +1163,15 @@ async def send_task_message(
         _recover(space.repo, space.state, space)
         # 404 when there is no such task.
         task = TaskStore(space.repo, space.state).get(task_id)
-        agent = agent_for(task.agent, task.model, task.effort)
+        agent = _agent_of(replace(task, approved=task.approved or body.go))
         # Counted as running before it is marked so, or a concurrent
         # ``_recover`` would take it for one a restart cut off.
         with _running_lock:
             _running.add(task_id)
         try:
-            task = start_follow_up(space.repo, task_id, body.text, state=space.state)
+            task = start_follow_up(
+                space.repo, task_id, body.text, state=space.state, go=body.go
+            )
         except AnnotationError as exc:
             with _running_lock:
                 _running.discard(task_id)
