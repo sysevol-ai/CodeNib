@@ -38,6 +38,7 @@ def local_context(tmp_path, monkeypatch):
     (
         ("explore_context", "explore_context_impl", {"query": "original"}),
         ("search_context", "search_context_impl", {"query": "original"}),
+        ("locate_files", "locate_files_impl", {"issue": "original"}),
         ("semantic_search", "_search_semantic_impl", {"query": "original"}),
         ("search_bm25", "search_bm25_impl", {"query": "original"}),
         ("search_regex", "search_regex_impl", {"pattern": "original"}),

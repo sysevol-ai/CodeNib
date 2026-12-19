@@ -85,6 +85,7 @@ discovery.
 |------|---------------|--------------------|---------|
 | `explore_context` | available retrieval, LSP route, `symbol_graph`, verified checkout | grouped source windows | bounded retrieval, navigation, dependencies, and source in one call |
 | `search_context` | loaded `bm25`, `vector`, `symbol_graph` | file / symbol | recommended capability-aware ranked retrieval |
+| `locate_files` | `bm25`, `vector`, Git history | file | the files an issue is about, and whether a search is still needed |
 | `search_semantic` | `vector` | file (l0) / symbol (l2) | natural-language / conceptual queries |
 | `search_bm25` | `bm25` | symbol | exact-name / keyword lookups |
 | `search_regex` | `symbol_graph` | file / symbol | structural pattern matching |
@@ -189,6 +190,17 @@ A projected result includes `content_projection` with `truncated`,
 the full source span do not change. Path and symbol metadata also have explicit
 field limits; pathological values carry `metadata_projection` rather than
 expanding a response without bound.
+
+### `locate_files`
+Ranks the source files that an issue is about. The keyword index, the embedding
+index, and the commit history rank files separately, and their lists are fused.
+
+- `issue` (str): full text of the issue, at most 24,000 characters.
+
+`agree` is true if all three views have the first file among their first three.
+The response then holds 20 files with a few lines of each, to choose from without
+searching. Otherwise it holds ten places as a starting point. `missing_views`
+names views that were not available; without all three, `agree` stays false.
 
 ### `search_semantic`
 Vector-embedding similarity search.

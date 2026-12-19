@@ -77,6 +77,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   that a maintainer reads, then sends (`send`), drops (`discard`) or answers
   (`answer`). It keeps a note per thread and a log of every run, and a failed
   run marks nothing read, so the next pass tries again.
+- `codenib locate` names the files an issue is about before an agent starts. The
+  keyword index, the embedding index, and the commit history each rank the
+  files. When all three have the same file near the top, the printed prompt asks
+  a model to answer from the list in one call, without a search; otherwise the
+  list is a hint for the search. The MCP tool `locate_files` gives the same
+  decision. Preview.
 
 ### Changed
 
