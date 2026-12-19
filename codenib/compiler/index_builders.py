@@ -73,6 +73,7 @@ from .resources import IndexState, IndexStatus
 from .verification import NullVerifier, UpdateVerifier, VerificationResult
 
 if TYPE_CHECKING:
+    from ..code_chunker import CodeChunker
     from ..index.contextual import FileContextualizer
 
 logger = logging.getLogger(__name__)
@@ -456,6 +457,22 @@ class BM25IndexBuilder:
             )
         return identity
 
+    def _chunker(self, source_selection: RepositorySourceSelection) -> CodeChunker:
+        from ..code_chunker import CodeChunker, RepoChunkingConfig
+
+        repo_config = RepoChunkingConfig(
+            languages=self.languages,
+            source_selection=source_selection,
+            filter_tests=False,
+        )
+        repo_config.ignore_dirs.update(self.additional_ignore_dirs)
+        return CodeChunker(
+            language=self.languages[0] if self.languages else "python",
+            repo_config=repo_config,
+            max_lines_per_chunk=self.max_lines_per_chunk,
+            include_header_epilogue=True,
+        )
+
     def build(self, scope: str, **kwargs: Any) -> IndexStatus:
         repo_path: str = kwargs["repo_path"]
         output_dir: str = kwargs["output_dir"]
@@ -497,22 +514,9 @@ class BM25IndexBuilder:
                 check_cancelled=None,
             )
 
-        from ..code_chunker import CodeChunker, RepoChunkingConfig
-
-        primary = self.languages[0] if self.languages else "python"
-        repo_config = RepoChunkingConfig(
-            languages=self.languages,
-            source_selection=source_selection,
-            filter_tests=False,
+        chunks = self._chunker(source_selection).chunk_repository(
+            repo_path=repo_path, strict=True
         )
-        repo_config.ignore_dirs.update(self.additional_ignore_dirs)
-        chunker = CodeChunker(
-            language=primary,
-            repo_config=repo_config,
-            max_lines_per_chunk=self.max_lines_per_chunk,
-            include_header_epilogue=True,
-        )
-        chunks = chunker.chunk_repository(repo_path=repo_path, strict=True)
         _require_selected_paths(
             source_selection,
             (getattr(chunk, "file", None) for chunk in chunks),
@@ -654,23 +658,8 @@ class BM25IndexBuilder:
         source_selection: RepositorySourceSelection,
         check_cancelled: Callable[[], None] | None,
     ) -> PreparedBm25Build:
-        from ..code_chunker import CodeChunker, RepoChunkingConfig
-
         artifact_identity = self._artifact_identity_for_selection(source_selection)
-        primary = self.languages[0] if self.languages else "python"
-        repo_config = RepoChunkingConfig(
-            languages=self.languages,
-            source_selection=source_selection,
-            filter_tests=False,
-        )
-        repo_config.ignore_dirs.update(self.additional_ignore_dirs)
-        chunker = CodeChunker(
-            language=primary,
-            repo_config=repo_config,
-            max_lines_per_chunk=self.max_lines_per_chunk,
-            include_header_epilogue=True,
-        )
-        chunks = chunker.chunk_repository_source(
+        chunks = self._chunker(source_selection).chunk_repository_source(
             repository_source,
             check_cancelled=check_cancelled,
         )
@@ -802,7 +791,8 @@ class BM25IndexBuilder:
             repository_root=repo_path,
             indexer=indexer,
             artifact_identity=artifact_identity,
-            chunk_count=len(chunks),
+            # Rows, as an update counts them; repeated spans give one row.
+            chunk_count=len(indexer.documents),
             source_file_count=len(source_files),
         )
 
@@ -857,6 +847,87 @@ class BM25IndexBuilder:
                 # Retain the legacy field for existing manifest consumers.
                 "file_count": prepared.chunk_count,
             },
+        )
+
+    def patch_changed_files(
+        self,
+        scope: str,
+        *,
+        repo_path: str,
+        output_dir: str,
+        changed_files: Dict[str, Any],
+        previous_entry: Any,
+        source_selection: Optional[RepositorySourceSelection] = None,
+    ) -> Optional[IndexStatus]:
+        """Replace the rows of the changed files. ``None`` means rebuild all.
+
+        Every row belongs to one file and depends on that file alone, so the
+        rows of all other files are taken over from the previous generation,
+        read through its receipts. The documents written here are those a full
+        build would write. Statistics of the whole corpus, such as how many
+        rows contain a word, are not stored; a reader derives them from the
+        documents.
+        """
+
+        from ..index.sparse_idx.bm25_index import BM25_TOKENIZER, Document
+        from .artifact_fingerprints import read_bm25_manifest_artifact
+
+        if self.contextualizer is not None:
+            return None
+        selected = _source_selection_for_build(self.source_selection, source_selection)
+        changed = {
+            path
+            for kind in ("modified", "added", "deleted")
+            for path in changed_files.get(kind, ())
+        }
+        try:
+            documents, metadata = read_bm25_manifest_artifact(previous_entry)
+            if (
+                metadata.get("project_root") != str(repo_path)
+                or metadata.get("tokenizer") != BM25_TOKENIZER
+            ):
+                raise ValueError("the previous rows were written in another way")
+            rows = [
+                Document(page_content=row["page_content"], metadata=row["metadata"])
+                for row in documents
+                if row["metadata"]["file"] not in changed
+            ]
+            chunks, file_order = self._chunker(selected).chunk_changed_files(
+                repo_path, {row.metadata["file"] for row in rows}
+            )
+            present = set(file_order)
+            rows = [row for row in rows if row.metadata["file"] in present]
+            prepared = self._prepare_chunks(
+                scope,
+                repo_path=repo_path,
+                source_selection=selected,
+                artifact_identity=self._artifact_identity_for_selection(selected),
+                chunks=chunks,
+                check_cancelled=None,
+            )
+            new_rows = len(prepared.indexer.documents)
+            prepared.indexer.keep_rows(rows, file_order)
+            _require_selected_documents(
+                selected,
+                prepared.indexer.documents,
+                repository_root=repo_path,
+                subject="BM25 documents",
+            )
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+            logger.info("bm25: full rebuild (%s)", exc)
+            return None
+        logger.info("bm25: kept %d rows, wrote %d new ones", len(rows), new_rows)
+        files = {row.metadata["file"] for row in prepared.indexer.documents}
+        return self._persist_prepared_chunks(
+            replace(
+                prepared,
+                chunk_count=len(prepared.indexer.documents),
+                source_file_count=len(files),
+                build_metadata={"update_mode": "incremental"},
+            ),
+            output_dir=output_dir,
+            require_missing_output=False,
+            check_cancelled=None,
         )
 
     def incremental_update(self, scope: str, **kwargs: Any) -> IndexStatus:
@@ -1107,6 +1178,7 @@ class VectorIndexBuilder:
         output_dir: str = kwargs["output_dir"]
         published_output_dir: str = kwargs.get("_published_output_dir", output_dir)
         build_root_guard = kwargs.get("_build_root_guard")
+        known_vectors = kwargs.get("_known_vectors")
 
         from pathlib import Path
 
@@ -1154,6 +1226,7 @@ class VectorIndexBuilder:
                 # outer OwnedDirectoryStage is the publication boundary.
                 _atomic_publish=False,
                 _build_root_guard=build_root_guard,
+                **({} if known_vectors is None else {"known_vectors": known_vectors}),
             )
         _require_selected_vector_documents(
             vs,
@@ -1272,6 +1345,8 @@ class VectorIndexBuilder:
                 )
         with build_root_guard.path_operation("persistence fingerprint read"):
             persistence_config = self._persistence_config_fingerprint(output_dir)
+        with build_root_guard.path_operation("kept vector fingerprint read"):
+            kept_vectors = self._kept_vector_fingerprints(output_dir)
 
         return IndexStatus(
             index_type="vector",
@@ -1283,9 +1358,75 @@ class VectorIndexBuilder:
             metadata={
                 **artifact_identity,
                 "persistence_config_fingerprint": persistence_config,
+                "kept_vector_fingerprints": kept_vectors,
                 "document_count": doc_count,
                 "last_commit": head_commit,
+                **(
+                    {}
+                    if known_vectors is None
+                    else {
+                        "update_mode": "incremental",
+                        "embedded_texts": dict(vs.embedded_texts),
+                    }
+                ),
             },
+        )
+
+    @staticmethod
+    def _kept_vector_fingerprints(root: str | Path) -> Dict[str, Dict[str, Any]]:
+        from .artifact_fingerprints import regular_file_fingerprint
+
+        return {
+            name: regular_file_fingerprint(Path(root) / name)
+            for name in ("embeddings_cache.json", "embeddings_cache.npz")
+        }
+
+    def patch_changed_files(
+        self,
+        scope: str,
+        *,
+        repo_path: str,
+        output_dir: str,
+        changed_files: Dict[str, Any],
+        previous_entry: Any,
+        source_selection: Optional[RepositorySourceSelection] = None,
+    ) -> Optional[IndexStatus]:
+        """Build one complete generation, embedding only text that is new.
+
+        A vector depends on the text and the model alone. The compiler calls
+        this only when the previous generation came from the same model and
+        settings, so a text that stands in both generations keeps its vector.
+        The vectors are read from plain arrays whose receipts stand in the
+        manifest; no native index is parsed. ``None`` means rebuild all.
+        """
+
+        from ..index.incremental import EmbeddingsCache
+
+        del changed_files  # Text decides, so a moved function is reused too.
+        try:
+            expected = previous_entry.config["kept_vector_fingerprints"]
+            if self._kept_vector_fingerprints(previous_entry.path) != expected:
+                raise ValueError("kept vectors do not match their receipts")
+            cache = EmbeddingsCache.load(
+                Path(previous_entry.path) / "embeddings_cache.pkl"
+            )
+            if self._kept_vector_fingerprints(previous_entry.path) != expected:
+                raise ValueError("kept vectors changed while they were read")
+            vectors = cache.as_mapping()
+            if self.embedding_dimension is not None and any(
+                vector.shape != (self.embedding_dimension,)
+                for vector in vectors.values()
+            ):
+                raise ValueError("kept vectors have another dimension")
+        except (AttributeError, KeyError, OSError, TypeError, ValueError) as exc:
+            logger.info("vector: full rebuild (%s)", exc)
+            return None
+        return self.build(
+            scope,
+            repo_path=repo_path,
+            output_dir=output_dir,
+            source_selection=source_selection,
+            _known_vectors=vectors,
         )
 
     def incremental_update(self, scope: str, **kwargs: Any) -> IndexStatus:

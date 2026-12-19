@@ -108,6 +108,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   change leaves the other languages' files and configuration alone. A
   language left out because it could not be built is tried again each time,
   and the graph is rebuilt in full once it builds.
+- Updating the keyword index and the embedding index no longer rebuilds them.
+  `codenib index` replaces the rows of changed files and embeds only text that
+  it has not seen; the resulting keyword index is byte for byte the one a
+  rebuild writes. The previous index is used only if its checksums match, and
+  the new one replaces it in one step. Indexes written by earlier versions are
+  rebuilt once.
 
 ### Fixed
 

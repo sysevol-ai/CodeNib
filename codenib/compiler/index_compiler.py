@@ -53,6 +53,8 @@ logger = logging.getLogger(__name__)
 # files are rebuilt and the rest is kept. ``off`` rebuilds every stale graph in
 # full.
 GRAPH_INCREMENTAL_ENV = "CODENIB_GRAPH_INCREMENTAL"
+# Views whose builder can bring a previous generation up to date.
+_INVENTORIED_VIEWS = ("symbol_graph", "bm25", "vector")
 _GRAPH_INCREMENTAL_ON = frozenset({"", "builder", "on", "1", "true", "yes"})
 _GRAPH_INCREMENTAL_OFF = frozenset({"off", "0", "false", "no", "full"})
 
@@ -444,7 +446,10 @@ class IndexCompiler:
             # from the previous generation's authenticated source inventory
             # and the source this build already fingerprinted.
             changed_files = (
-                self._graph_changed_files(
+                None
+                if force_rebuild
+                else self._changed_files(
+                    idx_type,
                     builder,
                     previous_entry,
                     repo_path=repo_path,
@@ -452,8 +457,6 @@ class IndexCompiler:
                     source_selection=source_selection,
                     source_fingerprint=source.value,
                 )
-                if idx_type == "symbol_graph" and not force_rebuild
-                else None
             )
             result = self._build_one(
                 builder,
@@ -553,7 +556,7 @@ class IndexCompiler:
             )
 
         if not source_changed_during_build:
-            self._record_graph_source_inventory(
+            self._record_source_inventories(
                 manifest,
                 repo_path=repo_path,
                 cache=cache,
@@ -646,8 +649,9 @@ class IndexCompiler:
                 "repository source selection"
             )
 
-    def _graph_changed_files(
+    def _changed_files(
         self,
+        index_type: str,
         builder: Any,
         previous_entry: Any,
         *,
@@ -656,15 +660,15 @@ class IndexCompiler:
         source_selection: RepositorySourceSelection,
         source_fingerprint: str,
     ) -> Optional[Dict[str, Any]]:
-        """Files that changed since the previous graph, or ``None`` to rebuild.
+        """Files that changed since the previous view, or ``None`` to rebuild.
 
-        On unless ``CODENIB_GRAPH_INCREMENTAL=off``. The previous generation
-        must be a complete graph from the same builder and source selection
-        that recorded a source inventory, and the source read here must be the
-        source this build fingerprinted.
+        The previous generation must be a complete view from the same builder
+        and source selection that recorded a source inventory, and the source
+        read here must be the source this build fingerprinted. For the graph,
+        ``CODENIB_GRAPH_INCREMENTAL=off`` turns this off.
         """
 
-        if graph_incremental_mode() != "builder":
+        if index_type == "symbol_graph" and graph_incremental_mode() != "builder":
             return None
         if not callable(getattr(builder, "patch_changed_files", None)):
             return None
@@ -698,7 +702,7 @@ class IndexCompiler:
             ) as binding:
                 snapshot = binding.authenticated_identity_snapshot()
         except (OSError, RuntimeError, ValueError) as exc:
-            logger.info("symbol_graph: full rebuild (%s)", exc)
+            logger.info("%s: full rebuild (%s)", index_type, exc)
             return None
         if snapshot.fingerprint != source_fingerprint:
             return None
@@ -712,7 +716,7 @@ class IndexCompiler:
             "renamed": [],
         }
 
-    def _record_graph_source_inventory(
+    def _record_source_inventories(
         self,
         manifest: RepoManifest,
         *,
@@ -722,11 +726,13 @@ class IndexCompiler:
         source_fingerprint: str,
         commit: str,
     ) -> None:
-        """Keep per-file digests of the source the current graph was built from.
+        """Keep per-file digests of the source the current views were built from.
 
-        A later reader can then load this graph after the source moves on and
-        name exactly the files it lags behind. The inventory is optional: any
-        failure leaves the entry without one, and readers stay strict.
+        A later build can then name exactly the files that changed, and a
+        reader can load a graph after the source moves on and name the files it
+        lags behind. Views of the same source share one inventory. It is
+        optional: any failure leaves an entry without one, and later builds
+        and readers stay strict.
         """
 
         from ..source_fingerprint import capture_repository_source
@@ -737,44 +743,62 @@ class IndexCompiler:
             write_source_inventory,
         )
 
-        entry = manifest.indexes.get("symbol_graph")
-        if entry is None:
-            return
-        receipt = entry.metadata.get(SOURCE_INVENTORY_METADATA_KEY)
-        if self._entry_matches_source(
-            entry,
-            commit=commit,
-            source_fingerprint=source_fingerprint,
-            source_selection_digest=source_selection.digest,
-        ):
+        entries = {
+            name: entry
+            for name in _INVENTORIED_VIEWS
+            if (entry := manifest.indexes.get(name)) is not None
+        }
+        missing = []
+        for name, entry in entries.items():
+            if not self._entry_matches_source(
+                entry,
+                commit=commit,
+                source_fingerprint=source_fingerprint,
+                source_selection_digest=source_selection.digest,
+            ):
+                continue
             try:
                 load_source_inventory(
-                    cache, receipt, source_fingerprint=source_fingerprint
+                    cache,
+                    entry.metadata.get(SOURCE_INVENTORY_METADATA_KEY),
+                    source_fingerprint=source_fingerprint,
                 )
             except (OSError, ValueError):
-                receipt = None
                 entry.metadata.pop(SOURCE_INVENTORY_METADATA_KEY, None)
-                try:
-                    with capture_repository_source(
-                        repo_path,
-                        exclude_roots=(cache,),
-                        selection=source_selection,
-                    ) as binding:
-                        snapshot = binding.authenticated_identity_snapshot()
-                    if snapshot.fingerprint == source_fingerprint:
-                        receipt = write_source_inventory(
-                            cache,
-                            source_fingerprint=source_fingerprint,
-                            file_digests={
-                                record.path: record.sha256
-                                for record in snapshot.file_records
-                            },
+                missing.append(name)
+        if missing:
+            try:
+                with capture_repository_source(
+                    repo_path,
+                    exclude_roots=(cache,),
+                    selection=source_selection,
+                ) as binding:
+                    snapshot = binding.authenticated_identity_snapshot()
+                if snapshot.fingerprint == source_fingerprint:
+                    receipt = write_source_inventory(
+                        cache,
+                        source_fingerprint=source_fingerprint,
+                        file_digests={
+                            record.path: record.sha256
+                            for record in snapshot.file_records
+                        },
+                    )
+                    for name in missing:
+                        entries[name].metadata[SOURCE_INVENTORY_METADATA_KEY] = dict(
+                            receipt
                         )
-                        entry.metadata[SOURCE_INVENTORY_METADATA_KEY] = receipt
-                except Exception as exc:  # noqa: BLE001 - inventory is optional
-                    logger.warning("symbol_graph: no source inventory (%s)", exc)
-        if isinstance(receipt, dict) and isinstance(receipt.get("sha256"), str):
-            prune_source_inventories(cache, [receipt["sha256"]])
+            except Exception as exc:  # noqa: BLE001 - inventory is optional
+                logger.warning("%s: no source inventory (%s)", ", ".join(missing), exc)
+        kept = [
+            receipt["sha256"]
+            for entry in entries.values()
+            if isinstance(
+                receipt := entry.metadata.get(SOURCE_INVENTORY_METADATA_KEY), dict
+            )
+            and isinstance(receipt.get("sha256"), str)
+        ]
+        if kept:
+            prune_source_inventories(cache, kept)
 
     @staticmethod
     def _entry_matches_builder(entry: IndexEntry, builder: Any) -> bool:

@@ -185,6 +185,10 @@ class TestBM25IndexBuilder:
             (root / "bm25_metadata.json").write_text("{}", encoding="utf-8")
 
         mock_indexer_instance.save_index.side_effect = save_index
+        mock_indexer_instance.documents = [
+            SimpleNamespace(metadata={"file": name})
+            for name in ("src/a.py", "src/a.py", "src/b.py")
+        ]
         MockIndexer.return_value = mock_indexer_instance
 
         selection = RepositorySourceSelection(["src/private"])

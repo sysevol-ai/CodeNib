@@ -12,7 +12,16 @@ from collections import defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from heapq import heappush, heappushpop
-from typing import TYPE_CHECKING, Any, Callable, Iterable, List, Mapping, Optional
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+)
 
 from ..._contained_source import read_repository_file
 from ...code_chunker import CodeChunk
@@ -711,6 +720,28 @@ class BM25CodeIndexer:
         # The serving runtime reconstructs the in-memory Okapi postings from
         # these canonical documents. Compiler preparation intentionally avoids
         # the uninterruptible duplicate rank build.
+
+    def keep_rows(self, rows: Iterable[Document], file_order: Sequence[str]) -> None:
+        """Add *rows* of other files to prepared documents, in *file_order*.
+
+        Used after preparing only the changed files of a repository. The order
+        of the files is the order a full build would index them in, which also
+        decides between equal scores.
+        """
+
+        if not self._documents_prepared or self.retriever is not None:
+            raise ValueError("BM25 rows can only be added to prepared documents")
+        by_file: dict[object, List[Document]] = {}
+        for document in (*self.documents, *rows):
+            by_file.setdefault(document.metadata.get("file"), []).append(document)
+        if not by_file.keys() <= set(file_order):
+            raise ValueError("BM25 rows belong to files outside the repository")
+        self.documents = [
+            document for name in file_order for document in by_file.get(name, ())
+        ]
+        self.nodes = list(
+            dict.fromkeys(row.metadata["node_id"] for row in self.documents)
+        )
 
     def _convert_chunk_to_document(self, chunk: CodeChunk) -> Optional[Document]:
         """Convert a source chunk while preserving its repository location."""

@@ -18,7 +18,8 @@ import os
 import pickle
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from types import MappingProxyType
+from typing import Dict, List, Mapping, Optional, Set
 
 import numpy as np
 
@@ -70,6 +71,10 @@ class EmbeddingsCache:
     # ------------------------------------------------------------------
     # Write helpers
     # ------------------------------------------------------------------
+
+    def as_mapping(self) -> Mapping[str, np.ndarray]:
+        """A read-only view of every stored vector by content hash."""
+        return MappingProxyType(self._cache)
 
     def put(self, content_hash: str, embedding: np.ndarray) -> None:
         """Store an embedding vector for *content_hash*."""
