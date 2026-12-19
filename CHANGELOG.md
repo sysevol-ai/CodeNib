@@ -77,6 +77,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   that a maintainer reads, then sends (`send`), drops (`discard`) or answers
   (`answer`). It keeps a note per thread and a log of every run, and a failed
   run marks nothing read, so the next pass tries again.
+- `codenib locate` names the files an issue is about before an agent starts. The
+  keyword index, the embedding index, and the commit history each rank the
+  files. When all three have the same file near the top, the printed prompt asks
+  a model to answer from the list in one call, without a search; otherwise the
+  list is a hint for the search. The MCP tool `locate_files` gives the same
+  decision. Preview.
 
 ### Changed
 
@@ -108,6 +114,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   change leaves the other languages' files and configuration alone. A
   language left out because it could not be built is tried again each time,
   and the graph is rebuilt in full once it builds.
+- Updating the keyword index and the embedding index no longer rebuilds them.
+  `codenib index` replaces the rows of changed files and embeds only text that
+  it has not seen; the resulting keyword index is byte for byte the one a
+  rebuild writes. The previous index is used only if its checksums match, and
+  the new one replaces it in one step. Indexes written by earlier versions are
+  rebuilt once.
 
 ### Fixed
 

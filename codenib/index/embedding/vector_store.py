@@ -1062,6 +1062,11 @@ def _to_document(obj: Any) -> _Document:
     )
 
 
+def content_hash(text: str) -> str:
+    """The key under which the vector of *text* is kept between builds."""
+    return hashlib.md5(text.encode("utf-8", errors="replace")).hexdigest()
+
+
 def _result_source_file(metadata: Dict[str, Any]) -> str:
     """Prefer the repository-relative file identity encoded in ``node_id``."""
     raw_file = str(metadata.get("file") or "").replace("\\", "/")
@@ -1541,8 +1546,12 @@ class CodeVectorStore:
             pass
 
     def add_code_chunks(
-        self, code_chunks: List[Dict[str, Any]], level: Level = "l2"
-    ) -> None:
+        self,
+        code_chunks: List[Dict[str, Any]],
+        level: Level = "l2",
+        *,
+        known_vectors: Optional[Mapping[str, np.ndarray]] = None,
+    ) -> int:
         """
         Add code chunks to the vector store.
 
@@ -1550,10 +1559,15 @@ class CodeVectorStore:
             code_chunks: List of code chunk dictionaries with content and metadata
             level: Index level to add chunks to
                 ("l0" for file skeletons, "l2" for functions/methods)
+            known_vectors: Vectors this same model gave to texts before, by
+                content hash. Such a text is not embedded again.
+
+        Returns:
+            The number of texts that were embedded.
         """
         if not code_chunks:
             logger.warning("No code chunks provided")
-            return
+            return 0
 
         index, documents_list = self._get_index_and_docs(level)
         logger.info(f"Adding {len(code_chunks)} code chunks to {level} vector store")
@@ -1568,14 +1582,23 @@ class CodeVectorStore:
         # Store documents
         documents_list.extend(documents)
 
-        texts = [doc.page_content for doc in documents]
+        embeddings: List[Any] = [
+            (known_vectors or {}).get(content_hash(doc.page_content))
+            for doc in documents
+        ]
+        missing = [at for at, vector in enumerate(embeddings) if vector is None]
 
         # Phase 1: Embed texts (typically the bottleneck)
-        with self._profile_section(
-            f"embedding_encode_{level}",
-            {"num_documents": len(documents), "level": level},
-        ):
-            embeddings = self.embedding.embed_documents(texts)
+        if missing:
+            with self._profile_section(
+                f"embedding_encode_{level}",
+                {"num_documents": len(missing), "level": level},
+            ):
+                encoded = self.embedding.embed_documents(
+                    [documents[at].page_content for at in missing]
+                )
+            for at, vector in zip(missing, encoded, strict=True):
+                embeddings[at] = vector
 
         # Phase 2: Add pre-computed vectors to FAISS index
         with self._profile_section(
@@ -1588,6 +1611,7 @@ class CodeVectorStore:
         logger.info(
             f"Successfully added {len(documents)} documents to {level} vector store"
         )
+        return len(missing)
 
     def add_nodes_with_content(
         self, nodes: List[NodeInfo], level: Level = "l2"
@@ -2763,14 +2787,8 @@ class CodeVectorStore:
 
         result: Dict[str, np.ndarray] = {}
         for i, doc in enumerate(documents):
-            content_hash = doc.metadata.get("content_hash")
-            if content_hash is None:
-                content_hash = hashlib.md5(
-                    doc.page_content.encode("utf-8", errors="replace")
-                ).hexdigest()
-
-            vec = index.reconstruct(i)
-            result[content_hash] = np.asarray(vec, dtype=np.float32)
+            key = doc.metadata.get("content_hash") or content_hash(doc.page_content)
+            result[key] = np.asarray(index.reconstruct(i), dtype=np.float32)
 
         logger.info(
             "Extracted %d embedding vectors from %s FAISS index for cache seeding.",

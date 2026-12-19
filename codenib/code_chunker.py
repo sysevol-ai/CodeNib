@@ -13,7 +13,7 @@ import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set
+from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Set
 
 # Import from the new modular code chunking system
 from .code_chunking import CodeChunk, create_chunker
@@ -342,6 +342,40 @@ class CodeChunker:
         logger.info(f"Collected {len(self.nodes)} unique nodes")
 
         return all_chunks
+
+    def chunk_changed_files(
+        self, repo_path: str, keep: Collection[str]
+    ) -> tuple[List[CodeChunk], List[str]]:
+        """Chunk every repository file that is not in *keep*.
+
+        Returns the chunks and the paths of all source files, those of *keep*
+        included, in the order :meth:`chunk_repository` would read them. A
+        file that cannot be chunked is an error, as in its strict mode.
+        """
+
+        root = Path(repo_path).resolve(strict=True)
+        source_selection = self._source_selection_snapshot()
+        languages = self.repo_config.languages or self._detect_repo_language(
+            root, source_selection=source_selection
+        )
+        chunks: List[CodeChunk] = []
+        paths: List[str] = []
+        for file_path, language in self._discover_files(
+            root, languages, source_selection=source_selection
+        ):
+            relative = file_path.relative_to(root).as_posix()
+            paths.append(relative)
+            if relative in keep:
+                continue
+            try:
+                chunks.extend(self._chunk_file_with_language(file_path, language, root))
+            except Exception as exc:
+                raise RuntimeError(
+                    f"Failed to chunk repository source {relative}: {exc}"
+                ) from exc
+        self._require_selected_chunks(chunks, source_selection, repository_root=root)
+        self._update_nodes_from_chunks(chunks)
+        return chunks, paths
 
     def chunk_repository_source(
         self,

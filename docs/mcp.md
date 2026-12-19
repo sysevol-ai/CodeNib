@@ -161,6 +161,7 @@ Only tools whose backing views are fresh and available can return results.
 |---|---|---|---|
 | `explore_context` | available retrieval, LSP route, `symbol_graph`, and verified checkout | grouped source windows | Bounded retrieval, navigation, dependencies, and source in one call |
 | `search_context` | available `bm25`, `vector`, and `symbol_graph` views | file/symbol | Recommended planned ranked search; reports the selected route and source identity |
+| `locate_files` | `bm25`, `vector`, and Git history | file | The files an issue is about, and whether a search is still needed; see [Locate the files of an issue](guides/locate.md) |
 | `search_semantic` | `vector` | file/symbol (L0/L2) | Natural-language or conceptual queries |
 | `search_bm25` | `bm25` | symbol | Exact names and keyword lookups |
 | `search_regex` | `regex_index`, derived from `symbol_graph` at load | file / symbol | Structural pattern matching |
@@ -174,7 +175,7 @@ Only tools whose backing views are fresh and available can return results.
 
 All source locations returned by MCP use 1-based line numbers. Search tools
 reject blank query text, cap it at 16,000 characters, and accept `top_k` values
-from 1 through 100.
+from 1 through 100. `locate_files` accepts an issue of up to 24,000 characters.
 
 For `dependency_subgraph`, `impact` follows incoming references,
 `dependencies` follows outgoing references, and `both` follows both directions.

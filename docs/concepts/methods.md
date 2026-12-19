@@ -191,7 +191,7 @@ on the turn budget as much as on the tools.
 | Agent | Tools CodeNib provides | Who owns the loop |
 | --- | --- | --- |
 | [CodeNib agent](../agent_skills.md) (`AgentRunner`, `query()`) | Four default tools (`read`, `grep`, `glob`, `bash`) plus any of 14 skills for retrieval, graph navigation, LSP lookups, reranking, and query rewriting | CodeNib |
-| [Claude Code, Codex, or any MCP client](../mcp.md) | 12 MCP tools; `explore_context` bundles search, LSP route, dependencies, and verified source in one bounded call | The client |
+| [Claude Code, Codex, or any MCP client](../mcp.md) | 13 MCP tools; `explore_context` bundles search, LSP route, dependencies, and verified source in one bounded call | The client |
 | [LocAgent](../agent_integrations.md#locagent) | `search_code_snippets`, `get_entity_contents`, `explore_tree_structure` | Vendored upstream prompts and loop |
 | [CoSIL](../agent_integrations.md#cosil) | Three class, function, and file lookup tools plus `exit` | Vendored upstream file reflection and function loop |
 | [OrcaLoca](../agent_integrations.md#orcaloca) | Six search tools and the private hooks the upstream agent calls | Upstream `SearchAgent` |
@@ -209,6 +209,7 @@ and whether that content can be trusted.
 | --- | --- | --- |
 | Pull through tools | The agent calls search, navigation, and read tools as needed | Default for `query()`, MCP clients, and the Web UI |
 | Composite call | `explore_context` returns ranked anchors, the LSP route, dependency neighbors, and verified source windows as line-numbered text under a 40 KiB limit, and points back to ranges it already returned in the same connection | Recommended first call for MCP clients |
+| File list for an issue | [`codenib locate`](../guides/locate.md) ranks files with three views before the agent starts. If they agree on the first file, the list can replace the search; otherwise it is a hint | Opt-in command, and the `locate_files` tool |
 | Startup route context | `enable_lsp_route_context` adds LSP route anchors to the first prompt | Opt-in on `AgentRunner` and `CodeNibAgentOptions` |
 | Pre-loaded hints | The evaluation harness can insert BM25, embedding, or graph results into the first prompt and vary how strongly the agent is told to trust them | Research arms only; not a product default |
 

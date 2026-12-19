@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -322,10 +323,47 @@ def require_bm25_manifest_artifact(entry: object) -> bool:
     return True
 
 
+def read_fingerprinted_file(path: str | Path, expected: object) -> bytes:
+    """Read one file and return its bytes only if they match *expected*."""
+
+    payload = Path(path).read_bytes()
+    if expected != {
+        "size": len(payload),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }:
+        raise ValueError(f"{Path(path).name} does not match its manifest fingerprint")
+    return payload
+
+
+def read_bm25_manifest_artifact(entry: object) -> tuple[list[Any], dict[str, Any]]:
+    """Decode the documents and metadata a manifest entry has receipts for.
+
+    The bytes that are checked are the bytes that are decoded.
+    """
+
+    expected = getattr(entry, "config", {}).get("artifact_file_fingerprints")
+    if not isinstance(expected, Mapping):
+        raise ValueError("BM25 entry has no artifact fingerprints")
+    by_name = {
+        relative.name: json.loads(
+            read_fingerprinted_file(
+                Path(entry.path) / relative, expected.get(relative.as_posix())
+            )
+        )
+        for relative in _BM25_ARTIFACT_PATHS
+    }
+    documents, metadata = by_name["documents.json"], by_name["bm25_metadata.json"]
+    if not isinstance(documents, list) or not isinstance(metadata, dict):
+        raise ValueError("BM25 artifact has an unexpected shape")
+    return documents, metadata
+
+
 __all__ = [
     "bm25_artifact_file_fingerprints",
     "bm25_artifact_files_match",
     "graph_output_artifact_fingerprint",
+    "read_bm25_manifest_artifact",
+    "read_fingerprinted_file",
     "regular_file_fingerprint",
     "require_bm25_manifest_artifact",
     "scip_decoded_artifact_fingerprints",

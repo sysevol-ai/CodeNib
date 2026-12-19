@@ -190,6 +190,7 @@ def test_default_server_registers_complete_compatible_tool_set() -> None:
     assert {tool.name for tool in tools} == {
         "explore_context",
         "search_context",
+        "locate_files",
         "search_semantic",
         "search_bm25",
         "search_regex",
@@ -201,7 +202,7 @@ def test_default_server_registers_complete_compatible_tool_set() -> None:
         "read_source",
         "get_manifest",
     }
-    assert len(tools) == 12
+    assert len(tools) == 13
 
 
 def test_explore_tool_schema_is_bounded() -> None:
@@ -228,6 +229,7 @@ def test_explore_surface_instructions_and_prompt_name_only_visible_tool() -> Non
     instructions = server_mod.mcp._lowlevel_server.instructions
     hidden_tools = {
         "search_context",
+        "locate_files",
         "search_semantic",
         "search_bm25",
         "search_regex",

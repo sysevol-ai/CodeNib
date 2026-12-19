@@ -139,6 +139,7 @@ def test_unexpected_failure_keeps_the_sdk_error_path() -> None:
             {
                 "explore_context",
                 "search_context",
+                "locate_files",
                 "search_semantic",
                 "search_bm25",
                 "search_regex",
