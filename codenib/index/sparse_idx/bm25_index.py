@@ -466,6 +466,26 @@ class BM25Retriever:
             )
         )
 
+    def matches(
+        self, query: str, *, limit: int, keep: Callable[[str], bool]
+    ) -> List[Document]:
+        """Documents that share a term with *query*, best first.
+
+        Unlike :meth:`invoke`, the caller chooses the limit and which files
+        count, and documents without any matching term are left out.
+        """
+        if self._index is None:
+            return []
+        scores = self._index.get_scores(query.split())
+        results: List[Document] = []
+        for position in scores.argsort()[::-1]:
+            if len(results) == limit or scores[position] <= 0:
+                break
+            document = self.documents[position]
+            if keep(document.metadata.get("file") or ""):
+                results.append(document)
+        return results
+
 
 def _dump_json_interruptibly(
     value: object,
@@ -1104,6 +1124,44 @@ class BM25CodeIndexer:
                 break
 
         return processed_results
+
+    def rank_files(
+        self,
+        query: str,
+        *,
+        keep: Callable[[str], bool],
+        top_k: int = 100,
+        max_hits: int = 400,
+    ) -> dict[str, tuple[int, int, str]]:
+        """Files by their best matching chunk, with its 0-based lines and name.
+
+        Only files that *keep* accepts are ranked, and only the best *max_hits*
+        chunks of such files are looked at.
+        """
+        if self.retriever is None:
+            raise ValueError("Index has not been built.")
+        files: dict[str, tuple[int, int, str]] = {}
+        for document in self.retriever.matches(
+            self._apply_stemming(query), limit=max_hits, keep=keep
+        ):
+            row = document.metadata
+            name, start, end = row.get("file"), row.get("start_line"), row["end_line"]
+            if not name or start is None or name in files:
+                continue
+            files[name] = (int(start), int(end), str(row.get("name") or ""))
+            if len(files) == top_k:
+                break
+        return files
+
+    def first_chunks(self) -> dict[str, tuple[int, int, str]]:
+        """Every indexed file with the 0-based lines and name of its first chunk."""
+        files: dict[str, tuple[int, int, str]] = {}
+        for document in self.documents:
+            row = document.metadata
+            name, start, end = row.get("file"), row.get("start_line"), row["end_line"]
+            if name and start is not None and name not in files:
+                files[name] = (int(start), int(end), str(row.get("name") or ""))
+        return files
 
     def search_identifier_occurrences(
         self,
