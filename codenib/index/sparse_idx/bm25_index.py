@@ -476,10 +476,13 @@ class BM25Retriever:
         """
         if self._index is None:
             return []
-        scores = self._index.get_scores(query.split())
+        terms = query.split()
+        order = self._index.get_scores(terms).argsort()[::-1]
         results: List[Document] = []
-        for position in scores.argsort()[::-1]:
-            if len(results) == limit or scores[position] <= 0:
+        # A common term can score zero or less, so the score cannot tell a
+        # match from its absence.
+        for position in order[self._index.matching(terms)[order]]:
+            if len(results) == limit:
                 break
             document = self.documents[position]
             if keep(document.metadata.get("file") or ""):

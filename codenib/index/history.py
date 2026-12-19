@@ -195,6 +195,8 @@ def _read_rows(repository: str | Path, commits: list[str]) -> Iterable[CommitRow
         "--no-renames",
         "--no-show-signature",
         "--name-only",
+        # An index can cover a subdirectory, and its paths start there.
+        "--relative",
         "--format=%x00%H%n%s%n%b%x02",
         stdin="\n".join(commits).encode("ascii"),
     ).decode("utf-8", "replace")

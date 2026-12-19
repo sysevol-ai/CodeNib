@@ -20,6 +20,7 @@ from codenib.compiler.index_builders import (
 )
 from codenib.compiler.index_compiler import IndexCompiler, IndexCompilerConfig
 from codenib.index.embedding.vector_store import CodeVectorStore
+from codenib.index.incremental import EmbeddingsCache
 
 FILES = {
     "a.py": "def a():\n    return 1\n",
@@ -195,3 +196,43 @@ def test_vectors_without_a_valid_receipt_are_not_kept(tmp_path):
             )
             is None
         )
+
+
+def test_kept_vectors_are_decoded_from_the_bytes_that_were_checked(
+    tmp_path, monkeypatch
+):
+    cache = EmbeddingsCache()
+    cache.put("one", np.asarray([1.0, 2.0], dtype=np.float32))
+    cache.save(tmp_path / "embeddings_cache.pkl")
+    builder = VectorIndexBuilder(languages=["python"], embedding_dimension=2)
+    receipts = builder._kept_vector_fingerprints(tmp_path)
+    built = []
+    monkeypatch.setattr(
+        builder, "build", lambda *_, **options: built.append(options["_known_vectors"])
+    )
+
+    def load(path):
+        raise AssertionError("the files must not be opened a second time")
+
+    monkeypatch.setattr(EmbeddingsCache, "load", load)
+
+    def patch():
+        return builder.patch_changed_files(
+            "current_repo",
+            repo_path=str(tmp_path),
+            output_dir=str(tmp_path / "out"),
+            changed_files={},
+            previous_entry=SimpleNamespace(
+                config={"kept_vector_fingerprints": receipts}, path=str(tmp_path)
+            ),
+        )
+
+    patch()
+    assert [list(vectors) for vectors in built] == [["one"]]
+    np.testing.assert_array_equal(built[0]["one"], [1.0, 2.0])
+
+    # Only the pickle is left: it has no receipt, so nothing is kept.
+    (tmp_path / "embeddings_cache.json").unlink()
+    (tmp_path / "embeddings_cache.npz").unlink()
+    assert patch() is None
+    assert len(built) == 1

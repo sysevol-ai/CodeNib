@@ -17,6 +17,7 @@ Concrete builders wrap existing index infrastructure:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import os
@@ -77,6 +78,9 @@ if TYPE_CHECKING:
     from ..index.contextual import FileContextualizer
 
 logger = logging.getLogger(__name__)
+
+# The vectors of a generation as plain arrays, for the next one to take over.
+_KEPT_VECTOR_FILES = ("embeddings_cache.json", "embeddings_cache.npz")
 
 
 class _AtomicIncrementalRebuildRequired(RuntimeError):
@@ -1378,7 +1382,7 @@ class VectorIndexBuilder:
 
         return {
             name: regular_file_fingerprint(Path(root) / name)
-            for name in ("embeddings_cache.json", "embeddings_cache.npz")
+            for name in _KEPT_VECTOR_FILES
         }
 
     def patch_changed_files(
@@ -1401,18 +1405,23 @@ class VectorIndexBuilder:
         """
 
         from ..index.incremental import EmbeddingsCache
+        from .artifact_fingerprints import read_fingerprinted_file
 
         del changed_files  # Text decides, so a moved function is reused too.
         try:
             expected = previous_entry.config["kept_vector_fingerprints"]
-            if self._kept_vector_fingerprints(previous_entry.path) != expected:
-                raise ValueError("kept vectors do not match their receipts")
-            cache = EmbeddingsCache.load(
-                Path(previous_entry.path) / "embeddings_cache.pkl"
+            # The bytes that are checked are the bytes that are decoded.
+            index, matrix = (
+                io.BytesIO(
+                    read_fingerprinted_file(
+                        Path(previous_entry.path) / name, expected[name]
+                    )
+                )
+                for name in _KEPT_VECTOR_FILES
             )
-            if self._kept_vector_fingerprints(previous_entry.path) != expected:
-                raise ValueError("kept vectors changed while they were read")
-            vectors = cache.as_mapping()
+            vectors = EmbeddingsCache.decode(
+                index, matrix, source=str(previous_entry.path)
+            ).as_mapping()
             if self.embedding_dimension is not None and any(
                 vector.shape != (self.embedding_dimension,)
                 for vector in vectors.values()

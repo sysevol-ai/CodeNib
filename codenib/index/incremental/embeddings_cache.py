@@ -19,7 +19,7 @@ import pickle
 import tempfile
 from pathlib import Path
 from types import MappingProxyType
-from typing import Dict, List, Mapping, Optional, Set
+from typing import IO, Dict, List, Mapping, Optional, Set
 
 import numpy as np
 
@@ -192,6 +192,55 @@ class EmbeddingsCache:
         )
 
     @classmethod
+    def decode(
+        cls, index: IO[bytes], matrix: IO[bytes], *, source: str
+    ) -> "EmbeddingsCache":
+        """Read one JSON index and its NPZ vectors, and never a pickle."""
+        hashes = json.load(index)
+        if (
+            not isinstance(hashes, list)
+            or not all(isinstance(value, str) for value in hashes)
+            or len(set(hashes)) != len(hashes)
+        ):
+            raise ValueError(
+                f"EmbeddingsCache corrupted: invalid hash index in {source}"
+            )
+
+        with np.load(matrix, allow_pickle=False) as data:
+            if "vectors" not in data:
+                raise ValueError(
+                    f"EmbeddingsCache corrupted: vectors missing from {source}"
+                )
+            vectors = np.asarray(data["vectors"], dtype=np.float32).copy()
+            embedded_hashes = None
+            if "hashes" in data:
+                raw_hashes = np.asarray(data["hashes"])
+                if raw_hashes.ndim != 1 or raw_hashes.dtype.kind != "U":
+                    raise ValueError(
+                        "EmbeddingsCache corrupted: embedded hash index "
+                        f"is invalid in {source}"
+                    )
+                embedded_hashes = raw_hashes.tolist()
+
+        if vectors.ndim != 2:
+            raise ValueError(
+                f"EmbeddingsCache corrupted: expected a vector matrix in {source}"
+            )
+        if len(hashes) != vectors.shape[0]:
+            raise ValueError(
+                f"EmbeddingsCache corrupted: {len(hashes)} hashes "
+                f"but {vectors.shape[0]} vectors in {source}"
+            )
+        if embedded_hashes is not None and embedded_hashes != hashes:
+            raise ValueError(
+                "EmbeddingsCache corrupted: JSON hash order does not match "
+                f"the vector generation in {source}"
+            )
+        cache = cls()
+        cache._cache = dict(zip(hashes, vectors, strict=True))
+        return cache
+
+    @classmethod
     def load(cls, path: Path) -> "EmbeddingsCache":
         """Load from JSON+NPZ if available, falling back to pickle."""
         path = Path(path)
@@ -208,49 +257,8 @@ class EmbeddingsCache:
             )
 
         if json_exists and npz_exists:
-            with open(json_path, "r", encoding="utf-8") as f:
-                hashes = json.load(f)
-            if (
-                not isinstance(hashes, list)
-                or not all(isinstance(value, str) for value in hashes)
-                or len(set(hashes)) != len(hashes)
-            ):
-                raise ValueError(
-                    f"EmbeddingsCache corrupted: invalid hash index in {json_path}"
-                )
-
-            with np.load(npz_path, allow_pickle=False) as data:
-                if "vectors" not in data:
-                    raise ValueError(
-                        f"EmbeddingsCache corrupted: vectors missing from {npz_path}"
-                    )
-                vectors = np.asarray(data["vectors"], dtype=np.float32).copy()
-                embedded_hashes = None
-                if "hashes" in data:
-                    raw_hashes = np.asarray(data["hashes"])
-                    if raw_hashes.ndim != 1 or raw_hashes.dtype.kind != "U":
-                        raise ValueError(
-                            "EmbeddingsCache corrupted: embedded hash index "
-                            f"is invalid in {npz_path}"
-                        )
-                    embedded_hashes = raw_hashes.tolist()
-
-            if vectors.ndim != 2:
-                raise ValueError(
-                    f"EmbeddingsCache corrupted: expected a vector matrix in {npz_path}"
-                )
-            if len(hashes) != vectors.shape[0]:
-                raise ValueError(
-                    f"EmbeddingsCache corrupted: {len(hashes)} hashes "
-                    f"but {vectors.shape[0]} vectors in {json_path}"
-                )
-            if embedded_hashes is not None and embedded_hashes != hashes:
-                raise ValueError(
-                    "EmbeddingsCache corrupted: JSON hash order does not match "
-                    f"the vector generation in {npz_path}"
-                )
-            for i, h in enumerate(hashes):
-                cache._cache[h] = vectors[i]
+            with open(json_path, "rb") as index, open(npz_path, "rb") as matrix:
+                cache = cls.decode(index, matrix, source=str(npz_path))
             logger.debug(
                 "EmbeddingsCache loaded from JSON+NPZ (%d entries) ← %s",
                 cache.size(),

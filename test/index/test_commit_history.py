@@ -111,6 +111,16 @@ def test_an_update_reads_only_new_commits_and_equals_a_fresh_read(
     assert HistoryIndex.read(repository.root, known=after) is after
 
 
+def test_a_subdirectory_has_its_own_paths_and_commits(repository):
+    repository.commit("explorer selection", "pkg/target.py")
+    repository.commit("version banner", "target.py")
+
+    index = HistoryIndex.read(repository.root / "pkg")
+
+    assert index.rank_files("explorer", {"target.py"}) == ["target.py"]
+    assert index.rank_files("version banner", {"target.py"}) == []
+
+
 def test_rewritten_commits_leave_the_index(repository):
     repository.commit("one", "a.go")
     repository.commit("wrong", "b.go")

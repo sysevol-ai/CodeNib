@@ -169,6 +169,33 @@ def test_the_keyword_index_ranks_files_by_their_best_chunk():
     }
 
 
+@pytest.mark.parametrize("others", [1, 2])
+def test_a_shared_word_counts_whatever_its_score(others):
+    # In an index this small a word can weigh nothing, or less than nothing.
+    index = BM25CodeIndexer(
+        chunks=[
+            CodeChunk(
+                content=text,
+                start_line=0,
+                end_line=1,
+                chunk_type="function",
+                name="f",
+                file=file,
+                node_id=f"{file}:f()",
+            )
+            for file, text in [
+                ("a.go", "explorer selection"),
+                *((f"b{at}.go", "explorer") for at in range(others)),
+            ]
+        ],
+        max_k=1,
+    )
+
+    assert list(index.rank_files("selection", keep=is_candidate)) == ["a.go"]
+    assert len(index.rank_files("explorer", keep=is_candidate)) == 1 + others
+    assert index.rank_files("absent", keep=is_candidate) == {}
+
+
 def _read(name):
     return "\n".join(f"{name} line {at}" if at % 2 else "" for at in range(1, 40))
 
