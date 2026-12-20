@@ -5,7 +5,7 @@
 """Deterministic byte bounds for composed MCP exploration responses.
 
 MCP 2.x publishes a structured ``dict`` result twice: once as
-``structuredContent`` and once as a pretty-printed text block for older
+``structuredContent`` and once as a JSON text block for older
 clients.  Measuring only the source dictionary therefore understates the
 actual tool result substantially.  The helpers in this module reproduce that
 conversion and project oversized explore responses before they reach the
@@ -22,10 +22,15 @@ import copy
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib.metadata import version
 from typing import Any
 
 import pydantic_core
 from mcp.types import CallToolResult, TextContent
+
+# MCPServer switched its compatibility text from indented to compact JSON in 2.4.
+_MCP_VERSION = tuple(map(int, version("mcp").split(".")[:2]))
+_MCP_JSON_INDENT = 2 if _MCP_VERSION < (2, 4) else None
 
 MAX_EXPLORE_CALL_RESULT_BYTES = 256 * 1024
 MCP_ENVELOPE_RESERVE_BYTES = 4 * 1024
@@ -159,9 +164,9 @@ def _response_measure(response: Mapping[str, Any]) -> str:
 def _as_call_tool_result(payload: Mapping[str, Any]) -> CallToolResult:
     """Build the call result a server sends for *payload*.
 
-    The default mirrors MCPServer's structured-dict conversion, whose text
-    block is a pretty-printed JSON copy. A response bounded for the text
-    measure is the readable rendering alone.
+    The default mirrors MCPServer's structured-dict conversion, including
+    its JSON text copy. A response bounded for the text measure is the
+    readable rendering alone.
     """
 
     structured = dict(payload)
@@ -174,7 +179,7 @@ def _as_call_tool_result(payload: Mapping[str, Any]) -> CallToolResult:
     text = pydantic_core.to_json(
         structured,
         fallback=str,
-        indent=2,
+        indent=_MCP_JSON_INDENT,
     ).decode()
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
