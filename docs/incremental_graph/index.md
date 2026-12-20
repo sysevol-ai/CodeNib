@@ -141,9 +141,9 @@ rebuild_changed_files(graph, repo, changed, symbol_table=index_dir / "pyrefly-sy
   writes beside the graph; without it the rest of the project would look like
   an external library.
 - **What else it rebuilds.** The files that refer into the changed files are
-  rebuilt too, because their references can now resolve differently: always
-  when there are at most 20 of them, and otherwise when the changed files gain
-  or lose a definition. Past 200 such files it reports `dependents_skipped`
+  rebuilt too, because their references can now resolve differently. Up to 20
+  of them are always checked together with the changed files; more are
+  rebuilt only when the changed files gain or lose a definition. Past 200 such files it reports `dependents_skipped`
   and leaves them. A folder whose files all moved away is removed, as a fresh
   build would not have it.
 - **What it cannot see.** A file with no reference into the changed files

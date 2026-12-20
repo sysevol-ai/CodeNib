@@ -1611,8 +1611,12 @@ def read_symbol_table(path: str | Path) -> dict:
 def write_symbol_table(path: str | Path, table: dict) -> None:
     path = Path(path)
     pending = path.with_name(path.name + ".tmp")
-    with gzip.open(pending, "wt", encoding="utf-8") as handle:
-        json.dump(table, handle, separators=(",", ":"))
+    # Every update rewrites the whole table. ``dumps`` runs the C encoder, which
+    # ``dump`` does not, and the lowest level costs a fraction of the default's
+    # time for a somewhat larger file.
+    payload = json.dumps(table, separators=(",", ":")).encode("utf-8")
+    with gzip.open(pending, "wb", compresslevel=1) as handle:
+        handle.write(payload)
     os.replace(pending, path)
 
 

@@ -114,6 +114,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   change leaves the other languages' files and configuration alone. A
   language left out because it could not be built is tried again each time,
   and the graph is rebuilt in full once it builds.
+- Patching a Python graph takes less time. Files that refer to the changed
+  ones are checked in the same run when there are at most 20 of them, and the
+  position index of unchanged files is carried over instead of built again.
 - Updating the keyword index and the embedding index no longer rebuilds them.
   `codenib index` replaces the rows of changed files and embeds only text that
   it has not seen; the resulting keyword index is byte for byte the one a
