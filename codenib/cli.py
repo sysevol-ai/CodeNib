@@ -968,6 +968,49 @@ def _run_explore(args: argparse.Namespace) -> int:
     return int(any(d.get("code") == "retrieval_failed" for d in result["diagnostics"]))
 
 
+def _run_locate(args: argparse.Namespace) -> int:
+    from .mcp.local_context import open_local_context
+    from .mcp.tools.locate import locate_with_prompt
+
+    manifest_path = resolve_manifest_path(args.repo)
+    issue = _read_issue(args)
+    try:
+        with open_local_context(manifest_path, views=("bm25", "vector")) as context:
+            with context.indexed_query():
+                result = locate_with_prompt(context, issue)
+            errors = dict(context.errors)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise CLIError(
+            f"{exc}. Run `codenib index {args.repo}` and try again."
+        ) from exc
+    for view in result["missing_views"]:
+        detail = errors.get({"dense": "vector"}.get(view, view))
+        print(
+            f"No {view} view, so agreement cannot be checked"
+            + (f": {detail}" if detail else "."),
+            file=sys.stderr,
+        )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _read_issue(args: argparse.Namespace) -> str:
+    if (args.issue is None) == (args.issue_file is None):
+        raise CLIError("give the issue either as text or with --issue-file")
+    if args.issue is not None:
+        text = args.issue
+    elif args.issue_file == "-":
+        text = sys.stdin.read()
+    else:
+        try:
+            text = Path(args.issue_file).expanduser().read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise CLIError(f"cannot read the issue: {exc}") from exc
+    if not text.strip():
+        raise CLIError("the issue is empty")
+    return text
+
+
 def _run_auth(args: argparse.Namespace) -> int:
     from . import openrouter_auth as auth
 
@@ -4518,6 +4561,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--store", choices=("all", "keyring", "file"), default="all"
     )
     logout_parser.set_defaults(handler=_run_auth)
+
+    locate_parser = subparsers.add_parser(
+        "locate",
+        help="name the files an issue is about and say whether to search",
+        description=(
+            "Rank source files for an issue with the keyword index, the embedding "
+            "index, and the commit history. If all three agree on a first file, the "
+            "printed prompt asks a model to answer from the list in one call; "
+            "otherwise it asks for a search and gives the list as a hint."
+        ),
+    )
+    locate_parser.add_argument("repo", help="indexed repository or its manifest")
+    locate_parser.add_argument("issue", nargs="?", help="text of the issue")
+    locate_parser.add_argument(
+        "--issue-file", help="file with the text of the issue, or - for stdin"
+    )
+    locate_parser.set_defaults(handler=_run_locate)
 
     explore_parser = subparsers.add_parser(
         "explore",

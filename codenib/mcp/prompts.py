@@ -117,6 +117,14 @@ Python repository builds its graph in the background and reports
 Once a complete graph is ready, ordinary queries reuse it. The context budget
 controls returned context, not whether graph preparation is requested.
 
+### locate_files
+Find the files that an issue or bug report is about. Call it once with the full
+text, before searching. The keyword index, the embedding index, and the commit
+history rank files separately. If `agree` is true, all three have the first file
+near the top, so choose the files from the list without searching first.
+Otherwise search as usual and treat the list as a starting point. `agree` needs
+all three views; `missing_views` names the ones that were not available.
+
 ### search_context
 Best lower-level ranked search. It returns the selected route, indexed commit,
 source fingerprint, and ranked source spans. Use `budget="fast"` for a smaller
@@ -185,6 +193,7 @@ HEAD is attested.
 | Scenario | Tool |
 |----------|------|
 | General repository question | explore_context |
+| Which files an issue will change | locate_files |
 | Force ranked retrieval without composed source windows | search_context |
 | Know the exact symbol name | search_bm25 |
 | Follow indexed static references between symbols | dependency_subgraph |

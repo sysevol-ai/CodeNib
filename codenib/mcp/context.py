@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from ..compiler.zoekt_artifact import ZoektShardSnapshot
     from ..graph.code_graph import CodeGraph
     from ..index.embedding.vector_store import CodeVectorStore
+    from ..index.history import HistoryIndex
     from ..index.regex_idx import RegexNodeIndex
     from ..index.sparse_idx import BM25CodeIndexer
     from ..index.trigram import ZoektSearcher
@@ -394,6 +395,8 @@ class ServerContext:
     )
     _allow_lagging_graph: bool = field(default=False, init=False, repr=False)
     _source_definition_provider: Any = field(default=None, init=False, repr=False)
+    # Commit rows up to the indexed commit, read when a tool first needs them.
+    _history: Optional[HistoryIndex] = field(default=None, init=False, repr=False)
 
     def _install_zoekt_snapshot(self, snapshot: ZoektShardSnapshot) -> None:
         """Publish snapshot ownership before a cancellation can escape."""

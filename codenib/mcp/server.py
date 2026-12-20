@@ -32,6 +32,7 @@ from pydantic import Field
 
 from .._version import package_version
 from ..compiler.manifest import RepoManifest
+from ..locate import MAX_ISSUE_CHARS
 from ..log_utils import set_console_log_level
 from .context import IndexedQueryError, ServerContext, StaleSourceError
 from .explore_bounds import (
@@ -74,6 +75,7 @@ from .tools._validation import (
 )
 from .tools.dependency import dependency_subgraph_impl
 from .tools.explore import explore_context_impl
+from .tools.locate import locate_files_impl
 from .tools.lsp import lsp_definition_impl, lsp_references_impl, lsp_route_impl
 from .tools.search import search_bm25_impl, search_context_impl, search_regex_impl
 from .tools.search import search_semantic_impl as _search_semantic_impl
@@ -117,6 +119,7 @@ _SearchQuery = Annotated[
     str,
     Field(min_length=1, max_length=MAX_SEARCH_QUERY_CHARS),
 ]
+_IssueText = Annotated[str, Field(min_length=1, max_length=MAX_ISSUE_CHARS)]
 _SearchTopK = Annotated[int, Field(ge=1, le=MAX_TOOL_RESULTS)]
 _RegexPattern = Annotated[
     str,
@@ -797,6 +800,24 @@ async def search_context(
         level,
         filter_test,
     )
+
+
+@mcp.tool(
+    name="locate_files",
+    description=(
+        "Name the source files that an issue or bug report is about. Pass its full "
+        "text once, before searching. The keyword index, the embedding index, and "
+        "the commit history rank files separately, and their lists are combined. "
+        "If agree is true, all three have the first file near the top: choose the "
+        "files from the list without searching first. Otherwise search as usual "
+        "and treat the list as a starting point."
+    ),
+)
+async def locate_files(issue: _IssueText) -> dict[str, Any]:
+    """Rank files for one issue and report whether the views agree."""
+    if _ctx is None:
+        raise RuntimeError("Server not initialized")
+    return await asyncio.to_thread(_indexed_tool_call, locate_files_impl, _ctx, issue)
 
 
 @mcp.tool(

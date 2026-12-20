@@ -37,7 +37,10 @@ def normalize_repository_path(path: str | Path) -> str:
 
 
 def _git(
-    repo: str | Path, *args: str, check: bool = True
+    repo: str | Path,
+    *args: str,
+    check: bool = True,
+    stdin: bytes | None = None,
 ) -> subprocess.CompletedProcess:
     root = Path(repo).expanduser().resolve()
     return subprocess.run(
@@ -50,9 +53,16 @@ def _git(
             *args,
         ],
         check=check,
+        input=stdin,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
+
+
+def run_git(repo: str | Path, *args: str, stdin: bytes | None = None) -> bytes:
+    """Run one read-only Git command in *repo* and return what it prints."""
+
+    return _git(repo, *args, stdin=stdin).stdout
 
 
 def resolve_git_commit(repo: str | Path, commit: str = "HEAD") -> str:

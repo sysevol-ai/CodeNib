@@ -13,7 +13,7 @@ import stat
 import tempfile
 from contextlib import contextmanager, nullcontext
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from ..._atomic_directory import (
     PublicationDirectoryReader,
@@ -449,6 +449,7 @@ def build_hierarchical_vector_store(
     source_selection: RepositorySourceSelection | None = None,
     artifact_metadata: Optional[Dict[str, Any]] = None,
     native_index_authorization: NativeIndexAuthorization | None = None,
+    known_vectors: Optional[Mapping[str, Any]] = None,
     _atomic_publish: bool = True,
     _build_root_guard: _PrivateBuildDirectory | None = None,
 ) -> CodeVectorStore:
@@ -459,7 +460,8 @@ def build_hierarchical_vector_store(
     is loaded from disk instead of re-chunking and re-embedding the repository.
     Pass ``force_rebuild=True`` to unconditionally rebuild. Rebuilds compose a
     complete private tree and atomically switch the directory only after save
-    and ownership verification succeed.
+    and ownership verification succeed. A rebuild takes the vectors of texts in
+    ``known_vectors`` from there; the caller answers for their origin.
     """
     selected = _snapshot_source_selection(source_selection)
     store_path = Path(index_path)
@@ -629,6 +631,9 @@ def build_hierarchical_vector_store(
         "avg_chunk_loc": round(total_loc / max(total_chunks, 1), 1),
     }
 
+    reuse = {} if known_vectors is None else {"known_vectors": known_vectors}
+    embedded: Dict[str, Any] = {}
+
     def materialize(
         build_path: Path,
         build_root: _PrivateBuildDirectory,
@@ -658,13 +663,17 @@ def build_hierarchical_vector_store(
 
         if l0_chunks:
             with build_root.path_operation("L0 vector materialization"):
-                vector_store.add_code_chunks(
-                    [chunk._asdict() for chunk in l0_chunks], level="l0"
+                embedded["l0"] = vector_store.add_code_chunks(
+                    [chunk._asdict() for chunk in l0_chunks],
+                    level="l0",
+                    **reuse,
                 )
         if l2_chunks:
             with build_root.path_operation("L2 vector materialization"):
-                vector_store.add_code_chunks(
-                    [chunk._asdict() for chunk in l2_chunks], level="l2"
+                embedded["l2"] = vector_store.add_code_chunks(
+                    [chunk._asdict() for chunk in l2_chunks],
+                    level="l2",
+                    **reuse,
                 )
         _require_selected_documents(
             vector_store,
@@ -730,6 +739,7 @@ def build_hierarchical_vector_store(
 
     vector_store.store_path = store_path
     vector_store.chunk_stats = chunk_stats
+    vector_store.embedded_texts = embedded
     _require_selected_documents(
         vector_store,
         selected,

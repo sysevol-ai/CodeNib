@@ -281,12 +281,13 @@ def test_relationship_then_anchor_then_body_priority_is_stable() -> None:
     assert all("content" in context for context in contexts)
     assert all(len(context["anchors"]) == 4 for context in contexts)
 
-    anchors_trimmed = bound_explore_response(payload, max_bytes=22_000)
+    # Exercise the same projection stages with indented and compact MCP JSON.
+    anchors_trimmed = bound_explore_response(payload, max_bytes=20_000)
     contexts = _all_contexts(anchors_trimmed)
     assert all("content" in context for context in contexts)
     assert all(len(context["anchors"]) == 1 for context in contexts)
 
-    body_trimmed = bound_explore_response(payload, max_bytes=16_000)
+    body_trimmed = bound_explore_response(payload, max_bytes=14_500)
     contexts = _all_contexts(body_trimmed)
     assert "content" in contexts[0]
     assert "content" not in contexts[1]

@@ -238,7 +238,8 @@ def test_projection_that_removes_retained_repeat_clears_false_annotation() -> No
     response = _response(_context("src/a.py", "x" * 5_000, "sha256:full-source"))
     ledger.project(response, max_response_bytes=20_000)
 
-    omitted = ledger.project(response, max_response_bytes=4_400)
+    # Keep the location but exclude even a clipped body in both MCP encodings.
+    omitted = ledger.project(response, max_response_bytes=4_000)
 
     context = _contexts(omitted)[0]
     assert "content" not in context
@@ -260,7 +261,7 @@ def test_projection_that_removes_changed_body_does_not_claim_delivery() -> None:
         _context("src/a.py", "b" * 5_000, "sha256:version-two")
     )
 
-    omitted = ledger.project(changed_response, max_response_bytes=4_400)
+    omitted = ledger.project(changed_response, max_response_bytes=4_000)
 
     context = _contexts(omitted)[0]
     assert "content" not in context

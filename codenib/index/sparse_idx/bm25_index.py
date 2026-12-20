@@ -12,7 +12,16 @@ from collections import defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from heapq import heappush, heappushpop
-from typing import TYPE_CHECKING, Any, Callable, Iterable, List, Mapping, Optional
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+)
 
 from ..._contained_source import read_repository_file
 from ...code_chunker import CodeChunk
@@ -457,6 +466,29 @@ class BM25Retriever:
             )
         )
 
+    def matches(
+        self, query: str, *, limit: int, keep: Callable[[str], bool]
+    ) -> List[Document]:
+        """Documents that share a term with *query*, best first.
+
+        Unlike :meth:`invoke`, the caller chooses the limit and which files
+        count, and documents without any matching term are left out.
+        """
+        if self._index is None:
+            return []
+        terms = query.split()
+        order = self._index.get_scores(terms).argsort()[::-1]
+        results: List[Document] = []
+        # A common term can score zero or less, so the score cannot tell a
+        # match from its absence.
+        for position in order[self._index.matching(terms)[order]]:
+            if len(results) == limit:
+                break
+            document = self.documents[position]
+            if keep(document.metadata.get("file") or ""):
+                results.append(document)
+        return results
+
 
 def _dump_json_interruptibly(
     value: object,
@@ -711,6 +743,28 @@ class BM25CodeIndexer:
         # The serving runtime reconstructs the in-memory Okapi postings from
         # these canonical documents. Compiler preparation intentionally avoids
         # the uninterruptible duplicate rank build.
+
+    def keep_rows(self, rows: Iterable[Document], file_order: Sequence[str]) -> None:
+        """Add *rows* of other files to prepared documents, in *file_order*.
+
+        Used after preparing only the changed files of a repository. The order
+        of the files is the order a full build would index them in, which also
+        decides between equal scores.
+        """
+
+        if not self._documents_prepared or self.retriever is not None:
+            raise ValueError("BM25 rows can only be added to prepared documents")
+        by_file: dict[object, List[Document]] = {}
+        for document in (*self.documents, *rows):
+            by_file.setdefault(document.metadata.get("file"), []).append(document)
+        if not by_file.keys() <= set(file_order):
+            raise ValueError("BM25 rows belong to files outside the repository")
+        self.documents = [
+            document for name in file_order for document in by_file.get(name, ())
+        ]
+        self.nodes = list(
+            dict.fromkeys(row.metadata["node_id"] for row in self.documents)
+        )
 
     def _convert_chunk_to_document(self, chunk: CodeChunk) -> Optional[Document]:
         """Convert a source chunk while preserving its repository location."""
@@ -1073,6 +1127,44 @@ class BM25CodeIndexer:
                 break
 
         return processed_results
+
+    def rank_files(
+        self,
+        query: str,
+        *,
+        keep: Callable[[str], bool],
+        top_k: int = 100,
+        max_hits: int = 400,
+    ) -> dict[str, tuple[int, int, str]]:
+        """Files by their best matching chunk, with its 0-based lines and name.
+
+        Only files that *keep* accepts are ranked, and only the best *max_hits*
+        chunks of such files are looked at.
+        """
+        if self.retriever is None:
+            raise ValueError("Index has not been built.")
+        files: dict[str, tuple[int, int, str]] = {}
+        for document in self.retriever.matches(
+            self._apply_stemming(query), limit=max_hits, keep=keep
+        ):
+            row = document.metadata
+            name, start, end = row.get("file"), row.get("start_line"), row["end_line"]
+            if not name or start is None or name in files:
+                continue
+            files[name] = (int(start), int(end), str(row.get("name") or ""))
+            if len(files) == top_k:
+                break
+        return files
+
+    def first_chunks(self) -> dict[str, tuple[int, int, str]]:
+        """Every indexed file with the 0-based lines and name of its first chunk."""
+        files: dict[str, tuple[int, int, str]] = {}
+        for document in self.documents:
+            row = document.metadata
+            name, start, end = row.get("file"), row.get("start_line"), row["end_line"]
+            if name and start is not None and name not in files:
+                files[name] = (int(start), int(end), str(row.get("name") or ""))
+        return files
 
     def search_identifier_occurrences(
         self,

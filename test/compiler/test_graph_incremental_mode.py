@@ -78,7 +78,8 @@ def _changed_files(monkeypatch, tmp_path):
 
     monkeypatch.setattr(source_inventory, "load_source_inventory", load)
     compiler = IndexCompiler(IndexBuilderRegistry())
-    changed = compiler._graph_changed_files(
+    changed = compiler._changed_files(
+        "symbol_graph",
         _PatchingBuilder(),
         previous,
         repo_path=str(tmp_path),

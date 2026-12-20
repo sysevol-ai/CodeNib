@@ -61,6 +61,15 @@ class BM25Postings(BM25Okapi):
                 scores[self._positions[span]] += self._values[span]
         return scores
 
+    def matching(self, query: list[str]) -> np.ndarray:
+        """Which documents contain a term of *query*, whatever their score."""
+        found = np.zeros(self.corpus_size, dtype=bool)
+        for term in query:
+            span = self._slices.get(term)
+            if span is not None:
+                found[self._positions[span]] = True
+        return found
+
     def get_batch_scores(self, query: list[str], doc_ids: list[int]) -> list[float]:
         # Mirror the supported rank_bm25 subset contract, including duplicates.
         assert all(i < self.corpus_size for i in doc_ids)

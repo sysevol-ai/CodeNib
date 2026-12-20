@@ -101,11 +101,13 @@ def test_search_tool_schemas_publish_bounded_inputs() -> None:
         assert schema["properties"][text_field]["minLength"] == 1
         expected_text_limit = 4_096 if name == "search_regex" else 16_000
         assert schema["properties"][text_field]["maxLength"] == expected_text_limit
-        assert schema["properties"]["top_k"] == {
+        # MCP 2.4 omits titles inferred from field names.
+        top_k = dict(schema["properties"]["top_k"])
+        assert top_k.pop("title", "Top K") == "Top K"
+        assert top_k == {
             "default": 10 if name in {"search_context", "search_semantic"} else 20,
             "maximum": 100,
             "minimum": 1,
-            "title": "Top K",
             "type": "integer",
         }
 
