@@ -120,10 +120,17 @@ class SCIPOccurrenceIndex:
         self.occurrences = tuple(occurrences)
         by_file: dict[str, list[int]] = {}
         by_symbol: dict[tuple[str, str], list[int]] = {}
+        scopes: dict[str, str] = {}
         for index, occurrence in enumerate(self.occurrences):
-            by_file.setdefault(occurrence.file_path, []).append(index)
-            key = self._symbol_key(occurrence.file_path, occurrence.symbol)
-            by_symbol.setdefault(key, []).append(index)
+            file_path, symbol = occurrence.file_path, occurrence.symbol
+            by_file.setdefault(file_path, []).append(index)
+            # ``_symbol_key``, with each path normalized once.
+            scope = ""
+            if symbol.startswith("local "):
+                if file_path not in scopes:
+                    scopes[file_path] = _normalize_path(file_path)
+                scope = scopes[file_path]
+            by_symbol.setdefault((scope, symbol), []).append(index)
         self._by_file = {
             file_path: tuple(
                 sorted(

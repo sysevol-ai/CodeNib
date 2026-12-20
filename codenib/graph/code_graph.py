@@ -525,19 +525,21 @@ class CodeGraph:
         Called lazily after construct/load and after any operation that
         invalidates eids (delete_edges / delete_vertices)."""
         idx: Dict[Tuple, int] = {}
-        for e in self.graph.es:
-            attrs = e.attributes()
-            key = (
-                e.source,
-                e.target,
-                attrs.get("type"),
-                attrs.get("anchor_file"),
-                attrs.get("anchor_line"),
-            )
+        es = self.graph.es
+        present = set(es.attributes())
+        # Columns read in bulk, as in build_range_indexes; a missing one reads
+        # as None.
+        kinds, files, lines = (
+            es[name] if name in present else [None] * len(es)
+            for name in ("type", "anchor_file", "anchor_line")
+        )
+        for eid, ((source, target), kind, file, line) in enumerate(
+            zip(self.graph.get_edgelist(), kinds, files, lines, strict=True)
+        ):
             # Earlier eid wins on duplicate keys; igraph batch paths can
             # produce parallel edges with identical keys before this index
             # existed, so first-write semantics keeps the index stable.
-            idx.setdefault(key, e.index)
+            idx.setdefault((source, target, kind, file, line), eid)
         self._edge_index = idx
 
     def _invalidate_edge_index(self) -> None:

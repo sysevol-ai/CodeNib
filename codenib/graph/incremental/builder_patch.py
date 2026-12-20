@@ -132,9 +132,10 @@ def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
     say what the previous one was: a file that is new had no symbols then.
     """
 
-    from dataclasses import replace
-
-    from ...scip_interface.lsp_occurrence_index import SCIPOccurrenceIndex
+    from ...scip_interface.lsp_occurrence_index import (
+        SCIPOccurrence,
+        SCIPOccurrenceIndex,
+    )
     from ..identity import strip_position_markers
 
     rebuilt = (
@@ -176,20 +177,38 @@ def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
             pointed.add(occurrence)
         kept.append(occurrence)
 
+    def pointing_at(occurrence, symbol: str):
+        # ``dataclasses.replace`` spelled out: it runs once per occurrence of
+        # the project, because the version in every symbol is the commit.
+        return SCIPOccurrence(
+            occurrence.file_path,
+            occurrence.start_line,
+            occurrence.start_character,
+            occurrence.end_line,
+            occurrence.end_character,
+            symbol,
+            occurrence.symbol_roles,
+        )
+
+    # What each old symbol becomes; most symbols occur many times.
+    becomes: dict[str, tuple[str, ...]] = {}
     for occurrence in old.occurrences:
         if occurrence.file_path in files:
             continue
-        symbol = renamed(occurrence.symbol)
-        targets = (
-            bearers.get(strip_position_markers(symbol)) if symbol in vanished else None
-        )
-        if targets:
-            for target in targets:
-                keep(replace(occurrence, symbol=target))
-        elif symbol != occurrence.symbol:
-            keep(replace(occurrence, symbol=symbol))
-        else:
-            keep(occurrence)
+        was_symbol = occurrence.symbol
+        targets = becomes.get(was_symbol)
+        if targets is None:
+            symbol = renamed(was_symbol)
+            found = (
+                bearers.get(strip_position_markers(symbol))
+                if symbol in vanished
+                else None
+            )
+            targets = becomes[was_symbol] = tuple(found) if found else (symbol,)
+        for target in targets:
+            keep(
+                occurrence if target == was_symbol else pointing_at(occurrence, target)
+            )
     return SCIPOccurrenceIndex(
         [*kept, *rebuilt], position_encoding=old.position_encoding
     )
@@ -215,6 +234,46 @@ def _covered(graph: CodeGraph, paths: Iterable[str]) -> list[str]:
     return [path for path in paths if path in known]
 
 
+def _rebuilt_part(
+    graph: CodeGraph,
+    root: Path,
+    output_dir: Path,
+    present: list[str],
+    gone: list[str],
+    *,
+    symbol_table: Path,
+    exclude_patterns: Optional[list],
+) -> CodeGraph:
+    """What the graph's builder makes of ``present`` alone; changes nothing."""
+
+    from ...scip_interface.scip_indexer_python import SCIPPythonIndexer
+
+    output_dir.mkdir()
+    part = SCIPPythonIndexer(
+        project_root=root,
+        output_dir=output_dir,
+        exclude_patterns=exclude_patterns,
+    ).run_pipeline(
+        output_file=str(output_dir / "graph.pkl"),
+        skip_level=None,
+        report_profile=False,
+        only_files=present,
+        symbol_table=str(symbol_table),
+        replaced_files=[*present, *gone],
+    )
+    if part is None:
+        raise BuilderPatchUnavailable(
+            "the graph builder could not check the changed files alone"
+        )
+    if getattr(graph, "lsp_occurrence_index", None) is not None and (
+        getattr(part, "lsp_occurrence_index", None) is None
+    ):
+        raise BuilderPatchUnavailable(
+            "the rebuilt files came without the positions the graph serves"
+        )
+    return part
+
+
 def rebuild_changed_files(
     graph: CodeGraph,
     project_root: str | Path,
@@ -236,7 +295,6 @@ def rebuild_changed_files(
     """
 
     from ...scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
-    from ...scip_interface.scip_indexer_python import SCIPPythonIndexer
 
     root = Path(project_root)
     symbol_table = Path(symbol_table)
@@ -273,51 +331,65 @@ def rebuild_changed_files(
         raise BuilderPatchUnavailable(
             "the change only removes files; the builder has nothing to check"
         )
-    was = now = _table_prefix(symbol_table)
+    was = _table_prefix(symbol_table)
 
-    part: Optional[CodeGraph] = None
+    changed = set(present) | set(gone)
+    dependents = _dependents(graph, changed) if follow_dependents else set()
+    referring = [
+        path for path in _covered(graph, sorted(dependents)) if (root / path).is_file()
+    ]
+    few = len(dependents) <= ALWAYS_REBUILT_DEPENDENTS
+    stats["files_rebuilt"] = len(present)
     with tempfile.TemporaryDirectory(prefix="codenib-builder-patch-") as scratch:
-        if present:
-            indexer = SCIPPythonIndexer(
-                project_root=root,
-                output_dir=Path(scratch),
+
+        def rebuild(paths: list[str], label: str) -> CodeGraph:
+            return _rebuilt_part(
+                graph,
+                root,
+                Path(scratch) / label,
+                paths,
+                gone,
+                symbol_table=symbol_table,
                 exclude_patterns=exclude_patterns,
             )
-            part = indexer.run_pipeline(
-                output_file=str(Path(scratch) / "graph.pkl"),
-                skip_level=None,
-                report_profile=False,
-                only_files=present,
-                symbol_table=str(symbol_table),
-                replaced_files=[*present, *gone],
-            )
-            if part is None:
-                raise BuilderPatchUnavailable(
-                    "the graph builder could not check the changed files alone"
+
+        # A few referring files are rebuilt whatever changed, so one run of
+        # the builder takes them along. Whether many must be is known only
+        # once the changed files are rebuilt.
+        taken = referring if few else []
+        label = "changed"
+        part = rebuild([*present, *taken], label)
+        if not few and _definitions(part, changed) != _definitions(graph, changed):
+            if len(dependents) > MAX_DEPENDENT_FILES:
+                # Reported, not hidden: the caller decides whether to rebuild.
+                stats["dependents_skipped"] = len(dependents)
+                logger.warning(
+                    "%d files refer into the changed files; they were not rebuilt",
+                    len(dependents),
                 )
-            if getattr(graph, "lsp_occurrence_index", None) is not None and (
-                getattr(part, "lsp_occurrence_index", None) is None
-            ):
-                raise BuilderPatchUnavailable(
-                    "the rebuilt files came without the positions the graph serves"
-                )
-            stats["files_rebuilt"] = len(present)
-            updated = Path(scratch) / SYMBOL_TABLE_NAME
-            now = _table_prefix(updated)
-            shutil.copyfile(updated, symbol_table.with_name(symbol_table.name + ".new"))
+            else:
+                taken = referring
+                label = "dependents"
+                part = rebuild([*present, *taken], label)
+        if taken:
+            stats["dependents_rebuilt"] = len(taken)
+        present = [*present, *taken]
+        updated = Path(scratch) / label / SYMBOL_TABLE_NAME
+        now = _table_prefix(updated)
+        shutil.copyfile(updated, symbol_table.with_name(symbol_table.name + ".new"))
 
     # Everything below mutates the graph; nothing above did.
     files = set(present) | set(gone)
     core = graph.graph
-    defined_before = _definitions(graph, files)
-    dependents = _dependents(graph, files) if follow_dependents else set()
-    stale_edges = [
-        edge.index for edge in core.es if edge.attributes().get("anchor_file") in files
-    ]
+    stale_edges = (
+        [index for index, f in enumerate(core.es["anchor_file"]) if f in files]
+        if "anchor_file" in core.es.attributes()
+        else []
+    )
     stats["edges_replaced"] = len(stale_edges)
     core.delete_edges(stale_edges)
 
-    rebuilt = set(part.graph.vs["name"]) if part is not None else set()
+    rebuilt = set(part.graph.vs["name"])
     removed_files = set(gone)
     stale_vertices = {
         vertex.index
@@ -367,7 +439,6 @@ def rebuild_changed_files(
     # Deleting renumbers vertices.
     graph.name_to_vertex = {name: index for index, name in enumerate(core.vs["name"])}
     graph._invalidate_edge_index()
-    graph.build_range_indexes()
     positions = getattr(graph, "lsp_occurrence_index", None)
     if positions is not None:
         graph.lsp_occurrence_index = _merged_occurrences(
@@ -377,52 +448,28 @@ def rebuild_changed_files(
             was=was,
             now=now,
         )
-    if part is not None:
-        graph.merge_from(part)
-        if followers:
-            bearers: dict[str, list[str]] = {}
-            for vertex in graph.graph.vs:
-                attributes = vertex.attributes()
-                if attributes.get("file") in files and node_has_definition(attributes):
-                    bearers.setdefault(attributes.get("unified_name"), []).append(
-                        attributes["name"]
+    graph.merge_from(part)
+    if followers:
+        bearers: dict[str, list[str]] = {}
+        for vertex in graph.graph.vs:
+            attributes = vertex.attributes()
+            if attributes.get("file") in files and node_has_definition(attributes):
+                bearers.setdefault(attributes.get("unified_name"), []).append(
+                    attributes["name"]
+                )
+        with graph.batch_edges():
+            for source, anchor_file, anchor_line, name in sorted(followers, key=repr):
+                for target in bearers.get(name, ()):
+                    graph._add_edge(
+                        source,
+                        target,
+                        "reference",
+                        anchor_file=anchor_file,
+                        anchor_line=anchor_line,
                     )
-            with graph.batch_edges():
-                for source, anchor_file, anchor_line, name in sorted(
-                    followers, key=repr
-                ):
-                    for target in bearers.get(name, ()):
-                        graph._add_edge(
-                            source,
-                            target,
-                            "reference",
-                            anchor_file=anchor_file,
-                            anchor_line=anchor_line,
-                        )
-            stats["references_followed"] = len(followers)
+        stats["references_followed"] = len(followers)
         graph.build_range_indexes()
     pending = symbol_table.with_name(symbol_table.name + ".new")
     if pending.is_file():
         pending.replace(symbol_table)
-    if dependents and (
-        len(dependents) <= ALWAYS_REBUILT_DEPENDENTS
-        or _definitions(graph, files) != defined_before
-    ):
-        if len(dependents) > MAX_DEPENDENT_FILES:
-            # Reported, not hidden: the caller decides whether to rebuild.
-            stats["dependents_skipped"] = len(dependents)
-            logger.warning(
-                "%d files refer into the changed files; they were not rebuilt",
-                len(dependents),
-            )
-        else:
-            again = rebuild_changed_files(
-                graph,
-                root,
-                {"modified": sorted(dependents)},
-                symbol_table=symbol_table,
-                exclude_patterns=exclude_patterns,
-                follow_dependents=False,
-            )
-            stats["dependents_rebuilt"] = again["files_rebuilt"]
     return stats

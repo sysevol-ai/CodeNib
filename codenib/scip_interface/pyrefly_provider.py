@@ -41,7 +41,9 @@ _PROVIDERS = (SCIP_PYTHON_PROVIDER, PYREFLY_PROVIDER)
 #   directories checked once.
 #   layout-3: a read of a module global that a function rebinds with
 #   ``global`` names the module global, not that function's local.
-PYREFLY_CONFIG_REVISION = "layout-3"
+#   layout-4: a class keeps its name over an import of the same name inside
+#   a function of its module.
+PYREFLY_CONFIG_REVISION = "layout-4"
 
 
 def pyrefly_identity(version: str) -> str:

@@ -13,12 +13,13 @@ import textwrap
 import pytest
 
 from codenib.compiler.verification import FactProjectionVerifier
+from codenib.graph.incremental import builder_patch
 from codenib.graph.incremental.builder_patch import (
     BuilderPatchUnavailable,
     rebuild_changed_files,
 )
 from codenib.graph.incremental.change_mgr import detect_changed_files
-from codenib.scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
+from codenib.scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME, read_symbol_table
 from codenib.scip_interface.scip_indexer_python import SCIPPythonIndexer
 
 pytestmark = [
@@ -158,6 +159,105 @@ def test_patched_graph_states_the_facts_of_a_fresh_build(tmp_path, monkeypatch):
     )
 
 
+PRICING = BASE["shop/pricing.py"]
+SAME_DEFINITIONS = PRICING.replace("sum(self.items)", "sum(self.items) + 0")
+NEW_DEFINITION = EDITED["shop/pricing.py"]
+
+
+def _recorded_runs(monkeypatch, *, fail_at=None):
+    """The files of each run of the builder; run ``fail_at`` (from 1) fails."""
+
+    rebuilt_part = builder_patch._rebuilt_part
+    runs = []
+
+    def record(graph, root, output_dir, present, gone, **options):
+        runs.append(sorted(present))
+        if len(runs) == fail_at:
+            raise BuilderPatchUnavailable("the builder failed")
+        return rebuilt_part(graph, root, output_dir, present, gone, **options)
+
+    monkeypatch.setattr(builder_patch, "_rebuilt_part", record)
+    return runs
+
+
+@pytest.mark.parametrize(
+    ("always_rebuilt", "pricing", "expected"),
+    [
+        (20, SAME_DEFINITIONS, [["shop/checkout.py", "shop/pricing.py"]]),
+        (0, SAME_DEFINITIONS, [["shop/pricing.py"]]),
+        (
+            0,
+            NEW_DEFINITION,
+            [["shop/pricing.py"], ["shop/checkout.py", "shop/pricing.py"]],
+        ),
+    ],
+    ids=["few-join-the-first-run", "many-are-left", "many-need-a-second-run"],
+)
+def test_the_builder_runs_again_only_for_many_files_and_new_definitions(
+    tmp_path, monkeypatch, always_rebuilt, pricing, expected
+):
+    # ``shop/checkout.py`` is the one file that refers into pricing.py, so a
+    # limit of 0 makes it one too many.
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    monkeypatch.setattr(builder_patch, "ALWAYS_REBUILT_DEPENDENTS", always_rebuilt)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    graph = _build(repo, tmp_path / "base")
+    _commit(repo, {"shop/pricing.py": pricing}, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+
+    runs = _recorded_runs(monkeypatch)
+    stats = rebuild_changed_files(
+        graph, repo, changed, symbol_table=tmp_path / "base" / SYMBOL_TABLE_NAME
+    )
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert runs == expected
+    assert stats["files_rebuilt"] == 1
+    assert stats.get("dependents_rebuilt", 0) == len(expected[-1]) - 1
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
+    assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
+        fresh.lsp_occurrence_index.occurrences, key=repr
+    )
+
+
+def test_a_failed_second_run_changes_neither_graph_nor_symbol_table(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    monkeypatch.setattr(builder_patch, "ALWAYS_REBUILT_DEPENDENTS", 0)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+    _commit(repo, {"shop/pricing.py": NEW_DEFINITION}, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+
+    def state():
+        return (
+            [vertex.attributes() for vertex in graph.graph.vs],
+            [(edge.tuple, edge.attributes()) for edge in graph.graph.es],
+            graph.lsp_occurrence_index.occurrences,
+            table.read_bytes(),
+            sorted(path.name for path in table.parent.iterdir()),
+        )
+
+    before = state()
+    runs = _recorded_runs(monkeypatch, fail_at=2)
+    with pytest.raises(BuilderPatchUnavailable, match="the builder failed"):
+        rebuild_changed_files(graph, repo, changed, symbol_table=table)
+
+    assert len(runs) == 2
+    assert state() == before
+
+
 def test_graph_without_a_symbol_table_is_handed_back(tmp_path):
     from codenib.graph.code_graph import CodeGraph
 
@@ -266,3 +366,86 @@ def test_same_named_definitions_that_move_keep_one_reference_each(
     assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
         fresh.lsp_occurrence_index.occurrences, key=repr
     )
+
+
+# ``shapes/point.py`` imports its own class again inside a function, as
+# SymPy's does, and ``shapes/line.py`` reaches ``Point.distance`` by
+# inheritance.
+SHAPES = {
+    "shapes/__init__.py": "from .point import Point, Point3D\n",
+    "shapes/entity.py": "class Entity:\n    def args(self):\n        return ()\n",
+    "shapes/point.py": textwrap.dedent(
+        """\
+        from .entity import Entity
+
+
+        class Point(Entity):
+            def distance(self, other):
+                return 0
+
+            def rotate(self):
+                from shapes import Point
+
+                return Point()
+
+
+        class Point3D(Point):
+            pass
+        """
+    ),
+    "shapes/line.py": textwrap.dedent(
+        """\
+        from .point import Point3D
+
+
+        def length(start, end):
+            start = Point3D()
+            return Point3D.distance(start, end), start.args()
+        """
+    ),
+}
+
+
+def _called(graph, caller):
+    return {
+        graph.graph.vs[edge.target]["unified_name"]
+        for edge in graph.graph.es
+        if edge["type"] == "reference"
+        and graph.graph.vs[edge.source]["unified_name"] == caller
+    }
+
+
+def test_a_rebuilt_package_keeps_the_aliases_of_its_other_modules(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, SHAPES, "base")
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+    inherited = {
+        "shapes/point.py:Point.distance()",
+        "shapes/entity.py:Entity.args()",
+    }
+    assert inherited <= _called(graph, "shapes/line.py:length()")
+
+    # The package's own file and the caller change; ``shapes/point.py``, which
+    # imports the base class, does not.
+    edited = {
+        "shapes/__init__.py": SHAPES["shapes/__init__.py"] + "VERSION = 1\n",
+        "shapes/line.py": SHAPES["shapes/line.py"] + "\n\nUNIT = 1\n",
+    }
+    _commit(repo, edited, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    before = read_symbol_table(table)["aliases"]
+    rebuild_changed_files(graph, repo, changed, symbol_table=table)
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert inherited <= _called(graph, "shapes/line.py:length()")
+    assert read_symbol_table(table)["aliases"] == before
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
