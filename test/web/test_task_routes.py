@@ -35,6 +35,9 @@ CLAUDE = textwrap.dedent(
     here = os.getcwd()
     import time
     time.sleep(float(os.environ.get("CODENIB_TASK_SLEEP", "0")))
+    gate, limit = os.environ.get("CODENIB_TASK_GATE"), time.time() + 60
+    while gate and not os.path.exists(gate) and time.time() < limit:
+        time.sleep(0.02)
     emit({"type": "system", "subtype": "init"})
     emit({"type": "assistant", "message": {"content": [{"type": "tool_use",
           "name": "Read", "input": {"file_path": here + "/calc.py"}}]}})
@@ -151,11 +154,12 @@ def _run(client: TestClient, kind: str = "change") -> dict:
 
 
 def test_tasks_of_one_repository_run_side_by_side(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Each change has a worktree of its own, so two run at once, as two agents
-    # in two worktrees would.
-    monkeypatch.setenv("CODENIB_TASK_SLEEP", "1")
+    # in two worktrees would. No agent ends before the gate opens.
+    gate = tmp_path / "gate"
+    monkeypatch.setenv("CODENIB_TASK_GATE", str(gate))
     sent = []
     for text in ("Why does add subtract?", "What else uses add?"):
         annotation = client.post(
@@ -167,11 +171,19 @@ def test_tasks_of_one_repository_run_side_by_side(
         )
         assert task.status_code == 200, task.text
         sent.append(task.json()["id"])
-    first, second = sent
-    assert client.get(f"/api/repos/calc/tasks/{second}").json()["status"] == "running"
-    one, two = _wait(client, first), _wait(client, second)
-    assert one["status"] == two["status"] == "done"
-    assert two["started"] < one["finished"]
+
+    # A task counts as running once its thread starts, so look more than once.
+    deadline, states = time.time() + 30, []
+    while states != ["running", "running"] and time.time() < deadline:
+        time.sleep(0.05)
+        states = [
+            client.get(f"/api/repos/calc/tasks/{task_id}").json()["status"]
+            for task_id in sent
+        ]
+    gate.touch()
+
+    assert states == ["running", "running"]
+    assert [_wait(client, task_id)["status"] for task_id in sent] == ["done", "done"]
 
 
 def test_a_task_sent_while_another_runs_waits_and_runs_next(
