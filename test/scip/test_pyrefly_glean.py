@@ -524,6 +524,17 @@ def test_inherited_member_matches_python_c3_instead_of_breadth_first():
     assert [cls.__name__ for cls in Child.__mro__][1:4] == ["Left", "Root", "Right"]
 
 
+def test_a_class_is_not_hidden_by_an_import_of_the_same_name():
+    # A function in ``shop`` runs ``from store import Base``; the report names
+    # that import ``shop.Base``, like the class the module defines.
+    bases = {"shop.Base": (), "shop.Child": ("shop.Base",)}
+    converter = _hierarchy_converter(
+        bases, ["shop.Base.value"], {"shop.Base": "store.Base"}
+    )
+    assert converter._inherited("shop.Child", "value", 0) == ["shop.Base.value"]
+    assert converter._lineage(["shop.Child"]) == {"shop.Child", "shop.Base"}
+
+
 @pytest.mark.parametrize(
     "bases,aliases",
     [

@@ -143,6 +143,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - A patched Python graph no longer keeps a folder whose files all moved away,
   and its position index no longer repeats a reference to definitions that
   share a name, such as a property's getter and setter, after they move.
+- A Python graph keeps the references to inherited members of a class whose
+  module imports the same class again inside a function, as SymPy's
+  `Point` does. A patch that rebuilds a package's `__init__.py` no longer
+  forgets what the package's other modules import. Graphs built by pyrefly
+  are rebuilt once.
 - The Mac app's folder field for a repository on a host lists the host's
   folders as you type, starting at your home folder there, and marks git
   checkouts; it was a bare text box with an example path. Text fields no

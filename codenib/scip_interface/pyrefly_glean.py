@@ -855,6 +855,22 @@ class _Converter:
                 return [row.symbol for row in rows if row.symbol]
         return []
 
+    def _import_alias(self, name: str) -> Optional[str]:
+        """What an import binds ``name`` to, unless a class has that name.
+
+        pyrefly names an import inside a function like one at module level, so
+        ``from sympy import Point`` in a method of ``sympy/geometry/point.py``
+        reports an alias for ``sympy.geometry.point.Point``, the class that
+        module defines. The class is what the module's other code refers to.
+        """
+
+        alias = self.report.aliases.get(name)
+        if alias is None or any(
+            row.kind == "cls" for row in self.registry.get(name, ())
+        ):
+            return None
+        return alias
+
     def _lineage(self, roots: Iterable[str]) -> set[str]:
         lineage: set[str] = set()
         queue = list(roots)
@@ -865,7 +881,7 @@ class _Converter:
             lineage.add(current)
             for cls in self.registry.get(current, ()):
                 if cls.kind == "cls":
-                    queue.extend(self.report.aliases.get(b, b) for b in cls.bases)
+                    queue.extend(self._import_alias(b) or b for b in cls.bases)
         return lineage
 
     def _declared_in(
@@ -919,11 +935,11 @@ class _Converter:
 
         def linearize(name: str, active: frozenset[str]) -> Optional[list[str]]:
             aliases: set[str] = set()
-            while name in self.report.aliases:
+            while (alias := self._import_alias(name)) is not None:
                 if name in aliases or len(aliases) + depth >= _ALIAS_DEPTH:
                     return None
                 aliases.add(name)
-                name = self.report.aliases[name]
+                name = alias
             if name in active or len(active) >= 64 or len(memo) >= 64:
                 return None
             if name in memo:
@@ -1137,7 +1153,7 @@ class _Converter:
             for cls in self.registry.get(current, ()):
                 if cls.kind == "cls":
                     dataclass_like = dataclass_like or bool(cls.decorators)
-                    queue.extend(self.report.aliases.get(b, b) for b in cls.bases)
+                    queue.extend(self._import_alias(b) or b for b in cls.bases)
         if not dataclass_like:
             return []
         return [
@@ -1241,7 +1257,7 @@ class _Converter:
             if cls.kind != "cls":
                 continue
             for base in cls.bases:
-                base = self.report.aliases.get(base, base)
+                base = self._import_alias(base) or base
                 if base in self.registry:
                     depth = max(
                         depth, 1 + self._class_depth(base, depths, (*stack, qname))
@@ -1472,22 +1488,29 @@ def _with_prefix(symbol: str, old: str, new: str) -> str:
     return symbol
 
 
-def _table_modules(table: dict, files: set[str]) -> set[str]:
-    return {
-        row[1] for row in table["definitions"] if row[0] == "module" and row[2] in files
-    }
-
-
 def _kept_aliases(table: dict, replaced: set[str]) -> dict:
-    """Aliases of the table that do not belong to a replaced module."""
+    """Aliases of the table that do not belong to a replaced module.
 
-    modules = _table_modules(table, replaced)
+    An alias belongs to the innermost module that its name starts with:
+    ``shapes.point.Entity`` to ``shapes.point``, not to the package ``shapes``.
+    """
+
+    modules: dict[str, bool] = {}
+    for row in table["definitions"]:
+        if row[0] == "module":
+            modules[row[1]] = modules.get(row[1], False) or row[2] in replaced
+
+    def belongs_to_replaced(name: str) -> bool:
+        while name:
+            if name in modules:
+                return modules[name]
+            name = name.rpartition(".")[0]
+        return False
+
     return {
         name: target
         for name, target in table["aliases"].items()
-        if not any(
-            name == module or name.startswith(module + ".") for module in modules
-        )
+        if not belongs_to_replaced(name)
     }
 
 

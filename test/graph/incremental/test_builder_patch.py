@@ -18,7 +18,7 @@ from codenib.graph.incremental.builder_patch import (
     rebuild_changed_files,
 )
 from codenib.graph.incremental.change_mgr import detect_changed_files
-from codenib.scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
+from codenib.scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME, read_symbol_table
 from codenib.scip_interface.scip_indexer_python import SCIPPythonIndexer
 
 pytestmark = [
@@ -266,3 +266,86 @@ def test_same_named_definitions_that_move_keep_one_reference_each(
     assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
         fresh.lsp_occurrence_index.occurrences, key=repr
     )
+
+
+# ``shapes/point.py`` imports its own class again inside a function, as
+# SymPy's does, and ``shapes/line.py`` reaches ``Point.distance`` by
+# inheritance.
+SHAPES = {
+    "shapes/__init__.py": "from .point import Point, Point3D\n",
+    "shapes/entity.py": "class Entity:\n    def args(self):\n        return ()\n",
+    "shapes/point.py": textwrap.dedent(
+        """\
+        from .entity import Entity
+
+
+        class Point(Entity):
+            def distance(self, other):
+                return 0
+
+            def rotate(self):
+                from shapes import Point
+
+                return Point()
+
+
+        class Point3D(Point):
+            pass
+        """
+    ),
+    "shapes/line.py": textwrap.dedent(
+        """\
+        from .point import Point3D
+
+
+        def length(start, end):
+            start = Point3D()
+            return Point3D.distance(start, end), start.args()
+        """
+    ),
+}
+
+
+def _called(graph, caller):
+    return {
+        graph.graph.vs[edge.target]["unified_name"]
+        for edge in graph.graph.es
+        if edge["type"] == "reference"
+        and graph.graph.vs[edge.source]["unified_name"] == caller
+    }
+
+
+def test_a_rebuilt_package_keeps_the_aliases_of_its_other_modules(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, SHAPES, "base")
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+    inherited = {
+        "shapes/point.py:Point.distance()",
+        "shapes/entity.py:Entity.args()",
+    }
+    assert inherited <= _called(graph, "shapes/line.py:length()")
+
+    # The package's own file and the caller change; ``shapes/point.py``, which
+    # imports the base class, does not.
+    edited = {
+        "shapes/__init__.py": SHAPES["shapes/__init__.py"] + "VERSION = 1\n",
+        "shapes/line.py": SHAPES["shapes/line.py"] + "\n\nUNIT = 1\n",
+    }
+    _commit(repo, edited, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    before = read_symbol_table(table)["aliases"]
+    rebuild_changed_files(graph, repo, changed, symbol_table=table)
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert inherited <= _called(graph, "shapes/line.py:length()")
+    assert read_symbol_table(table)["aliases"] == before
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
