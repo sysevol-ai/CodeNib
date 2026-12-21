@@ -140,6 +140,10 @@ class GleanReport:
         default_factory=lambda: defaultdict(list)
     )
     aliases: dict[str, str] = field(default_factory=dict)
+    # Every import of every file, found or not: (file, bound name, imported
+    # name, offset of the bound name). ``aliases`` keeps one target per name;
+    # a file that tries one import and falls back to another reads both.
+    imports: list[tuple[str, str, str, int]] = field(default_factory=list)
     # file -> [(start, length, [(target file or None, target qname)])]
     xrefs: dict[str, list] = field(default_factory=lambda: defaultdict(list))
     # file -> [(paren offset, [(label, label start)])] for keyword calls
@@ -248,6 +252,7 @@ def _glean_file_records(path: str, root: str = "") -> list[tuple]:
                             file,
                             rename(_key(body["as_name"])),
                             _key(body["from_name"]),
+                            key["span"]["start"],
                         )
                     )
                 elif kind in {"cls", "func"}:
@@ -416,6 +421,7 @@ def read_glean_report(
                 report.definitions.append(record[2])
             elif kind == "alias":
                 report.aliases[record[2]] = record[3]
+                report.imports.append((file, record[2], record[3], record[4]))
             elif kind == "declaration":
                 report.declaration_starts[(file, record[2])].append(record[3])
             elif kind == "call":
@@ -1422,10 +1428,12 @@ def _binds_receiver(target, receiver: bytes) -> bool:
 SYMBOL_TABLE_NAME = "pyrefly-symbols.json.gz"
 # 2 added ``prefix`` and ``files``. A table without them cannot be brought to
 # a later conversion's prefix, so it is refused and its graph is rebuilt.
-_SYMBOL_TABLE_SCHEMA = 2
+# 3 added ``imports`` and ``links``, what a file read beyond its own text: a
+# patch needs them to find the files whose lookups a change answers anew.
+_SYMBOL_TABLE_SCHEMA = 3
 
 
-def _symbol_table(converter: "_Converter") -> dict:
+def _symbol_table(converter: "_Converter", links: dict[str, str]) -> dict:
     """The converter's own definitions, as rows that survive a JSON round trip."""
 
     # Everything resolution can find in the converted files, which includes
@@ -1479,7 +1487,24 @@ def _symbol_table(converter: "_Converter") -> dict:
         # Every converted file, including one that defines nothing the table
         # lists: a reference into it must not be taken for a library's.
         "files": sorted(converter.report.files),
+        # Every import, also one that found nothing: a file that imports a
+        # name its module lacks reads that module all the same. The line is
+        # where the graph has the import's reference if it found something.
+        "imports": sorted(
+            {
+                (file, name, target, _line(converter, file, offset))
+                for file, name, target, offset in converter.report.imports
+                if file in converter.report.files
+            }
+        ),
+        # The checkout's links to Python files when the conversion ran.
+        "links": dict(links),
     }
+
+
+def _line(converter: "_Converter", file: str, offset: int) -> int:
+    source = converter.source(file)
+    return source.position(offset)[0] if source is not None else -1
 
 
 def _with_prefix(symbol: str, old: str, new: str) -> str:
@@ -1592,6 +1617,12 @@ def _merged_table(old: dict, new: dict, replaced: set[str]) -> dict:
         "files": sorted(
             (set(old.get("files", ())) - replaced) | set(new.get("files", ()))
         ),
+        "imports": sorted(
+            {tuple(row) for row in old["imports"] if row[0] not in replaced}
+            | {tuple(row) for row in new["imports"]}
+        ),
+        # Found anew by each conversion, which sees the whole checkout.
+        "links": new["links"],
     }
 
 
@@ -1605,6 +1636,10 @@ def read_symbol_table(path: str | Path) -> dict:
         raise ValueError("pyrefly symbol table does not record its symbol prefix")
     if not isinstance(table.get("files"), list):
         raise ValueError("pyrefly symbol table does not record its files")
+    if not isinstance(table.get("imports"), list) or not isinstance(
+        table.get("links"), dict
+    ):
+        raise ValueError("pyrefly symbol table does not record imports and links")
     return table
 
 
@@ -1662,7 +1697,9 @@ def glean_to_scip_index(
         _resolve_into(converter, symbol_table, replaced)
     converter.convert_receiver_attributes()
     if symbol_table_out is not None:
-        own = _symbol_table(converter)
+        from .pyrefly_provider import python_file_links
+
+        own = _symbol_table(converter, python_file_links(root))
         write_symbol_table(
             symbol_table_out,
             own if symbol_table is None else _merged_table(symbol_table, own, replaced),

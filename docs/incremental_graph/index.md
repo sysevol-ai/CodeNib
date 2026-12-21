@@ -146,9 +146,17 @@ rebuild_changed_files(graph, repo, changed, symbol_table=index_dir / "pyrefly-sy
   rebuilt only when the changed files gain or lose a definition. Past 200 such files it reports `dependents_skipped`
   and leaves them. A folder whose files all moved away is removed, as a fresh
   build would not have it.
-- **What it cannot see.** A file with no reference into the changed files
-  whose references still resolve differently, such as an import that only now
-  finds its target.
+- **What a file reads besides its references.** The symbol table records every
+  import with its line, also one that found nothing. A file whose import of a
+  name from a changed module left no reference on that line is checked with the
+  change, because the change may answer it (an import of a whole module leaves
+  no reference either way and does not count); so is a file whose imports name a
+  definition that came or went, also through another module's import of it
+  (`readers_rebuilt`). The table also records the links to Python files. A
+  linked file is checked under each of its paths, as a full build checks it,
+  and a link that comes, goes or points elsewhere rebuilds its file.
+- **What it cannot see.** A type that changes in a file that more than 20
+  files refer to, while no definition comes or goes.
 - **When it refuses.** A graph built by another provider, or whose symbol
   table is missing or was written by an older version, raises
   `BuilderPatchUnavailable`; rebuild once. So does a change that only removes

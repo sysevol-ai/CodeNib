@@ -126,6 +126,12 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A patched Python graph now equals a fresh build where a change answers a
+  lookup that had found nothing, such as an import from a module that could
+  not be parsed or did not exist yet, and where the changed file is reached
+  through a symbolic link. The symbol table records every import, found or
+  not, and the links to Python files, and the patch rebuilds the files that
+  read them. The table's format changes, so each Python graph is rebuilt once.
 - Stopping a task in the Mac app or the local Wiki also ends the command its
   agent was running, such as a test run, instead of leaving it to finish.
 - A file's history in the Mac app lists the commits that changed it however

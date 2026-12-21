@@ -16,21 +16,38 @@ A change can also alter what an unchanged file refers to: a new
 ``Request.hooks`` takes over the references that went to the ``hooks`` it now
 shadows. The files that refer into the changed files are therefore rebuilt as
 well: always when they are few, and when the changed files gain or lose a
-definition otherwise. What stays unseen is a file with no reference into the
-changed files whose references still resolve differently, such as an import
-that only now finds its target, and a type that changes in a file many others
-refer to without any definition coming or going.
+definition otherwise.
+
+A file also reads what it looked up and did not find. ``from shop.parse import
+read`` names ``shop.parse`` even while that module cannot be parsed, and the
+reference appears once it can. The symbol table records every import with its
+line, found or not. A file whose import of a name from a changed module left no
+reference on that line is rebuilt with the change; an import of a whole module
+leaves no reference either way and does not count. The files whose imports name
+a definition that came or went are rebuilt too, and so are the files that
+import such a file's own imports of it.
+A linked file (``systemd.py`` linking to ``systemd_service.py``) is checked
+under each of its paths, so its links are rebuilt with it, and a link that
+comes, goes or points elsewhere rebuilds its file. What stays unseen is a type
+that changes in a file many others refer to without any definition coming or
+going.
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
 from ...log_utils import get_logger
-from ...types import EDGE_TYPE_CONTAIN, NODE_TYPE_DIRECTORY, node_has_definition
+from ...types import (
+    EDGE_TYPE_CONTAIN,
+    NODE_TYPE_DIRECTORY,
+    NODE_TYPE_FILE,
+    node_has_definition,
+)
 from ..code_graph import CodeGraph
 
 logger = get_logger(__name__)
@@ -45,6 +62,9 @@ MAX_DEPENDENT_FILES = 200
 ALWAYS_REBUILT_DEPENDENTS = 20
 # What a full build asks pyrefly to check.
 _PYTHON_SOURCE_SUFFIXES = (".py", ".pyi")
+# Each run past the first answers the lookups of files that the run before it
+# changed. A chain longer than this is left to a full build.
+MAX_RUNS = 4
 
 
 class BuilderPatchUnavailable(RuntimeError):
@@ -214,17 +234,230 @@ def _merged_occurrences(old, new, files: set[str], *, was: str, now: str):
     )
 
 
-def _table_prefix(path: Path) -> str:
-    """The symbol prefix a symbol table records, or the patch is unavailable."""
+def _read_table(path: Path) -> dict:
+    """The symbol table at ``path``, or the patch is unavailable."""
 
     from ...scip_interface.pyrefly_glean import read_symbol_table
 
     try:
-        return read_symbol_table(path)["prefix"]
+        return read_symbol_table(path)
     except (OSError, EOFError, ValueError) as exc:
         raise BuilderPatchUnavailable(
             f"the graph's symbol table cannot be patched ({exc}); rebuild it once"
         ) from exc
+
+
+def _bindings(table: dict, files: set[str]) -> dict[str, set]:
+    """What each of ``files`` binds: its definitions and its imports."""
+
+    found: dict[str, set] = {file: set() for file in files}
+    for row in table["definitions"]:
+        if row[2] in found:
+            found[row[2]].add(row[1])
+    for file, name, target, _ in table["imports"]:
+        if file in found:
+            found[file].add((name, target))
+    return found
+
+
+def _module_name(path: str) -> str:
+    """``shop.parse`` for ``shop/parse.py``, ``shop`` for ``shop/__init__.py``."""
+
+    for suffix in _PYTHON_SOURCE_SUFFIXES:
+        if path.endswith(suffix):
+            path = path[: -len(suffix)]
+            break
+    parts = path.split("/")
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _graph_names(graph: CodeGraph, files: set[str]) -> dict[str, set[str]]:
+    """The qualified names ``graph`` defines in each of ``files``.
+
+    A definition's readable name starts with the path of its module, which for
+    a linked file is the link's: ``ansible/modules/systemd.py:main()``.
+    """
+
+    found: dict[str, set[str]] = {file: set() for file in files}
+    core = graph.graph
+    if not core.vcount() or "unified_name" not in core.vs.attributes():
+        return found
+    for vertex in core.vs:
+        attributes = vertex.attributes()
+        file = attributes.get("file")
+        name = attributes.get("unified_name")
+        if file in found and name and node_has_definition(attributes):
+            path, _, local = name.partition(":")
+            module = _module_name(path)
+            found[file].add(module)
+            if local:
+                found[file].add(f"{module}.{local.removesuffix('()')}")
+    return found
+
+
+def _names_that_changed(
+    before: dict, after: dict, files: set[str], old: CodeGraph, new: CodeGraph
+) -> set[str]:
+    """Names that ``files`` bound before or bind now, but not both ways alike.
+
+    The symbol table and the graph are both asked: a module that cannot be
+    parsed may keep a name in the table and lose its definition in the graph.
+    A function's own names (``<locals>``) are left out: no other file can
+    import them.
+    """
+
+    names = set()
+    for was, now in (
+        (_bindings(before, files), _bindings(after, files)),
+        (_graph_names(old, files), _graph_names(new, files)),
+    ):
+        for file in files:
+            names.update(
+                entry if isinstance(entry, str) else entry[0]
+                for entry in was[file] ^ now[file]
+            )
+    return {name for name in names if "<locals>" not in name}
+
+
+def _modules(table: dict, graph: CodeGraph, files: set[str]) -> set[str]:
+    """The modules of ``files``: one per path, so two for a linked file."""
+
+    modules = {
+        row[1] for row in table["definitions"] if row[0] == "module" and row[2] in files
+    }
+    core = graph.graph
+    if core.vcount() and "unified_name" in core.vs.attributes():
+        for file, name in zip(core.vs["file"], core.vs["unified_name"], strict=True):
+            if file in files and name:
+                modules.add(_module_name(name.partition(":")[0]))
+    return modules
+
+
+def _failed_lookups(graph: CodeGraph, table: dict, modules: set[str]) -> set[str]:
+    """Files with an import of a name from one of ``modules`` that found nothing.
+
+    An import that finds its name leaves a reference on its own line; one that
+    finds nothing leaves none, and any change to the module may answer it. An
+    import of a module itself (``import shop.parse``) leaves no reference
+    either way: a module that exists answers it, and one that comes or goes
+    changes the names of the table.
+    """
+
+    known = {row[1] for row in table["definitions"] if row[0] == "module"}
+    asked = {
+        (file, line)
+        for file, _, target, line in table["imports"]
+        if line >= 0
+        and target not in known
+        and any(prefix in modules for prefix in _prefixes(target))
+    }
+    if not asked:
+        return set()
+    core = graph.graph
+    attributes = core.es.attributes()
+    answered = set()
+    if "anchor_file" in attributes and "anchor_line" in attributes:
+        files = {file for file, _ in asked}
+        for kind, file, line in zip(
+            core.es["type"], core.es["anchor_file"], core.es["anchor_line"], strict=True
+        ):
+            if kind == "reference" and file in files:
+                answered.add((file, line))
+    return {file for file, line in asked if (file, line) not in answered}
+
+
+def _prefixes(name: str) -> list[str]:
+    """``a`` and ``a.b`` for ``a.b.c``."""
+
+    parts = name.split(".")
+    return [".".join(parts[:end]) for end in range(1, len(parts))]
+
+
+def _readers(table: dict, names: set[str], root: Path) -> set[str]:
+    """Files whose imports name one of ``names``, also through other imports.
+
+    An import reads a name if it names it (``from shop.parse import read``)
+    or a name above it (``from shop.parse.Reader import read``). An import of
+    what holds the name (``import shop`` for ``shop.parse.read``) reads it only
+    where the file says every part of the path below it, ``parse`` and
+    ``read``: there is no other way to look the name up there. The name an
+    import binds is read in turn by the files that import it, and they must
+    say what that name still lacks.
+    """
+
+    from ...scip_interface.pyrefly_glean import _ALIAS_DEPTH
+
+    # Each affected name with the words that a file importing exactly this
+    # name must still say to reach what changed: none for the names that
+    # changed, and the rest of the path for a name bound to what holds one.
+    affected: dict[str, frozenset[str]] = {name: frozenset() for name in names}
+    readers: set[str] = set()
+    texts: dict[str, set[bytes]] = {}
+
+    def says(file: str, words: frozenset[str]) -> bool:
+        if file not in texts:
+            try:
+                text = (root / file).read_bytes()
+            except OSError:
+                text = b""
+            texts[file] = set(re.findall(rb"[A-Za-z_][A-Za-z0-9_]*", text))
+        return all(word.encode() in texts[file] for word in words)
+
+    rows = table["imports"]
+    fresh = dict(affected)
+    for _ in range(_ALIAS_DEPTH):
+        if not fresh:
+            break
+        # What a holder must be followed by: for ``shop`` and the affected
+        # ``shop.parse.read``, the words parse and read.
+        held: dict[str, set[frozenset[str]]] = {}
+        for name, still in affected.items():
+            parts = name.split(".")
+            for end in range(1, len(parts)):
+                held.setdefault(".".join(parts[:end]), set()).add(
+                    still | frozenset(parts[end:])
+                )
+        bound: dict[str, frozenset[str]] = {}
+        for file, name, target, _ in rows:
+            if name in affected or name in bound:
+                continue
+            found = None
+            if target in affected:
+                found = affected[target]
+            else:
+                for prefix in _prefixes(target):
+                    if prefix in affected:
+                        found = affected[prefix]
+                        break
+            if found is not None:
+                # The import names what changed, or a name under it.
+                if says(file, found):
+                    bound[name] = found
+                    readers.add(file)
+                continue
+            for words in held.get(target, ()):
+                if says(file, words):
+                    bound[name] = words
+                    readers.add(file)
+                    break
+        fresh = bound
+        affected.update(bound)
+    return readers
+
+
+def _changed_links(before: dict, after: dict, changed: Iterable[str]) -> set[str]:
+    """The files whose links came, went, point elsewhere or were edited."""
+
+    changed = set(changed)
+    files = set()
+    for link in set(before) | set(after):
+        if link in changed or before.get(link) != after.get(link):
+            files.update(
+                target for target in (before.get(link), after.get(link)) if target
+            )
+    return files
 
 
 def _covered(graph: CodeGraph, paths: Iterable[str]) -> list[str]:
@@ -243,11 +476,18 @@ def _rebuilt_part(
     *,
     symbol_table: Path,
     exclude_patterns: Optional[list],
+    links: Optional[dict[str, str]] = None,
 ) -> CodeGraph:
-    """What the graph's builder makes of ``present`` alone; changes nothing."""
+    """What the graph's builder makes of ``present`` alone; changes nothing.
+
+    ``links`` are the checkout's links to Python files; those to one of
+    ``present`` are checked with it, as a full build checks them.
+    """
 
     from ...scip_interface.scip_indexer_python import SCIPPythonIndexer
 
+    files = set(present)
+    linked = [link for link, target in (links or {}).items() if target in files]
     output_dir.mkdir()
     part = SCIPPythonIndexer(
         project_root=root,
@@ -257,7 +497,7 @@ def _rebuilt_part(
         output_file=str(output_dir / "graph.pkl"),
         skip_level=None,
         report_profile=False,
-        only_files=present,
+        only_files=[*present, *linked],
         symbol_table=str(symbol_table),
         replaced_files=[*present, *gone],
     )
@@ -295,6 +535,7 @@ def rebuild_changed_files(
     """
 
     from ...scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
+    from ...scip_interface.pyrefly_provider import python_file_links
 
     root = Path(project_root)
     symbol_table = Path(symbol_table)
@@ -302,9 +543,26 @@ def rebuild_changed_files(
         raise BuilderPatchUnavailable(
             "the graph was built without a symbol table; rebuild it once"
         )
+    before = _read_table(symbol_table)
+    links = python_file_links(root)
     renamed = changed_files.get("renamed", [])
+    paths = [
+        *changed_files.get("modified", []),
+        *changed_files.get("added", []),
+        *changed_files.get("deleted", []),
+        *(path for pair in renamed for path in pair),
+    ]
+    # A link is no file of the graph: pyrefly reports what it checks through
+    # one under the linked file's path, so the linked file is rebuilt.
+    linked = _changed_links(before["links"], links, paths)
+    is_link = set(before["links"]) | set(links)
     gone = _covered(
-        graph, [*changed_files.get("deleted", []), *(old for old, _ in renamed)]
+        graph,
+        [
+            *changed_files.get("deleted", []),
+            *(old for old, _ in renamed),
+            *(path for path in sorted(linked) if not (root / path).is_file()),
+        ],
     )
     # A new file is rebuilt if the builder's own scope takes it: pyrefly
     # applies the project's excludes and reports nothing for a file they drop.
@@ -313,10 +571,18 @@ def rebuild_changed_files(
     new = [
         path
         for path in [*changed_files.get("added", []), *(new for _, new in renamed)]
-        if path.endswith(_PYTHON_SOURCE_SUFFIXES)
+        if path.endswith(_PYTHON_SOURCE_SUFFIXES) and path not in is_link
     ]
-    present = [*_covered(graph, changed_files.get("modified", [])), *new]
-    present = [path for path in dict.fromkeys(present) if (root / path).is_file()]
+    present = [
+        *_covered(graph, changed_files.get("modified", [])),
+        *new,
+        *sorted(linked),
+    ]
+    present = [
+        path
+        for path in dict.fromkeys(present)
+        if path not in is_link and (root / path).is_file()
+    ]
     stats = {
         "files_rebuilt": 0,
         "files_deleted": len(gone),
@@ -331,7 +597,7 @@ def rebuild_changed_files(
         raise BuilderPatchUnavailable(
             "the change only removes files; the builder has nothing to check"
         )
-    was = _table_prefix(symbol_table)
+    was = before["prefix"]
 
     changed = set(present) | set(gone)
     dependents = _dependents(graph, changed) if follow_dependents else set()
@@ -341,24 +607,55 @@ def rebuild_changed_files(
     few = len(dependents) <= ALWAYS_REBUILT_DEPENDENTS
     stats["files_rebuilt"] = len(present)
     with tempfile.TemporaryDirectory(prefix="codenib-builder-patch-") as scratch:
+        runs = 0
 
-        def rebuild(paths: list[str], label: str) -> CodeGraph:
-            return _rebuilt_part(
+        def rebuild(paths: list[str]) -> tuple[CodeGraph, Path, dict]:
+            nonlocal runs
+            runs += 1
+            output = Path(scratch) / f"run-{runs}"
+            part = _rebuilt_part(
                 graph,
                 root,
-                Path(scratch) / label,
+                output,
                 paths,
                 gone,
                 symbol_table=symbol_table,
                 exclude_patterns=exclude_patterns,
+                links=links,
             )
+            table = output / SYMBOL_TABLE_NAME
+            return part, table, _read_table(table)
 
-        # A few referring files are rebuilt whatever changed, so one run of
-        # the builder takes them along. Whether many must be is known only
-        # once the changed files are rebuilt.
+        # A few referring files are rebuilt whatever changed, and so are the
+        # files whose imports of the changed modules found nothing, so one run
+        # of the builder takes them along. Whether many referring files must
+        # be, and which files import what the change defines anew, is known
+        # only once the changed files are rebuilt.
         taken = referring if few else []
-        label = "changed"
-        part = rebuild([*present, *taken], label)
+        failed = [
+            path
+            for path in _covered(
+                graph,
+                sorted(
+                    _failed_lookups(graph, before, _modules(before, graph, changed))
+                ),
+            )
+            if path not in changed
+            and path not in set(taken)
+            and (root / path).is_file()
+        ]
+        readers_rebuilt = 0
+        if len(taken) + len(failed) > MAX_DEPENDENT_FILES:
+            stats["dependents_skipped"] = len(taken) + len(failed)
+            logger.warning(
+                "%d files read the changed files; they were not rebuilt",
+                stats["dependents_skipped"],
+            )
+        else:
+            taken = [*taken, *failed]
+            readers_rebuilt = len(failed)
+        part, updated, after = rebuild([*present, *taken])
+        grown = []
         if not few and _definitions(part, changed) != _definitions(graph, changed):
             if len(dependents) > MAX_DEPENDENT_FILES:
                 # Reported, not hidden: the caller decides whether to rebuild.
@@ -368,14 +665,49 @@ def rebuild_changed_files(
                     len(dependents),
                 )
             else:
-                taken = referring
-                label = "dependents"
-                part = rebuild([*present, *taken], label)
+                grown = [path for path in referring if path not in set(taken)]
+        # The files whose own bindings this run changed; their readers next.
+        asked = set(changed)
+        while "dependents_skipped" not in stats:
+            done = set(present) | set(taken) | set(grown)
+            readers = [
+                path
+                for path in _covered(
+                    graph,
+                    sorted(
+                        _readers(
+                            after,
+                            _names_that_changed(before, after, asked, graph, part),
+                            root,
+                        )
+                    ),
+                )
+                if path not in done and (root / path).is_file()
+            ]
+            if not grown and not readers:
+                break
+            if len(taken) + len(grown) + len(readers) > MAX_DEPENDENT_FILES:
+                stats["dependents_skipped"] = len(taken) + len(grown) + len(readers)
+                logger.warning(
+                    "%d files read the changed files; they were not rebuilt",
+                    stats["dependents_skipped"],
+                )
+                break
+            if runs >= MAX_RUNS:
+                raise BuilderPatchUnavailable(
+                    "imports kept naming what the last run changed; rebuild it once"
+                )
+            taken = [*taken, *grown, *readers]
+            readers_rebuilt += len(readers)
+            asked = set(grown) | set(readers)
+            grown = []
+            part, updated, after = rebuild([*present, *taken])
         if taken:
             stats["dependents_rebuilt"] = len(taken)
+        if readers_rebuilt:
+            stats["readers_rebuilt"] = readers_rebuilt
         present = [*present, *taken]
-        updated = Path(scratch) / label / SYMBOL_TABLE_NAME
-        now = _table_prefix(updated)
+        now = after["prefix"]
         shutil.copyfile(updated, symbol_table.with_name(symbol_table.name + ".new"))
 
     # Everything below mutates the graph; nothing above did.
@@ -385,6 +717,31 @@ def rebuild_changed_files(
         [index for index, f in enumerate(core.es["anchor_file"]) if f in files]
         if "anchor_file" in core.es.attributes()
         else []
+    )
+    # What a rebuilt file contains is rebuilt too: the copies of a linked
+    # file's definitions share their ranges, and the builder nests them in
+    # the order of the file's paths, which a new link changes.
+    owners = (
+        [
+            name if kind == NODE_TYPE_FILE else file
+            for name, kind, file in zip(
+                core.vs["name"], core.vs["type"], core.vs["file"], strict=True
+            )
+        ]
+        if core.vcount()
+        else []
+    )
+    stale_edges = sorted(
+        set(stale_edges)
+        | {
+            index
+            for index, ((source, target), kind) in enumerate(
+                zip(core.get_edgelist(), core.es["type"], strict=True)
+            )
+            if kind == EDGE_TYPE_CONTAIN
+            and owners[source] in files
+            and owners[target] in files
+        }
     )
     stats["edges_replaced"] = len(stale_edges)
     core.delete_edges(stale_edges)
