@@ -449,3 +449,202 @@ def test_a_rebuilt_package_keeps_the_aliases_of_its_other_modules(
         index_type="symbol_graph", patched=graph, fresh=fresh
     )
     assert result.verified, result.details
+
+
+def _same_as_fresh(graph, fresh):
+    result = FactProjectionVerifier().verify(
+        index_type="symbol_graph", patched=graph, fresh=fresh
+    )
+    assert result.verified, result.details
+    assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
+        fresh.lsp_occurrence_index.occurrences, key=repr
+    )
+
+
+# ``shop/parse.py`` cannot be parsed past its broken line, and the parser takes
+# ``read`` for a function inside ``contributions``. The import in
+# ``shop/use.py`` finds nothing, so ``use.py`` has no reference into
+# ``parse.py`` until the line is fixed.
+BROKEN = {
+    "shop/__init__.py": "",
+    "shop/parse.py": textwrap.dedent(
+        """\
+        def header(text):
+            return text.splitlines()[0]
+
+
+        def contributions(rows):
+            for row in rows:
+                    first = row
+                    second = first
+                third = second
+            return third
+
+
+        def read(text):
+            return header(text).strip()
+        """
+    ),
+    "shop/use.py": textwrap.dedent(
+        """\
+        from shop.parse import read
+
+
+        def first(text):
+            return read(text)
+        """
+    ),
+}
+
+
+FIXED = BROKEN["shop/parse.py"].replace(
+    "            first = row\n            second = first\n",
+    "        first = row\n        second = first\n",
+)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"shop/parse.py": FIXED},
+        {
+            "shop/parse.py": FIXED,
+            # Many files refer into parse.py, so only the file whose lookup
+            # found nothing joins the first run.
+            **{
+                f"shop/other_{index}.py": "from shop.parse import header\n"
+                for index in range(3)
+            },
+        },
+    ],
+    ids=["few-files", "many-files"],
+)
+def test_a_lookup_that_found_nothing_is_answered_anew(tmp_path, monkeypatch, edit):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    monkeypatch.setattr(builder_patch, "ALWAYS_REBUILT_DEPENDENTS", 0)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BROKEN, "base")
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+    assert ["shop/use.py", "read", "shop.parse.read"] in [
+        [row[0], row[1].rpartition(".")[2], row[2]]
+        for row in read_symbol_table(table)["imports"]
+    ]
+
+    _commit(repo, edit, "fix the broken line")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    stats = rebuild_changed_files(graph, repo, changed, symbol_table=table)
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert stats["readers_rebuilt"] == 1
+    _same_as_fresh(graph, fresh)
+
+
+def test_a_module_that_appears_answers_its_imports(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(
+        repo,
+        {
+            "shop/__init__.py": "",
+            "shop/use.py": "from shop import extra\n\n\ndef go():\n"
+            "    return extra.helper()\n",
+        },
+        "base",
+    )
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+
+    _commit(repo, {"shop/extra.py": "def helper():\n    return 1\n"}, "add it")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    stats = rebuild_changed_files(graph, repo, changed, symbol_table=table)
+    fresh = _build(repo, tmp_path / "fresh")
+
+    assert stats["readers_rebuilt"] == 1
+    _same_as_fresh(graph, fresh)
+
+
+def _link(repo, link, target, message):
+    path = repo / link
+    if path.is_symlink():
+        path.unlink()
+    if target is not None:
+        path.symlink_to(target)
+    _git(repo, "add", "-A")
+    _git(
+        repo,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "-m",
+        message,
+    )
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["edit-the-file", "add-a-link", "remove-the-link"],
+)
+def test_a_linked_file_is_rebuilt_under_each_of_its_paths(tmp_path, monkeypatch, step):
+    # pyrefly checks ``shop/prices.py`` under both its paths, as Ansible's
+    # ``systemd.py`` links to ``systemd_service.py``.
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    _link(repo, "shop/prices.py", "pricing.py", "link")
+    _commit(
+        repo,
+        {"shop/legacy.py": "from shop.prices import Cart\n\n\nLEGACY = Cart()\n"},
+        "use the link",
+    )
+    graph = _build(repo, tmp_path / "base")
+    table = tmp_path / "base" / SYMBOL_TABLE_NAME
+    assert read_symbol_table(table)["links"] == {"shop/prices.py": "shop/pricing.py"}
+
+    if step == "edit-the-file":
+        _commit(repo, {"shop/pricing.py": NEW_DEFINITION}, "edit")
+    elif step == "add-a-link":
+        _link(repo, "shop/costs.py", "pricing.py", "another link")
+    else:
+        _link(repo, "shop/prices.py", None, "remove the link")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    rebuild_changed_files(graph, repo, changed, symbol_table=table)
+    fresh = _build(repo, tmp_path / "fresh")
+
+    _same_as_fresh(graph, fresh)
+
+
+def test_a_new_name_reaches_only_the_files_that_say_it(tmp_path):
+    # ``tests/test_plot.py`` gains a test and imports ``pkg``, as every
+    # example does. Only a file that says the whole path below ``pkg`` can
+    # look the new name up.
+    texts = {
+        "tests/test_plot.py": "import pkg\n\n\ndef test_new_case():\n    pass\n",
+        "examples/demo.py": "import pkg\n\npkg.plot()\n",
+        "examples/runner.py": "import pkg\n\npkg.tests.test_plot.test_new_case()\n",
+    }
+    for path, text in texts.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    table = {
+        "imports": [
+            ["tests/test_plot.py", "pkg.tests.test_plot.pkg", "pkg", 0],
+            ["examples/demo.py", "examples.demo.pkg", "pkg", 0],
+            ["examples/runner.py", "examples.runner.pkg", "pkg", 0],
+        ]
+    }
+
+    readers = builder_patch._readers(
+        table, {"pkg.tests.test_plot.test_new_case"}, tmp_path
+    )
+
+    assert readers == {"examples/runner.py"}

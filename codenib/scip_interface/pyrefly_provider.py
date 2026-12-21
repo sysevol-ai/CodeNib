@@ -297,6 +297,47 @@ def python_layout(project_root: Path) -> tuple[list[str], list[str]]:
     return roots[:_MAX_IMPORT_ROOTS], linked
 
 
+def python_file_links(project_root: Path) -> dict[str, str]:
+    """Symbolic links to Python files of the checkout, by link: ``{link: file}``.
+
+    pyrefly checks a linked file once under each of its paths and reports
+    every copy under the file's own path: Ansible's ``modules/systemd.py``
+    links to ``systemd_service.py``, and both names are modules of that one
+    file. Rebuilding the file therefore needs its links, and a link that comes,
+    goes or points elsewhere changes the file's part of the graph. Both paths
+    are relative to the root, and only links whose file is Python source inside
+    the checkout are returned. Directories are skipped as ``python_layout``
+    skips them; a linked directory is never entered.
+    """
+
+    root = project_root.resolve()
+    links: dict[str, str] = {}
+    for directory, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if not name.startswith(".") and name not in _SKIPPED_DIRECTORIES
+        )
+        here = Path(directory)
+        for name in filenames:
+            path = here / name
+            if not name.endswith((".py", ".pyi")) or not path.is_symlink():
+                continue
+            try:
+                target = path.resolve(strict=True)
+            except (OSError, RuntimeError):
+                continue
+            if (
+                target.is_file()
+                and target.name.endswith((".py", ".pyi"))
+                and target.is_relative_to(root)
+            ):
+                links[path.relative_to(root).as_posix()] = target.relative_to(
+                    root
+                ).as_posix()
+    return dict(sorted(links.items()))
+
+
 @dataclass(frozen=True, slots=True)
 class PyreflyScope:
     """What pyrefly checks in a project, and where its imports are looked up."""
@@ -528,6 +569,7 @@ __all__ = [
     "PythonGraphProvider",
     "pyrefly_identity",
     "pyrefly_scope",
+    "python_file_links",
     "python_layout",
     "SCIP_PYTHON_PROVIDER",
     "configured_python_graph_provider",
