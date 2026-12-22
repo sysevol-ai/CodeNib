@@ -204,8 +204,12 @@ only plans.
 76. Words show as they are written, with an even pace; an agent asked to commit
     leaves its commits to be added to the branch.
 
-Items 75 and 76 were checked with Claude Code 2.1.355 on click, cobra, express
-and chalk and in Chromium on Linux, not yet in the Mac app or beside Delta.
+77. Between messages the agent finds git as it left it, so "commit that"
+    commits the turn before (`_resume` in `codenib/annotations/runner.py`).
+    Its hooks run in a forked helper (`codenib/work/warm.py`).
+
+Items 75 to 77 were checked with Claude Code 2.1.355 on click, cobra, express,
+chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac app or beside Delta.
 
 ## Still to do
 
