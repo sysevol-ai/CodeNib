@@ -964,3 +964,23 @@ input:is([type="radio"], [type="checkbox"]) {
   outline: 1px solid var(--nib);
   outline-offset: 2px;
 }
+
+.pick-fit {
+  display: inline-grid;
+  min-width: 0;
+}
+
+.pick-fit > .model-pick {
+  grid-area: 1 / 1;
+}
+
+.pick-fit > span.model-pick {
+  visibility: hidden;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pick-fit > select.model-pick {
+  width: 0;
+  min-width: 100%;
+}

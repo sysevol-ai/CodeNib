@@ -24,7 +24,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="$(cd "$HERE/.." && pwd)"
 WORK="$(mktemp -d)"
 PIDS=()
+FINISHED=""
 cleanup() {
+  local status=$?
   for pid in "${PIDS[@]}"; do
     kill -INT "$pid" 2>/dev/null || true
   done
@@ -34,6 +36,12 @@ cleanup() {
     kill -KILL "$pid" 2>/dev/null || true
   done
   rm -rf "$WORK"
+  # Bash 3.2 can leave with status 0 on a script it cannot read to its end.
+  if [[ -z "$FINISHED" && "$status" -eq 0 ]]; then
+    echo "window-check.sh stopped before its checks ended" >&2
+    status=1
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -178,7 +186,8 @@ PIDS+=($!)
 disown
 for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
 
-STEPS="$(python3 - "$REPO" "$TREE" <<'PY'
+# Through a file: the bash of macOS (3.2) misreads quotes inside "$(... <<PY)".
+python3 - "$REPO" "$TREE" > "$WORK/steps.json" <<'PY'
 import json, sys
 repo, tree = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
@@ -368,7 +377,8 @@ print(json.dumps([
      "expect": "document.activeElement.matches('.start textarea')"},
 ]))
 PY
-)"
+STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT")
+FINISHED=yes

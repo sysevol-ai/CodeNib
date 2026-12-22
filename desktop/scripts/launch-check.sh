@@ -57,13 +57,15 @@ CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" \
   "$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
+STARTED=$(python3 -c "import time; print(time.time())")
 ready=""
-for _ in $(seq 1 240); do
+for _ in $(seq 1 1200); do
   kill -0 "$PID" 2>/dev/null || { cat "$OUT/app.log"; echo "the app quit" >&2; exit 1; }
   if grep -aqs 'CodeNib Wiki is ready' "$LOGS"/*.log; then ready=yes; break; fi
-  sleep 1
+  sleep 0.2
 done
 [[ -n "$ready" ]] || { cat "$LOGS"/*.log 2>/dev/null | tail -40; echo "the app's service never became ready" >&2; exit 1; }
+python3 -c "import time; print(f'Ready {time.time() - $STARTED:.1f} s after the app was opened.')"
 echo "The app started its repository's CodeNib:"
 grep -ah 'CodeNib Wiki is ready\|^# ' "$LOGS"/*.log | sed 's/session=[^ ]*/session=…/'
 
