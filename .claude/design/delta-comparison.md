@@ -211,10 +211,28 @@ only plans.
 Items 75 to 77 were checked with Claude Code 2.1.355 on click, cobra, express,
 chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac app or beside Delta.
 
+78. A task is one page: the line to write on follows the last step, typing
+    anywhere goes to it, and nothing is fixed below but a status bar.
+79. What the agent read and ran between two edits is one line, "Read 4 files,
+    ran 2 commands"; edits stay in view. A command says how long it took.
+80. The start page says where a task will run, and changes it there: machine
+    and repository, branch, Python and agent. The Python chosen is kept for
+    the repository (`codenib/annotations/person_env.py`).
+81. A part of a change leads to the step that wrote it, as Agent Blame does,
+    for a task's own change (`desktop/app/src/lib/wrote.ts`). Lines of merged
+    work still lead to their commit, not to the conversation.
+82. Greys, type and line widths follow Delta's published screenshots, measured
+    in pixels. The nib, its blue, the `›` prompt and the Crew tracks stay ours.
+
+Items 78 to 82 were checked in Chromium on Linux and against Delta's public
+screenshots and docs. Delta 0.33.0 for Linux opens there but shows nothing
+before a GitHub sign-in, so the two have not been put side by side.
+
 ## Still to do
 
 - Steering Codex, which needs a live session with it instead of `codex exec`.
 - ⌘↩ does here what ↩ does; in Delta it sends the message to a new fork.
+- Line comments go out one at a time; Delta gathers them and sends them together.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own, with *Seen*
   boxes on its files.

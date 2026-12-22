@@ -41,7 +41,7 @@ export function StartScreen({ repo }: { repo: string }) {
       <Toolbar parts={[entry.name]} />
       <div className="start">
         <div className="start-in">
-          <h1>New task in {entry.name}</h1>
+          <h1 className="sr-only">New task in {entry.name}</h1>
           <NewTaskForm key={repo} repo={repo} />
           {opening && (
             <div className="start-opening late-in" role="status">

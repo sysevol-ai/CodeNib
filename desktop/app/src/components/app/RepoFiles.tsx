@@ -2,7 +2,7 @@
 // where it is, and the files changed and not committed marked as editors mark
 // them. The pages CodeNib writes (the Wiki) belong to the online product.
 
-import { ChevronRight, FileText, RefreshCw } from "lucide-react";
+import { ChevronRight, File, FileText, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import type { RepoView } from "@/lib/backend";
@@ -110,7 +110,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
               draggable
               onDragStart={(e) => dragPath(e, f.path)}
               title={doc && !at ? `${f.path}: opens as a document` : f.path}
-              style={{ paddingLeft: 8 + depth * INDENT + 14 }}
+              style={{ paddingLeft: 8 + depth * INDENT }}
               onPointerEnter={
                 doc || shownCheckout ? undefined : () => prefetchFile(call, repo.path, data[repo.path]?.info?.id, f.path)
               }
@@ -118,7 +118,7 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
                 doc && !at ? openPage(doc.id) : go({ kind: "files", repo: repo.path, page: currentPage ?? "", file: f.path, checkout: shownCheckout })
               }
             >
-              {doc && <FileText className="rt-icon" />}
+              {doc ? <FileText className="rt-icon" /> : <File className="rt-icon" />}
               <span className={doc ? "" : "mono"}>{f.name}</span>
               {changed.has(f.path) && <RefreshCw className="rt-changed spin" aria-label="The Wiki is catching up with this file" />}
               {gitKind.has(f.path) && (

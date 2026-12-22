@@ -375,3 +375,15 @@ def test_an_annotation_in_another_worktree_or_branch_stays_there(
     assert "at" not in note(str(repo)).json()["on"]
     for bad in (str(tmp_path), "branch:none"):
         assert note(bad).status_code == 400
+
+
+def test_a_person_sees_and_chooses_where_tasks_run(client: TestClient, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
+    path = "/api/repos/calc/environment"
+    env = client.get(path).json()
+    assert env["chosen"] == "" and env["pythons"]
+    pick = env["pythons"][-1]["id"]
+    assert client.post(path, json={"python": pick}).json()["chosen"] == pick
+    assert client.get(path).json()["python"] == pick
+    assert client.post(path, json={"python": "/no/such/python"}).status_code in (400, 404, 422)
+    assert client.post(path, json={"python": ""}).json()["chosen"] == ""

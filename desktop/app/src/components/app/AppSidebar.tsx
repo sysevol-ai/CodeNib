@@ -496,7 +496,7 @@ export function AppSidebar() {
   const agentLine = !agents
     ? "Checking your agents…"
     : agent?.installed && agent.signed_in
-      ? `${agentName(taskAgent)} signed in`
+      ? agentName(taskAgent)
       : agents.some((a) => a.installed && a.signed_in)
         ? `${agentName(taskAgent)} not ready`
         : "No agent signed in";
@@ -574,13 +574,13 @@ export function AppSidebar() {
         >
           <UserRound className="sb-service-icon" />
           <div>
-            <div className="sb-service-line">
-              {repos.length === 0 ? "No repositories yet" : `${running} of ${repos.length} open`}
-            </div>
-            <div className="sb-service-sub">
+            <div
+              className="sb-service-sub is-line"
+              title={`${running} of ${repos.length} repositories open. ${agentLine}${ready ? " signed in" : ""}${github?.signed_in ? `, GitHub ${github.login}` : ""}`}
+            >
               <span className="sb-dot" data-ok={ready ? "yes" : "no"} />
               {agentLine}
-              {github?.signed_in ? ` · GitHub ${github.login}` : ""}
+              {github?.signed_in ? ` · ${github.login}` : ""}
             </div>
             {!setup?.codenib && setup !== null && <div className="sb-service-sub is-failed">CodeNib not found</div>}
           </div>

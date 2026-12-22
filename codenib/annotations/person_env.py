@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
+
+from ..paths import user_state_dir
 
 #: Settings that decide how the network is reached, never who pays: keys and
 #: endpoints in the person's settings stay out of a restricted run.
@@ -90,16 +93,139 @@ def _checkouts(cwd: Path) -> List[Path]:
     return [top, common.parent] if common.name == ".git" else [top]
 
 
-def project_venv(cwd: Path) -> Optional[Path]:
-    """The project's virtual environment. A task's worktree has none of its
-    own, git leaves it out, so the main checkout's is used."""
+def _has_python(folder: Path) -> bool:
+    python = folder / "bin" / "python"
+    return python.is_file() and os.access(python, os.X_OK)
 
-    for checkout in _checkouts(cwd):
+
+#: In place of a folder: the first Python on the person's PATH.
+SYSTEM = "system"
+
+
+def _choices_file() -> Path:
+    return user_state_dir() / "environments.json"
+
+
+def _choices() -> Dict[str, str]:
+    try:
+        found = json.loads(_choices_file().read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def chosen_python(cwd: Path) -> str:
+    """The environment the person chose for this repository: a folder,
+    ``SYSTEM``, or "" to have it found. One that is gone counts as not chosen."""
+
+    chosen = _choices().get(str(_checkouts(cwd)[-1]), "")
+    if not isinstance(chosen, str):
+        return ""
+    return chosen if chosen == SYSTEM or _has_python(Path(chosen)) else ""
+
+
+def choose_python(cwd: Path, chosen: str) -> None:
+    """Keep the person's choice, one of ``pythons(cwd)``, or "" to forget it.
+
+    It is kept in the person's own folder, never the repository's: a clone
+    cannot name the program its tasks run."""
+
+    if chosen and chosen not in {p["id"] for p in pythons(cwd)}:
+        raise ValueError(f"No Python environment at {chosen}")
+    choices = _choices()
+    key = str(_checkouts(cwd)[-1])
+    choices.pop(key, None)
+    if chosen:
+        choices[key] = chosen
+    path = _choices_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    partial.write_text(json.dumps(choices, indent=2), encoding="utf-8")
+    partial.replace(path)
+
+
+def project_venv(cwd: Path) -> Optional[Path]:
+    """The project's Python environment: the one the person chose, else the
+    checkout's own. A task's worktree may have none, git leaves it out, so
+    the main checkout's is used."""
+
+    checkouts = _checkouts(cwd)
+    chosen = chosen_python(cwd)
+    if chosen == SYSTEM:
+        return None
+    if chosen:
+        folder = Path(chosen)
+        # The worktree's copy of the chosen one, when it was brought along.
+        if folder.parent == checkouts[-1] and _has_python(checkouts[0] / folder.name):
+            return checkouts[0] / folder.name
+        return folder
+    for checkout in checkouts:
         for name in (".venv", "venv"):
-            python = checkout / name / "bin" / "python"
-            if python.is_file() and os.access(python, os.X_OK):
+            if _has_python(checkout / name):
                 return checkout / name
     return None
+
+
+def _version(folder: Path) -> str:
+    """An environment's Python version from its own files; nothing is run."""
+
+    try:
+        for line in (folder / "pyvenv.cfg").read_text("utf-8").splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() in ("version", "version_info"):
+                return ".".join(value.strip().split(".")[:3])
+    except (OSError, ValueError):
+        pass
+    for found in sorted((folder / "conda-meta").glob("python-[0-9]*.json")):
+        return found.name.split("-")[1]
+    return ""
+
+
+def pythons(cwd: Path) -> List[Dict[str, str]]:
+    """What a task here can run on: the project's environments, the person's
+    conda ones, then the Python on their PATH."""
+
+    main = _checkouts(cwd)[-1]
+    found = [
+        {"id": str(main / name), "name": name, "version": _version(main / name)}
+        for name in (".venv", "venv")
+        if _has_python(main / name)
+    ]
+    try:
+        listed = (Path.home() / ".conda" / "environments.txt").read_text("utf-8")
+    except (OSError, ValueError):
+        listed = ""
+    for line in dict.fromkeys(filter(None, map(str.strip, listed.splitlines()))):
+        folder = Path(line)
+        if folder.is_absolute() and _has_python(folder):
+            name = f"conda: {folder.name}"
+            found.append({"id": line, "name": name, "version": _version(folder)})
+    search = person_path()
+    system = shutil.which("python3", path=search) or shutil.which("python", path=search)
+    if system:
+        found.append({"id": SYSTEM, "name": "System Python", "version": ""})
+    return found
+
+
+def describe(cwd: Path) -> Dict[str, Any]:
+    """What a task started here would run in, to show before it starts."""
+
+    choices = pythons(cwd)
+    venv = project_venv(cwd)
+    using = str(venv) if venv is not None else SYSTEM
+    settings = _claude_network()
+    names = [n for n in NETWORK_VARS if n.lower().endswith("s_proxy")]
+    proxy = ""
+    if any(os.environ.get(n) for n in names):
+        proxy = "your shell"
+    elif any(settings.get(n) for n in names):
+        proxy = "Claude Code settings"
+    return {
+        "python": using if any(c["id"] == using for c in choices) else "",
+        "chosen": chosen_python(cwd),
+        "pythons": choices,
+        "proxy": proxy,
+    }
 
 
 def _claude_network() -> Dict[str, str]:
@@ -133,7 +259,9 @@ def person_env(cwd: Optional[Path] = None) -> Dict[str, str]:
         env.setdefault(name, value)
     venv = project_venv(cwd) if cwd is not None else None
     if venv is not None:
-        env["VIRTUAL_ENV"] = str(venv)
+        conda = (venv / "conda-meta").is_dir()
+        env.pop("VIRTUAL_ENV" if conda else "CONDA_PREFIX", None)
+        env["CONDA_PREFIX" if conda else "VIRTUAL_ENV"] = str(venv)
         env["PATH"] = os.pathsep.join([str(venv / "bin"), env.get("PATH", "")])
         env.pop("PYTHONHOME", None)
     return env

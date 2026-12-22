@@ -319,7 +319,11 @@ function Shell() {
         next.scrollIntoView({ block: "nearest" });
         return;
       }
-      if (key === "k") {
+      if (key === "r" && e.shiftKey && !e.altKey && (view.kind === "task" || view.kind === "review")) {
+        // The task and the review of its change, by Delta's own key.
+        e.preventDefault();
+        go({ kind: view.kind === "task" ? "review" : "task", repo: view.repo, task: view.task });
+      } else if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });
       } else if (key === "p" && !e.shiftKey) {

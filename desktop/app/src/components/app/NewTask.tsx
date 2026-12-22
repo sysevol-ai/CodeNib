@@ -4,15 +4,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { message, type WriterId } from "@/lib/backend";
+import { message } from "@/lib/backend";
 import { matchFiles } from "@/lib/fileMatch";
-import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
+import { taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
+import { WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
-
 
 /** The `@word` being typed just before the cursor, if any. */
 function mentionAt(text: string, cursor: number): { start: number; query: string } | null {
@@ -60,7 +60,7 @@ const unsent = new Map<string, string>();
  *  offers the repository's files to point the agent at. With *fork*, the task
  *  starts from that change instead of the repository. */
 export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork?: string; onCancel?: () => void }) {
-  const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setTaskAgent, setAccountsOpen } = useStore();
+  const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
   const [text, setText] = useState(() => (fork ? "" : (unsent.get(here) ?? "")));
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
@@ -195,6 +195,16 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
 
   return (
     <div className="nt-form">
+      <WhereBar
+        repo={here}
+        fork={!!fork}
+        onRepo={(path) => {
+          // The words go along to the repository they turn out to be about.
+          if (text) unsent.set(path, text);
+          unsent.delete(here);
+          go({ kind: "start", repo: path });
+        }}
+      />
       <div className="nt-box">
         <Textarea
           ref={box}
@@ -285,29 +295,6 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
       </div>
       <div className="composer-row">
         <span className="composer-hint">
-          <span className="agent-pick" role="radiogroup" aria-label="Send to">
-            {(["claude-code", "codex"] as WriterId[]).map((id) => {
-              const problem = agentProblem(agents, id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={taskAgent === id}
-                  className={cn("agent-pick-option", taskAgent === id && "is-on", problem && "is-off")}
-                  title={problem ?? `Send to ${agentName(id)}`}
-                  onClick={() => setTaskAgent(id)}
-                >
-                  {agentName(id)}
-                  {problem && (
-                    <span className="agent-pick-why">
-                      {/not installed/.test(problem) ? "not installed" : "not signed in"}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </span>{" "}
           <ModelPick agent={taskAgent} change={!crew} />
           {!fork && (
             <button

@@ -172,7 +172,7 @@
 
 [data-slot="checkbox"] {
   border: var(--box) solid var(--box-color);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 [data-slot="checkbox"][data-state="checked"] {

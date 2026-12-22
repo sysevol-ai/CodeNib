@@ -1,0 +1,598 @@
+/* The finish, in a quiet editor's manner: three greys a few steps apart, one
+   hairline colour, one family of type, rows 28px apart, 5px corners. Colour
+   is for code and for what changed; the nib's own blue marks the prompt, the
+   open row and what needs the person, and nothing else. */
+
+/* Every icon has the same line, whatever its size. */
+.lucide {
+  stroke-width: 1.2px;
+}
+
+.lucide * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- the sidebar ---------- */
+.app-sidebar {
+  border-right-color: var(--line-soft);
+}
+
+.sb-head {
+  padding: 6px 8px;
+}
+
+.sb-brand {
+  margin-bottom: 0;
+}
+
+.app-sidebar [data-sidebar="menu"],
+.app-sidebar .sb-sub {
+  gap: 0;
+}
+
+.app-sidebar .sb-sub {
+  margin: 0;
+  padding: 0 0 4px 16px;
+  border: 0;
+  transform: none;
+  translate: none;
+}
+
+.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"], .sb-fold-btn) {
+  height: 28px;
+  min-height: 28px;
+  gap: 8px;
+  padding-inline: 8px;
+  border-radius: 0;
+  color: var(--ink);
+}
+
+/* A row runs the sidebar's whole width when it is pointed at or open. */
+.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"], .sb-fold-btn):hover {
+  background: var(--hover);
+  box-shadow: 0 0 0 100vmax var(--hover);
+  clip-path: inset(0 -100vmax);
+}
+
+.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
+  background: #2c2d34;
+  box-shadow: 0 0 0 100vmax #2c2d34;
+  clip-path: inset(0 -100vmax);
+  font-weight: 400;
+}
+
+/* The open row carries a stroke of the nib at the window's edge. */
+.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--row-edge, 8px));
+  width: 2px;
+  height: 100%;
+  background: var(--nib);
+}
+
+.app-sidebar [data-sidebar="menu-sub-button"] {
+  --row-edge: 24px;
+  position: relative;
+  overflow: visible;
+}
+
+.app-sidebar .sb-quiet,
+.app-sidebar .sb-fold-btn {
+  color: var(--ink-2);
+}
+
+.app-sidebar .sb-sub :is([data-sidebar="menu-sub-button"], .sb-fold-btn) > :is(svg, .status-mark):first-child {
+  width: 16px !important;
+  height: 16px !important;
+  padding: 1px;
+  flex: none;
+}
+
+.app-sidebar .sb-fold {
+  padding: 0;
+}
+
+.app-sidebar .sb-sub .rt-row {
+  height: 24px;
+  min-height: 24px;
+}
+
+/* Names of files are names, not code. */
+.app-sidebar .sb-sub .rt-row .mono,
+.app-sidebar .sb-sub .co-row > .co-name {
+  font-family: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+
+/* The foot of the sidebar and the bar under a task are one line. */
+.sb-foot {
+  height: 34px;
+  padding: 0 16px;
+  justify-content: center;
+  border-top-color: var(--line-soft);
+}
+
+.sb-service-sub.is-line {
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+}
+
+/* ---------- bars ---------- */
+.toolbar,
+.window-main > .toolbar {
+  height: 36px;
+  background: #1d1e23;
+  border-bottom-color: var(--line-soft);
+}
+
+.toolbar .crumbs,
+.toolbar .crumb-here {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.toolbar > .pane-toggle + .pane-toggle {
+  margin-left: -8px;
+}
+
+.crumbs .crumb-sep {
+  margin: 0 6px;
+}
+
+/* How a task stands and where it works: the bar along the bottom. A crew
+   keeps its own at the top, with the switch between its two views. */
+.task-view:not(:has(.tv-head [role="radiogroup"], .tv-head .seg)) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.task-view:not(:has(.tv-head [role="radiogroup"], .tv-head .seg)) > .tv-head {
+  order: 1;
+  height: 34px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+}
+
+.tv-side {
+  border-left-color: var(--line-soft);
+}
+
+/* ---------- controls ---------- */
+[data-slot="button"][data-size]:is([data-variant="default"], [data-variant="outline"], [data-variant="secondary"]) {
+  font-weight: 500;
+}
+
+/* A button is as big as its word: one short word, or an icon named on hover. */
+[data-slot="button"] {
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+[data-slot="button"][data-size="sm"] {
+  height: 24px;
+  min-height: 24px;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+[data-slot="button"][data-size="icon-xs"] {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--ink-2);
+}
+
+[data-slot="button"][data-size="icon-xs"]:hover {
+  color: var(--ink);
+}
+
+[data-slot="button"][data-size] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="button"][data-variant="default"] {
+  border: 1px solid #1b6a92;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-slot="button"][data-variant="default"]:hover {
+  background: #115679;
+}
+
+[data-slot="button"][data-variant="outline"] {
+  border: 1px solid var(--box-color);
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-slot="button"][data-variant="outline"]:hover {
+  background: var(--hover);
+}
+
+[data-slot="input"],
+[data-slot="tabs-list"] {
+  border-color: var(--line);
+  background: var(--desk);
+}
+
+/* Keys are quiet words at the row's end. */
+[data-slot="kbd"] {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+[data-slot="kbd-group"] {
+  gap: 1px;
+}
+
+.tv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tv-actions [data-slot="button"] {
+  justify-content: center;
+}
+
+.tv-files li > button,
+.tv-files li > a {
+  margin-inline: -6px;
+}
+
+/* The file shown: a grey row, as in the sidebar. */
+.tv-files .tv-file.is-on,
+.tv-files .tv-file.is-on:hover {
+  border-color: transparent;
+  background: var(--line);
+  box-shadow: none;
+}
+
+/* ---------- the thread ---------- */
+.tp-tools .tp-icon {
+  visibility: hidden;
+}
+
+.tp-tool-head {
+  color: var(--ink-2);
+}
+
+.tp-tool-command .tp-command,
+.tp-tool-path {
+  font-size: 13px;
+}
+
+.tp-group-head {
+  color: var(--ink-2);
+}
+
+.tp-group-steps {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+.tp-group-head .tp-group-what {
+  padding-left: 24px;
+}
+
+.tp-group-head,
+.tp-tool-head {
+  font-size: 14px;
+}
+
+/* The step a part of the change led back to. */
+.tp-tool[data-sought="yes"] {
+  box-shadow: -10px 0 0 -8px var(--nib);
+}
+
+.tp-tool-took {
+  order: 1;
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+/* What a tool printed or changed stands in a shallow well of its own; the
+   words before it keep the thread's left edge. */
+.tp-tool-body {
+  margin: 4px 0 8px 14px;
+  padding: 6px 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--desk);
+}
+
+.tp-output {
+  padding: 0 9px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.note-md code:not(pre code) {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+code.md-file {
+  color: var(--nib);
+}
+
+.hunk,
+.code-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--desk);
+}
+
+.hunk-head {
+  border-bottom: 0;
+  padding: 6px 6px 2px 12px;
+}
+
+/* A changed line is its tint, edge to edge. */
+.diff-row.is-add,
+.diff-row.is-del {
+  box-shadow: none;
+  border-left-color: transparent;
+}
+
+/* ---------- where the person writes ---------- */
+/* The page is a document and the person writes on its last line: no box. */
+.tv-log > .tp-events.tv-events {
+  padding-bottom: 96px;
+}
+
+.tv-tail {
+  display: grid;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.tv-tail > .tv-box {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tv-box .ag-send {
+  opacity: 0;
+}
+
+.tv-box .ag-send:is(.is-on, [aria-label="Stop"], :focus-visible) {
+  opacity: 1;
+}
+
+/* Its lists open under the line, where the page has room. */
+.tv-box .ag-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.tv-by {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.tv-by + .tv-where-runs {
+  margin-left: 8px;
+}
+
+.nt-form {
+  gap: 14px;
+}
+
+.nt-form:focus-within .nt-box {
+  border-color: var(--line);
+}
+
+.nt-form .nt-box {
+  padding: 14px 0 6px;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.nt-form .nt-box textarea,
+.nt-form .nt-box textarea:focus-visible {
+  min-height: 92px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.nt-form .composer-row {
+  padding-left: 16px;
+}
+
+/* ---------- where it will run ---------- */
+.where-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.wb-pick,
+.wb-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+}
+
+.wb-pick:is(:hover, [data-state="open"]) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.where-bar svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.where-bar .wb-chev {
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+}
+
+.wb-label {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-menu {
+  min-width: 240px;
+  font-size: 13px;
+}
+
+.wb-menu :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-label"]) {
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.wb-menu [data-slot="dropdown-menu-label"],
+.wb-detail,
+.wb-note {
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+.wb-detail {
+  margin-left: auto;
+  padding-left: 16px;
+}
+
+.wb-check[data-on="no"] {
+  visibility: hidden;
+}
+
+.wb-note {
+  margin: 0;
+  padding: 4px 8px;
+}
+
+.ag-diff {
+  padding: 6px 0;
+  border: 0;
+}
+
+.ag-diff:hover {
+  background: none;
+  color: var(--ink);
+}
+
+/* ---------- pages ---------- */
+.review-title,
+.inbox-title {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.inbox {
+  padding-top: 32px;
+}
+
+.inbox-head {
+  align-items: center;
+}
+
+.inbox-sub {
+  margin: 0;
+}
+
+/* Rows reach past the column, so their words keep its edge. */
+.inbox-group {
+  margin-inline: -8px;
+}
+
+.inbox .task-row {
+  padding: 8px;
+}
+
+.inbox .task-item + .task-item,
+.inbox .inbox-group > .task-row + .task-row {
+  border-top: 0;
+}
+
+/* ---------- what floats ---------- */
+[data-slot="dialog-content"],
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="context-menu-content"] {
+  border: 1px solid var(--box-color);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
+}
+
+.palette [cmdk-item],
+[data-slot="dropdown-menu-item"],
+[data-slot="context-menu-item"] {
+  border-radius: 4px;
+}
+
+.palette [cmdk-item][data-selected="true"] {
+  background: #2c2d34;
+}
+
+.rail-group h3,
+.revision-pair h2,
+.hist-head {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The path's words stand on one edge, whether or not they can be pressed. */
+.toolbar .crumbs > .crumb:first-child > .crumb-pick {
+  margin-left: -5px;
+}
+
+input:is([type="radio"], [type="checkbox"]) {
+  accent-color: var(--nib);
+}
+
+.app-sidebar .sb-fold-btn {
+  margin-left: -1px;
+}

@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .person_env import person_path
+from .person_env import SYSTEM, chosen_python, person_path
 
 #: Longest a test run may take before it is stopped.
 TIMEOUT_SECONDS = 300.0
@@ -67,11 +67,16 @@ def _has_python_tests(root: Path, depth: int = 4) -> bool:
 
 
 def _python(*checkouts: Path) -> str:
-    """The interpreter of the first checkout that has a virtual environment,
+    """The interpreter of the environment the person chose for the repository, else
+    of the first checkout that has a virtual environment,
     otherwise the first Python on PATH that is not CodeNib.app's own."""
 
-    for checkout in checkouts:
-        for folder in (".venv", "venv"):
+    chosen = chosen_python(checkouts[-1]) if checkouts else ""
+    if chosen and chosen != SYSTEM and Path(chosen).parent != checkouts[-1]:
+        return str(Path(chosen) / "bin" / "python")
+    folders = (Path(chosen).name,) if chosen else (".venv", "venv")
+    for checkout in checkouts if chosen != SYSTEM else ():
+        for folder in folders:
             candidate = checkout / folder / "bin" / "python"
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 return str(candidate)

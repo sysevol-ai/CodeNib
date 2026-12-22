@@ -54,6 +54,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   {
     group: "Reviewing a change",
     items: [
+      { keys: ["⇧", "⌘", "R"], what: "Review the task's change, or go back to the task" },
       { keys: ["A"], what: "Apply the next hunk" },
       { keys: ["X"], what: "Discard the next hunk" },
     ],

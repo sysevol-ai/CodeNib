@@ -79,7 +79,7 @@
   align-items: center;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -103,7 +103,7 @@
   flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 
@@ -126,8 +126,8 @@
 }
 
 .icon-tool svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .icon-tool-keys {
@@ -191,7 +191,7 @@
 
 .fe-strip button {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--ink);
 }
 
@@ -221,8 +221,8 @@
   align-items: center;
   gap: 6px;
   padding: 3px 8px;
-  border-radius: 4px;
-  font-size: 12.5px;
+  border-radius: 6px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -279,7 +279,7 @@
   align-items: center;
   gap: 6px;
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   color: var(--ink);
   text-align: left;
@@ -299,8 +299,8 @@
 
 .ag-title > svg {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   color: var(--muted-ink);
 }
 
@@ -326,7 +326,7 @@
   overflow-x: hidden;
   grid-template-columns: minmax(0, 1fr);
   padding: 12px 0;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* The conversation reads as a column, however wide the window is; its
@@ -336,7 +336,7 @@
   min-height: 0;
   overflow: auto;
   padding: 18px max(24px, calc((100% - 760px) / 2)) 12px;
-  gap: 14px;
+  gap: 12px;
   font-size: 14px;
 }
 
@@ -386,7 +386,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -401,7 +401,7 @@
   margin: 0 12px 8px;
   padding: 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   color: var(--ink-2);
 }
@@ -432,7 +432,7 @@
 .nt-box::before {
   content: "›";
   font-family: var(--font-mono);
-  font-size: 17px;
+  font-size: 16px;
   line-height: 26px;
   text-align: center;
   color: var(--muted-ink);
@@ -522,9 +522,9 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
@@ -542,8 +542,8 @@
 
 .ag-chip > svg {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   color: var(--muted-ink);
 }
 
@@ -558,7 +558,7 @@
   place-items: center;
   width: 18px;
   height: 18px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 
@@ -578,7 +578,7 @@
   flex: none;
   width: auto;
   padding: 0 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -610,7 +610,7 @@
 
 .ag-who {
   padding: 0 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 26px;
   white-space: nowrap;
   color: var(--muted-ink);
@@ -623,7 +623,7 @@
   width: 26px;
   height: 26px;
   margin-left: auto;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 
@@ -638,8 +638,8 @@
 }
 
 .ag-send svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .find-bar {
@@ -657,7 +657,7 @@
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--raised, var(--sheet));
   box-shadow: var(--shadow-card, 0 6px 24px rgb(0 0 0 / 0.35));
 }
@@ -670,7 +670,7 @@
   min-width: 0;
   padding: 5px 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink);
   font-size: 13px;
@@ -705,7 +705,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .ag-menu-empty {
@@ -783,7 +783,7 @@
 }
 
 .tlist-age {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -793,8 +793,8 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12.5px;
+  gap: 8px;
+  font-size: 13px;
   line-height: 18px;
   color: var(--muted-ink);
 }
@@ -920,7 +920,7 @@
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   line-height: 20px;
   color: var(--ink-2);
@@ -941,7 +941,7 @@
 .nt-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 
 .nt-form .nt-box {
@@ -992,7 +992,7 @@
 .nt-form .agent-pick-option {
   height: 24px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .nt-form .agent-pick-option.is-on {
@@ -1025,7 +1025,7 @@
 }
 
 .nt-state {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 

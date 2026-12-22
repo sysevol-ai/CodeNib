@@ -14,16 +14,16 @@
   --code-size: 14px;
   --code-line: 22px;
 
-  --hl-text: #c8ccd2;
-  --hl-kw: #c39ce8;
-  --hl-fn: #80b2f2;
-  --hl-type: #e2c07c;
-  --hl-str: #a5cf8c;
-  --hl-num: #e59f6e;
-  --hl-com: #7b828c;
-  --hl-attr: #7cc4cc;
-  --hl-builtin: #7cc4cc;
-  --hl-punct: #959ba4;
+  --hl-text: #c8ccd4;
+  --hl-kw: #b98ad2;
+  --hl-fn: #73ade9;
+  --hl-type: #6eb4bf;
+  --hl-str: #a1c181;
+  --hl-num: #d3a06c;
+  --hl-com: #7f8593;
+  --hl-attr: #dd7f85;
+  --hl-builtin: #6eb4bf;
+  --hl-punct: #a4a8b3;
 
   /* The gutter is furniture: numbers only just visible, the current line's
      number a step up. */

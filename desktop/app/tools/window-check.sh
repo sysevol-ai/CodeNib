@@ -260,6 +260,9 @@ print(json.dumps([
     # its conversation fills the middle, and files come and go beside it.
     {"name": "14-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000,
      "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.rt-file')"},
+    # The start page says where a task will run, before it does.
+    {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=2", "timeout": 20000, "settle": 200,
+     "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
      "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
@@ -283,6 +286,10 @@ print(json.dumps([
      "expect": "!!document.querySelector('.tv-events .md-code .hljs-keyword')"
                " && document.querySelectorAll('.tv-events code.md-file').length > 3"
                " && !!document.querySelector('.tv-events code.md-file[data-file=\"shop/pricing.py:3\"]')"},
+    # A part of the change leads back to the step that wrote it.
+    {"name": "14f1-review", "press": "Meta+Shift+r", "wait": ".hunk-why", "timeout": 20000, "settle": 300},
+    {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
+     "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
     # A path the agent names opens beside the conversation.
     {"name": "14g-diff", "click": ".tv-events code >> text=shop/pricing.py:17", "wait": ".tv-file-pane", "settle": 500,
      "expect": "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},

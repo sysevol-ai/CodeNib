@@ -95,8 +95,8 @@ body {
 }
 
 .sb-link svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 /* ---------- first run and opening ---------- */
@@ -114,9 +114,9 @@ body {
 .welcome h1,
 .opening h1 {
   margin: 0;
-  font-size: 34px;
+  font-size: 28px;
   line-height: 40px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.04em;
   display: flex;
   align-items: center;
@@ -147,7 +147,7 @@ body {
   padding: 12px 16px;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
   font-family: var(--font-mono);
   font-size: 13px;
@@ -185,7 +185,7 @@ body {
   margin: 8px 0 0;
   font-size: 16px;
   line-height: 26px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .article ul,
@@ -233,7 +233,7 @@ body {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .md-img.is-loading {
@@ -408,7 +408,7 @@ body {
   gap: 12px;
   padding: 6px 6px 6px 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
 }
 
@@ -458,7 +458,7 @@ body {
 
 .article h3 code,
 .article h4 code {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -505,7 +505,7 @@ body {
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
   max-width: 100%;
 }
@@ -515,9 +515,9 @@ body {
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  border-radius: 3px;
+  border-radius: 6px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink-2);
   white-space: nowrap;
   cursor: pointer;
@@ -544,8 +544,8 @@ body {
 }
 
 .segment-note {
-  font-size: 12.5px;
-  font-weight: 450;
+  font-size: 13px;
+  font-weight: 400;
   color: var(--muted-ink);
 }
 
@@ -573,7 +573,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -613,7 +613,7 @@ body {
   gap: 4px;
   padding: 10px 12px;
   border: 1px solid var(--nib-line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--nib-soft);
   font-size: 13px;
 }
@@ -644,7 +644,7 @@ body {
   max-height: 232px;
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   list-style: none;
   margin: 0;
   padding: 4px;
@@ -668,7 +668,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 6px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   font-size: 13px;
   color: var(--ink);
   text-align: left;
@@ -689,22 +689,22 @@ body {
 
 .gh-row-meta {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
 /* ---------- accounts ---------- */
 .accounts-dialog {
-  gap: 14px;
+  gap: 12px;
 }
 
 .acct-row {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
 }
 
@@ -715,8 +715,8 @@ body {
 }
 
 .acct-icon svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   margin-top: 2px;
   color: var(--ink-2);
 }
@@ -746,8 +746,8 @@ body {
 }
 
 .acct-state svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex: none;
 }
 
@@ -772,9 +772,9 @@ body {
 .acct-cmd {
   flex-basis: 100%;
   padding: 6px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--code-bg);
-  font-size: 12.5px;
+  font-size: 13px;
   user-select: all;
 }
 
@@ -788,15 +788,15 @@ body {
 .acct-code {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .acct-code code {
   padding: 4px 10px;
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--well);
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 22px;
+  font-weight: 600;
   letter-spacing: 0.12em;
 }
 
@@ -824,7 +824,7 @@ button.sb-service {
   width: 100%;
   padding: 6px 8px;
   margin: -6px -8px;
-  border-radius: 4px;
+  border-radius: 6px;
   text-align: left;
   cursor: pointer;
 }
@@ -854,7 +854,7 @@ button.sb-service:hover {
 .welcome-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* ---------- pages an agent has not written yet ---------- */
@@ -865,10 +865,10 @@ button.sb-service:hover {
 .page-wait h2 {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 22px;
+  font-weight: 600;
 }
 
 .page-wait p {
@@ -893,10 +893,10 @@ button.sb-service:hover {
   padding: 0 5px;
   height: 18px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--well);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 16px;
   color: var(--muted-ink);
   vertical-align: 1px;
@@ -919,11 +919,11 @@ button.sb-service:hover {
 .page-degraded {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin: 4px 0 20px;
   padding: 14px 16px;
   border: 1px solid color-mix(in oklab, var(--danger) 35%, var(--line));
-  border-radius: 4px;
+  border-radius: 6px;
   background: color-mix(in oklab, var(--danger) 6%, var(--sheet));
   font-size: 14px;
   line-height: 22px;
@@ -955,13 +955,13 @@ button.sb-service:hover {
   top: 24px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 24px;
   max-width: 260px;
 }
 
 .rail-group h3 {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -983,7 +983,7 @@ button.sb-service:hover {
   width: 100%;
   padding: 4px 0 4px 10px;
   border-left: 2px solid var(--line);
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 20px;
   text-align: left;
   color: var(--ink-2);
@@ -997,7 +997,7 @@ button.sb-service:hover {
 .rail-link.is-here {
   border-left-color: var(--nib);
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .rail-group li {
@@ -1023,9 +1023,9 @@ button.sb-service:hover {
   flex: none;
   min-width: 20px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   text-align: center;
   color: var(--muted-ink);
@@ -1080,7 +1080,7 @@ button.sb-service:hover {
   padding: 3px;
   transform: translate(-50%, calc(-100% - 8px));
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
   box-shadow: var(--shadow-card);
 }
@@ -1094,9 +1094,9 @@ button.sb-service:hover {
   align-items: center;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: 3px;
+  border-radius: 6px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--ink-2);
   white-space: nowrap;
   cursor: pointer;
@@ -1132,7 +1132,7 @@ button.sb-service:hover {
   border-left: 3px solid var(--mark-line);
   background: color-mix(in oklab, var(--mark) 12%, var(--sheet));
   color: var(--ink-2);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 24px;
 }
 
@@ -1145,7 +1145,7 @@ button.sb-service:hover {
 
 .revision-pair h2 {
   margin: 0 0 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
@@ -1155,8 +1155,8 @@ button.sb-service:hover {
 .revision-pair .article {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 15px;
+  border-radius: 6px;
+  font-size: 14px;
   line-height: 25px;
 }
 
@@ -1176,7 +1176,7 @@ button.sb-service:hover {
 .file-threads {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* A question asked from the file: a flat strip like an editor's inline
@@ -1200,7 +1200,7 @@ button.sb-service:hover {
   position: absolute;
   top: 10px;
   right: 14px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -1219,7 +1219,7 @@ button.sb-service:hover {
   align-items: center;
   gap: 6px;
   margin: 0 0 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.02em;
@@ -1296,7 +1296,7 @@ button.sb-service:hover {
   min-width: 0;
   padding: 6px 2px;
   text-align: left;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ink);
   cursor: pointer;
 }
@@ -1329,16 +1329,16 @@ button.sb-service:hover {
 
 .hist-meta {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
 }
 
 .hist-flag {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   padding: 0 6px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--area-5);
   border: 1px solid color-mix(in srgb, var(--area-5) 45%, transparent);
 }
@@ -1352,7 +1352,7 @@ button.sb-service:hover {
 
 .hist-turn {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--ink-2);
   white-space: pre-wrap;
@@ -1367,7 +1367,7 @@ button.sb-service:hover {
 
 .hist-who {
   display: block;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted-ink);
 }
@@ -1389,14 +1389,14 @@ button.sb-service:hover {
   max-width: 760px !important;
   max-height: 86vh;
   padding: 24px;
-  gap: 14px;
+  gap: 12px;
   display: flex !important;
   flex-direction: column;
 }
 
 .hist-dialog [data-slot="dialog-title"] {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   padding-right: 24px;
 }
@@ -1425,7 +1425,7 @@ button.sb-service:hover {
   width: 100%;
   padding: 5px 4px;
   text-align: left;
-  border-radius: 3px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -1442,8 +1442,8 @@ button.sb-service:hover {
 }
 
 .cb-session-title svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex: none;
 }
 
@@ -1457,7 +1457,7 @@ button.sb-service:hover {
 
 .cb-session-files {
   padding-left: 19px;
-  font-size: 12.5px;
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
@@ -1487,7 +1487,7 @@ button.sb-service:hover {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 
@@ -1538,7 +1538,7 @@ button.sb-service:hover {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex: none;
 }
 
@@ -1547,7 +1547,7 @@ button.sb-service:hover {
   font-size: 13px;
   line-height: 16px;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: 6px;
   border: 1px solid var(--line);
   color: var(--ink-2);
   white-space: nowrap;
@@ -1583,7 +1583,7 @@ button.sb-service:hover {
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--area-5);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
   font-size: 13px;
   line-height: 20px;
@@ -1630,7 +1630,7 @@ button.sb-service:hover {
   line-height: 18px;
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--sheet);
   color: var(--ink);
 }
@@ -1688,7 +1688,7 @@ button.sb-service:hover {
   height: 32px;
   padding: 0 8px;
   border: 1px solid var(--input);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--sheet);
   color: var(--ink);
   font-size: 13px;
@@ -1743,7 +1743,7 @@ button.sb-service:hover {
   overflow-y: auto;
   list-style: none;
   border: 1px solid var(--input);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--sheet);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
 }
@@ -1753,7 +1753,7 @@ button.sb-service:hover {
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 13px;
   color: var(--ink);
   cursor: default;
@@ -1782,14 +1782,14 @@ button.sb-service:hover {
   flex: none;
   padding: 0 5px;
   border: 1px solid var(--input);
-  border-radius: 4px;
-  font-size: 12.5px;
+  border-radius: 6px;
+  font-size: 13px;
   color: var(--muted-foreground);
 }
 
 .folder-more {
   padding: 5px 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-foreground);
 }
 
@@ -1873,7 +1873,7 @@ button.sb-service:hover {
 .task-pane {
   margin: 8px 24px 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
 }
 
@@ -1931,7 +1931,7 @@ button.sb-service:hover {
   overflow: auto;
   display: grid;
   align-content: start;
-  gap: 3px;
+  gap: 4px;
 }
 
 .tp-latest {
@@ -1943,7 +1943,7 @@ button.sb-service:hover {
   align-items: center;
   gap: 4px;
   padding: 2px 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 20px;
   border: 1px solid var(--ink);
   border-radius: 999px;
@@ -1959,7 +1959,7 @@ button.sb-service:hover {
 
 .tp-lost {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -2046,8 +2046,8 @@ button.sb-service:hover {
 
 .tp-checks-head svg {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .tp-checks.is-ok .tp-checks-head > svg:first-child {
@@ -2069,7 +2069,7 @@ button.sb-service:hover {
   overflow: auto;
   border-top: 1px solid var(--line-soft);
   background: var(--code-bg);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   white-space: pre-wrap;
 }
@@ -2133,7 +2133,7 @@ button.sb-service:hover {
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-left: 3px solid var(--area-3);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
 }
 
@@ -2148,8 +2148,8 @@ button.sb-service:hover {
 }
 
 .doc-health h2 svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   color: var(--area-3);
 }
 
@@ -2164,7 +2164,7 @@ button.sb-service:hover {
 .doc-health li {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
   font-size: 13px;
   line-height: 20px;
 }
@@ -2240,8 +2240,8 @@ button.sb-service:hover {
 }
 
 .cb-chip svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .cb-chip[data-doc="yes"] {
@@ -2251,14 +2251,14 @@ button.sb-service:hover {
 .rail-more {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
+  gap: 4px 12px;
   padding: 0 2px;
 }
 
 .rail-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 2px 0;
   border: 0;
   background: none;
@@ -2357,7 +2357,7 @@ button.sb-service:hover {
   background: none;
   color: var(--muted-ink);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -2374,7 +2374,7 @@ button.sb-service:hover {
   display: none;
   padding: 3px;
   border: 0;
-  border-radius: 3px;
+  border-radius: 6px;
   background: none;
   color: var(--muted-ink);
   cursor: pointer;
@@ -2391,8 +2391,8 @@ button.sb-service:hover {
 }
 
 .note-open svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .thread-panel {
@@ -2431,7 +2431,7 @@ button.sb-service:hover {
   flex: 1;
   overflow-y: auto;
   padding: 18px 22px 28px;
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.65;
 }
 
@@ -2440,7 +2440,7 @@ button.sb-service:hover {
 }
 
 .thread-panel-body .note-ask {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .thread-panel-body .note-md p {
@@ -2450,7 +2450,7 @@ button.sb-service:hover {
 .thread-steps {
   margin: 14px 0 6px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
 }
 
@@ -2472,7 +2472,7 @@ button.sb-service:hover {
 .thread-steps-toggle {
   margin-left: auto;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .thread-steps .tp-events {
@@ -2503,7 +2503,7 @@ button.sb-service:hover {
 
 .thread-steps-quiet {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Sources: the name keeps its width; a long path gives way, cut at its start
@@ -2540,7 +2540,7 @@ button.sb-service:hover {
 .tp-say {
   display: grid;
   gap: 2px;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 21px;
   color: var(--ink);
 }
@@ -2550,7 +2550,7 @@ button.sb-service:hover {
   overflow-wrap: anywhere;
 }
 .tp-say-who {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--muted-ink);
 }
@@ -2571,7 +2571,7 @@ button.sb-service:hover {
   width: 16px;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 400;
   color: var(--nib);
 }
@@ -2702,7 +2702,7 @@ button.sb-service:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .tp-tool[data-open="yes"] .tp-command {
   white-space: pre-wrap;
@@ -2712,7 +2712,7 @@ button.sb-service:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 .tp-tool-path:hover {
@@ -2721,7 +2721,7 @@ button.sb-service:hover {
 }
 .tp-tool-count {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .tp-tool-count .is-add {
@@ -2732,7 +2732,7 @@ button.sb-service:hover {
 }
 .tp-tool-exit {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--danger);
 }
 .tp-tool-more {
@@ -2741,7 +2741,7 @@ button.sb-service:hover {
   place-items: center;
   width: 20px;
   height: 20px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 .tp-tool-more:hover {
@@ -2778,7 +2778,7 @@ button.sb-service:hover {
   margin: 0;
   padding: 2px 0;
   font-family: var(--code-font);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2896,13 +2896,13 @@ code.md-file:hover {
 }
 .sb-sub .rt-row .mono {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 .sb-sub .rt-icon {
   flex: none;
-  width: 13px !important;
-  height: 13px !important;
+  width: 14px !important;
+  height: 14px !important;
 }
 .sb-sub .rt-folder {
   color: var(--ink-2);
@@ -2920,13 +2920,13 @@ code.md-file:hover {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
   font-variant-numeric: tabular-nums;
 }
 .rt-count svg {
-  width: 10px !important;
-  height: 10px !important;
+  width: 12px !important;
+  height: 12px !important;
 }
 .sb-sub .rt-changed {
   flex: none;
@@ -2952,7 +2952,7 @@ code.md-file:hover {
   list-style: none;
   background: var(--popover);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 .add-suggest > li {
@@ -2961,7 +2961,7 @@ code.md-file:hover {
   justify-content: space-between;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
 }
@@ -2970,10 +2970,10 @@ code.md-file:hover {
   background: var(--hover);
 }
 .add-git {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 0 5px;
 }
 .add-log {
@@ -2981,10 +2981,10 @@ code.md-file:hover {
   padding: 8px;
   max-height: 140px;
   overflow: auto;
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: pre-wrap;
   background: var(--hover);
-  border-radius: 3px;
+  border-radius: 6px;
 }
 .add-sub .sb-link svg {
   width: 12px;
@@ -3000,7 +3000,7 @@ code.md-file:hover {
 
 .arch-empty {
   max-width: 720px;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 24px;
   color: var(--ink-2);
 }
@@ -3077,7 +3077,7 @@ code.md-file:hover {
   box-sizing: border-box;
   padding: 4px 8px;
   border: 1px solid color-mix(in oklab, var(--ink) 30%, var(--sheet));
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
   font: inherit;
   font-size: 13px;
@@ -3138,7 +3138,7 @@ code.md-file:hover {
   border-left: 3px solid var(--nib);
   border-radius: var(--radius);
   background: var(--sheet);
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 20px;
   color: var(--ink-2);
 }
@@ -3150,12 +3150,12 @@ code.md-file:hover {
 .arch-detail-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   color: var(--ink);
 }
 
 .arch-detail-role {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -3171,16 +3171,16 @@ code.md-file:hover {
 }
 
 .arch-path {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
 .arch-symbol {
   padding: 1px 6px;
   border: 1px solid var(--line-soft);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--code-bg);
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
   cursor: pointer;
 }
@@ -3261,13 +3261,13 @@ code.md-file:hover {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: 4px 8px;
   min-width: 0;
   padding: 4px 6px 4px 12px;
   border-left: 3px solid var(--nib);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--nib-soft);
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--ink);
 }
 
@@ -3279,7 +3279,7 @@ code.md-file:hover {
   height: 22px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: none;
   color: var(--muted-ink);
   cursor: pointer;
@@ -3319,14 +3319,14 @@ code.md-file:hover {
 .blame-who {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   width: 100%;
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ink-2);
   text-align: left;
   cursor: pointer;
@@ -3396,7 +3396,7 @@ code.md-file:hover {
   margin: 8px 24px 0;
   padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
   font: inherit;
   font-size: 13px;
@@ -3462,9 +3462,9 @@ code.md-file:hover {
   max-width: 50%;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -3490,7 +3490,7 @@ code.md-file:hover {
 
 /* Too narrow for three columns: the conversation keeps its whole height, and
    what the task changed and its buttons sit under the file. */
-@container task (max-width: 880px) {
+@container task (max-width: 1100px) {
   .tv-body.has-file {
     grid-template: "log file" minmax(0, 1fr) "log side" minmax(0, auto) / minmax(0, 1fr) minmax(0, 1.2fr);
   }
@@ -3565,7 +3565,7 @@ code.md-file:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 7px 4px 7px 12px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .tv-tab-x {
@@ -3574,7 +3574,7 @@ code.md-file:hover {
   width: 22px;
   height: 22px;
   margin-right: 4px;
-  border-radius: 4px;
+  border-radius: 6px;
   opacity: 0;
 }
 
@@ -3590,8 +3590,8 @@ code.md-file:hover {
 }
 
 .tv-tab-x svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 /* A changed file that is open in a tab, though not the one shown. */
@@ -3655,7 +3655,7 @@ code.md-file:hover {
   align-items: baseline;
   gap: 8px;
   padding: 2px 6px;
-  border-radius: 3px;
+  border-radius: 6px;
   font: inherit;
   color: inherit;
   text-align: left;
@@ -3678,7 +3678,7 @@ code.md-file:hover {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   grid-auto-rows: auto;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tv-log > :not(.tv-events, .tv-quote-offer) {
@@ -3699,7 +3699,7 @@ code.md-file:hover {
   /* One column the panel's width: a long path or label never widens it. */
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 18px;
+  gap: 16px;
   padding: 14px 20px;
   border-left: 1px solid var(--line-soft);
 }
@@ -3753,7 +3753,7 @@ code.md-file:hover {
 .tv-count {
   margin-left: auto;
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .tv-count .is-add {
@@ -3814,10 +3814,10 @@ code.md-file:hover {
 .inbox .task-row {
   grid-template-columns: 16px minmax(0, 1fr) auto 16px;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   padding: 12px 10px;
   border-top: 0;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .inbox .task-row.is-dense {
@@ -3872,12 +3872,12 @@ code.md-file:hover {
 
 .task-item.is-open {
   background: var(--well);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .task-steps {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   padding: 0 14px 14px 40px;
 }
 
@@ -3896,7 +3896,7 @@ code.md-file:hover {
 
 .task-steps-where {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3905,7 +3905,7 @@ code.md-file:hover {
 
 .note-working .note-watch {
   margin-left: auto;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 
@@ -3931,7 +3931,7 @@ code.md-file:hover {
 
 .sb-task-age {
   flex: none;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -3974,7 +3974,7 @@ code.md-file:hover {
   width: 100%;
   min-height: 28px;
   padding: 0 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
   font: inherit;
   text-align: left;
@@ -4010,7 +4010,7 @@ code.md-file:hover {
 
 .seg-option {
   padding: 3px 10px;
-  border-radius: 4px;
+  border-radius: 6px;
   font: inherit;
   font-size: 13px;
   color: var(--muted-ink);
@@ -4045,7 +4045,7 @@ code.md-file:hover {
   list-style: none;
   background: var(--popover);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 .nt-mention {
@@ -4054,7 +4054,7 @@ code.md-file:hover {
   align-items: baseline;
   gap: 8px;
   padding: 4px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   font: inherit;
   font-size: 13px;
   color: var(--ink);
@@ -4077,7 +4077,7 @@ code.md-file:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .btn-keys {
@@ -4107,14 +4107,14 @@ code.md-file:hover {
 .shortcuts-list dd {
   margin: 0;
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
   justify-self: end;
 }
 
 .shortcuts-group {
   grid-column: 1 / -1;
   margin-top: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -4132,7 +4132,7 @@ code.md-file:hover {
   text-overflow: ellipsis;
   white-space: pre;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* The symbols of the file shown: beside its code, which stays readable, as
@@ -4201,7 +4201,7 @@ code.md-file:hover {
 .outline-line {
   flex: none;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4225,7 +4225,7 @@ code.md-file:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -4259,7 +4259,7 @@ code.md-file:hover {
   gap: 6px;
   padding: 4px 10px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--sheet);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
   font-size: 13px;
@@ -4279,7 +4279,7 @@ code.md-file:hover {
   margin: 0 0 6px;
   padding: 6px 8px 6px 10px;
   border-left: 2px solid var(--nib);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--well);
   font-size: 13px;
   line-height: 18px;
@@ -4300,7 +4300,7 @@ code.md-file:hover {
 .tv-quote-x {
   flex: none;
   padding: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--muted-ink);
   background: transparent;
   cursor: pointer;
@@ -4356,7 +4356,7 @@ code.md-file:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -4396,7 +4396,7 @@ code.md-file:hover {
 
 /* The editor's own keys, said once where they are used. */
 .fe-hint {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
@@ -4415,7 +4415,7 @@ code.md-file:hover {
   z-index: 6;
   display: inline-flex;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--sheet);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
   overflow: hidden;
@@ -4497,7 +4497,7 @@ code.md-file:hover {
   min-width: 220px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--popover, var(--paper));
   color: var(--ink);
   box-shadow: var(--shadow-card);
@@ -4509,7 +4509,7 @@ code.md-file:hover {
   padding: 10px 12px;
   max-height: 360px;
   overflow: auto;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4533,7 +4533,7 @@ code.md-file:hover {
   padding: 4px 6px 4px 12px;
   border-top: 1px solid var(--line);
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .nav-kind {
@@ -4543,7 +4543,7 @@ code.md-file:hover {
 
 .nav-card footer button {
   padding: 3px 7px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
@@ -4571,10 +4571,10 @@ code.md-file:hover {
 .nav-choices button {
   display: flex;
   justify-content: space-between;
-  gap: 20px;
+  gap: 24px;
   min-width: 0;
   padding: 5px 6px;
-  border-radius: 4px;
+  border-radius: 6px;
   text-align: left;
   cursor: pointer;
 }
@@ -4585,7 +4585,7 @@ code.md-file:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .nav-where {
@@ -4610,7 +4610,7 @@ code.md-file:hover {
   flex: none;
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   padding: 9px 12px 8px 24px;
   border-bottom: 1px solid var(--line);
   color: var(--muted-ink);
@@ -4626,7 +4626,7 @@ code.md-file:hover {
   align-self: center;
   display: inline-flex;
   padding: 4px;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
@@ -4636,8 +4636,8 @@ code.md-file:hover {
 }
 
 .uses header svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .uses-list {
@@ -4651,7 +4651,7 @@ code.md-file:hover {
   margin: 0;
   padding: 10px 12px 3px;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .uses-folder {
@@ -4662,11 +4662,11 @@ code.md-file:hover {
 .uses-row {
   display: flex;
   align-items: baseline;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
   box-sizing: border-box;
   padding: 3px 12px;
-  border-radius: 4px;
+  border-radius: 6px;
   text-align: left;
   cursor: pointer;
 }
@@ -4695,7 +4695,7 @@ code.md-file:hover {
   flex: none;
   margin-left: auto;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Feel: a press answers at once, numbers keep their width, and a click
@@ -4794,11 +4794,11 @@ mark.match {
 /* Corners nest: a dialog's radius is its rows' radius plus the inset
    between them (12 = 4 + 8), as macOS sheets do. */
 [data-slot="dialog-content"] {
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 [data-slot="dialog-content"] [cmdk-item] {
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 /* Quotes and opening brackets hang outside the text's edge, so a paragraph's
@@ -4874,7 +4874,7 @@ mark.match {
   margin-left: auto;
   flex: none;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--warn);
 }
@@ -4932,7 +4932,7 @@ mark.match {
   gap: 8px;
   width: 100%;
   padding: 3px 8px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--ink-2);
   text-align: left;
 }
@@ -4986,10 +4986,10 @@ mark.match {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--nib-soft);
   color: var(--nib);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 16px;
 }
 
@@ -5009,7 +5009,7 @@ mark.match {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 20px;
 }
 
@@ -5043,7 +5043,7 @@ mark.match {
 
 .unc-docs h3 {
   margin: 6px 8px 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink-2);
 }
@@ -5055,7 +5055,7 @@ mark.match {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .rt-git.is-stale {
@@ -5074,7 +5074,7 @@ mark.match {
 .unc-commits li {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   color: var(--ink-2);
 }
@@ -5082,7 +5082,7 @@ mark.match {
 .unc-sha {
   flex: none;
   color: var(--muted-ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .unc-subject {
@@ -5115,7 +5115,7 @@ mark.match {
   justify-content: space-between;
   margin-bottom: 2px;
   color: var(--muted-ink);
-  font-size: 11.5px;
+  font-size: 13px;
 }
 
 .fe-comment-x {
@@ -5196,11 +5196,11 @@ mark.match {
   margin-left: 6px;
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .model-pick:hover {
@@ -5214,7 +5214,7 @@ mark.match {
   display: block;
   width: 100%;
   border: 0;
-  border-radius: 3px;
+  border-radius: 6px;
   background: none;
   font: inherit;
   cursor: pointer;
@@ -5275,7 +5275,7 @@ mark.match {
 
 .tv-run {
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--well);
 }
 
@@ -5285,7 +5285,7 @@ mark.match {
   align-items: baseline;
   padding: 5px 8px;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .tv-run-cmd {
@@ -5312,7 +5312,7 @@ mark.match {
   overflow: auto;
   border-top: 1px solid var(--line);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   white-space: pre-wrap;
 }
@@ -5331,7 +5331,7 @@ mark.match {
   padding: 24px;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   /* A checkerboard shows which parts of the picture are transparent. */
   background-color: var(--code-bg);
   background-image:
@@ -5352,7 +5352,7 @@ mark.match {
 .file-picture-wait {
   width: 120px;
   height: 80px;
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--hover);
   opacity: 0;
   animation: src-wait-in 0.2s ease 0.35s forwards;
@@ -5380,7 +5380,7 @@ mark.match {
   border-radius: var(--radius);
   background: var(--raised);
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .find-bar input {
@@ -5405,7 +5405,7 @@ mark.match {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--ink-2);
 }
 
@@ -5419,8 +5419,8 @@ mark.match {
 }
 
 .find-bar svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 ::highlight(codenib-find) {
@@ -5437,7 +5437,7 @@ mark.match {
 .crumb-pick {
   padding: 2px 5px;
   margin: 0 -1px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: inherit;
   font: inherit;
   cursor: default;
@@ -5468,7 +5468,7 @@ mark.match {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
@@ -5492,7 +5492,7 @@ mark.match {
 .inbox-more > summary {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   cursor: pointer;
   padding: 8px 10px;
   font-size: 13px;
@@ -5547,7 +5547,7 @@ mark.match {
 .doc-edit-kind {
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   background: color-mix(in oklab, var(--ink-2) 12%, var(--sheet));
   color: var(--ink-2);
@@ -5563,13 +5563,13 @@ mark.match {
 }
 
 .doc-edit-new {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
 }
 
 .doc-edit-why {
   margin: 8px 0;
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 22px;
   color: var(--ink);
 }
@@ -5587,7 +5587,7 @@ mark.match {
   margin: 0 0 16px;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 21px;
 }
 
@@ -5619,7 +5619,7 @@ mark.match {
   margin: 0 0 16px;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 21px;
 }
 
@@ -5650,7 +5650,7 @@ mark.match {
 
 .doc-edit-evidence {
   margin: 0 0 10px;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 21px;
   white-space: pre-wrap;
 }

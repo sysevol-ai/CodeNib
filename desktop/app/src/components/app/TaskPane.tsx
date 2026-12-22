@@ -78,6 +78,7 @@ import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
+import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -392,6 +393,13 @@ function hunksOf(path: string, diff: string): { header: string; lines: string[];
   return hunks;
 }
 
+/** How long a command took, when that was long enough to notice. */
+function lasted(from: string, to: string): string {
+  const s = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
+  if (!(s >= 1)) return "";
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
 /** One command or edit on a line of its own; opened, it shows what the
  *  command printed or the lines the edit changed. */
 function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live: boolean }) {
@@ -406,8 +414,9 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
   const added = lines.filter((l) => l[0] === "+").length;
   const removed = lines.filter((l) => l[0] === "-").length;
   const toggle = () => setChosen(!open);
+  const took = !edit && result ? lasted(e.at, result.at) : "";
   return (
-    <div className="tp-tool" data-kind={e.kind} data-open={open && more ? "yes" : "no"}>
+    <div className="tp-tool" data-seq={e.seq} data-kind={e.kind} data-open={open && more ? "yes" : "no"}>
       <div className="tp-tool-head">
         <span className="tp-icon" aria-hidden="true">
           {live && !result && e.call ? <LoaderCircle className="spin" /> : ICONS[e.kind]}
@@ -424,6 +433,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
             <span className="is-add">+{added}</span> <span className="is-del">−{removed}</span>
           </span>
         )}
+        {took && <span className="tp-tool-took">{took}</span>}
         {failed && <span className="tp-tool-exit">{edit ? "not made" : `exit ${result.exit}`}</span>}
         {more && (
           <button
@@ -450,45 +460,60 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
   );
 }
 
-/** Files read and searches made in a row: one line, opened for the list. */
-function ReadSteps({ reads, live, onPage }: { reads: TaskEvent[]; live: boolean; onPage: (page: string) => void }) {
-  const [open, setOpen] = useState(false);
-  if (reads.length === 1)
-    return (
-      <ol className="tp-reads">
-        <StepRow e={reads[0]} onPage={onPage} />
-      </ol>
-    );
+/** "Read 4 files, searched 2 times, ran 3 commands", for steps in a row. */
+function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
+  const reads = steps.filter((e) => e.kind === "read");
   const files = new Set(reads.filter((e) => !e.text).map((e) => e.path)).size;
   const searches = reads.filter((e) => e.text).length;
-  const said = [files && `read ${plural(files, "file", "files")}`, searches && `searched ${plural(searches, "time", "times")}`]
+  const runs = steps.filter((e) => e.kind === "run");
+  const failed = runs.filter((e) => results.get(e.seq)?.exit).length;
+  const said = [
+    files && `read ${plural(files, "file", "files")}`,
+    searches && `searched ${plural(searches, "time", "times")}`,
+    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
+  ]
     .filter(Boolean)
     .join(", ");
-  const current = reads[reads.length - 1];
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+/** Reads, searches and commands in a row: one line, opened for each of them. */
+function QuietSteps({
+  steps,
+  results,
+  live,
+  onPage,
+}: {
+  steps: TaskEvent[];
+  results: Map<number, TaskEvent>;
+  live: boolean;
+  onPage: (page: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const one = (e: TaskEvent) =>
+    e.kind === "read" ? (
+      <ol key={e.seq} className="tp-reads">
+        <StepRow e={e} onPage={onPage} />
+      </ol>
+    ) : (
+      <ToolStep key={e.seq} e={e} result={results.get(e.seq)} live={live} />
+    );
+  if (steps.length === 1) return one(steps[0]);
+  const current = steps[steps.length - 1];
   return (
     <div className="tp-group" data-open={open ? "yes" : "no"}>
       <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="tp-icon" aria-hidden="true">
-          <BookOpen />
-        </span>
-        <span className="tp-group-what">{said[0].toUpperCase() + said.slice(1)}</span>
-        {live && <span className="tp-group-live mono">{current.path ?? current.text}</span>}
+        <span className="tp-group-what">{saidOf(steps, results)}</span>
+        {live && !open && <span className="tp-group-live mono">{current.command ?? current.path ?? current.text}</span>}
         <ChevronRight className="tp-group-chev" aria-hidden="true" />
       </button>
-      {open && (
-        <ol className="tp-group-steps">
-          {reads.map((e) => (
-            <StepRow key={e.seq} e={e} onPage={onPage} />
-          ))}
-        </ol>
-      )}
+      {open && <div className="tp-group-steps">{steps.map(one)}</div>}
     </div>
   );
 }
 
-/** Lines of tool calls kept in view; earlier ones of a long run fold. */
-const TOOLS_SHOWN = 8;
-
+/** What the agent did between two things it said. Its edits show, since they
+ *  are the work; what it read and ran to get there is a line in passing. */
 function ToolSteps({
   tools,
   results,
@@ -500,27 +525,19 @@ function ToolSteps({
   live: boolean;
   onPage: (page: string) => void;
 }) {
-  const [all, setAll] = useState(false);
   const rows: TaskEvent[][] = [];
   for (const e of tools) {
     const last = rows[rows.length - 1];
-    if (e.kind === "read" && last?.[0].kind === "read") last.push(e);
+    if (e.kind !== "edit" && last && last[0].kind !== "edit") last.push(e);
     else rows.push([e]);
   }
-  const hidden = all || rows.length <= TOOLS_SHOWN + 2 ? 0 : rows.length - TOOLS_SHOWN;
   return (
     <li className="tp-tools">
-      {hidden > 0 && (
-        <button type="button" className="tp-group-head" onClick={() => setAll(true)}>
-          {hidden} earlier steps
-          <ChevronRight className="tp-group-chev" aria-hidden="true" />
-        </button>
-      )}
-      {rows.slice(hidden).map((row, i, shown) =>
-        row[0].kind === "read" ? (
-          <ReadSteps key={row[0].seq} reads={row} live={live && i === shown.length - 1} onPage={onPage} />
-        ) : (
+      {rows.map((row, i) =>
+        row[0].kind === "edit" ? (
           <ToolStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} live={live} />
+        ) : (
+          <QuietSteps key={row[0].seq} steps={row} results={results} live={live && i === rows.length - 1} onPage={onPage} />
         ),
       )}
     </li>
@@ -613,6 +630,8 @@ export function StepList({
   reading = false,
   findFile,
   onGoOn,
+  tail,
+  taskId = "",
 }: {
   events: TaskEvent[];
   /** What the agent is in the middle of saying. */
@@ -633,9 +652,28 @@ export function StepList({
   findFile?: FindFile;
   /** Have a run that failed go on where it stopped. */
   onGoOn?: () => void;
+  /** What comes after the last step, such as the line to write on. */
+  tail?: React.ReactNode;
+  /** The task shown, for a page opened at one of its steps. */
+  taskId?: string;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
+  // Opened from a part of the change: show the step that wrote it.
+  useEffect(() => {
+    const asked = soughtIn(taskId);
+    if (!asked || reading || !events.length) return;
+    soughtDone();
+    const seq = stepThatWrote(events, asked);
+    const step = seq === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    if (!step) {
+      toast("No single edit wrote this", { description: "A command may have, or later edits replaced it." });
+      return;
+    }
+    stick.current = false;
+    step.scrollIntoView({ block: "center" });
+    step.dataset.sought = "yes";
+  }, [taskId, events, reading]);
   useEffect(() => {
     // Follow new steps unless the person scrolled up to read.
     if (events[events.length - 1]?.kind === "you") stick.current = true;
@@ -647,7 +685,14 @@ export function StepList({
   const items = useMemo(() => groupSteps(events), [events]);
   const results = useMemo(() => resultsOf(events), [events]);
   if (missing && events.length === 0) {
-    return <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks.</p>;
+    const none = "This CodeNib keeps no step-by-step record for tasks.";
+    if (!tail) return <p className="tp-empty">{none}</p>;
+    return (
+      <ol className={cn("tp-events", className)}>
+        <li className="tp-empty">{none}</li>
+        <li className="tv-tail">{tail}</li>
+      </ol>
+    );
   }
   // A command still running says so on its own line.
   const lastStep = events[events.length - 1];
@@ -716,6 +761,7 @@ export function StepList({
       {running && started && !saying && !busyStep && events[events.length - 1].kind !== "wait" && (
         <li className="tp-thinking">Working</li>
       )}
+      {tail && <li className="tv-tail">{tail}</li>}
     </ol>
   );
 }
@@ -762,6 +808,8 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
   useEffect(() => {
     if (!base) return;
     let alive = true;
+    // An empty list from before is asked for again, not shown as the answer.
+    setFiles((was) => (was?.length ? was : null));
     const load = () =>
       call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
         .then((r) => {
@@ -1147,8 +1195,21 @@ export function TaskView({
   return (
     <section
       className="task-view"
+      data-live={task.status === "running" ? "yes" : undefined}
       aria-label="The task"
       onKeyDown={(e) => {
+        // The page is a document: typing writes on its last line.
+        if (
+          e.key.length === 1 &&
+          e.key !== " " &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          (e.target as HTMLElement).matches(".task-view, .tv-events")
+        ) {
+          box.current?.focus();
+          return;
+        }
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && (shown || beside)) {
           e.preventDefault();
@@ -1205,6 +1266,10 @@ export function TaskView({
             </>
           )}
         </span>
+        <span className="tv-by">
+          {agentName(task.agent)}
+          {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
+        </span>
         {where && (
           <span className="tv-where-runs">
             <TaskWhere place={where} />
@@ -1215,7 +1280,12 @@ export function TaskView({
       <div className={cn("tv-body", (shown || beside) && "has-file")}>
         <div
           className="tv-log"
-          onClick={openNamed}
+          onClick={(ev) => {
+            // The empty page under the last line is the line's own.
+            const blank = (ev.target as HTMLElement).matches(".tv-events, .tv-tail");
+            if (blank && !window.getSelection()?.toString()) box.current?.focus({ preventScroll: true });
+            else openNamed(ev);
+          }}
           onMouseUp={(ev) => {
             if ((ev.target as HTMLElement).closest(".tv-quote-offer")) return;
             const selection = window.getSelection();
@@ -1248,6 +1318,7 @@ export function TaskView({
           )}
           <StepList
             className="tv-events ag-steps"
+            taskId={taskId}
             events={shownEvents} saying={saying}
             missing={missing}
             running={running}
@@ -1257,65 +1328,63 @@ export function TaskView({
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
-          />
-          {task.checks && !running && <Checks checks={task.checks} />}
-          {runs.length > 0 && (
-            <div className="tv-runs" aria-label="Commands you ran">
-              {runs.map((r, i) => (
-                <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
-                  <summary>
-                    <span className="mono tv-run-cmd">$ {r.command}</span>
-                    <span className="tv-run-meta">
-                      {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
-                    </span>
-                  </summary>
-                  <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
-                </details>
-              ))}
-            </div>
-          )}
-          <Composer
-            className="tv-box"
-            repo={repo}
-            agent={(task.agent as WriterId | undefined) ?? "claude-code"}
-            text={text}
-            setText={setText}
-            box={box}
-            placeholder={
-              running
-                ? workingHint(task, agentName(task.agent))
-                : planWaits(task)
-                  ? "Go ahead, or say what to change in the plan"
-                  : canRun
-                    ? "Follow up · @ for files, / for commands, ! runs one in its worktree"
-                    : "Follow up · @ for files, / for commands"
-            }
-            canSend={!busy && !(canRun && text.trim() === "!")}
-            sendLabel={command ? "Run" : "Send"}
-            running={running}
-            hears={hearsAtOnce(task)}
-            onSend={() => void send()}
-            onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
-            onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
-            waiting={waiting}
-            onTakeBack={takeWaiting}
-            chips={
-              quote && (
-                <div className="tv-quote">
-                  <span className="tv-quote-text" title={quote}>
-                    {quote}
-                  </span>
-                  <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
-                    <X />
-                  </button>
-                </div>
-              )
-            }
-            foot={
-              <span className="ag-who">
-                {agentName(task.agent)}
-                {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
-              </span>
+            tail={
+              <>
+                {task.checks && !running && <Checks checks={task.checks} />}
+                {runs.length > 0 && (
+                  <div className="tv-runs" aria-label="Commands you ran">
+                    {runs.map((r, i) => (
+                      <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
+                        <summary>
+                          <span className="mono tv-run-cmd">$ {r.command}</span>
+                          <span className="tv-run-meta">
+                            {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
+                          </span>
+                        </summary>
+                        <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
+                      </details>
+                    ))}
+                  </div>
+                )}
+                <Composer
+                  className="tv-box"
+                  repo={repo}
+                  agent={(task.agent as WriterId | undefined) ?? "claude-code"}
+                  text={text}
+                  setText={setText}
+                  box={box}
+                  placeholder={
+                    running
+                      ? workingHint(task, agentName(task.agent))
+                      : planWaits(task)
+                        ? "Go ahead, or say what to change in the plan"
+                        : canRun
+                          ? "Write here to follow up · @ file, / command, ! shell"
+                          : "Write here to follow up · @ file, / command"
+                  }
+                  canSend={!busy && !(canRun && text.trim() === "!")}
+                  sendLabel={command ? "Run" : "Send"}
+                  running={running}
+                  hears={hearsAtOnce(task)}
+                  onSend={() => void send()}
+                  onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
+                  onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+                  waiting={waiting}
+                  onTakeBack={takeWaiting}
+                  chips={
+                    quote && (
+                      <div className="tv-quote">
+                        <span className="tv-quote-text" title={quote}>
+                          {quote}
+                        </span>
+                        <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
+                          <X />
+                        </button>
+                      </div>
+                    )
+                  }
+                />
+              </>
             }
           />
         </div>
@@ -1441,6 +1510,167 @@ export function TaskView({
           </section>
         )}
         <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          <div className="tv-actions">
+            {task.status === "needs_review" && !running && staleDocs.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void updateDocs()}
+                title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
+              >
+                <FileText />
+                Update the docs too
+              </Button>
+            )}
+            {planWaits(task) && !running && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void act(
+                    () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
+                    `${agentName(task.agent)} is carrying out the plan`,
+                  )
+                }
+                title="The agent changes the code as its plan says, in its worktree"
+              >
+                <Check />
+                Carry out the plan
+              </Button>
+            )}
+            {answer && place.kind !== "none" && (
+              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
+                {place.kind === "file" ? <FileText /> : <BookOpen />}
+                {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
+              </Button>
+            )}
+            {task.status === "needs_review" && (
+              <>
+                {!onlyCommits && (
+                  <Button
+                    size="sm"
+                    variant={reviewed ? "outline" : "default"}
+                    title="Read the change and decide on each part"
+                    onClick={() => go({ kind: "review", repo, task: task.id })}
+                  >
+                    Review
+                  </Button>
+                )}
+                {parentTask?.status === "needs_review" && parentTask.worktree && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    title="Merge this fork into the change it was forked from, which then holds both"
+                    onClick={() =>
+                      void act(
+                        () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
+                        "Merged into the change it was forked from",
+                      ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
+                    }
+                  >
+                    <GitMerge />
+                    Merge into parent
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!armed) return setArmed(true);
+                    setArmed(false);
+                    void act(
+                      () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
+                      mergedNote(task, target),
+                    );
+                  }}
+                  title={
+                    commits.length
+                      ? `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
+                      : `Merge into ${target ?? "the main checkout"}`
+                  }
+                  aria-live="polite"
+                  data-armed={armed ? "yes" : undefined}
+                >
+                  <GitMerge />
+                  {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
+                </Button>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Push and open a pull request"
+                  title="Push and open a pull request"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
+                      if (r?.pull_request) void backend.openExternal(r.pull_request);
+                    }, "Pushed the branch")
+                  }
+                >
+                  <GitPullRequest />
+                </Button>
+              </>
+            )}
+            {task.pull_request && (
+              <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
+                <GitPullRequest />
+                Pull request
+              </Button>
+            )}
+            {task.kind === "change" && task.branch && !running && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Fork"
+                onClick={() => setFork({ repo, parent: task.id })}
+                title="Start a new task from this change, in a worktree of its own"
+              >
+                <GitFork />
+              </Button>
+            )}
+            {checkout && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Browse its worktree"
+                onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                title="The files of the task's worktree"
+              >
+                <BookOpen />
+              </Button>
+            )}
+            {checkout && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Open in Terminal"
+                title="Open its worktree in Terminal"
+                onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+              >
+                <TerminalSquare />
+              </Button>
+            )}
+            {!running && checkout && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Discard"
+                title="Discard the change and its worktree"
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
+                    else await call(repo, "DELETE", `${base}/worktree`);
+                    if (task.status === "needs_review") go({ kind: "start", repo });
+                  }, "Discarded the worktree")
+                }
+              >
+                <Trash2 />
+              </Button>
+            )}
+          </div>
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>
@@ -1567,160 +1797,6 @@ export function TaskView({
               </ul>
             </section>
           )}
-          <div className="tv-actions">
-            {task.status === "needs_review" && !running && staleDocs.length > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void updateDocs()}
-                title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
-              >
-                <FileText />
-                Update the docs too
-              </Button>
-            )}
-            {planWaits(task) && !running && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
-                    `${agentName(task.agent)} is carrying out the plan`,
-                  )
-                }
-                title="The agent changes the code as its plan says, in its worktree"
-              >
-                <Check />
-                Carry out the plan
-              </Button>
-            )}
-            {answer && place.kind !== "none" && (
-              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
-                {place.kind === "file" ? <FileText /> : <BookOpen />}
-                {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
-              </Button>
-            )}
-            {task.status === "needs_review" && (
-              <>
-                {!onlyCommits && (
-                  <Button
-                    size="sm"
-                    variant={reviewed ? "outline" : "default"}
-                    onClick={() => go({ kind: "review", repo, task: task.id })}
-                  >
-                    Review the change
-                  </Button>
-                )}
-                {parentTask?.status === "needs_review" && parentTask.worktree && (
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    title="Merge this fork into the change it was forked from, which then holds both"
-                    onClick={() =>
-                      void act(
-                        () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
-                        "Merged into the change it was forked from",
-                      ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
-                    }
-                  >
-                    <GitMerge />
-                    Merge into the parent change
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
-                  disabled={busy}
-                  onClick={() => {
-                    if (!armed) return setArmed(true);
-                    setArmed(false);
-                    void act(
-                      () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
-                      mergedNote(task, target),
-                    );
-                  }}
-                  aria-live="polite"
-                  data-armed={armed ? "yes" : undefined}
-                >
-                  <GitMerge />
-                  {commits.length
-                    ? armed
-                      ? `Click again to add to ${target ?? "main"}`
-                      : `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
-                    : armed
-                      ? `Click again to merge into ${target ?? "main"}`
-                      : `Merge into ${target ?? "main checkout"}`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void act(async () => {
-                      const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                      if (r?.pull_request) void backend.openExternal(r.pull_request);
-                    }, "Pushed the branch")
-                  }
-                >
-                  <GitPullRequest />
-                  Push and open a pull request
-                </Button>
-              </>
-            )}
-            {task.pull_request && (
-              <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
-                <GitPullRequest />
-                Pull request
-              </Button>
-            )}
-            {task.kind === "change" && task.branch && !running && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setFork({ repo, parent: task.id })}
-                title="Start a new task from this change, in a worktree of its own"
-              >
-                <GitFork />
-                Fork
-              </Button>
-            )}
-            {checkout && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => go({ kind: "page", repo, page: "", checkout })}
-                title="The files of the task's worktree"
-              >
-                <BookOpen />
-                Browse its worktree
-              </Button>
-            )}
-            {checkout && (
-              <Button size="sm" variant="ghost" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
-                <TerminalSquare />
-                Open in Terminal
-              </Button>
-            )}
-            {!running && checkout && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
-                    else await call(repo, "DELETE", `${base}/worktree`);
-                    if (task.status === "needs_review") go({ kind: "start", repo });
-                  }, "Discarded the worktree")
-                }
-              >
-                <Trash2 />
-                Discard
-              </Button>
-            )}
-          </div>
         </aside>
       </div>
     </section>

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import agents, person_env
+from codenib.annotations import agents, checks, person_env
 from codenib.annotations.agents import (
     STOPPED,
     ClaudeCode,
@@ -206,6 +206,50 @@ def test_a_worktree_uses_the_projects_python_not_the_apps(tmp_path, monkeypatch)
 
     own = _venv(tree / ".venv")
     assert agents.agent_env(tree)["VIRTUAL_ENV"] == str(own.resolve())
+
+
+def test_the_person_chooses_the_python_a_task_runs_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    repo, tree = (tmp_path / "repo").resolve(), tmp_path / "tree"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "init")
+    _git(repo, "worktree", "add", "-q", str(tree))
+    venv = _venv(repo / ".venv")
+    (venv / "pyvenv.cfg").write_text("home = /usr/bin\nversion = 3.12.4\n")
+    conda = _venv((tmp_path / "envs" / "ml").resolve())
+    (conda / "conda-meta").mkdir()
+    (conda / "conda-meta" / "python-3.11.9-h1.json").write_text("{}")
+    (tmp_path / ".conda").mkdir()
+    (tmp_path / ".conda" / "environments.txt").write_text(f"{conda}\n/gone\n")
+
+    shown = person_env.describe(repo)
+    assert [(p["name"], p["version"]) for p in shown["pythons"][:2]] == [
+        (".venv", "3.12.4"),
+        ("conda: ml", "3.11.9"),
+    ]
+    assert shown["python"] == str(venv) and shown["chosen"] == ""
+
+    person_env.choose_python(repo, str(conda))
+    env = agents.agent_env(tree)
+    assert env["PATH"].split(os.pathsep)[0] == str(conda / "bin")
+    assert env["CONDA_PREFIX"] == str(conda) and "VIRTUAL_ENV" not in env
+    assert checks._python(tree, repo) == str(conda / "bin" / "python")
+
+    person_env.choose_python(repo, person_env.SYSTEM)
+    assert person_env.project_venv(tree) is None
+    assert checks._python(tree, repo) != str(venv / "bin" / "python")
+
+    # The worktree's own copy of the chosen environment is the one that runs.
+    person_env.choose_python(repo, str(venv))
+    own = _venv(tree / ".venv")
+    assert person_env.project_venv(tree) == own.resolve()
+
+    with pytest.raises(ValueError):
+        person_env.choose_python(repo, str(tmp_path / "gone"))
+    person_env.choose_python(repo, "")
+    assert person_env.describe(repo)["chosen"] == ""
 
 
 def test_the_proxy_in_claude_settings_is_kept_but_no_key(tmp_path, monkeypatch):

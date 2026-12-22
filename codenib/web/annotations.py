@@ -897,6 +897,39 @@ async def agent_commands_route(
     return await asyncio.to_thread(agent_commands, agent, Path(space.repo))
 
 
+class EnvironmentIn(BaseModel):
+    # One of the environments the GET lists; "" to have CodeNib find it.
+    python: str = Field(default="", max_length=4096)
+
+
+@router.get("/api/repos/{repo_id}/environment")
+async def environment_route(repo_id: str, request: Request) -> dict:
+    """What a task in this repository runs in: its Python and its network."""
+
+    from ..annotations.person_env import describe
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    return await asyncio.to_thread(describe, Path(space.repo))
+
+
+@router.post("/api/repos/{repo_id}/environment")
+async def choose_environment_route(
+    repo_id: str, body: EnvironmentIn, request: Request
+) -> dict:
+    """Run this repository's tasks on another of its Python environments."""
+
+    from ..annotations.person_env import choose_python, describe
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    try:
+        await asyncio.to_thread(choose_python, Path(space.repo), body.python)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return await asyncio.to_thread(describe, Path(space.repo))
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}")
 async def get_task(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)

@@ -1,5 +1,5 @@
 import { markReviewed } from "@/lib/reviewed";
-import { Check, Copy, MessageCircleQuestion, X } from "lucide-react";
+import { Check, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/li
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { seekStep } from "@/lib/wrote";
 import { CodeLine } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
@@ -203,6 +204,9 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   // Design pages whose planned files this change wrote.
   const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length && isDocPage(p.id));
   const files = new Set((hunks ?? []).map((h) => h.path));
+  // Nothing decided yet: the change can still go in as one.
+  const whole =
+    !!task?.worktree && task.status === "needs_review" && !!hunks?.length && open.length === hunks.length;
   return (
     <section className="review review-page" aria-label="Review the change">
       <div className="review-head">
@@ -252,31 +256,38 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
             <Markdown text={summary.text} />
           </div>
         )}
-        {task?.worktree && task.status === "needs_review" && (hunks ?? []).length > 0 && open.length === (hunks ?? []).length && (
+        {(whole || open.length > 1) && (
           <div className="review-all">
-            {worktree && (
-              <Button variant="ghost" size="sm" onClick={() => go({ kind: "page", repo, page: "", checkout: worktree.key })}>
-                Open its worktree
+            {whole && (
+              <Button size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
+                {commits ? `Add to ${target ?? "main"}` : "Merge"}
               </Button>
             )}
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void finish("pull_request")}>
-              Push and open a pull request
-            </Button>
-            <Button size="sm" disabled={busy} onClick={() => void finish("merge")}>
-              {commits
-                ? `Add the ${commits > 1 ? `${commits} commits` : "commit"} to ${target ?? "the main checkout"}`
-                : `Merge into ${target ?? "the main checkout"}`}
-            </Button>
-          </div>
-        )}
-        {open.length > 1 && (
-          <div className="review-all">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", open.map((h) => h.id))}>
-              Discard the rest
-            </Button>
-            <Button size="sm" disabled={busy} onClick={() => void decide("accept", open.map((h) => h.id))}>
-              Apply the rest ({open.length})
-            </Button>
+            {whole && (
+              <Button variant="outline" size="sm" disabled={busy} title="Push the branch and open a pull request" onClick={() => void finish("pull_request")}>
+                Pull request
+              </Button>
+            )}
+            {open.length > 1 && (
+              <Button
+                variant={whole ? "outline" : "default"}
+                size="sm"
+                disabled={busy}
+                onClick={() => void decide("accept", open.map((h) => h.id))}
+              >
+                {whole ? "Apply all" : `Apply the rest (${open.length})`}
+              </Button>
+            )}
+            {open.length > 1 && (
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", open.map((h) => h.id))}>
+                {whole ? "Discard all" : "Discard the rest"}
+              </Button>
+            )}
+            {whole && worktree && (
+              <Button variant="ghost" size="sm" onClick={() => go({ kind: "page", repo, page: "", checkout: worktree.key })}>
+                Worktree
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -294,15 +305,28 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               <div className="hunk-head">
                 <span className="mono hunk-file">{hunk.path}</span>
                 <span className="hunk-acts">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="hunk-why"
+                    aria-label="Show where the agent wrote this"
+                    title="Show where the agent wrote this"
+                    onClick={() => {
+                      seekStep(taskId, { path: hunk.path, lines: hunk.lines });
+                      go({ kind: "task", repo, task: taskId });
+                    }}
+                  >
+                    <MessageSquareText />
+                  </Button>
                   {hunk.state === "open" ? (
                     <>
                       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", [hunk.id])}>
                         <X />
                         Discard {hunk === next && <Kbd>x</Kbd>}
                       </Button>
-                      <Button size="sm" disabled={busy} onClick={() => void decide("accept", [hunk.id])}>
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void decide("accept", [hunk.id])}>
                         <Check />
-                        Apply {hunk === next && <Kbd className="kbd-on-primary">a</Kbd>}
+                        Apply {hunk === next && <Kbd>a</Kbd>}
                       </Button>
                     </>
                   ) : (
