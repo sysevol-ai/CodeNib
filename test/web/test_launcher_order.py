@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -59,3 +60,53 @@ def test_the_frontend_starts_while_the_api_loads(
 
     assert steps == ["start api", "start frontend", "wait api", "wait frontend"]
     assert launcher.POLL_SECONDS <= 0.1
+
+
+def _standby(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str):
+    """``start_standby`` with a stand-in for the module it runs."""
+
+    package = tmp_path / "stand_in.py"
+    package.write_text(body)
+    real = launcher.subprocess.Popen
+
+    def popen(argv: list[str], **kwargs: object):
+        assert argv[1:] == ["-m", "codenib.web.standby"]
+        return real([argv[0], str(package)], **kwargs)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    return launcher.start_standby()
+
+
+def test_a_standby_is_told_what_to_serve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = tmp_path / "told.json"
+    body = f"import sys\nopen({str(told)!r}, 'w').write(sys.stdin.readline())\n"
+    process = _standby(tmp_path, monkeypatch, body)
+
+    assert launcher._serve_with(process, "127.0.0.1", 4321, {"A": "b"})
+    process.wait(timeout=20)
+
+    given = json.loads(told.read_text())
+    assert given == {"host": "127.0.0.1", "port": 4321, "env": {"A": "b"}}
+
+
+def test_a_standby_that_died_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _standby(tmp_path, monkeypatch, "raise SystemExit(1)\n")
+    process.wait(timeout=20)
+
+    assert not launcher._serve_with(process, "127.0.0.1", 4321, {})
+    assert not launcher._serve_with(None, "127.0.0.1", 4321, {})
+    launcher.stop_standby(process)
+
+
+def test_a_standby_with_nothing_to_serve_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _standby(tmp_path, monkeypatch, "import sys\nsys.stdin.readline()\n")
+
+    launcher.stop_standby(process)
+
+    assert process.poll() is not None

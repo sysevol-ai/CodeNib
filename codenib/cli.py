@@ -2067,6 +2067,18 @@ def _prepare_state_folder(repo_path: Path) -> None:
         pass
 
 
+def _open_wiki(args: argparse.Namespace) -> int:
+    """``codenib wiki``, its API loading while the index is checked."""
+
+    from .web.launcher import start_standby, stop_standby
+
+    args.standby = None if args.audit or args.audit_json else start_standby()
+    try:
+        return _run_wiki(args)
+    finally:
+        stop_standby(args.standby)
+
+
 def _run_wiki(args: argparse.Namespace) -> int:
     try:
         args.port, args.api_port = validate_local_wiki_ports(
@@ -2394,6 +2406,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
             frontend_port=args.port,
             install_frontend=not args.no_install_frontend,
             open_browser=not args.no_open,
+            standby=getattr(args, "standby", None),
         )
     except (OSError, RuntimeError) as exc:
         raise CLIError(str(exc)) from exc
@@ -4247,7 +4260,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--usage-json",
         help="path to write the usage summary JSON",
     )
-    wiki_parser.set_defaults(handler=_run_wiki)
+    wiki_parser.set_defaults(handler=_open_wiki)
 
     export_parser = subparsers.add_parser(
         "export",
