@@ -1,6 +1,6 @@
-import { markReviewed } from "@/lib/reviewed";
-import { Check, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
+import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,18 +56,23 @@ export interface DiffLine {
 export function HunkDiff({
   hunk,
   onLine,
+  bare,
 }: {
   hunk: Pick<Hunk, "header" | "lines" | "path">;
   onLine?: (line: DiffLine) => void;
+  /** Its header is shown elsewhere. */
+  bare?: boolean;
 }) {
   return (
     <pre className="diff">
       <code>
-        <span className="diff-row is-meta">
-          <span className="diff-n" aria-hidden="true" />
-          <span className="diff-sign" aria-hidden="true" />
-          <span className="diff-t">{hunk.header}</span>
-        </span>
+        {!bare && (
+          <span className="diff-row is-meta">
+            <span className="diff-n" aria-hidden="true" />
+            <span className="diff-sign" aria-hidden="true" />
+            <span className="diff-t">{hunk.header}</span>
+          </span>
+        )}
         {numbered(hunk.header, hunk.lines).map((l, i) => (
           <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
             {onLine ? (
@@ -177,19 +182,34 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
     [base, busy, call, repo, target, asked, load, refreshNotes, refreshCheckouts, d, hunks, restart],
   );
 
-  const next = hunks?.find((h) => h.state === "open");
+  // One card per file. A file marked as seen folds to its name.
+  const files = useMemo(() => {
+    const by = new Map<string, Hunk[]>();
+    for (const h of hunks ?? []) by.set(h.path, [...(by.get(h.path) ?? []), h]);
+    return [...by].map(([path, own]) => ({ path, own, lines: own.flatMap((h) => h.lines) }));
+  }, [hunks]);
+  const [seen, setSeen] = useState(() => seenFiles(taskId));
+  useEffect(() => setSeen(seenFiles(taskId)), [taskId]);
+  const see = useCallback(
+    (f: { path: string; lines: string[] }, yes: boolean) => setSeen(markSeen(taskId, f.path, f.lines, yes)),
+    [taskId],
+  );
+  const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
+  // The keys act on the first open hunk that can be read.
+  const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "v" && unseen[0]) see(unseen[0], true);
       if (!next) return;
       if (e.key === "a") void decide("accept", [next.id]);
       if (e.key === "x") void decide("reject", [next.id]);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [decide, next]);
+  }, [decide, next, see, unseen]);
 
   if (error) {
     return (
@@ -203,7 +223,6 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
   const open = hunks?.filter((h) => h.state === "open") ?? [];
   // Design pages whose planned files this change wrote.
   const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length && isDocPage(p.id));
-  const files = new Set((hunks ?? []).map((h) => h.path));
   // Nothing decided yet: the change can still go in as one.
   const whole =
     !!task?.worktree && task.status === "needs_review" && !!hunks?.length && open.length === hunks.length;
@@ -216,7 +235,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
-          {agentName(task?.agent)} changed {files.size} {files.size === 1 ? "file" : "files"} in a separate worktree. Your working
+          {agentName(task?.agent)} changed {files.length} {files.length === 1 ? "file" : "files"} in a separate worktree. Your working
           tree stays as it is until you apply.
           {isDocPage(asked?.on.page) && (
             <>
@@ -294,84 +313,122 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
 
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
       {hunks?.length === 0 && <p className="empty-wait">This task changed no code.</p>}
-      {hunks?.map((hunk, index) => (
-        <ContextMenu key={hunk.id}>
-          <ContextMenuTrigger asChild>
-            <div
-              tabIndex={0}
-              className={cn("hunk", hunk.state === "accepted" && "is-applied", hunk.state === "rejected" && "is-discarded")}
-              aria-label={`Hunk ${index + 1} of ${hunks.length} in ${hunk.path}`}
-            >
-              <div className="hunk-head">
-                <span className="mono hunk-file">{hunk.path}</span>
-                <span className="hunk-acts">
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="hunk-why"
-                    aria-label="Show where the agent wrote this"
-                    title="Show where the agent wrote this"
-                    onClick={() => {
-                      seekStep(taskId, { path: hunk.path, lines: hunk.lines });
-                      go({ kind: "task", repo, task: taskId });
-                    }}
-                  >
-                    <MessageSquareText />
-                  </Button>
-                  {hunk.state === "open" ? (
-                    <>
-                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", [hunk.id])}>
-                        <X />
-                        Discard {hunk === next && <Kbd>x</Kbd>}
-                      </Button>
-                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void decide("accept", [hunk.id])}>
-                        <Check />
-                        Apply {hunk === next && <Kbd>a</Kbd>}
-                      </Button>
-                    </>
-                  ) : (
-                    <span className="hunk-done">{hunk.state === "accepted" ? "Applied" : "Discarded"}</span>
-                  )}
-                </span>
-              </div>
-              <HunkDiff hunk={hunk} />
+      {files.length > 1 && (
+        <p className="rv-count">
+          {files.length - unseen.length} of {files.length} files seen
+          {unseen.length > 0 && (
+            <span>
+              <Kbd>v</Kbd> marks the next one
+            </span>
+          )}
+        </p>
+      )}
+      {files.map((file) => {
+        const done = isSeen(seen, file.path, file.lines);
+        return (
+          <section key={file.path} className={cn("hunk rv-file", done && "is-seen")} aria-label={file.path}>
+            <div className="hunk-head">
+              <button
+                type="button"
+                className="rv-name"
+                aria-expanded={!done}
+                title={done ? "Show its changes" : "Fold it as seen"}
+                onClick={() => see(file, !done)}
+              >
+                <ChevronRight aria-hidden="true" />
+                <span className="mono hunk-file">{file.path}</span>
+              </button>
+              <span className="rv-sum">
+                <span className="is-add">+{file.own.reduce((n, h) => n + h.added, 0)}</span>{" "}
+                <span className="is-del">−{file.own.reduce((n, h) => n + h.deleted, 0)}</span>
+              </span>
+              <label className="rv-seen">
+                <input type="checkbox" checked={done} onChange={(e) => see(file, e.target.checked)} />
+                Seen
+              </label>
             </div>
-          </ContextMenuTrigger>
-          <ContextMenuContent className="w-64">
-            <ContextMenuItem onSelect={() => void decide("accept", [hunk.id])} disabled={hunk.state !== "open"}>
-              <Check />
-              Apply this hunk
-              <ContextMenuShortcut>
-                <Kbd>a</Kbd>
-              </ContextMenuShortcut>
-            </ContextMenuItem>
-            <ContextMenuItem onSelect={() => void decide("reject", [hunk.id])} disabled={hunk.state !== "open"}>
-              <X />
-              Discard this hunk
-              <ContextMenuShortcut>
-                <Kbd>x</Kbd>
-              </ContextMenuShortcut>
-            </ContextMenuItem>
-            <ContextMenuSeparator />
-            <ContextMenuItem
-              onSelect={() =>
-                void navigator.clipboard
-                  .writeText([hunk.header, ...hunk.lines].join("\n"))
-                  .then(() => toast("Copied the hunk"))
-              }
-            >
-              <Copy />
-              Copy this hunk
-            </ContextMenuItem>
-            {isDocPage(asked?.on.page) && (
-              <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}>
-                <MessageCircleQuestion />
-                Ask about it on its page
-              </ContextMenuItem>
-            )}
-          </ContextMenuContent>
-        </ContextMenu>
-      ))}
+            {!done &&
+              file.own.map((hunk, index) => (
+              <ContextMenu key={hunk.id}>
+                <ContextMenuTrigger asChild>
+                  <div
+                    tabIndex={0}
+                    className={cn("rv-hunk", hunk.state === "accepted" && "is-applied", hunk.state === "rejected" && "is-discarded")}
+                    aria-label={`Hunk ${index + 1} of ${file.own.length} in ${hunk.path}`}
+                  >
+                    <div className="rv-hunk-head">
+                      <span className="mono rv-at">{hunk.header}</span>
+                      <span className="hunk-acts">
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="hunk-why"
+                          aria-label="Show where the agent wrote this"
+                          title="Show where the agent wrote this"
+                          onClick={() => {
+                            seekStep(taskId, { path: hunk.path, lines: hunk.lines });
+                            go({ kind: "task", repo, task: taskId });
+                          }}
+                        >
+                          <MessageSquareText />
+                        </Button>
+                        {hunk.state === "open" ? (
+                          <>
+                            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", [hunk.id])}>
+                              <X />
+                              Discard {hunk === next && <Kbd>x</Kbd>}
+                            </Button>
+                            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("accept", [hunk.id])}>
+                              <Check />
+                              Apply {hunk === next && <Kbd>a</Kbd>}
+                            </Button>
+                          </>
+                        ) : (
+                          <span className="hunk-done">{hunk.state === "accepted" ? "Applied" : "Discarded"}</span>
+                        )}
+                      </span>
+                    </div>
+                    <HunkDiff hunk={hunk} bare />
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-64">
+                  <ContextMenuItem onSelect={() => void decide("accept", [hunk.id])} disabled={hunk.state !== "open"}>
+                    <Check />
+                    Apply this hunk
+                    <ContextMenuShortcut>
+                      <Kbd>a</Kbd>
+                    </ContextMenuShortcut>
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => void decide("reject", [hunk.id])} disabled={hunk.state !== "open"}>
+                    <X />
+                    Discard this hunk
+                    <ContextMenuShortcut>
+                      <Kbd>x</Kbd>
+                    </ContextMenuShortcut>
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    onSelect={() =>
+                      void navigator.clipboard
+                        .writeText([hunk.header, ...hunk.lines].join("\n"))
+                        .then(() => toast("Copied the hunk"))
+                    }
+                  >
+                    <Copy />
+                    Copy this hunk
+                  </ContextMenuItem>
+                  {isDocPage(asked?.on.page) && (
+                    <ContextMenuItem onSelect={() => go({ kind: "page", repo, page: asked?.on.page ?? "" })}>
+                      <MessageCircleQuestion />
+                      Ask about it on its page
+                    </ContextMenuItem>
+                  )}
+                </ContextMenuContent>
+              </ContextMenu>
+              ))}
+          </section>
+        );
+      })}
     </section>
   );
 }

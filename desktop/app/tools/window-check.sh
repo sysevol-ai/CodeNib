@@ -288,6 +288,8 @@ print(json.dumps([
                " && !!document.querySelector('.tv-events code.md-file[data-file=\"shop/pricing.py:3\"]')"},
     # A part of the change leads back to the step that wrote it.
     {"name": "14f1-review", "press": "Meta+Shift+r", "wait": ".hunk-why", "timeout": 20000, "settle": 300},
+    {"name": "14f1a-seen", "press": "v", "wait": ".rv-file.is-seen", "settle": 200},
+    {"name": "14f1b-unseen", "click": ".rv-file.is-seen .rv-name", "wait": ".rv-file:not(.is-seen) .hunk-why", "settle": 200},
     {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
      "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
     # A path the agent names opens beside the conversation.

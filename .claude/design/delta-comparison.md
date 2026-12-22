@@ -225,7 +225,10 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 82. Greys and line widths follow Delta's own window on macOS, measured in
     pixels. The nib, its blue, the `›` prompt and the Crew tracks stay ours.
 
-Items 78 to 82 were checked in Chromium on Linux, against one screenshot of an
+83. The review shows one card per file, its name kept in sight. A file marked
+    *Seen* (its box, or `v`) folds, and opens again if its change is edited.
+
+Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
 same task has not been run in both side by side, nor this in the Mac app.
 
@@ -236,8 +239,7 @@ same task has not been run in both side by side, nor this in the Mac app.
 - Lines picked in a diff go out together in one message; Delta keeps a
   comment, and the reply to it, on each line.
 - Subagents are one step each in the task; in Delta each is a subthread that
-  can be opened, and a review runs in a subthread of its own, with *Seen*
-  boxes on its files.
+  can be opened, and a review runs in a subthread of its own.
 - One file beside the task at a time (as tabs); Delta splits that area, and
   opens web pages in it.
 - The sidebar groups by repository only; Delta also groups by time, state,

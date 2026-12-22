@@ -791,3 +791,176 @@ input:is([type="radio"], [type="checkbox"]) {
 .sb-note > .sb-link:only-child:hover {
   color: var(--ink);
 }
+
+/* The review: one card per file, its name always in sight. */
+.review-page {
+  gap: 12px;
+  padding-top: 28px;
+}
+
+.rv-count {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 -4px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.rv-file {
+  overflow: clip;
+}
+
+.rv-file > .hunk-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-wrap: nowrap;
+  gap: 12px;
+  height: 34px;
+  padding: 0 12px 0 6px;
+  background: var(--desk);
+}
+
+.rv-file:not(.is-seen) > .hunk-head {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.rv-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rv-name svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+  transition: transform 120ms ease-out;
+}
+
+.rv-name[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.rv-name .hunk-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-file.is-seen .hunk-file {
+  color: var(--muted-ink);
+}
+
+.rv-sum {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-sum .is-add {
+  color: var(--add-fg);
+}
+
+.rv-sum .is-del {
+  color: var(--del-fg);
+}
+
+.rv-seen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.rv-seen input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--nib);
+}
+
+.rv-hunk + .rv-hunk {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rv-hunk:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+
+.rv-hunk.is-discarded .diff {
+  opacity: 0.45;
+}
+
+.rv-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+}
+
+.rv-at {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.rv-hunk-head .hunk-acts {
+  flex: none;
+  gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-name svg {
+    transition: none;
+  }
+}
+
+.rv-hunk .diff {
+  padding-top: 2px;
+}
+
+.rv-seen input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-2, var(--muted-ink));
+  border-radius: 3px;
+  background: transparent;
+}
+
+.rv-seen input:checked {
+  border-color: var(--nib);
+}
+
+.rv-seen input:checked::after {
+  content: "";
+  width: 4px;
+  height: 7px;
+  margin-top: -2px;
+  border: solid var(--nib);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.rv-seen input:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: 2px;
+}
