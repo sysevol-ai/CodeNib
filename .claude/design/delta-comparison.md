@@ -245,6 +245,13 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
     window asks 2.7 s after the start; with the API loading ahead (1027c308)
     a small repository was ready 4.4 s after the start, before this change.
 
+89. A finished change no longer waits for tests its agent has just run. When
+    the agent's last step on the final files was the project's own test
+    command, over the tests near the change, and it passed, the task takes
+    that run and says who ran it; in every other case CodeNib runs the tests
+    as before. One suite with an uneven threading test had held a finished
+    answer back for 2 min 45 s.
+
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
 same task has not been run in both side by side.

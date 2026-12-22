@@ -6,7 +6,9 @@
 A change task's agent runs the tests it needs as it works. Once it is done,
 CodeNib runs the repository's own test command in the change's worktree
 again, one fixed command per kind of project, and keeps the result on the
-task, so the review shows the state the change was left in:
+task, so the review shows the state the change was left in. When the agent
+ended by running those tests itself and they passed, its run is taken instead
+(see ``agent_tests``). The commands:
 
 - Python (a ``test_*.py`` or ``*_test.py`` file, or a ``conftest.py``):
   ``python -m pytest``, with the checkout's own virtual environment when it
@@ -32,8 +34,9 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from .agent_tests import passing_run
 from .person_env import SYSTEM, chosen_python, person_path
 
 #: Longest a test run may take before it is stopped.
@@ -484,20 +487,26 @@ def run_checks(
     *,
     base: str = "",
     timeout: float = TIMEOUT_SECONDS,
+    events: Sequence[Mapping[str, Any]] = (),
+    by: str = "the agent",
 ) -> Dict[str, Any]:
     """Run the checkout's tests in the worktree; ``{}`` when it has none.
 
     Given the change's ``base``, a Python checkout runs only the tests near
     what the change touched: a large suite would outlast the check, and a
-    change to one file rarely needs all of it."""
+    change to one file rarely needs all of it.
+
+    ``events`` are the steps of the agent (``by``) that made the change: tests
+    it ran last, and that passed, are not run again."""
 
     found = detect(worktree, repo, run_dir)
     if found is None:
         return {}
     argv, extra, label = found
     scope = ""
+    changed = changed_files(worktree, base) if base else None
+    near: Optional[List[str]] = None
     if label == "pytest" and base:
-        changed = changed_files(worktree, base)
         near = tests_near(worktree, changed) if changed is not None else None
         if near is not None:
             if not near:
@@ -508,10 +517,29 @@ def run_checks(
                     "output": "",
                     "seconds": 0.0,
                 }
-            every = len(_test_files(worktree))
-            if len(near) < every:
-                argv = [*argv, "--", *near]
-                scope = f" ({len(near)} of {every} test files, near the change)"
+    if changed is not None and events:
+        own = passing_run(
+            events,
+            label=label,
+            worktree=worktree,
+            changed=changed,
+            near=near,
+            tier=_quick_tier(worktree) if label == "pytest" else (),
+            source=extra.get("PYTHONPATH", ""),
+        )
+        if own is not None:
+            return {
+                "command": label,
+                "status": "passed",
+                "summary": f"{own['summary']} (run by {by})",
+                "output": own["output"][-OUTPUT_TAIL:],
+                "seconds": 0.0,
+            }
+    if near is not None:
+        every = len(_test_files(worktree))
+        if len(near) < every:
+            argv = [*argv, "--", *near]
+            scope = f" ({len(near)} of {every} test files, near the change)"
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     env = {**os.environ, **extra}

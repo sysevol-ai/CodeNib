@@ -1902,7 +1902,7 @@ def _check_and_fix(
     usage: Dict[str, Any] = {}
     notes: List[str] = []
     error = message = ""
-    _checks(tasks, task_id, worktree, repo, base)
+    _checks(tasks, task_id, worktree, repo, base, by=label)
     for _ in range(_fix_rounds() if fix else 0):
         checks = tasks.get(task_id).checks or {}
         if (
@@ -1943,7 +1943,7 @@ def _check_and_fix(
         error = run.error or ""
         if error == STOPPED:
             break
-        _checks(tasks, task_id, worktree, repo, base)
+        _checks(tasks, task_id, worktree, repo, base, by=label)
         if error:
             break
     return {
@@ -1956,14 +1956,21 @@ def _check_and_fix(
 
 
 def _checks(
-    tasks: TaskStore, task_id: str, worktree: Path, repo: Path, base: str = ""
+    tasks: TaskStore,
+    task_id: str,
+    worktree: Path,
+    repo: Path,
+    base: str = "",
+    by: str = "the agent",
 ) -> None:
     """Run the change's tests in its worktree and keep the result on the task;
     a failure to run them is recorded, never raised."""
 
     tasks.update(task_id, progress="Running the tests")
     try:
-        found = run_checks(worktree, repo, tasks.run_dir(task_id), base=base)
+        run_dir = tasks.run_dir(task_id)
+        steps = EventLog(run_dir / EVENTS_FILE).read(limit=100_000)
+        found = run_checks(worktree, repo, run_dir, base=base, events=steps, by=by)
     except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
         log.exception("could not run the tests of task %s", task_id)
         found = {"command": "", "status": "error", "summary": str(exc)}
