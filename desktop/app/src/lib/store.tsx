@@ -691,6 +691,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // data: once the repository's info arrives the overlay can load.
   }, [view, loadOverlay, data]);
 
+  const shownRepo = "repo" in view ? view.repo : null;
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    // Until the first load is over, the view is only what was saved.
+    if (!firstLoad.current) void backend.showsRepository(shownRepo);
+  }, [shownRepo]);
+
   // First load: what is installed, which repositories, and open the one shown.
   useEffect(() => {
     void backend.setup().then(setSetup).catch(() => setSetup(null));
@@ -703,11 +710,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at
       // home, so launching it never indexes or writes a Wiki unasked.
+      firstLoad.current = false;
+      void backend.showsRepository(first?.path ?? null);
       const target = first ?? (shown.kind === "inbox" ? list[0] : undefined);
       if (!first && "repo" in shown) setView({ kind: "home" });
       if (target) {
         if (target.status === "ready") void reload(target.path);
-        else void backend.start(target.path).then((r) => setRepos((all) => all.map((x) => (x.path === r.path ? r : x))));
+        else
+          // It may be on its way since launch, and be ready by now.
+          void backend.start(target.path).then((r) => {
+            setRepos((all) => all.map((x) => (x.path === r.path ? r : x)));
+            if (r.status !== "ready") return;
+            void reload(r.path);
+            void refreshCheckouts(r.path);
+          });
       }
     });
   }, [refreshRepos, reload]);

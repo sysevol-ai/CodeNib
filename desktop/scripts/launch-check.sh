@@ -77,5 +77,8 @@ if screencapture -x "$OUT/app-window.png" 2>/dev/null; then
 else
   echo "No screenshot (screen recording is not allowed here); the logs are kept."
 fi
+# The window told the app what it shows, for the next launch to start first.
+[[ "$(cat "$CONFIG/last-shown" 2>/dev/null)" == "$REPO" ]] \
+  || { echo "the app did not remember the repository it shows" >&2; exit 1; }
 kill -0 "$PID" 2>/dev/null || { echo "the app quit while open" >&2; exit 1; }
 echo "The app is still running with its window open."

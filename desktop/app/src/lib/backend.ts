@@ -253,6 +253,8 @@ export interface UsageStatus {
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
+  /** Tell the app which repository is shown, to start it first next time. */
+  showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
   add: (path: string, analysis: boolean, writer: WriterId | null) =>

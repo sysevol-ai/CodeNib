@@ -240,6 +240,10 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 87. The review takes comments: a line's number opens a box under it, comments
     are kept on their lines (found again by the line's words when code moves)
     and go to the agent in one message.
+88. The app starts the last shown repository's service as it opens, not once
+    the window has loaded and asked for it. On GitHub's macOS machine the
+    window asks 2.7 s after the start; with the API loading ahead (1027c308)
+    a small repository was ready 4.4 s after the start, before this change.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
@@ -274,9 +278,8 @@ its worktree, through a copy of the index, and decided on once it is done.
 
 - Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
   (3,300 files) before notes, tasks and search answer; the window says what it
-  waits for meanwhile. What is left is mostly the service importing its modules
-  after `codenib wiki` has finished indexing (~0.8 s), which could overlap, and
-  the two full reads of the source, one to index and one to serve it.
+  waits for meanwhile. What is left is mostly the two full reads of the source,
+  one to index and one to serve it.
 - Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
   agent plans) rather than Delta's cloud.

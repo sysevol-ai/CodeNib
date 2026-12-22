@@ -877,9 +877,51 @@ async fn setup_status(app: AppHandle) -> Setup {
 #[tauri::command]
 fn launch_repository() -> Option<String> {
     launched("the window asked what to open");
+    asked_repository()
+}
+
+fn asked_repository() -> Option<String> {
     std::env::var(OPEN_REPO_ENV)
         .ok()
         .filter(|path| !path.is_empty())
+}
+
+fn shown_file(app: &AppHandle) -> Option<PathBuf> {
+    config_dir(app).map(|folder| folder.join("last-shown"))
+}
+
+/// The window shows this repository, or none: the next launch starts its
+/// service without waiting for the window to load and ask.
+#[tauri::command]
+fn shows_repository(app: AppHandle, path: Option<String>) {
+    let Some(file) = shown_file(&app) else { return };
+    let _ = match path {
+        Some(path) => std::fs::write(file, path),
+        None => std::fs::remove_file(file),
+    };
+}
+
+/// Which saved repository to start at launch: the one asked for, else the one
+/// last shown. Not one on a host, whose sign-in may ask the person something.
+fn first_to_start(
+    repos: &[RepoConfig],
+    asked: Option<String>,
+    shown: Option<String>,
+) -> Option<RepoConfig> {
+    let path = asked.or(shown)?;
+    repos
+        .iter()
+        .find(|repo| repo.path == path && !is_remote(&repo.path))
+        .cloned()
+}
+
+fn start_first(app: &AppHandle, repos: &[RepoConfig]) {
+    let shown = shown_file(app).and_then(|file| std::fs::read_to_string(file).ok());
+    if let Some(config) = first_to_start(repos, asked_repository(), shown) {
+        let app = app.clone();
+        // A failure is kept as the repository's status, for the window to show.
+        thread::spawn(move || start_backend(&app, &config));
+    }
 }
 
 #[tauri::command]
@@ -1631,6 +1673,7 @@ pub fn run() {
         .manage(State::default())
         .setup(|app| {
             let repos = load_repos(app.handle());
+            let saved = repos.clone();
             *app.state::<State>()
                 .repos
                 .lock()
@@ -1641,6 +1684,7 @@ pub fn run() {
                 .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
             fill_identities(app.handle().clone());
             sweep_orphaned_services(app.handle());
+            start_first(app.handle(), &saved);
             launched("the window is being made");
             if let Err(error) = add_repository_menu(app.handle()) {
                 eprintln!("CodeNib: could not add the File menu items: {error}");
@@ -1657,6 +1701,7 @@ pub fn run() {
             set_zoom,
             setup_status,
             launch_repository,
+            shows_repository,
             repositories,
             pick_folder,
             add_repository,
@@ -1787,6 +1832,24 @@ pub fn github_repositories_for_test(token: &str) -> Result<Vec<(String, bool)>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_starts_the_repository_last_shown() {
+        let repos: Vec<RepoConfig> =
+            serde_json::from_str(r#"[{"path": "/a"}, {"path": "/b"}, {"path": "box:/srv/c"}]"#)
+                .unwrap();
+        let first = |asked: Option<&str>, shown: Option<&str>| {
+            first_to_start(&repos, asked.map(str::to_owned), shown.map(str::to_owned))
+                .map(|repo| repo.path)
+        };
+        assert_eq!(first(None, Some("/b")).as_deref(), Some("/b"));
+        assert_eq!(first(Some("/a"), Some("/b")).as_deref(), Some("/a"));
+        assert_eq!(first(None, None), None);
+        // Removed since, or on a host.
+        assert_eq!(first(None, Some("/gone")), None);
+        assert!(is_remote("box:/srv/c"));
+        assert_eq!(first(None, Some("box:/srv/c")), None);
+    }
 
     #[test]
     fn reads_the_address_from_the_ready_line() {
