@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from codenib.annotations import crew
+from codenib.annotations import crew, runner
 from codenib.annotations.runner import dispatch
 from codenib.web import annotations as routes
 from codenib.web import app as web_app
@@ -144,6 +144,31 @@ def test_one_agent_instead(client: TestClient) -> None:
     deadline = time.time() + 30
     while client.get(f"{URL}/tasks/{lead}").json()["status"] in ("queued", "running"):
         assert time.time() < deadline
+        time.sleep(0.05)
+    assert client.get(f"{URL}/tasks/{lead}").json()["status"] != "failed"
+
+
+@pytest.mark.parametrize("then", ["solo", "start"])
+def test_a_choice_made_as_the_planning_ends_is_not_lost(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    """The plan shows before its thread has tidied up. What the person chooses
+    in between still starts, with nothing else looking for waiting tasks."""
+
+    remove = runner._remove_worktree
+
+    def slowly(repo: Path, path: Path, shared: bool = False) -> None:
+        if path.name == "reading" and path.exists():
+            time.sleep(0.5)
+        remove(repo, path, shared)
+
+    monkeypatch.setattr(runner, "_remove_worktree", slowly)
+    lead = _plan(client)
+    _until(client, lead, "ready")
+    assert client.post(f"{URL}/crews/{lead}/{then}", json={}).status_code == 200
+    deadline = time.time() + 15
+    while client.get(f"{URL}/tasks/{lead}").json()["status"] in ("queued", "running"):
+        assert time.time() < deadline, "it never started"
         time.sleep(0.05)
     assert client.get(f"{URL}/tasks/{lead}").json()["status"] != "failed"
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import Any, Callable, List, Literal
+from typing import Any, Callable, Dict, List, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -28,8 +28,12 @@ from ..annotations.tasks import Task, TaskStore
 from . import annotations as wiki
 
 log = logging.getLogger(__name__)
+T = TypeVar("T")
 
 router = APIRouter()
+
+# The thread each crew was last given, by its lead task.
+_threads: Dict[str, threading.Thread] = {}
 
 
 class CrewIn(BaseModel):
@@ -58,11 +62,6 @@ async def _local(request: Request, repo_id: str) -> wiki.Space:
 def _thread(lead_id: str, work: Callable[[], Any]) -> None:
     """Run a crew's work on a thread of its own, held as running meanwhile."""
 
-    with wiki._running_lock:
-        if lead_id in wiki._running:
-            return
-        wiki._running.add(lead_id)
-
     def held() -> None:
         try:
             work()
@@ -71,8 +70,31 @@ def _thread(lead_id: str, work: Callable[[], Any]) -> None:
         finally:
             with wiki._running_lock:
                 wiki._running.discard(lead_id)
+                if _threads.get(lead_id) is thread:
+                    del _threads[lead_id]
 
-    threading.Thread(target=held, name=f"codenib-crew-{lead_id}", daemon=True).start()
+    thread = threading.Thread(target=held, name=f"codenib-crew-{lead_id}", daemon=True)
+    with wiki._running_lock:
+        if lead_id in wiki._running:
+            return
+        wiki._running.add(lead_id)
+        _threads[lead_id] = thread
+    thread.start()
+
+
+def _then(lead_id: str, choose: Callable[[], T]) -> T:
+    """Take the person's choice for a crew, once its last thread has ended.
+
+    A thread shows its result before it has tidied up. A crew chosen for in
+    between is still held as running, so nothing would start it.
+    """
+
+    with wiki._running_lock:
+        last = _threads.get(lead_id)
+    chosen = choose()  # refused while the crew really is at work
+    if last is not None:
+        last.join(timeout=60)
+    return chosen
 
 
 def _plan(space: wiki.Space, task: Task) -> None:
@@ -179,7 +201,7 @@ async def start_crew(repo_id: str, lead_id: str, body: GoIn, request: Request) -
     space = await _local(request, repo_id)
 
     def begin() -> dict:
-        crew.start(space.repo, lead_id, body.drop)
+        _then(lead_id, lambda: crew.start(space.repo, lead_id, body.drop))
         _run(space, lead_id)
         return crew.report(space.repo, lead_id)
 
@@ -193,7 +215,7 @@ async def solo(repo_id: str, lead_id: str, request: Request) -> dict:
     space = await _local(request, repo_id)
 
     def begin() -> dict:
-        task = crew.go_solo(space.repo, lead_id)
+        task = _then(lead_id, lambda: crew.go_solo(space.repo, lead_id))
         wiki._launch(space, lead_id, wiki._agent_of(task))
         return task.to_json()
 
@@ -214,7 +236,7 @@ async def retry_crew(repo_id: str, lead_id: str, request: Request) -> dict:
     space = await _local(request, repo_id)
 
     def begin() -> dict:
-        crew.retry(space.repo, lead_id)
+        _then(lead_id, lambda: crew.retry(space.repo, lead_id))
         _run(space, lead_id)
         return crew.report(space.repo, lead_id)
 
