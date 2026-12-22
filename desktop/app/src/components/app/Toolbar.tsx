@@ -78,6 +78,8 @@ export function Toolbar({
   const agent = "repo" in view && view.kind !== "task" && view.kind !== "start";
   // What is shown was opened beside this task: closing it goes back to it.
   const repo = "repo" in view ? view.repo : "";
+  // The review has no task beside it.
+  const pane = agent && open && view.kind !== "review";
   const beside = agent && open ? talks[repo] : undefined;
   const hasContext = ["start", "page", "files", "task"].includes(view.kind);
   const context = useContextShown();
@@ -85,8 +87,8 @@ export function Toolbar({
   return (
     <header className="toolbar" data-tauri-drag-region>
       {/* With the task beside this, its head comes first and holds both. */}
-      {!(agent && open) && <SidebarToggle />}
-      {agent && !open && (
+      {!pane && <SidebarToggle />}
+      {agent && !open && view.kind !== "review" && (
         <IconButton label="Show the task beside this" keys={"⌥⌘\\"} className="pane-toggle" onClick={showAgent}>
           <MessageSquare />
         </IconButton>

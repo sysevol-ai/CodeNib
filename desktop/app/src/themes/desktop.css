@@ -3475,43 +3475,6 @@ code.md-file:hover {
   grid-template-columns: minmax(0, 1fr) 300px;
 }
 
-/* A changed file opens between the steps and the file list. */
-.tv-body.has-file {
-  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr) 280px;
-}
-
-/* Too narrow for three columns: the conversation keeps its whole height, and
-   what the task changed and its buttons sit under the file. */
-@container task (max-width: 1100px) {
-  .tv-body.has-file {
-    grid-template: "log file" minmax(0, 1fr) "log side" minmax(0, auto) / minmax(0, 1fr) minmax(0, 1.2fr);
-  }
-
-  .tv-body.has-file > :first-child {
-    grid-area: log;
-  }
-
-  .tv-body.has-file > .tv-file-pane {
-    grid-area: file;
-  }
-
-  .tv-body.has-file > .tv-side {
-    grid-area: side;
-    max-height: 230px;
-    gap: 12px;
-    border-top: 1px solid var(--line-soft);
-  }
-
-  .tv-body.has-file > .tv-side .tv-actions {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .tv-body.has-file > .tv-side .tv-actions > * {
-    width: auto;
-  }
-}
-
 .tv-file-pane {
   min-width: 0;
   min-height: 0;

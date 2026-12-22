@@ -5,6 +5,7 @@ import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AgentPanel, agentWidth } from "@/components/app/AgentPanel";
 import { ContextPane } from "@/components/app/ContextPane";
+import { FileEdge } from "@/components/app/FileEdge";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
@@ -356,6 +357,7 @@ function Shell() {
         e.preventDefault();
         // A task and the start screen have the box in view already.
         if (view.kind === "task" || view.kind === "start") window.dispatchEvent(new Event("codenib:focus-box"));
+        else if (view.kind === "review") go({ kind: "task", repo: view.repo, task: view.task });
         else toggleAgent();
       } else if (key === "/" && !e.defaultPrevented) {
         e.preventDefault();
@@ -434,11 +436,20 @@ function Shell() {
   }, [warmRepo, warmTree, warmId, call]);
 
   const sidebar = useSidebarWidth();
-  const besideTask = agentOpen && "repo" in view && view.kind !== "task" && view.kind !== "start";
+  const talks = useAgent().talks;
+  // A review is read on its own; the conversation is a key away.
+  const besideTask = agentOpen && "repo" in view && !["task", "start", "review"].includes(view.kind);
+  // Opened from a conversation, a file or a page lies over its right side and
+  // the conversation stays as it was. With none open before, the task is a
+  // pane beside what is read.
+  const cameFrom = useRef("");
+  if (view.kind === "task") cameFrom.current = view.task;
+  else if (view.kind === "start" || view.kind === "home" || view.kind === "inbox") cameFrom.current = "";
+  const over = besideTask && "repo" in view && !!cameFrom.current && talks[view.repo] === cameFrom.current;
   // The docs and files stand on the right while there is room left to read in.
   const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files";
   const room = useWindowWidth() - (sidebarShown ? sidebar.width : 0) - (besideTask ? agentWidth() : 0) - 300;
-  const fits = view.kind === "task" || room >= (view.kind === "start" ? 600 : 420);
+  const fits = view.kind === "task" || (!over && room >= (view.kind === "start" ? 600 : 420));
   contextFits(fits);
   const context = useContextPane(fits);
 
@@ -458,9 +469,10 @@ function Shell() {
         {/* The task keeps its place beside the sidebar; what is opened from it
             comes and goes on its right. */}
         {besideTask && (
-          <AgentPanel key={view.repo} repo={view.repo} />
+          <AgentPanel key={view.repo} repo={view.repo} wide={over} />
         )}
-        <main className="window-main" ref={mainRef}>
+        <main className="window-main" ref={mainRef} data-over={over ? "yes" : undefined}>
+          {over && <FileEdge />}
           <FindBar root={findRoot} />
           {view.kind === "start" && <StartScreen repo={view.repo} />}
           {(view.kind === "page" || view.kind === "files") && (

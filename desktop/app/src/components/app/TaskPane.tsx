@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
   FileText,
@@ -25,7 +26,7 @@ import {
   X,
   Quote,
 } from "lucide-react";
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -74,6 +75,7 @@ import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { FileEdge } from "./FileEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
@@ -655,6 +657,10 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
   );
 }
 
+/** How far down each conversation was read: opening a file from it, or
+ *  coming back, shows the same lines in the same place. */
+const readTo = new Map<string, { top: number; end: boolean }>();
+
 export function StepList({
   events,
   saying = "",
@@ -702,6 +708,12 @@ export function StepList({
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
+  const back = useRef(readTo.get(taskId));
+  useLayoutEffect(() => {
+    if (!back.current || !listRef.current) return;
+    listRef.current.scrollTop = back.current.top;
+    stick.current = back.current.end;
+  }, []);
   // Opened from a part of the change: show the step that wrote it.
   useEffect(() => {
     const asked = soughtIn(taskId);
@@ -718,6 +730,8 @@ export function StepList({
     step.dataset.sought = "yes";
   }, [taskId, events, reading]);
   useEffect(() => {
+    // The steps it came back to are where they were; only later ones move it.
+    if (back.current && events.length) return void (back.current = undefined);
     // Follow new steps unless the person scrolled up to read.
     if (events[events.length - 1]?.kind === "you") stick.current = true;
     if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -766,6 +780,7 @@ export function StepList({
       onScroll={(ev) => {
         const el = ev.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        if (taskId) readTo.set(taskId, { top: el.scrollTop, end: stick.current });
       }}
     >
       {lead}
@@ -1588,6 +1603,7 @@ export function TaskView({
         </div>
         {shown && (
           <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
+            <FileEdge />
             {tabs.length > 1 && (
               <div className="tv-tabs" role="tablist" aria-label="Open files">
                 {tabs.map((path) => (
@@ -1617,6 +1633,29 @@ export function TaskView({
               </div>
             )}
             <header className="tv-file-head">
+              {files && files.length > 1 && (
+                <span className="tv-file-steps">
+                  {[-1, 1].map((step) => {
+                    const next = files[files.findIndex((f) => f.path === shown) + step];
+                    return (
+                      <Button
+                        key={step}
+                        size="icon-xs"
+                        variant="ghost"
+                        disabled={!next}
+                        aria-label={step < 0 ? "Previous changed file" : "Next changed file"}
+                        title={next?.path}
+                        onClick={() => {
+                          setTabs((open) => open.map((p) => (p === shown ? next.path : p)).filter((p, i, a) => a.indexOf(p) === i));
+                          setShown(next.path);
+                        }}
+                      >
+                        {step < 0 ? <ChevronLeft /> : <ChevronRight />}
+                      </Button>
+                    );
+                  })}
+                </span>
+              )}
               <span className="mono tv-file-path" title={shown}>
                 {shown}
               </span>
@@ -1683,6 +1722,7 @@ export function TaskView({
         )}
         {!shown && beside && (
           <section className="tv-file-pane tv-beside" aria-label={`The file ${beside.file}`}>
+            <FileEdge />
             <header className="tv-file-head">
               <span className="mono tv-file-path" title={beside.file}>
                 {beside.file}

@@ -261,7 +261,10 @@ print(json.dumps([
      "expect": "window.__USAGE__.enabled === true"},
     {"name": "8-close", "press": "Escape", "settle": 300},
     {"name": "8b-navigate", "click": ".rt-file >> text=README.md", "settle": 800,
-     "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.')))"},
+     "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.')))"
+               # The quiet rows are rows: their words shown, on one line.
+               " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
+               " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
     {"name": "9-add-on-host", "click": "text=Add a repository", "wait": ".add-dialog", "settle": 400},
     {"name": "10-host-tab", "click": ".segment >> text=On a host", "wait": "#host-alias", "settle": 600},
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
@@ -339,15 +342,18 @@ print(json.dumps([
     {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
      "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
     # A path the agent names opens beside the conversation.
-    {"name": "14g-diff", "click": ".tv-events code >> text=shop/pricing.py:17", "wait": ".tv-file-pane", "settle": 500,
-     "expect": "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},
+    {"name": "14g-diff", "wait": ".tv-file-pane", "settle": 500,
+     "run": place("read", ".tv-events .tp-say-text")
+            + "; [...document.querySelectorAll('.tv-events code')].find((x) => x.textContent === 'shop/pricing.py:17').click()",
+     "expect": f"{still('read', '.tv-events .tp-say-text')} && "
+               "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},
     {"name": "14h-close", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.tv-file-pane')"},
-    {"name": "14i-find", "press": "Meta+p", "wait": "[cmdk-input]", "type": "", "settle": 500},
+    {"name": "14i-find", "press": "Meta+p", "run": place("read", ".tv-events .tp-say-text"), "wait": "[cmdk-input]", "type": "", "settle": 500},
     {"name": "14j-file", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
     {"name": "14k-beside", "press": "Enter", "wait": ".file-editor .cm-line", "settle": 800,
      "expect": f"{code}.includes('Paying for a cart') && document.querySelector('.agent-panel .tp-say').textContent.includes('SPRING')"
-               " && document.querySelector('.agent-panel').getBoundingClientRect().right"
-               " <= document.querySelector('.window-main').getBoundingClientRect().left + 1"
+               # The file lies on the right; the conversation has not moved.
+               f" && {still('read', '.agent-panel .tv-events .tp-say-text')}"
                # The line to write on ends the conversation; nothing is fixed below it.
                " && !!document.querySelector('.agent-panel .ag-steps .ag-box')"},
     # With no room for the docs and files beside the code, they lie over it.
@@ -443,5 +449,5 @@ PY
 STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
-  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT")
+  node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
 FINISHED=yes

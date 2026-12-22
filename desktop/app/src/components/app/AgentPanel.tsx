@@ -11,11 +11,14 @@ import {
   planWaits,
   takesMessages,
   taskInput,
+  taskNeed,
   threadRoot,
 } from "@/lib/model";
+import { useContextPane } from "@/lib/panes";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
+import { StatusMark } from "./StatusMark";
 import { SidebarToggle } from "./Toolbar";
 import { TaskSwitch } from "./TaskList";
 import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
@@ -63,7 +66,11 @@ function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => voi
 /** The task the person is on, left of the file or page they opened from it:
  *  the conversation keeps its place and files come and go beside it. Nobody
  *  says whether a message is a question or a change; the agent can tell. */
-export function AgentPanel({ repo }: { repo: string }) {
+export function AgentPanel({ repo, wide = false }: {
+  repo: string;
+  /** As the task's own page, under the file opened from it. */
+  wide?: boolean;
+}) {
   const { data, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
   const { screen: shown, picked: chosen, seed, talks } = useAgent();
   const [width, setWidth] = useWidth();
@@ -220,6 +227,7 @@ export function AgentPanel({ repo }: { repo: string }) {
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
       : events;
   const files = task?.diff?.files?.length ?? 0;
+  const side = !!useContextPane(true);
   const onFile = screen?.file
     ? threadsOf(fileThreadRoots(annotations, screen.file, screen.at), annotations, notes?.tasks ?? [])
     : [];
@@ -229,7 +237,7 @@ export function AgentPanel({ repo }: { repo: string }) {
   // The conversation is a page: what comes next is written on its last line.
   const last = (
     <>
-      {task && !running && task.status === "needs_review" && files > 0 && (
+      {!wide && task && !running && task.status === "needs_review" && files > 0 && (
         <button type="button" className="ag-diff" onClick={() => go({ kind: "review", repo, task: task.id })}>
           <span>
             {files} {files === 1 ? "file" : "files"} changed
@@ -321,8 +329,13 @@ export function AgentPanel({ repo }: { repo: string }) {
   );
 
   return (
-    <aside className="agent-panel" aria-label="Agent" style={{ width }}>
-      <Edge width={width} setWidth={setWidth} />
+    <aside
+      className="agent-panel"
+      aria-label="Agent"
+      data-wide={wide ? (side ? "side" : "yes") : undefined}
+      style={wide ? undefined : { width }}
+    >
+      {!wide && <Edge width={width} setWidth={setWidth} />}
       <header className="ag-head" data-tauri-drag-region>
         <SidebarToggle />
         <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
@@ -337,7 +350,8 @@ export function AgentPanel({ repo }: { repo: string }) {
       {task ? (
         <div className="ag-log" onClick={onPage}>
           <StepList
-            className="ag-steps"
+            className={wide ? "tv-events ag-steps" : "ag-steps"}
+            taskId={task.id}
             events={shownEvents} saying={saying}
             missing={missing}
             running={running}
@@ -392,6 +406,12 @@ export function AgentPanel({ repo }: { repo: string }) {
         </div>
       )}
 
+      {wide && task && (
+        <footer className="ag-bar">
+          <StatusMark status={taskNeed(task, annotations)} />
+          <span>{running ? `${agentName(task.agent)} is working` : task.status === "needs_review" ? "Waiting for your review" : "Resting"}</span>
+        </footer>
+      )}
     </aside>
   );
 }

@@ -77,8 +77,11 @@
   overflow: visible;
 }
 
-:is(.app-sidebar, .cx) .sb-quiet,
-:is(.app-sidebar, .cx) .sb-sub :is([data-sidebar="menu-sub-button"]) > :is(svg, .status-mark):first-child {
+:is(.app-sidebar, .cx) .sb-quiet {
+  color: var(--ink-2);
+}
+
+:is(.app-sidebar, .cx) .sb-sub [data-sidebar="menu-sub-button"] > :is(svg, .status-mark):first-child {
   width: 16px !important;
   height: 16px !important;
   padding: 1px;
@@ -357,7 +360,7 @@ code.md-file {
 
 /* ---------- where the person writes ---------- */
 /* The page is a document and the person writes on its last line: no box. */
-.tv-log > .tp-events.tv-events {
+:is(.tv-log, .ag-log) > .tp-events.tv-events {
   padding-bottom: 96px;
 }
 
@@ -1197,21 +1200,6 @@ input:is([type="radio"], [type="checkbox"]) {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.tv-body.no-side.has-file {
-  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr);
-}
-
-@container task (max-width: 1100px) {
-  .tv-body.no-side.has-file {
-    grid-template: "log file" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr);
-  }
-
-  /* Under a file there is room for what changed, not for the tree. */
-  .tv-body.has-file .tv-tree {
-    display: none;
-  }
-}
-
 .tv-tree {
   padding-top: 14px;
   border-top: 1px solid var(--line-soft);
@@ -1254,7 +1242,7 @@ input:is([type="radio"], [type="checkbox"]) {
 /* ---------- the task beside a file ---------- */
 /* A page like the task's own: the line to write on ends it, with no box and
    nothing fixed to the bottom. */
-.agent-panel .tp-events.ag-steps {
+.agent-panel:not([data-wide]) .tp-events.ag-steps {
   padding-bottom: 120px;
 }
 
@@ -1336,4 +1324,85 @@ input:is([type="radio"], [type="checkbox"]) {
 
 :is(.start .nt-box, .tv-box) textarea::placeholder {
   font-weight: 400;
+}
+
+/* ---------- a file over a conversation ---------- */
+/* What is read lies on the right; the conversation under it is not laid out
+   again, whatever the window's width. */
+.tv-body {
+  position: relative;
+}
+
+.tv-file-pane,
+.window-main[data-over="yes"] {
+  position: absolute;
+  z-index: 10;
+  inset: 0 0 0 auto;
+  width: var(--file-w, clamp(480px, 30vw, 760px));
+  max-width: 75vw;
+  border-left: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.window-main[data-over="yes"] {
+  position: fixed;
+  min-width: 0;
+}
+
+.file-edge {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 20;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.tv-file-steps {
+  display: inline-flex;
+  flex: none;
+  margin-left: -6px;
+}
+
+.agent-panel[data-wide] {
+  flex: 1;
+  min-width: 0;
+  border-right: 0;
+}
+
+.agent-panel[data-wide] .ag-head {
+  height: 36px;
+  padding: 0 14px;
+  background: #151719;
+  border-bottom-color: var(--line-soft);
+}
+
+.agent-panel[data-wide] .ag-title {
+  flex: 0 1 auto;
+  max-width: 420px;
+}
+
+.agent-panel[data-wide] .ag-log {
+  padding: 0;
+}
+
+.agent-panel[data-wide="side"] .ag-log {
+  margin-right: 300px;
+}
+
+/* What goes along is named under the words, which so stay on their line. */
+.agent-panel[data-wide] .tv-box > .ag-chip {
+  order: 2;
+}
+
+.ag-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--ink-2);
 }
