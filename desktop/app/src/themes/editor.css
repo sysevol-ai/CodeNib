@@ -336,7 +336,7 @@
   min-height: 0;
   overflow: auto;
   padding: 18px max(24px, calc((100% - 760px) / 2)) 12px;
-  gap: 12px;
+  gap: 14px;
   font-size: 14px;
 }
 
@@ -414,40 +414,105 @@
   color: var(--nib);
 }
 
+/* Where the person writes: a prompt and a line above it, as in a terminal,
+   not a box. One line until there is more to say. */
 .ag-box {
   position: relative;
   flex: none;
   display: grid;
-  gap: 4px;
-  margin: 0 12px 12px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 6px 8px;
+  margin: 0 12px;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--line);
 }
 
-.ag-box:focus-within {
-  border-color: var(--muted-ink);
+.ag-box::before,
+.nt-box::before {
+  content: "›";
+  font-family: var(--font-mono);
+  font-size: 17px;
+  line-height: 26px;
+  text-align: center;
+  color: var(--muted-ink);
 }
+
+.ag-box::before {
+  order: 1;
+  align-self: start;
+}
+
+.ag-box > * {
+  grid-column: 1 / -1;
+}
+
+.ag-box > textarea {
+  order: 1;
+  grid-column: 2;
+}
+
+.ag-box > .ag-row:last-child {
+  display: contents;
+}
+
+.ag-row:last-child > * {
+  order: 1;
+  align-self: end;
+  min-height: 26px;
+}
+
+.ag-foot {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Beside a file there is no width to spare: who answers goes underneath. */
+.ag-box:not(.tv-box) > .ag-row:last-child > .ag-foot {
+  order: 3;
+  grid-column: 2 / -1;
+  margin-left: -4px;
+}
+
+.ag-box:not(.tv-box) > textarea {
+  grid-column: 2 / 4;
+}
+
+.ag-box > .ag-row:not(:last-child) {
+  order: 2;
+  grid-column: 2 / -1;
+}
+
+.ag-box:focus-within::before,
+.nt-form:focus-within .nt-box::before {
+  color: var(--nib);
+}
+
 
 .ag-box textarea,
 .ag-box textarea:focus-visible {
   box-shadow: none;
   width: 100%;
-  min-height: 42px;
-  padding: 2px 4px;
+  min-height: 26px;
+  padding: 3px 0;
   border: 0;
+  border-radius: 0;
   outline: none;
   resize: none;
   background: transparent;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 20px;
   color: var(--ink);
 }
 
 .ag-box textarea::placeholder {
   color: var(--muted-ink);
+  /* A hint never makes the prompt taller. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ag-chip,
@@ -458,11 +523,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 1px 2px 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  padding: 0;
   font-size: 12.5px;
   color: var(--ink-2);
+}
+
+.ag-box > :is(.ag-chip, .ag-waiting) {
+  grid-column: 2 / -1;
 }
 
 .ag-chip > span,
@@ -518,7 +585,6 @@
 }
 
 .ag-waiting[data-failed="yes"] {
-  border-color: var(--danger);
   color: var(--danger);
 }
 
@@ -545,6 +611,8 @@
 .ag-who {
   padding: 0 4px;
   font-size: 12.5px;
+  line-height: 26px;
+  white-space: nowrap;
   color: var(--muted-ink);
 }
 
@@ -868,22 +936,32 @@
 .nt-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
+  gap: 10px;
 }
 
-.nt-form:focus-within {
+.nt-form .nt-box {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 0 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.nt-form .nt-box > :not(textarea) {
+  grid-column: 1 / -1;
+}
+
+.nt-form:focus-within .nt-box {
   border-color: var(--muted-ink);
 }
 
 .nt-form .nt-box textarea,
 .nt-form .nt-box textarea:focus-visible {
-  min-height: 84px;
+  min-height: 52px;
   max-height: 40vh;
-  padding: 2px 4px;
+  padding: 1px 0;
+  font-size: 16px;
+  line-height: 25px;
   border: 0;
   outline: none;
   resize: none;
@@ -913,11 +991,13 @@
 }
 
 .nt-form .agent-pick-option.is-on {
-  background: var(--line-soft);
+  background: transparent;
+  color: var(--ink);
   box-shadow: none;
 }
 
 .nt-form .model-pick {
+  field-sizing: content;
   margin: 0;
   padding: 0 20px 0 8px;
   border-color: transparent;
@@ -931,6 +1011,12 @@
 .nt-form .model-pick:hover {
   color: var(--ink);
   background-color: var(--line-soft);
+}
+
+.nt-crew-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-ink);
 }
 
 .nt-state {

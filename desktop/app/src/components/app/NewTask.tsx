@@ -346,6 +346,9 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
           <ArrowUp />
         </button>
       </div>
+      {crew && text.trim() && (
+        <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
+      )}
     </div>
   );
 }

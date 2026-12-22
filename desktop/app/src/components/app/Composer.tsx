@@ -123,7 +123,7 @@ export function Composer({
       {chips}
       <textarea
         ref={box}
-        rows={2}
+        rows={1}
         value={text}
         disabled={disabled}
         aria-label="Message to the agent"
@@ -150,7 +150,7 @@ export function Composer({
       />
       {options}
       <div className="ag-row">
-        {foot}
+        {foot && <span className="ag-foot">{foot}</span>}
         {running && onStop && !text.trim() ? (
           <button type="button" className="ag-send" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
             <Square />

@@ -283,6 +283,16 @@ body {
 
 .note-md .md-code {
   margin: 6px 0 10px;
+  padding: 2px 0 2px 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.note-md .md-code .code-lines {
+  padding: 0;
+  background: none;
 }
 
 .note-md p {
@@ -2544,10 +2554,29 @@ button.sb-service:hover {
   font-weight: 600;
   color: var(--muted-ink);
 }
+/* One text edge for the whole conversation; what stands left of it says what
+   a line is: a prompt for the person's words, an icon for a tool. */
+.ag-steps .tp-say {
+  padding-left: 24px;
+}
 .tp-say[data-kind="you"] {
-  padding: 6px 10px;
-  border-radius: 4px;
-  background: var(--well);
+  position: relative;
+  padding-left: 24px;
+  font-weight: 500;
+}
+.tp-say[data-kind="you"]::before {
+  content: "›";
+  position: absolute;
+  left: 0;
+  width: 16px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--nib);
+}
+.ag-steps > li + .tp-say[data-kind="you"] {
+  margin-top: 18px;
 }
 .tp-say[data-kind="stopped"] .tp-say-text {
   color: var(--muted-ink);
@@ -2611,6 +2640,8 @@ button.sb-service:hover {
 }
 .tp-thinking::before {
   content: "";
+  /* Centred where the icons stand, so the word meets the text edge. */
+  margin: 0 5px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -2725,29 +2756,33 @@ button.sb-service:hover {
   max-height: 320px;
   overflow: auto;
   overscroll-behavior: auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--code-bg);
 }
 .tp-tool-body .diff {
   overflow: visible;
-  padding: 4px 0;
+  padding: 0;
+  background: transparent;
+}
+.tp-tool-body .diff-row {
+  grid-template-columns: 34px 18px max-content;
+}
+.tp-tool-body .diff-n {
+  padding-right: 8px;
 }
 .tp-tool-body .diff-row.is-meta {
   display: none;
 }
 .tp-tool-body .diff + .diff {
-  border-top: 1px solid var(--line);
+  margin-top: 10px;
 }
 .tp-output {
   margin: 0;
-  padding: 8px 12px;
+  padding: 2px 0;
   font-family: var(--code-font);
   font-size: 12.5px;
   line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: var(--ink-2);
+  color: var(--muted-ink);
 }
 
 /* The connection dropped: a note in passing, not a fault of the work. */
@@ -3652,7 +3687,7 @@ code.md-file:hover {
 }
 
 .tv-log > .tv-box {
-  margin-bottom: 16px;
+  margin-bottom: 0;
 }
 
 .tv-side {
@@ -3667,7 +3702,18 @@ code.md-file:hover {
   gap: 18px;
   padding: 14px 20px;
   border-left: 1px solid var(--line-soft);
-  background: var(--well);
+}
+
+/* One button asks for something; the others wait as plain lines. */
+.tv-actions > [data-variant="outline"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.tv-actions > [data-variant="outline"]:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
 
 .tv-files h3 {
@@ -3944,14 +3990,11 @@ code.md-file:hover {
 
 .seg {
   display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 3px;
 }
 
 .seg-option {
   padding: 3px 10px;
-  border-radius: 3px;
+  border-radius: 4px;
   font: inherit;
   font-size: 13px;
   color: var(--muted-ink);
@@ -3959,10 +4002,13 @@ code.md-file:hover {
   cursor: pointer;
 }
 
+.seg-option:hover {
+  color: var(--ink);
+}
+
 .seg-option.is-on {
   color: var(--ink);
-  background: var(--nib-soft);
-  box-shadow: 0 0 0 1px var(--nib-line);
+  background: var(--line);
 }
 
 .nt-box {

@@ -208,7 +208,10 @@ print(json.dumps([
     # Asking opens the agent beside the code, never the search.
     {"name": "1d-ask", "press": "Meta+l", "wait": ".agent-panel textarea", "settle": 500,
      "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
-               " && document.querySelector('.ag-chip').textContent.includes('pricing.py')"},
+               " && document.querySelector('.ag-chip').textContent.includes('pricing.py')"
+               # The arrow stands on the line that is typed on, not under it.
+               " && Math.abs(document.querySelector('.ag-box textarea').getBoundingClientRect().bottom"
+               " - document.querySelector('.ag-box .ag-send').getBoundingClientRect().bottom) < 4"},
     {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
     # Each side pane closes on its own; both closed is focus mode, and the
     # same keys bring back what was open.
