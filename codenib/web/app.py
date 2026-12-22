@@ -74,7 +74,7 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import doc_updates
+from . import crews, doc_updates
 from . import overlay as wiki_overlay
 from . import repo_memory, threads_inbox, walk_narration, wiki_revise
 from .card_summary import card_summary
@@ -371,6 +371,7 @@ app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
 app.include_router(wiki_annotations.router)
+app.include_router(crews.router)
 app.include_router(wiki_overlay.router)
 app.include_router(threads_inbox.router)
 app.include_router(repo_memory.router)
@@ -1525,6 +1526,12 @@ def _annotation_doc_links(repo_id: str) -> list[dict]:
         ]
 
 
+def _annotation_graph(repo_id: str) -> object:
+    """The symbol graph, loaded if it must be, or None when there is none."""
+
+    return _bundle(repo_id).code_graph()
+
+
 wiki_annotations.configure(
     wiki_annotations.RepoAccess(
         repo=_annotation_repo,
@@ -1532,6 +1539,7 @@ wiki_annotations.configure(
         pages=_annotation_pages,
         doc_links=_annotation_doc_links,
         state_root=lambda: Path(os.path.abspath(load_config().data_dir)),
+        graph=_annotation_graph,
     )
 )
 

@@ -8,6 +8,7 @@ import { AgentPanel } from "@/components/app/AgentPanel";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
+import { CrewView } from "@/components/app/CrewView";
 import { TaskLine, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
 import { taskTitle } from "@/lib/model";
@@ -223,7 +224,11 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
   return (
     <>
       {bar}
-      <TaskView key={task} repo={repo} taskId={task} />
+      {shown?.crew && shown.crew === shown.id ? (
+        <CrewView key={task} repo={repo} lead={shown} />
+      ) : (
+        <TaskView key={task} repo={repo} taskId={task} />
+      )}
     </>
   );
 }

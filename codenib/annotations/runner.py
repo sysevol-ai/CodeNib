@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -56,6 +57,7 @@ from .agents import (
 )
 from .checks import run_checks, test_hint
 from .commands import is_command
+from .crew import brief, lead_note
 from .events import EVENTS_FILE, PLAN_PREFIX, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
@@ -729,45 +731,52 @@ def changed_ranges(patch: str) -> Dict[str, List[Tuple[int, int]]]:
     return ranges
 
 
+#: Git's list of worktrees is changed by one task at a time: a ``prune`` would
+#: take away the entry of a worktree another task is just adding.
+_WORKTREES = threading.RLock()
+
+
 def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
-    if shared:
-        # A private clone: the shared checkout knows nothing about it.
-        shutil.rmtree(worktree, ignore_errors=True)
-        return
-    if worktree.exists():
-        _git(repo, "worktree", "remove", "--force", str(worktree), check=False)
-        shutil.rmtree(worktree, ignore_errors=True)
-    _git(repo, "worktree", "prune", check=False)
+    with _WORKTREES:
+        if shared:
+            # A private clone: the shared checkout knows nothing about it.
+            shutil.rmtree(worktree, ignore_errors=True)
+            return
+        if worktree.exists():
+            _git(repo, "worktree", "remove", "--force", str(worktree), check=False)
+            shutil.rmtree(worktree, ignore_errors=True)
+        _git(repo, "worktree", "prune", check=False)
 
 
 def _make_workspace(
     repo: Path, worktree: Path, base: str, task_id: str, shared: bool
 ) -> None:
-    _remove_worktree(repo, worktree, shared)
-    worktree.parent.mkdir(parents=True, exist_ok=True)
-    if shared:
-        # Borrow the checkout's objects, write nothing into it.
+    with _WORKTREES:
+        _remove_worktree(repo, worktree, shared)
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        if shared:
+            # Borrow the checkout's objects, write nothing into it.
+            _git(
+                worktree.parent,
+                "clone",
+                "-q",
+                "--shared",
+                "--no-checkout",
+                str(repo),
+                str(worktree),
+            )
+            _git(worktree, "checkout", "-q", "--detach", base)
+            return
         _git(
-            worktree.parent,
-            "clone",
+            repo,
+            "worktree",
+            "add",
             "-q",
-            "--shared",
-            "--no-checkout",
-            str(repo),
+            "-b",
+            branch_name(task_id),
             str(worktree),
+            base,
         )
-        _git(worktree, "checkout", "-q", "--detach", base)
-        return
-    _git(
-        repo,
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        branch_name(task_id),
-        str(worktree),
-        base,
-    )
 
 
 def _drop_branch(repo: Path, task_id: str, shared: bool) -> None:
@@ -1032,7 +1041,7 @@ def run_task(
             session = f"{NEW_SESSION}{fresh}"
             tasks.update(task.id, session=fresh)
         results: Dict[str, Dict[str, Any]] = {}
-        usage: Dict[str, Any] = {}
+        usage: Dict[str, Any] = dict(task.usage)  # a crew's planning, if any
         last_error = ""
         pending = list(inputs)
         for attempt in (1, 2):
@@ -1081,7 +1090,9 @@ def run_task(
                 retry_note=note,
                 context=given.text,
             )
-            if task.parent and base:
+            if task.crew or task.kind == "change":
+                prompt = brief(repo, task) + prompt
+            if task.parent and base and not task.crew:
                 prompt = _fork_note(repo, task.parent, state) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
@@ -1583,6 +1594,7 @@ def follow_up(
         _say_given(emit, given)
         more = f"\n\n{given.text}" if given.text else ""
         hint = test_hint(worktree, repo, run_dir)
+        intro = lead_note(repo, task)
 
         def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
             return _run_agent(
@@ -1604,7 +1616,8 @@ def follow_up(
             prompt = planning_prompt(text, may_go=worker is not None) + more
             run = turn(agent, prompt, task.session)
         else:
-            run = turn(agent, follow_up_prompt(text) + more + hint, task.session)
+            prompt = intro + follow_up_prompt(text) + more + hint
+            run = turn(agent, prompt, task.session)
         if task.planning and not command and says_go(run.text) and not run.error:
             emit.drop(run.text)
             if worker is None:

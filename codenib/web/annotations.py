@@ -119,6 +119,8 @@ class RepoAccess:
     #: citing the code its sections link to (each citation has "section").
     #: Only the overlay of another checkout reads these.
     doc_links: Optional[Callable[[str], List[Dict[str, Any]]]] = None
+    #: repo id -> its symbol graph, or None; may take a while to load.
+    graph: Optional[Callable[[str], Any]] = None
 
 
 @dataclass(frozen=True)
@@ -296,6 +298,15 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
         with _running_lock:
             alive = task.id in _running
         if alive:
+            continue
+        # The list was read before that look: the task may have ended between.
+        task = tasks.get(task.id)
+        if task.status not in ("queued", "running"):
+            continue
+        if local and task.stage:
+            from .crews import go_on
+
+            go_on(space, task)
             continue
         if local and task.status == "queued":
             try:
@@ -639,11 +650,15 @@ def _full(space: Space) -> bool:
 def _launch(space: Space, task_id: str, agent: Any) -> bool:
     """Run a queued task now, or once a task of its repository ends.
 
-    True when it started now.
+    True when it started now. A task that already runs or waits is left alone:
+    ``_recover`` may have found it queued just before its sender got here, and
+    two runs of one task take each other's worktree away.
     """
 
     line = _line(space)
     with _running_lock:
+        if task_id in _running:
+            return False
         if _full(space):
             _running.add(task_id)
             _waiting.setdefault(line, []).append((task_id, agent))

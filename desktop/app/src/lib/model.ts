@@ -198,6 +198,11 @@ export interface Task {
   };
   /** Ids of the messages its agent heard while it worked. */
   heard?: string[];
+  /** The crew it belongs to: the id of the crew's lead task. */
+  crew?: string;
+  /** A crew's lead: "planning", "ready" (waits for a go), "running" or
+   *  "joining"; "" once it is a change like any other. */
+  stage?: string;
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */
@@ -493,7 +498,7 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
-  if (planWaits(task)) return "needs";
+  if (planWaits(task) || task.stage === "ready") return "needs";
   if (task.status === "done" && isAnswer(task, annotations)) {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's
@@ -507,7 +512,9 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
 /** The words a task is about: its first input's text. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
-  const text = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  const asked = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  // A crew's part starts with its title, on a line of its own.
+  const text = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 

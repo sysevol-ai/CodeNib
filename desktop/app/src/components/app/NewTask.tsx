@@ -1,4 +1,4 @@
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Network } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -65,6 +65,8 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
   const [busy, setBusy] = useState(false);
+  /** Several agents: the goal is split first, and starts on a go. */
+  const [crew, setCrew] = useState(false);
   /** Sent while the repository was still opening: it goes once that is done. */
   const [held, setHeld] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -161,15 +163,16 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
         text: expandCommand(text, commands),
         on: {},
       });
-      const task = await call<Task>(here, "POST", `${base}/tasks`, {
-        annotations: [note.id],
-        agent: taskAgent,
-        model: taskModel(taskAgent),
-        effort: taskEffort(taskAgent),
-        mode: taskMode(),
-        separate: true,
-        ...(parent ? { parent: parent.id } : {}),
-      });
+      const how = { agent: taskAgent, model: taskModel(taskAgent), effort: taskEffort(taskAgent) };
+      const task = crew
+        ? await call<Task>(here, "POST", `${base}/crews`, { annotation: note.id, ...how })
+        : await call<Task>(here, "POST", `${base}/tasks`, {
+            annotations: [note.id],
+            ...how,
+            mode: taskMode(),
+            separate: true,
+            ...(parent ? { parent: parent.id } : {}),
+          });
       unsent.delete(here);
       setText("");
       // The task's own screen reads it from the notes: have them first.
@@ -201,7 +204,9 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
           placeholder={
             parent
               ? "What should the fork do next? Type @ to point at a file."
-              : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
+              : crew
+                ? "State a goal. One agent splits it, CodeNib checks the split against the code, and you say go."
+                : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
           }
           onChange={(e) => {
             setText(e.target.value);
@@ -303,7 +308,22 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
               );
             })}
           </span>{" "}
-          <ModelPick agent={taskAgent} change />
+          <ModelPick agent={taskAgent} change={!crew} />
+          {!fork && (
+            <button
+              type="button"
+              className="crew-pick"
+              aria-pressed={crew}
+              onClick={() => {
+                setCrew((on) => !on);
+                box.current?.focus();
+              }}
+              title="Several agents: the goal is split into parts that run side by side where the code allows it"
+            >
+              <Network />
+              Crew
+            </button>
+          )}
         </span>
         {onCancel && (
           <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>

@@ -173,6 +173,33 @@ Finish a change from its task or its review:
 
 Questions still run read-only in the Wiki source; they need no worktree.
 
+## Several agents on one goal
+
+For a goal with parts that do not depend on each other, choose **Crew** in the
+new task box. One agent reads the code and proposes the parts; CodeNib checks
+them against the code and shows the order, and nothing starts until you press
+**Start**.
+
+- **The order comes from the code.** Parts that change the same function become
+  one part. A part that uses a function another part changes waits for it, and
+  the window names the line, such as `checkout` uses `discount`
+  (`shop/checkout.py:10`). The rest run side by side.
+- **You see every agent on one clock.** Each has a track that leaves the
+  change, shows what it read, ran and edited, and joins the change again.
+  Click a track for its steps, and write to that agent while it works.
+- **It ends as one change.** Each part has a worktree of its own. When two
+  parts conflict, the agent that finished later settles it. Then the tests run
+  on the whole, and you review it like any other change. A part that failed can
+  run again on top of those that are in.
+
+**One agent instead** gives the whole goal to a single agent, with the places
+in the code the planning found. For most work that is the better choice: in
+our test of 103 coding tasks, one agent solved more of them than a team did,
+at two thirds of the cost. When a goal does not split well, CodeNib says so and
+suggests one agent.
+
+Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
+
 ## History: why the code is the way it is
 
 A file opened from **Files** lists, under *History*, the past agent sessions

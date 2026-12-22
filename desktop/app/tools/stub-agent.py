@@ -30,6 +30,54 @@ EXPLAINED = (
 )
 
 
+# A crew's plan for the shop: checkout uses what the first part changes, and
+# receipts touch neither.
+PLAN = {
+    "summary": "Teach discounts TENOFF, show the saving at checkout, print receipts.",
+    "parts": [
+        {
+            "title": "Show the saving at checkout",
+            "task": "Crew part: checkout. Return the total and what the code saved.",
+            "files": ["shop/checkout.py"],
+            "symbols": ["shop/checkout.py:checkout"],
+            "after": [],
+        },
+        {
+            "title": "Add the TENOFF code",
+            "task": "Crew part: codes. discount() takes ten percent off for TENOFF.",
+            "files": ["shop/pricing.py"],
+            "symbols": ["shop/pricing.py:discount"],
+            "after": [],
+        },
+        {
+            "title": "Print a receipt",
+            "task": "Crew part: receipt. Add receipt(items) in shop/receipt.py.",
+            "files": ["shop/receipt.py"],
+            "symbols": [],
+            "after": [],
+        },
+    ],
+}
+#: What each part of it changes: file, old text ("" for a new file), new text.
+PARTS = {
+    "codes": (
+        "shop/pricing.py",
+        "    return total\n",
+        '    if code == "TENOFF":\n        return total * 0.9\n    return total\n',
+    ),
+    "checkout": (
+        "shop/checkout.py",
+        "    return round(total, 2)\n",
+        "    saved = full - total\n    return round(total, 2), round(saved, 2)\n",
+    ),
+    "receipt": (
+        "shop/receipt.py",
+        "",
+        '"""Receipts."""\n\n\ndef receipt(items):\n    return "\\n".join(items)\n',
+    ),
+}
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:2] == ["auth", "status"]:
@@ -97,6 +145,53 @@ def main() -> int:
 
     pricing = Path("shop/pricing.py").resolve()
     emit({"type": "system", "subtype": "init", "cwd": os.getcwd()})
+    spent = {
+        "usage": {"input_tokens": 8200, "output_tokens": 640},
+        "total_cost_usd": 0.03,
+        "num_turns": 4,
+    }
+    if "--json-schema" in argv and '"parts"' in argv[argv.index("--json-schema") + 1]:
+        say(
+            text("I'll read what a sale touches."), tool("Read", file_path=str(pricing))
+        )
+        say(tool("Grep", pattern="discount"))
+        done = {"type": "result", "subtype": "success", "result": "", **spent}
+        emit({**done, "structured_output": PLAN})
+        return 0
+    part = re.search(r"Crew part: (\w+)", prompt)
+    if part:
+        name, old, new = PARTS[part.group(1)]
+        path = Path(name).resolve()
+        say(text(f"My part is `{name}`."), tool("Read", file_path=str(path)))
+        for near in ("shop/pricing.py", "shop/checkout.py"):
+            say(tool("Read", file_path=str(Path(near).resolve())))
+        say(tool("Grep", pattern="discount"))
+        time.sleep(pause)
+        if part.group(1) == "checkout":
+            body = path.read_text().replace(
+                "    if code:\n", "    full = total\n    if code:\n"
+            )
+            path.write_text(body)
+        path.write_text(path.read_text().replace(old, new) if old else new)
+        say(tool("Edit", file_path=str(path)))
+        lines = [f"+{line}" for line in new.splitlines()]
+        hunk = {"oldStart": 1, "oldLines": 0, "newStart": 1, "newLines": len(lines)}
+        came("Edit", "updated", {"structuredPatch": [{**hunk, "lines": lines}]})
+        for command, output in (
+            ("git diff --stat", f" {name} | {len(lines)} +"),
+            ("python -m pytest -q", "4 passed in 0.02s"),
+        ):
+            say(tool("Bash", command=command))
+            came("Bash", output, {"stdout": output, "stderr": ""})
+        answer = f"Done in `{name}`, and nothing outside it."
+        if heard:
+            answer += "\n\nAlso heard: " + "; ".join(heard)
+        say(text(answer))
+        ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+        results = [{"annotation": i, "answer": answer} for i in ids]
+        done = {"type": "result", "subtype": "success", "result": answer, **spent}
+        emit({**done, "structured_output": {"results": results}})
+        return 0
     say(
         text("I'll look at how `shop/pricing.py` handles codes today."),
         tool("Read", file_path=str(pricing)),

@@ -83,6 +83,12 @@ class Task:
     checks: Dict[str, Any] = field(default_factory=dict)
     #: Ids of the messages its agent heard while it worked, newest last.
     heard: List[str] = field(default_factory=list)
+    #: The crew it belongs to, by the id of the crew's lead task (which names
+    #: itself); see ``crew``.
+    crew: str = ""
+    #: For a lead: ``planning``, ``ready`` (waits for the person's go),
+    #: ``running`` or ``joining``; "" once it is a change like any other.
+    stage: str = ""
 
     @property
     def planning(self) -> bool:
