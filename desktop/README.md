@@ -136,7 +136,7 @@ keeps its place next to the sidebar; closing the file goes back to it.
 
 Write again at any time. While the agent works, the message waits and is sent
 when it is done, even if you are reading something else by then; **Send now**
-(⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
+(⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
 agent's commands and, in a change, `!` runs a shell command in its worktree.
 
 | Keys | |

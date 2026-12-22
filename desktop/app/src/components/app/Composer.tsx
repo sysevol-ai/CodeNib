@@ -11,7 +11,7 @@ const TALLEST = 220;
 /** The box a conversation is carried on in, the same in a task's own screen
  *  and beside a file: ↩ sends and ⇧↩ starts a line, @ names a file (or drop
  *  one from the sidebar), / runs one of the agent's commands. While the agent
- *  works, what is sent waits its turn; ⌘↩ stops the agent to hear it now. */
+ *  works, what is sent waits its turn; ⌥⌘↩ stops the agent to hear it now. */
 export function Composer({
   repo,
   agent,
@@ -107,7 +107,7 @@ export function Composer({
             {waiting.failed ? "Not sent" : waiting.now ? "Sending" : "Next"}: {waiting.text}
           </span>
           {running && onSendNow && !waiting.now && !waiting.failed && (
-            <button type="button" className="ag-now" title="Stop the agent and send this now (⌘↩)" onClick={onSendNow}>
+            <button type="button" className="ag-now" title="Stop the agent and send this now (⌥⌘↩)" onClick={onSendNow}>
               Send now
             </button>
           )}
@@ -136,7 +136,7 @@ export function Composer({
           if (menu.onKey(e)) return;
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            if ((e.metaKey || e.ctrlKey) && running && onSendNow) {
+            if ((e.metaKey || e.ctrlKey) && e.altKey && running && onSendNow) {
               if (text.trim() || waiting) onSendNow();
             } else if (text.trim() && canSend) onSend();
           } else if (e.key === "Escape" && onEscape) {
@@ -157,7 +157,7 @@ export function Composer({
             type="submit"
             className={cn("ag-send", text.trim() && "is-on")}
             aria-label={sendLabel}
-            title={running ? (onSendNow ? "Send when it is done (↩), or stop it and send now (⌘↩)" : "Send when it is done (↩)") : `${sendLabel} (↩)`}
+            title={running ? (onSendNow ? "Send when it is done (↩), or stop it and send now (⌥⌘↩)" : "Send when it is done (↩)") : `${sendLabel} (↩)`}
             disabled={!text.trim() || !canSend || disabled}
           >
             <ArrowUp />

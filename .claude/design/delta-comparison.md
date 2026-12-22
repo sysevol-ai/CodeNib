@@ -2,9 +2,9 @@
 
 Working notes for the desktop app's parity work with Zed's Delta, kept
 up to date as each item lands (2026-12-07 to 2026-12-22). The table was made
-beside Delta 0.31.3 itself; what "The task at the centre" says of Delta comes
-from its public documentation, read through a web search on 2026-12-22, not
-from the app.
+beside Delta 0.31.3 itself; what "The task at the centre" and "Still to do"
+say of Delta comes from its documentation at 0.33.0 (delta.dev/docs, read on
+2026-12-22), not from the app.
 
 Delta (Zed Industries) is an agent workspace: every piece of work is a
 **thread** (an agent conversation with its own worktree), listed under its
@@ -16,7 +16,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Area | Delta | CodeNib today | Gap |
 |---|---|---|---|
 | Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
-| Sending while the agent works | Interrupts by default, ⌥⌘↩ queues | Queues by default, ⌘↩ stops the agent and sends | Opposite default, see below |
+| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Waits for the whole turn, then goes by itself; ⌥⌘↩ interrupts and sends | Open, see below |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
@@ -149,7 +149,9 @@ that pane. Delta puts the conversation where an editor puts the file, so:
     back. A path the agent names opens there at its line.
 66. One composer for a new task and for a reply: ↩ sends, ⇧↩ starts a line. A
     message sent while the agent works waits, can be taken back, and is sent
-    when the agent is done even if another task is in view by then.
+    when the agent is done even if another task is in view by then. ⌥⌘↩ stops
+    the agent and sends it at once, the same key as Delta's. When the person
+    stops the agent or its turn fails, what waited is theirs again, as in Delta.
 67. ⌘T lists every open repository's tasks, ⇧⌘[ and ⇧⌘] step through them. An
     answer that was read leaves *Needs you* by itself, but its row stays where
     it is until the person opens another.
@@ -162,16 +164,22 @@ that pane. Delta puts the conversation where an editor puts the file, so:
     four, and counting languages takes 0.04 s instead of 0.3 s. A 128-file
     checkout stays at ~1.5 s.
 
-Why the opposite default for a message: Claude Code and Codex run here as
-one-shot commands, so an interruption ends the command the agent was running,
-such as a test run, and the turn's unfinished work with it. Delta talks to a
-live session. Revisit when a task keeps its session open.
+Why a message waits for the whole turn: Claude Code and Codex run here as
+one-shot commands that read their input once. Delta talks to a live session,
+so its agent hears the message between two steps. Claude Code can keep reading
+messages while it works (`--input-format stream-json`); a task that keeps that
+input open would close this gap.
 
 ## Still to do
 
+- Steering: a message should reach the agent at its next step, not after the
+  turn (above). The largest difference in daily use.
+- ⌘↩ does here what ↩ does; in Delta it sends the message to a new fork.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own, with *Seen*
   boxes on its files.
+- One file beside the task at a time (as tabs); Delta splits that area, and
+  opens web pages in it.
 - The sidebar groups by repository only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.

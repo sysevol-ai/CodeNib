@@ -117,7 +117,7 @@ All notable user-facing changes are recorded here. CodeNib follows
   next to the sidebar; closing them goes back to it. The README, docs and files
   are folded under *Docs and files*.
 - A message sent to an agent that is working in the Mac app waits and goes when
-  the agent is done, whatever the window shows by then. *Send now* (⌘↩) stops
+  the agent is done, whatever the window shows by then. *Send now* (⌥⌘↩) stops
   the agent to hear it at once. A request stopped before it changed anything
   now goes on in the same task and session instead of starting a new one.
 - In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step

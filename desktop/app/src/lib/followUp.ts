@@ -117,12 +117,16 @@ export function takeBack(repo: string, task: string): string {
 
 const busy = (t: Task) => t.status === "queued" || t.status === "running";
 
-function sendable(w: Waiting, notes: NotesState | undefined): Task | undefined {
+/** The task a waiting message can go to now: its agent is at rest. */
+function rested(w: Waiting, notes: NotesState | undefined): Task | undefined {
   const task = notes?.tasks.find((t) => t.id === w.task);
-  if (!task || w.failed || busy(task)) return undefined;
-  // Stopped by the person, not to hear this: they mean to say more first.
-  return task.error === STOPPED && !w.now ? undefined : task;
+  return !task || w.failed || busy(task) ? undefined : task;
 }
+
+/** The turn it waited for did not end well: the person stopped it, not to
+ *  hear this, or it failed. What was to follow may no longer make sense, so
+ *  it is theirs again instead of starting the agent once more. */
+const isMoot = (w: Waiting, task: Task) => (task.error === STOPPED ? !w.now : task.status === "failed");
 
 /** Sends what waits, whatever the window shows. Rendered once. */
 export function WaitingMessages() {
@@ -133,8 +137,12 @@ export function WaitingMessages() {
   useEffect(() => {
     for (const w of all) {
       const d = data[w.repo];
-      const task = sendable(w, d?.notes);
+      const task = rested(w, d?.notes);
       if (!task) continue;
+      if (isMoot(w, task)) {
+        set(waiting.map((x) => (x === w ? { ...w, now: false, failed: true } : x)));
+        continue;
+      }
       set(waiting.filter((x) => x !== w));
       void followUp(call, d, w.repo, task, w.text)
         .then(async (next) => {

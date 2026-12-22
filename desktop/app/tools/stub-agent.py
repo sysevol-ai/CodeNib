@@ -29,6 +29,8 @@ def main() -> int:
         print("2.0.0 (stub)")
         return 0
     prompt = sys.stdin.read()
+    # Asked to take its time, a turn is still running when it is interrupted.
+    pause = PAUSE * (8 if "slowly" in prompt else 1)
     session = "stub"
     for flag in ("--resume", "--session-id"):
         if flag in argv:
@@ -38,7 +40,7 @@ def main() -> int:
         print(json.dumps({**record, "session_id": session}), flush=True)
 
     def say(*blocks):
-        time.sleep(PAUSE)
+        time.sleep(pause)
         emit({"type": "assistant", "message": {"content": list(blocks)}})
 
     def text(words):

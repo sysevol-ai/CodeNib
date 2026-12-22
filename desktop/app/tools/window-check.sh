@@ -283,6 +283,13 @@ print(json.dumps([
     {"name": "14n-close", "press": "Escape", "settle": 200},
     {"name": "14o-new", "press": "Meta+n", "wait": ".start textarea", "settle": 400,
      "expect": "document.activeElement.matches('.start textarea')"},
+    # Option-Command-Return stops the agent to be heard at once.
+    {"name": "14p-slow", "type": "Please add AUTUMN, slowly", "settle": 100},
+    {"name": "14q-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 1200},
+    {"name": "14r-instead", "click": ".tv-box textarea", "type": "Please add WINTER instead", "settle": 100},
+    {"name": "14s-now", "press": "Alt+Meta+Enter", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
+     "expect": "!document.querySelector('.ag-waiting') && !document.querySelector('.tv-events').textContent.includes('Added AUTUMN')"},
+    {"name": "14t-heard", "wait": "text=Added WINTER", "timeout": 60000, "settle": 500},
 ]))
 PY
 )"
