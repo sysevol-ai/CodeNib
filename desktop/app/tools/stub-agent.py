@@ -61,7 +61,7 @@ def main() -> int:
     if code and "--permission-mode" in argv:
         name = code.group(1).upper()
         body = pricing.read_text()
-        rule = f'    if code == "{name}":\n        return total * 0.9\n'
+        rule = '    if code == "NAME":\n        return total * 0.9\n'.replace("NAME", name)
         if rule not in body:
             pricing.write_text(
                 body.replace("    return total\n", f"{rule}    return total\n")
