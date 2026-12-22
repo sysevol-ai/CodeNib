@@ -148,6 +148,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
 
   const worktree = checkouts[repo]?.find((c) => c.task && c.task === taskId.toUpperCase());
   const target = mergeTarget(repo, asked?.on.at, checkouts[repo]);
+  const commits = task?.diff?.commits?.length ?? 0;
   // The whole change at once: merged on its branch, or pushed for review.
   const finish = useCallback(
     async (mode: "merge" | "pull_request") => {
@@ -262,7 +263,9 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
               Push and open a pull request
             </Button>
             <Button size="sm" disabled={busy} onClick={() => void finish("merge")}>
-              Merge into {target ?? "the main checkout"}
+              {commits
+                ? `Add the ${commits > 1 ? `${commits} commits` : "commit"} to ${target ?? "the main checkout"}`
+                : `Merge into ${target ?? "the main checkout"}`}
             </Button>
           </div>
         )}

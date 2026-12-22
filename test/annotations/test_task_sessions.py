@@ -23,6 +23,7 @@ from codenib.annotations.events import (
     relative_path,
 )
 from codenib.annotations.runner import (
+    _Emitter,
     dispatch,
     follow_up,
     review,
@@ -930,3 +931,24 @@ def test_words_show_while_they_are_written(git_repo: Path) -> None:
     emit({"kind": "result", "text": "Looking."})
     assert saying(task.id) == ""
     assert [e["kind"] for e in log.read()] == ["result"]
+
+
+def test_an_edit_an_agent_only_names_shows_what_it_did(git_repo: Path) -> None:
+    """Codex says which file it edited, not how: each edit is read off it."""
+
+    tasks = TaskStore(git_repo)
+    log = EventLog(git_repo.parent / "events.jsonl")
+    task = tasks.create([], "change")
+    emit = _Emitter(tasks, task.id, log, (git_repo,), "Codex")
+    emit.tree = "HEAD"
+    path = git_repo / "calc.py"
+    path.write_text(path.read_text() + "# one\n")
+    emit({"kind": "edit", "path": str(path)})
+    path.write_text(path.read_text() + "# two\n")
+    emit({"kind": "edit", "path": str(path)})
+    path.unlink()
+    emit({"kind": "edit", "path": str(path)})
+    first, second, last = [e["diff"].splitlines() for e in log.read()]
+    assert [line for line in first if line[0] in "+-"] == ["+# one"]
+    assert [line for line in second if line[0] in "+-"] == ["+# two"]
+    assert first[0].startswith("@@ ") and last[-1] == "-# two"

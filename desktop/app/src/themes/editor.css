@@ -854,6 +854,11 @@
   gap: 24px;
 }
 
+/* With nothing under it, the box stands near the middle of the page. */
+.start-in:not(:has(.start-tasks, .start-opening)) {
+  padding-top: clamp(32px, 30vh, 320px);
+}
+
 .start h1 {
   margin: 0;
   font-size: 22px;

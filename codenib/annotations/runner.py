@@ -32,6 +32,7 @@ patch. Merging, pushing and follow-ups need the Wiki on the person's machine.
 
 from __future__ import annotations
 
+import difflib
 import inspect
 import json
 import logging
@@ -1111,6 +1112,10 @@ def _is_plan(event: Dict[str, Any]) -> bool:
 MAX_HEARD = 100
 
 
+#: Files larger than this are named, not compared, when an agent edits them.
+MAX_SHOWN_FILE = 1_000_000
+
+
 class _Emitter:
     """Appends each event to the log and keeps ``progress`` on the latest one.
 
@@ -1131,9 +1136,15 @@ class _Emitter:
         self.roots, self.label = list(roots), label
         self.held: Optional[Dict[str, Any]] = None
         self.last = 0.0
+        #: The tree the turn starts from, and each edited file as last seen:
+        #: what an edit did, for an agent that only names the file (Codex).
+        self.tree = ""
+        self._seen: Dict[str, str] = {}
 
     def _write(self, event: Dict[str, Any]) -> None:
         # In the log first, so its words are never in neither place.
+        if event.get("kind") == "edit" and not event.get("call") and self.tree:
+            event = {**event, "diff": self._edited(str(event.get("path") or ""))}
         self._append(event)
         set_saying(self.task_id, "")
 
@@ -1153,6 +1164,29 @@ class _Emitter:
             self.tasks.update(
                 self.task_id, heard=[*heard, str(event["call"])][-MAX_HEARD:]
             )
+
+    def _edited(self, path: str) -> str:
+        """The hunks between a file as last seen and as it is now."""
+
+        root = self.roots[0]
+        before = self._seen.get(path)
+        if before is None:
+            done = _git_run(root, "show", f"{self.tree}:{path}")
+            before = done.stdout if done.returncode == 0 else ""
+        try:
+            file = root / path
+            if file.is_symlink() or file.stat().st_size > MAX_SHOWN_FILE:
+                return ""
+            now = file.read_bytes().decode("utf-8", "surrogateescape")
+        except OSError:  # deleted
+            now = ""
+        self._seen[path] = now
+        if "\0" in now or "\0" in before or len(before) > MAX_SHOWN_FILE:
+            return ""
+        lines = difflib.unified_diff(
+            before.splitlines(), now.splitlines(), lineterm="", n=3
+        )
+        return shown("\n".join(list(lines)[2:]))
 
     def drop(self, text: str) -> None:
         """Forget the held words if they are these: not meant for the person."""
@@ -1295,6 +1329,8 @@ def run_task(
         elif place.folder is None:
             _make_workspace(repo, reading, place.commit, task.id, shared=True)
         emit = _emitter(tasks, task.id, events, (cwd, repo), label)
+        if emit is not None and keep:
+            emit.tree = base
         session: Optional[str] = "" if keep else None
         # An agent that takes a chosen session id (Claude Code) has it recorded
         # before it starts: if CodeNib stops mid-run, the next start resumes
@@ -1849,6 +1885,7 @@ def follow_up(
             log.exception("could not snapshot task %s before its turn", task.id)
             turn_from = ""
         emit = _emitter(tasks, task.id, events, (worktree, repo), label)
+        emit.tree = turn_from
         tasks.update(task.id, progress=f"{label} is reading your message")
         given = context.for_message(repo, worktree, text)
         _say_given(emit, given)

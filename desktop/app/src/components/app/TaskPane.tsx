@@ -396,7 +396,7 @@ function hunksOf(path: string, diff: string): { header: string; lines: string[];
  *  command printed or the lines the edit changed. */
 function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live: boolean }) {
   const edit = e.kind === "edit";
-  const diff = result?.diff ?? "";
+  const diff = result?.diff ?? e.diff ?? "";
   const hunks = useMemo(() => (diff ? hunksOf(e.path ?? "", diff) : []), [diff, e.path]);
   const lines = hunks.flatMap((h) => h.lines);
   const [chosen, setChosen] = useState<boolean | null>(null);
