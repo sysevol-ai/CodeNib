@@ -53,7 +53,7 @@ printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
 
 BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
 # The app opens only the repository last open by itself; name this one.
-CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" \
+CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" CODENIB_LAUNCH_TIMES=1 \
   "$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
@@ -66,6 +66,7 @@ for _ in $(seq 1 1200); do
 done
 [[ -n "$ready" ]] || { cat "$LOGS"/*.log 2>/dev/null | tail -40; echo "the app's service never became ready" >&2; exit 1; }
 python3 -c "import time; print(f'Ready {time.time() - $STARTED:.1f} s after the app was opened.')"
+grep -a ' s  ' "$OUT/app.log" || true
 echo "The app started its repository's CodeNib:"
 grep -ah 'CodeNib Wiki is ready\|^# ' "$LOGS"/*.log | sed 's/session=[^ ]*/session=…/'
 

@@ -230,7 +230,15 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
-same task has not been run in both side by side, nor this in the Mac app.
+same task has not been run in both side by side.
+
+The window check never ran on macOS before 22 December: bash 3.2 stopped at
+the script's first lines and the step still passed. Since then it passes in
+WebKit on GitHub's macOS machines, and the built app opens there. Two faults
+showed only there: the pickers in the bottom bar were as wide as their widest
+choice, and "Changed so far" stayed empty for the whole first turn, because the
+diff was written when a turn ended. A running task's change is now read from
+its worktree, through a copy of the index, and decided on once it is done.
 
 ## Still to do
 

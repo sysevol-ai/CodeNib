@@ -128,9 +128,16 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
     }
   }, [base, call, repo]);
 
+  // While the agent works the change is read as it grows; it is decided on
+  // once the agent is done.
+  const status = task?.status;
+  const settled = status === "needs_review";
   useEffect(() => {
     void load();
-  }, [load]);
+    if (status !== "running") return;
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, [load, status]);
 
   const decide = useCallback(
     async (decision: "accept" | "reject", ids: string[]) => {
@@ -203,13 +210,13 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, [contenteditable]") || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "v" && unseen[0]) see(unseen[0], true);
-      if (!next) return;
+      if (!next || !settled) return;
       if (e.key === "a") void decide("accept", [next.id]);
       if (e.key === "x") void decide("reject", [next.id]);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [decide, next, see, unseen]);
+  }, [decide, next, see, settled, unseen]);
 
   if (error) {
     return (
@@ -220,7 +227,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
     );
   }
 
-  const open = hunks?.filter((h) => h.state === "open") ?? [];
+  // What can be decided on: nothing yet while the agent works.
+  const open = settled ? (hunks?.filter((h) => h.state === "open") ?? []) : [];
   // Design pages whose planned files this change wrote.
   const designs = (task?.diff?.pages ?? []).filter((p) => p.builds?.length && isDocPage(p.id));
   // Nothing decided yet: the change can still go in as one.
@@ -372,7 +380,7 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                         >
                           <MessageSquareText />
                         </Button>
-                        {hunk.state === "open" ? (
+                        {hunk.state === "open" && !settled ? null : hunk.state === "open" ? (
                           <>
                             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void decide("reject", [hunk.id])}>
                               <X />
@@ -392,14 +400,14 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                   </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-64">
-                  <ContextMenuItem onSelect={() => void decide("accept", [hunk.id])} disabled={hunk.state !== "open"}>
+                  <ContextMenuItem onSelect={() => void decide("accept", [hunk.id])} disabled={hunk.state !== "open" || !settled}>
                     <Check />
                     Apply this hunk
                     <ContextMenuShortcut>
                       <Kbd>a</Kbd>
                     </ContextMenuShortcut>
                   </ContextMenuItem>
-                  <ContextMenuItem onSelect={() => void decide("reject", [hunk.id])} disabled={hunk.state !== "open"}>
+                  <ContextMenuItem onSelect={() => void decide("reject", [hunk.id])} disabled={hunk.state !== "open" || !settled}>
                     <X />
                     Discard this hunk
                     <ContextMenuShortcut>

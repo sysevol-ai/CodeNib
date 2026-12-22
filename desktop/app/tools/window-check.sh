@@ -285,6 +285,8 @@ print(json.dumps([
     # An edit shows its lines in the conversation, a command what it printed.
     {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
      "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
+               # The file it edited is listed, whether or not it is still at work.
+               " && document.querySelector('.tv-files').textContent.includes('shop/pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},

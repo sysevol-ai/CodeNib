@@ -246,6 +246,29 @@ def test_a_follow_up_resumes_the_session_in_the_worktree(
     assert AnnotationStore(git_repo).get(change.id).status == "needs_review"
 
 
+def test_a_change_can_be_read_while_its_agent_works(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    TaskStore(git_repo).update(done.id, status="running")
+    (worktree / "calc.py").write_text("def add(a, b):\n    return b + a\n")
+    (worktree / "new.py").write_text("x = 1\n")
+
+    def status() -> str:
+        return subprocess.run(
+            ["git", "-C", str(worktree), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    before = status()
+    lines = [line for h in review(git_repo, done.id)["hunks"] for line in h["lines"]]
+
+    assert "+    return b + a" in lines and "+x = 1" in lines
+    # What the agent staged, or did not, is as it was.
+    assert status() == before and "?? new.py" in before
+
+
 def test_the_last_turn_is_shown_apart_from_the_whole_change(
     git_repo: Path, claude
 ) -> None:

@@ -274,6 +274,16 @@ fn forwardable(path: &str) -> bool {
         && !path.chars().any(|c| c.is_whitespace() || c == '#')
 }
 
+/// With CODENIB_LAUNCH_TIMES set, as the launch check does, say how long
+/// after the start each step came.
+fn launched(step: &str) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(Instant::now);
+    if std::env::var_os("CODENIB_LAUNCH_TIMES").is_some() {
+        eprintln!("{:5.2} s  {step}", start.elapsed().as_secs_f64());
+    }
+}
+
 /// The search path a terminal would have.
 ///
 /// An app opened from the Dock gets a minimal PATH, without the folders that
@@ -588,6 +598,7 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         Ok(child) => child,
         Err(error) => return fail(format!("could not start CodeNib: {error}")),
     };
+    launched("the repository's service was started");
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     {
@@ -865,6 +876,7 @@ async fn setup_status(app: AppHandle) -> Setup {
 /// The repository to open at launch in place of the one last open, if any.
 #[tauri::command]
 fn launch_repository() -> Option<String> {
+    launched("the window asked what to open");
     std::env::var(OPEN_REPO_ENV)
         .ok()
         .filter(|path| !path.is_empty())
@@ -1607,9 +1619,13 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    launched("the app started");
     // The terminal's PATH can take seconds to answer (version managers in
     // .zshrc): ask while the window loads, not once it wants the repository.
-    std::thread::spawn(search_path);
+    std::thread::spawn(|| {
+        search_path();
+        launched("the terminal's PATH is known");
+    });
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(State::default())
@@ -1625,6 +1641,7 @@ pub fn run() {
                 .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
             fill_identities(app.handle().clone());
             sweep_orphaned_services(app.handle());
+            launched("the window is being made");
             if let Err(error) = add_repository_menu(app.handle()) {
                 eprintln!("CodeNib: could not add the File menu items: {error}");
             }

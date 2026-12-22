@@ -2124,6 +2124,42 @@ def task_patch(
     return text[:_MAX_PATCH_BYTES]
 
 
+def _live_patch(repo: Path, task: Task) -> Optional[str]:
+    """The change so far of a task still at work, whose patch is written when
+    its turn ends; None when that cannot be read. The agent may be using git
+    at this moment, so its index is copied and never written."""
+
+    worktree = own_worktree(repo, task)
+    if worktree is None or not worktree.is_dir() or not _SHA.match(task.base or ""):
+        return None
+    index = _git(worktree, "rev-parse", "--git-path", "index", check=False).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index"
+        env = {**os.environ, **_QUIET, "GIT_INDEX_FILE": str(copy)}
+        only = ("--", ".", _EXCLUDE)
+        try:
+            # With the index's file times, only edited files are read again.
+            if index and (worktree / index).is_file():
+                shutil.copy2(worktree / index, copy)
+            for args in (
+                ("add", "-A", *only),
+                ("diff", "--cached", "--binary", task.base, *only),
+            ):
+                done = subprocess.run(
+                    _git_argv(worktree, args),
+                    capture_output=True,
+                    check=False,
+                    stdin=subprocess.DEVNULL,
+                    env=env,
+                    timeout=20,
+                )
+                if done.returncode != 0:
+                    return None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    return _text(done.stdout)[:_MAX_PATCH_BYTES]
+
+
 def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> None:
     store = AnnotationStore(repo, state)
     for annotation_id in task.inputs + task.results:
@@ -2178,7 +2214,11 @@ def review(
     task = TaskStore(repo, state).get(task_id)
     if turn and not task.diff.get("turn"):
         return {"patch": "", "hunks": []}
-    patch = task_patch(repo, task_id, state, turn=turn)
+    patch = None
+    if task.status == "running" and task.kind == "change" and not turn:
+        patch = _live_patch(repo, task)
+    if patch is None:
+        patch = task_patch(repo, task_id, state, turn=turn)
     accepted = set(task.diff.get("accepted") or [])
     rejected = set(task.diff.get("rejected") or [])
     hunks = []
