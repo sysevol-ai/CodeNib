@@ -251,6 +251,18 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
     that run and says who ran it; in every other case CodeNib runs the tests
     as before. One suite with an uneven threading test had held a finished
     answer back for 2 min 45 s.
+90. The right side belongs to the conversation, and is CodeNib's own rather
+    than Delta's: what the change touches (uses of the edited functions, docs
+    about that code, notes on it) and the repository's tree, marked where the
+    agent read, edited or is working. The sidebar holds only tasks.
+91. A file opened from a conversation lies over the right side at a width that
+    can be dragged. The conversation is not laid out again, and coming back
+    finds it where it was read to.
+92. The new-task page and the task share one column, type and right side: a
+    message stays where it was typed when it is sent (measured, under 1 px).
+93. Startup lines are kept back unless a repository fails to open.
+94. Notices about a checkout are one line under the title bar, with the rest
+    folded or on hover, instead of bordered cards.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The

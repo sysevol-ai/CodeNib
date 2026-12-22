@@ -200,6 +200,9 @@ def place(name, at):
     return f"window.__{name} = {words % at}"
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
+# A page in a small window has the docs and files put away; its button brings
+# them back over the page.
+around = "document.querySelector('.context-pane') || document.querySelector('[aria-label=\"Show the docs and files\"]').click()"
 print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
@@ -251,8 +254,16 @@ print(json.dumps([
     {"name": "2d-session", "click": ".cb-session", "wait": ".hist-conv .hist-turn", "settle": 600},
     {"name": "2e-close", "press": "Escape", "settle": 300},
     {"name": "3-doc-page", "local": {"kind": "page", "repo": repo, "page": "doc--docs-pricing"}, "reload": True,
-     "wait": ".doc-health", "settle": 1000},
-    {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner.is-warn", "settle": 800},
+     "wait": ".doc-health", "settle": 1000,
+     # Its words keep a column wide enough to read.
+     "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"},
+    {"name": "4-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
+    {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner >> text=not this clone", "settle": 800,
+     # One line, against the title bar and as wide as the page.
+     "expect": "(() => { const all = document.querySelectorAll('.checkout-banner'), b = all[0].getBoundingClientRect(),"
+               " p = all[0].parentElement.getBoundingClientRect(), t = document.querySelector('.toolbar').getBoundingClientRect();"
+               " return all.length === 1 && b.height < 36 && Math.abs(b.top - t.bottom) < 1 && Math.abs(b.left - p.left) < 1 && p.right - b.right < 18; })()"},
+    {"name": "5-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "5-new-worktree", "click": '[aria-label="New worktree"]', "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
     {"name": "6-close", "press": "Escape", "settle": 300},
     {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800},
@@ -260,6 +271,7 @@ print(json.dumps([
      "wait": 'section[aria-label="Usage log"] [data-state="checked"]', "settle": 400,
      "expect": "window.__USAGE__.enabled === true"},
     {"name": "8-close", "press": "Escape", "settle": 300},
+    {"name": "8b-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "8b-navigate", "click": ".rt-file >> text=README.md", "settle": 800,
      "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.')))"
                # The quiet rows are rows: their words shown, on one line.

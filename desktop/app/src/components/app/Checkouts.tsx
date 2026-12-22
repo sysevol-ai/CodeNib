@@ -2,8 +2,8 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import { BookOpen, Bot, FileText, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Bot, ChevronDown, GitBranch, Info, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -324,9 +324,67 @@ function CheckoutMenu({
   );
 }
 
-/** Above a file or a page shown for another checkout or a branch: what it
- *  changed, and whether its files can be read at all. */
-export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
+/** The line under the title bar, over a file or a page shown for another
+ *  checkout or a branch: one sentence, and what can be done about it. */
+function Strip({
+  icon,
+  children,
+  why,
+  actions,
+  more,
+  open: first = false,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  /** The whole story, when pointed at. */
+  why?: string;
+  actions?: React.ReactNode;
+  /** Kept folded under the line. */
+  more?: React.ReactNode;
+  open?: boolean;
+}) {
+  const [open, setOpen] = useState(first);
+  return (
+    <div className="checkout-banner" role="status">
+      <div className="cb-line">
+        {icon}
+        <span className="cb-text" title={why}>
+          {children}
+        </span>
+        <span className="cb-actions">
+          {actions}
+          {more && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-expanded={open}
+              aria-label={open ? "Less" : "More"}
+              title={open ? "Less" : "Its files and sessions"}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronDown className={open ? "is-open" : undefined} />
+            </Button>
+          )}
+        </span>
+      </div>
+      {more && open && <div className="cb-main">{more}</div>}
+    </div>
+  );
+}
+
+/** What a checkout or a branch changed, and whether its files can be read. */
+export function CheckoutBanner({
+  repo,
+  checkout,
+  page,
+  open,
+}: {
+  repo: string;
+  checkout: string;
+  page: string;
+  /** Asked for by name, it opens with its files and sessions. */
+  open?: boolean;
+}) {
   const { setNewWorktree } = useStore();
   const branch = branchOf(checkout);
   const { unread } = useShown(repo, checkout);
@@ -334,77 +392,93 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
     // "origin/x" becomes a local branch x that starts from it.
     const remote = /^(origin|upstream)\/(.+)$/.exec(branch);
     return (
-      <div className="checkout-banner" role="status">
-        <span>
-          Reading <strong>{branch}</strong> from git. Nothing is checked out, so its files are read-only.
-        </span>
-        <span className="cb-actions">
+      <Strip
+        icon={<GitBranch />}
+        why="It is read from git. Nothing is checked out, so its files are read-only."
+        actions={
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setNewWorktree({ repo, branch: remote?.[2] ?? branch, base: remote ? branch : undefined })}
           >
-            <Plus />
             Make a worktree
           </Button>
-        </span>
-      </div>
+        }
+      >
+        <strong>{branch}</strong> is read-only
+      </Strip>
     );
   }
-  return (
-    <>
-      {unread && (
-        <div className="checkout-banner is-warn" role="status">
-          <span>
-            This is a separate clone, whose files CodeNib cannot read from here. The files below are the Wiki's own; to
-            read this clone's, right-click it and choose Build the Wiki here.
-          </span>
-        </div>
-      )}
-      <ChangesBanner repo={repo} checkout={checkout} page={page} />
-    </>
-  );
+  return <ChangesBanner key={checkout} repo={repo} checkout={checkout} page={page} open={open} unread={unread} />;
 }
 
-function ChangesBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
+function ChangesBanner({
+  repo,
+  checkout,
+  page,
+  open,
+  unread,
+}: {
+  repo: string;
+  checkout: string;
+  page: string;
+  open?: boolean;
+  /** A separate clone, whose files are not at hand: the Wiki's are shown. */
+  unread: boolean;
+}) {
   const { checkouts, overlays, loadOverlay, go } = useStore();
   const c = checkouts[repo]?.find((x) => x.key === checkout);
   const state = overlays[checkout];
   const [fetching, setFetching] = useState(false);
   const label = c ? (c.task ? "This task's worktree" : checkoutLabel(c)) : checkout;
   const where = c?.alias ? ` on ${c.alias}` : "";
-  const goPage = (id: string) =>
-    go({ kind: "page", repo, page: id, checkout });
-  const actions = (
-    <span className="cb-actions">
-      <Button variant="ghost" size="sm" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
-        <TerminalSquare />
-        Terminal
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => void loadOverlay(repo, checkout)} aria-label="Check again">
-        <RefreshCw />
-      </Button>
-    </span>
+  const mine = unread ? "Showing the Wiki's files, not this clone's" : "";
+  const own = unread
+    ? "CodeNib cannot read this separate clone's files from here. To read them, right-click the clone and choose Build the Wiki here."
+    : "";
+  const terminal = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Open in Terminal"
+      title="Open in Terminal"
+      onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+    >
+      <TerminalSquare />
+    </Button>
+  );
+  const again = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Check again"
+      title="Check again"
+      onClick={() => void loadOverlay(repo, checkout)}
+    >
+      <RefreshCw />
+    </Button>
   );
   if (!state || state.status === "loading")
     return (
-      <div className="checkout-banner" role="status">
-        <LoaderCircle className="status-spin" />
-        <span>
-          Reading what <strong>{label}</strong>
-          {where} changed…
-        </span>
-      </div>
+      <Strip icon={unread ? <Info /> : <LoaderCircle className="status-spin" />} why={own || undefined}>
+        {mine || (
+          <>
+            Reading what <strong>{label}</strong>
+            {where} changed…
+          </>
+        )}
+      </Strip>
     );
   if (state.status === "need_fetch")
     return (
-      <div className="checkout-banner is-warn" role="status">
-        <span>
-          The Wiki was built from <code>{state.base.slice(0, 8)}</code>, which <strong>{label}</strong>
-          {where} has not fetched yet.
-        </span>
-        <span className="cb-actions">
+      <Strip
+        icon={<Info />}
+        why={[own, `${label}${where} has not fetched ${state.base.slice(0, 8)}, the commit the Wiki was built from.`]
+          .filter(Boolean)
+          .join(" ")}
+        actions={
           <Button
+            variant="ghost"
             size="sm"
             disabled={fetching}
             onClick={() => {
@@ -418,88 +492,84 @@ function ChangesBanner({ repo, checkout, page }: { repo: string; checkout: strin
           >
             {fetching ? "Fetching…" : "Fetch"}
           </Button>
-        </span>
-      </div>
+        }
+      >
+        {mine || (
+          <>
+            <strong>{label}</strong>
+            {where} is behind the Wiki
+          </>
+        )}
+      </Strip>
     );
   if (state.status === "error")
     return (
-      <div className="checkout-banner is-warn" role="status">
-        <span>
-          Could not compare <strong>{label}</strong> with the Wiki: {state.error}
-        </span>
-        {actions}
-      </div>
+      <Strip icon={<Info />} why={[own, state.error].filter(Boolean).join(" ")} actions={again}>
+        Could not compare <strong>{label}</strong> with the Wiki: {state.error}
+      </Strip>
     );
   const { overlay, files, truncated } = state;
   const docs = overlay.pages.filter((p) => isDocPage(p.id));
-  const here = docs.some((p) => p.id === page);
-  if (files === 0)
-    return (
-      <div className="checkout-banner" role="status">
-        <div className="cb-main">
-          <span>
-            <strong>{label}</strong>
-            {where} has no changes against the Wiki.
-          </span>
-          <CheckoutSessions repo={repo} checkout={checkout} files={[]} />
-        </div>
-        {actions}
-      </div>
-    );
   return (
-    <div className="checkout-banner" role="status">
-      <div className="cb-main">
-        <span>
+    <Strip
+      icon={unread ? <Info /> : <GitBranch />}
+      why={[own, truncated ? "The change is too large to place line by line; it is matched by file." : ""]
+        .filter(Boolean)
+        .join(" ") || undefined}
+      open={open}
+      actions={
+        <>
+          {terminal}
+          {again}
+        </>
+      }
+      more={
+        files > 0 || !unread ? (
+          <>
+            {overlay.files.length > 0 && (
+              <ul className="cb-files">
+                {overlay.files.slice(0, 40).map((f) => (
+                  <li key={f} className="mono">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
+          </>
+        ) : undefined
+      }
+    >
+      {mine ? (
+        `${mine} · `
+      ) : (
+        <>
           <strong>{label}</strong>
-          {where} changed {files} {files === 1 ? "file" : "files"}
-          {docs.length > 0 ? (
-            <>
-              {" "}
-              that {docs.length === 1 ? "one document describes" : `${docs.length} documents describe`}
-              {here ? ", this one included" : ""}:
-            </>
-          ) : (
-            "."
-          )}
-          {truncated && " (too large to place line by line; matched by file)"}
-        </span>
-        {docs.length > 0 && (
-          <span className="cb-pages">
-            {docs.slice(0, 8).map((p) => (
+          {where} ·{" "}
+        </>
+      )}
+      {files === 0 ? "no changes" : `${files} ${files === 1 ? "file" : "files"} changed`}
+      {docs.length > 0 && (
+        <span className="cb-pages">
+          {" · in "}
+          {docs.slice(0, 4).map((p, i) => (
+            <Fragment key={p.id}>
+              {i > 0 && ", "}
               <button
-                key={p.id}
                 type="button"
                 className="cb-chip"
-                data-doc="yes"
                 data-here={p.id === page ? "yes" : undefined}
-                onClick={() => goPage(p.id)}
+                onClick={() => go({ kind: "page", repo, page: p.id, checkout })}
                 title={`Links to ${p.files.join(", ")}`}
               >
-                <FileText />
                 {p.title}
               </button>
-            ))}
-            {docs.length > 8 && <span className="cb-more">+{docs.length - 8}</span>}
-          </span>
-        )}
-        {overlay.files.length > 0 && (
-          <details className="cb-unplaced">
-            <summary>
-              {overlay.files.length === 1 ? "The changed file" : `The ${overlay.files.length} changed files`}
-            </summary>
-            <ul>
-              {overlay.files.slice(0, 40).map((f) => (
-                <li key={f} className="mono">
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
-      </div>
-      {actions}
-    </div>
+            </Fragment>
+          ))}
+          {docs.length > 4 && ` and ${docs.length - 4} more`}
+        </span>
+      )}
+    </Strip>
   );
 }
 

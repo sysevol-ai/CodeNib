@@ -1373,8 +1373,6 @@ button.sb-service:hover {
 
 .hist-warn {
   color: var(--ink-2);
-  padding-left: 10px;
-  border-left: 2px solid var(--area-5);
 }
 
 .hist-dialog {
@@ -1567,94 +1565,76 @@ button.sb-service:hover {
   opacity: 0.6;
 }
 
+/* One line under the title bar, as wide as the page and part of it. */
 .checkout-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 12px 24px 0;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--area-5);
-  border-radius: 6px;
-  background: var(--well);
+  flex: none;
+  border-bottom: 1px solid var(--line-soft);
   font-size: 13px;
   line-height: 20px;
   color: var(--ink-2);
 }
 
-.checkout-banner.is-warn {
-  border-left-color: var(--area-3);
+.cb-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px 0 16px;
 }
 
-.checkout-banner > svg {
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
+.cb-line > svg {
+  width: 14px;
+  height: 14px;
   flex: none;
+  color: var(--muted-ink);
+}
+
+.cb-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .checkout-banner strong {
   color: var(--ink);
-  font-weight: 600;
-}
-
-.cb-main {
-  min-width: 0;
-  flex: 1;
+  font-weight: 500;
 }
 
 .cb-actions {
-  margin-left: auto;
   display: inline-flex;
+  align-items: center;
   gap: 2px;
   flex: none;
 }
 
-.cb-pages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+.cb-actions svg.is-open {
+  transform: rotate(180deg);
+}
+
+.cb-main {
+  padding: 0 16px 8px 38px;
 }
 
 .cb-chip {
-  font-size: 13px;
-  line-height: 18px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--sheet);
   color: var(--ink);
 }
 
 .cb-chip:hover {
-  border-color: var(--area-5);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .cb-chip[data-here="yes"] {
-  border-color: var(--area-5);
-  color: var(--area-5);
+  color: var(--nib);
 }
 
-.cb-more {
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-.cb-unplaced {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-.cb-unplaced summary {
-  cursor: pointer;
-}
-
-.cb-unplaced ul {
-  margin: 4px 0 0;
+.cb-files {
+  margin: 0;
   max-height: 140px;
   overflow: auto;
+  color: var(--ink-2);
 }
 
 .block.is-changed {
@@ -2122,11 +2102,8 @@ button.sb-service:hover {
 
 .doc-health {
   margin: 12px 0 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--area-3);
-  border-radius: 6px;
-  background: var(--well);
+  padding: 10px 0;
+  border-block: 1px solid var(--line-soft);
 }
 
 .doc-health h2 {
@@ -2155,6 +2132,7 @@ button.sb-service:hover {
 
 .doc-health li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   font-size: 13px;
@@ -2162,7 +2140,7 @@ button.sb-service:hover {
 }
 
 .dh-what {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -2182,10 +2160,6 @@ button.sb-service:hover {
 }
 
 /* A design's unbuilt parts: work to do, not breakage. */
-.doc-health.design-plan {
-  border-left-color: var(--area-2);
-}
-
 .doc-health.design-plan h2 svg {
   color: var(--area-2);
 }
@@ -3385,11 +3359,11 @@ code.md-file:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 8px 24px 0;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--sheet);
+  flex: none;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-soft);
   font: inherit;
   font-size: 13px;
   line-height: 20px;

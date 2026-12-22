@@ -68,7 +68,8 @@ Alternatively, clear the flag on the download before copying the app:
 
 ## Checkouts and worktrees
 
-Under each repository the sidebar lists its checkouts:
+**Docs and files**, on the right of the window (⌥⌘B), lists a repository's
+checkouts above its docs and code:
 
 - **Wiki source**: the checkout the Wiki is built on, marked *Wiki*.
 - **Worktrees**: every worktree `git worktree list` knows, including ones
@@ -82,12 +83,12 @@ and `https://github.com/a/b` are the same repository), or, without one, by
 its first commit. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
 
-Choose a checkout to read the Wiki as it applies to that checkout. A banner
-says which files it changed since it branched from the Wiki's commit and which
-pages explain that code; paragraphs and sources citing a changed line are
+Choose a checkout to read the Wiki as it applies to that checkout. A line under
+the title bar says how many files it changed since it branched from the Wiki's
+commit and which pages explain that code; paragraphs and sources citing a changed line are
 marked, and so are the areas on the Map. A file the Wiki's branch also changed
 since then is matched by file, not by line, since its line numbers moved. When
-a clone lacks the Wiki's commit, the banner offers to fetch it.
+a clone lacks the Wiki's commit, the line offers to fetch it.
 
 **New worktree** (the + beside *Checkouts*) makes one on a new or existing
 branch in `~/CodeNib/worktrees/<owner>/<repo>/<branch>`. Right-click a
@@ -131,8 +132,14 @@ sidebar lists the repository's tasks, those that work or wait for you first.
 
 What you open from a conversation appears on its right. A path the agent names
 (`shop/pricing.py:17`) opens there at that line, a changed file with its diff,
-and **Open the file** to edit it in the task's own worktree. The conversation
-keeps its place next to the sidebar; closing the file goes back to it.
+and **Open the file** to edit it in the task's own worktree. The file lies over
+the right side of the window: the conversation keeps its width and its place,
+and you can drag the file's edge.
+
+Beside a conversation, CodeNib shows what its change touches: the files it
+changed, the code elsewhere that uses the functions it edited, the docs about
+that code, and your notes on it. In the files below, a mark shows what the
+agent has read or changed, and where it is now.
 
 Write again at any time. Claude Code reads a message sent while it works at its
 next step, and until then you can take it back; Codex, a slash command and an
@@ -159,6 +166,7 @@ their lines while you read on, and go to the agent together.
 | ⌘L | Write to the agent; Esc goes back to reading |
 | ⌘↩ | Send to a new fork |
 | ⌥⌘\ | Show or hide the task beside a file |
+| ⌥⌘B | Show or hide the docs and files |
 
 ⌘/ lists the rest.
 

@@ -160,14 +160,6 @@
   min-height: 0;
 }
 
-.file-pane .checkout-banner,
-.file-pane .task-line {
-  flex: none;
-  margin: 0;
-  border-radius: 0;
-  border-width: 0 0 1px;
-}
-
 .file-wait {
   padding: 24px;
   color: var(--muted-ink);

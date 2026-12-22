@@ -142,6 +142,7 @@ function PageScreen({
       repo={repo}
       checkout={checkout}
       page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
+      open={!!shown}
     />
   ) : null;
   const working = other?.task && !itsTask ? <TaskLine repo={repo} taskId={other.task} /> : null;
@@ -449,7 +450,7 @@ function Shell() {
   // The docs and files stand on the right while there is room left to read in.
   const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files";
   const room = useWindowWidth() - (sidebarShown ? sidebar.width : 0) - (besideTask ? agentWidth() : 0) - 300;
-  const fits = view.kind === "task" || (!over && room >= (view.kind === "start" ? 600 : 420));
+  const fits = view.kind === "task" || (!over && room >= (view.kind === "files" ? 420 : 600));
   contextFits(fits);
   const context = useContextPane(fits);
 
