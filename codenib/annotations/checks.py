@@ -66,14 +66,15 @@ def _has_python_tests(root: Path, depth: int = 4) -> bool:
     return False
 
 
-def _python(repo: Path) -> str:
-    """The checkout's own interpreter when it has a virtual environment,
+def _python(*checkouts: Path) -> str:
+    """The interpreter of the first checkout that has a virtual environment,
     otherwise the first Python on PATH that is not CodeNib.app's own."""
 
-    for folder in (".venv", "venv"):
-        candidate = repo / folder / "bin" / "python"
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
+    for checkout in checkouts:
+        for folder in (".venv", "venv"):
+            candidate = checkout / folder / "bin" / "python"
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
     search = person_path()
     return (
         shutil.which("python3", path=search)
@@ -253,7 +254,7 @@ def detect(
     if (worktree / "go.mod").is_file():
         return ["go", "test", "./..."], {"GOFLAGS": "-count=1"}, "go test ./..."
     if _has_python_tests(worktree):
-        python = _python(repo)
+        python = _python(worktree, repo)
         program = [python]
         if not _in_virtualenv(python) and not _has_pytest(python):
             # A new checkout often has no environment yet: uv can make one.

@@ -8,13 +8,22 @@ annotations and their context, so nothing depends on the agent choosing to
 call a tool. The agent returns its results as structured output checked
 against a JSON schema.
 
-Claude Code runs in restricted mode: no MCP servers and no settings of the
-person's own. A question gets Read, Grep and Glob. A change adds Edit, Write
-and the shell, and runs in a worktree of its own in Claude Code's ``auto``
-permission mode: it can run the tests and other commands, as in a terminal,
-while Claude Code's own checks refuse what is risky, since nobody is there to
-approve a prompt. ``CODENIB_TASK_SHELL=0`` takes the shell away again (with
-``acceptEdits``); ``CODENIB_TASK_PERMISSION_MODE`` picks another mode.
+On the person's own machine Claude Code runs as it does in their terminal:
+with their settings, the repository's ``CLAUDE.md``, skills and MCP servers.
+A repository's settings can run commands, so they count only where the person
+has told Claude Code itself that they trust the folder; elsewhere the agent is
+given the text of ``CLAUDE.md`` alone. Without them the same agent works to other rules than the person's, or cannot
+reach the model at all when an endpoint or a proxy is in their settings. For
+the hosted Wiki, which runs what strangers ask, it runs in restricted mode
+with none of that (``ClaudeCode.trusted``).
+
+A question may read, search, and run commands that only read (``git log``). A
+change adds Edit, Write and every command, and runs in a worktree of its own
+in Claude Code's ``auto`` permission mode: it can run the tests and other
+commands, as in a terminal, while Claude Code's own checks refuse what is
+risky, since nobody is there to approve a prompt. ``CODENIB_TASK_SHELL=0``
+takes the shell away again (with ``acceptEdits``);
+``CODENIB_TASK_PERMISSION_MODE`` picks another mode.
 
 The agent gets the project's own Python and the person's proxy settings (see
 ``person_env``). When the connection to the model stays down past the agent's
@@ -61,6 +70,25 @@ EDIT_TOOLS = "Read,Grep,Glob,Edit,Write"
 #: subagents and keep a to-do list, as in the person's own Claude Code.
 CODE_TOOLS = (
     EDIT_TOOLS + ",Bash,Agent,Task,TaskCreate,TaskUpdate,TaskList,TaskGet,TodoWrite"
+)
+#: What else Claude Code has in the person's own terminal. Left out are the
+#: tools for a session somebody sits at: schedules, notices, more worktrees.
+OWN_TOOLS = ",WebFetch,WebSearch,Skill,NotebookEdit,ToolSearch,TaskStop"
+#: A question's, on the person's own machine: Claude Code itself lets through
+#: only the commands that read, in the ``default`` permission mode.
+ASK_TOOLS = READ_TOOLS + ",Bash,Agent,Task,WebFetch,WebSearch,Skill,ToolSearch"
+#: Claude Code lets a plain ``git log`` through by itself, but not a search of
+#: the history (``-S``, ``-L``). The denied form is the one that writes a file.
+_READ_HISTORY = (
+    "--allowedTools",
+    "Bash(git log *)",
+    "--disallowedTools",
+    "Bash(git log *--ou*)",
+)
+_ONLY_READ = (
+    "In this turn, commands that only read run (git log, git show, git blame, "
+    "grep, ls); any other is denied. If one is denied, use a simpler one that "
+    "only reads."
 )
 #: The error of a run the person stopped.
 STOPPED = "stopped by you"
@@ -260,6 +288,8 @@ class AgentRun:
     #: Structured results before the last one: a message that came as the
     #: agent finished is answered in a further turn of the same run.
     earlier: List[Dict[str, Any]] = field(default_factory=list)
+    #: The same for a run asked for words, not a structured result.
+    earlier_text: List[str] = field(default_factory=list)
 
 
 def answer_of(run: AgentRun) -> str:
@@ -372,6 +402,8 @@ def parse_claude_stream(stdout: str) -> AgentRun:
         last.usage = add_usage(last.usage, {**run.usage, "cost_usd": 0.0})
         if run.structured and not run.error:
             last.earlier.append(run.structured)
+        elif run.text.strip() and not run.error:
+            last.earlier_text.append(run.text.strip())
     return last
 
 
@@ -677,6 +709,7 @@ class _ProcessAgent:
     ) -> AgentRun:
         usage: Dict[str, Any] = {}
         earlier: List[Dict[str, Any]] = []
+        earlier_text: List[str] = []
         for delay in (*RECONNECT_DELAYS, None):
             run = self._run_once(
                 prompt,
@@ -693,6 +726,8 @@ class _ProcessAgent:
             run.usage = usage
             earlier += run.earlier
             run.earlier = earlier
+            earlier_text += run.earlier_text
+            run.earlier_text = earlier_text
             if not run.lost or delay is None:
                 return run
             if on_event is not None:
@@ -798,7 +833,7 @@ class _ProcessAgent:
 
 
 class ClaudeCode(_ProcessAgent):
-    """``claude -p`` in restricted mode, streaming, with structured output.
+    """``claude -p``, streaming, with structured output when asked for it.
 
     A question saves no session. A change starts a saved session whose id is
     kept on the task, and a follow-up message resumes it.
@@ -825,6 +860,23 @@ class ClaudeCode(_ProcessAgent):
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
         self.change_timeout = change_timeout
+        #: It works for the person whose machine this is: their settings and
+        #: the repository's apply. The runner says so; a hosted Wiki never does.
+        self.trusted = False
+        #: The person trusts this repository in Claude Code, so its settings
+        #: (hooks, MCP servers, skills) apply too.
+        self.project = False
+        #: Its ``CLAUDE.md``, for a repository they have not trusted there.
+        self.notes = ""
+
+    def _tools(self, edit: bool) -> str:
+        if edit:
+            tools = CODE_TOOLS if task_shell() else EDIT_TOOLS
+        elif self.trusted and task_shell():
+            return ASK_TOOLS
+        else:
+            tools = READ_TOOLS
+        return tools + OWN_TOOLS if self.trusted else tools
 
     def _talks(self, prompt: str, edit: bool, session: Optional[str]) -> bool:
         # A change on the person's own machine. A turn that only plans, and a
@@ -840,16 +892,23 @@ class ClaudeCode(_ProcessAgent):
             # Plan first: this turn may only read; the plan is its answer.
             edit = False
             system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
+        if self.trusted and not edit:
+            system = f"{system}\n\n{_ONLY_READ}".strip()
+        if self.trusted and self.notes and not self.project:
+            system = f"{system}\n\n{self.notes}".strip()
         # stream-json needs --verbose with -p; the final ``result`` record
         # still carries ``structured_output`` when --json-schema is given.
         argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
         if schema:
             argv += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
+        argv += (
+            ["--setting-sources", "user,project,local" if self.project else "user"]
+            if self.trusted
+            else ["--restricted", "--strict-mcp-config"]
+        )
         argv += [
-            "--restricted",
             "--tools",
-            (CODE_TOOLS if task_shell() else EDIT_TOOLS) if edit else READ_TOOLS,
-            "--strict-mcp-config",
+            self._tools(edit),
             "--permission-prompts",
             "none",
             "--append-system-prompt",
@@ -860,6 +919,8 @@ class ClaudeCode(_ProcessAgent):
             settings = work_hooks_settings()
             if settings:
                 argv += ["--settings", settings]
+        elif self.trusted:
+            argv += ["--permission-mode", "default", *_READ_HISTORY]
         if self.model:
             argv += ["--model", self.model]
         if self.effort:
@@ -867,6 +928,53 @@ class ClaudeCode(_ProcessAgent):
         if self.max_budget_usd:
             argv += ["--max-budget-usd", str(self.max_budget_usd)]
         return argv
+
+
+def trusted_folder(folder: Path) -> bool:
+    """Whether the person has accepted Claude Code's "do you trust this
+    folder?" for this folder or one it is in."""
+
+    home = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    config = (Path(home) if home else Path.home()) / ".claude.json"
+    try:
+        projects = json.loads(config.read_text(encoding="utf-8")).get("projects")
+    except (OSError, ValueError, AttributeError):
+        return False
+    if not isinstance(projects, dict):
+        return False
+    for path in {folder.absolute(), Path(os.path.realpath(folder))}:
+        for each in (path, *path.parents):
+            known = projects.get(str(each))
+            if isinstance(known, dict) and known.get("hasTrustDialogAccepted"):
+                return True
+    return False
+
+
+def _project_notes(folder: Path) -> str:
+    parts = []
+    for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"):
+        path = folder / name
+        try:
+            if not Path(os.path.realpath(path)).is_relative_to(
+                os.path.realpath(folder)
+            ):
+                continue  # a link out of the repository is not its notes
+            text = path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if text:
+            parts.append(f"# {name} of this repository\n\n{text[:40_000]}")
+    return "\n\n".join(parts)
+
+
+def work_for(agent: Any, checkout: Path) -> None:
+    """Let an agent run as it does in the terminal of the person whose
+    ``checkout`` this is. Never for a hosted Wiki's tasks."""
+
+    if isinstance(agent, ClaudeCode):
+        agent.trusted = True
+        agent.project = trusted_folder(checkout)
+        agent.notes = "" if agent.project else _project_notes(checkout)
 
 
 class CommandAgent(_ProcessAgent):

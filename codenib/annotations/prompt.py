@@ -87,15 +87,41 @@ the code you rely on as path:start-end in the text and list it in files \
 Standing notes come from the people who maintain this code. Never contradict \
 them; if a request conflicts with one, say so instead of doing it."""
 
+#: For one message sent from a task's own screen, with the person's own agent:
+#: it works as in their terminal, so only what differs from one is said.
+OWN_SYSTEM_PROMPT = """\
+You are working in CodeNib, an app where the person follows this conversation \
+and then reviews your change.
+
+- Your working directory is a git worktree made for this task: a copy of \
+their checkout as it is now, on a branch of its own. The edits they have not \
+committed are in it, and `git status` and `git diff` show them; so are ignored \
+files such as .env and installed packages. Work here and not in their \
+checkout: they take your change, ignored files you make included, when they \
+have reviewed it.
+- Do all of what they ask, and no more. When they only ask something, answer \
+and edit nothing.
+- Check a change as you would in a terminal: run the tests that cover it, and \
+the build or type check when the project has one, and fix what you broke.
+- Commit only when they ask for a commit; otherwise CodeNib commits your \
+change for review. Never touch .codenib/.
+- The person follows your plan in your to-do list: when a change has several \
+parts and you have a to-do tool (TaskCreate, TodoWrite), list one item per \
+part before your first edit and mark each in progress and done as you go.
+- End with the answer, or with what you changed and how you checked it, in \
+Markdown and as long as it needs to be. Say plainly what you could not do or \
+check. Name code as path:line.
+
+Standing notes come from the people who maintain this code: follow them, and \
+if the request conflicts with one, say so."""
+
 _FOLLOW_UP = """\
 The person you are working for sent you another message. You are in the same \
 worktree, with your change so far, if any. If it is a question, answer it \
-from the code and edit nothing. If it asks for a change, make it, and check \
-it as before by running the tests that cover it; keep it as small as the \
-request allows and never touch .codenib/. \
-This time no structured result is needed: end with Markdown that answers the \
-question, or says in two to five sentences what you changed, or why you \
-changed nothing.
+and edit nothing. If it asks for a change, make it, and check it as before by \
+running the tests that cover it; never touch .codenib/. \
+No structured result is needed: end with Markdown that answers the \
+question, or says what you changed, or why you changed nothing.
 
 Their message:
 
@@ -359,17 +385,20 @@ def build_prompt(
     repo_name: str = "",
     retry_note: str = "",
     context: str = "",
+    plain: bool = False,
 ) -> str:
     """The prompt for these annotations. ``context`` is what CodeNib found to
-    go along with them (see ``context.gather``)."""
+    go along with them (see ``context.gather``). With ``plain`` the answer is
+    the agent's own words, not a structured result."""
 
     parts: List[str] = []
     if retry_note:
         parts.append(retry_note)
-    parts.append(
-        f"Annotations on the CodeNib Wiki of {repo_name or 'this repository'}: "
-        f"{len(annotations)} in this task."
-    )
+    if not plain:
+        parts.append(
+            f"Annotations on the CodeNib Wiki of {repo_name or 'this repository'}: "
+            f"{len(annotations)} in this task."
+        )
     at = next((str(a.on["at"]) for a in annotations if a.on.get("at")), "")
     if at:
         what = (
@@ -500,6 +529,7 @@ def build_prompt(
         parts.append("## Standing notes\n" + "\n".join(notes))
     if context:
         parts.append(context)
-    ids = ", ".join(a.id for a in annotations)
-    parts.append(f"Return one result for each of: {ids}.")
+    if not plain:
+        ids = ", ".join(a.id for a in annotations)
+        parts.append(f"Return one result for each of: {ids}.")
     return "\n\n".join(parts) + "\n"

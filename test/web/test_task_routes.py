@@ -352,7 +352,7 @@ def test_follow_ups_go_only_where_they_can(client: TestClient) -> None:
 
 def test_accept_can_merge_the_branch(client: TestClient, repo: Path) -> None:
     done = _run(client)
-    (repo / "README.md").write_text("# dirty\n")
+    (repo / "calc.py").write_text("mine\n")
 
     dirty = client.post(
         f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
@@ -360,7 +360,7 @@ def test_accept_can_merge_the_branch(client: TestClient, repo: Path) -> None:
 
     assert dirty.status_code == 409
     assert "uncommitted changes" in dirty.json()["detail"]
-    _git(repo, "checkout", "--", "README.md")
+    _git(repo, "checkout", "--", "calc.py")
     merged = client.post(
         f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
     )

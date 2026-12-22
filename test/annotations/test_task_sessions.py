@@ -80,7 +80,7 @@ FAKE_CLAUDE = textwrap.dedent("""
     structured = {"results": [{"annotation": i, "answer": "Made add add."}
                               for i in ids]}
     result = {"type": "result", "subtype": "success", "is_error": False,
-              "result": "Added a check." if resume else "",
+              "result": "Added a check." if resume else "Made add add.",
               "usage": {"input_tokens": 10, "output_tokens": 2},
               "total_cost_usd": 0.01, "num_turns": 2, "duration_ms": 5}
     if "--json-schema" in argv:
@@ -181,7 +181,7 @@ def test_claude_streams_events_and_keeps_its_session(git_repo: Path, claude) -> 
     (call,) = claude.calls()
     argv = call["argv"]
     assert argv[:4] == ["-p", "--output-format", "stream-json", "--verbose"]
-    assert "--json-schema" in argv and "--restricted" in argv
+    assert "--json-schema" in argv and "--restricted" not in argv
     assert "--no-session-persistence" not in argv
     assert done.session == argv[argv.index("--session-id") + 1]
     assert call["cwd"] == done.worktree
@@ -375,8 +375,8 @@ def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
     assert _worktrees(git_repo) == 1
     prompt = _calls()[-1]["prompt"]
     assert "Their message:\nHow does add work?" in prompt
-    # The worktree starts from the commit; the edit they see is told instead.
-    assert "+    return b - a" in prompt
+    # The worktree starts from their files as they are, so nothing is told.
+    assert "+    return b - a" not in prompt
 
     # A question on it goes on in the same session and leaves nothing either.
     start_follow_up(git_repo, task.id, "How does add work with strings?")

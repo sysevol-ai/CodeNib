@@ -35,7 +35,7 @@ CLAUDE = textwrap.dedent("""
     emit({"type": "system", "subtype": "init"})
     done = {"type": "result", "subtype": "success", "result": "ok",
             "usage": {"input_tokens": 10, "output_tokens": 1}}
-    if '"parts"' in argv[argv.index("--json-schema") + 1]:
+    if "--json-schema" in argv and '"parts"' in argv[argv.index("--json-schema") + 1]:
         part = lambda n: {"title": n, "task": "Write " + n + ".txt", "files": [n + ".txt"],
                           "symbols": [], "after": []}
         emit({**done, "structured_output": {"summary": "Two files.",

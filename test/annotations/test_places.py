@@ -157,7 +157,9 @@ def test_a_change_starts_from_the_worktree_and_goes_back_to_it(
     task = dispatch(git_repo, [change.id])
     done = run_task(git_repo, task.id, agent=fake_agent, page_lookup=lambda _: None)
     assert done.status == "needs_review", done.error
-    assert done.base == _git(other, "rev-parse", "HEAD").strip()
+    # It starts from the worktree's files, on top of the worktree's commit.
+    head = _git(other, "rev-parse", "HEAD").strip()
+    assert head in (done.base, _git(other, "rev-parse", f"{done.base}^").strip())
     accept(git_repo, task.id)
     assert "a + b" in (other / "calc.py").read_text()
     assert "a - b" in (git_repo / "calc.py").read_text()

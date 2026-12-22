@@ -1050,7 +1050,7 @@ async def get_task_patch(repo_id: str, task_id: str, request: Request) -> Respon
         raise HTTPException(status_code=404, detail="This task changed no code")
     name = re.sub(r"[^A-Za-z0-9_.-]", "-", space.repo_id)[:60]
     return Response(
-        patch,
+        patch.encode("utf-8", "surrogateescape"),
         media_type="text/x-diff; charset=utf-8",
         headers={
             "Content-Disposition": (

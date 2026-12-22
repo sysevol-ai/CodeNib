@@ -42,10 +42,11 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from . import context
+from . import context, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -54,6 +55,7 @@ from .agents import (
     add_usage,
     answer_of,
     stop_agent,
+    work_for,
 )
 from .checks import run_checks, test_hint
 from .commands import is_command
@@ -64,6 +66,7 @@ from .live_input import talk_in
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
+    OWN_SYSTEM_PROMPT,
     RESULT_SCHEMA,
     SYSTEM_PROMPT,
     PageLookup,
@@ -94,6 +97,7 @@ _GITHUB = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
 _SHA = re.compile(r"\A[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _PULL_URL = re.compile(r"https?://[^\s'\"]+/pull/\d+")
 _IDENTITY = ("-c", "user.name=CodeNib", "-c", "user.email=codenib@localhost")
+_NO_HOOKS = ("-c", "core.hooksPath=/dev/null")
 _NETWORK_TIMEOUT_SECONDS = 180
 _QUIET = {"GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true", "GH_PROMPT_DISABLED": "1"}
 
@@ -104,9 +108,10 @@ def _unborn(repo: Path) -> bool:
     return _git_run(repo, "rev-parse", "-q", "--verify", "HEAD").returncode != 0
 
 
-def _snapshot_tree(repo: Path) -> str:
+def _snapshot_tree(repo: Path, leave: Sequence[str] = ()) -> str:
     """The tree of the checkout's files as they are now, tracked or not
-    (ignored files and ``.codenib/`` left out), without touching its index."""
+    (ignored files, ``.codenib/`` and those in ``leave`` left out), without
+    touching its index."""
 
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, **_QUIET, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
@@ -124,7 +129,7 @@ def _snapshot_tree(repo: Path) -> str:
                 raise AnnotationError(done.stderr.strip() or f"git {args[0]} failed")
             return done.stdout
 
-        run("add", "-A", "--", ".", _EXCLUDE)
+        run("add", "-A", "--", ".", _EXCLUDE, *workspace.excluded(leave))
         return run("write-tree").strip()
 
 
@@ -233,49 +238,105 @@ def _finish_in(repo: Path, task: Task, state: Optional[Path]) -> Path:
 
 
 def _task_base(repo: Path, task_id: str) -> str:
-    """The commit a change starts from: HEAD, or, in a repository with no
-    commits yet (a design written before its code), a commit of its files as
-    they are, which no branch points to and which leaves HEAD and the index
-    alone."""
+    """The commit a change starts from: HEAD, or, when the checkout's files
+    are not those of a commit (edits not committed, no commits yet), a commit
+    of the files as they are, which no branch points to and which leaves HEAD
+    and the index alone."""
 
+    parent: Tuple[str, ...] = ()
+    leave: List[str] = []
     if not _unborn(repo):
-        return _git(repo, "rev-parse", "HEAD").strip()
+        head = _git(repo, "rev-parse", "HEAD").strip()
+        if not _git(repo, "status", "--porcelain", "--", ".", _EXCLUDE).strip():
+            return head
+        parent = ("-p", head)
+        leave = workspace.large_untracked(repo)
     identity: Tuple[str, ...] = ()
     if not _git(repo, "config", "--get", "user.email", check=False).strip():
         identity = _IDENTITY
-    tree = _snapshot_tree(repo)
-    message = f"Files as they were before CodeNib task {task_id}"
-    return _git(repo, *identity, "commit-tree", "-m", message, tree).strip()
+    tree = _snapshot_tree(repo, leave)
+    if parent and tree == _tree_of(repo, parent[1]):
+        return parent[1]
+    message = f"{workspace.SNAPSHOT} {task_id}"
+    return _git(repo, *identity, "commit-tree", *parent, "-m", message, tree).strip()
+
+
+def _tree_of(repo: Path, commit: str) -> str:
+    return _git(repo, "rev-parse", f"{commit}^{{tree}}", check=False).strip()
+
+
+def _snapshot_parent(repo: Path, base: str) -> str:
+    """The commit a snapshot was made on top of; "" for any other commit."""
+
+    said = _git(repo, "log", "-1", "--format=%P%n%s", base, check=False).split("\n")
+    if len(said) > 1 and said[1].startswith(workspace.SNAPSHOT):
+        return said[0].strip()
+    return ""
 
 
 class FinishConflict(AnnotationError):
     """The change could not be merged or pushed; nothing was changed."""
 
 
+#: A person's git settings that would change what CodeNib reads from git.
+_PLAIN = (
+    "-c",
+    "color.ui=false",
+    "-c",
+    "core.quotePath=false",
+    "-c",
+    "diff.noprefix=false",
+    "-c",
+    "diff.mnemonicPrefix=false",
+)
+
+
+def _git_argv(repo: Path, args: Sequence[str]) -> List[str]:
+    if args and args[0] == "diff":
+        args = ("diff", "--no-ext-diff", "--no-textconv", *args[1:])
+    return ["git", "-C", str(repo), *_PLAIN, *args]
+
+
+def _text(data: Optional[bytes]) -> str:
+    """Git's output as it is: line ends kept, and bytes that are not UTF-8
+    kept as surrogates, so a patch written back is the patch git made."""
+
+    return (data or b"").decode("utf-8", "surrogateescape")
+
+
+def shown(text: str) -> str:
+    """Text of git's for people and JSON: bytes that are not UTF-8 marked."""
+
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def read_patch(path: Path) -> str:
+    return _text(path.read_bytes())
+
+
+def write_patch(path: Path, patch: str) -> None:
+    path.write_bytes(patch.encode("utf-8", "surrogateescape"))
+
+
 def _git(repo: Path, *args: str, check: bool = True) -> str:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    completed = subprocess.run(_git_argv(repo, args), capture_output=True, check=False)
     if check and completed.returncode != 0:
         raise AnnotationError(
-            completed.stderr.strip() or f"git {args[0]} exited {completed.returncode}"
+            completed.stderr.decode("utf-8", "replace").strip()
+            or f"git {args[0]} exited {completed.returncode}"
         )
-    return completed.stdout
+    return _text(completed.stdout)
 
 
 def _git_run(
     repo: Path, *args: str, timeout: Optional[float] = None
-) -> subprocess.CompletedProcess:
+) -> "subprocess.CompletedProcess[str]":
     """Run git where nobody can answer a prompt; the caller reads the result."""
 
     try:
-        return subprocess.run(
-            ["git", "-C", str(repo), *args],
+        done = subprocess.run(
+            _git_argv(repo, args),
             capture_output=True,
-            text=True,
             check=False,
             stdin=subprocess.DEVNULL,
             env={**os.environ, **_QUIET},
@@ -285,6 +346,12 @@ def _git_run(
         raise FinishConflict(
             f"git {args[0]} took longer than {int(timeout or 0)} s"
         ) from exc
+    return subprocess.CompletedProcess(
+        done.args,
+        done.returncode,
+        done.stdout.decode("utf-8", "replace"),
+        done.stderr.decode("utf-8", "replace"),
+    )
 
 
 def _last_line(completed: subprocess.CompletedProcess) -> str:
@@ -386,10 +453,12 @@ def _edited_since(worktree: Path, tree: str) -> bool:
 def _has_changes(worktree: Path, base: str) -> bool:
     if not worktree.is_dir():
         return False
-    if _git(worktree, "status", "--porcelain", check=False).strip():
-        return True
     head = _git(worktree, "rev-parse", "HEAD", check=False).strip()
-    return bool(base) and bool(head) and head != base
+    if base and head and head not in (base, _snapshot_parent(worktree, base)):
+        return True
+    if not base or head == base:
+        return bool(_git(worktree, "status", "--porcelain", check=False).strip())
+    return _edited_since(worktree, _tree_of(worktree, base))
 
 
 # --- Dispatch and the run ------------------------------------------------------
@@ -649,18 +718,83 @@ def _diff(worktree: Path, base: str) -> Dict[str, Any]:
     if not patch.strip():
         return {}
     files = []
-    for line in _git(
-        worktree, "diff", "--cached", "--numstat", base, "--", ".", _EXCLUDE
-    ).splitlines():
-        added, deleted, path = (line.split("\t", 2) + ["", "", ""])[:3]
+    stat = _git(
+        worktree, "diff", "--cached", "--numstat", "-z", base, "--", ".", _EXCLUDE
+    )
+    fields = iter(stat.split("\0"))
+    for field in fields:
+        if not field:
+            continue
+        added, deleted, path = (field.split("\t", 2) + ["", "", ""])[:3]
+        if not path:  # a rename: its old and new names come next
+            next(fields, "")
+            path = next(fields, "")
         files.append(
             {
-                "path": path,
+                "path": shown(path),
                 "added": int(added) if added.isdigit() else 0,
                 "deleted": int(deleted) if deleted.isdigit() else 0,
             }
         )
     return {"patch": patch, "files": files, "ranges": changed_ranges(patch)}
+
+
+def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, Any]:
+    """``_diff``, and what the agent did where git does not look: ignored
+    files and submodules (``workspace.outside_patch``)."""
+
+    workspace.unnest(worktree, run_dir)
+    found = _diff(worktree, base)
+    try:
+        outside = workspace.outside_patch(repo, worktree, run_dir)
+    except Exception:  # noqa: BLE001 - the change itself is still there
+        log.exception("could not read the ignored files of %s", worktree)
+        outside = ""
+    path = run_dir / OUTSIDE_PATCH
+    if not outside:
+        path.unlink(missing_ok=True)
+        return found
+    write_patch(path, outside)
+    found = found or {"patch": "", "files": [], "ranges": {}}
+    found["patch"] += outside
+    found["files"] += workspace.files_of(outside)
+    return found
+
+
+def _settle(worktree: Path, task_id: str, base: str) -> List[Dict[str, str]]:
+    """Put the worktree on the task's branch, on top of the commit the change
+    starts from, with its files and index as they are.
+
+    An agent may have made a branch, and one that starts from edits not
+    committed yet works on the commit before them. Returns the commits the
+    agent made itself, oldest first; the last is kept alive by a ref.
+    """
+
+    branch = f"refs/heads/{branch_name(task_id)}"
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    if _git(worktree, "symbolic-ref", "-q", "HEAD", check=False).strip() != branch:
+        _git(worktree, "update-ref", branch, head)
+        _git(worktree, "symbolic-ref", "HEAD", branch)
+    start = _snapshot_parent(worktree, base) or base
+    made: List[Dict[str, str]] = []
+    if head not in (start, base) and _is_ancestor(worktree, start, head):
+        for line in _git(
+            worktree, "log", "--reverse", "--format=%H %s", f"{start}..{head}"
+        ).splitlines():
+            commit, _, subject = line.partition(" ")
+            made.append({"commit": commit, "subject": shown(subject)})
+        _git(worktree, "update-ref", _tip_ref(task_id), head)
+    if not _is_ancestor(worktree, base, head):
+        _git(worktree, "reset", "-q", "--soft", base)
+    return made
+
+
+def _is_ancestor(repo: Path, old: str, new: str) -> bool:
+    return _git_run(repo, "merge-base", "--is-ancestor", old, new).returncode == 0
+
+
+def _tip_ref(task_id: str) -> str:
+    return f"refs/codenib/tips/{task_id.lower()}"
 
 
 def _commit_staged(worktree: Path, message: str) -> bool:
@@ -749,9 +883,18 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
 
 
 def _make_workspace(
-    repo: Path, worktree: Path, base: str, task_id: str, shared: bool
+    repo: Path,
+    worktree: Path,
+    base: str,
+    task_id: str,
+    shared: bool,
+    edits_of: Optional[Path] = None,
 ) -> None:
+    """A worktree at ``base`` on the task's branch. With ``edits_of``, a
+    checkout whose edits ``base`` records, they are left uncommitted in it."""
+
     with _WORKTREES:
+        parent = _snapshot_parent(repo, base) if edits_of and not shared else ""
         _remove_worktree(repo, worktree, shared)
         worktree.parent.mkdir(parents=True, exist_ok=True)
         if shared:
@@ -775,12 +918,15 @@ def _make_workspace(
             "-b",
             branch_name(task_id),
             str(worktree),
-            base,
+            parent or base,
         )
+    if parent and edits_of:
+        workspace.show_edits(edits_of, worktree, base)
 
 
 def _drop_branch(repo: Path, task_id: str, shared: bool) -> None:
     if not shared:
+        _git(repo, "update-ref", "-d", _tip_ref(task_id), check=False)
         _git(repo, "branch", "-D", branch_name(task_id), check=False)
 
 
@@ -837,6 +983,21 @@ def _run_agent(
             prompt, session=session, on_event=on_event, **kwargs
         )
     return agent.run(prompt, **kwargs)
+
+
+def own_system(agent: Agent) -> str:
+    """The instructions of a turn that ends in words, not in a result."""
+
+    return OWN_SYSTEM_PROMPT if getattr(agent, "trusted", False) else SYSTEM_PROMPT
+
+
+def _checkout_of(repo: Path, task: Task, state: Optional[Path]) -> Path:
+    """The person's checkout a change was asked in."""
+
+    try:
+        return resolve(repo, _asked_at(_inputs(repo, task, state))).folder or repo
+    except (AnnotationError, PlaceError):
+        return repo
 
 
 def _describe(event: Dict[str, Any], label: str) -> str:
@@ -1012,15 +1173,22 @@ def run_task(
         inputs = [store.get(i) for i in task.inputs]
         place = _place_of(repo, inputs)
         cwd = place.folder or reading
+        theirs = place.folder or repo
+        left: List[str] = []
+        if not shared:
+            work_for(agent, theirs)
         if edit:
             base = (
                 _fork_base(repo, task)
                 or place.commit
                 or _task_base(place.folder or repo, task.id)
             )
-            _make_workspace(repo, worktree, base, task.id, shared)
+            _make_workspace(repo, worktree, base, task.id, shared, place.folder)
             made = True
             cwd = worktree
+            if keep:
+                tasks.update(task.id, progress="Copying your checkout")
+                left = workspace.carry(theirs, worktree, run_dir)
             if keep:
                 tasks.update(
                     task.id,
@@ -1078,10 +1246,16 @@ def run_task(
                 given = context.gather(
                     repo, cwd, pending, session=(session or "")[len(NEW_SESSION) :]
                 )
-                if any(a.kind == "request" for a in pending):
-                    unsaved = uncommitted_note(place.folder, pending)
-                    given.text = "\n\n".join(t for t in (given.text, unsaved) if t)
+                if edit:
+                    note_ = workspace.left_note(left, theirs)
+                    given.text = "\n\n".join(t for t in (given.text, note_) if t)
                 _say_given(emit, given)
+            plain = (
+                keep
+                and len(pending) == 1
+                and pending[0].kind == "request"
+                and bool(getattr(agent, "trusted", False))
+            )
             prompt = build_prompt(
                 pending,
                 store,
@@ -1089,6 +1263,7 @@ def run_task(
                 repo_name=repo_name,
                 retry_note=note,
                 context=given.text,
+                plain=plain,
             )
             if task.crew or task.kind == "change":
                 prompt = brief(repo, task) + prompt
@@ -1111,8 +1286,8 @@ def run_task(
                 session=session,
                 on_event=emit,
                 cwd=cwd,
-                system=SYSTEM_PROMPT,
-                schema=RESULT_SCHEMA,
+                system=OWN_SYSTEM_PROMPT if plain else SYSTEM_PROMPT,
+                schema=None if plain else RESULT_SCHEMA,
                 edit=edit,
                 log_dir=run_dir,
             )
@@ -1130,15 +1305,19 @@ def run_task(
             last_error = run.error
             results.update(_match_all(run, pending))
             if (
-                command
+                (command or plain)
                 and not run.error
                 and pending[0].id not in results
-                and run.text.strip()
+                and (plain or run.text.strip())
             ):
                 # A command's own output (``/context``, a bare ``/goal``) is
                 # its answer; asking again would only repeat it. A failed run
                 # keeps its error in ``text`` too, so it is not an answer.
-                results[pending[0].id] = {"answer": run.text.strip()}
+                said = [t for t in (*run.earlier_text, run.text.strip()) if t]
+                results[pending[0].id] = {
+                    "answer": "\n\n".join(said)
+                    or "The agent finished without saying anything."
+                }
             pending = [a for a in inputs if a.id not in results]
             if not pending or run.error == STOPPED or run.lost:
                 # A run the person stopped is not tried again, nor one that
@@ -1169,13 +1348,24 @@ def run_task(
 
         diff: Dict[str, Any] = {}
         if edit:
-            found = _diff(worktree, base)
+            found = (
+                _change(theirs, worktree, base, run_dir)
+                if keep
+                else _diff(worktree, base)
+            )
+            commits = _settle(worktree, task.id, base) if keep else []
+            if commits and not found:
+                found = {"patch": "", "files": [], "ranges": {}}
             if found:
                 title = task_title([a.text for a in inputs], task.id)
                 _commit_staged(worktree, f"{title}\n\nCodeNib task {task.id}")
+                if commits:
+                    found["commits"] = commits
+                if keep and _snapshot_parent(repo, base):
+                    found["on_edits"] = True
                 patch = found.pop("patch")
                 ranges = found.pop("ranges")
-                (run_dir / "diff.patch").write_text(patch, encoding="utf-8")
+                write_patch(run_dir / "diff.patch", patch)
                 branch = "" if shared else branch_name(task.id)
                 diff = {"branch": branch, "base": base, **found}
                 if pages_citing:
@@ -1315,41 +1505,6 @@ def _only_asked(store: AnnotationStore, task: Task) -> bool:
 
 
 #: The most of the person's uncommitted edits a request's prompt carries.
-_MAX_UNCOMMITTED = 12_000
-
-
-def uncommitted_note(folder: Optional[Path], asked: Sequence[Annotation]) -> str:
-    """What the person's checkout holds that the agent's worktree, made from a
-    commit, does not: their question may be about it. "" when there is none."""
-
-    if folder is None or _unborn(folder):
-        return ""
-    status = _git(folder, "status", "--porcelain", "--", ".", _EXCLUDE, check=False)
-    files = [line[3:] for line in status.splitlines() if line.strip()]
-    if not files:
-        return ""
-    mine = [str(a.on["path"]) for a in asked if a.on.get("path")]
-    patch = ""
-    for paths in (mine, ["."]):
-        if not paths:
-            continue
-        more = _git(folder, "diff", "HEAD", "--", *paths, _EXCLUDE, check=False)
-        if len(patch) + len(more) <= _MAX_UNCOMMITTED and more.strip():
-            patch = more
-    listed = "\n".join(f"- {name}" for name in files[:30])
-    if len(files) > 30:
-        listed += f"\n- … and {len(files) - 30} more"
-    note = (
-        "## Edits they have not committed\n\n"
-        "Their own checkout differs from your worktree, which starts from its "
-        "last commit. Files that differ:\n" + listed
-    )
-    if patch:
-        note += (
-            "\n\nTheir edits; read them when the message is about this code, and "
-            "do not make them yourself:\n```diff\n" + patch.rstrip() + "\n```"
-        )
-    return note
 
 
 # --- Follow-up messages ----------------------------------------------------
@@ -1380,7 +1535,8 @@ def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) ->
     )
     worktree = task_worktree(repo, task.id)
     _drop_branch(repo, task.id, False)
-    _make_workspace(repo, worktree, base, task.id, False)
+    _make_workspace(repo, worktree, base, task.id, False, place.folder)
+    workspace.carry(place.folder or repo, worktree, tasks.run_dir(task.id))
     return tasks.update(
         task.id, worktree=str(worktree), branch=branch_name(task.id), base=base
     )
@@ -1508,7 +1664,7 @@ def _check_and_fix(
             session=session,
             on_event=emit,
             cwd=worktree,
-            system=SYSTEM_PROMPT,
+            system=own_system(agent),
             schema=None,
             edit=True,
             log_dir=tasks.run_dir(task_id),
@@ -1581,6 +1737,8 @@ def follow_up(
         base = base or str(task.diff.get("base") or "")
         if not _SHA.match(base):
             raise AnnotationError("this task does not record the commit it started on")
+        theirs = _checkout_of(repo, task, state)
+        work_for(agent, theirs)
         # The files as this turn finds them, so its own change can be shown
         # apart from the turns before it.
         try:
@@ -1603,7 +1761,7 @@ def follow_up(
                 session=session,
                 on_event=emit,
                 cwd=worktree,
-                system=SYSTEM_PROMPT,
+                system=own_system(agent),
                 schema=None,
                 edit=True,
                 log_dir=run_dir,
@@ -1627,6 +1785,7 @@ def follow_up(
                 task.id, approved=True, progress=f"{label} is carrying out the plan"
             )
             agent = worker(task)
+            work_for(agent, theirs)
             run = turn(
                 agent,
                 follow_up_prompt(text, go=True) + more + hint,
@@ -1656,18 +1815,24 @@ def follow_up(
             if fixed["session"]:
                 run.session = fixed["session"]
         tasks.update(task.id, progress="Looking at the change")
-        found = _diff(worktree, base)
+        found = _change(theirs, worktree, base, run_dir)
+        _settle(worktree, task.id, base)
         diff: Dict[str, Any] = {}
         patch_path = run_dir / "diff.patch"
+        if task.diff.get("commits") and not found:
+            found = {"patch": "", "files": [], "ranges": {}}
         if found:
+            for key in ("commits", "on_edits"):
+                if task.diff.get(key):
+                    found[key] = task.diff[key]
             subject = task_title([text], task.id)
             _commit_staged(worktree, f"{subject}\n\nCodeNib task {task.id}, follow-up")
             patch = found.pop("patch")
             ranges = found.pop("ranges")
-            patch_path.write_text(patch, encoding="utf-8")
+            write_patch(patch_path, patch)
             diff = {"branch": branch_name(task.id), "base": base, **found}
             turn = _turn_patch(worktree, turn_from)
-            (run_dir / TURN_PATCH).write_text(turn, encoding="utf-8")
+            write_patch(run_dir / TURN_PATCH, turn)
             if turn.strip():
                 diff["turn"] = True
             if pages_citing:
@@ -1778,6 +1943,8 @@ def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:
 
 
 TURN_PATCH = "turn.patch"
+#: The part of a change that no commit holds (``workspace.outside_patch``).
+OUTSIDE_PATCH = "outside.patch"
 
 
 def _turn_patch(worktree: Path, turn_from: str) -> str:
@@ -1804,7 +1971,7 @@ def task_patch(
     name = TURN_PATCH if turn else "diff.patch"
     path = TaskStore(repo, state).run_dir(task_id) / name
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_patch(path)
     except FileNotFoundError:
         return ""
     return text[:_MAX_PATCH_BYTES]
@@ -1874,8 +2041,9 @@ def review(
             if hunk.id in accepted
             else "rejected" if hunk.id in rejected else "open"
         )
-        hunks.append({**hunk.to_json(), "state": state, "lines": hunk.lines[:2000]})
-    return {"patch": patch, "hunks": hunks}
+        lines = [shown(line) for line in hunk.lines[:2000]]
+        hunks.append({**hunk.to_json(), "state": state, "lines": lines})
+    return {"patch": shown(patch), "hunks": hunks}
 
 
 def _decide(
@@ -1897,7 +2065,7 @@ def _decide(
         path = tasks.run_dir(task.id) / "diff.patch"
         if not path.is_file():
             raise AnnotationError("the diff of this task is gone")
-        files = parse_patch(path.read_text(encoding="utf-8"))
+        files = parse_patch(read_patch(path))
         every = [hunk.id for hunk in all_hunks(files)]
         accepted = list(task.diff.get("accepted") or [])
         rejected = list(task.diff.get("rejected") or [])
@@ -1914,7 +2082,7 @@ def _decide(
         elif decision == "accept" and chosen:
             into = _finish_in(repo, task, state)
             partial = tasks.run_dir(task.id) / f"accept-{len(accepted)}.patch"
-            partial.write_text(patch_for(files, chosen), encoding="utf-8")
+            write_patch(partial, patch_for(files, chosen))
             completed = subprocess.run(
                 ["git", "-C", str(into), "apply", "--check", "--recount", str(partial)],
                 capture_output=True,
@@ -1971,12 +2139,63 @@ def _ready_to_finish(repo: Path, task: Task, state: Optional[Path]) -> List[str]
     return [hunk.id for hunk in all_hunks(parse_patch(patch))]
 
 
+def _apply_to(into: Path, patch: Path, check: bool = False) -> str:
+    """Apply a patch to a checkout's files; git's complaint when it does not
+    fit, and then nothing is changed."""
+
+    if not patch.is_file() or not patch.stat().st_size:
+        return ""
+    for flags in (("--check",), ()):
+        done = _git_run(into, "apply", *flags, "--recount", str(patch))
+        if done.returncode != 0:
+            return (done.stderr.strip().splitlines() or ["conflict"])[0]
+        if check:
+            break
+    return ""
+
+
+def _replay(repo: Path, onto: str, tip: str, run_dir: Path) -> str:
+    """The change without the edits it started from: its own commits, put on
+    top of ``onto``. The task's branch and worktree stay as they are."""
+
+    start = workspace.snapshot_in(repo, tip, onto)
+    if not start:
+        return _git(repo, "rev-parse", tip).strip()
+    with _aside(repo, tip, run_dir) as aside:
+        done = _git_run(aside, *_IDENTITY, *_NO_HOOKS, "rebase", "--onto", onto, start)
+        if done.returncode != 0:
+            files = _git(aside, "diff", "--name-only", "--diff-filter=U", check=False)
+            _git_run(aside, "rebase", "--abort")
+            named = ", ".join(shown(files).splitlines()[:5])
+            raise FinishConflict(
+                "This change builds on edits you have not committed"
+                + (f" ({named})" if named else "")
+                + ". Apply it to your files, or commit your edits first"
+            )
+        return _git(aside, "rev-parse", "HEAD").strip()
+
+
+@contextmanager
+def _aside(repo: Path, commit: str, run_dir: Path) -> Iterator[Path]:
+    """A throwaway worktree to work out a merge in, away from the person's."""
+
+    path = run_dir / "aside"
+    with _WORKTREES:
+        _remove_worktree(repo, path)
+        _git(repo, "worktree", "add", "-q", "--detach", str(path), commit)
+    try:
+        yield path
+    finally:
+        _remove_worktree(repo, path)
+
+
 def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
     tasks = TaskStore(repo, state)
     with tasks.lock:
         task = tasks.get(task_id)
         every = _ready_to_finish(repo, task, state)
         branch = branch_name(task.id)
+        run_dir = tasks.run_dir(task.id)
         into = _finish_in(repo, task, state)
         target = _git(into, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
         target = target.strip()
@@ -1995,51 +2214,132 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         dirty = _git(
             into, "status", "--porcelain", "--untracked-files=no", "--", ".", _EXCLUDE
         ).splitlines()
-        if dirty:
-            names = ", ".join(line[3:] for line in dirty[:5])
-            raise FinishConflict(
-                f"Your checkout has uncommitted changes ({names}); commit or stash "
-                "them first, or apply the change hunk by hunk"
-            )
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
+        head = _git(into, "rev-parse", "HEAD").strip()
+        tip = _replay(repo, head, branch, run_dir)
         identity: Tuple[str, ...] = ()
         if not _git(repo, "config", "--get", "user.email", check=False).strip():
             identity = _IDENTITY
-        merged = _git_run(into, *identity, "merge", "--no-ff", "--no-edit", branch)
-        if merged.returncode != 0:
-            conflicts = _git(
-                into, "diff", "--name-only", "--diff-filter=U", check=False
-            ).split()
-            merging = _git_run(into, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-            if merging.returncode == 0:
-                _git_run(into, "merge", "--abort")
-            detail = (
-                "conflicts in " + ", ".join(conflicts[:10])
-                if conflicts
-                else _last_line(merged)
-            )
-            raise FinishConflict(
-                f"Merging {branch} into {target} failed: {detail}. The merge was "
-                "aborted and your checkout is as it was. Resolve it in the task's "
-                "worktree, send the agent a follow-up, or apply the change hunk "
-                "by hunk."
-            )
-        commit = _git(into, "rev-parse", "HEAD").strip()
+        said = f"Merge branch '{branch}' into {target}"
+        merge = (*identity, "merge", "--no-ff", "-m", said, tip)
+        if dirty:
+            commit = _merge_beside(repo, into, head, merge, dirty, run_dir)
+        else:
+            merged = _git_run(into, *merge)
+            if merged.returncode != 0:
+                raise _merge_failed(into, merged, branch, target)
+            commit = _git(into, "rev-parse", "HEAD").strip()
+        # Files git ignores are in no commit: they go to the checkout itself.
+        problem = _apply_to(into, run_dir / OUTSIDE_PATCH)
+        if problem:
+            log.warning("ignored files of task %s were not taken: %s", task.id, problem)
         changes = _close_change(repo, task, "applied", state)
-        if _git_run(into, "branch", "-d", branch).returncode == 0:
-            changes["branch"] = ""
+        _drop_branch(repo, task.id, False)
+        changes["branch"] = ""
+        diff = {**task.diff, "accepted": every, "rejected": []}
+        if problem:
+            diff["outside_left"] = shown(problem)
         return tasks.update(
             task.id,
             status="done",
             finished=utc_now(),
-            diff={
-                **task.diff,
-                "accepted": every,
-                "rejected": [],
-                "merged": commit,
-                "merged_into": target,
-            },
+            diff={**diff, "merged": commit, "merged_into": target},
+            **changes,
+        )
+
+
+def _merge_failed(
+    where: Path, merged: "subprocess.CompletedProcess[str]", branch: str, target: str
+) -> FinishConflict:
+    """Undo a merge that stopped, and say why it did."""
+
+    conflicts = _git(
+        where, "diff", "--name-only", "--diff-filter=U", check=False
+    ).splitlines()
+    if _git_run(where, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
+        _git_run(where, "merge", "--abort")
+    detail = (
+        "conflicts in " + ", ".join(shown(c) for c in conflicts[:10])
+        if conflicts
+        else _last_line(merged)
+    )
+    return FinishConflict(
+        f"Merging {branch} into {target} failed: {detail}. The merge was "
+        "aborted and your checkout is as it was. Resolve it in the task's "
+        "worktree, send the agent a follow-up, or apply the change hunk "
+        "by hunk."
+    )
+
+
+def _merge_beside(
+    repo: Path,
+    into: Path,
+    head: str,
+    merge: Sequence[str],
+    dirty: Sequence[str],
+    run_dir: Path,
+) -> str:
+    """Merge into a checkout that has edits not committed: the merge is made
+    elsewhere, the change is applied to the files, and the edits stay
+    uncommitted on top of it."""
+
+    with _aside(repo, head, run_dir) as aside:
+        merged = _git_run(aside, *merge)
+        if merged.returncode != 0:
+            raise _merge_failed(aside, merged, "the change", "your branch")
+        commit = _git(aside, "rev-parse", "HEAD").strip()
+        made = run_dir / "merge.patch"
+        write_patch(made, _git(aside, "diff", "--binary", head, commit))
+    problem = _apply_to(into, made)
+    if problem:
+        names = ", ".join(line[3:] for line in dirty[:5])
+        raise FinishConflict(
+            f"Your checkout has uncommitted changes ({names}) where this change "
+            f"edits too ({shown(problem)}); commit them first, or apply the "
+            "change hunk by hunk"
+        )
+    _git(into, "update-ref", "-m", "CodeNib merge", "HEAD", commit, head)
+    _git(into, "reset", "-q", "--mixed", check=False)
+    return commit
+
+
+def _take_commits(repo: Path, task_id: str, state: Optional[Path]) -> Task:
+    """Finish a change whose agent was asked to commit: the person's branch
+    moves to its commits, and what it left uncommitted stays so."""
+
+    tasks = TaskStore(repo, state)
+    with tasks.lock:
+        task = tasks.get(task_id)
+        every = _ready_to_finish(repo, task, state)
+        into = _finish_in(repo, task, state)
+        base = str(task.diff.get("base") or task.base)
+        start = _snapshot_parent(repo, base) or base
+        head = _git(into, "rev-parse", "HEAD").strip()
+        tip = _git(repo, "rev-parse", _tip_ref(task.id)).strip()
+        if head != start:
+            raise FinishConflict(
+                "Your branch has moved on since this task started, so its commits "
+                "do not fit on it; ask the agent to rebase them, or open a pull "
+                "request"
+            )
+        problem = _apply_to(into, tasks.run_dir(task.id) / "diff.patch")
+        if problem:
+            raise FinishConflict(
+                f"The change no longer applies to your files: {shown(problem)}"
+            )
+        _git(into, "update-ref", "-m", "CodeNib: take commits", "HEAD", tip, head)
+        _git(into, "reset", "-q", "--mixed", check=False)
+        target = _git(into, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+        changes = _close_change(repo, task, "applied", state)
+        _drop_branch(repo, task.id, False)
+        changes["branch"] = ""
+        diff = {**task.diff, "accepted": every, "rejected": []}
+        return tasks.update(
+            task.id,
+            status="done",
+            finished=utc_now(),
+            diff={**diff, "merged": tip, "merged_into": target.strip()},
             **changes,
         )
 
@@ -2087,7 +2387,7 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             k: v for k, v in parent.diff.items() if k not in ("turn", "files", "stat")
         }
         if found:
-            (run_dir / "diff.patch").write_text(found.pop("patch"), encoding="utf-8")
+            write_patch(run_dir / "diff.patch", found.pop("patch"))
             found.pop("ranges", None)
             diff.update(found)
         tasks.update(parent.id, diff=diff)
@@ -2229,11 +2529,16 @@ def _pull_request(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             upstream = place.branch
         base = upstream.split("/", 1)[1] if upstream.startswith("origin/") else ""
         head = _git(repo, "rev-parse", f"refs/heads/{branch}").strip()
+        ours = _git(place.folder or repo, "rev-parse", place.commit or "HEAD").strip()
+        # Edits not committed are theirs to publish, not this change's.
+        tip = _replay(repo, ours, branch, tasks.run_dir(task.id))
+        push = ("push", "-u", "origin", branch)
+        if tip != head:
+            push = ("push", "--force", "origin", f"{tip}:refs/heads/{branch}")
+            head = tip
     # Pushing and opening the pull request talk to the network: not under the
     # lock, which every annotation write of this repository takes.
-    pushed = _git_run(
-        where, "push", "-u", "origin", branch, timeout=_NETWORK_TIMEOUT_SECONDS
-    )
+    pushed = _git_run(where, *push, timeout=_NETWORK_TIMEOUT_SECONDS)
     if pushed.returncode != 0:
         raise FinishConflict(f"Could not push {branch}: {_last_line(pushed)}")
     url = _open_pull_request(where, branch, base) or compare_url(remote, branch, base)
@@ -2277,6 +2582,9 @@ def accept(
 
     if mode not in ACCEPT_MODES:
         raise AnnotationError(f"accept mode must be one of {', '.join(ACCEPT_MODES)}")
+    if not shared and not hunks and mode in ("apply", "merge"):
+        if TaskStore(repo, state).get(task_id).diff.get("commits"):
+            return _take_commits(repo, task_id, state)
     if mode == "apply":
         return _decide(repo, task_id, hunks, "accept", state, shared)
     if shared:

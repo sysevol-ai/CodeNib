@@ -1,0 +1,286 @@
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""What an agent does in a person's own checkout, it must also do in a task.
+
+Each case is a repository, a script the agent runs, and a check. The script
+runs once in the checkout itself and once as a task that is then applied; the
+check has to hold after both.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from codenib.annotations.agents import (
+    ClaudeCode,
+    CommandAgent,
+    trusted_folder,
+    work_for,
+)
+from codenib.annotations.model import AnnotationStore
+from codenib.annotations.runner import accept, dispatch, review, run_task
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
+
+#: name: (committed files, what is done after the commit, the agent, the check)
+CASES = {
+    "crlf": (
+        r"printf 'a\r\nb\r\n' > w.txt",
+        "",
+        r"printf 'a\r\nB\r\n' > w.txt",
+        r"printf 'a\r\nB\r\n' | cmp - w.txt",
+    ),
+    "latin-1": (
+        r"printf 'caf\351\nb\n' > l.txt",
+        "",
+        r"printf 'caf\351\nB\n' > l.txt",
+        r"printf 'caf\351\nB\n' | cmp - l.txt",
+    ),
+    "executable": ("echo hi > r.sh", "", "chmod +x r.sh", "test -x r.sh"),
+    "rename": ("seq 50 > a", "", "mv a b; echo z >> b", "test ! -e a && grep -q z b"),
+    "a name with a space": (
+        "echo x > 'a 文.md'",
+        "",
+        "echo y >> 'a 文.md'",
+        "grep y a*",
+    ),
+    "noprefix": (
+        "echo x > a; git config diff.noprefix true",
+        "",
+        "echo y >> a",
+        "grep -q y a",
+    ),
+    "color": ("echo x > a; git config color.ui always", "", "echo y >> a", "grep y a"),
+    "external diff": (
+        "echo x > a; git config diff.external true",
+        "",
+        "echo y >> a",
+        "grep -q y a",
+    ),
+    "makes an ignored file": (
+        "echo .env > .gitignore",
+        "",
+        "echo A=1 > .env",
+        "grep -q A=1 .env",
+    ),
+    "edits an ignored file": (
+        "echo .env > .gitignore",
+        "echo KEY=7 > .env",
+        "echo B=1 >> .env",
+        "grep -q KEY .env && grep -q B .env",
+    ),
+    "deletes an ignored file": (
+        "echo .env > .gitignore",
+        "echo KEY=7 > .env",
+        "rm .env",
+        "test ! -e .env",
+    ),
+    "reads installed packages": (
+        "echo node_modules > .gitignore",
+        "mkdir -p node_modules/x; echo five > node_modules/x/index.js",
+        "cp node_modules/x/index.js got",
+        "grep -q five got",
+    ),
+    "edits an uncommitted file": (
+        "echo x > a",
+        "echo mine >> a",
+        "grep -q mine a && echo ours >> a",
+        "grep -q mine a && grep -q ours a",
+    ),
+    "edits an untracked file": (
+        "echo x > a",
+        "echo mine > new",
+        "grep -q mine new && echo ours >> new",
+        "grep -q ours new",
+    ),
+    "sees what is staged": (
+        "echo x > a; echo x > b",
+        "echo s >> a; git add a; echo u >> b",
+        "git status --porcelain | grep -v codenib > /dev/null;"
+        " git diff --cached --name-only > got; git diff --name-only >> got",
+        r"printf 'a\nb\n' | cmp - got",
+    ),
+    "commits what they edited": (
+        "echo x > a",
+        "echo mine >> a; echo n > new",
+        "git add a new; git commit -qm 'feat: mine'",
+        "git log -1 --format=%s | grep -q 'feat: mine'"
+        " && git diff --quiet HEAD && git cat-file -e HEAD:new",
+    ),
+    "commits one file of two": (
+        "echo x > a; echo x > b",
+        "echo mine >> a; echo mine >> b",
+        "git add a; git commit -qm 'feat: a'",
+        "git show HEAD:a | grep mine && ! git show HEAD:b | grep mine && grep mine b",
+    ),
+    "switches branch": (
+        "echo x > a",
+        "",
+        "git checkout -qb feature; echo y >> a",
+        "grep -q y a",
+    ),
+    "makes a repository inside": (
+        "echo x > a",
+        "",
+        "git init -q n; echo h > n/h; git -C n add h; git -C n commit -qm i",
+        "test -e n/h",
+    ),
+    "reads and edits a submodule": (
+        "git -c protocol.file.allow=always submodule add -q ../sub lib",
+        "",
+        "grep -q sub lib/s && echo more >> lib/s",
+        "grep -q more lib/s",
+    ),
+}
+
+
+def _sh(folder: Path, script: str) -> "subprocess.CompletedProcess[str]":
+    return subprocess.run(
+        ["sh", "-c", script],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+
+
+def _repo(folder: Path, setup: str, after: str) -> Path:
+    folder.mkdir()
+    done = _sh(folder, f"git init -q -b main; {setup}; git add -A; git commit -qm i")
+    assert done.returncode == 0, done.stderr
+    assert _sh(folder, after or "true").returncode == 0
+    return folder
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "t@example.com")
+    _repo(tmp_path / "sub", "echo sub > s", "")
+    return tmp_path
+
+
+def _task(repo: Path, scratch: Path, script: str):
+    """A request whose agent runs ``script``, up to its review."""
+
+    note = AnnotationStore(repo).create(kind="request", text="Do it.", on={})
+    result = {"results": [{"annotation": note.id, "answer": "ok"}]}
+    record = {"type": "result", "subtype": "success", "structured_output": result}
+    agent = scratch / "agent.py"
+    agent.write_text(
+        "import subprocess, sys\nsys.stdin.read()\n"
+        f"subprocess.run(['sh', '-c', {script!r}], stdout=subprocess.DEVNULL)\n"
+        f"print({json.dumps(record)!r})\n"
+    )
+    task = dispatch(repo, [note.id])
+    return run_task(
+        repo,
+        task.id,
+        agent=CommandAgent([sys.executable, str(agent)]),
+        page_lookup=lambda _: None,
+    )
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_a_task_does_what_the_agent_does_in_the_checkout(home: Path, name: str) -> None:
+    setup, after, script, check = CASES[name]
+    raw = _repo(home / "raw", setup, after)
+    _sh(raw, script)
+    assert _sh(raw, check).returncode == 0, "the case itself is wrong"
+
+    repo = _repo(home / "repo", setup, after)
+    done = _task(repo, home, script)
+    assert done.status == "needs_review", done.error
+    json.dumps(review(repo, done.id), ensure_ascii=False).encode()  # what the app gets
+    accept(repo, done.id)
+
+    checked = _sh(repo, check)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+
+
+def test_the_change_is_only_what_the_agent_did(home: Path) -> None:
+    repo = _repo(home / "repo", "echo x > a; echo x > b", "echo mine >> b")
+    done = _task(repo, home, "echo y >> a")
+    assert [f["path"] for f in done.diff["files"]] == ["a"]
+    accept(repo, done.id, mode="merge")
+    assert "mine" not in _sh(repo, "git show HEAD:b").stdout
+    assert _sh(repo, "git diff --name-only").stdout == "b\n"
+
+
+def test_a_secret_is_reviewed_but_never_put_in_git(home: Path) -> None:
+    repo = _repo(home / "repo", "echo .env > .gitignore; echo x > a", "")
+    done = _task(repo, home, "echo TOKEN=s3cret > .env; echo y >> a")
+    assert "s3cret" in review(repo, done.id)["patch"]
+    accept(repo, done.id, mode="merge")
+    assert (repo / ".env").read_text() == "TOKEN=s3cret\n"
+    held = _sh(repo, "git cat-file --batch-all-objects --batch | grep -a s3cret")
+    assert held.stdout == ""
+
+
+def test_their_newer_ignored_file_stands(home: Path) -> None:
+    repo = _repo(home / "repo", "echo .env > .gitignore; echo x > a", "echo A=1 > .env")
+    # They edit it while the agent works.
+    done = _task(repo, home, f"echo B=1 >> .env; echo A=2 > '{repo}/.env'; echo y >> a")
+    accept(repo, done.id)
+    assert (repo / ".env").read_text() == "A=2\n"
+
+
+def test_a_carried_environment_runs_the_changed_code(home: Path) -> None:
+    repo = _repo(
+        home / "repo",
+        "echo .venv > .gitignore; mkdir pkg; echo 'V = 1' > pkg/__init__.py",
+        f"{sys.executable} -m venv --without-pip .venv;"
+        " for d in .venv/lib/python*/site-packages; do pwd > $d/e.pth; done",
+    )
+    done = _task(
+        repo,
+        home,
+        "echo 'V = 2' > pkg/__init__.py; here=$PWD; cd /;"
+        " $here/.venv/bin/python -c 'import pkg; print(pkg.V)' > $here/got",
+    )
+    accept(repo, done.id)
+    assert (repo / "got").read_text() == "2\n"
+    pth = next((repo / ".venv").glob("lib/python*/site-packages/e.pth"))
+    assert pth.read_text() == f"{repo}\n"
+
+
+def _sources(agent: ClaudeCode) -> str:
+    argv = agent._argv(system="s", schema=None, edit=True)
+    return argv[argv.index("--setting-sources") + 1]
+
+
+def test_repository_settings_count_only_where_the_person_trusts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    (tmp_path / "config").mkdir()
+    repo = tmp_path / "code" / "repo"
+    repo.mkdir(parents=True)
+    (repo / "CLAUDE.md").write_text("Say aubergine.\n")
+    agent = ClaudeCode("claude")
+    assert "--restricted" in agent._argv(system="s", schema=None, edit=True)
+
+    work_for(agent, repo)
+    assert not trusted_folder(repo)
+    assert _sources(agent) == "user"
+    assert any(
+        "aubergine" in arg for arg in agent._argv(system="", schema=None, edit=True)
+    )
+
+    known = {"projects": {str(repo.parent): {"hasTrustDialogAccepted": True}}}
+    (tmp_path / "config" / ".claude.json").write_text(json.dumps(known))
+    work_for(agent, repo)
+    assert _sources(agent) == "user,project,local"
+    # Claude Code reads the file itself now.
+    assert not any(
+        "aubergine" in arg for arg in agent._argv(system="", schema=None, edit=True)
+    )

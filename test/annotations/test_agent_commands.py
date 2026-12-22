@@ -115,7 +115,8 @@ def test_the_list_is_what_a_task_s_claude_code_reports(git_repo: Path, claude) -
     }
     # Probed with the flags a task runs with, and never kept as a session.
     (call,) = claude.calls()
-    assert "--restricted" in call["argv"]
+    assert "--restricted" not in call["argv"]
+    assert call["argv"][call["argv"].index("--setting-sources") + 1] == "user"
     assert "--no-session-persistence" in call["argv"]
     # Asked once, then kept.
     agent_commands.agent_commands("claude-code", git_repo)

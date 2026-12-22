@@ -230,9 +230,10 @@ def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
     if agent == "codex":
         commands = codex_skills(repo)
     else:
-        from .agents import ClaudeCode, agent_for
+        from .agents import ClaudeCode, agent_for, work_for
 
         made = agent_for("claude-code")
+        work_for(made, repo)
         argv = (
             made._argv(system="", schema=None, edit=True)
             if isinstance(made, ClaudeCode)

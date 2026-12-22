@@ -35,8 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from . import context
-from .agents import NEW_SESSION, STOPPED, add_usage, stop_agent
+from . import context, workspace
+from .agents import NEW_SESSION, STOPPED, add_usage, stop_agent, work_for
 from .crew_plan import (
     PLAN_SCHEMA,
     PLAN_SYSTEM,
@@ -173,6 +173,7 @@ def plan(repo: Path, lead_id: str, agent: Any, uses: Optional[Uses] = None) -> T
     task, crew = tasks.get(lead_id), store.get(lead_id)
     run_dir = tasks.run_dir(lead_id)
     reading = run_dir / "reading"
+    work_for(agent, repo)  # a crew runs on the person's own machine
     emit = None
     try:
         base = runner._task_base(repo, lead_id)
@@ -362,6 +363,7 @@ def start(repo: Path, lead_id: str, drop: Sequence[str] = ()) -> Crew:
         crew.started = utc_now()
         worktree = runner.task_worktree(repo, lead_id)
         runner._make_workspace(repo, worktree, lead.base, lead_id, False)
+        workspace.carry(repo, worktree, tasks.run_dir(lead_id))
         tasks.update(
             lead_id,
             stage="running",
@@ -747,7 +749,7 @@ def _finish(repo: Path, lead_id: str, hands: Hands) -> Task:
     if found:
         runner._commit_staged(worktree, f"Join the parts\n\nCodeNib task {lead_id}")
         run_dir = tasks.run_dir(lead_id)
-        (run_dir / "diff.patch").write_text(found.pop("patch"), encoding="utf-8")
+        runner.write_patch(run_dir / "diff.patch", found.pop("patch"))
         ranges = found.pop("ranges")
         diff = {"branch": runner.branch_name(lead_id), "base": lead.base, **found}
         if hands.pages_citing:
@@ -809,6 +811,7 @@ def _settle(repo: Path, lead: Task, crew: Crew, worktree: Path, hands: Hands) ->
     if checks.get("status") != "failed" or not runner._fix_rounds():
         return {}, ""
     agent = hands.agent(lead)
+    work_for(agent, repo)
     label = getattr(agent, "label", agent.name)
     run_dir = tasks.run_dir(lead.id)
     events = runner.EventLog(run_dir / runner.EVENTS_FILE)
