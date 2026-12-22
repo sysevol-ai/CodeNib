@@ -284,3 +284,18 @@ def test_repository_settings_count_only_where_the_person_trusts_it(
     assert not any(
         "aubergine" in arg for arg in agent._argv(system="", schema=None, edit=True)
     )
+
+
+def test_edits_a_task_was_given_are_not_its_work(home: Path) -> None:
+    """Two tasks from one checkout with edits: agents are told of each other's
+    changes, and the edits both were given are neither's."""
+
+    from codenib.work.board import load_board
+
+    repo = _repo(home / "repo", "seq 30 > a.txt; echo x > b.txt", "echo mine >> a.txt")
+    first = _task(repo, home, "echo y >> b.txt")
+    second = _task(repo, home, "git add a.txt; git commit -qm mine; echo z > c.txt")
+    board = load_board(Path(second.worktree))
+    changed = {c.path.name: sorted(c.changes.files) for c in board.checkouts}
+    assert changed[Path(first.worktree).name] == ["b.txt"]
+    assert changed[Path(second.worktree).name] == ["c.txt"]

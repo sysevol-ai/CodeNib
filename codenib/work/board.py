@@ -35,6 +35,7 @@ from .git import (
     content_merged,
     is_ancestor,
     merge_heads,
+    start_of,
     toplevel,
     trunk_refs,
 )
@@ -496,6 +497,7 @@ def load_board(cwd: Path | str, *, record: bool = True) -> Optional[Board]:
         ):
             # Already in the trunk; only what is not committed is still work.
             base, merged = tree.head, True
+        base = start_of(tree.path, base)
         changes = _without_private(
             checkout_changes(tree.path, base, store.cache_file(tree.path))
         )

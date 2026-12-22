@@ -3908,12 +3908,6 @@ code.md-file:hover {
   font-size: 12.5px;
 }
 
-.tp-empty-note {
-  display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--muted-ink);
-}
 
 /* ---------- sidebar tasks ---------- */
 .sb-task {

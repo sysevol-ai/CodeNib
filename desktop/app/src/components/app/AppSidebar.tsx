@@ -380,6 +380,12 @@ function RepoTree({ repo }: { repo: RepoView }) {
   // project's threads; opening it does not start its service.
   const [expanded, setExpanded] = useState(isHere || !!d?.recent?.length || !!d?.notes?.tasks.length);
   const tasks = d?.notes?.tasks ?? [];
+  // A task just started shows in the list, also in a repository that had none.
+  const count = useRef(tasks.length);
+  useEffect(() => {
+    if (isHere && tasks.length > count.current) setExpanded(true);
+    count.current = tasks.length;
+  }, [isHere, tasks.length]);
   const annotations = d?.notes?.annotations ?? [];
   const needs = tasks.filter((t) => taskNeed(t, annotations) === "needs").length;
   // Its name goes to the repository, where a task starts, and opens its list;

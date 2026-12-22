@@ -133,6 +133,10 @@ def show_edits(checkout: Path, worktree: Path, base: str) -> None:
     """Leave the edits recorded in the snapshot ``base`` uncommitted in the
     worktree, staged where they are staged in the checkout."""
 
+    from ..work.git import START
+
+    folder = Path(_git(worktree, "rev-parse", "--absolute-git-dir").strip())
+    (folder / START).write_text(base, encoding="utf-8")
     _git(worktree, "read-tree", "-u", "--reset", base)
     try:
         staged = _git(checkout, "write-tree").strip()

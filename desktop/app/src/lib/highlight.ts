@@ -98,6 +98,40 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
 }
 
+const SHELL = /("(?:[^"\\]|\\.)*"?|'[^']*'?)|(#[^\n]*)|(\|\|?|&&?|;|\n|\$?\(|\)|\d*[<>]+&?\d*)|(\s+)|([^\s"'|&;()<>]+)/g;
+
+/** A command line as HTML: the programs it runs, its strings and comments. A
+ *  shell grammar colours `log` in `git log` or `test` in `npm test` as if
+ *  they were shell words of their own; here only what is run is coloured. */
+export function highlightCommand(text: string): string {
+  const paint = (kind: string, words: string) => `<span class="hljs-${kind}">${escapeHtml(words)}</span>`;
+  let runs = true; // the next word is a program
+  let glued = false; // the last token was a word or a string
+  return [...text.matchAll(SHELL)]
+    .map(([all, string, comment, operator, space]) => {
+      if (space !== undefined) {
+        glued = false;
+        return all;
+      }
+      if (operator !== undefined) {
+        glued = false;
+        if (!/[<>]/.test(operator)) runs = operator !== ")";
+        return escapeHtml(all);
+      }
+      if (comment !== undefined && !glued) return paint("comment", all);
+      const starts = !glued;
+      glued = true;
+      if (string !== undefined) {
+        if (starts) runs = false;
+        return paint("string", all);
+      }
+      if (!runs || !starts || /^\w+=/.test(all)) return escapeHtml(all);
+      runs = false;
+      return paint("built_in", all);
+    })
+    .join("");
+}
+
 /** Split highlighted HTML into lines, closing and reopening the spans that
  *  are open at each line break so every line is well formed on its own. */
 export function splitHighlighted(html: string): string[] {

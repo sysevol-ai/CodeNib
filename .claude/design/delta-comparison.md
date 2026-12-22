@@ -196,6 +196,17 @@ runs as a one-shot command that reads its input once, so a message for it
 still waits for the turn, as do slash commands and messages to a turn that
 only plans.
 
+75. A change starts from the checkout as it is: edits not committed, ignored
+    files, installed packages and submodules (`codenib/annotations/workspace.py`),
+    and Claude Code runs with the person's settings. Delta gives a new checkout
+    what `.agents/prepare` makes and `.agents/linked` names; here nothing has
+    to be written first. What the agent does to ignored files is in the review.
+76. Words show as they are written, with an even pace; an agent asked to commit
+    leaves its commits to be added to the branch.
+
+Items 75 and 76 were checked with Claude Code 2.1.355 on click, cobra, express
+and chalk and in Chromium on Linux, not yet in the Mac app or beside Delta.
+
 ## Still to do
 
 - Steering Codex, which needs a live session with it instead of `codex exec`.
@@ -209,8 +220,8 @@ only plans.
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
-- Steps are asked for every half second, not streamed, and a reply arrives
-  whole; Claude Code can send it word by word (`--include-partial-messages`).
+- Steps are asked for (every 0.5 s, 0.2 s while the agent talks), not pushed.
+  Codex's replies still arrive whole.
 
 - Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
   (3,300 files) before notes, tasks and search answer; the window says what it

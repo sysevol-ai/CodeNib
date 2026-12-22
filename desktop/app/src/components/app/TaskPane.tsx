@@ -77,7 +77,7 @@ import { TaskWhere, taskEnv } from "./TaskList";
 import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
-import { highlightLines } from "@/lib/highlight";
+import { highlightCommand } from "@/lib/highlight";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -224,7 +224,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
  *  agent does or says is a step, read below, and would only repeat here. */
 function workingOn(task: Task): string {
   const agent = agentName(task.agent);
-  return !task.progress || task.progress.startsWith(`${agent}: `) ? `${agent} is working` : task.progress;
+  return !task.progress || new RegExp(`^${agent}(: | ran | is (editing|reading|searching) )`).test(task.progress) ? `${agent} is working` : task.progress;
 }
 
 /** The words a task began with: the first message of its conversation. */
@@ -340,7 +340,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
-  const html = useMemo(() => highlightLines(text, "bash").join("\n"), [text]);
+  const html = useMemo(() => highlightCommand(text), [text]);
   return <span className="mono hljs tp-command" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -560,6 +560,17 @@ function StepSay({ e, findFile, onGoOn }: { e: TaskEvent; findFile?: FindFile; o
   );
 }
 
+/** Unfinished Markdown with its last inline code or bold ended, so half of
+ *  one does not show its marks and then change shape. */
+function closed(text: string): string {
+  if ((text.match(/^\s*```/gm)?.length ?? 0) % 2) return text; // inside a code block
+  const last = text.slice(text.lastIndexOf("\n") + 1);
+  if (/[`*]$/.test(last)) text = text.replace(/[`*]+$/, "");
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  if ((line.match(/`/g)?.length ?? 0) % 2) return text + "`";
+  return (line.match(/\*\*/g)?.length ?? 0) % 2 ? text + "**" : text;
+}
+
 /** What the agent is saying right now. Words come in batches, a few a second;
  *  they are let out evenly, so the text runs instead of jumping. */
 function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindFile; onGrow: () => void }) {
@@ -583,7 +594,7 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
   return (
     <li className="tp-say is-saying" data-kind="text" aria-busy="true">
       <div className="tp-say-text note-md">
-        <Markdown text={text.slice(0, shown)} findFile={findFile} />
+        <Markdown text={closed(text.slice(0, shown))} findFile={findFile} />
       </div>
     </li>
   );
@@ -696,7 +707,6 @@ export function StepList({
                   <Elapsed since={since} />
                 </>
               )}
-              <span className="tp-empty-note">Its first step shows here when it opens a file or runs a command.</span>
             </>
           ) : (
             "No steps recorded."
@@ -995,6 +1005,8 @@ export function TaskView({
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
   const commits = task.diff?.commits ?? [];
+  // Their own edits, committed as asked: there is nothing new to review.
+  const onlyCommits = commits.length > 0 && !task.diff?.files?.length;
   const reached = (task.diff?.pages ?? [])
     .filter((p) => p.doc)
     .map((p) => ({ ...p, path: repoDocs.find((doc) => doc.id === p.id)?.path ?? "" }))
@@ -1240,7 +1252,6 @@ export function TaskView({
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading the request`}
-            since={task.started}
             reading={reading}
             findFile={findFile}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
@@ -1593,13 +1604,15 @@ export function TaskView({
             )}
             {task.status === "needs_review" && (
               <>
-                <Button
-                  size="sm"
-                  variant={reviewed ? "outline" : "default"}
-                  onClick={() => go({ kind: "review", repo, task: task.id })}
-                >
-                  Review the change
-                </Button>
+                {!onlyCommits && (
+                  <Button
+                    size="sm"
+                    variant={reviewed ? "outline" : "default"}
+                    onClick={() => go({ kind: "review", repo, task: task.id })}
+                  >
+                    Review the change
+                  </Button>
+                )}
                 {parentTask?.status === "needs_review" && parentTask.worktree && (
                   <Button
                     size="sm"
@@ -1618,7 +1631,7 @@ export function TaskView({
                 )}
                 <Button
                   size="sm"
-                  variant={parentTask?.status === "needs_review" || !reviewed ? "outline" : "default"}
+                  variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
                   disabled={busy}
                   onClick={() => {
                     if (!armed) return setArmed(true);

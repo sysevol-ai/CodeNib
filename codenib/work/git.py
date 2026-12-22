@@ -159,6 +159,24 @@ def best_base(cwd: Path | str, head: str, refs: list[str]) -> Optional[str]:
     return best
 
 
+#: In a worktree's git directory: the commit its own work starts from, when it
+#: was made with edits its checkout had not committed (``codenib.annotations``).
+START = "codenib-start"
+
+
+def start_of(path: Path | str, base: str) -> str:
+    """``base``, or the commit with the edits this worktree was made with,
+    which are its checkout's work and not its own."""
+
+    folder = (git(path, "rev-parse", "--absolute-git-dir") or "").strip()
+    try:
+        start = (Path(folder) / START).read_text(encoding="utf-8").strip()
+    except OSError:
+        return base
+    parent = (git(path, "rev-parse", "-q", "--verify", f"{start}^") or "").strip()
+    return start if parent == base else base
+
+
 def content_merged(cwd: Path | str, head: str, trunk: str) -> bool:
     """Whether ``trunk`` already contains everything ``head`` changes.
 
@@ -236,6 +254,7 @@ __all__ = [
     "parse_worktrees",
     "ref_exists",
     "short",
+    "start_of",
     "toplevel",
     "trunk_refs",
     "untracked",
