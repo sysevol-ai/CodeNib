@@ -369,6 +369,8 @@ class TaskIn(BaseModel):
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
     parent: str = ""
+    # Which of its turns to start after, by the turn's message; "" for the last.
+    parent_turn: str = Field(default="", pattern=r"^([0-9A-Fa-f-]{36})?$")
 
 
 def _hosted_agents() -> List[Dict[str, Any]]:
@@ -821,6 +823,7 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
             state=space.state,
             wait=not space.hosted,
             parent="" if space.hosted else body.parent,
+            parent_turn="" if space.hosted else body.parent_turn,
             model="" if space.hosted else body.model,
             effort="" if space.hosted else body.effort,
             mode="" if space.hosted else body.mode,

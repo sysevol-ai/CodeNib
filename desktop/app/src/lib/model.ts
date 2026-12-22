@@ -190,6 +190,9 @@ export interface Task {
   pull_request?: string;
   /** The change this one was forked from. */
   parent?: string;
+  /** How each of its turns ended: the last step, and the message a fork can
+   *  start after. */
+  turns?: { seq: number; message: string }[];
   /** The repository's tests, run in the worktree after the agent. */
   checks?: {
     command?: string;

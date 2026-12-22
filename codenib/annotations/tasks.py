@@ -78,6 +78,12 @@ class Task:
     pull_request: str = ""
     #: The change this one was forked from: it starts on that change's branch.
     parent: str = ""
+    #: Where in that change it starts: the ``message`` of one of its turns;
+    #: "" for its end.
+    parent_turn: str = ""
+    #: How each turn ended, oldest first, for a fork to start there:
+    #: ``{"seq", "message", "session", "commit"}``.
+    turns: List[Dict[str, Any]] = field(default_factory=list)
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)

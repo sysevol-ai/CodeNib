@@ -345,6 +345,12 @@ print(json.dumps([
     {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
     # A dropped connection is said while it lasts, then only in passing.
     # ⌘↩ sends the words to a new task that goes on from this one.
+    # A reply can be forked: what is written then goes to a task that starts there.
+    {"name": "14t8a-offer", "hover": ".tp-say:has(> .tp-fork)", "settle": 200,
+     "expect": "document.querySelectorAll('.tp-fork').length >= 2 && document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
+    {"name": "14t8b-from", "click": ".tp-fork", "wait": ".tv-fork", "settle": 200,
+     "expect": "document.activeElement.matches('.tv-box textarea') && /earlier reply/.test(document.querySelector('.tv-fork').textContent)"},
+    {"name": "14t8c-not", "click": ".tv-fork .tv-quote-x", "settle": 200, "expect": "!document.querySelector('.tv-fork')"},
     {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too", "settle": 100},
     {"name": "14t10-fork", "press": "Meta+Enter", "wait": "text=forked from", "timeout": 60000, "settle": 300,
      "expect": "document.querySelector('.tp-say').textContent.includes('SUMMER')"},

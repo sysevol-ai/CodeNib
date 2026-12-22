@@ -17,6 +17,7 @@ import re
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 PAUSE = float(os.environ.get("STUB_AGENT_PAUSE", "0.3"))
@@ -117,7 +118,10 @@ def main() -> int:
             session = argv[argv.index(flag) + 1]
 
     def emit(record):
-        print(json.dumps({**record, "session_id": session}), flush=True)
+        print(
+            json.dumps({"uuid": str(uuid.uuid4()), **record, "session_id": session}),
+            flush=True,
+        )
 
     def hear():
         while inbox:

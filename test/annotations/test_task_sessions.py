@@ -37,7 +37,7 @@ PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
 FAKE_CLAUDE = textwrap.dedent(
     """
-    import json, os, re, sys
+    import json, os, re, sys, uuid
     from pathlib import Path
     argv = sys.argv[1:]
     if "--input-format" in argv:  # a live turn: stdin stays open
@@ -62,6 +62,7 @@ FAKE_CLAUDE = textwrap.dedent(
     turns = sum(any(i in c["argv"] for i in of) for c in calls) or 1
     def emit(record):
         record["session_id"] = session
+        record["uuid"] = str(uuid.uuid4())
         print(json.dumps(record), flush=True)
     def say(*blocks):
         emit({"type": "assistant", "message": {"content": list(blocks)}})
@@ -342,6 +343,35 @@ def test_a_fork_goes_on_from_the_conversation(
     assert argv[argv.index("--disallowedTools") + 1] == f"Edit(/{done.worktree}/**)"
     assert ran.usage["cost_usd"] == 0.01  # not the original's again
     assert "do not touch them" in call["prompt"] and done.worktree in call["prompt"]
+
+
+def test_a_fork_can_start_after_an_earlier_turn(
+    git_repo: Path, claude, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    kept = tmp_path / "config" / "projects" / "a-worktree"
+    kept.mkdir(parents=True)
+    (kept / f"{done.session}.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    start_follow_up(git_repo, done.id, "Check it.")
+    again = follow_up(git_repo, done.id, "Check it.", agent=claude)
+    first, second = again.turns
+    assert first["seq"] < second["seq"] and first["commit"] != second["commit"]
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+
+    with pytest.raises(AnnotationError, match="no such turn"):
+        dispatch(git_repo, [ask.id], parent=done.id, parent_turn="elsewhere")
+    fork = dispatch(
+        git_repo, [ask.id], parent=done.id, parent_turn=first["message"], wait=True
+    )
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    assert ran.status == "needs_review" and ran.base == first["commit"]
+    argv = claude.calls()[-1]["argv"]
+    assert argv[argv.index("--resume-session-at") + 1] == first["message"]
+    # What the later turn did is not in it.
+    code = (Path(ran.worktree) / "calc.py").read_text()
+    assert "return a + b" in code and "# checked" not in code
 
 
 def test_only_a_turns_own_cost_is_counted(tmp_path: Path) -> None:

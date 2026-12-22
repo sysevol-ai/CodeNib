@@ -990,3 +990,38 @@ input:is([type="radio"], [type="checkbox"]) {
   inset: 0;
   width: 100%;
 }
+
+/* Fork from a reply: beside it, seen when the reply is pointed at. */
+.ag-steps .tp-say {
+  position: relative;
+}
+.tp-fork {
+  position: absolute;
+  top: 0;
+  right: -28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+  opacity: 0;
+}
+.tp-say:hover > .tp-fork,
+.tp-fork:focus-visible {
+  opacity: 1;
+}
+.tp-fork:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+.tp-fork svg,
+.tv-fork > svg {
+  width: 14px;
+  height: 14px;
+}
+.tv-fork > svg {
+  flex: none;
+  margin-top: 2px;
+}

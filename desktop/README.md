@@ -137,8 +137,16 @@ keeps its place next to the sidebar; closing the file goes back to it.
 Write again at any time. Claude Code reads a message sent while it works at its
 next step, and until then you can take it back; Codex, a slash command and an
 agent still planning get it when the turn is done, even if you are reading
-something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
-agent's commands and, in a change, `!` runs a shell command in its worktree.
+something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/`
+runs one of the agent's commands and, in a change, `!` runs a shell command in
+its worktree.
+
+To try something without losing what you have, send it to a fork: a new task
+that starts from this one's code, while this one stays as it is. ⌘↩ forks from
+the end of the conversation; the fork button beside an earlier reply goes back
+to that point, code included. With Claude Code the fork also remembers the
+conversation up to there. Finish it like any change, or merge it back into the
+task it came from.
 
 | Keys | |
 | --- | --- |
@@ -146,6 +154,7 @@ agent's commands and, in a change, `!` runs a shell command in its worktree.
 | ⌘T | Go to a task, in any open repository |
 | ⇧⌘[ and ⇧⌘] | Previous and next task |
 | ⌘L | Write to the agent; Esc goes back to reading |
+| ⌘↩ | Send to a new fork |
 | ⌥⌘\ | Show or hide the task beside a file |
 
 ⌘/ lists the rest.

@@ -550,7 +550,7 @@ function ToolSteps({
 
 /** What the agent said, in full: a log is read top to bottom, as in a
  *  terminal session, so nothing is folded behind "Show all". */
-function StepSay({ e, findFile, onGoOn }: { e: TaskEvent; findFile?: FindFile; onGoOn?: () => void }) {
+function StepSay({ e, findFile, onGoOn, onFork }: { e: TaskEvent; findFile?: FindFile; onGoOn?: () => void; onFork?: () => void }) {
   const { about, words: text } = splitAbout((e.text ?? "").trim());
   // The person's own doing, so not told as a fault.
   if (e.kind === "error" && text === STOPPED)
@@ -575,6 +575,11 @@ function StepSay({ e, findFile, onGoOn }: { e: TaskEvent; findFile?: FindFile; o
       {onGoOn && (
         <button type="button" className="cb-chip tp-go-on" onClick={onGoOn}>
           Go on from here
+        </button>
+      )}
+      {onFork && (
+        <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={onFork}>
+          <GitFork />
         </button>
       )}
     </li>
@@ -634,6 +639,8 @@ export function StepList({
   reading = false,
   findFile,
   onGoOn,
+  turns,
+  onForkAt,
   tail,
   taskId = "",
 }: {
@@ -656,6 +663,9 @@ export function StepList({
   findFile?: FindFile;
   /** Have a run that failed go on where it stopped. */
   onGoOn?: () => void;
+  /** Where each turn ended, for a fork to start there. */
+  turns?: Task["turns"];
+  onForkAt?: (message: string) => void;
   /** What comes after the last step, such as the line to write on. */
   tail?: React.ReactNode;
   /** The task shown, for a page opened at one of its steps. */
@@ -688,6 +698,20 @@ export function StepList({
   }, []);
   const items = useMemo(() => groupSteps(events), [events]);
   const results = useMemo(() => resultsOf(events), [events]);
+  // The last thing said in each turn -> the message to fork after.
+  const ends = useMemo(() => {
+    const found = new Map<number, string>();
+    let from = 0;
+    for (const turn of turns ?? []) {
+      const said = items.filter(
+        (i) => "one" in i && (i.one.kind === "result" || i.one.kind === "text") && i.one.seq > from && i.one.seq <= turn.seq,
+      );
+      const last = said[said.length - 1];
+      if (last && "one" in last) found.set(last.one.seq, turn.message);
+      from = turn.seq;
+    }
+    return found;
+  }, [items, turns]);
   if (missing && events.length === 0) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -737,6 +761,7 @@ export function StepList({
             key={item.one.seq}
             e={item.one}
             findFile={findFile}
+            onFork={onForkAt && ends.has(item.one.seq) ? () => onForkAt(ends.get(item.one.seq)!) : undefined}
             onGoOn={!running && i === items.length - 1 && item.one.kind === "error" && item.one.text !== STOPPED ? onGoOn : undefined}
           />
         ) : (
@@ -973,6 +998,8 @@ export function TaskView({
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
   const [quote, setQuote] = useState(() => draftOf(taskId).quote);
+  // What is written goes to a new fork that starts after this message.
+  const [forkAt, setForkAt] = useState("");
   useEffect(() => {
     keepDraft(taskId, { text, quote });
   }, [taskId, text, quote]);
@@ -1127,7 +1154,8 @@ export function TaskView({
     setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
     box.current?.focus();
   };
-  const canRun = task.kind === "change" && !running && !!task.worktree;
+  const canRun = task.kind === "change" && !running && !forkAt && !!task.worktree;
+  const endOfLast = task.turns?.[task.turns.length - 1]?.message ?? "";
   const command = canRun && text.trimStart().startsWith("!") ? text.trimStart().slice(1).trim() : "";
   const runCommand = async () => {
     if (!command || busy) return;
@@ -1158,6 +1186,7 @@ export function TaskView({
     return ok;
   };
   const send = async (now = false) => {
+    if (forkAt) return void forkWith(forkAt);
     if (command) return void runCommand();
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
     const words = quoted + text.trim();
@@ -1176,7 +1205,7 @@ export function TaskView({
   };
   // The same words to a new task: it has this one's code and conversation,
   // and this one stays as it is.
-  const forkWith = async () => {
+  const forkWith = async (after = "") => {
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
     const words = quoted + text.trim();
     await act(async () => {
@@ -1189,9 +1218,11 @@ export function TaskView({
         effort: task.effort,
         separate: true,
         parent: task.id,
+        parent_turn: after,
       });
       setText("");
       setQuote("");
+      setForkAt("");
       await refreshNotes(repo);
       go({ kind: "task", repo, task: made.id });
     });
@@ -1363,6 +1394,15 @@ export function TaskView({
             reading={reading}
             findFile={findFile}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
+            turns={task.turns}
+            onForkAt={
+              task.kind === "change" && task.branch
+                ? (message) => {
+                    setForkAt(message);
+                    box.current?.focus();
+                  }
+                : undefined
+            }
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
@@ -1391,7 +1431,9 @@ export function TaskView({
                   setText={setText}
                   box={box}
                   placeholder={
-                    running
+                    forkAt
+                      ? "What should the fork do?"
+                      : running
                       ? workingHint(task, agentName(task.agent))
                       : planWaits(task)
                         ? "Go ahead, or say what to change in the plan"
@@ -1404,13 +1446,30 @@ export function TaskView({
                   running={running}
                   hears={hearsAtOnce(task)}
                   onSend={() => void send()}
-                  onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
-                  onFork={task.kind === "change" && task.branch && !running && !command ? () => void forkWith() : undefined}
+                  onSendNow={task.kind === "change" && !command && !forkAt ? () => void send(true) : undefined}
+                  onFork={
+                    // While it works, a fork starts from its last whole turn.
+                    task.kind === "change" && task.branch && !command && (!running || endOfLast)
+                      ? () => void forkWith(forkAt || (running ? endOfLast : ""))
+                      : undefined
+                  }
                   onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
                   waiting={waiting}
                   onTakeBack={takeWaiting}
                   chips={
-                    quote && (
+                    <>
+                    {forkAt && (
+                      <div className="tv-quote tv-fork">
+                        <GitFork />
+                        <span className="tv-quote-text">
+                          {forkAt === endOfLast ? "To a new fork of this task" : "To a new fork that starts from the earlier reply"}
+                        </span>
+                        <button type="button" className="tv-quote-x" aria-label="Don't fork" onClick={() => setForkAt("")}>
+                          <X />
+                        </button>
+                      </div>
+                    )}
+                    {quote && (
                       <div className="tv-quote">
                         <span className="tv-quote-text" title={quote}>
                           {quote}
@@ -1419,7 +1478,8 @@ export function TaskView({
                           <X />
                         </button>
                       </div>
-                    )
+                    )}
+                    </>
                   }
                 />
               </>

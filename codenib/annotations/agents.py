@@ -297,6 +297,8 @@ class AgentRun:
     earlier: List[Dict[str, Any]] = field(default_factory=list)
     #: The same for a run asked for words, not a structured result.
     earlier_text: List[str] = field(default_factory=list)
+    #: The id its last message was saved under; a copy can end there.
+    message: str = ""
 
 
 def answer_of(run: AgentRun) -> str:
@@ -607,7 +609,8 @@ def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
 
 
 #: ``session`` of ``new:<uuid>`` starts a saved session with that id;
-#: ``new:<uuid>@<id>`` starts it as a copy of the conversation of ``id``.
+#: ``new:<uuid>@<id>`` starts it as a copy of the conversation of ``id``, and
+#: ``new:<uuid>@<id>@<message>`` of that conversation up to one message.
 NEW_SESSION = "new:"
 
 
@@ -665,8 +668,10 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
         # A new session whose id the caller chose, so it can be resumed even
         # when this process does not live to record it.
         fresh = new_session_id(session)
-        source = session.partition("@")[2]
+        source, _, until = session.partition("@")[2].partition("@")
         copied = ["--resume", source, "--fork-session"] if source else []
+        if until:
+            copied += ["--resume-session-at", until]
         return [*copied, "--session-id", fresh], fresh
     if session:
         return ["--resume", session], session
@@ -877,6 +882,7 @@ class _ProcessAgent:
             )
         run = parse_claude_stream(stdout)
         run.session = kept
+        run.message = stream.message
         if run.usage.get("cost_usd", 0.0) >= before:
             # The cost is the whole session's; earlier turns are counted.
             run.usage["cost_usd"] = run.usage.get("cost_usd", 0.0) - before

@@ -121,6 +121,12 @@ class EventLog:
                 records.append(record)
         return records
 
+    def last(self) -> int:
+        """The number of the latest event; 0 when there is none."""
+
+        with _lock(self.path):
+            return self._next_seq() - 1
+
     def _next_seq(self) -> int:
         key = str(self.path)
         try:
@@ -456,6 +462,8 @@ class ClaudeStream:
 
     def __init__(self, outputs: bool = False) -> None:
         self.session = ""
+        #: The id Claude Code saved the agent's latest message under.
+        self.message = ""
         self.plan = _Plan()
         #: Whether to tell what commands print and edits change, too.
         self.outputs = outputs
@@ -531,6 +539,7 @@ class ClaudeStream:
             # A failed request ends the run with the same words, as its error;
             # one after the answer was given changes nothing.
             return []
+        self.message = str(record.get("uuid") or "")
         message = record.get("message") or {}
         content = message.get("content") if isinstance(message, dict) else None
         events: List[Dict[str, Any]] = []

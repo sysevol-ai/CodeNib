@@ -108,6 +108,8 @@ _EXCLUDE = ":(exclude).codenib"
 _MAX_PATCH_BYTES = 2_000_000
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 _GITHUB = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
+#: What Claude Code says when it has no such session, or no such message in it.
+_COPY_REFUSED = re.compile(r"No (conversation|message) found", re.I)
 _SHA = re.compile(r"\A[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _PULL_URL = re.compile(r"https?://[^\s'\"]+/pull/\d+")
 _IDENTITY = ("-c", "user.name=CodeNib", "-c", "user.email=codenib@localhost")
@@ -153,6 +155,13 @@ def _fork_base(repo: Path, task: Task) -> str:
 
     if not task.parent:
         return ""
+    if task.parent_turn:
+        # Its other turns are not in this fork; without its commit, refuse.
+        ref = _end_ref(task.parent, task.parent_turn)
+        found = _git_run(repo, "rev-parse", "-q", "--verify", ref)
+        if found.returncode != 0:
+            raise AnnotationError("that part of the change is gone; fork its end")
+        return found.stdout.strip()
     # While the parent works on a message, its last turn is under this ref.
     ref = _turn_ref(task.parent)
     if _git_run(repo, "rev-parse", "-q", "--verify", ref).returncode != 0:
@@ -161,19 +170,34 @@ def _fork_base(repo: Path, task: Task) -> str:
     return found.stdout.strip() if found.returncode == 0 else ""
 
 
-def _copied_from(tasks: TaskStore, task: Task, agent: Any) -> Optional[Task]:
-    """The change whose conversation a fork goes on from, if it can: the same
-    agent's, not at work on it now, and still kept by Claude Code."""
+def _turn_of(task: Task, message: str) -> Dict[str, Any]:
+    """The turn of ``task`` that ended with this message; {} if none did."""
+
+    return next((t for t in task.turns if message and t.get("message") == message), {})
+
+
+def _copied_from(tasks: TaskStore, task: Task, agent: Any) -> Tuple[str, float]:
+    """The conversation a fork goes on from, as ``new:<id>@`` takes it, and
+    what that had cost. ("", 0) unless it is the same agent's, still kept by
+    Claude Code and, for a fork of its end, not being added to."""
 
     if not task.parent or task.crew or not isinstance(agent, ClaudeCode):
-        return None
+        return "", 0.0
     try:
         source = tasks.get(task.parent)
     except AnnotationError:
-        return None
-    if source.agent != task.agent or source.status in ("queued", "running"):
-        return None
-    return source if saved_conversation(source.session) else None
+        return "", 0.0
+    if source.agent != task.agent:
+        return "", 0.0
+    session, until = source.session, ""
+    if task.parent_turn:
+        turn = _turn_of(source, task.parent_turn)
+        session, until = str(turn.get("session") or ""), f"@{task.parent_turn}"
+    elif source.status in ("queued", "running"):
+        return "", 0.0
+    if not saved_conversation(session):
+        return "", 0.0
+    return f"{session}{until}", session_cost(tasks.run_dir(source.id), session)
 
 
 def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
@@ -190,7 +214,11 @@ def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
 
 
 def _fork_note(
-    repo: Path, parent: str, state: Optional[Path], here: Optional[Path] = None
+    repo: Path,
+    parent: str,
+    state: Optional[Path],
+    here: Optional[Path] = None,
+    whole: bool = True,
 ) -> str:
     """What a forked change's agent is told about the change it builds on;
     with ``here``, it has that change's conversation and now works there."""
@@ -216,7 +244,8 @@ def _fork_note(
             str(f.get("path") if isinstance(f, dict) else f)
             for f in (source.diff.get("files") or [])[:12]
         )
-        if asked
+        # An earlier part of it may not have changed all of them.
+        if asked and whole
         else ""
     )
     lines = [
@@ -530,6 +559,7 @@ def dispatch(
     state: Optional[Path] = None,
     wait: bool = False,
     parent: str = "",
+    parent_turn: str = "",
     model: str = "",
     effort: str = "",
     mode: str = "",
@@ -537,7 +567,8 @@ def dispatch(
     """Make one task of these annotations and mark them dispatched.
 
     With ``parent``, a change that builds on that change: it starts from the
-    parent's branch, so it sees and keeps what the parent did.
+    parent's branch, so it sees and keeps what the parent did; with
+    ``parent_turn``, from where that turn of the parent ended.
 
     With another task queued or running, it is refused, unless ``wait``: then
     it is made ``queued`` all the same, for the caller to run when there is
@@ -572,13 +603,19 @@ def dispatch(
             source = tasks.get(parent)
             if source.kind != "change":
                 raise AnnotationError("only a change can be forked")
+            if parent_turn and not _turn_of(source, parent_turn):
+                raise AnnotationError("that change has no such turn to fork from")
             if (
                 _git_run(
                     repo,
                     "rev-parse",
                     "-q",
                     "--verify",
-                    f"refs/heads/{branch_name(parent)}",
+                    (
+                        _end_ref(parent, parent_turn)
+                        if parent_turn
+                        else f"refs/heads/{branch_name(parent)}"
+                    ),
                 ).returncode
                 != 0
             ):
@@ -588,7 +625,7 @@ def dispatch(
             ids, kind, agent=agent, model=model, effort=effort, mode=mode
         )
         if parent:
-            task = tasks.update(task.id, parent=parent)
+            task = tasks.update(task.id, parent=parent, parent_turn=parent_turn)
         for annotation in annotations:
             store.update(annotation.id, status="dispatched", task=task.id)
     return task
@@ -883,6 +920,32 @@ def _resume(
     return True
 
 
+def _end_ref(task_id: str, message: str = "") -> str:
+    """Keeps the commit a turn ended in, once later turns replace it."""
+
+    return f"refs/codenib/ends/{task_id.lower()}/{message}".rstrip("/")
+
+
+def _ended_turn(
+    task: Task, worktree: Path, run: AgentRun, session: str, events: EventLog
+) -> List[Dict[str, Any]]:
+    """The task's turns with the one that just ended, for a fork to start
+    there. Only a turn whose last message Claude Code saved is one."""
+
+    message = run.message
+    if not session or not re.fullmatch(r"[0-9A-Fa-f-]{36}", message or ""):
+        return task.turns
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    _git(worktree, "update-ref", _end_ref(task.id, message), head)
+    turn = {
+        "seq": events.last(),
+        "message": message,
+        "session": session,
+        "commit": head,
+    }
+    return [*(t for t in task.turns if t.get("message") != message), turn]
+
+
 def _turn_ref(task_id: str) -> str:
     return f"refs/codenib/turns/{task_id.lower()}"
 
@@ -1057,6 +1120,9 @@ def _drop_branch(repo: Path, task_id: str, shared: bool) -> None:
     if not shared:
         _git(repo, "update-ref", "-d", _tip_ref(task_id), check=False)
         _git(repo, "update-ref", "-d", _turn_ref(task_id), check=False)
+        ends = _git_run(repo, "for-each-ref", "--format=%(refname)", _end_ref(task_id))
+        for ref in ends.stdout.split() if ends.returncode == 0 else []:
+            _git(repo, "update-ref", "-d", ref, check=False)
         _git(repo, "branch", "-D", branch_name(task_id), check=False)
 
 
@@ -1385,10 +1451,9 @@ def run_task(
         if names_session:
             fresh = str(uuid.uuid4())
             session = f"{NEW_SESSION}{fresh}"
-            copied = _copied_from(tasks, task, agent)
-            if copied is not None:
-                session += f"@{copied.session}"
-                spent = session_cost(tasks.run_dir(copied.id), copied.session)
+            copied, spent = _copied_from(tasks, task, agent)
+            if copied:
+                session += f"@{copied}"
                 carry_cost(run_dir, fresh, spent)
             tasks.update(task.id, session=fresh)
         _keep_out_of_parent(tasks, task, agent)
@@ -1453,7 +1518,8 @@ def run_task(
                 prompt = brief(repo, task) + prompt
             if task.parent and base and not task.crew:
                 here = cwd if "@" in (session or "") else None
-                prompt = _fork_note(repo, task.parent, state, here) + prompt
+                whole = not task.parent_turn
+                prompt = _fork_note(repo, task.parent, state, here, whole) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
             command = (
@@ -1476,6 +1542,12 @@ def run_task(
                 edit=edit,
                 log_dir=run_dir,
             )
+            if "@" in (session or "") and _COPY_REFUSED.match(run.error or ""):
+                # The conversation cannot be copied after all: start without.
+                fresh = str(uuid.uuid4())
+                session = f"{NEW_SESSION}{fresh}"
+                tasks.update(task.id, session=fresh)
+                continue
             if keep and run.session:
                 # The retry continues the same session.
                 session = run.session
@@ -1527,6 +1599,7 @@ def run_task(
             usage = add_usage(usage, fixed["usage"])
             fixes = fixed["notes"]
             fix_error = fixed["error"]
+            run.message = fixed["message"] or run.message
             if fixed["session"] and fixed["session"] != session:
                 session = fixed["session"]
                 tasks.update(task.id, session=session)
@@ -1563,6 +1636,8 @@ def run_task(
                         log.exception("could not place task %s on pages", task.id)
             if keep:
                 _leave(worktree, task.id, run_dir, left)
+                turns = _ended_turn(task, worktree, run, session or "", events)
+                tasks.update(task.id, turns=turns)
 
         written: List[str] = []
         for annotation in inputs:
@@ -1639,7 +1714,7 @@ def run_task(
             # if a follow-up needs one (``start_follow_up``).
             _remove_worktree(repo, worktree, shared)
             _drop_branch(repo, task.id, shared)
-            cleared = {"worktree": "", "branch": ""}
+            cleared = {"worktree": "", "branch": "", "turns": []}
         return tasks.update(
             task.id,
             status=status,
@@ -1826,7 +1901,7 @@ def _check_and_fix(
 
     usage: Dict[str, Any] = {}
     notes: List[str] = []
-    error = ""
+    error = message = ""
     _checks(tasks, task_id, worktree, repo, base)
     for _ in range(_fix_rounds() if fix else 0):
         checks = tasks.get(task_id).checks or {}
@@ -1862,6 +1937,7 @@ def _check_and_fix(
         _record_end(emit, run)
         usage = add_usage(usage, run.usage)
         session = run.session or session
+        message = run.message or message
         if run.text.strip() and not run.error:
             notes.append(run.text.strip())
         error = run.error or ""
@@ -1873,6 +1949,7 @@ def _check_and_fix(
     return {
         "usage": usage,
         "session": session or "",
+        "message": message,
         "notes": notes,
         "error": error,
     }
@@ -2009,6 +2086,7 @@ def follow_up(
             run.error = run.error or fixed["error"]
             if fixed["session"]:
                 run.session = fixed["session"]
+            run.message = fixed["message"] or run.message
         tasks.update(task.id, progress="Looking at the change")
         found = _change(theirs, worktree, base, run_dir)
         left = _left(worktree, left)
@@ -2043,6 +2121,7 @@ def follow_up(
             patch_path.unlink(missing_ok=True)
         if own:
             _leave(worktree, task.id, run_dir, left)
+        turns = _ended_turn(task, worktree, run, run.session or task.session, events)
         for annotation_id in task.inputs:
             try:
                 if store.get(annotation_id).kind in ("change", "request"):
@@ -2056,6 +2135,7 @@ def follow_up(
             _remove_worktree(repo, worktree)
             _drop_branch(repo, task.id, False)
             cleared = {"worktree": "", "branch": ""}
+            turns = []
         return tasks.update(
             task.id,
             **cleared,
@@ -2064,6 +2144,7 @@ def follow_up(
             diff=diff,
             usage=add_usage(task.usage, run.usage),
             session=run.session or task.session,
+            turns=turns,
             finished=utc_now(),
             progress="",
         )
