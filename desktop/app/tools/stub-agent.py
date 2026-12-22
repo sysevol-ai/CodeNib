@@ -43,6 +43,13 @@ def main() -> int:
         time.sleep(pause)
         emit({"type": "assistant", "message": {"content": list(blocks)}})
 
+    def came(ident, content, result, failed=False):
+        """A call's result, as Claude Code records it."""
+        time.sleep(pause)
+        block = {"type": "tool_result", "tool_use_id": ident, "content": content}
+        message = {"content": [{**block, "is_error": failed}]}
+        emit({"type": "user", "message": message, "tool_use_result": result})
+
     def text(words):
         return {"type": "text", "text": words}
 
@@ -58,6 +65,20 @@ def main() -> int:
         tool("Grep", pattern="discount"),
     )
     code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
+    if "dropped" in prompt:
+        # The connection to the model drops, and Claude Code tries again.
+        for attempt in (1, 2):
+            time.sleep(pause)
+            emit(
+                {
+                    "type": "system",
+                    "subtype": "api_retry",
+                    "attempt": attempt,
+                    "max_retries": 10,
+                    "error_status": None,
+                }
+            )
+        time.sleep(pause * 2)
     if code and "--permission-mode" in argv:
         name = code.group(1).upper()
         body = pricing.read_text()
@@ -70,8 +91,13 @@ def main() -> int:
             )
         say(
             tool("Edit", file_path=str(pricing)),
-            tool("Bash", command="python -m pytest -q"),
+            tool("Bash", command="python -m pytest -q | tail -n 5"),
         )
+        lines = [f"+{line}" for line in rule.splitlines()]
+        hunk = {"oldStart": 15, "oldLines": 1, "newStart": 15, "newLines": 3}
+        patch = [{**hunk, "lines": [*lines, "     return total"]}]
+        came("Edit", "updated", {"structuredPatch": patch})
+        came("Bash", "Exit code 1\nE   assert 90 == 100\n1 failed, 3 passed", "", True)
         answer = (
             f"Added `{name}` beside `HALF` in `shop/pricing.py:17`: it takes ten percent "
             "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
@@ -81,7 +107,9 @@ def main() -> int:
         answer = (
             "`checkout()` in `shop/checkout.py:6` adds up `price_of()` for each item, then "
             "passes the total and the code to `discount()` in `shop/pricing.py:11`.\n\n"
-            "- `HALF` halves the total.\n- Any other code leaves it as it is."
+            "- `HALF` halves the total.\n- Any other code leaves it as it is.\n\n"
+            '```python\nif code == "HALF":\n    return total / 2\n```\n\n'
+            "See [the prices](shop/pricing.py#L3)."
         )
     say(text(answer))
     asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)

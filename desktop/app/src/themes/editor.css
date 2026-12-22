@@ -895,6 +895,44 @@
   margin: 0;
 }
 
+/* Who works on it and how: quiet words under the request, not a form. */
+.nt-form .composer-hint {
+  gap: 2px;
+}
+
+.nt-form .agent-pick {
+  margin: 0;
+  padding: 0;
+  border-color: transparent;
+}
+
+.nt-form .agent-pick-option {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.nt-form .agent-pick-option.is-on {
+  background: var(--line-soft);
+  box-shadow: none;
+}
+
+.nt-form .model-pick {
+  margin: 0;
+  padding: 0 20px 0 8px;
+  border-color: transparent;
+  color: var(--muted-ink);
+  appearance: none;
+  /* A small chevron, in a grey that reads on both papers. */
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 6px center;
+}
+
+.nt-form .model-pick:hover {
+  color: var(--ink);
+  background-color: var(--line-soft);
+}
+
 .nt-state {
   font-size: 12.5px;
   color: var(--muted-ink);

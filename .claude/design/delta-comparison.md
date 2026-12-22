@@ -20,7 +20,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
-| Watching work | Transcript as a document, live tool calls | Task view: steps, changed files, actions | Close |
+| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; a reply still arrives whole, not word by word | Open, see below |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb | Files beside a task, as tabs; changes or whole file | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
@@ -164,6 +164,23 @@ that pane. Delta puts the conversation where an editor puts the file, so:
     four, and counting languages takes 0.04 s instead of 0.3 s. A 128-file
     checkout stays at ~1.5 s.
 
+70. A command stands on its own line in the conversation, coloured, with its
+    exit status, and opens to what it printed; an edit shows its diff there
+    (at once when it is short). Reads in a row stay one line.
+71. A dropped connection says so while it lasts and leaves one quiet line.
+    Claude Code retries by itself; when it gives up, CodeNib resumes its
+    session after 5, 20 and 60 s. An answer that came with an error mark is
+    shown as the answer, and a failed turn offers *Go on from here*.
+72. The agent runs in the terminal's environment: the project's `.venv` (the
+    main checkout's, for a worktree), never the app's own Python, and the
+    proxy set in `.zshrc` or in Claude Code's settings, which its restricted
+    mode leaves out.
+73. A task just opened, and a repository just added, take what is typed next.
+
+Items 70-73 were checked in Chromium on Linux with a stand-in agent, and the
+reconnecting with Claude Code 2.1.355 against a local server that cuts its
+replies. They have not been seen in the Mac app or beside Delta yet.
+
 Why a message waits for the whole turn: Claude Code and Codex run here as
 one-shot commands that read their input once. Delta talks to a live session,
 so its agent hears the message between two steps. Claude Code can keep reading
@@ -184,7 +201,8 @@ input open would close this gap.
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
-- Steps are asked for every half second, not streamed.
+- Steps are asked for every half second, not streamed, and a reply arrives
+  whole; Claude Code can send it word by word (`--include-partial-messages`).
 
 - Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
   (3,300 files) before notes, tasks and search answer; the window says what it

@@ -259,7 +259,7 @@ print(json.dumps([
      "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.rt-file')"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
-     "expect": "document.querySelector('.tp-say').textContent.includes('SPRING')"
+     "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
                " && !!document.querySelector('.sb-task[data-current=yes]')"},
     # Words sent while the agent works wait, and go by themselves.
     {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
@@ -267,6 +267,19 @@ print(json.dumps([
     {"name": "14e-went", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
      "expect": "!document.querySelector('.ag-waiting')"},
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
+    # An edit shows its lines in the conversation, a command what it printed.
+    {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
+     "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
+               " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
+               " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
+               " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
+    {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
+     "expect": "!document.querySelector('.tp-output')"},
+    # Its code is coloured, and the files it names look like links.
+    {"name": "14f-colours", "settle": 100,
+     "expect": "!!document.querySelector('.tv-events .md-code .hljs-keyword')"
+               " && document.querySelectorAll('.tv-events code.md-file').length > 3"
+               " && !!document.querySelector('.tv-events code.md-file[data-file=\"shop/pricing.py:3\"]')"},
     # A path the agent names opens beside the conversation.
     {"name": "14g-diff", "click": ".tv-events code >> text=shop/pricing.py:17", "wait": ".tv-file-pane", "settle": 500,
      "expect": "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},
@@ -291,6 +304,22 @@ print(json.dumps([
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tp-say[data-kind=stopped]')"
                " && !document.querySelector('.tv-events').textContent.includes('Added AUTUMN')"},
     {"name": "14t-heard", "wait": "text=Added WINTER", "timeout": 60000, "settle": 500},
+    # A dropped connection is said while it lasts, then only in passing.
+    {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
+    {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,
+     "expect": "/Connection lost; trying again/.test(document.querySelector('.tp-wait').textContent)"},
+    {"name": "14w-went-on", "wait": ".tp-wait[data-live=no]", "timeout": 60000, "settle": 2500,
+     "expect": "/carried on by itself/.test(document.querySelector('.tp-wait').textContent)"
+               " && document.querySelectorAll('.tp-wait').length === 1 && !document.querySelector('.tp-say[data-kind=error]')"},
+    # A long path leaves the dialog's buttons in place, and a repository just
+    # added takes what is typed next.
+    {"name": "15-add", "click": "text=Add a repository", "wait": ".add-dialog", "settle": 300},
+    {"name": "15a-folder", "click": ".segment >> text=Folder on this Mac", "settle": 200,
+     "run": "window.__MOCK_PICK__ = '/Volumes/work/' + 'a-long-folder-name/'.repeat(8) + 'shop'"},
+    {"name": "15b-chosen", "click": ".add-folder button", "settle": 300,
+     "expect": "(() => { const d = document.querySelector('.add-dialog'); return d.scrollWidth <= d.clientWidth + 1; })()"},
+    {"name": "15c-added", "click": ".add-dialog button >> text=Add repository", "wait": ".start textarea", "settle": 600,
+     "expect": "document.activeElement.matches('.start textarea')"},
 ]))
 PY
 )"

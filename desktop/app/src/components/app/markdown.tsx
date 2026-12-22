@@ -6,6 +6,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
 import { isDocPage, type Page } from "@/lib/model";
 import { withPlace } from "@/lib/places";
+import type { FindFile } from "@/lib/fileRefs";
 import { SourceMark } from "./SourceMark";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
@@ -105,6 +106,15 @@ function shortSymbol(symbol: string): string {
   return parts.length > 2 ? parts.slice(-2).join(".") : name;
 }
 
+/** A link's target as written: ``a%20b.py`` names ``a b.py``. */
+function decoded(target: string): string {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return target;
+  }
+}
+
 /** Keep a chip short enough to sit inside a sentence. */
 function clip(text: string, max = 32): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -202,6 +212,7 @@ export function Markdown({
   repo,
   evidence,
   at = "",
+  findFile,
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -211,6 +222,8 @@ export function Markdown({
   evidence?: Page["evidence"];
   /** The worktree or branch its pictures are read from. */
   at?: string;
+  /** With this, files the words name look like the links they are. */
+  findFile?: FindFile;
 }) {
   // One map for the life of these props: a new map each render would make
   // react-markdown remount every link, closing a citation's open code.
@@ -277,7 +290,25 @@ export function Markdown({
           </a>
         );
       }
+      const named = findFile?.(decoded(target));
+      if (named)
+        return (
+          <code className="md-file is-words" data-file={`${named.file}${named.line ? `:${named.line}` : ""}`} title={named.file}>
+            {textOf(children)}
+          </code>
+        );
       return <span className="md-link-dead">{children}</span>;
+    },
+    code: ({ className, children }) => {
+      const words = textOf(children);
+      const named = className || words.includes("\n") ? null : findFile?.(words);
+      return named ? (
+        <code className="md-file" title={named.file}>
+          {children}
+        </code>
+      ) : (
+        <code className={className}>{children}</code>
+      );
     },
     // A picture of the repository shows; a remote one would leave the
     // machine, so the Wiki shows its words.
@@ -305,7 +336,7 @@ export function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [onPage, repo, evidence, at]);
+  }), [onPage, repo, evidence, at, findFile]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
       {compactCitations(text)}

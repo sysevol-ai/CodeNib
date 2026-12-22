@@ -20,10 +20,12 @@ import {
   TerminalSquare,
   Trash2,
   UserRound,
+  WifiOff,
+  LoaderCircle,
   X,
   Quote,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message, type WriterId } from "@/lib/backend";
@@ -63,6 +65,8 @@ interface Run {
 
 /** How much of a command's output goes with the next message. */
 const RUN_QUOTE_LINES = 40;
+/** What "Go on from here" sends after a run that failed. */
+const GO_ON = "Go on from where you stopped.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
@@ -72,6 +76,8 @@ import { Composer } from "./Composer";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
+import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
+import { highlightLines } from "@/lib/highlight";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -88,6 +94,8 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   error: <AlertTriangle />,
   given: <Paperclip />,
   you: <UserRound />,
+  wait: <WifiOff />,
+  out: <TerminalSquare />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -99,6 +107,8 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   error: "Failed",
   given: "Sent along",
   you: "You",
+  wait: "Waiting",
+  out: "Printed",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
@@ -254,38 +264,48 @@ export function useReadAnswer(repo: string, task: Task | undefined) {
   }, [path, repo, call, refreshNotes]);
 }
 
-/** The file, and the line, that a click in a conversation names: the agent
- *  writes `shop/pricing.py:17` and that opens. */
-export function useNamedFile(repo: string) {
+/** The files a conversation can name: the repository's, and any the task
+ *  itself made (*also*). */
+export function useFindFile(repo: string, also?: string[]): FindFile {
   const { data, loadFiles } = useStore();
   const d = data[repo];
   const wanted = !!d?.info && !d.files;
   useEffect(() => {
     if (wanted) void loadFiles(repo);
   }, [wanted, loadFiles, repo]);
-  return (e: React.MouseEvent, also: string[] = []): { file: string; line?: number } | null => {
-    const el = (e.target as HTMLElement).closest("code, .mono");
-    if (!el || window.getSelection()?.toString()) return null;
-    const m = /^([\w@.+/-]+?)(?::(\d+)(?:-\d+)?)?$/.exec(el.textContent?.trim() ?? "");
-    if (!m || !(also.includes(m[1]) || d?.files?.some((f) => f.path === m[1]))) return null;
-    return { file: m[1], line: m[2] ? Number(m[2]) : undefined };
-  };
+  // By value: the task's files come as a new list each time they are read.
+  const more = (also ?? []).join("\n");
+  return useMemo(
+    () => fileFinder([...(more ? more.split("\n") : []), ...(d?.files ?? []).map((f) => f.path)]),
+    [more, d?.files],
+  );
 }
 
-/** The steps as a list; a page chip opens the page it touched. */
+/** The file, and the line, that a click in a conversation names: the agent
+ *  writes `shop/pricing.py:17` and that opens. */
+export function clickedFile(e: React.MouseEvent, find: FindFile): FileRef | null {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("code, .mono");
+  if (!el || window.getSelection()?.toString()) return null;
+  return find(el.dataset.file ?? el.textContent ?? "");
+}
+
 const TOOL_KINDS = new Set<TaskEvent["kind"]>(["read", "edit", "run"]);
 
-type StepItem = { group: TaskEvent[] } | { one: TaskEvent };
+type StepItem = { tools: TaskEvent[] } | { one: TaskEvent };
 
-/** Consecutive reads, edits and runs make one group; what the agent or the
- *  person says stands on its own, the way Claude Code shows a turn. */
-export function groupSteps(events: TaskEvent[]): StepItem[] {
+/** Consecutive reads, edits and runs stand together, a line each; what the
+ *  agent or the person says stands on its own, as in Claude Code. */
+function groupSteps(events: TaskEvent[]): StepItem[] {
   const items: StepItem[] = [];
   for (const e of events) {
     const last = items[items.length - 1];
+    if (e.kind === "out") continue; // shown with the step it belongs to
     if (TOOL_KINDS.has(e.kind)) {
-      if (last && "group" in last) last.group.push(e);
-      else items.push({ group: [e] });
+      if (last && "tools" in last) last.tools.push(e);
+      else items.push({ tools: [e] });
+    } else if (e.kind === "wait" && last && "one" in last && last.one.kind === "wait") {
+      // Each try says so again: only the latest matters.
+      items[items.length - 1] = { one: e };
     } else {
       items.push({ one: e });
     }
@@ -293,27 +313,38 @@ export function groupSteps(events: TaskEvent[]): StepItem[] {
   return items;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "Read 4 files, edited 2, ran 1 command". */
-export function summarizeSteps(group: TaskEvent[]): string {
-  const files = (kind: TaskEvent["kind"]) =>
-    new Set(group.filter((e) => e.kind === kind).map((e) => e.path ?? e.text ?? "")).size;
-  const read = files("read");
-  const edited = files("edit");
-  const ran = group.filter((e) => e.kind === "run").length;
-  const parts: string[] = [];
-  if (read) parts.push(`read ${plural(read, "file", "files")}`);
-  if (edited) parts.push(`edited ${parts.length ? edited : plural(edited, "file", "files")}`);
-  if (ran) parts.push(`ran ${plural(ran, "command", "commands")}`);
-  const said = parts.join(", ");
-  return said ? said[0].toUpperCase() + said.slice(1) : "Worked";
+/** What each command printed and each edit changed, by the step's `seq`.
+ *  Codex numbers its calls anew in each turn, so a result belongs to the
+ *  latest step with its call. */
+function resultsOf(events: TaskEvent[]): Map<number, TaskEvent> {
+  const steps = new Map<string, number>();
+  const results = new Map<number, TaskEvent>();
+  for (const e of events) {
+    if (!e.call) continue;
+    if (e.kind !== "out") steps.set(e.call, e.seq);
+    else if (steps.has(e.call)) results.set(steps.get(e.call)!, e);
+  }
+  return results;
 }
 
-const LIVE: Partial<Record<TaskEvent["kind"], string>> = { read: "Reading", edit: "Editing", run: "Running" };
+const isError = (item: StepItem | undefined) => !!item && "one" in item && item.one.kind === "error";
 
-function stepTarget(e: TaskEvent): string {
-  return e.path ?? e.command ?? e.text ?? "";
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A command the agent ran, coloured as in an editor. */
+function Command({ text }: { text: string }) {
+  const html = useMemo(() => highlightLines(text, "bash").join("\n"), [text]);
+  return <span className="mono hljs tp-command" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** The connection dropped: said while it lasts, and in passing afterwards. */
+function StepWait({ e, live, ended }: { e: TaskEvent; live: boolean; ended: boolean }) {
+  return (
+    <li className="tp-wait" data-live={live ? "yes" : "no"} role={live ? "status" : undefined}>
+      {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+      <span>{live || ended ? e.text : "The connection dropped for a moment; it carried on by itself"}</span>
+    </li>
+  );
 }
 
 function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
@@ -326,7 +357,7 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
       <span className="tp-what">
         <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
         {e.path && <span className="mono">{e.path}</span>}
-        {e.command && <span className="mono">{e.command}</span>}
+        {e.command && <Command text={e.command} />}
         {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
         {docs.length > 0 && (
           <span className="tp-pages">
@@ -342,34 +373,148 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
   );
 }
 
-function StepGroup({
-  group,
-  live,
-  onPage,
-}: {
-  group: TaskEvent[];
-  live: boolean;
-  onPage: (page: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const current = group[group.length - 1];
+/** An edit with this many lines of diff or fewer shows them at once. */
+const SHORT_DIFF = 16;
+
+function hunksOf(path: string, diff: string): { header: string; lines: string[]; path: string }[] {
+  const hunks: { header: string; lines: string[]; path: string }[] = [];
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("@@ ")) hunks.push({ header: line, lines: [], path });
+    else hunks[hunks.length - 1]?.lines.push(line);
+  }
+  return hunks;
+}
+
+/** One command or edit on a line of its own; opened, it shows what the
+ *  command printed or the lines the edit changed. */
+function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live: boolean }) {
+  const edit = e.kind === "edit";
+  const diff = result?.diff ?? "";
+  const hunks = useMemo(() => (diff ? hunksOf(e.path ?? "", diff) : []), [diff, e.path]);
+  const lines = hunks.flatMap((h) => h.lines);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (hunks.length > 0 && lines.length <= SHORT_DIFF);
+  const failed = !!result?.exit;
+  const more = hunks.length > 0 || !!result;
+  const added = lines.filter((l) => l[0] === "+").length;
+  const removed = lines.filter((l) => l[0] === "-").length;
+  const toggle = () => setChosen(!open);
   return (
-    <li className="tp-group" data-open={open ? "yes" : "no"}>
-      <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="tp-group-what">{summarizeSteps(group)}</span>
-        {live && current && (
-          <span className="tp-group-live">
-            {LIVE[current.kind] ?? "Working on"} <span className="mono">{stepTarget(current)}</span>
+    <div className="tp-tool" data-kind={e.kind} data-open={open && more ? "yes" : "no"}>
+      <div className="tp-tool-head">
+        <span className="tp-icon" aria-hidden="true">
+          {live && !result && e.call ? <LoaderCircle className="spin" /> : ICONS[e.kind]}
+        </span>
+        {edit ? (
+          <span className="mono tp-tool-path">{e.path}</span>
+        ) : (
+          <button type="button" className="tp-tool-command" onClick={toggle} disabled={!more} aria-expanded={open}>
+            <Command text={e.command ?? ""} />
+          </button>
+        )}
+        {(added > 0 || removed > 0) && (
+          <span className="tp-tool-count">
+            <span className="is-add">+{added}</span> <span className="is-del">−{removed}</span>
           </span>
         )}
+        {failed && <span className="tp-tool-exit">{edit ? "not made" : `exit ${result.exit}`}</span>}
+        {more && (
+          <button
+            type="button"
+            className="tp-tool-more"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-label={edit ? "What it changed" : "What it printed"}
+          >
+            <ChevronRight className="tp-group-chev" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {open && more && (
+        <div className="tp-tool-body">
+          {hunks.length > 0 ? (
+            hunks.map((h, i) => <HunkDiff key={i} hunk={h} />)
+          ) : (
+            <pre className="tp-output">{result?.output || "It printed nothing."}</pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Files read and searches made in a row: one line, opened for the list. */
+function ReadSteps({ reads, live, onPage }: { reads: TaskEvent[]; live: boolean; onPage: (page: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (reads.length === 1)
+    return (
+      <ol className="tp-reads">
+        <StepRow e={reads[0]} onPage={onPage} />
+      </ol>
+    );
+  const files = new Set(reads.filter((e) => !e.text).map((e) => e.path)).size;
+  const searches = reads.filter((e) => e.text).length;
+  const said = [files && `read ${plural(files, "file", "files")}`, searches && `searched ${plural(searches, "time", "times")}`]
+    .filter(Boolean)
+    .join(", ");
+  const current = reads[reads.length - 1];
+  return (
+    <div className="tp-group" data-open={open ? "yes" : "no"}>
+      <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="tp-icon" aria-hidden="true">
+          <BookOpen />
+        </span>
+        <span className="tp-group-what">{said[0].toUpperCase() + said.slice(1)}</span>
+        {live && <span className="tp-group-live mono">{current.path ?? current.text}</span>}
         <ChevronRight className="tp-group-chev" aria-hidden="true" />
       </button>
       {open && (
         <ol className="tp-group-steps">
-          {group.map((e) => (
+          {reads.map((e) => (
             <StepRow key={e.seq} e={e} onPage={onPage} />
           ))}
         </ol>
+      )}
+    </div>
+  );
+}
+
+/** Lines of tool calls kept in view; earlier ones of a long run fold. */
+const TOOLS_SHOWN = 8;
+
+function ToolSteps({
+  tools,
+  results,
+  live,
+  onPage,
+}: {
+  tools: TaskEvent[];
+  results: Map<number, TaskEvent>;
+  live: boolean;
+  onPage: (page: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const rows: TaskEvent[][] = [];
+  for (const e of tools) {
+    const last = rows[rows.length - 1];
+    if (e.kind === "read" && last?.[0].kind === "read") last.push(e);
+    else rows.push([e]);
+  }
+  const hidden = all || rows.length <= TOOLS_SHOWN + 2 ? 0 : rows.length - TOOLS_SHOWN;
+  return (
+    <li className="tp-tools">
+      {hidden > 0 && (
+        <button type="button" className="tp-group-head" onClick={() => setAll(true)}>
+          {hidden} earlier steps
+          <ChevronRight className="tp-group-chev" aria-hidden="true" />
+        </button>
+      )}
+      {rows.slice(hidden).map((row, i, shown) =>
+        row[0].kind === "read" ? (
+          <ReadSteps key={row[0].seq} reads={row} live={live && i === shown.length - 1} onPage={onPage} />
+        ) : (
+          <ToolStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} live={live} />
+        ),
       )}
     </li>
   );
@@ -377,7 +522,7 @@ function StepGroup({
 
 /** What the agent said, in full: a log is read top to bottom, as in a
  *  terminal session, so nothing is folded behind "Show all". */
-function StepSay({ e }: { e: TaskEvent }) {
+function StepSay({ e, findFile, onGoOn }: { e: TaskEvent; findFile?: FindFile; onGoOn?: () => void }) {
   const { about, words: text } = splitAbout((e.text ?? "").trim());
   // The person's own doing, so not told as a fault.
   if (e.kind === "error" && text === STOPPED)
@@ -394,10 +539,15 @@ function StepSay({ e }: { e: TaskEvent }) {
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
       {e.kind === "text" || e.kind === "result" ? (
         <div className="tp-say-text note-md">
-          <Markdown text={text} />
+          <Markdown text={text} findFile={findFile} />
         </div>
       ) : (
         <p className="tp-say-text">{text}</p>
+      )}
+      {onGoOn && (
+        <button type="button" className="cb-chip tp-go-on" onClick={onGoOn}>
+          Go on from here
+        </button>
       )}
     </li>
   );
@@ -413,6 +563,8 @@ export function StepList({
   since,
   lead,
   reading = false,
+  findFile,
+  onGoOn,
 }: {
   events: TaskEvent[];
   missing: boolean;
@@ -427,22 +579,32 @@ export function StepList({
   lead?: React.ReactNode;
   /** The steps are being asked for: there may well be some. */
   reading?: boolean;
+  /** Finds the files its words name, so they show as links. */
+  findFile?: FindFile;
+  /** Have a run that failed go on where it stopped. */
+  onGoOn?: () => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
   useEffect(() => {
     // Follow new steps unless the person scrolled up to read.
+    if (events[events.length - 1]?.kind === "you") stick.current = true;
     if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [events.length]);
+  }, [events]);
+  const items = useMemo(() => groupSteps(events), [events]);
+  const results = useMemo(() => resultsOf(events), [events]);
   if (missing && events.length === 0) {
     return <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks.</p>;
   }
-  const items = groupSteps(events);
+  // A command still running says so on its own line.
+  const lastStep = events[events.length - 1];
+  const busyStep = !!lastStep?.call && lastStep.kind !== "out";
   // What was sent along with the request is not yet a step of the agent's.
   const started = events.some((e) => e.kind !== "given");
   return (
     <ol
       className={cn("tp-events", className)}
+      data-live={running ? "yes" : "no"}
       ref={listRef}
       // Focused by Esc in the box, so the arrows and Page Up read on.
       tabIndex={-1}
@@ -453,15 +615,28 @@ export function StepList({
     >
       {lead}
       {items.map((item, i) =>
-        "group" in item ? (
-          <StepGroup
-            key={item.group[0].seq}
-            group={item.group}
+        "tools" in item ? (
+          <ToolSteps
+            key={item.tools[0].seq}
+            tools={item.tools}
+            results={results}
             live={running && i === items.length - 1}
             onPage={onPage}
           />
+        ) : item.one.kind === "wait" ? (
+          <StepWait
+            key={item.one.seq}
+            e={item.one}
+            live={running && i === items.length - 1}
+            ended={i === items.length - 1 || isError(items[i + 1])}
+          />
         ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
-          <StepSay key={item.one.seq} e={item.one} />
+          <StepSay
+            key={item.one.seq}
+            e={item.one}
+            findFile={findFile}
+            onGoOn={!running && i === items.length - 1 && item.one.kind === "error" && item.one.text !== STOPPED ? onGoOn : undefined}
+          />
         ) : (
           <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
         ),
@@ -485,8 +660,8 @@ export function StepList({
           )}
         </li>
       )}
-      {running && started && !("group" in items[items.length - 1]) && (
-        <li className="tp-thinking">Working…</li>
+      {running && started && !busyStep && events[events.length - 1].kind !== "wait" && (
+        <li className="tp-thinking">Working</li>
       )}
     </ol>
   );
@@ -619,7 +794,6 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   const { task, events, missing, running, reading } = useTaskEvents(repo, taskId);
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
-  const namedFile = useNamedFile(repo);
   const box = useRef<HTMLTextAreaElement>(null);
   useReadAnswer(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
@@ -649,6 +823,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     running,
     hasTurn && lastTurn,
   );
+  const findFile = useFindFile(repo, files?.map((f) => f.path));
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(() => leftOpen.get(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
@@ -722,6 +897,19 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     window.addEventListener("keydown", step);
     return () => window.removeEventListener("keydown", step);
   }, [tabs, shown]);
+  // Opened, a task takes what is typed next, unless the person is typing
+  // somewhere else or a dialog is up.
+  const here = !!task;
+  useEffect(() => {
+    if (!here) return;
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement;
+      if (at?.matches("input, textarea, [contenteditable=true]")) return;
+      if (document.querySelector("[role=dialog], [role=menu]")) return;
+      box.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [taskId, here]);
   // ⌘L comes back to the box from anywhere on this screen.
   useEffect(() => {
     const focus = () => box.current?.focus();
@@ -835,6 +1023,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
+  const canGoOn = task.kind === "change" && !busy;
+  const say = async (words: string) => {
+    setPending(words);
+    const ok = await act(async () => {
+      const next = await followUp(call, d, repo, task, words);
+      if (next === task.id) return;
+      await refreshNotes(repo);
+      go({ kind: "task", repo, task: next });
+    });
+    setPending(null);
+    return ok;
+  };
   const send = async (now = false) => {
     if (command) return void runCommand();
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
@@ -847,19 +1047,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       if (now) await act(() => sendNow(call, d, repo, task.id));
       return;
     }
-    setPending(words);
-    const ok = await act(async () => {
-      const next = await followUp(call, d, repo, task, words);
-      if (next === task.id) return;
-      await refreshNotes(repo);
-      go({ kind: "task", repo, task: next });
-    });
-    if (!ok) {
-      // Give the words back to edit and send again.
-      setText(was.text);
-      setQuote(was.quote);
-    }
-    setPending(null);
+    if (await say(words)) return;
+    // Give the words back to edit and send again.
+    setText(was.text);
+    setQuote(was.quote);
   };
   const takeWaiting = () => setText((t) => [takeBack(repo, task.id), t].filter(Boolean).join("\n\n"));
   const stop = () => {
@@ -870,7 +1061,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // A path in the conversation opens beside it: what the change did to that
   // file, or the file itself at the line named.
   const openNamed = (e: React.MouseEvent) => {
-    const named = namedFile(e, [...changedPaths]);
+    const named = clickedFile(e, findFile);
     if (!named) return;
     if (changedPaths.has(named.file)) {
       setBeside(null);
@@ -994,6 +1185,8 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             waiting={`${agentName(task.agent)} is reading the request`}
             since={task.started}
             reading={reading}
+            findFile={findFile}
+            onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />

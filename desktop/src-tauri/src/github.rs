@@ -171,7 +171,8 @@ fn gh_token(search: &str) -> Option<String> {
     let mut command = Command::new(gh);
     command
         .args(["auth", "token", "--hostname", "github.com"])
-        .env("PATH", search);
+        .env("PATH", search)
+        .envs(crate::terminal_env::network());
     quick(command, Duration::from_secs(5)).filter(|t| !t.is_empty())
 }
 
@@ -181,6 +182,7 @@ fn git_token(search: &str) -> Option<String> {
     let mut child = Command::new(git)
         .args(["credential", "fill"])
         .env("PATH", search)
+        .envs(crate::terminal_env::network())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "/usr/bin/false")
@@ -400,7 +402,8 @@ pub fn origin_slug(folder: &Path, search: &str) -> Option<String> {
     command
         .args(["config", "--get", "remote.origin.url"])
         .current_dir(folder)
-        .env("PATH", search);
+        .env("PATH", search)
+        .envs(crate::terminal_env::network());
     quick(command, Duration::from_secs(3)).and_then(|url| parse_slug(&url))
 }
 
@@ -476,6 +479,7 @@ pub fn clone(
         .arg(format!("https://github.com/{slug}.git"))
         .arg(destination)
         .env("PATH", search)
+        .envs(crate::terminal_env::network())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())

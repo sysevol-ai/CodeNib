@@ -199,6 +199,8 @@ export function AddRepoDialog() {
   const [busy, setBusy] = useState(false);
   const [cloneLine, setCloneLine] = useState("");
   const [picked, setPicked] = useState<GitHubLookup | null>(null);
+  /** It closed on a repository just added: its box takes what is typed. */
+  const added = useRef(false);
   const tab = adding?.tab ?? "folder";
   useEffect(() => {
     if (adding) window.localStorage.setItem(ADD_TAB_KEY, adding.tab);
@@ -243,6 +245,7 @@ export function AddRepoDialog() {
       }
       if (!folder) return;
       await addRepository(folder, analysis, null);
+      added.current = true;
       setAdding(null);
     } catch (error) {
       toast.error(message(error));
@@ -254,7 +257,15 @@ export function AddRepoDialog() {
 
   return (
     <Dialog open={adding !== null} onOpenChange={(o) => !o && !busy && setAdding(null)}>
-      <DialogContent className="add-dialog">
+      <DialogContent
+        className="add-dialog"
+        onCloseAutoFocus={(e) => {
+          if (!added.current) return;
+          added.current = false;
+          e.preventDefault();
+          window.dispatchEvent(new Event("codenib:focus-box"));
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Add a repository</DialogTitle>
           <DialogDescription>
@@ -313,7 +324,9 @@ export function AddRepoDialog() {
           <div className="add-field">
             <span className="add-label">Folder</span>
             <div className="add-folder">
-              <span className="mono">{adding.folder ?? "No folder chosen"}</span>
+              <span className="mono" title={adding.folder ?? undefined}>
+                <bdi>{adding.folder?.replace(/^\/Users\/[^/]+/, "~") ?? "No folder chosen"}</bdi>
+              </span>
               <Button
                 variant="outline"
                 size="sm"

@@ -11,6 +11,7 @@
 mod accounts;
 mod checkouts;
 mod github;
+mod terminal_env;
 mod usage;
 mod workbench;
 
@@ -191,7 +192,7 @@ impl Runner {
             Some(bin) => format!("{}:{search}", bin.display()),
             None => search.to_owned(),
         };
-        command.env("PATH", path);
+        command.env("PATH", path).envs(terminal_env::network());
         if self.bundled {
             // The app's runtime must not pick up the person's own packages,
             // and its folder may be read-only.
@@ -276,7 +277,7 @@ fn forwardable(path: &str) -> bool {
 /// The search path a terminal would have.
 ///
 /// An app opened from the Dock gets a minimal PATH, without the folders that
-/// `uv`, `pipx`, Homebrew and Claude Code install into, so the login shell's
+/// `uv`, `pipx`, Homebrew and Claude Code install into, so the terminal's
 /// PATH comes first and the usual install folders are added after it.
 fn search_path() -> String {
     static FOUND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -286,8 +287,8 @@ fn search_path() -> String {
 fn compute_search_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut folders: Vec<String> = Vec::new();
-    if let Some(login) = login_shell_path() {
-        folders.extend(login.split(':').map(str::to_owned));
+    if let Some(path) = &terminal_env::terminal().path {
+        folders.extend(path.split(':').map(str::to_owned));
     }
     if let Ok(own) = std::env::var("PATH") {
         folders.extend(own.split(':').map(str::to_owned));
@@ -302,22 +303,6 @@ fn compute_search_path() -> String {
     let mut seen = HashSet::new();
     folders.retain(|folder| !folder.is_empty() && seen.insert(folder.clone()));
     folders.join(":")
-}
-
-fn login_shell_path() -> Option<String> {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_owned());
-    let output = Command::new(shell)
-        .args(["-l", "-c", "printf %s \"$PATH\""])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -1566,7 +1551,13 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
-        MenuItem::with_id(app, "typewriter", "Typewriter Scrolling", true, None::<&str>)?,
+        MenuItem::with_id(
+            app,
+            "typewriter",
+            "Typewriter Scrolling",
+            true,
+            None::<&str>,
+        )?,
     ];
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;

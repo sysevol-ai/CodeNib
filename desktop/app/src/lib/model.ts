@@ -249,10 +249,15 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out";
   path?: string;
   command?: string;
   text?: string;
+  /** Ties a command or an edit to the `out` step with what it came to. */
+  call?: string;
+  output?: string;
+  diff?: string;
+  exit?: number;
   /** Wiki pages citing the file read or edited. */
   pages?: { id: string; title: string }[];
 }

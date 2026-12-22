@@ -292,6 +292,7 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `app/` | The window: React, Tailwind and shadcn/ui in the Paper and Ink look |
 | `src-tauri/src/lib.rs` | Saved repositories, one `codenib wiki` per repository, and the `api` command that forwards the window's requests |
 | `src-tauri/src/workbench.rs` | Plain git and ssh: a repository's identity, its worktrees, how a checkout differs from the Wiki's commit, `~/.ssh/config` hosts, and the scripts that run CodeNib on a host. No Tauri, so its tests run anywhere |
+| `src-tauri/src/terminal_env.rs` | The search path and proxy your terminal has, which an app opened from the Dock starts without |
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |

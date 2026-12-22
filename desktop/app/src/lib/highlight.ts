@@ -7,19 +7,51 @@ import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
 import cpp from "highlight.js/lib/languages/cpp";
 import csharp from "highlight.js/lib/languages/csharp";
+import css from "highlight.js/lib/languages/css";
+import diff from "highlight.js/lib/languages/diff";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
 import go from "highlight.js/lib/languages/go";
+import ini from "highlight.js/lib/languages/ini";
 import java from "highlight.js/lib/languages/java";
 import javascript from "highlight.js/lib/languages/javascript";
 import json from "highlight.js/lib/languages/json";
 import kotlin from "highlight.js/lib/languages/kotlin";
+import makefile from "highlight.js/lib/languages/makefile";
 import php from "highlight.js/lib/languages/php";
 import python from "highlight.js/lib/languages/python";
 import ruby from "highlight.js/lib/languages/ruby";
 import rust from "highlight.js/lib/languages/rust";
+import sql from "highlight.js/lib/languages/sql";
+import swift from "highlight.js/lib/languages/swift";
 import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 
-const languages = { bash, c, cpp, csharp, go, java, javascript, json, kotlin, php, python, ruby, rust, typescript, yaml };
+const languages = {
+  bash,
+  c,
+  cpp,
+  csharp,
+  css,
+  diff,
+  dockerfile,
+  go,
+  ini,
+  java,
+  javascript,
+  json,
+  kotlin,
+  makefile,
+  php,
+  python,
+  ruby,
+  rust,
+  sql,
+  swift,
+  typescript,
+  xml,
+  yaml,
+};
 for (const [name, grammar] of Object.entries(languages)) hljs.registerLanguage(name, grammar);
 
 const aliases: Record<string, keyof typeof languages> = {
@@ -27,11 +59,16 @@ const aliases: Record<string, keyof typeof languages> = {
   cc: "cpp",
   cs: "csharp",
   cxx: "cpp",
+  docker: "dockerfile",
   h: "cpp",
   hpp: "cpp",
+  htm: "xml",
+  html: "xml",
   js: "javascript",
   jsx: "javascript",
+  make: "makefile",
   mjs: "javascript",
+  patch: "diff",
   console: "bash",
   py: "python",
   pycon: "python",
@@ -39,8 +76,11 @@ const aliases: Record<string, keyof typeof languages> = {
   pyi: "python",
   rb: "ruby",
   rs: "rust",
+  scss: "css",
   sh: "bash",
   shell: "bash",
+  svg: "xml",
+  toml: "ini",
   zsh: "bash",
   ts: "typescript",
   tsx: "typescript",

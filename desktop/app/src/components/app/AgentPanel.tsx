@@ -18,7 +18,7 @@ import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
 import { SidebarToggle } from "./Toolbar";
 import { TaskSwitch } from "./TaskList";
-import { Checks, FirstWords, StepList, useNamedFile, useReadAnswer, useTaskEvents } from "./TaskPane";
+import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
 import { Composer } from "./Composer";
 import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 
@@ -77,7 +77,7 @@ export function AgentPanel({ repo }: { repo: string }) {
   const talk = talks[repo] ?? null;
   const { task, events, missing, running, reading } = useTaskEvents(repo, talk ?? undefined);
   const waiting = useWaiting(repo, task?.id);
-  const namedFile = useNamedFile(repo);
+  const findFile = useFindFile(repo, task?.diff?.files);
   useReadAnswer(repo, task);
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const first = task ? taskInput(task, annotations) : undefined;
@@ -197,7 +197,7 @@ export function AgentPanel({ repo }: { repo: string }) {
   // A path the agent names opens that file, at the lines it names.
   const openNamed = (e: React.MouseEvent) => {
     const changed = task?.diff?.files ?? [];
-    const named = namedFile(e, changed);
+    const named = clickedFile(e, findFile);
     if (!named) return;
     const checkout = task?.worktree ? checkouts[repo]?.find((c) => c.task === task.id)?.key : undefined;
     go({ kind: "files", repo, page: "", ...named, checkout: checkout && changed.length ? checkout : undefined });
@@ -238,6 +238,7 @@ export function AgentPanel({ repo }: { repo: string }) {
             waiting={`${agentName(task.agent)} is reading`}
             since={task.started}
             reading={reading}
+            findFile={findFile}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
           />

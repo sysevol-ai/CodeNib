@@ -281,6 +281,10 @@ body {
   margin: 0;
 }
 
+.note-md .md-code {
+  margin: 6px 0 10px;
+}
+
 .note-md p {
   margin: 0 0 6px;
 }
@@ -371,6 +375,8 @@ body {
   /* A dialog taller than the window scrolls inside it, never past its edges. */
   max-height: calc(100vh - 32px);
   overflow-y: auto;
+  /* A long path is cut short; it never widens the dialog past its buttons. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .add-field {
@@ -397,6 +403,10 @@ body {
 }
 
 .add-folder .mono {
+  flex: 1;
+  /* The end of a path names the folder: a long one is cut at its start. */
+  direction: rtl;
+  text-align: left;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2593,8 +2603,203 @@ button.sb-service:hover {
   border-left: 1px solid var(--line);
 }
 .tp-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 13px;
   color: var(--muted-ink);
+}
+.tp-thinking::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: tp-breathe 1.4s ease-in-out infinite;
+}
+@keyframes tp-breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* Tool calls: a line each, close together, opened in place. */
+.tp-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.tp-tools > :is(.tp-group, .tp-reads, .tp-tool) {
+  min-width: 0;
+}
+.tp-reads {
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+}
+.tp-tool-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.tp-tools .tp-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+}
+.tp-tools .tp-icon svg {
+  margin: 0;
+}
+.tp-tools .tp-event {
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+}
+.tp-tool-command {
+  min-width: 0;
+  flex: 0 1 auto;
+  text-align: left;
+}
+.tp-tool-command .tp-command {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+}
+.tp-tool[data-open="yes"] .tp-command {
+  white-space: pre-wrap;
+}
+.tp-tool-path {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.tp-tool-path:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tp-tool-count {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.tp-tool-count .is-add {
+  color: var(--add-fg);
+}
+.tp-tool-count .is-del {
+  color: var(--del-fg);
+}
+.tp-tool-exit {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+.tp-tool-more {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  color: var(--muted-ink);
+}
+.tp-tool-more:hover {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+.tp-tool[data-open="yes"] .tp-tool-more .tp-group-chev {
+  transform: rotate(90deg);
+}
+.tp-tool-body {
+  margin: 4px 0 8px 24px;
+  max-height: 320px;
+  overflow: auto;
+  overscroll-behavior: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--code-bg);
+}
+.tp-tool-body .diff {
+  overflow: visible;
+  padding: 4px 0;
+}
+.tp-tool-body .diff-row.is-meta {
+  display: none;
+}
+.tp-tool-body .diff + .diff {
+  border-top: 1px solid var(--line);
+}
+.tp-output {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--code-font);
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+}
+
+/* The connection dropped: a note in passing, not a fault of the work. */
+.tp-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+.tp-wait svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.tp-wait[data-live="yes"] {
+  color: var(--ink-2);
+}
+.tp-go-on {
+  justify-self: start;
+  margin-top: 4px;
+}
+.tp-command {
+  overflow-wrap: anywhere;
+}
+
+/* A file the agent names opens on a click, and looks like it. */
+code.md-file {
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+code.md-file.is-words {
+  font: inherit;
+}
+code.md-file:hover {
+  text-decoration-color: currentColor;
+}
+
+/* A step arrives; it does not pop in. */
+@media (prefers-reduced-motion: no-preference) {
+  .tp-events[data-live="yes"] > li {
+    animation: tp-arrive 160ms ease-out;
+  }
+  @keyframes tp-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
 }
 
 .cite-more {
