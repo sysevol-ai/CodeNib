@@ -24,7 +24,7 @@ from codenib.annotations.agents import (
     work_for,
 )
 from codenib.annotations.model import AnnotationStore
-from codenib.annotations.runner import accept, dispatch, review, run_task
+from codenib.annotations.runner import accept, dispatch, follow_up, review, run_task
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
 
@@ -299,3 +299,59 @@ def test_edits_a_task_was_given_are_not_its_work(home: Path) -> None:
     changed = {c.path.name: sorted(c.changes.files) for c in board.checkouts}
     assert changed[Path(first.worktree).name] == ["b.txt"]
     assert changed[Path(second.worktree).name] == ["c.txt"]
+
+
+def _then(repo: Path, scratch: Path, task, script: str):
+    """Another message to the task, whose agent runs ``script``."""
+
+    record = {"type": "result", "subtype": "success", "result": "ok"}
+    agent = scratch / "next.py"
+    agent.write_text(
+        "import subprocess, sys\nsys.stdin.read()\n"
+        f"subprocess.run(['sh', '-c', {script!r}], stdout=subprocess.DEVNULL)\n"
+        f"print({json.dumps(record)!r})\n"
+    )
+    done = follow_up(
+        repo, task.id, "And?", agent=CommandAgent([sys.executable, str(agent)])
+    )
+    assert not done.error, done.error
+    return done
+
+
+def test_commit_that_commits_the_turn_before(home: Path) -> None:
+    """As in a terminal, a turn's work is not committed until asked for."""
+
+    repo = _repo(home / "repo", "echo a > a; echo r > r", "echo mine >> r")
+    seen = home / "seen"
+    task = _task(repo, home, "echo b >> a; echo n > n")
+    task = _then(repo, home, task, f"git status --porcelain > {seen}")
+    assert seen.read_text().splitlines() == [" M a", " M r", "?? n"]
+    task = _then(repo, home, task, "git add a n; git commit -qm one")
+    assert [c["subject"] for c in task.diff["commits"]] == ["one"]
+    task = _then(repo, home, task, "echo c >> a; git commit -qm two a")
+    assert [c["subject"] for c in task.diff["commits"]] == ["one", "two"]
+    accept(repo, task.id, mode="merge")
+    log = _sh(repo, "git log --format=%s; git status --porcelain -uno").stdout
+    assert log.splitlines() == ["two", "one", "i", " M r"]
+    assert (repo / "a").read_text() == "a\nb\nc\n"
+
+
+def test_what_is_staged_stays_staged_between_turns(home: Path) -> None:
+    repo = _repo(home / "repo", "echo a > a; echo b > b", "")
+    seen = home / "seen"
+    task = _task(repo, home, "echo x >> a; echo x >> b; git add a")
+    _then(repo, home, task, f"git status --porcelain > {seen}")
+    assert seen.read_text().splitlines() == ["M  a", " M b"]
+
+
+def test_a_forked_change_keeps_its_commits(home: Path) -> None:
+    """Once another task builds on a change, its history is not rewritten."""
+
+    repo = _repo(home / "repo", "echo a > a", "")
+    task = _task(repo, home, "echo b >> a")
+    note = AnnotationStore(repo).create(kind="request", text="More.", on={})
+    dispatch(repo, [note.id], parent=task.id, wait=True)
+    before = _sh(repo, f"git rev-parse {task.branch}").stdout.strip()
+    _then(repo, home, task, "echo c >> a")
+    kept = f"git merge-base --is-ancestor {before} {task.branch}"
+    assert _sh(repo, kept).returncode == 0

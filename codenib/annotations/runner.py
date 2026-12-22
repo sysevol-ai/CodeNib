@@ -33,6 +33,7 @@ patch. Merging, pushing and follow-ups need the Wiki on the person's machine.
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import os
 import re
@@ -146,7 +147,10 @@ def _fork_base(repo: Path, task: Task) -> str:
 
     if not task.parent:
         return ""
-    ref = f"refs/heads/{branch_name(task.parent)}"
+    # While the parent works on a message, its last turn is under this ref.
+    ref = _turn_ref(task.parent)
+    if _git_run(repo, "rev-parse", "-q", "--verify", ref).returncode != 0:
+        ref = f"refs/heads/{branch_name(task.parent)}"
     found = _git_run(repo, "rev-parse", "-q", "--verify", ref)
     return found.stdout.strip() if found.returncode == 0 else ""
 
@@ -768,13 +772,84 @@ def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, A
     return found
 
 
-def _settle(worktree: Path, task_id: str, base: str) -> List[Dict[str, str]]:
+#: In the run's folder: where the agent left git when its turn ended.
+LEFT_FILE = "left.json"
+
+
+def _index_of(worktree: Path) -> Dict[str, str]:
+    """What is staged now, before CodeNib stages everything to read the change."""
+
+    head = _git(worktree, "rev-parse", "HEAD", check=False).strip()
+    # An index with conflicts has no tree.
+    return {"head": head, "index": _git(worktree, "write-tree", check=False).strip()}
+
+
+def _left(worktree: Path, left: Dict[str, str]) -> Dict[str, str]:
+    """``left`` as the turn ends: a commit made since has what was staged."""
+
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    return left if left.get("head") == head else {"head": head, "index": ""}
+
+
+def _leave(worktree: Path, task_id: str, run_dir: Path, left: Dict[str, str]) -> None:
+    """End a turn: note where the agent had git, now that its work is
+    committed on the task's branch for review (see ``_resume``)."""
+
+    left = {**left, "done": _git(worktree, "rev-parse", "HEAD").strip()}
+    (run_dir / LEFT_FILE).write_text(json.dumps(left), encoding="utf-8")
+    _git(worktree, "update-ref", "-d", _turn_ref(task_id), check=False)
+
+
+def _resume(
+    repo: Path, tasks: TaskStore, task: Task, worktree: Path, run_dir: Path
+) -> bool:
+    """Give the agent git as it left it, for its next turn.
+
+    CodeNib commits a turn's work for review. In a terminal that work would
+    still be uncommitted, and "commit that" means it: so the branch goes back
+    to the agent's own last commit and the files stay. False when others
+    already build on the branch, which then keeps its commits.
+    """
+
+    ref = _turn_ref(task.id)
+    if _git_run(worktree, "rev-parse", "-q", "--verify", ref).returncode == 0:
+        return True  # the last turn was cut off, and git is as it was then
+    try:
+        left = json.loads((run_dir / LEFT_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return not task.diff
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    if (
+        head != left.get("done")
+        or not _SHA.match(str(left.get("head") or ""))
+        or task.pull_request
+        or any(other.parent == task.id for other in tasks.list())
+    ):
+        return False
+    _git(worktree, "update-ref", ref, head)
+    _git(worktree, "update-ref", "HEAD", left["head"])
+    index = str(left.get("index") or "")
+    if not index or _git_run(worktree, "read-tree", index).returncode != 0:
+        _git(worktree, "read-tree", "HEAD")
+    # Read the files' times into the index, or every one looks edited.
+    _git_run(worktree, "update-index", "-q", "--refresh")
+    return True
+
+
+def _turn_ref(task_id: str) -> str:
+    return f"refs/codenib/turns/{task_id.lower()}"
+
+
+def _settle(
+    worktree: Path, task_id: str, base: str, own: bool = True
+) -> List[Dict[str, str]]:
     """Put the worktree on the task's branch, on top of the commit the change
     starts from, with its files and index as they are.
 
     An agent may have made a branch, and one that starts from edits not
     committed yet works on the commit before them. Returns the commits the
-    agent made itself, oldest first; the last is kept alive by a ref.
+    agent made itself, oldest first; the last is kept alive by a ref. Without
+    ``own`` the branch has CodeNib's commits too, and none is reported.
     """
 
     branch = f"refs/heads/{branch_name(task_id)}"
@@ -784,7 +859,7 @@ def _settle(worktree: Path, task_id: str, base: str) -> List[Dict[str, str]]:
         _git(worktree, "symbolic-ref", "HEAD", branch)
     start = _snapshot_parent(worktree, base) or base
     made: List[Dict[str, str]] = []
-    if head not in (start, base) and _is_ancestor(worktree, start, head):
+    if own and head not in (start, base) and _is_ancestor(worktree, start, head):
         for line in _git(
             worktree, "log", "--reverse", "--format=%H %s", f"{start}..{head}"
         ).splitlines():
@@ -934,6 +1009,7 @@ def _make_workspace(
 def _drop_branch(repo: Path, task_id: str, shared: bool) -> None:
     if not shared:
         _git(repo, "update-ref", "-d", _tip_ref(task_id), check=False)
+        _git(repo, "update-ref", "-d", _turn_ref(task_id), check=False)
         _git(repo, "branch", "-D", branch_name(task_id), check=False)
 
 
@@ -1343,6 +1419,7 @@ def run_task(
                 # A run the person stopped is not tried again, nor one that
                 # already waited for its connection several times.
                 break
+        left = _index_of(worktree) if keep else {}
         fixes: List[str] = []
         fix_error = ""
         if keep and last_error != STOPPED and _has_changes(worktree, base):
@@ -1373,6 +1450,8 @@ def run_task(
                 if keep
                 else _diff(worktree, base)
             )
+            if keep:
+                left = _left(worktree, left)
             commits = _settle(worktree, task.id, base) if keep else []
             if commits and not found:
                 found = {"patch": "", "files": [], "ranges": {}}
@@ -1393,6 +1472,8 @@ def run_task(
                         diff["pages"] = pages_citing(ranges)
                     except Exception:  # noqa: BLE001 - placement is a bonus
                         log.exception("could not place task %s on pages", task.id)
+            if keep:
+                _leave(worktree, task.id, run_dir, left)
 
         written: List[str] = []
         for annotation in inputs:
@@ -1761,6 +1842,7 @@ def follow_up(
         work_for(agent, theirs)
         # The files as this turn finds them, so its own change can be shown
         # apart from the turns before it.
+        own = _resume(repo, tasks, task, worktree, run_dir)
         try:
             turn_from = _snapshot_tree(worktree)
         except AnnotationError:
@@ -1773,6 +1855,7 @@ def follow_up(
         more = f"\n\n{given.text}" if given.text else ""
         hint = test_hint(worktree, repo, run_dir)
         intro = lead_note(repo, task)
+        bare = bool(getattr(agent, "trusted", False))
 
         def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
             return _run_agent(
@@ -1794,7 +1877,7 @@ def follow_up(
             prompt = planning_prompt(text, may_go=worker is not None) + more
             run = turn(agent, prompt, task.session)
         else:
-            prompt = intro + follow_up_prompt(text) + more + hint
+            prompt = intro + follow_up_prompt(text, plain=bare) + more + hint
             run = turn(agent, prompt, task.session)
         if task.planning and not command and says_go(run.text) and not run.error:
             emit.drop(run.text)
@@ -1808,12 +1891,13 @@ def follow_up(
             work_for(agent, theirs)
             run = turn(
                 agent,
-                follow_up_prompt(text, go=True) + more + hint,
+                follow_up_prompt(text, go=True, plain=bare) + more + hint,
                 judged.session or task.session,
             )
             run.usage = add_usage(judged.usage, run.usage)
             run.session = run.session or judged.session
         _record_end(emit, run)
+        left = _index_of(worktree)
         if run.error != STOPPED and _has_changes(worktree, base):
             # Only a turn that changed files is sent back to its tests: an
             # answer about a change whose tests fail must edit nothing.
@@ -1836,15 +1920,19 @@ def follow_up(
                 run.session = fixed["session"]
         tasks.update(task.id, progress="Looking at the change")
         found = _change(theirs, worktree, base, run_dir)
-        _settle(worktree, task.id, base)
+        left = _left(worktree, left)
+        commits = _settle(worktree, task.id, base, own)
+        if not own:
+            commits = task.diff.get("commits") or []
         diff: Dict[str, Any] = {}
         patch_path = run_dir / "diff.patch"
-        if task.diff.get("commits") and not found:
+        if commits and not found:
             found = {"patch": "", "files": [], "ranges": {}}
         if found:
-            for key in ("commits", "on_edits"):
-                if task.diff.get(key):
-                    found[key] = task.diff[key]
+            if commits:
+                found["commits"] = commits
+            if _snapshot_parent(repo, base):
+                found["on_edits"] = True
             subject = task_title([text], task.id)
             _commit_staged(worktree, f"{subject}\n\nCodeNib task {task.id}, follow-up")
             patch = found.pop("patch")
@@ -1862,6 +1950,8 @@ def follow_up(
                     log.exception("could not place task %s on pages", task.id)
         else:
             patch_path.unlink(missing_ok=True)
+        if own:
+            _leave(worktree, task.id, run_dir, left)
         for annotation_id in task.inputs:
             try:
                 if store.get(annotation_id).kind in ("change", "request"):

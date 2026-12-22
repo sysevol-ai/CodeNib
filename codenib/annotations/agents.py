@@ -167,6 +167,7 @@ def work_hooks_settings() -> Optional[str]:
     import sys
 
     from ..memory.hooks import READ_ONLY_ENV
+    from ..work import warm
 
     # The Wiki keeps the repository's memory index; building one for each
     # task's worktree would hold up every tool call until the hook gave up.
@@ -179,10 +180,15 @@ def work_hooks_settings() -> Optional[str]:
     path = os.environ.get("PYTHONPATH")
     if path:
         prefix.append(f"PYTHONPATH={path}")
-    prefix += [sys.executable, "-m", "codenib", "work", "hook"]
+    run = [sys.executable, "-m", "codenib", "work", "hook"]
+    helper = warm.address()
     hooks: Dict[str, Any] = {}
     for name, (event, matcher) in _WORK_HOOKS.items():
-        command = shlex.join(prefix + [event, "--agent", "claude"])
+        usual = run + [event, "--agent", "claude"]
+        if helper:
+            ask = [sys.executable, "-I", "-S", str(warm.ASK), helper]
+            usual = ask + [event, "claude", "--"] + usual
+        command = shlex.join(prefix + usual)
         entry: Dict[str, Any] = {
             "hooks": [{"type": "command", "command": command, "timeout": 30}]
         }

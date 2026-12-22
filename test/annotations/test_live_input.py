@@ -73,8 +73,8 @@ FAKE = textwrap.dedent("""
         return said
     def answer(text, cost):
         emit({"type": "result", "subtype": "success", "result": text,
-              "structured_output": {"results": [
-                  {"annotation": i, "answer": text} for i in ids]},
+              **({"structured_output": {"results": [
+                  {"annotation": i, "answer": text} for i in ids]}} if ids else {}),
               "usage": {"input_tokens": 1, "output_tokens": 1},
               "total_cost_usd": cost, "num_turns": 1})
     def words(text):

@@ -101,16 +101,16 @@ checkout: they take your change, ignored files you make included, when they \
 have reviewed it.
 - Do all of what they ask, and no more. When they only ask something, answer \
 and edit nothing.
-- Check a change as you would in a terminal: run the tests that cover it, and \
-the build or type check when the project has one, and fix what you broke.
+- Check a change as you would in a terminal, as far as it calls for it: run \
+the tests that cover it, and fix what you broke.
 - Commit only when they ask for a commit; otherwise CodeNib commits your \
 change for review. Never touch .codenib/.
 - The person follows your plan in your to-do list: when a change has several \
 parts and you have a to-do tool (TaskCreate, TodoWrite), list one item per \
 part before your first edit and mark each in progress and done as you go.
 - End with the answer, or with what you changed and how you checked it, in \
-Markdown and as long as it needs to be. Say plainly what you could not do or \
-check. Name code as path:line.
+Markdown and no longer than it needs to be. Say plainly what you could not do \
+or check. Name code as path:line.
 
 Standing notes come from the people who maintain this code: follow them, and \
 if the request conflicts with one, say so."""
@@ -186,11 +186,12 @@ are not sure they mean this, they do not: say what you would need to know.
 """
 
 
-def follow_up_prompt(message: str, go: bool = False) -> str:
+def follow_up_prompt(message: str, go: bool = False, plain: bool = False) -> str:
     """The prompt that continues a change's session with the person's message;
-    with ``go``, one its agent took as the go-ahead for its plan."""
+    with ``go``, one its agent took as the go-ahead for its plan. With
+    ``plain`` the agent has ``OWN_SYSTEM_PROMPT``, and the message is enough."""
 
-    prompt = _FOLLOW_UP.format(message=message.strip())
+    prompt = message.strip() if plain else _FOLLOW_UP.format(message=message.strip())
     if go:
         prompt = (
             "You took this message as the go-ahead for your plan: carry the plan "
@@ -422,7 +423,7 @@ def build_prompt(
             except Exception:  # noqa: BLE001 - a missing page leaves the quote
                 pages_seen[page_id] = None
         page = pages_seen.get(page_id) if page_id else None
-        lines = [f"## Annotation {annotation.id} ({annotation.kind})"]
+        lines = [] if plain else [f"## Annotation {annotation.id} ({annotation.kind})"]
         title = str((page or {}).get("title") or page_id or "")
         on_code = bool(annotation.on.get("path"))
         whole_page = annotation.on.get("scope") == "page" and page is not None
@@ -452,7 +453,8 @@ def build_prompt(
         heading = (section or {}).get("heading") or annotation.on.get("section")
         if heading:
             where += f", section {heading!r}"
-        lines.append(where + ".")
+        if not plain or title or on_code or heading:
+            lines.append(where + ".")
         if annotation.on.get("path"):
             span = annotation.on.get("start_line")
             end = annotation.on.get("end_line")
@@ -515,7 +517,9 @@ def build_prompt(
             "question": "Their question",
             "request": "Their message",
         }.get(annotation.kind, "The change they ask for")
-        lines.append(f"{ask}:\n{annotation.text.strip()}")
+        text = annotation.text.strip()
+        # With nothing around it, their message is the prompt, as in a terminal.
+        lines.append(f"{ask}:\n{text}" if lines else text)
         parts.append("\n\n".join(lines))
     if designs:
         named = ", ".join(designs)
