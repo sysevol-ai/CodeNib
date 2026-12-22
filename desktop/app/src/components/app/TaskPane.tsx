@@ -229,6 +229,30 @@ function workingOn(task: Task): string {
   return !task.progress || new RegExp(`^${agent}(: | ran | is (editing|reading|searching) )`).test(task.progress) ? `${agent} is working` : task.progress;
 }
 
+/** The person's words; what they quote is told apart from what they say. */
+function Said({ text }: { text: string }) {
+  const parts: { quoted: boolean; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const quoted = /^> ?/.test(line);
+    const last = parts[parts.length - 1];
+    if (last?.quoted === quoted) last.lines.push(line);
+    else parts.push({ quoted, lines: [line] });
+  }
+  return (
+    <>
+      {parts.map((p, i) => {
+        const words = p.lines.map((l) => (p.quoted ? l.replace(/^> ?/, "") : l)).join("\n").trim();
+        if (!words) return null;
+        return (
+          <p key={i} className={cn("tp-say-text", p.quoted && "is-quote")}>
+            {words}
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
 /** The words a task began with: the first message of its conversation. */
 export function FirstWords({ first }: { first: Annotation | undefined }) {
   if (!first) return null;
@@ -238,7 +262,7 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   return (
     <li className="tp-say" data-kind="you">
       {where && <span className="ag-about mono">{where}</span>}
-      <p className="tp-say-text">{words}</p>
+      <Said text={words} />
     </li>
   );
 }
@@ -569,6 +593,8 @@ function StepSay({ e, findFile, onGoOn, onFork }: { e: TaskEvent; findFile?: Fin
         <div className="tp-say-text note-md">
           <Markdown text={text} findFile={findFile} />
         </div>
+      ) : e.kind === "you" ? (
+        <Said text={text} />
       ) : (
         <p className="tp-say-text">{text}</p>
       )}

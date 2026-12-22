@@ -1,6 +1,6 @@
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,16 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
+import { followUp, sendLater } from "@/lib/followUp";
+import {
+  addComment,
+  commentsMessage,
+  dropComment,
+  markSent,
+  placeComments,
+  useLineComments,
+  type LineComment,
+} from "@/lib/lineComments";
 import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
@@ -56,10 +66,13 @@ export interface DiffLine {
 export function HunkDiff({
   hunk,
   onLine,
+  under,
   bare,
 }: {
   hunk: Pick<Hunk, "header" | "lines" | "path">;
-  onLine?: (line: DiffLine) => void;
+  onLine?: (line: DiffLine, index: number) => void;
+  /** What stands under a line, such as a comment on it. */
+  under?: (index: number) => React.ReactNode;
   /** Its header is shown elsewhere. */
   bare?: boolean;
 }) {
@@ -74,14 +87,15 @@ export function HunkDiff({
           </span>
         )}
         {numbered(hunk.header, hunk.lines).map((l, i) => (
-          <span key={i} className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
+          <Fragment key={i}>
+          <span className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
             {onLine ? (
               <button
                 type="button"
                 className="diff-n diff-n-pick"
                 title={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
                 aria-label={l.n ? `Comment on line ${l.n}` : "Comment on this removed line"}
-                onClick={() => onLine({ path: hunk.path, ...l })}
+                onClick={() => onLine({ path: hunk.path, ...l }, i)}
               >
                 {l.n}
               </button>
@@ -97,9 +111,73 @@ export function HunkDiff({
               <CodeLine text={l.text} lang={hunk.path} />
             </span>
           </span>
+          {under?.(i)}
+          </Fragment>
         ))}
       </code>
     </pre>
+  );
+}
+
+/** A comment on a line of the change: to be sent, or what was asked there. */
+function CommentCard({ c, gone, onDrop }: { c: LineComment; gone?: boolean; onDrop: () => void }) {
+  return (
+    <span className={cn("rv-note", c.sent && "is-sent")}>
+      <span className="rv-note-text">
+        {gone && <span className="rv-note-line mono">{c.line.trim()}</span>}
+        {c.words}
+      </span>
+      {c.sent && <span className="rv-note-state">Sent</span>}
+      <button type="button" className="rv-note-x" aria-label="Delete the comment" title="Delete the comment" onClick={onDrop}>
+        <X />
+      </button>
+    </span>
+  );
+}
+
+/** Where a comment is written: ↩, or going elsewhere, keeps it; ⌘↩ sends it
+ *  with the others; Esc drops it. */
+function CommentBox({ onKeep, onSend, onClose }: { onKeep: (words: string) => void; onSend: (words: string) => void; onClose: () => void }) {
+  const [words, setWords] = useState("");
+  const done = useRef(false);
+  const end = (how: () => void) => {
+    if (done.current) return;
+    done.current = true;
+    how();
+  };
+  return (
+    <span className="rv-note is-open">
+      <textarea
+        autoFocus
+        rows={2}
+        value={words}
+        placeholder="Say what to change here"
+        aria-label="Comment on this line"
+        onChange={(e) => setWords(e.target.value)}
+        onBlur={() => {
+          // Another window in front is not going elsewhere.
+          if (words.trim() && document.hasFocus()) end(() => onKeep(words.trim()));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            end(onClose);
+          }
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          if (!words.trim()) return;
+          end(() => (e.metaKey || e.ctrlKey ? onSend : onKeep)(words.trim()));
+        }}
+      />
+      <span className="rv-note-keys">
+        <span>
+          <Kbd>↩</Kbd> keep
+        </span>
+        <span>
+          <Kbd>⌘↩</Kbd> send
+        </span>
+      </span>
+    </span>
   );
 }
 
@@ -202,6 +280,42 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
     [taskId],
   );
   const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
+  // Comments stay on their lines, to go to the agent together.
+  const comments = useLineComments(taskId);
+  const [writing, setWriting] = useState("");
+  const drafts = comments.filter((c) => !c.sent);
+  const canComment = task?.kind === "change" && !!task.worktree && (settled || status === "running");
+  const placed = useMemo(() => {
+    const all = new Map<string, string>();
+    for (const f of files) {
+      const rows = f.own.flatMap((h) =>
+        numbered(h.header, h.lines).map((l, i) => ({ key: `${h.id}:${i}`, n: l.n, sign: l.sign, line: l.text })),
+      );
+      placeComments(comments.filter((c) => c.path === f.path), rows).forEach((key, id) => all.set(id, key));
+    }
+    return all;
+  }, [comments, files]);
+  const sendComments = async (list: LineComment[]) => {
+    if (!task || busy || !list.length) return;
+    const words = commentsMessage(list);
+    const ids = list.map((c) => c.id);
+    setBusy(true);
+    markSent(taskId, ids);
+    try {
+      if (status === "running") sendLater(repo, taskId, words);
+      else await followUp(call, d, repo, task, words);
+      toast(`Sent to ${agentName(task.agent)}`, {
+        action: { label: "Follow it", onClick: () => go({ kind: "task", repo, task: taskId }) },
+      });
+      await refreshNotes(repo);
+    } catch (e) {
+      markSent(taskId, ids, false);
+      toast.error(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // The keys act on the first open hunk that can be read.
   const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
 
@@ -286,7 +400,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
         {(whole || open.length > 1) && (
           <div className="review-all">
             {whole && (
-              <Button size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
+              // With comments to send, sending them is the main thing to do.
+              <Button variant={drafts.length ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
                 {commits ? `Add to ${target ?? "main"}` : "Merge"}
               </Button>
             )}
@@ -396,7 +511,35 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                         )}
                       </span>
                     </div>
-                    <HunkDiff hunk={hunk} bare />
+                    <HunkDiff
+                      hunk={hunk}
+                      bare
+                      onLine={canComment ? (_, i) => setWriting(`${hunk.id}:${i}`) : undefined}
+                      under={(i) => {
+                        const key = `${hunk.id}:${i}`;
+                        const here = comments.filter((c) => placed.get(c.id) === key);
+                        if (!here.length && writing !== key) return null;
+                        const keep = (words: string) => {
+                          const l = numbered(hunk.header, hunk.lines)[i];
+                          setWriting((was) => (was === key ? "" : was));
+                          return addComment(taskId, { path: hunk.path, n: l.n, sign: l.sign, line: l.text }, words);
+                        };
+                        return (
+                          <span className="rv-notes">
+                            {here.map((c) => (
+                              <CommentCard key={c.id} c={c} onDrop={() => dropComment(taskId, c.id)} />
+                            ))}
+                            {writing === key && canComment && (
+                              <CommentBox
+                                onKeep={keep}
+                                onSend={(words) => void sendComments([...drafts, keep(words)])}
+                                onClose={() => setWriting("")}
+                              />
+                            )}
+                          </span>
+                        );
+                      }}
+                    />
                   </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-64">
@@ -434,9 +577,29 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                 </ContextMenuContent>
               </ContextMenu>
               ))}
+            {!done && drafts.some((c) => c.path === file.path && !placed.has(c.id)) && (
+              // Its line is no longer in the change; the words are not lost.
+              <div className="rv-notes is-loose">
+                {drafts
+                  .filter((c) => c.path === file.path && !placed.has(c.id))
+                  .map((c) => (
+                    <CommentCard key={c.id} c={c} gone onDrop={() => dropComment(taskId, c.id)} />
+                  ))}
+              </div>
+            )}
           </section>
         );
       })}
+      {drafts.length > 0 && canComment && (
+        <div className="rv-send">
+          <span>
+            {drafts.length} {drafts.length === 1 ? "comment" : "comments"} to send
+          </span>
+          <Button size="sm" disabled={busy} onClick={() => void sendComments(drafts)}>
+            Send to {agentName(task?.agent)}
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

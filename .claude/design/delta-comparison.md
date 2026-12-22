@@ -237,6 +237,9 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
     conversation as they were there (`--resume-session-at`, and a ref that
     keeps the turn's commit). Tried twice with Claude Code and Haiku: the fork
     had the first turn's code and could tell only what was asked until then.
+87. The review takes comments: a line's number opens a box under it, comments
+    are kept on their lines (found again by the line's words when code moves)
+    and go to the agent in one message.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
@@ -255,8 +258,9 @@ its worktree, through a copy of the index, and decided on once it is done.
 - Steering Codex, which needs a live session with it instead of `codex exec`.
 - While the agent works, ⌘↩ forks from its last whole turn, without what it is
   in the middle of. A fork starts after a turn's last reply, not after any step.
-- Lines picked in a diff go out together in one message; Delta keeps a
-  comment, and the reply to it, on each line.
+- Comments in the review stay on their lines, but the agent's answer is in the
+  conversation, not under each comment as in Delta. In the diff beside a task,
+  a picked line still goes into the message box.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own.
 - One file beside the task at a time (as tabs); Delta splits that area, and

@@ -1025,3 +1025,117 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   margin-top: 2px;
 }
+
+/* Comments on the lines of a change: under the line, in the words' own font,
+   and in sight when the code is scrolled sideways. */
+.rv-hunk {
+  container-type: inline-size;
+}
+.rv-hunk .diff-n-pick:hover {
+  color: var(--nib);
+}
+.rv-notes {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(640px, 100cqi);
+  padding: 6px 16px 8px 72px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+.rv-notes.is-loose {
+  position: static;
+  width: auto;
+}
+.rv-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--nib);
+  color: var(--ink);
+}
+.rv-note.is-sent {
+  border-left-color: var(--line);
+  color: var(--ink-2);
+}
+.rv-note-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rv-note-line {
+  display: block;
+  color: var(--muted-ink);
+}
+.rv-note-state,
+.rv-note-keys {
+  flex: none;
+  color: var(--muted-ink);
+}
+.rv-note-keys {
+  display: inline-flex;
+  gap: 10px;
+}
+.rv-note-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+.rv-note-x:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+.rv-note-x svg {
+  width: 14px;
+  height: 14px;
+}
+.rv-note.is-open {
+  flex-direction: column;
+  gap: 4px;
+}
+.rv-note textarea {
+  width: 100%;
+  resize: none;
+  field-sizing: content;
+  min-height: 40px;
+  background: none;
+  color: var(--ink);
+  outline: none;
+}
+.rv-send {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--muted-ink);
+}
+
+/* What a message quotes: the code or words it is about, not the message. */
+.ag-steps .tp-say[data-kind="you"] .tp-say-text.is-quote {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+.tp-say-text.is-quote + .tp-say-text {
+  margin-top: 2px;
+}
+.tp-say-text:not(.is-quote) + .is-quote {
+  margin-top: 10px;
+}

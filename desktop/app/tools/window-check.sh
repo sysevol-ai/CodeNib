@@ -301,6 +301,21 @@ print(json.dumps([
     {"name": "14f1-review", "press": "Meta+Shift+r", "wait": ".hunk-why", "timeout": 20000, "settle": 300},
     {"name": "14f1a-seen", "press": "v", "wait": ".rv-file.is-seen", "settle": 200},
     {"name": "14f1b-unseen", "click": ".rv-file.is-seen .rv-name", "wait": ".rv-file:not(.is-seen) .hunk-why", "settle": 200},
+    # A comment stays on its line, and goes to the agent with the others.
+    {"name": "14f1c-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 200,
+     "expect": "document.activeElement.matches('.rv-note textarea') && getComputedStyle(document.activeElement).outlineStyle === 'none'"},
+    {"name": "14f1d-type", "click": ".rv-note textarea", "type": "Why ten percent? Name it in a constant", "settle": 100},
+    {"name": "14f1e-kept", "press": "Enter", "wait": ".rv-send", "settle": 300,
+     "expect": "/1 comment to send/.test(document.querySelector('.rv-send').textContent)"
+               " && document.querySelector('.rv-notes').previousElementSibling.matches('.diff-row.is-add')"},
+    {"name": "14f1f-dropped", "click": ".rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note, .rv-send')"},
+    # Words left in the box are kept when another line is picked.
+    {"name": "14f1g-half", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
+    {"name": "14f1h-typed", "click": ".rv-note textarea", "type": "Half a thought", "settle": 100},
+    {"name": "14f1i-other", "click": ".rv-hunk .diff-n-pick", "wait": ".rv-send", "settle": 200,
+     "expect": "/Half a thought/.test(document.querySelector('.rv-note-text').textContent) && !!document.querySelector('.rv-note textarea')"},
+    {"name": "14f1j-esc", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.rv-note textarea') && !!document.querySelector('.rv-page, .review-page')"},
+    {"name": "14f1k-clean", "click": ".rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note')"},
     {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
      "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
     # A path the agent names opens beside the conversation.
@@ -342,12 +357,22 @@ print(json.dumps([
                " && !document.querySelector('.tp-thinking')"},
     {"name": "14t7-answered", "wait": "text=Also heard: Mention the tests too", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
-    {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
+    # Heard once: it is not sent again when the agent is done.
+    {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500,
+     "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # A dropped connection is said while it lasts, then only in passing.
+    {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300},
+    {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
+    {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
+    {"name": "14t8g-sent", "press": "Meta+Enter", "wait": ".rv-note.is-sent", "timeout": 20000, "settle": 300,
+     "expect": "!document.querySelector('.rv-send')"},
+    {"name": "14t8h-task", "press": "Meta+Shift+r", "wait": '.tp-say[data-kind="you"]:has-text("Is this ten percent?")', "timeout": 60000, "settle": 300,
+     "expect": "/shop.pricing.py:\\d+/.test([...document.querySelectorAll('.tp-say[data-kind=you]')].pop().textContent)"},
+    {"name": "14t8i-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
     # ⌘↩ sends the words to a new task that goes on from this one.
     # A reply can be forked: what is written then goes to a task that starts there.
     {"name": "14t8a-offer", "hover": ".tp-say:has(> .tp-fork)", "settle": 200,
-     "expect": "document.querySelectorAll('.tp-fork').length >= 2 && document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
+     "expect": "document.querySelectorAll('.tp-fork').length >= 2"},
     {"name": "14t8b-from", "click": ".tp-fork", "wait": ".tv-fork", "settle": 200,
      "expect": "document.activeElement.matches('.tv-box textarea') && /earlier reply/.test(document.querySelector('.tv-fork').textContent)"},
     {"name": "14t8c-not", "click": ".tv-fork .tv-quote-x", "settle": 200, "expect": "!document.querySelector('.tv-fork')"},
