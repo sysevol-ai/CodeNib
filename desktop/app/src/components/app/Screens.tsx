@@ -38,11 +38,14 @@ export function Opening({ repo }: { repo: RepoView }) {
         <h1>{repo.name} did not open</h1>
         <p className="lead">{repo.error || "CodeNib stopped before the repository was ready."}</p>
         {shown.length > 0 && (
-          <ol className="opening-lines">
-            {shown.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ol>
+          <details className="opening-log">
+            <summary>What it said last</summary>
+            <ol className="opening-lines">
+              {shown.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </details>
         )}
         <Button onClick={() => void restart(repo.path)}>
           <RotateCw />
@@ -53,17 +56,9 @@ export function Opening({ repo }: { repo: RepoView }) {
   }
   return (
     <div className="opening late-in" aria-live="polite">
-      <h1>
+      <p className="opening-quiet">
         <LoaderCircle className="status-spin" /> Opening {repo.name}
-      </h1>
-      <p className="lead">
-        {repo.analysis
-          ? "Reading the docs, then building the index and symbol graph. The first time takes a few minutes; later opens take seconds."
-          : "Reading the docs and building the index."}
       </p>
-      <ol className="opening-lines">
-        {shown.length ? shown.map((line, i) => <li key={i}>{line}</li>) : <li>Starting CodeNib…</li>}
-      </ol>
     </div>
   );
 }

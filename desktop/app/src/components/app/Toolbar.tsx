@@ -1,7 +1,7 @@
-import { Maximize2, MessageSquare, Minimize2, PanelLeft, X } from "lucide-react";
+import { Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
+import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
@@ -79,7 +79,9 @@ export function Toolbar({
   // What is shown was opened beside this task: closing it goes back to it.
   const repo = "repo" in view ? view.repo : "";
   const beside = agent && open ? talks[repo] : undefined;
-  const focused = !sidebar && (!agent || !open);
+  const hasContext = ["start", "page", "files", "task"].includes(view.kind);
+  const context = useContextShown();
+  const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
     <header className="toolbar" data-tauri-drag-region>
       {/* With the task beside this, its head comes first and holds both. */}
@@ -102,7 +104,7 @@ export function Toolbar({
       <div className="toolbar-tools">
         {tools && <span ref={tools} className="toolbar-own" />}
         <IconButton
-          label={focused ? "Leave focus mode" : "Focus mode: hide both panes"}
+          label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}
           keys={"⇧⌘\\"}
           className="pane-toggle"
           on={focused}
@@ -110,6 +112,17 @@ export function Toolbar({
         >
           {focused ? <Minimize2 /> : <Maximize2 />}
         </IconButton>
+        {hasContext && (
+          <IconButton
+            label={context ? "Hide the docs and files" : "Show the docs and files"}
+            keys={"⌥⌘B"}
+            className="pane-toggle"
+            on={context}
+            onClick={toggleContext}
+          >
+            <PanelRight />
+          </IconButton>
+        )}
         {beside && (
           <IconButton label="Close this, back to the task" onClick={() => go({ kind: "task", repo, task: beside })}>
             <X />

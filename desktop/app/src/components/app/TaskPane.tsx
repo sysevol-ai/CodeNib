@@ -50,6 +50,7 @@ import {
   type TaskEvent,
 } from "@/lib/model";
 import { splitAbout } from "@/lib/agent";
+import { useContextShown } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 
@@ -73,6 +74,8 @@ import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { RepoContents } from "./ContextPane";
+import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { FileBeside, addedLines } from "./TaskFile";
@@ -893,6 +896,51 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
   return { files, hunks };
 }
 
+/** A place outside a change that uses a function it edited. */
+interface Reached {
+  path: string;
+  line: number;
+  in: string;
+  uses: string[];
+}
+
+/** The code the change did not touch and may still affect, looked up again
+ *  as it edits. */
+function useReach(repo: string, base: string | null, edits: number): Reached[] {
+  const { call } = useStore();
+  const [places, setPlaces] = useState<Reached[]>([]);
+  useEffect(() => {
+    if (!base) return setPlaces([]);
+    let alive = true;
+    // Edits come in bursts: the last of them is the one worth asking about.
+    const timer = window.setTimeout(
+      () =>
+        void call<{ places: Reached[] }>(repo, "GET", `${base}/reach`)
+          .then((r) => alive && setPlaces(r.places ?? []))
+          .catch(() => undefined), // an older service has none to give
+      600,
+    );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [repo, base, edits, call]);
+  return places;
+}
+
+/** Where the agent has been, for the tree beside its conversation. */
+function trailOf(events: TaskEvent[], files: { path: string }[] | null, running: boolean): Trail {
+  const read = new Set<string>();
+  const edited = new Set((files ?? []).map((f) => f.path));
+  let now: string | undefined;
+  for (const e of events) {
+    if (!e.path || (e.kind !== "read" && e.kind !== "edit")) continue;
+    (e.kind === "edit" ? edited : read).add(e.path);
+    now = e.path;
+  }
+  return { read, edited, now: running ? now : undefined };
+}
+
 /** One line for a task on the page it was started from: what it is doing
  *  now, and the way into its own view. The steps themselves are shown only
  *  there and in the Inbox, so no other page carries them. */
@@ -994,6 +1042,13 @@ export function TaskView({
     events.filter((e) => e.kind === "edit" || e.kind === "out").length,
   );
   const findFile = useFindFile(repo, files?.map((f) => f.path));
+  const trail = useMemo(() => trailOf(events, files, running), [events, files, running]);
+  const reach = useReach(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length ? base : null,
+    events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
+  );
+  const context = useContextShown();
   // A changed file opens beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(() => leftOpen.get(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
@@ -1093,6 +1148,7 @@ export function TaskView({
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);
+  const entry = repos.find((r) => r.path === repo);
   const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
   const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
   const pageTitle =
@@ -1123,6 +1179,24 @@ export function TaskView({
     .filter((p) => p.path);
   const changedPaths = new Set((files ?? []).map((f) => f.path));
   const staleDocs = reached.filter((p) => !changedPaths.has(p.path));
+  // Docs that speak of what it read, beside those its change reaches.
+  const about = new Map(reached.map((p) => [p.id, { ...p, tag: changedPaths.has(p.path) ? "updated" : "may be stale" }]));
+  for (const e of events)
+    for (const p of e.pages ?? []) {
+      const path = repoDocs.find((doc) => doc.id === p.id)?.path;
+      if (path && path !== e.path && !about.has(p.id)) about.set(p.id, { id: p.id, path, files: e.path ? [e.path] : [], tag: "" });
+    }
+  // Notes people left on the code it works on, apart from its own request.
+  const nearby = annotations.filter(
+    (a) =>
+      !a.reply_to &&
+      a.on.path &&
+      a.status !== "resolved" &&
+      ["note", "question", "request", "change"].includes(a.kind) &&
+      !task.inputs.includes(a.id) &&
+      a.task !== task.id &&
+      (trail.edited.has(a.on.path) || trail.read.has(a.on.path)),
+  );
   const updateDocs = () =>
     act(
       () =>
@@ -1371,7 +1445,7 @@ export function TaskView({
         )}
         {switcher}
       </header>
-      <div className={cn("tv-body", (shown || beside) && "has-file")}>
+      <div className={cn("tv-body", (shown || beside) && "has-file", !context && "no-side")}>
         <div
           className="tv-log"
           onClick={(ev) => {
@@ -1798,7 +1872,7 @@ export function TaskView({
             </div>,
             tools,
           )}
-        <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+        {context && <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>
@@ -1841,7 +1915,8 @@ export function TaskView({
               </dl>
             </section>
           )}
-          {task.kind === "change" && !answer && (
+          {/* Until something changed, the docs and files keep the place they had. */}
+          {task.kind === "change" && !answer && (!running || !!files?.length || commits.length > 0) && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>
               {hasTurn && (
@@ -1905,27 +1980,90 @@ export function TaskView({
               </ul>
             </section>
           )}
-          {task.kind === "change" && reached.length > 0 && (
-            <section className="tv-files tv-docs">
-              <h3>Docs it reaches</h3>
+          {reach.length > 0 && (
+            <section className="tv-files tv-reach">
+              <h3>Uses what it changed</h3>
               <ul>
-                {reached.map((p) => (
+                {reach.slice(0, 6).map((p) => (
+                  <li key={`${p.path}:${p.line}`}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => {
+                        setShown(null);
+                        setBeside({ file: p.path, line: p.line });
+                      }}
+                      title={`${p.path}:${p.line} uses ${p.uses.join(", ")}, which this change edits`}
+                    >
+                      <span className="mono tv-path">{p.in || p.path.split("/").pop()}</span>
+                      <span className="tv-count">
+                        {p.path.split("/").pop()}:{p.line}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {reach.length > 6 && <p className="tv-quiet">{reach.length - 6} more</p>}
+            </section>
+          )}
+          {about.size > 0 && (
+            <section className="tv-files tv-docs">
+              <h3>Docs about this code</h3>
+              <ul>
+                {[...about.values()].slice(0, 6).map((p) => (
                   <li key={p.id}>
                     <button
                       type="button"
                       className="tv-file"
                       onClick={() => go({ kind: "page", repo, page: p.id })}
-                      title={`${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}, which this change edits`}
+                      title={`${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
                       <span className="mono tv-path">{p.path}</span>
-                      <span className="tv-count">{changedPaths.has(p.path) ? "updated" : "may be stale"}</span>
+                      {p.tag && <span className="tv-count">{p.tag}</span>}
                     </button>
                   </li>
                 ))}
               </ul>
             </section>
           )}
-        </aside>
+          {nearby.length > 0 && (
+            <section className="tv-files tv-nearby">
+              <h3>Notes on this code</h3>
+              <ul>
+                {nearby.slice(-4).map((a) => (
+                  <li key={a.id}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => {
+                        setShown(null);
+                        setBeside({ file: a.on.path!, line: a.on.start_line ?? undefined });
+                      }}
+                      title={a.text}
+                    >
+                      <span className="tv-note">{a.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {entry && (
+            <section className="tv-files tv-tree">
+              <h3>Docs and files</h3>
+              <RepoContents
+                repo={entry}
+                trail={trail}
+                checkouts={false}
+                onOpenFile={(path) => {
+                  if (changedPaths.has(path)) return openFile(path);
+                  setShown(null);
+                  setBeside({ file: path });
+                }}
+              />
+            </section>
+          )}
+        </aside>}
       </div>
     </section>
   );

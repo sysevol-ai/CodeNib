@@ -70,14 +70,6 @@ body {
   color: var(--danger);
 }
 
-.sb-note-line {
-  display: block;
-  font-family: var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .sb-link {
   display: inline-flex;
   align-items: center;
@@ -3962,35 +3954,6 @@ code.md-file:hover {
   padding-right: 56px;
 }
 
-/* "Wiki and files": a repository's pages and files, folded under its threads. */
-.sb-fold {
-  padding: 4px 0 0;
-}
-
-.sb-fold-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  color: var(--muted-ink);
-  font: inherit;
-  text-align: left;
-}
-
-.sb-fold-btn:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-
-.sb-fold-btn .sb-chev {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-
 /* ---------- new task ---------- */
 .new-task {
   max-width: 640px;
@@ -4316,21 +4279,6 @@ code.md-file:hover {
 }
 
 /* Opened on the Wiki saved last time while the service starts. */
-.last-time {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 24px;
-  border-bottom: 1px solid var(--line-soft);
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-.last-time svg {
-  width: 14px;
-  height: 14px;
-}
-
 .tv-turn {
   margin: 0 0 8px;
 }

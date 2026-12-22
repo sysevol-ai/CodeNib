@@ -45,9 +45,7 @@ import { agentName, ago, holdPlace, placeOf, recentThreads, type HeldPlace, task
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
-import { CheckoutList } from "./Checkouts";
 import { onTreeKey } from "@/lib/treeKeys";
-import { RepoFiles } from "./RepoFiles";
 import { NibMark } from "./NibMark";
 import { StatusMark } from "./StatusMark";
 
@@ -236,11 +234,13 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   return (
     <>
       {live && all.length === 0 && (
-        <li className="sb-note">
-          <button type="button" className="sb-link" onClick={() => startTask(repo.path)}>
-            <Plus /> New task
-          </button>
-        </li>
+        // Laid out as a task's row, which takes its place once there is one.
+        <SidebarMenuSubItem>
+          <SidebarMenuSubButton className="sb-quiet" onClick={() => startTask(repo.path)}>
+            <Plus />
+            <span>New task</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
       )}
       {rows.map(({ t, depth }) => {
         const isPinned = marks.pinned.includes(t.id);
@@ -345,35 +345,8 @@ function RepoUncommitted({ repo }: { repo: RepoView }) {
   );
 }
 
-/** The docs and files of a repository's checkouts, folded under one row so its
- *  threads lead. The row opens by itself while a file or a page is read with
- *  no task beside it; opened or folded by hand, it stays that way. */
-function RepoWiki({ repo }: { repo: RepoView }) {
-  const { data, view } = useStore();
-  const d = data[repo.path];
-  const agent = useAgent();
-  const reading = (view.kind === "page" || view.kind === "files") && view.repo === repo.path;
-  const alone = !agent.open || !agent.talks[repo.path];
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const open = chosen ?? (reading && alone);
-  const hasTree = (repo.status === "ready" || d?.snapshot) && d?.tree;
-  if (repo.status !== "ready" && !hasTree) return null;
-  return (
-    <>
-      <li className="co-head sb-fold">
-        <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setChosen(!open)}>
-          <ChevronRight className="sb-chev" data-open={open ? "yes" : "no"} />
-          <span>Docs and files</span>
-        </button>
-      </li>
-      {open && repo.status === "ready" && <CheckoutList repo={repo} />}
-      {open && hasTree && <RepoFiles repo={repo} />}
-    </>
-  );
-}
-
 function RepoTree({ repo }: { repo: RepoView }) {
-  const { data, view, go, open, lines, restart, startTask } = useStore();
+  const { data, view, go, open, restart, startTask } = useStore();
   const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
   // Open when it has threads to show, as an agent workspace lists every
@@ -429,11 +402,6 @@ function RepoTree({ repo }: { repo: RepoView }) {
         <RepoActions repo={repo} />
         <CollapsibleContent>
           <SidebarMenuSub className="sb-sub">
-            {repo.status === "starting" && (
-              <li className="sb-note" aria-live="polite">
-                Opening… <span className="sb-note-line">{(lines[repo.path] ?? []).slice(-1)[0] ?? repo.line}</span>
-              </li>
-            )}
             {repo.status === "failed" && (
               <li className="sb-note is-failed">
                 <span>{repo.error || "CodeNib stopped"}</span>
@@ -453,7 +421,6 @@ function RepoTree({ repo }: { repo: RepoView }) {
             {d?.error && <li className="sb-note is-failed">{d.error}</li>}
             <RepoThreads repo={repo} />
             <RepoUncommitted repo={repo} />
-            <RepoWiki repo={repo} />
           </SidebarMenuSub>
         </CollapsibleContent>
       </SidebarMenuItem>

@@ -197,6 +197,10 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     ]  # "far" cites other lines; "imports" cites only the header
     patch = client.get(f"/api/repos/calc/tasks/{done['id']}/diff").json()["patch"]
     assert "+    return a + b" in patch
+    # Nothing else in this repository uses add().
+    reached = client.get(f"/api/repos/calc/tasks/{done['id']}/reach")
+    assert reached.status_code == 200 and reached.json() == {"places": []}
+    assert client.get("/api/repos/calc/tasks/none/reach").status_code == 404
 
     accepted = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert accepted.status_code == 200, accepted.text

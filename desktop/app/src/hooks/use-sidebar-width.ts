@@ -36,14 +36,19 @@ function save(width: number | null) {
 
 /** The sidebar's width, as this person last left it. `width` is what to
  *  draw: the chosen width, narrowed while the window is too small for it. */
-export function useSidebarWidth() {
-  const [chosen, setChosen] = useState(saved);
+export function useWindowWidth() {
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setWindowWidth(window.innerWidth);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+  return windowWidth;
+}
+
+export function useSidebarWidth() {
+  const [chosen, setChosen] = useState(saved);
+  const windowWidth = useWindowWidth();
   const width = clampWidth(chosen, windowWidth);
   /** Set the width; `keep` stores it (false while a drag is still moving). */
   const setWidth = useCallback((next: number, keep = true) => {

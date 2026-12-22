@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 from ..annotations import AnnotationError, AnnotationStore, TaskStore
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
+from ..annotations.crew_plan import graph_uses
 from ..annotations.edits import (
     apply_edit,
     fold_into,
@@ -60,6 +61,7 @@ from ..annotations.edits import (
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.places import Place, PlaceError, resolve
+from ..annotations.reach import reach
 from ..annotations.runner import (
     accept,
     attach_change,
@@ -954,6 +956,33 @@ async def get_task_diff(
     space = await _space(request, repo_id)
     try:
         return await asyncio.to_thread(review, space.repo, task_id, space.state, turn)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+    task = TaskStore(space.repo, space.state).get(task_id)
+    if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
+        return []
+    hunks = review(space.repo, task_id, space.state)["hunks"]
+    if not hunks:
+        return []
+    uses = None
+    try:
+        graph = _access.graph(space.repo_id) if _access and _access.graph else None
+        uses = graph_uses(graph) if graph is not None else None
+    except Exception:  # noqa: BLE001 - the files say it too, less exactly
+        log.exception("could not read the symbol graph of %s", space.repo_id)
+    return reach(Path(task.worktree), hunks, uses)
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/reach")
+async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
+    """Code the change did not touch that uses the functions it edited."""
+
+    space = await _space(request, repo_id)
+    try:
+        return {"places": await asyncio.to_thread(_reach, space, task_id)}
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

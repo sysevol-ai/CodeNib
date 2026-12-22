@@ -1,4 +1,4 @@
-// A repository in the sidebar is one tree: its folders and files, each doc
+// A repository's docs and files are one tree, on the right of the window: its folders and files, each doc
 // where it is, and the files changed and not committed marked as editors mark
 // them. The pages CodeNib writes (the Wiki) belong to the online product.
 
@@ -24,7 +24,20 @@ function dragPath(e: React.DragEvent, path: string) {
   e.dataTransfer.effectAllowed = "copy";
 }
 
-export function RepoFiles({ repo }: { repo: RepoView }) {
+/** What the agent of the task in view has looked at and changed. */
+export interface Trail {
+  read: Set<string>;
+  edited: Set<string>;
+  /** Where it is at work now. */
+  now?: string;
+}
+
+export function RepoFiles({ repo, trail, onOpenFile }: {
+  repo: RepoView;
+  trail?: Trail;
+  /** Opens a file beside the task instead of in its place. */
+  onOpenFile?: (path: string) => void;
+}) {
   const { data, view, go, loadFiles, call } = useStore();
   const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
@@ -66,6 +79,14 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
       return new Set([...was, ...need]);
     });
   }, [shownAt]);
+  // The tree opens where the agent works, so the row it is on is in view.
+  const worked = trail ? [...trail.edited, ...(trail.now ? [trail.now] : [])].join("\n") : "";
+  useEffect(() => {
+    const need = worked ? worked.split("\n").flatMap(parentsOf) : [];
+    if (need.length) setOpen((was) => (need.every((f) => was.has(f)) ? was : new Set([...was, ...need])));
+  }, [worked]);
+  const lit = (path: string) =>
+    trail?.now === path ? "now" : trail?.edited.has(path) ? "edited" : trail?.read.has(path) ? "read" : undefined;
   const toggle = (path: string) =>
     setOpen((was) => {
       const next = new Set(was);
@@ -114,12 +135,16 @@ export function RepoFiles({ repo }: { repo: RepoView }) {
               onPointerEnter={
                 doc || shownCheckout ? undefined : () => prefetchFile(call, repo.path, data[repo.path]?.info?.id, f.path)
               }
+              data-trail={lit(f.path)}
               onClick={() =>
-                doc && !at ? openPage(doc.id) : go({ kind: "files", repo: repo.path, page: currentPage ?? "", file: f.path, checkout: shownCheckout })
+                onOpenFile ? onOpenFile(f.path) : doc && !at ? openPage(doc.id) : go({ kind: "files", repo: repo.path, page: currentPage ?? "", file: f.path, checkout: shownCheckout })
               }
             >
               {doc ? <FileText className="rt-icon" /> : <File className="rt-icon" />}
               <span className={doc ? "" : "mono"}>{f.name}</span>
+              {lit(f.path) && (
+                <span className="rt-trail" aria-label={{ now: "The agent is here", edited: "Changed by the agent", read: "Read by the agent" }[lit(f.path)!]} />
+              )}
               {changed.has(f.path) && <RefreshCw className="rt-changed spin" aria-label="The Wiki is catching up with this file" />}
               {gitKind.has(f.path) && (
                 <span className="rt-git" data-kind={gitKind.get(f.path)} title={`${gitKind.get(f.path)}, not committed`}>

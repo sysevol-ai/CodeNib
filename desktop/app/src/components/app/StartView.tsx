@@ -9,7 +9,7 @@ import { Toolbar } from "./Toolbar";
  *  task on, with where and how it runs in the bar below. Its tasks, docs and
  *  files are in the sidebar; work starts from what should happen. */
 export function StartScreen({ repo }: { repo: string }) {
-  const { repos, data, lines, open } = useStore();
+  const { repos, data, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   const needsStart = entry?.status === "stopped";
@@ -25,10 +25,9 @@ export function StartScreen({ repo }: { repo: string }) {
       </>
     );
   const opening = entry.status !== "ready" || !d?.notes;
-  // Nothing of it was ever read: the first index takes a while, so its lines
-  // show; a later open takes seconds and says so in one.
+  // Nothing of it was ever read: the first index takes a while and says so; a
+  // later open takes seconds, and the mark in the sidebar is enough.
   const firstTime = opening && !d?.tree;
-  const said = (lines[repo] ?? []).slice(-6);
   return (
     <>
       <Toolbar parts={[entry.name]} />
@@ -42,21 +41,13 @@ export function StartScreen({ repo }: { repo: string }) {
         >
           <h1 className="sr-only">New task in {entry.name}</h1>
           <NewTaskForm key={repo} repo={repo} />
-          {opening && (
+          {firstTime && (
             <div className="start-opening late-in" role="status">
               <p>
                 <LoaderCircle className="status-spin" />
-                {firstTime
-                  ? "Reading the repository for the first time, which can take a few minutes. A task sent now starts once it is done."
-                  : "Opening the repository. A task sent now starts once it is done."}
+                Reading the repository for the first time, which can take a few minutes. A task sent now starts once it is
+                done.
               </p>
-              {firstTime && said.length > 0 && (
-                <ol className="opening-lines">
-                  {said.map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ol>
-              )}
             </div>
           )}
         </div>

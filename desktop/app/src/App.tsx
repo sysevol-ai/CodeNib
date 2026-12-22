@@ -1,10 +1,10 @@
 import { toast } from "sonner";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
-import { AgentPanel } from "@/components/app/AgentPanel";
+import { AgentPanel, agentWidth } from "@/components/app/AgentPanel";
+import { ContextPane } from "@/components/app/ContextPane";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
@@ -27,11 +27,11 @@ import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { useSidebarWidth } from "@/hooks/use-sidebar-width";
+import { useSidebarWidth, useWindowWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { closeAgent, showAgent, toggleAgent, useAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
+import { contextFits, toggleContext, toggleFocus, toggleSidebar, useContextPane, useSidebarShown } from "@/lib/panes";
 import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
@@ -154,12 +154,6 @@ function PageScreen({
         tools={setTools}
         trail={setTrail}
       />
-      {fromLastTime && (
-        <div className="last-time" role="status">
-          <LoaderCircle className="status-spin" />
-          Starting CodeNib for {entry.name}; these are its docs and files as you last saw them.
-        </div>
-      )}
       {shown ? (
         <FileScreen
           repo={repo}
@@ -302,7 +296,13 @@ function Shell() {
       keyAt.current = Date.now();
       const key = e.key.toLowerCase();
       // ⌘\ the sidebar, ⌥⌘\ the task pane, ⇧⌘\ both (focus mode). By the
-      // key's place, since ⌥ and ⇧ change the character it types.
+      // key's place, since ⌥ and ⇧ change the character it types. ⌥⌘B, an
+      // editor's own key for its second side bar, the docs and files.
+      if (e.code === "KeyB" && e.altKey) {
+        e.preventDefault();
+        toggleContext();
+        return;
+      }
       if (e.code === "Backslash") {
         e.preventDefault();
         if (e.shiftKey) toggleFocus();
@@ -434,6 +434,13 @@ function Shell() {
   }, [warmRepo, warmTree, warmId, call]);
 
   const sidebar = useSidebarWidth();
+  const besideTask = agentOpen && "repo" in view && view.kind !== "task" && view.kind !== "start";
+  // The docs and files stand on the right while there is room left to read in.
+  const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files";
+  const room = useWindowWidth() - (sidebarShown ? sidebar.width : 0) - (besideTask ? agentWidth() : 0) - 300;
+  const fits = view.kind === "task" || room >= (view.kind === "start" ? 600 : 420);
+  contextFits(fits);
+  const context = useContextPane(fits);
 
   return (
     <div className="app-window">
@@ -450,7 +457,7 @@ function Shell() {
         )}
         {/* The task keeps its place beside the sidebar; what is opened from it
             comes and goes on its right. */}
-        {agentOpen && "repo" in view && view.kind !== "task" && view.kind !== "start" && (
+        {besideTask && (
           <AgentPanel key={view.repo} repo={view.repo} />
         )}
         <main className="window-main" ref={mainRef}>
@@ -500,6 +507,7 @@ function Shell() {
             </>
           )}
         </main>
+        {hasContext && context && <ContextPane repo={view.repo} over={context === "over"} />}
       </SidebarProvider>
     </div>
   );

@@ -25,12 +25,12 @@
   margin-bottom: 0;
 }
 
-.app-sidebar [data-sidebar="menu"],
-.app-sidebar .sb-sub {
+:is(.app-sidebar, .cx) [data-sidebar="menu"],
+:is(.app-sidebar, .cx) .sb-sub {
   gap: 0;
 }
 
-.app-sidebar .sb-sub {
+:is(.app-sidebar, .cx) .sb-sub {
   margin: 0;
   padding: 0 0 4px 16px;
   border: 0;
@@ -38,7 +38,7 @@
   translate: none;
 }
 
-.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"], .sb-fold-btn) {
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]) {
   height: 28px;
   min-height: 28px;
   gap: 8px;
@@ -48,13 +48,13 @@
 }
 
 /* A row runs the sidebar's whole width when it is pointed at or open. */
-.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"], .sb-fold-btn):hover {
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]):hover {
   background: var(--hover);
   box-shadow: 0 0 0 100vmax var(--hover);
   clip-path: inset(0 -100vmax);
 }
 
-.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
   background: #222427;
   box-shadow: 0 0 0 100vmax #222427;
   clip-path: inset(0 -100vmax);
@@ -62,7 +62,7 @@
 }
 
 /* The open row carries a stroke of the nib at the window's edge. */
-.app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"]::before {
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"]::before {
   content: "";
   position: absolute;
   left: calc(-1 * var(--row-edge, 8px));
@@ -71,36 +71,28 @@
   background: var(--nib);
 }
 
-.app-sidebar [data-sidebar="menu-sub-button"] {
+:is(.app-sidebar, .cx) [data-sidebar="menu-sub-button"] {
   --row-edge: 24px;
   position: relative;
   overflow: visible;
 }
 
-.app-sidebar .sb-quiet,
-.app-sidebar .sb-fold-btn {
-  color: var(--ink-2);
-}
-
-.app-sidebar .sb-sub :is([data-sidebar="menu-sub-button"], .sb-fold-btn) > :is(svg, .status-mark):first-child {
+:is(.app-sidebar, .cx) .sb-quiet,
+:is(.app-sidebar, .cx) .sb-sub :is([data-sidebar="menu-sub-button"]) > :is(svg, .status-mark):first-child {
   width: 16px !important;
   height: 16px !important;
   padding: 1px;
   flex: none;
 }
 
-.app-sidebar .sb-fold {
-  padding: 0;
-}
-
-.app-sidebar .sb-sub .rt-row {
+:is(.app-sidebar, .cx) .sb-sub .rt-row {
   height: 24px;
   min-height: 24px;
 }
 
 /* Names of files are names, not code. */
-.app-sidebar .sb-sub .rt-row .mono,
-.app-sidebar .sb-sub .co-row > .co-name {
+:is(.app-sidebar, .cx) .sb-sub .rt-row .mono,
+:is(.app-sidebar, .cx) .sb-sub .co-row > .co-name {
   font-family: inherit;
   font-size: 13px;
   color: inherit;
@@ -593,10 +585,6 @@ input:is([type="radio"], [type="checkbox"]) {
   accent-color: var(--nib);
 }
 
-.app-sidebar .sb-fold-btn {
-  margin-left: -1px;
-}
-
 /* ---------- a new task: an empty page ---------- */
 .start {
   position: relative;
@@ -611,7 +599,8 @@ input:is([type="radio"], [type="checkbox"]) {
   max-width: none;
   height: 100%;
   margin: 0;
-  padding: 20px 24px 48px;
+  /* The column its conversation will have, so nothing moves once it is sent. */
+  padding: 18px max(24px, calc((100% - var(--beside, 0px) - 760px) / 2)) 48px;
   overflow-y: auto;
 }
 
@@ -775,21 +764,6 @@ input:is([type="radio"], [type="checkbox"]) {
   .start .wb-label {
     max-width: 150px;
   }
-}
-
-/* "New task" under an empty repository is a row like the others. */
-.sb-note > .sb-link:only-child {
-  gap: 8px;
-  height: 28px;
-  margin: 0;
-  font-weight: 400;
-  color: var(--ink-2);
-  text-decoration: none;
-  border-bottom: 0;
-}
-
-.sb-note > .sb-link:only-child:hover {
-  color: var(--ink);
 }
 
 /* The review: one card per file, its name always in sight. */
@@ -1138,4 +1112,228 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 .tp-say-text:not(.is-quote) + .is-quote {
   margin-top: 10px;
+}
+
+/* ---------- the right of the window: what the work is about ---------- */
+/* Its docs and files on their own beside a file, a page or a new task; under
+   what changed beside a task. In a small window it lies over the page. */
+.context-pane {
+  position: fixed;
+  z-index: 5;
+  /* Under the title bar, where a task's own begins, and as wide. */
+  inset: 36px 0 0 auto;
+  width: 300px;
+}
+
+.context-pane[data-view="start"] {
+  bottom: 34px;
+}
+
+.context-pane[data-over="yes"] {
+  z-index: 25;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.window-body:has(> .context-pane:not([data-over])) > .window-main > :not(.toolbar, .find-bar, .start),
+.window-body:has(> .context-pane:not([data-over])) .start > .start-in {
+  --beside: 300px;
+  margin-right: 300px !important;
+}
+
+.tv-tree:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.cx .sb-sub {
+  padding: 8px 8px 0;
+  list-style: none;
+}
+
+.cx [data-sidebar="menu-sub-button"] {
+  --row-edge: 16px;
+}
+
+/* Where the agent has been: a nib-blue mark on what it changed, a faint one
+   on what it read, and the prompt's own sign where it is at work. */
+.rt-trail {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--nib);
+}
+
+.rt-row[data-trail="read"] .rt-trail {
+  background: var(--muted-ink);
+  opacity: 0.55;
+}
+
+.rt-row[data-trail="now"] .rt-trail {
+  width: auto;
+  height: auto;
+  background: none;
+  font-family: var(--font-mono);
+  line-height: 16px;
+  color: var(--nib);
+}
+
+.rt-row[data-trail="now"] .rt-trail::before {
+  content: "‹";
+}
+
+.rt-row[data-trail="now"],
+.rt-row[data-trail="now"] > span:first-of-type {
+  color: var(--nib) !important;
+}
+
+.rt-trail + .rt-git {
+  margin-left: 0;
+}
+
+.tv-body.no-side {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tv-body.no-side.has-file {
+  grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr);
+}
+
+@container task (max-width: 1100px) {
+  .tv-body.no-side.has-file {
+    grid-template: "log file" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.2fr);
+  }
+
+  /* Under a file there is room for what changed, not for the tree. */
+  .tv-body.has-file .tv-tree {
+    display: none;
+  }
+}
+
+.tv-tree {
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.tv-tree .cx {
+  margin-inline: -20px;
+}
+
+.tv-tree .cx .sb-sub {
+  padding: 0 12px;
+  gap: 0;
+}
+
+.tv-tree .cx .sb-sub > li:not(.co-head) {
+  display: block;
+}
+
+.tv-tree .cx .sb-sub > li:not(.co-head) > * {
+  margin-inline: 0;
+}
+
+.tv-reach .tv-path,
+.tv-docs .tv-path {
+  font-family: inherit;
+}
+
+.tv-reach .tv-count,
+.tv-docs .tv-count {
+  color: var(--muted-ink);
+}
+
+.tv-note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- the task beside a file ---------- */
+/* A page like the task's own: the line to write on ends it, with no box and
+   nothing fixed to the bottom. */
+.agent-panel .tp-events.ag-steps {
+  padding-bottom: 120px;
+}
+
+.agent-panel .tv-tail {
+  padding-left: 0;
+}
+
+.agent-panel .ag-start > .tv-tail {
+  margin-top: 4px;
+}
+
+.agent-panel .tv-box > .ag-row:last-child > .ag-foot {
+  order: 3;
+  grid-column: 2 / -1;
+  margin-left: -4px;
+}
+
+.agent-panel .tv-box > textarea {
+  grid-column: 2 / 4;
+}
+
+.agent-panel .ag-diff {
+  margin: 0 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+/* ---------- a repository opening ---------- */
+.opening .opening-quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.opening-quiet svg {
+  width: 14px;
+  height: 14px;
+}
+
+.opening-log {
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.opening-log summary {
+  cursor: default;
+}
+
+.tv-tree .cx .sb-sub > .co-head {
+  align-items: center;
+  padding-top: 0;
+}
+
+.tv-events > :is(.tp-empty, .tp-thinking) {
+  padding-left: 24px;
+}
+
+/* What the person writes looks as it will once it is sent. */
+.start .nt-form .nt-box textarea {
+  padding-top: 0;
+}
+
+.start .nt-box::before {
+  line-height: 22px;
+}
+
+.start .nt-form .nt-box textarea,
+.start .nt-form .nt-box textarea:focus-visible,
+.tv-box textarea,
+.tv-box textarea:focus-visible {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+:is(.start .nt-box, .tv-box) textarea::placeholder {
+  font-weight: 400;
 }

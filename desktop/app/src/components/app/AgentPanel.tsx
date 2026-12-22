@@ -25,6 +25,9 @@ import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 const WIDTH = "codenib.agent-width";
 const MIN = 300;
 
+/** The width it has, or would open with. */
+export const agentWidth = () => Number(localStorage.getItem(WIDTH)) || 400;
+
 function useWidth() {
   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH)) || 400);
   const max = Math.max(MIN, Math.min(720, window.innerWidth * 0.5));
@@ -206,6 +209,12 @@ export function AgentPanel({ repo }: { repo: string }) {
     go({ kind: "files", repo, page: "", ...named, checkout: checkout && changed.length ? checkout : undefined });
   };
 
+  const onPage = (e: React.MouseEvent) => {
+    const blank = (e.target as HTMLElement).matches(".ag-log, .ag-steps, .tv-tail");
+    if (blank && !window.getSelection()?.toString()) box.current?.focus({ preventScroll: true });
+    else openNamed(e);
+  };
+
   const shownEvents =
     task && pending && !events.some((e) => e.kind === "you" && e.text === pending) && pending !== first?.text
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
@@ -216,6 +225,100 @@ export function AgentPanel({ repo }: { repo: string }) {
     : [];
   const ready = !!notes;
   const problem = agentProblem(agents, taskAgent);
+
+  // The conversation is a page: what comes next is written on its last line.
+  const last = (
+    <>
+      {task && !running && task.status === "needs_review" && files > 0 && (
+        <button type="button" className="ag-diff" onClick={() => go({ kind: "review", repo, task: task.id })}>
+          <span>
+            {files} {files === 1 ? "file" : "files"} changed
+          </span>
+          <span className="ag-diff-go">Review</span>
+        </button>
+      )}
+
+      {task && planWaits(task) && !running && !busy && (
+        <button type="button" className="ag-diff" onClick={() => void carryOut()}>
+          <span>The plan waits for you</span>
+          <span className="ag-diff-go">Carry out the plan</span>
+        </button>
+      )}
+
+      <Composer
+        className="tv-box"
+        repo={repo}
+        agent={(task?.agent as WriterId | undefined) ?? taskAgent}
+        text={text}
+        setText={setText}
+        box={box}
+        width={width}
+        disabled={!ready}
+        canSend={!busy}
+        placeholder={
+          !ready
+            ? "Starting CodeNib…"
+            : running
+              ? workingHint(task, agentName(task?.agent))
+              : task && planWaits(task)
+                ? "Go ahead, or say what to change in the plan"
+                : task
+                  ? "Write here to follow up"
+                  : "Ask, or say what to change"
+        }
+        running={running}
+        hears={hearsAtOnce(task)}
+        onSend={() => submit()}
+        onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
+        onStop={task?.kind === "change" ? stop : undefined}
+        onEscape={running ? stop : undefined}
+        waiting={waiting}
+        onTakeBack={takeWaiting}
+        chips={
+          along && (
+            <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
+              <FileText />
+              <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
+              {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
+              <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
+                <X />
+              </button>
+            </span>
+          )
+        }
+        options={
+          options &&
+          !task && (
+            <div className="ag-row">
+              <ModelPick agent={taskAgent} change />
+            </div>
+          )
+        }
+        foot={
+          !task && (
+            <>
+              <select
+                className="model-pick"
+                aria-label="Agent"
+                title={problem ?? "The agent that works on this Mac"}
+                value={taskAgent}
+                onChange={(e) => setTaskAgent(e.target.value as WriterId)}
+              >
+                {(["claude-code", "codex"] as WriterId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {agentName(id)}
+                  </option>
+                ))}
+              </select>
+              <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
+                <SlidersHorizontal />
+              </IconButton>
+            </>
+          )
+        }
+      />
+    </>
+  );
 
   return (
     <aside className="agent-panel" aria-label="Agent" style={{ width }}>
@@ -232,7 +335,7 @@ export function AgentPanel({ repo }: { repo: string }) {
       </header>
 
       {task ? (
-        <div className="ag-log" onClick={openNamed}>
+        <div className="ag-log" onClick={onPage}>
           <StepList
             className="ag-steps"
             events={shownEvents} saying={saying}
@@ -244,11 +347,16 @@ export function AgentPanel({ repo }: { repo: string }) {
             findFile={findFile}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
+            tail={
+              <>
+                {task.checks && !running && <Checks checks={task.checks} />}
+                {last}
+              </>
+            }
           />
-          {task.checks && !running && <Checks checks={task.checks} />}
         </div>
       ) : (
-        <div className="ag-log ag-start" onClick={openNamed}>
+        <div className="ag-log ag-start" onClick={onPage}>
           {pending && (
             <ol className="tp-events ag-steps">
               <li className="tp-say" data-kind="you">
@@ -280,98 +388,10 @@ export function AgentPanel({ repo }: { repo: string }) {
                 />
               </section>
             ))}
+          <div className="tv-tail">{last}</div>
         </div>
       )}
 
-      {task && !running && task.status === "needs_review" && files > 0 && (
-        <button type="button" className="ag-diff" onClick={() => go({ kind: "review", repo, task: task.id })}>
-          <span>
-            {files} {files === 1 ? "file" : "files"} changed
-          </span>
-          <span className="ag-diff-go">Review</span>
-        </button>
-      )}
-
-      {task && planWaits(task) && !running && !busy && (
-        <button type="button" className="ag-diff" onClick={() => void carryOut()}>
-          <span>The plan waits for you</span>
-          <span className="ag-diff-go">Carry out the plan</span>
-        </button>
-      )}
-
-      <Composer
-        repo={repo}
-        agent={(task?.agent as WriterId | undefined) ?? taskAgent}
-        text={text}
-        setText={setText}
-        box={box}
-        width={width}
-        disabled={!ready}
-        canSend={!busy}
-        placeholder={
-          !ready
-            ? "Starting CodeNib…"
-            : running
-              ? workingHint(task, agentName(task?.agent))
-              : task && planWaits(task)
-                ? "Go ahead, or say what to change in the plan"
-                : task
-                  ? "Follow up · @ for files, / for commands"
-                  : "Ask, or say what to change · @ for files, / for commands"
-        }
-        running={running}
-        hears={hearsAtOnce(task)}
-        onSend={() => submit()}
-        onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
-        onStop={task?.kind === "change" ? stop : undefined}
-        onEscape={running ? stop : undefined}
-        waiting={waiting}
-        onTakeBack={takeWaiting}
-        chips={
-          along && (
-            <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
-              <FileText />
-              <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
-              {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
-              <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
-                <X />
-              </button>
-            </span>
-          )
-        }
-        options={
-          options &&
-          !task && (
-            <div className="ag-row">
-              <ModelPick agent={taskAgent} change />
-            </div>
-          )
-        }
-        foot={
-          task ? (
-            <span className="ag-who">{agentName(task.agent)}</span>
-          ) : (
-            <>
-              <select
-                className="model-pick"
-                aria-label="Agent"
-                title={problem ?? "The agent that works on this Mac"}
-                value={taskAgent}
-                onChange={(e) => setTaskAgent(e.target.value as WriterId)}
-              >
-                {(["claude-code", "codex"] as WriterId[]).map((id) => (
-                  <option key={id} value={id}>
-                    {agentName(id)}
-                  </option>
-                ))}
-              </select>
-              <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
-                <SlidersHorizontal />
-              </IconButton>
-            </>
-          )
-        }
-      />
     </aside>
   );
 }

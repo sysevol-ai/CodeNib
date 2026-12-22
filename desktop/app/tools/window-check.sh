@@ -191,6 +191,15 @@ python3 - "$REPO" "$TREE" > "$WORK/steps.json" <<'PY'
 import json, sys
 repo, tree = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
+# Where words stand and how they are set, kept to compare after a step: the
+# first line's top and left inside its padding, its size and weight.
+words = ("((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e), l = parseFloat(c.lineHeight);"
+         " return [r.left + parseFloat(c.paddingLeft), r.top + parseFloat(c.paddingTop) + l / 2,"
+         " parseFloat(c.fontSize), +c.fontWeight]; })(document.querySelector('%s'))")
+def place(name, at):
+    return f"window.__{name} = {words % at}"
+def still(name, at):
+    return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
 print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
@@ -227,7 +236,7 @@ print(json.dumps([
     {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!document.activeElement.closest('.agent-panel')"},
     {"name": "1f-focus", "press": "Meta+Shift+Backslash", "settle": 300,
-     "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !!document.querySelector('.cm-content')"},
+     "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !document.querySelector('.context-pane') && !!document.querySelector('.cm-content')"},
     {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!!document.querySelector('.app-sidebar')"},
     {"name": "1h-task-pane-off", "click": '[aria-label="Hide the task"]', "settle": 300,
@@ -268,14 +277,17 @@ print(json.dumps([
     # The window is about the task: a repository opens on a box to start one,
     # its conversation fills the middle, and files come and go beside it.
     {"name": "14-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000,
-     "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.rt-file')"},
+     "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.app-sidebar .rt-file')"},
     # The start page says where a task will run, before it does.
     {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 20000, "settle": 200,
      "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
-    {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100},
+    {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100,
+     "run": place("typed", ".start textarea")},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
      "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
-               " && !!document.querySelector('.sb-task[data-current=yes]')"},
+               " && !!document.querySelector('.sb-task[data-current=yes]')"
+               # Sent, the words stay where they were typed.
+               f" && {still('typed', '.tp-say-text')}"},
     # Words sent while the agent works wait, and go by themselves.
     {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
     {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100},
@@ -292,6 +304,14 @@ print(json.dumps([
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
     {"name": "14f-tools-close", "click": ".tp-tool[data-kind=run] .tp-tool-more", "settle": 200,
      "expect": "!document.querySelector('.tp-output')"},
+    # On its right: what it changed, the code that uses it, the docs that speak
+    # of it, and the tree with a mark on each file it has been at.
+    {"name": "14f0-around", "wait": ".tv-reach .tv-file", "timeout": 20000, "settle": 500,
+     "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach').textContent)"
+               " && !!document.querySelector('.tv-tree .rt-row[data-trail=edited]')"
+               " && !document.querySelector('.app-sidebar .rt-file')"},
+    {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
+    {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
     # Its code is coloured, and the files it names look like links.
     {"name": "14f-colours", "settle": 100,
      "expect": "!!document.querySelector('.tv-events .md-code .hljs-keyword')"
@@ -327,7 +347,12 @@ print(json.dumps([
     {"name": "14k-beside", "press": "Enter", "wait": ".file-editor .cm-line", "settle": 800,
      "expect": f"{code}.includes('Paying for a cart') && document.querySelector('.agent-panel .tp-say').textContent.includes('SPRING')"
                " && document.querySelector('.agent-panel').getBoundingClientRect().right"
-               " <= document.querySelector('.window-main').getBoundingClientRect().left + 1"},
+               " <= document.querySelector('.window-main').getBoundingClientRect().left + 1"
+               # The line to write on ends the conversation; nothing is fixed below it.
+               " && !!document.querySelector('.agent-panel .ag-steps .ag-box')"},
+    # With no room for the docs and files beside the code, they lie over it.
+    {"name": "14k1-over", "press": "Meta+Alt+b", "wait": ".context-pane[data-over=yes] .rt-row", "settle": 200},
+    {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.context-pane')"},
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
     {"name": "14m-tasks", "press": "Meta+t", "wait": ".palette-task", "settle": 300,
      "expect": "[...document.querySelectorAll('[cmdk-group-heading]')].map((x) => x.textContent).join() === 'Tasks'"},
@@ -403,7 +428,7 @@ print(json.dumps([
     {"name": "14x8-whole", "wait": '.cw-main[data-state=in]', "timeout": 90000, "settle": 800,
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": "text=Look at the change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
-     "expect": "[...document.querySelectorAll('.tv-path')].map((x) => x.textContent).join() === 'shop/checkout.py,shop/pricing.py,shop/receipt.py'"},
+     "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-path')].map((x) => x.textContent).join() === 'shop/checkout.py,shop/pricing.py,shop/receipt.py'"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
     {"name": "15-add", "click": "text=Add a repository", "wait": ".add-dialog", "settle": 300},
