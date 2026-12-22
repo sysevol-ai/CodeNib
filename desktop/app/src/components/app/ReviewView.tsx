@@ -1,6 +1,7 @@
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -182,7 +183,16 @@ function CommentBox({ onKeep, onSend, onClose }: { onKeep: (words: string) => vo
 }
 
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
-export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
+export function ReviewView({
+  repo,
+  taskId,
+  tools,
+}: {
+  repo: string;
+  taskId: string;
+  /** The title bar's place for what can be done with the whole change. */
+  tools: HTMLElement | null;
+}) {
   const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts, restart } = useStore();
   const d = data[repo];
   const [hunks, setHunks] = useState<Hunk[] | null>(null);
@@ -397,8 +407,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
             <Markdown text={summary.text} />
           </div>
         )}
-        {(whole || open.length > 1) && (
-          <div className="review-all">
+        {tools && (whole || open.length > 1) && createPortal(
+          <div className="tv-actions">
             {whole && (
               // With comments to send, sending them is the main thing to do.
               <Button variant={drafts.length ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
@@ -430,7 +440,8 @@ export function ReviewView({ repo, taskId }: { repo: string; taskId: string }) {
                 Worktree
               </Button>
             )}
-          </div>
+          </div>,
+          tools,
         )}
       </div>
 

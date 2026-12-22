@@ -404,7 +404,9 @@ print(json.dumps([
     {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # A dropped connection is said while it lasts, then only in passing.
-    {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300},
+    {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
+     # What is done with the whole change is in the title bar, as in the task.
+     "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     {"name": "14t8g-sent", "press": "Meta+Enter", "wait": ".rv-note.is-sent", "timeout": 20000, "settle": 300,

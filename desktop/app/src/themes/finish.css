@@ -1406,3 +1406,20 @@ input:is([type="radio"], [type="checkbox"]) {
   font-size: 13px;
   color: var(--ink-2);
 }
+
+/* The diff beside a conversation runs the pane's whole width. */
+.tv-file-pane .hunk {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.tv-file-pane .tv-file-body {
+  padding-inline: 0;
+}
+
+.tv-file-pane .hunk-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -480,12 +480,6 @@ body {
   margin-top: 8px;
 }
 
-.review-all {
-  display: flex;
-  gap: 8px;
-  margin-top: 12px;
-}
-
 .pg-section {
   margin-top: 40px;
   max-width: 1040px;
@@ -694,10 +688,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--sheet);
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
 }
 
 .acct-head {

@@ -236,6 +236,7 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
 
 function ReviewScreen({ repo, task }: { repo: string; task: string }) {
   const { repos, data } = useStore();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   const entry = repos.find((r) => r.path === repo);
   if (!entry) return <Welcome />;
   if (entry.status !== "ready" || !data[repo]?.notes)
@@ -247,9 +248,9 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Review the change"]} />
+      <Toolbar parts={[entry.name, "Review the change"]} tools={setTools} />
       <ScrollArea className="main-scroll">
-        <ReviewView key={task} repo={repo} taskId={task} />
+        <ReviewView key={task} repo={repo} taskId={task} tools={tools} />
       </ScrollArea>
     </>
   );
