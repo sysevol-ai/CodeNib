@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { backend, message, type WriterId } from "@/lib/backend";
 import { draftOf, followUp, keepDraft, sendLater, sendNow, takeBack, useWaiting } from "@/lib/followUp";
 import {
+  STOPPED,
   agentName,
   ago,
   isAnswer,
@@ -378,6 +379,13 @@ function StepGroup({
  *  terminal session, so nothing is folded behind "Show all". */
 function StepSay({ e }: { e: TaskEvent }) {
   const { about, words: text } = splitAbout((e.text ?? "").trim());
+  // The person's own doing, so not told as a fault.
+  if (e.kind === "error" && text === STOPPED)
+    return (
+      <li className="tp-say" data-kind="stopped">
+        <p className="tp-say-text">Stopped</p>
+      </li>
+    );
   return (
     <li className="tp-say" data-kind={e.kind}>
       {e.kind === "you" && <span className="tp-say-who">You</span>}
@@ -906,7 +914,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         <span className="tp-sub">
           {running
             ? workingOn(task)
-            : task.error === "stopped by you"
+            : task.error === STOPPED
               ? "Stopped"
               : answer
                 ? need === "needs"

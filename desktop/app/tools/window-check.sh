@@ -288,7 +288,8 @@ print(json.dumps([
     {"name": "14q-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 1200},
     {"name": "14r-instead", "click": ".tv-box textarea", "type": "Please add WINTER instead", "settle": 100},
     {"name": "14s-now", "press": "Alt+Meta+Enter", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
-     "expect": "!document.querySelector('.ag-waiting') && !document.querySelector('.tv-events').textContent.includes('Added AUTUMN')"},
+     "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tp-say[data-kind=stopped]')"
+               " && !document.querySelector('.tv-events').textContent.includes('Added AUTUMN')"},
     {"name": "14t-heard", "wait": "text=Added WINTER", "timeout": 60000, "settle": 500},
 ]))
 PY

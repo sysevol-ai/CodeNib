@@ -2539,6 +2539,10 @@ button.sb-service:hover {
   border-radius: 4px;
   background: var(--well);
 }
+.tp-say[data-kind="stopped"] .tp-say-text {
+  color: var(--muted-ink);
+}
+
 .tp-say[data-kind="error"] .tp-say-text {
   color: var(--danger);
 }
