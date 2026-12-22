@@ -12,6 +12,9 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``read``: the agent read a file (``path``) or searched (``text`` holds the
   query, ``path`` the file or folder searched, when it named one);
 - ``edit``: it changed or created a file (``path``);
+- ``out``: what the ``run`` or ``edit`` with the same ``call`` came to:
+  a command's ``output`` and ``exit`` status, or the ``diff`` an edit made
+  (only for a change on the person's own machine);
 - ``run``: it ran a command (``command``), or handed work to a subagent
   (``command`` is ``subagent: <what for>``);
 - ``text``: it said something on the way (``text``), or wrote or updated its
@@ -19,6 +22,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
 - ``you``: the person sent this follow-up message (``text``);
+- ``wait``: the connection to the model dropped or was refused, and the agent
+  is trying again (``text`` says so);
 - ``given``: what CodeNib sent the agent along with the request (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
@@ -35,6 +40,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import threading
 from pathlib import Path
@@ -45,9 +51,22 @@ from .model import utc_now
 EVENTS_FILE = "events.jsonl"
 #: The first line of a ``text`` event that is the agent's to-do list.
 PLAN_PREFIX = "To do:"
-EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
+EVENT_KINDS = (
+    "read",
+    "edit",
+    "run",
+    "text",
+    "result",
+    "error",
+    "you",
+    "given",
+    "wait",
+    "out",
+)
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
+#: Of a command's output or an edit's diff: its start and its end are kept.
+MAX_OUTPUT = 12_000
 
 #: Receives one normalised event (no ``seq`` or ``at`` yet).
 OnEvent = Callable[[Dict[str, Any]], None]
@@ -66,6 +85,18 @@ def _lock(path: Path) -> threading.Lock:
 def _clip(value: Any, limit: int) -> str:
     text = str(value or "")
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _middle_out(value: Any, limit: int) -> str:
+    """``value`` with whole lines left out of its middle past ``limit``."""
+
+    text = str(value or "")
+    if len(text) <= limit:
+        return text
+    head = text[: limit // 3].rsplit("\n", 1)[0]
+    tail = text[-(limit - limit // 3) :].split("\n", 1)[-1]
+    left = text.count("\n") - head.count("\n") - tail.count("\n") - 1
+    return f"{head}\n… {max(left, 1)} lines left out …\n{tail}"
 
 
 class EventLog:
@@ -108,6 +139,10 @@ class EventLog:
         path: Optional[str] = None,
         command: Optional[str] = None,
         text: Optional[str] = None,
+        call: Optional[str] = None,
+        output: Optional[str] = None,
+        diff: Optional[str] = None,
+        exit: Optional[int] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -120,6 +155,15 @@ class EventLog:
                 record["command"] = _clip(command, MAX_COMMAND)
             if text:
                 record["text"] = _clip(text, MAX_TEXT)
+            if call:
+                record["call"] = _clip(call, 200)
+            if output:
+                record["output"] = _middle_out(output, MAX_OUTPUT)
+            if diff:
+                # Cut at its end: a hunk's line numbers count from its start.
+                record["diff"] = _clip(diff, MAX_OUTPUT)
+            if exit is not None:
+                record["exit"] = exit
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -223,6 +267,12 @@ def relativize(event: Dict[str, Any], roots: Sequence[Path]) -> Dict[str, Any]:
             for prefix in _prefixes(root):
                 command = command.replace(prefix + "/", "")
         event["command"] = command
+    if event.get("output"):
+        output = str(event["output"])
+        for root in roots:
+            for prefix in _prefixes(root):
+                output = output.replace(prefix + "/", "")
+        event["output"] = output
     return event
 
 
@@ -326,12 +376,97 @@ class _Plan:
         return PLAN_PREFIX + "\n" + "\n".join(lines) if lines else ""
 
 
+def is_api_error(record: Dict[str, Any]) -> bool:
+    """Whether an ``assistant`` record is Claude Code reporting a failed
+    request, not words of the model's."""
+
+    return bool(record.get("is_api_error_message") or record.get("isApiErrorMessage"))
+
+
+def _retry_text(record: Dict[str, Any]) -> str:
+    """What an ``api_retry`` record says, for the person."""
+
+    status = record.get("error_status")
+    if status == 429:
+        why = "Claude is limiting requests"
+    elif isinstance(status, int) and status >= 500:
+        why = f"Claude is not answering ({status})"
+    elif isinstance(status, int):
+        why = f"Claude refused the request ({status})"
+    else:
+        why = "Connection lost"
+    attempt, most = record.get("attempt"), record.get("max_retries")
+    count = f" ({attempt} of {most})" if attempt and most else ""
+    return f"{why}; trying again{count}"
+
+
+_EXIT = re.compile(r"\A(?:Error: )?Exit code (\d+)\n?")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def _patch_text(result: Any) -> str:
+    """The diff in an Edit's or Write's ``tool_use_result``."""
+
+    if not isinstance(result, dict):
+        return ""
+    lines: List[str] = []
+    for hunk in result.get("structuredPatch") or []:
+        if isinstance(hunk, dict) and isinstance(hunk.get("lines"), list):
+            lines.append(
+                f"@@ -{hunk.get('oldStart')},{hunk.get('oldLines')} "
+                f"+{hunk.get('newStart')},{hunk.get('newLines')} @@"
+            )
+            lines += [str(line) for line in hunk["lines"]]
+    content = result.get("content")
+    if not lines and result.get("type") == "create" and isinstance(content, str):
+        made = content.splitlines()
+        lines = [f"@@ -0,0 +1,{len(made)} @@"] + [f"+{line}" for line in made]
+    return "\n".join(lines)
+
+
+def _result_text(content: Any) -> str:
+    if isinstance(content, list):
+        content = "\n".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    return _ANSI.sub("", str(content or ""))
+
+
 class ClaudeStream:
     """Claude Code ``stream-json`` records -> events, and the session id."""
 
-    def __init__(self) -> None:
+    def __init__(self, outputs: bool = False) -> None:
         self.session = ""
         self.plan = _Plan()
+        #: Whether to tell what commands print and edits change, too.
+        self.outputs = outputs
+        #: Calls shown whose result has not come yet: id -> kind.
+        self._open: Dict[str, str] = {}
+
+    def _results(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        events: List[Dict[str, Any]] = []
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            call = str(block.get("tool_use_id") or "")
+            kind = self._open.pop(call, "")
+            if not kind:
+                continue
+            event: Dict[str, Any] = {"kind": "out", "call": call}
+            said = _result_text(block.get("content"))
+            failed = bool(block.get("is_error"))
+            if kind == "edit" and not failed:
+                event["diff"] = _patch_text(record.get("tool_use_result"))
+            else:
+                code = _EXIT.match(said)
+                event["exit"] = int(code.group(1)) if code else int(failed)
+                event["output"] = (said[code.end() :] if code else said).rstrip()
+            events.append(event)
+        return events
 
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(record, dict):
@@ -343,7 +478,21 @@ class ClaudeStream:
         # it; they are its business, the call itself is shown.
         if record.get("parent_tool_use_id"):
             return []
-        if record.get("type") != "assistant":
+        if record.get("type") == "system" and record.get("subtype") == "api_retry":
+            return [{"kind": "wait", "text": _retry_text(record)}]
+        if (
+            record.get("type") == "user"
+            and record.get("isSynthetic")
+            and "cut off mid-stream" in json.dumps(record.get("message"))
+        ):
+            # Claude Code asks the model to go on from where the reply broke.
+            text = "Connection lost mid-reply; picking up where it stopped"
+            return [{"kind": "wait", "text": text}]
+        if record.get("type") == "user" and self.outputs:
+            return self._results(record)
+        if record.get("type") != "assistant" or is_api_error(record):
+            # A failed request ends the run with the same words, as its error;
+            # one after the answer was given changes nothing.
             return []
         message = record.get("message") or {}
         content = message.get("content") if isinstance(message, dict) else None
@@ -363,6 +512,10 @@ class ClaudeStream:
                     continue
                 event = _claude_tool(name, data)
                 if event:
+                    call = str(block.get("id") or "")
+                    if self.outputs and call and event["kind"] in ("run", "edit"):
+                        event["call"] = call
+                        self._open[call] = event["kind"]
                     events.append(event)
         if planned and self.plan.checklist():
             # One list for all the to-do calls of a message.
@@ -439,8 +592,9 @@ def _is_json_object(text: str) -> bool:
 class CodexStream:
     """Codex ``exec --json`` events -> events, and the session (thread) id."""
 
-    def __init__(self) -> None:
+    def __init__(self, outputs: bool = False) -> None:
         self.session = ""
+        self.outputs = outputs
         self._shown: set = set()
 
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -458,10 +612,28 @@ class CodexStream:
         item_type = item.get("type") or item.get("item_type")
         ident = item.get("id")
         if item_type == "command_execution" and item.get("command"):
-            if ident is not None and ident in self._shown:
-                return []
-            self._shown.add(ident)
-            return [command_event(item["command"])]
+            events: List[Dict[str, Any]] = []
+            told = self.outputs and ident is not None
+            if ident is None or ident not in self._shown:
+                self._shown.add(ident)
+                events.append(command_event(item["command"]))
+                if told and events[0]["kind"] == "run":
+                    events[0]["call"] = str(ident)
+            if (
+                told
+                and kind == "item.completed"
+                and command_event(item["command"])["kind"] == "run"
+            ):
+                code = item.get("exit_code")
+                events.append(
+                    {
+                        "kind": "out",
+                        "call": str(ident),
+                        "output": _result_text(item.get("aggregated_output")).rstrip(),
+                        "exit": code if isinstance(code, int) else 0,
+                    }
+                )
+            return events
         if kind != "item.completed":
             return []
         if item_type == "file_change":

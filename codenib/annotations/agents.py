@@ -16,6 +16,10 @@ while Claude Code's own checks refuse what is risky, since nobody is there to
 approve a prompt. ``CODENIB_TASK_SHELL=0`` takes the shell away again (with
 ``acceptEdits``); ``CODENIB_TASK_PERMISSION_MODE`` picks another mode.
 
+The agent gets the project's own Python and the person's proxy settings (see
+``person_env``). When the connection to the model stays down past the agent's
+own retries, its session is resumed after a pause (``RECONNECT_DELAYS``).
+
 A running agent can be stopped (``stop_agent``); what it changed so far stays
 in its worktree, and a follow-up message continues its session.
 
@@ -42,7 +46,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
-from .events import ClaudeStream, CodexStream, OnEvent, parse_lines
+from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
+from .person_env import bundled_bin, person_env
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +141,9 @@ def work_hooks_settings() -> Optional[str]:
     # The hook runs in the worktree: PYTHONSAFEPATH keeps the modules there
     # (CodeNib's own source, when that is the repository) out of its way.
     prefix = ["env", f"{READ_ONLY_ENV}=1", "PYTHONSAFEPATH=1"]
+    if bundled_bin():
+        # The agent's environment is the person's; the hook is the app's.
+        prefix += ["PYTHONNOUSERSITE=1", "PYTHONDONTWRITEBYTECODE=1"]
     path = os.environ.get("PYTHONPATH")
     if path:
         prefix.append(f"PYTHONPATH={path}")
@@ -154,6 +162,8 @@ def work_hooks_settings() -> Optional[str]:
 
 # Agents running now, by working directory: a change has a worktree of its own.
 _LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
+# Runs waiting for the connection to come back, by working directory.
+_WAITING: Dict[str, threading.Event] = {}
 _LIVE_LOCK = threading.Lock()
 
 
@@ -163,12 +173,40 @@ def stop_agent(cwd: Path | str) -> bool:
     key = str(Path(cwd).resolve())
     with _LIVE_LOCK:
         live = _LIVE_RUNS.get(key)
+        waiting = _WAITING.get(key)
+    if waiting is not None:
+        waiting.set()
+        return True
     if live is None:
         return False
     process, stopped = live
     stopped.set()
     _end(process)
     return True
+
+
+#: Seconds to wait before each time a run that lost its connection goes on.
+#: Claude Code has by then retried for a few minutes by itself.
+RECONNECT_DELAYS = (5.0, 20.0, 60.0)
+RECONNECTED = (
+    "The connection dropped before you finished. Go on from where you stopped; "
+    "do not repeat what you already did or said."
+)
+
+
+def _wait_to_reconnect(cwd: Path, seconds: float) -> bool:
+    """Wait before trying again; False when the person stopped it meanwhile."""
+
+    key = str(Path(cwd).resolve())
+    stopped = threading.Event()
+    with _LIVE_LOCK:
+        _WAITING[key] = stopped
+    try:
+        return not stopped.wait(seconds)
+    finally:
+        with _LIVE_LOCK:
+            if _WAITING.get(key) is stopped:
+                del _WAITING[key]
 
 
 #: How long an agent asked to end may take to end its commands and itself.
@@ -211,6 +249,10 @@ class AgentRun:
     usage: Dict[str, Any] = field(default_factory=dict)
     #: The agent session this run saved or continued; empty when none was saved.
     session: str = ""
+    #: It ended because the model could not be reached, not for what it did.
+    lost: bool = False
+    #: The agent called the run an error, yet it gave its whole answer.
+    recovered: bool = False
 
 
 class Agent(Protocol):
@@ -235,8 +277,8 @@ class Agent(Protocol):
     ) -> AgentRun: ...
 
 
-def agent_env() -> Dict[str, str]:
-    env = dict(os.environ)
+def agent_env(cwd: Optional[Path] = None) -> Dict[str, str]:
+    env = person_env(cwd)
     for name in _SECRET_ENV:
         env.pop(name, None)
     return env
@@ -287,15 +329,43 @@ def parse_claude_stream(stdout: str) -> AgentRun:
     """
 
     result = None
+    said: List[str] = []
     for record in parse_lines(stdout.splitlines()):
         if record.get("type") == "result":
             result = record
+        elif record.get("type") == "assistant" and not is_api_error(record):
+            message = record.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    said.append(str(block.get("text") or "").strip())
     if result is None:
         return parse_claude_output(stdout)
-    return _from_result(result)
+    return _from_result(result, said)
 
 
-def _from_result(result: Dict[str, Any]) -> AgentRun:
+_UNREACHABLE = re.compile(
+    r"API Error: (?:Connection|Unable to connect|Request timed out|5\d\d\b)|"
+    r"ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|fetch failed",
+    re.IGNORECASE,
+)
+
+
+def _unreachable(result: Dict[str, Any], error: str) -> bool:
+    """Whether a failed run ended because the model could not be reached."""
+
+    if result.get("api_error") == "connection_failed":
+        return True
+    status = result.get("api_error_status")
+    if isinstance(status, int):
+        return status >= 500
+    return bool(_UNREACHABLE.search(error))
+
+
+def _from_result(result: Dict[str, Any], said: Sequence[str] = ()) -> AgentRun:
+    """``said``: the model's own words in the run. A connection that drops as
+    a run ends can mark it an error although the answer is all there."""
+
     usage = result.get("usage") or {}
     tokens_in = sum(
         int(usage.get(key) or 0)
@@ -317,7 +387,16 @@ def _from_result(result: Dict[str, Any]) -> AgentRun:
     if not isinstance(structured, dict):
         structured = _last_json_object(text)
     error = ""
-    if result.get("is_error") or result.get("subtype") not in (None, "success"):
+    succeeded = result.get("subtype") in (None, "success")
+    recovered = bool(
+        result.get("is_error")
+        and succeeded
+        and (
+            isinstance(result.get("structured_output"), dict)
+            or (text.strip() and text.strip() in said)
+        )
+    )
+    if (result.get("is_error") and not recovered) or not succeeded:
         # A resume of a session Claude Code no longer has, for one, ends with
         # ``errors`` and no ``result`` text.
         errors = result.get("errors")
@@ -334,6 +413,8 @@ def _from_result(result: Dict[str, Any]) -> AgentRun:
         error=error,
         usage=summary,
         session=session if isinstance(session, str) else "",
+        lost=bool(error) and _unreachable(result, error),
+        recovered=recovered,
     )
 
 
@@ -524,15 +605,58 @@ class _ProcessAgent:
         session: Optional[str] = None,
         on_event: Optional[OnEvent] = None,
     ) -> AgentRun:
-        """Run once; ``session`` as in ``_session_flags``, events to ``on_event``."""
+        """Run to an end; ``session`` as in ``_session_flags``, events to
+        ``on_event``. A run that lost its connection goes on after a pause."""
 
+        usage: Dict[str, Any] = {}
+        for delay in (*RECONNECT_DELAYS, None):
+            run = self._run_once(
+                prompt,
+                cwd=cwd,
+                system=system,
+                schema=schema,
+                edit=edit,
+                log_dir=log_dir,
+                session=session,
+                on_event=on_event,
+            )
+            usage = add_usage(usage, run.usage)
+            run.usage = usage
+            if not run.lost or delay is None:
+                return run
+            if on_event is not None:
+                text = f"Still no connection; going on in {int(delay)} s"
+                try:
+                    on_event({"kind": "wait", "text": text})
+                except Exception:  # noqa: BLE001 - following along only
+                    log.exception("could not record a wait for the connection")
+            if not _wait_to_reconnect(cwd, delay):
+                run.error, run.lost = STOPPED, False
+                return run
+            if run.session:
+                # What it did so far is in its session; without one, ask anew.
+                session, prompt = run.session, RECONNECTED
+        raise AssertionError("unreachable")
+
+    def _run_once(
+        self,
+        prompt: str,
+        *,
+        cwd: Path,
+        system: str,
+        schema: Optional[Dict[str, Any]],
+        edit: bool,
+        log_dir: Path,
+        session: Optional[str],
+        on_event: Optional[OnEvent],
+    ) -> AgentRun:
         attempt = _write_prompt(log_dir, system, prompt)
         flags, session_id = _session_flags(session)
         resumes = bool(session) and not session.startswith(NEW_SESSION)
         argv = self._argv(system=system, schema=schema, edit=edit)
         if self.session_flags:
             argv += flags
-        env = agent_env()
+        env = agent_env(cwd)
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         if edit:
             _change_env(env)
@@ -544,7 +668,8 @@ class _ProcessAgent:
                 resume=resumes,
             )
         )
-        stream = ClaudeStream()
+        # A saved session is a change on the person's own machine.
+        stream = ClaudeStream(outputs=session is not None)
         if resumes:
             _recall_plan(stream, log_dir, session_id, attempt)
         seen = [False]
@@ -583,7 +708,7 @@ class _ProcessAgent:
             )
         run = parse_claude_stream(stdout)
         run.session = kept
-        if code != 0 and not run.error:
+        if code != 0 and not run.error and not run.recovered:
             run.error = (
                 stderr.strip().splitlines()[-1]
                 if stderr.strip()
@@ -765,11 +890,11 @@ class Codex:
         command = executable()
         sandbox = "workspace-write" if edit else "read-only"
         timeout = self.change_timeout if edit else self.timeout
-        env = agent_env()
+        env = agent_env(cwd)
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         if edit:
             _change_env(env)
-        stream = CodexStream()
+        stream = CodexStream(outputs=session is not None)
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):

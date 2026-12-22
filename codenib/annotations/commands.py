@@ -141,7 +141,7 @@ def _probe(argv: List[str], cwd: Path) -> Optional[Dict[str, Any]]:
         process = subprocess.Popen(
             argv,
             cwd=str(cwd),
-            env=agent_env(),
+            env=agent_env(cwd),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

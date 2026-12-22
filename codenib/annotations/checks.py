@@ -30,10 +30,11 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from .person_env import person_path
 
 #: Longest a test run may take before it is stopped.
 TIMEOUT_SECONDS = 300.0
@@ -65,32 +66,6 @@ def _has_python_tests(root: Path, depth: int = 4) -> bool:
     return False
 
 
-def _bundled_bin() -> Optional[Path]:
-    """The bin folder of the Python inside CodeNib.app, when this runs there.
-
-    The Mac app puts it first on PATH so CodeNib finds its own tools, but it
-    is CodeNib's runtime, not the person's: it has no pytest and none of the
-    project's packages, so a project's tests never run on it."""
-
-    executable = Path(sys.executable).resolve()
-    if any(part.endswith(".app") for part in executable.parts) and (
-        "Contents" in executable.parts
-    ):
-        return executable.parent
-    return None
-
-
-def _person_path() -> str:
-    """PATH without CodeNib.app's own bin folder."""
-
-    bundled = _bundled_bin()
-    return os.pathsep.join(
-        folder
-        for folder in os.environ.get("PATH", "").split(os.pathsep)
-        if not (bundled and folder and Path(folder).resolve() == bundled)
-    )
-
-
 def _python(repo: Path) -> str:
     """The checkout's own interpreter when it has a virtual environment,
     otherwise the first Python on PATH that is not CodeNib.app's own."""
@@ -99,7 +74,7 @@ def _python(repo: Path) -> str:
         candidate = repo / folder / "bin" / "python"
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
-    search = _person_path()
+    search = person_path()
     return (
         shutil.which("python3", path=search)
         or shutil.which("python", path=search)
@@ -131,7 +106,7 @@ def _uv_pytest(worktree: Path) -> Optional[List[str]]:
     pytest, and the project itself when the checkout is a package. Nothing
     is written into the worktree (``--isolated``)."""
 
-    uv = shutil.which("uv", path=_person_path())
+    uv = shutil.which("uv", path=person_path())
     if not uv:
         return None
     argv = [uv, "run", "--isolated", "--no-project", "--with", "pytest"]

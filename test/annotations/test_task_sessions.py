@@ -467,6 +467,7 @@ def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> N
     ] == [
         ("read", "calc.py", "sed -n 1,40p calc.py", None),
         ("run", None, "pytest -q | tail", None),
+        ("out", None, None, None),
         ("edit", "calc.py", None, None),
         ("text", None, None, "I changed add."),
         ("result", None, None, "Made add add."),

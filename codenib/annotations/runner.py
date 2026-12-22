@@ -813,6 +813,8 @@ def _describe(event: Dict[str, Any], label: str) -> str:
         return f"{label} is editing {event.get('path')}"
     if kind == "run":
         return f"{label} ran {str(event.get('command') or '')[:80]}"
+    if kind == "wait":
+        return str(event.get("text") or "")
     if kind == "text":
         first = str(event.get("text") or "").strip().splitlines()[:1]
         return f"{label}: {first[0][:100]}" if first else ""
@@ -852,6 +854,10 @@ class _Emitter:
             path=event.get("path"),
             command=event.get("command"),
             text=event.get("text"),
+            call=event.get("call"),
+            output=event.get("output"),
+            diff=event.get("diff"),
+            exit=event.get("exit"),
         )
 
     def drop(self, text: str) -> None:
@@ -885,7 +891,7 @@ class _Emitter:
             self._write(event)
         now = time.monotonic()
         progress = _describe(event, self.label)
-        if progress and now - self.last >= 0.25:
+        if progress and (event.get("kind") == "wait" or now - self.last >= 0.25):
             self.last = now
             self.tasks.update(self.task_id, progress=progress)
 
@@ -1101,8 +1107,9 @@ def run_task(
                 # keeps its error in ``text`` too, so it is not an answer.
                 results[pending[0].id] = {"answer": run.text.strip()}
             pending = [a for a in inputs if a.id not in results]
-            if not pending or run.error == STOPPED:
-                # A run the person stopped is not tried again.
+            if not pending or run.error == STOPPED or run.lost:
+                # A run the person stopped is not tried again, nor one that
+                # already waited for its connection several times.
                 break
         fixes: List[str] = []
         fix_error = ""
