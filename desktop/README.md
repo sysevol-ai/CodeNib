@@ -30,21 +30,31 @@ services listen on `127.0.0.1`, the window reaches them only through the app
 in the checkout, and tasks run on your own agent's sign-in.
 
 The app carries its own CodeNib: a relocatable Python with this checkout's
-CodeNib installed, so a Mac needs nothing else. Questions and changes still
+CodeNib installed and the grammars it reads code with, so a Mac needs nothing
+else, and opening a repository downloads nothing. Questions and changes still
 run on the Claude Code or Codex you have installed and signed in to.
 
 ## Install
 
-Download the disk image from
-[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
-open it and drag CodeNib to Applications. It needs an Apple silicon Mac with
-macOS 12 or later.
+CodeNib needs an Apple silicon Mac with macOS 12 or later. This command
+installs the newest release in Applications, and run again later, updates it:
 
-This beta is signed ad hoc, not with a Developer ID, so macOS stops it the
-first time. Open it once, close the warning, then open System Settings, then
-Privacy & Security, and choose **Open Anyway** for CodeNib. The button shows
-for a while after the blocked attempt. Later releases open without this step
-once release signing is set up (see [Sign and notarize](#sign-and-notarize)).
+```bash
+curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scripts/install.sh | bash
+```
+
+Your repositories, notes and settings are kept through an update. To install a
+disk image you already have, such as a build from a pull request, run
+`desktop/scripts/install.sh path/to/CodeNib.dmg` in a checkout.
+
+Or download the disk image from
+[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
+open it and drag CodeNib to Applications. This beta is signed ad hoc, not with
+a Developer ID, so macOS stops a copy your browser downloaded the first time.
+Open it once, close the warning, then open System Settings, then Privacy &
+Security, and choose **Open Anyway** for CodeNib. The button shows for a while
+after the blocked attempt. Later releases open without this step once release
+signing is set up (see [Sign and notarize](#sign-and-notarize)).
 
 Every pull request that touches `desktop/` also builds the app. To try one,
 download `CodeNib-macos-apple-silicon` from its run's artifacts.
@@ -261,8 +271,9 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |
-| `scripts/bundle-python.sh` | Fetches a pinned, checksummed Python and installs this CodeNib into `src-tauri/resources/python/` |
-| `scripts/smoke-bundle.sh` | Runs a built app's CodeNib on a small repository: the Wiki, the symbol graph and a note |
+| `scripts/bundle-python.sh` | Fetches a pinned, checksummed Python and installs this CodeNib and its grammars into `src-tauri/resources/python/` |
+| `scripts/smoke-bundle.sh` | Runs a built app's CodeNib on a small repository, offline: the Wiki, the symbol graph and a note |
+| `scripts/install.sh` | Installs or updates the app from the newest release or a disk image |
 | `scripts/check-notarizable.sh` | Checks every binary in a built app against what notarization asks for |
 | `src-tauri/entitlements.plist` | The one exception the app needs from the hardened runtime: Apple events, to open Terminal |
 

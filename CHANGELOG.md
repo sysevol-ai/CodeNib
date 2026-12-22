@@ -84,6 +84,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   list is a hint for the search. The MCP tool `locate_files` gives the same
   decision. Preview.
 
+- `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
+  command.
+
 ### Changed
 
 - A change whose tests fail is sent back to its agent once: CodeNib resumes
@@ -126,6 +129,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The Mac app opens a repository offline or behind a company proxy. It carries
+  the tree-sitter grammars CodeNib reads code with; before, each was downloaded
+  from GitHub the first time it was needed, and without it the repository's
+  Wiki did not start.
 - A patched Python graph now equals a fresh build where a change answers a
   lookup that had found nothing, such as an import from a module that could
   not be parsed or did not exist yet, and where the changed file is reached

@@ -156,6 +156,15 @@ jobs:
       - name: Run the app's own CodeNib on a repository
         run: desktop/scripts/smoke-bundle.sh desktop/src-tauri/target/release/bundle/macos/CodeNib.app
 
+      # Twice: a first install, then an update over it.
+      - name: Install the app from its disk image
+        run: |
+          export CODENIB_APP_DIR="$RUNNER_TEMP/Applications"
+          for _ in install update; do
+            desktop/scripts/install.sh desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          done
+          codesign --verify --deep --strict "$CODENIB_APP_DIR/CodeNib.app"
+
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
       # repository with a changed worktree.
