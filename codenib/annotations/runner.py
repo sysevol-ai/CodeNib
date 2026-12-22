@@ -1316,10 +1316,11 @@ def uncommitted_note(folder: Optional[Path], asked: Sequence[Annotation]) -> str
 
 
 def _reopens(store: AnnotationStore, task: Task) -> bool:
-    """An answered request, whose worktree went once it changed nothing."""
+    """A request whose worktree went because it changed nothing: it was
+    answered, or the person stopped it to say something else first."""
 
     return (
-        task.status == "done"
+        (task.status == "done" or (task.status == "failed" and task.error == STOPPED))
         and not task.worktree
         and not task.diff
         and bool(task.session)
@@ -1328,8 +1329,8 @@ def _reopens(store: AnnotationStore, task: Task) -> bool:
 
 
 def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) -> Task:
-    """Make an answered request's worktree again, where its agent session
-    expects it, from the code as it is now."""
+    """Make a request's worktree again, where its agent session expects it,
+    from the code as it is now."""
 
     place = _place_of(repo, [store.get(i) for i in task.inputs])
     base = (

@@ -87,7 +87,9 @@
 
 /* A comment typed in the editor sits in its own strip, whose caret shows
    where typing goes: no ring inside it. */
-:is(.fe-comment, .ag-box) textarea:focus-visible {
+:is(.fe-comment, .ag-box, .nt-form) textarea:focus-visible {
+  border-color: transparent !important;
+  box-shadow: none !important;
   outline: none !important;
 }
 

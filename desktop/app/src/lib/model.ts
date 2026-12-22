@@ -468,11 +468,18 @@ export function isAnswer(task: Task, annotations: Annotation[]): boolean {
   return wasRequest(task, annotations) && task.mode !== "plan" && !task.diff?.files?.length;
 }
 
+/** What the service records for an agent the person stopped. */
+export const STOPPED = "stopped by you";
+
 /** Whether a message carries the task on, in its agent's own session: one
- *  with a worktree, or an answered request, which makes its worktree anew. */
+ *  with a worktree, or a request that changed nothing, whose worktree is made
+ *  anew (it was answered, or stopped before it touched a file). */
 export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   if (task.kind !== "change") return false;
-  return !!task.worktree || (task.status === "done" && isAnswer(task, annotations));
+  if (task.worktree) return true;
+  if (task.status === "failed" && task.error === STOPPED)
+    return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
+  return task.status === "done" && isAnswer(task, annotations);
 }
 
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
@@ -531,6 +538,30 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
     }))
     .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
     .map((x) => x.thread);
+}
+
+/** Where a thread stood in the list when it was opened: how it stood then, and
+ *  the threads listed after it. */
+export interface HeldPlace {
+  id: string;
+  need: Need;
+  after: string[];
+}
+
+export function placeOf(threads: RecentThread[], id: string): HeldPlace | null {
+  const at = threads.findIndex((t) => t.id === id);
+  return at < 0 ? null : { id, need: threads[at].need, after: threads.slice(at + 1).map((t) => t.id) };
+}
+
+/** The same list, with the thread opened kept where it stood: reading an
+ *  answer settles it, and must not move its row from under the pointer. One
+ *  that starts working still goes to the top, as any does. */
+export function holdPlace(threads: RecentThread[], held: HeldPlace | null): RecentThread[] {
+  const thread = threads.find((t) => t.id === held?.id);
+  if (!held || !thread || NEED_ORDER[thread.need] <= NEED_ORDER[held.need]) return threads;
+  const rest = threads.filter((t) => t !== thread);
+  const to = rest.findIndex((t) => held.after.includes(t.id) && NEED_ORDER[t.need] >= NEED_ORDER[held.need]);
+  return to < 0 ? threads : [...rest.slice(0, to), thread, ...rest.slice(to)];
 }
 
 /** One of the repository's own documents, which this app opens as a page.

@@ -1,6 +1,6 @@
-import { Maximize2, Minimize2, PanelLeft, PanelRight } from "lucide-react";
+import { Maximize2, MessageSquare, Minimize2, PanelLeft, X } from "lucide-react";
 import type { Ref } from "react";
-import { closeAgent, showAgent, useAgent } from "@/lib/agent";
+import { showAgent, useAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,22 @@ export function Crumbs({ parts, onPick }: { parts: string[]; onPick?: (index: nu
 
 export type Mode = "page" | "files";
 
+/** Shows or hides the sidebar; it sits at the start of whatever comes first. */
+export function SidebarToggle() {
+  const sidebar = useSidebarShown();
+  return (
+    <IconButton
+      label={sidebar ? "Hide the sidebar" : "Show the sidebar"}
+      keys={"⌘\\"}
+      className="pane-toggle"
+      on={sidebar}
+      onClick={toggleSidebar}
+    >
+      <PanelLeft />
+    </IconButton>
+  );
+}
+
 export function Toolbar({
   parts,
   onCrumb,
@@ -55,23 +71,24 @@ export function Toolbar({
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
 }) {
-  const { view } = useStore();
-  const { open } = useAgent();
+  const { view, go } = useStore();
+  const { open, talks } = useAgent();
   const sidebar = useSidebarShown();
-  // A task is itself a conversation with the agent.
-  const agent = "repo" in view && view.kind !== "task";
+  // A task's own screen, and the one that starts a task, are the conversation.
+  const agent = "repo" in view && view.kind !== "task" && view.kind !== "start";
+  // What is shown was opened beside this task: closing it goes back to it.
+  const repo = "repo" in view ? view.repo : "";
+  const beside = agent && open ? talks[repo] : undefined;
   const focused = !sidebar && (!agent || !open);
   return (
     <header className="toolbar" data-tauri-drag-region>
-      <IconButton
-        label={sidebar ? "Hide the sidebar" : "Show the sidebar"}
-        keys={"⌘\\"}
-        className="pane-toggle"
-        on={sidebar}
-        onClick={toggleSidebar}
-      >
-        <PanelLeft />
-      </IconButton>
+      {/* With the task beside this, its head comes first and holds both. */}
+      {!(agent && open) && <SidebarToggle />}
+      {agent && !open && (
+        <IconButton label="Show the task beside this" keys={"⌥⌘\\"} className="pane-toggle" onClick={showAgent}>
+          <MessageSquare />
+        </IconButton>
+      )}
       <div className="toolbar-path">
         {path ? (
           <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
@@ -93,15 +110,9 @@ export function Toolbar({
         >
           {focused ? <Minimize2 /> : <Maximize2 />}
         </IconButton>
-        {agent && (
-          <IconButton
-            label={open ? "Hide the tasks" : "Show the tasks"}
-            keys={"⌥⌘\\"}
-            className="pane-toggle"
-            on={open}
-            onClick={() => (open ? closeAgent() : showAgent())}
-          >
-            <PanelRight />
+        {beside && (
+          <IconButton label="Close this, back to the task" onClick={() => go({ kind: "task", repo, task: beside })}>
+            <X />
           </IconButton>
         )}
       </div>

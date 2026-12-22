@@ -13,7 +13,7 @@ import {
   MessageCircleQuestion,
   Maximize,
   PanelLeft,
-  PanelRight,
+  MessageSquare,
   Plus,
   SquarePen,
   UserRound,
@@ -32,7 +32,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar } from "@/lib/panes";
-import { agentName, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
@@ -107,7 +107,7 @@ export function CommandPalette() {
     openAdd,
     openFromGitHub,
     setAccountsOpen,
-    setNewTask,
+    startTask,
     setShortcutsOpen,
     loadFiles,
     taskAgent,
@@ -117,11 +117,14 @@ export function CommandPalette() {
   const here = "repo" in view ? view.repo : repos.find((r) => r.status === "ready")?.path;
   const d = here ? data[here] : undefined;
   const filesOnly = palette.mode === "files";
+  const tasksOnly = palette.mode === "tasks";
+  // One kind of thing is looked for: nothing else is searched or listed.
+  const only = filesOnly || tasksOnly;
   // The outline of the file shown is its own palette (OutlinePalette).
   const isOpen = palette.open && palette.mode !== "outline";
   const onFile = view.kind === "files" && !!view.file;
   // Words that find nothing can go to the agent panel instead.
-  const askOn = !filesOnly && (view.kind === "files" || view.kind === "page");
+  const askOn = !only && (view.kind === "files" || view.kind === "page");
   const checkout = "checkout" in view ? view.checkout : undefined;
   const { at } = useShown(here ?? "", checkout);
   const files = usePlaceFiles(here, at);
@@ -162,6 +165,15 @@ export function CommandPalette() {
   const paths = useMemo(() => (files ?? []).map((f) => f.path), [files]);
   const annotations = d?.notes?.annotations ?? [];
   const tasks = (d?.notes?.tasks ?? []).filter((t) => t.status !== "rejected");
+  const everyTask = useMemo(
+    () =>
+      !tasksOnly
+        ? []
+        : repos
+            .flatMap((r) => (data[r.path]?.notes ? recentThreads(data[r.path]!.notes!) : []).map((t) => ({ ...t, repo: r })))
+            .sort((a, b) => b.at.localeCompare(a.at)),
+    [tasksOnly, repos, data],
+  );
 
   const commands: Command[] = [
     {
@@ -170,7 +182,15 @@ export function CommandPalette() {
       words: "agent change ask start",
       icon: <SquarePen />,
       keys: ["⌘", "N"],
-      run: () => setNewTask({ repo: here }),
+      run: () => startTask(here),
+    },
+    {
+      id: "find-task",
+      title: "Go to a task",
+      words: "thread conversation find switch",
+      icon: <MessageSquare />,
+      keys: ["⌘", "T"],
+      run: () => setPalette({ open: true, mode: "tasks" }),
     },
     {
       id: "inbox",
@@ -215,9 +235,9 @@ export function CommandPalette() {
     },
     {
       id: "task-pane",
-      title: "Show or hide the task pane",
-      words: "agent conversations right panel",
-      icon: <PanelRight />,
+      title: "Show or hide the task beside a file",
+      words: "agent conversation pane panel",
+      icon: <MessageSquare />,
       keys: ["⌥", "⌘", "\\"],
       run: () => (isAgentOpen() ? closeAgent() : showAgent()),
     },
@@ -268,36 +288,37 @@ export function CommandPalette() {
         icon: <FolderGit2 />,
         run: () => {
           open(r.path);
-          go({ kind: "page", repo: r.path, page: "" });
+          go({ kind: "start", repo: r.path });
         },
       })),
   ];
 
   const q = query.trim();
-  const fileHits = q || filesOnly ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
-  const pageHits = filesOnly ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
-  const taskHits = filesOnly ? [] : rankBy(tasks, (t) => taskTitle(t, annotations), q, q ? 5 : 4);
-  const commandHits = filesOnly ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
+  const foundTasks = tasksOnly ? rankBy(everyTask, (t) => t.title, q, 60) : [];
+  const fileHits = !tasksOnly && (q || filesOnly) ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
+  const pageHits = only ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);
+  const taskHits = only ? [] : rankBy(tasks, (t) => taskTitle(t, annotations), q, q ? 5 : 6);
+  const commandHits = only ? [] : rankBy(commands, (c) => `${c.title} ${c.words ?? ""}`, q, q ? 6 : 20);
   // The first result is highlighted as the query changes, and the list
-  // starts at the top, so ↩ takes the best match.
-  const first = pageHits[0]
-    ? `page ${pageHits[0].id}`
-    : fileHits[0]
-      ? `file ${fileHits[0]}`
-      : taskHits[0]
-        ? `task ${taskHits[0].id}`
-        : commandHits[0]
-          ? `command ${commandHits[0].id}`
-          : askOn && q
-            ? `ask ${query}`
-            : "";
+  // starts at the top, so ↩ takes the best match. Before anything is typed
+  // the tasks lead: going back to one is what the palette is opened for most.
+  const first =
+    [
+      !q && taskHits[0] && `task ${taskHits[0].id}`,
+      foundTasks[0] && `task ${foundTasks[0].id}`,
+      pageHits[0] && `page ${pageHits[0].id}`,
+      fileHits[0] && `file ${fileHits[0]}`,
+      taskHits[0] && `task ${taskHits[0].id}`,
+      commandHits[0] && `command ${commandHits[0].id}`,
+      askOn && q && `ask ${query}`,
+    ].find(Boolean) || "";
   // Words in what tasks' agents said, ran, read or edited, and in the
   // person's messages: asked of the service as the query settles.
   const [stepHits, setStepHits] = useState<StepHit[]>([]);
   const searchPath = here ? repoPath(d, "/task-search") : null;
   useEffect(() => {
     setStepHits([]);
-    if (filesOnly || q.length < 3 || !searchPath || !here) return;
+    if (only || q.length < 3 || !searchPath || !here) return;
     let live = true;
     const timer = window.setTimeout(() => {
       call<{ hits: StepHit[] }>(here, "GET", `${searchPath}?q=${encodeURIComponent(q)}`)
@@ -308,14 +329,14 @@ export function CommandPalette() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [q, filesOnly, searchPath, here, call]);
+  }, [q, only, searchPath, here, call]);
   // Definitions (functions, classes, methods) whose name matches, from the
   // symbol graph: as an editor's go-to-symbol, beside the files.
   const [symbolHits, setSymbolHits] = useState<SymbolHit[]>([]);
   const symbolPath = here ? repoPath(d, withPlace("/symbols", at)) : null;
   useEffect(() => {
     setSymbolHits([]);
-    if (filesOnly || q.length < 2 || !symbolPath || !here) return;
+    if (only || q.length < 2 || !symbolPath || !here) return;
     let live = true;
     const timer = window.setTimeout(() => {
       call<{ available: boolean; symbols: SymbolHit[] }>(
@@ -330,13 +351,13 @@ export function CommandPalette() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [q, filesOnly, symbolPath, here, call]);
+  }, [q, only, symbolPath, here, call]);
   // Lines of the files that hold the words, as an editor's project search.
   const [textHits, setTextHits] = useState<TextHit[]>([]);
   const textPath = here ? repoPath(d, withPlace("/search-text", at)) : null;
   useEffect(() => {
     setTextHits([]);
-    if (filesOnly || q.length < 3 || !textPath || !here) return;
+    if (only || q.length < 3 || !textPath || !here) return;
     let live = true;
     const timer = window.setTimeout(() => {
       call<{ hits: TextHit[] }>(here, "GET", `${textPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}&limit=30`)
@@ -347,7 +368,7 @@ export function CommandPalette() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [q, filesOnly, textPath, here, call]);
+  }, [q, only, textPath, here, call]);
   const shownTasks = new Set(taskHits.map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
@@ -356,8 +377,32 @@ export function CommandPalette() {
     setSelected(first);
     document.querySelector(".palette [cmdk-list]")?.scrollTo({ top: 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, filesOnly, palette.open]);
+  }, [query, palette.mode, palette.open]);
   const openFile = (file: string) => here && go({ kind: "files", repo: here, page: "", file, checkout });
+
+  const tasksFound = taskHits.length > 0 && here && (
+  <CommandGroup heading="Tasks">
+    {taskHits.map((t) => (
+      <CommandItem
+        key={t.id}
+        value={`task ${t.id}`}
+        onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
+      >
+        <StatusMark status={taskNeed(t, annotations)} />
+        <span className="palette-task">
+          <Marked text={taskTitle(t, annotations)} query={q} />
+        </span>
+      </CommandItem>
+    ))}
+  </CommandGroup>
+);
+  const placeholder = tasksOnly
+    ? "Go to a task"
+    : filesOnly
+      ? onFile
+        ? "Go to a file, or @ for this file's symbols"
+        : "Go to a file"
+      : "Search tasks, pages, files, symbols, code and commands";
 
   return (
     <CommandDialog
@@ -372,7 +417,7 @@ export function CommandPalette() {
       onSelectedChange={setSelected}
     >
       <CommandInput
-        placeholder={filesOnly ? (onFile ? "Go to a file, or @ for this file's symbols" : "Go to a file") : "Search pages, files, symbols, code, tasks and commands"}
+        placeholder={placeholder}
         value={query}
         // "@" alone is the file's symbols, as in other editors.
         onValueChange={(v) => (v === "@" && onFile ? (setQuery(""), setPalette({ open: true, mode: "outline" })) : setQuery(v))}
@@ -381,6 +426,27 @@ export function CommandPalette() {
         <CommandEmpty>
           {askOn ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
         </CommandEmpty>
+        {!q && tasksFound}
+        {foundTasks.length > 0 && (
+          <CommandGroup heading="Tasks">
+            {foundTasks.map((t) => (
+              <CommandItem
+                key={t.id}
+                value={`task ${t.id}`}
+                onSelect={run(() => go({ kind: "task", repo: t.repo.path, task: t.id }))}
+              >
+                <StatusMark status={t.need} />
+                <span className="palette-task">
+                  <Marked text={t.title} query={q} />
+                </span>
+                <span className="palette-dir">
+                  {repos.length > 1 ? `${t.repo.name} · ` : ""}
+                  {ago(t.at)}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
         {pageHits.length > 0 && here && (
           <CommandGroup heading={`Docs in ${repos.find((r) => r.path === here)?.name ?? ""}`}>
             {pageHits.map((p) => (
@@ -455,22 +521,7 @@ export function CommandPalette() {
           </CommandGroup>
         )}
         {filesOnly && !files && <p className="palette-wait">Listing the files…</p>}
-        {taskHits.length > 0 && here && (
-          <CommandGroup heading="Tasks">
-            {taskHits.map((t) => (
-              <CommandItem
-                key={t.id}
-                value={`task ${t.id}`}
-                onSelect={run(() => go({ kind: "task", repo: here, task: t.id }))}
-              >
-                <StatusMark status={taskNeed(t, annotations)} />
-                <span className="palette-task">
-                  <Marked text={taskTitle(t, annotations)} query={q} />
-                </span>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-        )}
+        {q && tasksFound}
         {steps.length > 0 && here && (
           <CommandGroup heading="In tasks' steps">
             {steps.map((h) => {

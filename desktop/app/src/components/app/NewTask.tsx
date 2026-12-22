@@ -1,8 +1,8 @@
+import { ArrowUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
 import { message, type WriterId } from "@/lib/backend";
 import { matchFiles } from "@/lib/fileMatch";
@@ -51,55 +51,49 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
   return (used || !args ? body : `${body}\n\n${args}`).trim();
 }
 
-/** Start a task from anywhere (⌘N), not tied to a page or to lines of a
- *  file: a change runs in a worktree of its own, a question just answers.
- *  Typing @ offers the repository's files to point the agent at. */
-export function NewTaskDialog() {
-  const {
-    newTask,
-    setNewTask,
-    repos,
-    view,
-    data,
-    call,
-    go,
-    refreshNotes,
-    loadFiles,
-    agents,
-    taskAgent,
-    setTaskAgent,
-    setAccountsOpen,
-  } = useStore();
-  const ready = repos.filter((r) => r.status === "ready");
-  const fallback = "repo" in view ? view.repo : ready[0]?.path;
-  const [repo, setRepo] = useState<string | undefined>(undefined);
-  const [text, setText] = useState("");
+/** Words typed and not sent, by repository: they wait while the person reads
+ *  something else. */
+const unsent = new Map<string, string>();
+
+/** The box a task starts from, not tied to a page or to lines of a file: a
+ *  change runs in a worktree of its own, a question just answers. Typing @
+ *  offers the repository's files to point the agent at. With *fork*, the task
+ *  starts from that change instead of the repository. */
+export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork?: string; onCancel?: () => void }) {
+  const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setTaskAgent, setAccountsOpen } = useStore();
+  const [text, setText] = useState(() => (fork ? "" : (unsent.get(here) ?? "")));
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
   const [busy, setBusy] = useState(false);
+  /** Sent while the repository was still opening: it goes once that is done. */
+  const [held, setHeld] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const open = newTask !== null;
-  const here = repo ?? newTask?.repo ?? fallback;
-  const d = here ? data[here] : undefined;
+  const d = data[here];
+  const ready = repos.find((r) => r.path === here)?.status === "ready" && !!d?.info && !!d.notes;
   // A fork: a new change that starts on this change's branch.
-  const parent = newTask?.parent ? d?.notes?.tasks.find((t) => t.id === newTask.parent) : undefined;
+  const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
 
   useEffect(() => {
-    if (!open) return;
-    setRepo(undefined);
-    setText("");
-    setPick(0);
-  }, [open]);
+    if (fork) return;
+    if (text) unsent.set(here, text);
+    else unsent.delete(here);
+  }, [fork, here, text]);
+  // ⌘N and ⌘L on this screen bring the cursor back to the box.
   useEffect(() => {
-    if (open && here && !d?.files) void loadFiles(here);
-  }, [open, here, d?.files, loadFiles]);
+    const focus = () => box.current?.focus();
+    window.addEventListener("codenib:focus-box", focus);
+    return () => window.removeEventListener("codenib:focus-box", focus);
+  }, []);
+  useEffect(() => {
+    if (ready && !d?.files) void loadFiles(here);
+  }, [ready, here, d?.files, loadFiles]);
 
-  // The repository's own commands, read when the dialog opens on it.
+  // The repository's own commands, read once it is open.
   const [commands, setCommands] = useState<RepoCommand[]>([]);
   useEffect(() => {
     setCommands([]);
-    const path = here && open ? repoPath(data[here], "/commands") : null;
-    if (!path || !here) return;
+    const path = ready ? repoPath(data[here], "/commands") : null;
+    if (!path) return;
     let live = true;
     call<{ commands: RepoCommand[] }>(here, "GET", path)
       .then((r) => live && setCommands(r.commands ?? []))
@@ -107,9 +101,9 @@ export function NewTaskDialog() {
     return () => {
       live = false;
     };
-    // Read again only for another repository or a fresh opening.
+    // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, here, !!data[here ?? ""]?.info]);
+  }, [here, ready]);
   const slash = commandAt(text, cursor);
   const commandOffers = slash
     ? commands
@@ -150,7 +144,8 @@ export function NewTaskDialog() {
   };
 
   const send = async () => {
-    if (!here || !text.trim() || busy) return;
+    if (!text.trim() || busy) return;
+    if (!ready) return setHeld(true);
     const problem = agentProblem(agents, taskAgent);
     if (problem) {
       setAccountsOpen(true);
@@ -175,8 +170,11 @@ export function NewTaskDialog() {
         separate: true,
         ...(parent ? { parent: parent.id } : {}),
       });
-      void refreshNotes(here);
-      setNewTask(null);
+      unsent.delete(here);
+      setText("");
+      // The task's own screen reads it from the notes: have them first.
+      await refreshNotes(here);
+      onCancel?.();
       go({ kind: "task", repo: here, task: task.id });
     } catch (error) {
       toast.error(message(error));
@@ -184,158 +182,171 @@ export function NewTaskDialog() {
       setBusy(false);
     }
   };
+  const sendHeld = useRef(send);
+  sendHeld.current = send;
+  useEffect(() => {
+    if (!held || !ready) return;
+    setHeld(false);
+    void sendHeld.current();
+  }, [held, ready]);
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && !busy && setNewTask(null)}>
-      <DialogContent className="new-task">
-        <DialogHeader>
-          <DialogTitle>{parent ? "Fork this change" : "New task"}</DialogTitle>
-          <DialogDescription>
-            {parent
-              ? `A new task that starts from “${taskTitle(parent, d?.notes?.annotations ?? [])}” with its changes, in a worktree of its own. Merging it brings that change too.`
-              : `${agentName(taskAgent)} answers, or makes the change in a worktree of its own for you to review.`}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="nt-row">
-          {!parent && ready.length > 1 && (
-            <span className="seg" role="radiogroup" aria-label="Repository">
-              {ready.map((r) => (
+    <div className="nt-form">
+      <div className="nt-box">
+        <Textarea
+          ref={box}
+          autoFocus
+          rows={fork ? 5 : 4}
+          value={text}
+          placeholder={
+            parent
+              ? "What should the fork do next? Type @ to point at a file."
+              : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
+          }
+          onChange={(e) => {
+            setText(e.target.value);
+            setCursor(e.target.selectionStart);
+            setPick(0);
+            setHeld(false);
+          }}
+          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+          onKeyDown={(e) => {
+            // Enter also ends a word typed with an input method.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (offers.length) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setPick((p) => (p + step + offers.length) % offers.length);
+                return;
+              }
+              if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey) || e.key === "Tab") {
+                e.preventDefault();
+                choose(offers[Math.min(pick, offers.length - 1)]);
+                return;
+              }
+            }
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        {commandOffers.length > 0 && (
+          <ul className="nt-mentions" role="listbox" aria-label="Commands">
+            {commandOffers.map((c, i) => (
+              <li key={c.name}>
                 <button
-                  key={r.path}
+                  type="button"
+                  role="option"
+                  aria-selected={i === pick}
+                  className={cn("nt-mention", i === pick && "is-on")}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pickCommand(c.name);
+                  }}
+                >
+                  <span className="nt-mention-name">
+                    /{c.name}
+                    {c.hint && <span className="nt-command-hint"> {c.hint}</span>}
+                  </span>
+                  <span className="nt-mention-dir">{c.description}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!commandOffers.length && offers.length > 0 && (
+          <ul className="nt-mentions" role="listbox" aria-label="Files">
+            {offers.map((path, i) => (
+              <li key={path}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === pick}
+                  className={cn("nt-mention", i === pick && "is-on")}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    insert(path);
+                  }}
+                >
+                  <span className="nt-mention-name">{path.split("/").pop()}</span>
+                  <span className="nt-mention-dir">{path.split("/").slice(0, -1).join("/")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="composer-row">
+        <span className="composer-hint">
+          <span className="agent-pick" role="radiogroup" aria-label="Send to">
+            {(["claude-code", "codex"] as WriterId[]).map((id) => {
+              const problem = agentProblem(agents, id);
+              return (
+                <button
+                  key={id}
                   type="button"
                   role="radio"
-                  aria-checked={here === r.path}
-                  className={cn("seg-option", here === r.path && "is-on")}
-                  onClick={() => setRepo(r.path)}
+                  aria-checked={taskAgent === id}
+                  className={cn("agent-pick-option", taskAgent === id && "is-on", problem && "is-off")}
+                  title={problem ?? `Send to ${agentName(id)}`}
+                  onClick={() => setTaskAgent(id)}
                 >
-                  {r.name}
-                </button>
-              ))}
-            </span>
-          )}
-        </div>
-        <div className="nt-box">
-          <Textarea
-            ref={box}
-            autoFocus
-            rows={5}
-            value={text}
-            placeholder={
-              parent
-                ? "What should the fork do next? Type @ to point at a file."
-                : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
-            }
-            onChange={(e) => {
-              setText(e.target.value);
-              setCursor(e.target.selectionStart);
-              setPick(0);
-            }}
-            onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
-            onKeyDown={(e) => {
-              if (offers.length) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const step = e.key === "ArrowDown" ? 1 : -1;
-                  setPick((p) => (p + step + offers.length) % offers.length);
-                  return;
-                }
-                if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === "Tab") {
-                  e.preventDefault();
-                  choose(offers[Math.min(pick, offers.length - 1)]);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          {commandOffers.length > 0 && (
-            <ul className="nt-mentions" role="listbox" aria-label="Commands">
-              {commandOffers.map((c, i) => (
-                <li key={c.name}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={i === pick}
-                    className={cn("nt-mention", i === pick && "is-on")}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      pickCommand(c.name);
-                    }}
-                  >
-                    <span className="nt-mention-name">
-                      /{c.name}
-                      {c.hint && <span className="nt-command-hint"> {c.hint}</span>}
+                  {agentName(id)}
+                  {problem && (
+                    <span className="agent-pick-why">
+                      {/not installed/.test(problem) ? "not installed" : "not signed in"}
                     </span>
-                    <span className="nt-mention-dir">{c.description}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {!commandOffers.length && offers.length > 0 && (
-            <ul className="nt-mentions" role="listbox" aria-label="Files">
-              {offers.map((path, i) => (
-                <li key={path}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={i === pick}
-                    className={cn("nt-mention", i === pick && "is-on")}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      insert(path);
-                    }}
-                  >
-                    <span className="nt-mention-name">{path.split("/").pop()}</span>
-                    <span className="nt-mention-dir">{path.split("/").slice(0, -1).join("/")}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="composer-row">
-          <span className="composer-hint">
-            Runs on this Mac with{" "}
-            <span className="agent-pick" role="radiogroup" aria-label="Send to">
-              {(["claude-code", "codex"] as WriterId[]).map((id) => {
-                const problem = agentProblem(agents, id);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={taskAgent === id}
-                    className={cn("agent-pick-option", taskAgent === id && "is-on", problem && "is-off")}
-                    title={problem ?? `Send to ${agentName(id)}`}
-                    onClick={() => setTaskAgent(id)}
-                  >
-                    {agentName(id)}
-                    {problem && (
-                      <span className="agent-pick-why">
-                        {/not installed/.test(problem) ? "not installed" : "not signed in"}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </span>{" "}
-            <ModelPick agent={taskAgent} change />
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setNewTask(null)} disabled={busy}>
+                  )}
+                </button>
+              );
+            })}
+          </span>{" "}
+          <ModelPick agent={taskAgent} change />
+        </span>
+        {onCancel && (
+          <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim() || !here}>
-            {busy ? "Starting…" : parent ? "Fork" : "Send"}
-            <span className="btn-keys">
-              <Kbd>⌘</Kbd>
-              <Kbd>↩</Kbd>
-            </span>
-          </Button>
-        </div>
+        )}
+        {(busy || held) && (
+          <span className="nt-state" role="status">
+            {busy ? "Starting…" : "Sends once it opens"}
+          </span>
+        )}
+        <button
+          type="button"
+          className={cn("ag-send", text.trim() && "is-on")}
+          aria-label={fork ? "Fork" : "Send"}
+          title={`${fork ? "Fork" : "Send"} (↩)`}
+          onClick={() => void send()}
+          disabled={busy || held || !text.trim()}
+        >
+          <ArrowUp />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Fork a change: a task that starts from it, over whatever is shown. */
+export function ForkDialog() {
+  const { fork, setFork, data } = useStore();
+  const notes = fork ? data[fork.repo]?.notes : undefined;
+  const parent = notes?.tasks.find((t) => t.id === fork?.parent);
+  const title = parent ? `“${taskTitle(parent, notes?.annotations ?? [])}”` : "this change";
+  return (
+    <Dialog open={fork !== null} onOpenChange={(open) => !open && setFork(null)}>
+      <DialogContent className="new-task">
+        <DialogHeader>
+          <DialogTitle>Fork this change</DialogTitle>
+          <DialogDescription>
+            A new task that starts from {title} with its changes, in a worktree of its own. Merging it brings that
+            change too.
+          </DialogDescription>
+        </DialogHeader>
+        {fork && <NewTaskForm repo={fork.repo} fork={fork.parent} onCancel={() => setFork(null)} />}
       </DialogContent>
     </Dialog>
   );

@@ -231,21 +231,27 @@
   color: var(--ink);
 }
 
-/* ---------- the agent ---------- */
+/* ---------- the task beside a file: left of it, next to the sidebar ---------- */
 .agent-panel {
   position: relative;
-  flex: none;
+  /* In a small window it gives way before the code beside it does. */
+  flex: 0 1 auto;
+  min-width: 280px;
   height: 100vh;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
   background: var(--sheet);
+}
+
+.agent-panel ~ .window-main {
+  min-width: 380px;
 }
 
 .agent-edge {
   position: absolute;
-  inset: 0 auto 0 -4px;
+  inset: 0 -4px 0 auto;
   z-index: 20;
   width: 8px;
   cursor: col-resize;
@@ -254,12 +260,16 @@
 
 .ag-head {
   flex: none;
-  height: 38px;
+  height: 42px;
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 0 8px;
   border-bottom: var(--frame) solid var(--line);
+}
+
+.ag-head .icon-tool {
+  margin-left: 0;
 }
 
 .ag-title {
@@ -275,10 +285,12 @@
   text-align: left;
 }
 
+.ag-title:hover:not(:disabled),
+.ag-title[data-state="open"] {
+  background: var(--hover);
+}
 
-
-.ag-title > span:not([class]),
-.ag-recent-title {
+.ag-title > span:not([class]) {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -290,10 +302,6 @@
   width: 13px;
   height: 13px;
   color: var(--muted-ink);
-}
-
-.ag-recent {
-  width: 340px;
 }
 
 .ag-log {
@@ -321,6 +329,26 @@
   gap: 10px;
 }
 
+/* The conversation reads as a column, however wide the window is; its
+   scrollbar stays at the pane's edge. */
+.tp-events.tv-events {
+  max-height: none;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px max(24px, calc((100% - 760px) / 2)) 12px;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.tv-events .tp-say {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.tp-events:focus {
+  outline: none;
+}
+
 .ag-steps .tp-say,
 .ag-steps .tp-say-text {
   min-width: 0;
@@ -336,18 +364,18 @@
   display: block;
 }
 
-.ag-log code,
-.ag-log .tp-event .mono {
+:is(.ag-log, .tv-log) code,
+:is(.ag-log, .tv-log) .tp-event .mono {
   cursor: pointer;
 }
 
-.ag-log code:hover,
-.ag-log .tp-event .mono:hover {
+:is(.ag-log, .tv-log) code:hover,
+:is(.ag-log, .tv-log) .tp-event .mono:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.ag-log pre code {
+:is(.ag-log, .tv-log) pre code {
   cursor: inherit;
   text-decoration: none !important;
 }
@@ -477,6 +505,21 @@
 .ag-waiting button svg {
   width: 12px;
   height: 12px;
+}
+
+.ag-waiting .ag-now {
+  flex: none;
+  width: auto;
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ag-waiting[data-failed="yes"] {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .ag-row {
@@ -619,95 +662,20 @@
   color: var(--ink);
 }
 
-/* Without the sidebar the native traffic lights sit over the toolbar. */
-.window-body[data-sidebar-shown="no"] .toolbar {
+/* Without the sidebar the native traffic lights sit over what comes first:
+   the task's head, or the toolbar. */
+.window-body[data-sidebar-shown="no"] :is(.ag-head, .toolbar) {
   padding-left: 90px;
 }
 
-/* ---------- the task pane's list of conversations ---------- */
-.tlist {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  max-height: 42%;
-  min-height: 0;
-  border-bottom: 1px solid var(--line);
+.window-body[data-sidebar-shown="no"] .agent-panel ~ .window-main .toolbar {
+  padding-left: 16px;
 }
 
-.tlist-head {
-  flex: none;
-  height: 42px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 8px;
-}
-
-.tlist-head .icon-tool {
-  margin-left: 0;
-}
-
-.tlist-fold {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--ink);
-  text-align: left;
-}
-
-.tlist-fold:hover {
-  background: var(--hover);
-}
-
-.tlist-chev {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--muted-ink);
-  transition: transform 120ms ease;
-}
-
-.tlist-chev[data-open="yes"] {
-  transform: rotate(90deg);
-}
-
-.tlist-repo {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-
-.tlist-host {
-  flex: none;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--well);
-  font-size: 12.5px;
-  color: var(--muted-ink);
-}
-
-.tlist-count {
-  flex: none;
-  margin-left: auto;
-  padding-left: 8px;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-ink);
-}
-
-.tlist-rows {
-  min-height: 0;
-  margin: 0;
-  padding: 0 6px 8px;
-  overflow-y: auto;
-  list-style: none;
+/* ---------- a list of tasks: the pane's switcher and the start screen ---------- */
+.tlist-menu {
+  width: 340px;
+  max-height: min(60vh, 460px);
 }
 
 .tlist-row {
@@ -723,7 +691,8 @@
   color: var(--ink-2);
 }
 
-.tlist-row:hover {
+.tlist-row:hover,
+.tlist-row[data-highlighted] {
   background: var(--hover);
 }
 
@@ -800,8 +769,138 @@
   flex: none;
 }
 
-.tlist-empty {
-  padding: 6px 10px;
+/* ---------- a repository's start screen: a box, then what is open ---------- */
+.start {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.start-in {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(32px, 12vh, 120px) 24px 48px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.start h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.start h2 {
+  margin: 0 0 4px;
+  padding: 0 8px;
   font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--muted-ink);
+}
+
+.start-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-opening {
+  display: grid;
+  gap: 8px;
+}
+
+.start-opening p {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.start-opening .status-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
+.start-opening .opening-lines {
+  margin: 0;
+}
+
+.start-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.start-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.start-link:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.start-link svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+/* The same box as a follow-up's, with room for a request. */
+.nt-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--well);
+}
+
+.nt-form:focus-within {
+  border-color: var(--muted-ink);
+}
+
+.nt-form .nt-box textarea,
+.nt-form .nt-box textarea:focus-visible {
+  min-height: 84px;
+  max-height: 40vh;
+  padding: 2px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.nt-form .composer-row {
+  margin: 0;
+}
+
+.nt-state {
+  font-size: 12.5px;
+  color: var(--muted-ink);
+}
+
+.start-tasks,
+.start-links {
+  margin-inline: -8px;
 }

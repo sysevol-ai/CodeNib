@@ -17,7 +17,6 @@ import {
   MessageSquare,
   Paperclip,
   PencilLine,
-  Square,
   TerminalSquare,
   Trash2,
   UserRound,
@@ -27,8 +26,8 @@ import {
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { backend, message } from "@/lib/backend";
+import { backend, message, type WriterId } from "@/lib/backend";
+import { draftOf, followUp, keepDraft, sendLater, sendNow, takeBack, useWaiting } from "@/lib/followUp";
 import {
   agentName,
   ago,
@@ -42,6 +41,7 @@ import {
   taskPlace,
   taskTitle,
   threadRoot,
+  type Annotation,
   type Task,
   type TaskEvent,
 } from "@/lib/model";
@@ -67,6 +67,8 @@ import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
+import { Composer } from "./Composer";
+import { TaskWhere, taskEnv } from "./TaskList";
 import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
 
@@ -102,6 +104,20 @@ const VERBS: Record<TaskEvent["kind"], string> = {
  *  long finished task arrives whole at once, not a page per tick. */
 const CATCH_UP = 40;
 
+/** Steps already read, by task, latest last: going back to a task shows them
+ *  at once and asks only for what is new. */
+const readSteps = new Map<string, TaskEvent[]>();
+const READ_KEPT = 40;
+
+function keepSteps(key: string, events: TaskEvent[]) {
+  readSteps.delete(key);
+  readSteps.set(key, events);
+  for (const old of readSteps.keys()) {
+    if (readSteps.size <= READ_KEPT) break;
+    readSteps.delete(old);
+  }
+}
+
 interface EventsPage {
   events: TaskEvent[];
   done: boolean;
@@ -118,9 +134,13 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   const task = taskId ? d?.notes?.tasks.find((t) => t.id.toUpperCase() === taskId.toUpperCase()) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const running = task?.status === "queued" || task?.status === "running";
-  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const key = `${repo}\0${taskId ?? ""}`;
+  const [events, setEvents] = useState<TaskEvent[]>(() => readSteps.get(key) ?? []);
   const [missing, setMissing] = useState(false);
-  const last = useRef(0);
+  // Nothing is known of the task's steps until the first answer.
+  const [reading, setReading] = useState(() => !readSteps.has(key));
+  const shown = useRef(events);
+  const last = useRef(events[events.length - 1]?.seq ?? 0);
   const polling = useRef(false);
   const generation = useRef(0);
 
@@ -137,7 +157,13 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
         const fresh = r.events.filter((e) => e.seq > last.current);
         const tail = r.events.length ? r.events[r.events.length - 1].seq : last.current;
         last.current = Math.max(last.current, r.next ?? tail);
-        if (fresh.length) setEvents((all) => [...all, ...fresh]);
+        if (fresh.length) {
+          const from = shown.current[shown.current.length - 1]?.seq ?? 0;
+          shown.current = [...shown.current, ...fresh.filter((e) => e.seq > from)];
+          setEvents(shown.current);
+        }
+        keepSteps(key, shown.current);
+        setReading(false);
         setMissing(false);
         // An older CodeNib sends no `more`; a full page meant there was.
         if (!(r.more ?? r.events.length >= 500)) break;
@@ -145,28 +171,104 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     } catch (e) {
       // An older CodeNib keeps no events; anything else is a lost
       // connection, which the next tick retries from the same step.
-      if (generation.current === mine && /HTTP 404/.test(message(e))) setMissing(true);
+      if (generation.current === mine && /HTTP 404/.test(message(e))) {
+        setMissing(true);
+        setReading(false);
+      }
     } finally {
       if (generation.current === mine) polling.current = false;
     }
-  }, [base, call, repo]);
+  }, [base, call, repo, key]);
 
   useEffect(() => {
-    // Before the poll effect below, so a new task starts from its first step.
+    // Before the poll effect below, so another task starts from its own steps.
     generation.current += 1;
     polling.current = false;
-    last.current = 0;
-    setEvents([]);
+    shown.current = readSteps.get(key) ?? [];
+    last.current = shown.current[shown.current.length - 1]?.seq ?? 0;
+    setEvents(shown.current);
+    setReading(!readSteps.has(key));
     setMissing(false);
-  }, [repo, taskId]);
+  }, [key]);
 
   useEffect(() => {
     void poll();
-    const timer = window.setInterval(() => void poll(), running ? 1500 : 10000);
+    // A step shows soon after the agent takes it; one request at a time, so a
+    // slow connection is asked no more often than it answers.
+    const timer = window.setInterval(() => void poll(), running ? 500 : 10000);
     return () => window.clearInterval(timer);
   }, [poll, running]);
 
-  return { task, events, missing, running };
+  return { task, events, missing, running, reading: reading && !!task };
+}
+
+/** What a working task says of itself: a stage such as the test run. What its
+ *  agent does or says is a step, read below, and would only repeat here. */
+function workingOn(task: Task): string {
+  const agent = agentName(task.agent);
+  return !task.progress || task.progress.startsWith(`${agent}: `) ? `${agent} is working` : task.progress;
+}
+
+/** The words a task began with: the first message of its conversation. */
+export function FirstWords({ first }: { first: Annotation | undefined }) {
+  if (!first) return null;
+  const { about, words } = splitAbout(first.text);
+  const { path, start_line: from, end_line: to } = first.on;
+  const where = path ? `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}` : about;
+  return (
+    <li className="tp-say" data-kind="you">
+      {where && <span className="ag-about mono">{where}</span>}
+      <p className="tp-say-text">{words}</p>
+    </li>
+  );
+}
+
+/** An answer on screen is read: it leaves Needs you by itself, once the window
+ *  is in front for a moment. */
+export function useReadAnswer(repo: string, task: Task | undefined) {
+  const { data, call, refreshNotes } = useStore();
+  const d = data[repo];
+  const annotations = d?.notes?.annotations ?? [];
+  const first = task ? taskInput(task, annotations) : undefined;
+  const unread = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
+  const path = unread ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
+  useEffect(() => {
+    if (!path) return;
+    let timer = 0;
+    const look = () => {
+      window.clearTimeout(timer);
+      if (!document.hasFocus()) return;
+      timer = window.setTimeout(() => {
+        void call(repo, "PATCH", path, { status: "resolved" })
+          .then(() => refreshNotes(repo))
+          .catch(() => undefined);
+      }, 1500);
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [path, repo, call, refreshNotes]);
+}
+
+/** The file, and the line, that a click in a conversation names: the agent
+ *  writes `shop/pricing.py:17` and that opens. */
+export function useNamedFile(repo: string) {
+  const { data, loadFiles } = useStore();
+  const d = data[repo];
+  const wanted = !!d?.info && !d.files;
+  useEffect(() => {
+    if (wanted) void loadFiles(repo);
+  }, [wanted, loadFiles, repo]);
+  return (e: React.MouseEvent, also: string[] = []): { file: string; line?: number } | null => {
+    const el = (e.target as HTMLElement).closest("code, .mono");
+    if (!el || window.getSelection()?.toString()) return null;
+    const m = /^([\w@.+/-]+?)(?::(\d+)(?:-\d+)?)?$/.exec(el.textContent?.trim() ?? "");
+    if (!m || !(also.includes(m[1]) || d?.files?.some((f) => f.path === m[1]))) return null;
+    return { file: m[1], line: m[2] ? Number(m[2]) : undefined };
+  };
 }
 
 /** The steps as a list; a page chip opens the page it touched. */
@@ -302,6 +404,7 @@ export function StepList({
   waiting,
   since,
   lead,
+  reading = false,
 }: {
   events: TaskEvent[];
   missing: boolean;
@@ -314,6 +417,8 @@ export function StepList({
   since?: string;
   /** What stands before the first step. */
   lead?: React.ReactNode;
+  /** The steps are being asked for: there may well be some. */
+  reading?: boolean;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
@@ -331,6 +436,8 @@ export function StepList({
     <ol
       className={cn("tp-events", className)}
       ref={listRef}
+      // Focused by Esc in the box, so the arrows and Page Up read on.
+      tabIndex={-1}
       onScroll={(ev) => {
         const el = ev.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
@@ -351,7 +458,8 @@ export function StepList({
           <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
         ),
       )}
-      {!started && (
+      {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
+      {!started && !reading && (
         <li className="tp-empty">
           {running ? (
             <>
@@ -478,21 +586,37 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   );
 }
 
-/** Unsent follow-ups, by task: leaving a task to read a file or a page, and
- *  coming back, keeps the words typed and quoted so far. */
-const drafts = new Map<string, { text: string; quote: string }>();
+/** A file read beside a task: one the agent named, or the one asked about. */
+interface Beside {
+  file: string;
+  line?: number;
+  asked?: boolean;
+}
+
+/** The files left open beside a task, for coming back to it. */
+interface Files {
+  tabs: string[];
+  shown: string | null;
+  beside: Beside | null;
+}
+const leftOpen = new Map<string, Files>();
 
 /** A task as its own screen, as an agent IDE shows a session: the steps the
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
 export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, go, refreshNotes, refreshCheckouts, checkouts, setNewTask } = useStore();
+  const { data, repos, call, go, refreshNotes, refreshCheckouts, checkouts, setFork } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, reading } = useTaskEvents(repo, taskId);
+  const first = task ? taskInput(task, annotations) : undefined;
+  const waiting = useWaiting(repo, taskId);
+  const namedFile = useNamedFile(repo);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useReadAnswer(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
-  const [text, setText] = useState(() => drafts.get(taskId)?.text ?? "");
+  const [text, setText] = useState(() => draftOf(taskId).text);
   const [busy, setBusy] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
@@ -518,9 +642,9 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     hasTurn && lastTurn,
   );
   // A changed file opens beside the steps, so the work stays in view.
-  const [shown, setShown] = useState<string | null>(null);
+  const [shown, setShown] = useState<string | null>(() => leftOpen.get(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
-  const [tabs, setTabs] = useState<string[]>([]);
+  const [tabs, setTabs] = useState<string[]>(() => leftOpen.get(taskId)?.tabs ?? []);
   const openFile = (path: string) => {
     setTabs((open) => (open.includes(path) ? open : [...open, path]));
     setShown(path);
@@ -537,15 +661,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   };
   // The pane shows what changed, or the whole file as the change left it.
   const [whole, setWhole] = useState(false);
-  // A question about a file: the file opens beside the answer.
-  const [beside, setBeside] = useState<{ file: string; line?: number } | null>(null);
+  // A file the agent names, or the one a question is about, opens beside it.
+  const [beside, setBeside] = useState<Beside | null>(() => leftOpen.get(taskId)?.beside ?? null);
+  useEffect(() => {
+    if (tabs.length || beside) leftOpen.set(taskId, { tabs, shown, beside });
+    else leftOpen.delete(taskId);
+  }, [taskId, tabs, shown, beside]);
   // Words selected in the steps can go with the next message, quoted, so a
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
-  const [quote, setQuote] = useState(() => drafts.get(taskId)?.quote ?? "");
+  const [quote, setQuote] = useState(() => draftOf(taskId).quote);
   useEffect(() => {
-    if (text || quote) drafts.set(taskId, { text, quote });
-    else drafts.delete(taskId);
+    keepDraft(taskId, { text, quote });
   }, [taskId, text, quote]);
   // Commands run with ! in the reply box, newest last; their output is quoted
   // in the next message, as Delta's ! adds it to the thread.
@@ -587,19 +714,18 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     window.addEventListener("keydown", step);
     return () => window.removeEventListener("keydown", step);
   }, [tabs, shown]);
+  // ⌘L comes back to the box from anywhere on this screen.
   useEffect(() => {
-    setShown(null);
-    setTabs([]);
-    setBeside(null);
-    setQuote("");
-    setRuns([]);
-    setLastTurn(false);
-  }, [taskId]);
+    const focus = () => box.current?.focus();
+    window.addEventListener("codenib:focus-box", focus);
+    return () => window.removeEventListener("codenib:focus-box", focus);
+  }, []);
 
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);
+  const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
   const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
   const pageTitle =
     place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The repository";
@@ -611,6 +737,11 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     if (place.kind === "file")
       go({ kind: "files", repo, page: "", file: place.file, line: place.line, checkout: checkoutOf(repo, place.at) });
     else if (place.kind === "page") go({ kind: "page", repo, page: place.page });
+  };
+  const openBeside = () => {
+    if (!beside) return;
+    if (beside.asked) return openPlace();
+    go({ kind: "files", repo, page: "", file: beside.file, line: beside.line, checkout: task.worktree ? checkout : undefined });
   };
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
@@ -647,23 +778,17 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   // A file asked about opens beside the answer; a page opens in its place.
   const showPlace = () =>
     place.kind === "file"
-      ? setBeside(beside ? null : { file: place.file, line: place.line })
+      ? setBeside(beside?.asked ? null : { file: place.file, line: place.line, asked: true })
       : openPlace();
-  const markRead = async () => {
-    const first = taskInput(task, annotations);
-    if (!first) return;
-    const root = threadRoot(first, annotations);
-    await act(() => call(repo, "PATCH", repoPath(d, `/annotations/${root.id}`)!, { status: "resolved" }), "Marked as read");
-  };
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
-  const act = async (work: () => Promise<unknown>, done: string): Promise<boolean> => {
+  const act = async (work: () => Promise<unknown>, done = ""): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
     try {
       await work();
-      toast(done);
+      if (done) toast(done);
       await after();
       return true;
     } catch (e) {
@@ -682,7 +807,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
     const entry = `${where}  ${line.text.trim()}`;
     setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
-    document.getElementById(`follow-up-${task.id}`)?.focus();
+    box.current?.focus();
   };
   const canRun = task.kind === "change" && !running && !!task.worktree;
   const command = canRun && text.trimStart().startsWith("!") ? text.trimStart().slice(1).trim() : "";
@@ -702,46 +827,50 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
-  const send = async () => {
+  const send = async (now = false) => {
     if (command) return void runCommand();
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
-    const message = quoted + text;
+    const words = quoted + text.trim();
     const was = { text, quote };
-    setPending(message);
     setText("");
     setQuote("");
-    // A change carries on in its worktree; a question is asked again on its
-    // thread, as a reply, which starts a task of its own.
-    const followUp = async () => {
-      const first = taskInput(task, annotations);
-      const notes = repoPath(d, "/annotations");
-      const tasks = repoPath(d, "/tasks");
-      if (!first || !notes || !tasks) throw new Error("This question's thread is not loaded yet");
-      const root = threadRoot(first, annotations);
-      const asked = await call<{ id: string }>(repo, "POST", notes, {
-        kind: "request",
-        text: message,
-        on: first.on,
-        reply_to: root.id,
-      });
-      const next = await call<Task>(repo, "POST", tasks, {
-        annotations: [asked.id],
-        agent: task.agent,
-        model: task.model ?? "",
-        effort: task.effort ?? "",
-      });
-      go({ kind: "task", repo, task: next.id });
-    };
-    const ok = await act(
-      () => (task.kind === "question" ? followUp() : call(repo, "POST", `${base}/messages`, { text: message })),
-      task.kind === "question" ? `Asked ${agentName(task.agent)}` : `Sent to ${agentName(task.agent)}`,
-    );
+    if (running) {
+      if (words) sendLater(repo, task.id, words);
+      if (now) await act(() => sendNow(call, d, repo, task.id));
+      return;
+    }
+    setPending(words);
+    const ok = await act(async () => {
+      const next = await followUp(call, d, repo, task, words);
+      if (next === task.id) return;
+      await refreshNotes(repo);
+      go({ kind: "task", repo, task: next });
+    });
     if (!ok) {
       // Give the words back to edit and send again.
       setText(was.text);
       setQuote(was.quote);
     }
     setPending(null);
+  };
+  const takeWaiting = () => setText((t) => [takeBack(repo, task.id), t].filter(Boolean).join("\n\n"));
+  const stop = () => {
+    // What waited was for later; stopping comes first, so it is in the box again.
+    if (waiting) takeWaiting();
+    void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+  };
+  // A path in the conversation opens beside it: what the change did to that
+  // file, or the file itself at the line named.
+  const openNamed = (e: React.MouseEvent) => {
+    const named = namedFile(e, [...changedPaths]);
+    if (!named) return;
+    if (changedPaths.has(named.file)) {
+      setBeside(null);
+      openFile(named.file);
+    } else {
+      setShown(null);
+      setBeside(named);
+    }
   };
   const shownEvents =
     pending && !events.some((e) => e.kind === "you" && e.text === pending)
@@ -762,16 +891,21 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
         }
         if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
           e.preventDefault();
-          void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+          stop();
+          return;
+        }
+        // Otherwise Esc leaves the box for the words above it (⌘L comes back).
+        if (e.key === "Escape" && !e.defaultPrevented && e.target === box.current) {
+          e.preventDefault();
+          e.currentTarget.querySelector<HTMLElement>(".tv-events")?.focus({ preventScroll: true });
         }
       }}
     >
       <header className="tv-head">
         <StatusMark status={need} />
-        <span className="tp-title">{taskTitle(task, annotations)}</span>
         <span className="tp-sub">
           {running
-            ? task.progress || `${agentName(task.agent)} is working`
+            ? workingOn(task)
             : task.error === "stopped by you"
               ? "Stopped"
               : answer
@@ -804,15 +938,22 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </>
           )}
         </span>
+        {where && (
+          <span className="tv-where-runs">
+            <TaskWhere place={where} />
+          </span>
+        )}
       </header>
       <div className={cn("tv-body", (shown || beside) && "has-file")}>
         <div
           className="tv-log"
+          onClick={openNamed}
           onMouseUp={(ev) => {
             if ((ev.target as HTMLElement).closest(".tv-quote-offer")) return;
             const selection = window.getSelection();
             const picked = selection?.toString().trim() ?? "";
-            if (!picked || task.kind !== "change" || !selection?.rangeCount) return setOffer(null);
+            if (!picked || !selection?.rangeCount) return setOffer(null);
+            if ((ev.target as HTMLElement).closest(".ag-box")) return setOffer(null);
             const box = ev.currentTarget.getBoundingClientRect();
             const at = selection.getRangeAt(0).getBoundingClientRect();
             setOffer({
@@ -838,12 +979,14 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </button>
           )}
           <StepList
-            className="tv-events"
+            className="tv-events ag-steps"
             events={shownEvents}
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading the request`}
             since={task.started}
+            reading={reading}
+            lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
@@ -862,61 +1005,49 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               ))}
             </div>
           )}
-          {quote && (
-            <div className="tv-quote">
-              <span className="tv-quote-text" title={quote}>
-                {quote}
+          <Composer
+            className="tv-box"
+            repo={repo}
+            agent={(task.agent as WriterId | undefined) ?? "claude-code"}
+            text={text}
+            setText={setText}
+            box={box}
+            placeholder={
+              running
+                ? `${agentName(task.agent)} is working; what you send now goes when it is done`
+                : planWaits(task)
+                  ? "Go ahead, or say what to change in the plan"
+                  : canRun
+                    ? "Follow up · @ for files, / for commands, ! runs one in its worktree"
+                    : "Follow up · @ for files, / for commands"
+            }
+            canSend={!busy && !(canRun && text.trim() === "!")}
+            sendLabel={command ? "Run" : "Send"}
+            running={running}
+            onSend={() => void send()}
+            onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
+            onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+            waiting={waiting}
+            onTakeBack={takeWaiting}
+            chips={
+              quote && (
+                <div className="tv-quote">
+                  <span className="tv-quote-text" title={quote}>
+                    {quote}
+                  </span>
+                  <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
+                    <X />
+                  </button>
+                </div>
+              )
+            }
+            foot={
+              <span className="ag-who">
+                {agentName(task.agent)}
+                {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
               </span>
-              <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
-                <X />
-              </button>
-            </div>
-          )}
-          <form
-            className="tp-compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text.trim()) void send();
-            }}
-          >
-            <Textarea
-              id={`follow-up-${task.id}`}
-              placeholder={
-                running
-                  ? `${agentName(task.agent)} is working…`
-                  : !task.worktree
-                    ? `Ask ${agentName(task.agent)} a follow-up…`
-                    : `Ask ${agentName(task.agent)} to carry on in this worktree… (! runs a command there)`
-              }
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={running || busy}
-              rows={2}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            {task.status === "running" && task.kind === "change" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                title="Stop the agent (Esc). What it changed so far stays here."
-                onClick={() => void act(() => call(repo, "POST", `${base}/stop`), "Stopped")}
-              >
-                <Square />
-                Stop
-              </Button>
-            ) : (
-              <Button type="submit" size="sm" disabled={running || busy || !text.trim() || (text.trimStart().startsWith("!") && canRun && !command)}>
-                {command ? "Run" : "Send"}
-              </Button>
-            )}
-          </form>
+            }
+          />
         </div>
         {shown && (
           <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
@@ -977,7 +1108,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   size="sm"
                   variant="ghost"
                   onClick={() => go({ kind: "files", repo, page: "", file: shown, checkout })}
-                  title="Open the whole file in the task's worktree"
+                  title="Edit it in the task's worktree, with this task beside it"
                 >
                   Open the file
                 </Button>
@@ -1019,7 +1150,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <span className="mono tv-file-path" title={beside.file}>
                 {beside.file}
               </span>
-              <Button size="sm" variant="ghost" onClick={openPlace} title="Open the file in its own view">
+              <Button size="sm" variant="ghost" onClick={openBeside} title="Edit it, with this task beside it">
                 Open the file
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setBeside(null)} aria-label="Close" title="Close (Esc)">
@@ -1028,11 +1159,14 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             </header>
             <div className="tv-file-body">
               <FileBeside
-                key={beside.file}
+                key={`${beside.file}:${beside.line ?? ""}`}
                 repo={repo}
+                task={!beside.asked && task.worktree ? base! : undefined}
                 path={beside.file}
-                at={place.kind === "file" ? place.at : undefined}
-                marked={askedLines} mark="is-asked" />
+                at={beside.asked && place.kind === "file" ? place.at : undefined}
+                marked={beside.asked ? askedLines : new Set(beside.line ? [beside.line] : [])}
+                mark="is-asked"
+              />
             </div>
           </section>
         )}
@@ -1047,7 +1181,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                     type="button"
                     className="sb-link tv-where"
                     onClick={showPlace}
-                    aria-pressed={place.kind === "file" ? !!beside : undefined}
+                    aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
                     {/* A long path breaks after a slash. */}
@@ -1178,16 +1312,10 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                 Carry out the plan
               </Button>
             )}
-            {answer && need === "needs" && (
-              <Button size="sm" disabled={busy} onClick={() => void markRead()} title="The answer leaves Needs you; the thread stays">
-                <Check />
-                Mark as read
-              </Button>
-            )}
             {answer && place.kind !== "none" && (
-              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside : undefined}>
+              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
                 {place.kind === "file" ? <FileText /> : <BookOpen />}
-                {place.kind === "file" ? (beside ? "Hide the file" : "Show the file") : "Open the page"}
+                {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
               </Button>
             )}
             {task.status === "needs_review" && (
@@ -1259,7 +1387,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setNewTask({ repo, parent: task.id })}
+                onClick={() => setFork({ repo, parent: task.id })}
                 title="Start a new task from this change, in a worktree of its own"
               >
                 <GitFork />
@@ -1292,7 +1420,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   void act(async () => {
                     if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
                     else await call(repo, "DELETE", `${base}/worktree`);
-                    go({ kind: "page", repo, page: "" });
+                    if (task.status === "needs_review") go({ kind: "start", repo });
                   }, "Discarded the worktree")
                 }
               >

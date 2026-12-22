@@ -107,8 +107,19 @@ All notable user-facing changes are recorded here. CodeNib follows
 - In the Mac app's path bar a file's path is one line, ending with the class
   and function the cursor is in; the list of its symbols follows the mouse and
   scrolling. Hovering a Python class shows its fields.
-- A task in the Mac app's sidebar opens its conversation in the agent panel,
-  beside the page, instead of taking the whole window.
+- The Mac app is laid out around tasks. A repository opens on a box to start
+  one, with the tasks that are working or wait for you under it; a task opens
+  its conversation in the middle of the window, from your first words on. Files
+  and documents opened from it appear on its right and the conversation stays,
+  next to the sidebar; closing them goes back to it. The README, docs and files
+  are folded under *Docs and files*.
+- A message sent to an agent that is working in the Mac app waits and goes when
+  the agent is done, whatever the window shows by then. *Send now* (⌘↩) stops
+  the agent to hear it at once. A request stopped before it changed anything
+  now goes on in the same task and session instead of starting a new one.
+- In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
+  through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
+  leaves *Needs you* by itself, and its row stays where it is while you read.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in

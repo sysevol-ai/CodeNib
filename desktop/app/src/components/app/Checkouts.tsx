@@ -241,7 +241,7 @@ function CheckoutMenu({
   refresh: () => void;
   children: React.ReactNode;
 }) {
-  const { go, refreshRepos, setup, hosts } = useStore();
+  const { go, view, refreshRepos, setup, hosts } = useStore();
   // herdr opens the checkout as a workspace, here or with --remote on its host.
   const herdr = c.alias ? hosts.find((h) => h.alias === c.alias)?.herdr : !!setup?.herdr;
   const run = (work: Promise<unknown>, done?: string) =>
@@ -296,7 +296,8 @@ function CheckoutMenu({
                   .then(() => {
                     toast(`Removed the worktree. The branch ${c.branch ?? ""} stays.`);
                     refresh();
-                    go({ kind: "page", repo: repo.path, page: "" });
+                    // Only what was read from it has to go.
+                    if (viewCheckout(view) === c.key) go({ kind: "page", repo: repo.path, page: "" });
                   })
                   .catch((e) => {
                     const text = message(e);

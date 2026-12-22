@@ -3201,27 +3201,30 @@ button.sb-service:hover {
   container: task / inline-size;
 }
 
+/* The path bar above names the task; this line says how it stands and where
+   it works. */
 .tv-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  column-gap: 10px;
-  padding: 14px 24px 12px;
+  gap: 8px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line-soft);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
-.tv-head .tp-title {
-  font-size: 16px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tv-where-runs {
+  flex: none;
+  max-width: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--muted-ink);
 }
 
 .tv-head .tp-sub {
-  grid-column: 2;
   margin-left: 0;
   font-size: 13px;
   min-width: 0;
@@ -3356,7 +3359,9 @@ button.sb-service:hover {
 .tv-file-path {
   min-width: 0;
   margin-right: auto;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   line-height: 18px;
 }
@@ -3417,16 +3422,19 @@ button.sb-service:hover {
 .tv-log {
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: auto;
   gap: 10px;
-  padding: 14px 24px 16px;
 }
 
-.tp-events.tv-events {
-  max-height: none;
-  min-height: 0;
-  overflow: auto;
-  padding-right: 6px;
+.tv-log > :not(.tv-events, .tv-quote-offer) {
+  width: min(760px, 100% - 48px);
+  margin-inline: auto;
+}
+
+.tv-log > .tv-box {
+  margin-bottom: 16px;
 }
 
 .tv-side {

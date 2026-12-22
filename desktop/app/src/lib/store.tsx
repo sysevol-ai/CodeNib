@@ -22,6 +22,7 @@ import {
 } from "./backend";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 
@@ -30,6 +31,8 @@ import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 export type View =
   | { kind: "home" }
   | { kind: "inbox" }
+  /** A repository, before anything in it is chosen: a box to start a task. */
+  | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
   /** A task as its own screen: its steps, what it changed, how to end it. */
@@ -218,9 +221,12 @@ interface Store {
   /** Back and forward through the views shown, as ⌘[ and ⌘] do. */
   goBack: () => void;
   goForward: () => void;
-  /** The new-task dialog, when it is open: for which repository. */
-  newTask: { repo?: string; parent?: string } | null;
-  setNewTask: (open: { repo?: string; parent?: string } | null) => void;
+  /** Start a task in a repository, or in the one shown: its own screen, with
+   *  the cursor in the box. */
+  startTask: (repo?: string) => void;
+  /** The fork dialog, when it is open: a new task from this change. */
+  fork: { repo: string; parent: string } | null;
+  setFork: (open: { repo: string; parent: string } | null) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
 }
@@ -229,7 +235,7 @@ interface Store {
  *  `outline` on the symbols of the file shown (⌘J, or the path bar). */
 export interface Palette {
   open: boolean;
-  mode?: "files" | "outline";
+  mode?: "files" | "outline" | "tasks";
   /** Words to start with, as a folder from the path bar ("src/requests/"). */
   query?: string;
 }
@@ -263,6 +269,8 @@ function savedView(): View {
     // Impact, Walkthrough and Architecture are gone: their bookmarks open the page.
     if (view && (view.kind === "impact" || view.kind === "walkthrough" || view.kind === "map"))
       return { ...view, kind: "page" };
+    // A page without a name was "the repository", which now opens on its tasks.
+    if (view && view.kind === "page" && !view.page && !view.checkout) return { kind: "start", repo: view.repo };
     if (view && view.kind !== "home") return view as View;
   } catch {
     // A missing or unreadable bookmark just starts at home.
@@ -326,7 +334,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     setPaletteState(next);
   }, []);
-  const [newTask, setNewTask] = useState<{ repo?: string; parent?: string } | null>(null);
+  const [fork, setFork] = useState<{ repo: string; parent: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The views behind and ahead of the one shown; the list is kept short.
   const behind = useRef<View[]>([]);
@@ -359,6 +367,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
+      // A task stays in view: what is opened from it opens beside it.
+      if (now?.kind === "task" && (next.kind === "files" || next.kind === "page") && next.repo === now.repo) {
+        talkTo(now.repo, now.task);
+        showAgent();
+      }
+      if (next.kind === "task") talkTo(next.repo, next.task);
       show(next);
     },
     [show],
@@ -683,8 +697,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
       // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
       const asked = launch ? list.find((r) => r.path === launch) : undefined;
-      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
-      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
+      if (asked) setView({ kind: "start", repo: asked.path });
+      const shown: View = asked ? { kind: "start", repo: asked.path } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at
@@ -761,6 +775,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     else setAdding({ tab: "github", input: "" });
   }, []);
 
+  const startTask = useCallback(
+    (repo?: string) => {
+      const now = viewRef.current;
+      const path =
+        repo ??
+        (now && "repo" in now ? now.repo : undefined) ??
+        (repos.find((r) => r.status === "ready") ?? repos[0])?.path;
+      if (!path) return openAdd();
+      open(path);
+      if (now?.kind === "start" && now.repo === path) window.dispatchEvent(new Event("codenib:focus-box"));
+      else go({ kind: "start", repo: path });
+    },
+    [repos, open, openAdd, go],
+  );
+
   const refreshAccounts = useCallback(async () => {
     await Promise.all([
       backend
@@ -832,7 +861,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         delete next[path];
         return next;
       });
-      go({ kind: "page", repo: path, page: "" });
+      go({ kind: "start", repo: path });
     },
     [go, refreshCheckouts],
   );
@@ -957,8 +986,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPalette,
       goBack,
       goForward,
-      newTask,
-      setNewTask,
+      startTask,
+      fork,
+      setFork,
       shortcutsOpen,
       setShortcutsOpen,
     }),
@@ -1001,7 +1031,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       palette,
       goBack,
       goForward,
-      newTask,
+      startTask,
+      fork,
       shortcutsOpen,
     ],
   );

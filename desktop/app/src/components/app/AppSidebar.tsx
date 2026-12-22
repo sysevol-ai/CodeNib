@@ -40,8 +40,8 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
-import { askAgent, talkTo, useAgent } from "@/lib/agent";
-import { agentName, ago, recentThreads, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
+import { useAgent } from "@/lib/agent";
+import { agentName, ago, holdPlace, placeOf, recentThreads, type HeldPlace, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
@@ -98,8 +98,8 @@ function repoMark(repo: RepoView, tasks: Task[], needs: number) {
   return null;
 }
 
-/** How many threads the sidebar lists under a repository before "All in Inbox". */
-const THREADS_SHOWN = 5;
+/** How many threads the sidebar lists under a repository before "Show all". */
+const THREADS_SHOWN = 8;
 
 /** Name a new tag and put it on a thread. */
 function NewTag({ repo, thread, onClose }: { repo: string; thread: RecentThread; onClose: () => void }) {
@@ -155,22 +155,28 @@ const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
  *  the latest; each opens its steps, changes and worktree. Before the service
  *  is up, the threads seen last time show, dimmed, so nothing waits on it. */
 function RepoThreads({ repo }: { repo: RepoView }) {
-  const { data, view, go, setNewTask } = useStore();
+  const { data, view, go, startTask } = useStore();
   const d = data[repo.path];
+  const [every, setEvery] = useState(false);
   const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
-  const all = live ?? d?.recent ?? [];
+  const listed = live ?? d?.recent ?? [];
   const agent = useAgent();
   const inRepo = "repo" in view && view.repo === repo.path;
-  // The task open whole, or the conversation open beside the view.
-  const current =
-    view.kind === "task" && inRepo ? view.task : agent.open && inRepo ? (agent.talks[repo.path] ?? null) : null;
-  // A task is a conversation: it opens beside what is on screen, in this
-  // repository. Only a review of its change takes the whole window.
-  const talk = (task: string) => {
-    talkTo(repo.path, task);
-    askAgent();
-    if (!inRepo || view.kind === "task") go({ kind: "page", repo: repo.path, page: "" });
-  };
+  // The thread in view: on its own screen or in review, or beside a file
+  // opened from it.
+  const current = !inRepo
+    ? null
+    : view.kind === "task" || view.kind === "review"
+      ? view.task
+      : view.kind !== "start" && agent.open
+        ? (agent.talks[repo.path] ?? null)
+        : null;
+  // Its row keeps the place it had when it was opened, until another is.
+  const [held, setHeld] = useState<HeldPlace | null>(null);
+  const place = current && current !== held?.id ? placeOf(listed, current) : null;
+  if (place) setHeld(place);
+  else if (!current && held) setHeld(null);
+  const all = holdPlace(listed, held);
   const [marks, change] = useThreadMarks(repo.path);
   const tags = tagsIn(marks);
   const [tagging, setTagging] = useState<RecentThread | null>(null);
@@ -185,7 +191,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   const top = kept.filter((t) => !isSub(t));
   const pinned = top.filter((t) => marks.pinned.includes(t.id));
   const rest = top.filter((t) => !marks.pinned.includes(t.id));
-  const firsts = [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
+  const firsts = every ? [...pinned, ...rest] : [...pinned, ...rest.slice(0, Math.max(0, THREADS_SHOWN - pinned.length))];
   // The thread in view stays listed, with the thread it belongs to.
   const rootOf = (id: string): string => {
     const t = kept.find((x) => x.id === id);
@@ -231,7 +237,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
     <>
       {live && all.length === 0 && (
         <li className="sb-note">
-          <button type="button" className="sb-link" onClick={() => setNewTask({ repo: repo.path })}>
+          <button type="button" className="sb-link" onClick={() => startTask(repo.path)}>
             <Plus /> New task
           </button>
         </li>
@@ -244,9 +250,10 @@ function RepoThreads({ repo }: { repo: RepoView }) {
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
                   isActive={current === t.id}
-                  onClick={() => talk(t.id)}
+                  onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
                   className="sb-task"
                   data-task={t.id}
+                  data-current={current === t.id ? "yes" : undefined}
                   data-repo={repo.path}
                   data-stale={live ? undefined : "yes"}
                   data-pinned={isPinned ? "yes" : undefined}
@@ -304,10 +311,10 @@ function RepoThreads({ repo }: { repo: RepoView }) {
         );
       })}
       {tagging && <NewTag repo={repo.path} thread={tagging} onClose={() => setTagging(null)} />}
-      {live && all.length > THREADS_SHOWN && (
+      {live && top.length > THREADS_SHOWN && (
         <li className="sb-note">
-          <button type="button" className="sb-link" onClick={() => go({ kind: "inbox" })}>
-            All {all.length} in Inbox
+          <button type="button" className="sb-link" onClick={() => setEvery((x) => !x)} aria-expanded={every}>
+            {every ? "Show fewer" : `Show all ${top.length}`}
           </button>
         </li>
       )}
@@ -338,28 +345,23 @@ function RepoUncommitted({ repo }: { repo: RepoView }) {
   );
 }
 
-/** The Wiki and the files of a repository's checkouts, folded under one row
- *  so its threads lead; open while you are in the repository. */
+/** The docs and files of a repository's checkouts, folded under one row so its
+ *  threads lead. The row opens by itself while a file or a page is read with
+ *  no task beside it; opened or folded by hand, it stays that way. */
 function RepoWiki({ repo }: { repo: RepoView }) {
   const { data, view } = useStore();
   const d = data[repo.path];
-  const isHere =
-    "repo" in view &&
-    view.repo === repo.path &&
-    view.kind !== "task" &&
-    view.kind !== "review" &&
-    view.kind !== "uncommitted";
-  const [open, setOpen] = useState(isHere);
-  // Going to a page or file of the repository opens its tree.
-  useEffect(() => {
-    if (isHere) setOpen(true);
-  }, [isHere]);
+  const agent = useAgent();
+  const reading = (view.kind === "page" || view.kind === "files") && view.repo === repo.path;
+  const alone = !agent.open || !agent.talks[repo.path];
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (reading && alone);
   const hasTree = (repo.status === "ready" || d?.snapshot) && d?.tree;
   if (repo.status !== "ready" && !hasTree) return null;
   return (
     <>
       <li className="co-head sb-fold">
-        <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+        <button type="button" className="sb-fold-btn" aria-expanded={open} onClick={() => setChosen(!open)}>
           <ChevronRight className="sb-chev" data-open={open ? "yes" : "no"} />
           <span>Docs and files</span>
         </button>
@@ -371,7 +373,7 @@ function RepoWiki({ repo }: { repo: RepoView }) {
 }
 
 function RepoTree({ repo }: { repo: RepoView }) {
-  const { data, view, go, open, lines, restart, setNewTask } = useStore();
+  const { data, view, go, open, lines, restart, startTask } = useStore();
   const d = data[repo.path];
   const isHere = "repo" in view && view.repo === repo.path;
   // Open when it has threads to show, as an agent workspace lists every
@@ -380,22 +382,30 @@ function RepoTree({ repo }: { repo: RepoView }) {
   const tasks = d?.notes?.tasks ?? [];
   const annotations = d?.notes?.annotations ?? [];
   const needs = tasks.filter((t) => taskNeed(t, annotations) === "needs").length;
-  // Opening a repository shows it, as a project opens in an editor: its
-  // README (or first page) fills the main area, with "Opening…" and its
-  // progress there while the service starts.
+  // Its name goes to the repository, where a task starts, and opens its list;
+  // named again there, or by the arrow, the list folds.
   const toggle = (next: boolean) => {
-    setExpanded(next);
-    if (!next) return;
+    if (isHere) return setExpanded(next);
+    setExpanded(true);
     open(repo.path);
-    if (!isHere) go({ kind: "page", repo: repo.path, page: "" });
+    go({ kind: "start", repo: repo.path });
   };
 
   return (
     <Collapsible open={expanded} onOpenChange={toggle} asChild>
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton className="sb-repo" isActive={isHere && !expanded}>
-            <ChevronRight className="sb-chev" data-open={expanded ? "yes" : "no"} />
+          <SidebarMenuButton className="sb-repo" isActive={isHere && (!expanded || view.kind === "start")}>
+            <ChevronRight
+              className="sb-chev"
+              data-open={expanded ? "yes" : "no"}
+              onClick={(e) => {
+                // Radix toggles on the row's click unless it is prevented.
+                e.preventDefault();
+                e.stopPropagation();
+                setExpanded(!expanded);
+              }}
+            />
             <span className="sb-repo-name">{repo.name}</span>
             {repo.alias && <span className="co-host">{repo.alias}</span>}
             <span className="sb-right">{repoMark(repo, tasks, needs)}</span>
@@ -406,7 +416,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
           className="sb-new"
           title="New task (⌘N)"
           aria-label={`New task in ${repo.name}`}
-          onClick={() => setNewTask({ repo: repo.path })}
+          onClick={() => startTask(repo.path)}
         >
           <Plus />
         </SidebarMenuAction>

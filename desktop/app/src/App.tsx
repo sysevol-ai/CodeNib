@@ -9,9 +9,12 @@ import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { TaskLine, TaskView } from "@/components/app/TaskPane";
+import { WaitingMessages } from "@/lib/followUp";
+import { taskTitle } from "@/lib/model";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { OutlinePalette } from "@/components/app/OutlinePalette";
-import { NewTaskDialog } from "@/components/app/NewTask";
+import { ForkDialog } from "@/components/app/NewTask";
+import { StartScreen } from "@/components/app/StartView";
 import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
@@ -67,6 +70,7 @@ function PageScreen({
   checkout?: string;
 }) {
   const { repos, data, setPalette, go, checkouts, open } = useStore();
+  const agent = useAgent();
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   const { unread } = useShown(repo, checkout);
@@ -110,12 +114,15 @@ function PageScreen({
         ? doc.path
         : undefined;
   const other = checkouts[repo]?.find((c) => c.key === checkout);
-  const head = checkout
-    ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
-    : [entry.name];
+  // The task beside the file names itself, and the worktree is its own.
+  const itsTask = !!other?.task && agent.open && agent.talks[repo] === other.task;
+  const head =
+    checkout && !itsTask
+      ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
+      : [entry.name];
   const parts = pageId ? [...head, title] : head;
   const pickCrumb = (i: number) => {
-    if (i === 0) return go({ kind: "page", repo, page: "", checkout });
+    if (i === 0) return go({ kind: "start", repo });
     if (i >= head.length) setPalette({ open: true });
   };
   // A file's path opens its symbols; where it has none to list, the file
@@ -135,7 +142,7 @@ function PageScreen({
       page={shown ? (docs.find((x) => x.path === shown)?.id ?? "") : pageId}
     />
   ) : null;
-  const working = other?.task ? <TaskLine repo={repo} taskId={other.task} /> : null;
+  const working = other?.task && !itsTask ? <TaskLine repo={repo} taskId={other.task} /> : null;
   return (
     <>
       <Toolbar
@@ -191,24 +198,31 @@ function PageScreen({
 }
 
 function TaskScreen({ repo, task }: { repo: string; task: string }) {
-  const { repos, data, open } = useStore();
+  const { repos, data, open, go } = useStore();
   const entry = repos.find((r) => r.path === repo);
+  const notes = data[repo]?.notes;
+  const shown = notes?.tasks.find((t) => t.id === task);
+  // Its name is known from last time while the service starts.
+  const title = shown
+    ? taskTitle(shown, notes?.annotations ?? [])
+    : (data[repo]?.recent?.find((t) => t.id === task)?.title ?? "Task");
   // A thread chosen from last time's list: start its repository.
   const needsStart = entry?.status === "stopped";
   useEffect(() => {
     if (needsStart) open(repo);
   }, [needsStart, open, repo]);
   if (!entry) return <Welcome />;
-  if (entry.status !== "ready" || !data[repo]?.notes)
+  const bar = <Toolbar parts={[entry.name, title]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />;
+  if (entry.status !== "ready" || !notes)
     return (
       <>
-        <Toolbar parts={[entry.name]} />
+        {bar}
         <Opening repo={entry} />
       </>
     );
   return (
     <>
-      <Toolbar parts={[entry.name, "Inbox", "Task"]} />
+      {bar}
       <TaskView key={task} repo={repo} taskId={task} />
     </>
   );
@@ -257,7 +271,7 @@ function UncommittedScreen({ repo }: { repo: string }) {
 }
 
 function Shell() {
-  const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen } =
+  const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, startTask, setShortcutsOpen } =
     useStore();
   // Back and Forward come back to where the page was scrolled.
   useEffect(() => showingView(JSON.stringify(view)), [view]);
@@ -265,8 +279,8 @@ function Shell() {
   const mainRef = useRef<HTMLElement>(null);
   const findRoot = useCallback(() => mainRef.current, []);
   const sidebarShown = useSidebarShown();
-  // The task pane, from the keys and the menu: open or close it without
-  // taking the cursor there (⌘L is for asking).
+  // The task beside a file, from the keys and the menu: show or hide it
+  // without taking the cursor there (⌘L is for asking).
   const toggleTaskPane = useCallback(() => (agentOpen ? closeAgent() : showAgent()), [agentOpen]);
 
   // A key the window handled may reach the menu bar too; its menu event is
@@ -286,14 +300,15 @@ function Shell() {
         else toggleSidebar();
         return;
       }
-      if (e.altKey && (key === "arrowdown" || key === "arrowup")) {
-        // The next or previous task as the sidebar lists them, as Delta
-        // steps between threads.
+      const brace = e.shiftKey && !e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight");
+      if (brace || (e.altKey && (key === "arrowdown" || key === "arrowup"))) {
+        // The next or previous task as the sidebar lists them, by Delta's own
+        // keys (⇧⌘[ and ⇧⌘]) or ⌥⌘↑ and ⌥⌘↓.
         e.preventDefault();
         const rows = [...document.querySelectorAll<HTMLElement>(".sb-task[data-task]")];
         if (!rows.length) return;
-        const at = view.kind === "task" ? rows.findIndex((r) => r.dataset.task === view.task) : -1;
-        const step = key === "arrowdown" ? 1 : -1;
+        const at = rows.findIndex((r) => r.dataset.current === "yes");
+        const step = key === "arrowdown" || e.code === "BracketRight" ? 1 : -1;
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
         go({ kind: "task", repo: next.dataset.repo ?? "", task: next.dataset.task ?? "" });
         next.scrollIntoView({ block: "nearest" });
@@ -305,12 +320,15 @@ function Shell() {
       } else if (key === "p" && !e.shiftKey) {
         e.preventDefault();
         setPalette({ open: true, mode: "files" });
+      } else if (key === "t" && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setPalette({ open: true, mode: "tasks" });
       } else if (key === "j" && !e.shiftKey && view.kind === "files" && view.file) {
         e.preventDefault();
         setPalette({ open: true, mode: "outline" });
       } else if (key === "n" && !e.shiftKey) {
         e.preventDefault();
-        setNewTask({});
+        startTask();
       } else if (key === "[") {
         e.preventDefault();
         goBack();
@@ -320,9 +338,11 @@ function Shell() {
       } else if (key === "i" && !e.shiftKey) {
         e.preventDefault();
         go({ kind: "inbox" });
-      } else if (key === "l" && !e.shiftKey && "repo" in view && view.kind !== "task") {
+      } else if (key === "l" && !e.shiftKey && "repo" in view) {
         e.preventDefault();
-        toggleAgent();
+        // A task and the start screen have the box in view already.
+        if (view.kind === "task" || view.kind === "start") window.dispatchEvent(new Event("codenib:focus-box"));
+        else toggleAgent();
       } else if (key === "/" && !e.defaultPrevented) {
         e.preventDefault();
         setShortcutsOpen(true);
@@ -343,7 +363,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, setNewTask, setShortcutsOpen, go, goBack, goForward, view, agentOpen, toggleTaskPane]);
+  }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, startTask, setShortcutsOpen, go, goBack, goForward, view, agentOpen, toggleTaskPane]);
 
   // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
   useEffect(() => {
@@ -353,7 +373,7 @@ function Shell() {
       if (Date.now() - keyAt.current < 400) return;
       if (id === "add-repository") openAdd();
       else if (id === "open-from-github") openFromGitHub();
-      else if (id === "new-task") setNewTask({});
+      else if (id === "new-task") startTask();
       else if (id === "search") setPalette({ open: true });
       else if (id === "find-file") setPalette({ open: true, mode: "files" });
       else if (id === "inbox") go({ kind: "inbox" });
@@ -382,7 +402,7 @@ function Shell() {
       gone = true;
       stop?.();
     };
-  }, [openAdd, openFromGitHub, setNewTask, setPalette, go, goBack, goForward, setShortcutsOpen, agentOpen, toggleTaskPane]);
+  }, [openAdd, openFromGitHub, startTask, setPalette, go, goBack, goForward, setShortcutsOpen, agentOpen, toggleTaskPane]);
 
   // Fetch the repository's documents while idle, so opening one is instant.
   const { data, call } = useStore();
@@ -414,8 +434,14 @@ function Shell() {
             <SidebarResizer {...sidebar} />
           </>
         )}
+        {/* The task keeps its place beside the sidebar; what is opened from it
+            comes and goes on its right. */}
+        {agentOpen && "repo" in view && view.kind !== "task" && view.kind !== "start" && (
+          <AgentPanel key={view.repo} repo={view.repo} />
+        )}
         <main className="window-main" ref={mainRef}>
           <FindBar root={findRoot} />
+          {view.kind === "start" && <StartScreen repo={view.repo} />}
           {(view.kind === "page" || view.kind === "files") && (
             <PageScreen
               repo={view.repo}
@@ -460,7 +486,6 @@ function Shell() {
             </>
           )}
         </main>
-        {agentOpen && "repo" in view && view.kind !== "task" && <AgentPanel key={view.repo} repo={view.repo} />}
       </SidebarProvider>
     </div>
   );
@@ -473,7 +498,8 @@ export default function App() {
         <Shell />
         <CommandPalette />
         <OutlinePalette />
-        <NewTaskDialog />
+        <WaitingMessages />
+        <ForkDialog />
         <ShortcutsDialog />
         <AddRepoDialog />
         <NewWorktreeDialog />

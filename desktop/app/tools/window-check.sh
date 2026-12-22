@@ -6,8 +6,8 @@
 # Open the built window against a real `codenib wiki` on a small repository
 # with a changed worktree, and check the workbench's screens in a browser:
 # the checkouts, a worktree's changes on its pages and on the Map, the agent
-# sessions behind a worktree and a file, a new worktree, hosts, and adding a
-# repository on a host. On macOS, with
+# sessions behind a worktree and a file, a new worktree, hosts, adding a
+# repository on a host, and a task from its first words to its change. On macOS, with
 # ENGINES=webkit, this is the engine the app's own window uses.
 #
 #   desktop/app/tools/window-check.sh <out-dir> [codenib command...]
@@ -119,8 +119,12 @@ write(tree, "add-tenoff", "2026-10-20T15:30:00Z", [
 PY
 
 # The service, on any free ports; its log carries the API port and the key.
+# A stand-in answers as Claude Code does, so tasks run without an account.
+mkdir -p "$WORK/bin"
+cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
-CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
+PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state" \
+  CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
   "${CODENIB[@]}" wiki "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
 disown
@@ -208,13 +212,13 @@ print(json.dumps([
     {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
     # Each side pane closes on its own; both closed is focus mode, and the
     # same keys bring back what was open.
-    {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .tlist", "settle": 300,
+    {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!document.activeElement.closest('.agent-panel')"},
     {"name": "1f-focus", "press": "Meta+Shift+Backslash", "settle": 300,
      "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !!document.querySelector('.cm-content')"},
-    {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .tlist", "settle": 300,
+    {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!!document.querySelector('.app-sidebar')"},
-    {"name": "1h-task-pane-off", "click": '[aria-label="Hide the tasks"] >> nth=0', "settle": 300,
+    {"name": "1h-task-pane-off", "click": '[aria-label="Hide the task"]', "settle": 300,
      "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": '.co-row[data-kind="worktree"]', "settle": 500},
@@ -249,6 +253,36 @@ print(json.dumps([
      "reload": True, "wait": ".file-editor .cm-line", "timeout": 60000, "settle": 800},
     {"name": "12b-history-open", "click": '[aria-label="History"]', "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 600},
     {"name": "13-file-session", "click": ".hist-list .hist-sum", "wait": ".hist-body .hist-turn", "settle": 600},
+    # The window is about the task: a repository opens on a box to start one,
+    # its conversation fills the middle, and files come and go beside it.
+    {"name": "14-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000,
+     "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.rt-file')"},
+    {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100},
+    {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
+     "expect": "document.querySelector('.tp-say').textContent.includes('SPRING')"
+               " && !!document.querySelector('.sb-task[data-current=yes]')"},
+    # Words sent while the agent works wait, and go by themselves.
+    {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
+    {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100},
+    {"name": "14e-went", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
+     "expect": "!document.querySelector('.ag-waiting')"},
+    {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
+    # A path the agent names opens beside the conversation.
+    {"name": "14g-diff", "click": ".tv-events code >> text=shop/pricing.py:17", "wait": ".tv-file-pane", "settle": 500,
+     "expect": "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},
+    {"name": "14h-close", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.tv-file-pane')"},
+    {"name": "14i-find", "press": "Meta+p", "wait": "[cmdk-input]", "type": "", "settle": 500},
+    {"name": "14j-file", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
+    {"name": "14k-beside", "press": "Enter", "wait": ".file-editor .cm-line", "settle": 800,
+     "expect": f"{code}.includes('Paying for a cart') && document.querySelector('.agent-panel .tp-say').textContent.includes('SPRING')"
+               " && document.querySelector('.agent-panel').getBoundingClientRect().right"
+               " <= document.querySelector('.window-main').getBoundingClientRect().left + 1"},
+    {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
+    {"name": "14m-tasks", "press": "Meta+t", "wait": ".palette-task", "settle": 300,
+     "expect": "[...document.querySelectorAll('[cmdk-group-heading]')].map((x) => x.textContent).join() === 'Tasks'"},
+    {"name": "14n-close", "press": "Escape", "settle": 200},
+    {"name": "14o-new", "press": "Meta+n", "wait": ".start textarea", "settle": 400,
+     "expect": "document.activeElement.matches('.start textarea')"},
 ]))
 PY
 )"

@@ -6,10 +6,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # CodeNib for macOS
 
-A Mac app for reading your repositories' Wikis and working on them with your
-own coding agent, Claude Code or Codex. One window lists every repository you
-add, a folder on your Mac or a GitHub repository it clones for you, with its
-README and docs, its Wiki pages, its files and its tasks.
+A Mac app for working on your repositories with your own coding agent, Claude
+Code or Codex. One window lists every repository you add, a folder on your Mac
+or a GitHub repository it clones for you, with its tasks first: each is one
+conversation with an agent, about a question or a change. The repository's
+files, README and docs open beside it.
 
 Select words on a page to comment on them, ask the agent about them, have it
 propose a better paragraph, or request a change to the code. Notes and answers
@@ -121,17 +122,42 @@ connection of its own. If that connection drops, the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
+## Tasks
+
+A repository opens on a box. Say what should change, or ask, and press Return;
+the agent decides which it is. The conversation opens in the middle of the
+window: your words, what the agent read, edited and ran, and its answer. The
+sidebar lists the repository's tasks, those that work or wait for you first.
+
+What you open from a conversation appears on its right. A path the agent names
+(`shop/pricing.py:17`) opens there at that line, a changed file with its diff,
+and **Open the file** to edit it in the task's own worktree. The conversation
+keeps its place next to the sidebar; closing the file goes back to it.
+
+Write again at any time. While the agent works, the message waits and is sent
+when it is done, even if you are reading something else by then; **Send now**
+(⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
+agent's commands and, in a change, `!` runs a shell command in its worktree.
+
+| Keys | |
+| --- | --- |
+| ⌘N | Start a task |
+| ⌘T | Go to a task, in any open repository |
+| ⇧⌘[ and ⇧⌘] | Previous and next task |
+| ⌘L | Write to the agent; Esc goes back to reading |
+| ⌥⌘\ | Show or hide the task beside a file |
+
+⌘/ lists the rest.
+
 ## Tasks in their worktrees
 
-A change you request on a page runs in a worktree of its own, in
+A change runs in a worktree of its own, in
 `~/CodeNib/worktrees/<owner>/<repo>/<task>` on the machine where the Wiki
-runs, and stays there until you finish it. Choose it under *Checkouts* to see
-its pane: what the agent read, edited and ran, each with the Wiki pages that
-cite that file, and a box to send it a follow-up, which continues the same
-agent session in the same worktree. The pane is not a terminal; **Open in
+runs, and stays there until you finish it. A follow-up continues the same agent
+session in the same worktree. The conversation is not a terminal; **Open in
 Terminal** is there when you want one.
 
-Finish a change from its pane or its review:
+Finish a change from its task or its review:
 
 - **Merge into** the Wiki source's branch: the worktree's changes are
   committed on `codenib/task-<id>` and merged; the worktree is removed. If the
@@ -283,7 +309,8 @@ and without one it looks on your login shell's `PATH`, then in `~/.local/bin`,
 
 `app/tools/window-check.sh <out-dir> [codenib command]` does all of the following
 on a small repository with a changed worktree and checks the workbench's
-screens; the Desktop workflow runs it in WebKit, the engine of the app's
+screens, and one task from its first words to its change, answered by a
+stand-in for the agent (`app/tools/stub-agent.py`); the Desktop workflow runs it in WebKit, the engine of the app's
 window, against the app's own CodeNib, and keeps the screenshots.
 
 To check the window without a Mac, run `codenib wiki <repo> --no-open --api-port <port>`,

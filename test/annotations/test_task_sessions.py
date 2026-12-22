@@ -34,8 +34,7 @@ from codenib.annotations.runner import (
 PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
-FAKE_CLAUDE = textwrap.dedent(
-    """
+FAKE_CLAUDE = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -86,12 +85,10 @@ FAKE_CLAUDE = textwrap.dedent(
              "input": structured})
         result["structured_output"] = structured
     emit(result)
-    """
-)
+    """)
 
 # Codex's ``exec --json`` events, canned.
-FAKE_CODEX = textwrap.dedent(
-    """
+FAKE_CODEX = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -128,8 +125,7 @@ FAKE_CODEX = textwrap.dedent(
     emit({"type": "turn.completed", "usage": {"input_tokens": 7, "output_tokens": 3}})
     out = Path(argv[argv.index("--output-last-message") + 1])
     out.write_text(final)
-    """
-)
+    """)
 
 
 def _launcher(tmp_path: Path, name: str, source: str) -> Path:
@@ -393,6 +389,54 @@ def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
     assert task.status == "needs_review"
     assert store.get(asked.id).status == "needs_review"
     assert Path(task.worktree).is_dir()
+
+
+def test_a_request_stopped_before_any_change_goes_on_in_its_session(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop, then say something else: the same agent hears it, in the same
+    place, instead of a new task that has to read everything again."""
+
+    import codenib.annotations.runner as runner
+    from codenib.annotations.agents import STOPPED
+
+    class Stopped(_FixFails):
+        def run(self, prompt, **kwargs):
+            run = self.agent.run(prompt, **kwargs)
+            run.structured, run.error = None, STOPPED
+            return run
+
+    monkeypatch.setattr(runner, "_takes_sessions", lambda _: True)
+    asked, task = _request(git_repo, Stopped(claude, STOPPED), "How does add work?")
+    assert (task.status, task.error) == ("failed", STOPPED)
+    assert (task.worktree, _worktrees(git_repo)) == ("", 1)
+    assert task.session
+
+    start_follow_up(git_repo, task.id, "Now fix it")
+    task = follow_up(git_repo, task.id, "Now fix it", agent=claude)
+    assert (task.status, task.error) == ("needs_review", "")
+    assert AnnotationStore(git_repo).get(asked.id).status == "needs_review"
+    first, second = _calls()
+    assert first["cwd"] == second["cwd"]
+    assert "--resume" in second["argv"]
+
+
+def test_a_request_that_failed_by_itself_takes_no_message(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import codenib.annotations.runner as runner
+
+    class Fails(_FixFails):
+        def run(self, prompt, **kwargs):
+            run = self.agent.run(prompt, **kwargs)
+            run.structured, run.error = None, self.error
+            return run
+
+    monkeypatch.setattr(runner, "_takes_sessions", lambda _: True)
+    _, task = _request(git_repo, Fails(claude, "it broke"), "How does add work?")
+    assert task.status == "failed"
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, task.id, "Try again")
 
 
 def _calls():

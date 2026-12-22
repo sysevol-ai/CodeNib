@@ -1,29 +1,25 @@
-import { ArrowUp, FileText, Maximize2, SlidersHorizontal, Square, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FileText, Plus, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, splitAbout, talkTo, useAgent } from "@/lib/agent";
+import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
+import { draftOf, keepDraft, sendLater, sendNow, takeBack, useWaiting } from "@/lib/followUp";
 import {
   agentName,
   fileThreadRoots,
   GO_AHEAD,
-  isAnswer,
   planWaits,
   takesMessages,
   taskInput,
-  taskNeed,
-  taskTitle,
   threadRoot,
 } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
-import { StatusMark } from "./StatusMark";
-import { TaskList } from "./TaskList";
-import { Checks, StepList, useTaskEvents } from "./TaskPane";
-import { useComposerMenu } from "./ComposerMenu";
-import { PATH_TYPE } from "./RepoFiles";
+import { SidebarToggle } from "./Toolbar";
+import { TaskSwitch } from "./TaskList";
+import { Checks, FirstWords, StepList, useNamedFile, useReadAnswer, useTaskEvents } from "./TaskPane";
+import { Composer } from "./Composer";
 import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
 
 const WIDTH = "codenib.agent-width";
@@ -35,7 +31,7 @@ function useWidth() {
   return [Math.min(max, Math.max(MIN, width)), setWidth] as const;
 }
 
-/** The panel's left edge, to drag. */
+/** The pane's right edge, to drag. */
 function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => void }) {
   const from = useRef<{ x: number; width: number } | null>(null);
   return (
@@ -50,7 +46,7 @@ function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => voi
         from.current = { x: e.clientX, width };
         document.documentElement.classList.add("is-resizing");
       }}
-      onPointerMove={(e) => from.current && setWidth(Math.max(MIN, from.current.width + from.current.x - e.clientX))}
+      onPointerMove={(e) => from.current && setWidth(Math.max(MIN, from.current.width + e.clientX - from.current.x))}
       onPointerUp={() => {
         from.current = null;
         document.documentElement.classList.remove("is-resizing");
@@ -61,8 +57,9 @@ function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => voi
   );
 }
 
-/** The agent, beside whatever the window shows: one conversation and one box.
- *  Nobody says whether it is a question or a change; the agent can tell. */
+/** The task the person is on, left of the file or page they opened from it:
+ *  the conversation keeps its place and files come and go beside it. Nobody
+ *  says whether a message is a question or a change; the agent can tell. */
 export function AgentPanel({ repo }: { repo: string }) {
   const { data, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
   const { screen: shown, picked: chosen, seed, talks } = useAgent();
@@ -78,30 +75,32 @@ export function AgentPanel({ repo }: { repo: string }) {
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
   const talk = talks[repo] ?? null;
-  const { task, events, missing, running } = useTaskEvents(repo, talk ?? undefined);
+  const { task, events, missing, running, reading } = useTaskEvents(repo, talk ?? undefined);
+  const waiting = useWaiting(repo, task?.id);
+  const namedFile = useNamedFile(repo);
+  useReadAnswer(repo, task);
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const first = task ? taskInput(task, annotations) : undefined;
-  const need = task ? taskNeed(task, annotations) : null;
   const annotate = useAnnotate(repo, screen?.at ?? "");
 
-  const [text, setText] = useState("");
+  // The box is the one of the task's own screen: its draft comes along, and
+  // words typed while a new task starts stay in it.
+  const [text, setText] = useState(() => draftOf(talk).text);
+  const [boxOf, setBoxOf] = useState(talk);
+  if (boxOf !== talk) {
+    setBoxOf(talk);
+    setText(draftOf(talk).text || (boxOf === null ? text : ""));
+  }
+  useEffect(() => {
+    if (talk) keepDraft(talk, { text });
+  }, [talk, text]);
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState(false);
   /** Sent, and not among the agent's steps yet. */
   const [pending, setPending] = useState<string | null>(null);
-  /** Typed while the agent works: sent when it is done. */
-  const [waiting, setWaiting] = useState("");
   /** The file the agent was last told the person is looking at. */
   const told = useRef("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const composer = useComposerMenu({
-    repo,
-    agent: (task?.agent as WriterId | undefined) ?? taskAgent,
-    text,
-    setText,
-    box,
-  });
-
   useEffect(() => {
     if (seed.n === 0) return;
     if (seed.text) setText(seed.text);
@@ -110,38 +109,32 @@ export function AgentPanel({ repo }: { repo: string }) {
   }, [seed]);
   useEffect(() => {
     setPending(null);
-    setWaiting("");
     told.current = "";
   }, [talk]);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
-  }, [text, width]);
-
-  const send = useCallback(
-    async (words: string) => {
-      const was = words;
+  // Follow what is on screen: a file or a document the conversation is not
+  // about yet goes along once, when the person moved to it.
+  const withAbout = useCallback(
+    (words: string) => {
       // A slash command goes as typed, or it would not be one; what is on
       // screen then waits for the next ordinary message.
+      if (!along || /^\/[A-Za-z]/.test(words)) return words;
+      const opened = first?.on.path ?? "";
+      const moved =
+        told.current !== here &&
+        ((along.file && opened !== along.file) ||
+          (!along.file && along.page && first?.on.page !== along.page && opened !== (along.file ?? along.doc)));
+      return (picked || moved ? aboutLines(along, picked) : "") + words;
+    },
+    [along, first, here, picked],
+  );
+  const send = useCallback(
+    async (words: string) => {
       const command = /^\/[A-Za-z]/.test(words);
       setBusy(true);
       setPending(words);
       try {
         if (task && base && takesMessages(task, annotations)) {
-          // Follow what is on screen: a file or a document the conversation is
-          // not about yet goes along once, when the person moved to it.
-          const shown = along?.file ?? along?.doc;
-          const opened = first?.on.path ?? "";
-          const about =
-            !command &&
-            along &&
-            (picked ||
-              (told.current !== here &&
-                ((along.file && opened !== along.file) ||
-                  (!along.file && along.page && first?.on.page !== along.page && opened !== shown))));
-          const message = (about && along ? aboutLines(along, picked) : "") + words;
+          const message = withAbout(words);
           setPending(message);
           await call(repo, "POST", `${base}/messages`, { text: message });
         } else {
@@ -160,28 +153,28 @@ export function AgentPanel({ repo }: { repo: string }) {
         }
         await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
       } catch (e) {
-        setText((now) => now || was);
+        setText((now) => now || words);
         setPending(null);
         toast.error(message(e));
       } finally {
         setBusy(false);
       }
     },
-    [task, base, annotations, along, picked, here, first, taskAgent, annotate, call, repo, refreshNotes, refreshCheckouts],
+    [task, base, annotations, along, picked, here, first, taskAgent, annotate, call, repo, refreshNotes, refreshCheckouts, withAbout],
   );
 
-  const submit = () => {
+  const submit = (now = false) => {
     const words = text.trim();
-    if (!words || busy) return;
+    if (busy || !(words || (now && waiting))) return;
     setText("");
-    if (running) setWaiting((was) => (was ? `${was}\n\n${words}` : words));
-    else void send(words);
+    if (!running || !task) return void send(words);
+    if (words) {
+      sendLater(repo, task.id, withAbout(words));
+      if (!/^\/[A-Za-z]/.test(words)) told.current = here;
+      pick(null);
+    }
+    if (now) void sendNow(call, d, repo, task.id).catch((e) => toast.error(message(e)));
   };
-  useEffect(() => {
-    if (!waiting || running || busy || task?.error === "stopped by you") return;
-    setWaiting("");
-    void send(waiting);
-  }, [waiting, running, busy, task?.error, send]);
   const carryOut = async () => {
     setBusy(true);
     setPending(GO_AHEAD.text);
@@ -195,40 +188,21 @@ export function AgentPanel({ repo }: { repo: string }) {
       setBusy(false);
     }
   };
+  const takeWaiting = () => setText((t) => [task ? takeBack(repo, task.id) : "", t].filter(Boolean).join("\n\n"));
   const stop = () => {
-    if (waiting) setText((t) => t || waiting);
-    setWaiting("");
+    if (waiting) takeWaiting();
     if (base) void call(repo, "POST", `${base}/stop`).catch((e) => toast.error(message(e)));
   };
 
-  // An answer shown here is read: it leaves Needs you by itself.
-  const read = task && need === "needs" && isAnswer(task, annotations) && first ? threadRoot(first, annotations).id : "";
-  useEffect(() => {
-    const path = read && repoPath(d, `/annotations/${read}`);
-    if (!path) return;
-    const timer = window.setTimeout(() => {
-      if (!document.hasFocus()) return;
-      void call(repo, "PATCH", path, { status: "resolved" })
-        .then(() => refreshNotes(repo))
-        .catch(() => undefined);
-    }, 1500);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, events.length]);
-
   // A path the agent names opens that file, at the lines it names.
   const openNamed = (e: React.MouseEvent) => {
-    const el = (e.target as HTMLElement).closest("code, .mono");
-    if (!el || window.getSelection()?.toString()) return;
-    const m = /^([\w@.+/-]+?)(?::(\d+)(?:-\d+)?)?$/.exec(el.textContent?.trim() ?? "");
-    const path = m && (d?.files?.some((f) => f.path === m[1]) ? m[1] : "");
-    if (!path) return;
+    const changed = task?.diff?.files ?? [];
+    const named = namedFile(e, changed);
+    if (!named) return;
     const checkout = task?.worktree ? checkouts[repo]?.find((c) => c.task === task.id)?.key : undefined;
-    const changed = !!checkout && !!task?.diff?.files?.length;
-    go({ kind: "files", repo, page: "", file: path, line: m[2] ? Number(m[2]) : undefined, checkout: changed ? checkout : undefined });
+    go({ kind: "files", repo, page: "", ...named, checkout: checkout && changed.length ? checkout : undefined });
   };
 
-  const opening = splitAbout(first?.text ?? "");
   const shownEvents =
     task && pending && !events.some((e) => e.kind === "you" && e.text === pending) && pending !== first?.text
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
@@ -243,24 +217,16 @@ export function AgentPanel({ repo }: { repo: string }) {
   return (
     <aside className="agent-panel" aria-label="Agent" style={{ width }}>
       <Edge width={width} setWidth={setWidth} />
-      <TaskList
-        repo={repo}
-        current={talk}
-        onPick={(id) => talkTo(repo, id)}
-        onNew={() => (talkTo(repo, null), box.current?.focus())}
-        onClose={closeAgent}
-      />
-      {task && (
-        <header className="ag-head">
-          <span className="ag-title" title={taskTitle(task, annotations)}>
-            {need && need !== "done" && <StatusMark status={need} />}
-            <span>{taskTitle(task, annotations)}</span>
-          </span>
-          <IconButton label="Open it whole" onClick={() => go({ kind: "task", repo, task: task.id })}>
-            <Maximize2 />
-          </IconButton>
-        </header>
-      )}
+      <header className="ag-head" data-tauri-drag-region>
+        <SidebarToggle />
+        <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
+        <IconButton label="New task" onClick={() => (talkTo(repo, null), box.current?.focus())}>
+          <Plus />
+        </IconButton>
+        <IconButton label="Hide the task" keys={"⌥⌘\\"} onClick={closeAgent}>
+          <X />
+        </IconButton>
+      </header>
 
       {task ? (
         <div className="ag-log" onClick={openNamed}>
@@ -271,20 +237,8 @@ export function AgentPanel({ repo }: { repo: string }) {
             running={running}
             waiting={`${agentName(task.agent)} is reading`}
             since={task.started}
-            lead={
-              first && (
-                <li className="tp-say" data-kind="you">
-                  {(first.on.path || opening.about) && (
-                    <span className="ag-about mono">
-                      {first.on.path
-                        ? `${first.on.path}${first.on.start_line ? `:${first.on.start_line}${first.on.end_line && first.on.end_line !== first.on.start_line ? `-${first.on.end_line}` : ""}` : ""}`
-                        : opening.about}
-                    </span>
-                  )}
-                  <p className="tp-say-text">{opening.words}</p>
-                </li>
-              )
-            }
+            reading={reading}
+            lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
           />
           {task.checks && !running && <Checks checks={task.checks} />}
@@ -341,86 +295,55 @@ export function AgentPanel({ repo }: { repo: string }) {
         </button>
       )}
 
-      <form
-        className="ag-box"
-        onDragOver={(e) => {
-          if (e.dataTransfer.types.includes(PATH_TYPE)) (e.preventDefault(), (e.dataTransfer.dropEffect = "copy"));
-        }}
-        onDrop={(e) => {
-          const path = e.dataTransfer.getData(PATH_TYPE);
-          if (!path) return;
-          e.preventDefault();
-          const el = box.current;
-          const at = el?.selectionStart ?? text.length;
-          const before = text.slice(0, at);
-          const mention = `${before && !/\s$/.test(before) ? " " : ""}@${path} `;
-          setText(before + mention + text.slice(at));
-          window.requestAnimationFrame(() => {
-            el?.focus();
-            el?.setSelectionRange(at + mention.length, at + mention.length);
-          });
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        {waiting && (
-          <div className="ag-waiting">
-            <span title={waiting}>Next: {waiting}</span>
-            <button type="button" aria-label="Don't send it" onClick={() => (setText((t) => t || waiting), setWaiting(""))}>
-              <X />
-            </button>
-          </div>
-        )}
-        {composer.menu}
-        {along && (
-          <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
-            <FileText />
-            <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
-            {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
-            <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
-              <X />
-            </button>
-          </span>
-        )}
-        <textarea
-          ref={box}
-          rows={2}
-          value={text}
-          disabled={!ready}
-          aria-label="Message to the agent"
-          placeholder={
-            !ready
-              ? "Starting CodeNib…"
+      <Composer
+        repo={repo}
+        agent={(task?.agent as WriterId | undefined) ?? taskAgent}
+        text={text}
+        setText={setText}
+        box={box}
+        width={width}
+        disabled={!ready}
+        canSend={!busy}
+        placeholder={
+          !ready
+            ? "Starting CodeNib…"
+            : running
+              ? `${agentName(task?.agent)} is working; what you send now goes when it is done`
               : task && planWaits(task)
                 ? "Go ahead, or say what to change in the plan"
                 : task
                   ? "Follow up · @ for files, / for commands"
-                : "Ask, or say what to change · @ for files, / for commands"
-          }
-          onChange={(e) => (setText(e.target.value), composer.track(e))}
-          onSelect={composer.track}
-          onKeyDown={(e) => {
-            // Enter also ends a word typed with an input method.
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (composer.onKey(e)) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              submit();
-            } else if (e.key === "Escape" && running) {
-              e.preventDefault();
-              stop();
-            }
-          }}
-        />
-        {options && !task && (
-          <div className="ag-row">
-            <ModelPick agent={taskAgent} change />
-          </div>
-        )}
-        <div className="ag-row">
-          {task ? (
+                  : "Ask, or say what to change · @ for files, / for commands"
+        }
+        running={running}
+        onSend={() => submit()}
+        onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
+        onStop={task?.kind === "change" ? stop : undefined}
+        onEscape={running ? stop : undefined}
+        waiting={waiting}
+        onTakeBack={takeWaiting}
+        chips={
+          along && (
+            <span className="ag-chip" title={picked ? picked.quote.slice(0, 600) : (along.file ?? along.title)}>
+              <FileText />
+              <span className={along.file ? "mono" : undefined}>{screenLabel(along, picked)}</span>
+              {!along.file && picked && <span className="ag-chip-quote">“{picked.quote}”</span>}
+              <button type="button" aria-label="Leave it out" onClick={() => (picked ? pick(null) : setLeft(here))}>
+                <X />
+              </button>
+            </span>
+          )
+        }
+        options={
+          options &&
+          !task && (
+            <div className="ag-row">
+              <ModelPick agent={taskAgent} change />
+            </div>
+          )
+        }
+        foot={
+          task ? (
             <span className="ag-who">{agentName(task.agent)}</span>
           ) : (
             <>
@@ -441,24 +364,9 @@ export function AgentPanel({ repo }: { repo: string }) {
                 <SlidersHorizontal />
               </IconButton>
             </>
-          )}
-          {running && task?.kind === "change" && !text.trim() ? (
-            <button type="button" className="ag-send" aria-label="Stop" title="Stop (Esc)" onClick={stop}>
-              <Square />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className={cn("ag-send", text.trim() && "is-on")}
-              aria-label="Send"
-              title={running ? "Send when it is done (↩)" : "Send (↩)"}
-              disabled={!text.trim() || busy || !ready}
-            >
-              <ArrowUp />
-            </button>
-          )}
-        </div>
-      </form>
+          )
+        }
+      />
     </aside>
   );
 }

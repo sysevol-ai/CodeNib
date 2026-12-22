@@ -1,7 +1,7 @@
-// The window's two side panes: the sidebar on the left and the agent's task
-// pane on the right. Each closes on its own; with both closed the window is
+// The window's two side panes: the sidebar, and next to it the task a file or
+// page was opened from. Each closes on its own; with both closed the window is
 // just the code or the page (focus mode). Both are remembered across
-// launches. The task pane's open state is the agent panel's (lib/agent).
+// launches. The task's open state is the agent panel's (lib/agent).
 
 import { useSyncExternalStore } from "react";
 import { closeAgent, isAgentOpen, showAgent, useAgent } from "./agent";
