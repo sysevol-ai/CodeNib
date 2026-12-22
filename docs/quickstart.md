@@ -174,8 +174,9 @@ start your agent.
 3. A question comes back as an answer under it, with its code references
    linked to the source. Reply to ask a follow-up.
 4. A change request runs in a git worktree of its own, a folder you can open
-   while it waits: `~/CodeNib/worktrees/<owner>/<repo>/<task>`. Your working
-   tree stays as it was. Review the diff in Notes hunk by hunk: apply or
+   while it waits: `~/CodeNib/worktrees/<owner>/<repo>/<task>`. It starts from
+   your files as they are, uncommitted edits and ignored files such as `.env`
+   included, and your working tree stays as it was. Review the diff in Notes hunk by hunk: apply or
    discard each one (or press `a` or `x` on it), or the rest at once. Other
    pages that cite the changed lines get a short note about the change.
 5. A note is a standing fact, such as "this path must stay lock-free". It is
@@ -200,8 +201,8 @@ waits for you, and you can:
   decided, the folder is removed.
 - **Merge** it. Everything in the folder, your own edits included, is
   committed on the task's branch, which is merged into the branch your
-  checkout is on. If your checkout has uncommitted changes or the merge
-  conflicts, nothing is changed and you are told why. The folder and the
+  checkout is on. Edits you have not committed stay as they are; if one is
+  in the way, or the merge conflicts, nothing is changed and you are told why. The folder and the
   merged branch are then removed.
 - **Open a pull request.** The branch is pushed to `origin` and `gh pr
   create` opens the pull request; without `gh` you get GitHub's page for

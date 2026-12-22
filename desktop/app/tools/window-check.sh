@@ -316,8 +316,13 @@ print(json.dumps([
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
+    # Its words show as they are written, before the answer is whole.
+    {"name": "14t6a-saying", "wait": ".tp-say.is-saying", "timeout": 60000, "settle": 700,
+     "expect": "((t) => t.length > 10 && !t.includes('Also heard'))(document.querySelector('.is-saying').textContent)"
+               " && !document.querySelector('.tp-thinking')"},
     {"name": "14t7-answered", "wait": "text=Also heard: Mention the tests too", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
+    {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
     # A dropped connection is said while it lasts, then only in passing.
     {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
     {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,

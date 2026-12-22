@@ -3770,6 +3770,28 @@ code.md-file:hover {
   color: var(--muted-ink);
 }
 
+.tv-commit {
+  padding: 2px 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.tv-sha {
+  margin-right: 6px;
+  color: var(--muted-ink);
+}
+
+/* The end of the words being written. */
+.is-saying .note-md > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.15em;
+  background: var(--nib);
+}
+
 .tv-actions {
   display: grid;
   gap: 6px;

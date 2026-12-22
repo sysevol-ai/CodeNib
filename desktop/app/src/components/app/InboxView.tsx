@@ -539,12 +539,12 @@ export function InboxView() {
  *  own view that shows them. */
 function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
   const { go, data } = useStore();
-  const { events, missing, running } = useTaskEvents(row.repo, row.task.id);
+  const { events, missing, running, saying } = useTaskEvents(row.repo, row.task.id);
   return (
     <div className="task-steps">
       <StepList
         className="inbox-steps"
-        events={events}
+        events={events} saying={saying}
         missing={missing}
         running={running}
         waiting={`${agentName(row.task.agent)} is reading the request`}

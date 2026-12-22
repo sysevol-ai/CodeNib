@@ -57,7 +57,7 @@ from ..annotations.edits import (
     revert_page,
     save_page,
 )
-from ..annotations.events import EVENTS_FILE, EventLog, search_logs
+from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
 from ..annotations.model import HUMAN_KINDS
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.runner import (
@@ -1108,7 +1108,8 @@ async def get_task_events(
     left out, so a reader never asks for the same ones twice. ``more`` is
     true when this page stopped short and the next one can be asked for at
     once. ``done`` is true once the task stopped running and every event is
-    out. A ``read`` or ``edit`` event lists the Wiki pages citing its file.
+    out. ``saying`` is what the agent is in the middle of saying, not yet an
+    event. A ``read`` or ``edit`` event lists the Wiki pages citing its file.
     """
 
     space = await _space(request, repo_id)
@@ -1119,6 +1120,8 @@ async def get_task_events(
         # The status first: events written before it ended are then all read.
         task = tasks.get(task_id)
         log_path = tasks.run_dir(task.id) / EVENTS_FILE
+        # Before the events: words that end meanwhile are then among them.
+        words = saying(task.id).strip()
         raw = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
         events: List[Dict[str, Any]] = []
         size = 0
@@ -1143,8 +1146,15 @@ async def get_task_events(
         shown = [
             e for e in events if not str(e.get("path") or "").startswith(".codenib/")
         ]
+        if any(
+            str(e.get("text") or "").startswith(words)
+            for e in events
+            if e["kind"] in ("text", "result")
+        ):
+            words = ""
         return {
             "events": shown,
+            "saying": words if not finished and not more else "",
             "next": events[-1]["seq"] if events else max(after, 0),
             "more": more,
             "done": finished and not more,

@@ -563,7 +563,8 @@ def _stream(
     try:
         assert process.stdout is not None
         for line in process.stdout:
-            lines.append(line)
+            if not line.startswith('{"type":"stream_event"'):
+                lines.append(line)  # half sentences are not worth keeping
             try:
                 on_line(line)
             except Exception:  # noqa: BLE001 - following along must not stop it
@@ -892,6 +893,7 @@ class ClaudeCode(_ProcessAgent):
             # Plan first: this turn may only read; the plan is its answer.
             edit = False
             system = f"{system}\n\n{PLAN_FIRST}" if system else PLAN_FIRST
+        partial = ["--include-partial-messages"] if self.trusted else []
         if self.trusted and not edit:
             system = f"{system}\n\n{_ONLY_READ}".strip()
         if self.trusted and self.notes and not self.project:
@@ -899,6 +901,7 @@ class ClaudeCode(_ProcessAgent):
         # stream-json needs --verbose with -p; the final ``result`` record
         # still carries ``structured_output`` when --json-schema is given.
         argv = [self.executable, "-p", "--output-format", "stream-json", "--verbose"]
+        argv += partial
         if schema:
             argv += ["--json-schema", json.dumps(schema, separators=(",", ":"))]
         argv += (

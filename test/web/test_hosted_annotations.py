@@ -282,6 +282,7 @@ def test_hosted_changes_keep_no_worktree_and_cannot_merge_push_or_continue(
         "events": [],
         "next": 0,
         "more": False,
+        "saying": "",
         "done": True,
         "status": "needs_review",
     }

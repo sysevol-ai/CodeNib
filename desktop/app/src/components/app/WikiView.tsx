@@ -373,7 +373,7 @@ function ThreadPanel({
 /** What the agent is doing for a thread, step by step. */
 function ThreadSteps({ repo, taskId }: { repo: string; taskId: string }) {
   const { go } = useStore();
-  const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, saying } = useTaskEvents(repo, taskId);
   const [open, setOpen] = useState(running);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -397,7 +397,7 @@ function ThreadSteps({ repo, taskId }: { repo: string; taskId: string }) {
         {quiet >= 3 && <span className="thread-steps-quiet">no new step for {quiet} min</span>}
         <span className="thread-steps-toggle">{open ? "Hide steps" : "Show steps"}</span>
       </button>
-      {open && <StepList events={events} missing={missing} running={running} onPage={(page) => go({ kind: "page", repo, page })} />}
+      {open && <StepList events={events} saying={saying} missing={missing} running={running} onPage={(page) => go({ kind: "page", repo, page })} />}
     </div>
   );
 }

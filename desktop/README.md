@@ -154,16 +154,20 @@ agent's commands and, in a change, `!` runs a shell command in its worktree.
 
 A change runs in a worktree of its own, in
 `~/CodeNib/worktrees/<owner>/<repo>/<task>` on the machine where the Wiki
-runs, and stays there until you finish it. A follow-up continues the same agent
+runs, and stays there until you finish it. It starts from your files as they
+are: edits you have not committed, ignored files such as `.env`, installed
+packages and submodules are all there. Claude Code runs with your own settings;
+a repository's settings, skills and MCP servers count once you have trusted its
+folder in Claude Code. A follow-up continues the same agent
 session in the same worktree. The conversation is not a terminal; **Open in
 Terminal** is there when you want one.
 
 Finish a change from its task or its review:
 
 - **Merge into** the Wiki source's branch: the worktree's changes are
-  committed on `codenib/task-<id>` and merged; the worktree is removed. If the
-  checkout has uncommitted changes or the merge conflicts, nothing changes and
-  the app says why.
+  committed on `codenib/task-<id>` and merged; the worktree is removed. Edits
+  you have not committed stay as they are; if one is in the way, or the merge
+  conflicts, nothing changes and the app says why.
 - **Push and open a pull request**: the branch is pushed and a pull request
   opened with the GitHub CLI when it is installed (else GitHub's compare page
   opens). The worktree stays.

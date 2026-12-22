@@ -896,3 +896,37 @@ def test_a_resumed_session_keeps_its_to_do_list(tmp_path: Path) -> None:
     assert event["text"] == "To do:\n- [ ] Record movements\n- [x] Add export"
     (event,) = stream(update("s", "TaskCreate", subject="Document it"))
     assert event["text"].endswith("- [x] Add export\n- [ ] Document it")
+
+
+def test_words_show_while_they_are_written(git_repo: Path) -> None:
+    from codenib.annotations.events import ClaudeStream, saying
+    from codenib.annotations.runner import _Emitter
+
+    note = AnnotationStore(git_repo).create(kind="change", text="x", on={})
+    task = dispatch(git_repo, [note.id])
+    log = EventLog(TaskStore(git_repo).run_dir(task.id) / EVENTS_FILE)
+    emit = _Emitter(TaskStore(git_repo), task.id, log, [git_repo], "Claude Code")
+    stream = ClaudeStream()
+
+    def hear(record) -> None:
+        for event in stream(record):
+            emit(event)
+
+    def delta(text: str, **more) -> None:
+        part = {"type": "text_delta", "text": text}
+        event = {"type": "content_block_delta", "delta": part}
+        hear({"type": "stream_event", "event": event, **more})
+
+    hear({"type": "stream_event", "event": {"type": "content_block_start"}})
+    delta("Look")
+    delta("ing.")
+    delta("A subagent's.", parent_tool_use_id="t1")
+    assert saying(task.id) == "Looking."
+    assert log.read() == []
+    # Whole now, but held back; it must not vanish from the screen meanwhile.
+    said = {"content": [{"type": "text", "text": "Looking."}]}
+    hear({"type": "assistant", "message": said})
+    assert saying(task.id) == "Looking."
+    emit({"kind": "result", "text": "Looking."})
+    assert saying(task.id) == ""
+    assert [e["kind"] for e in log.read()] == ["result"]

@@ -130,6 +130,18 @@ def main() -> int:
         hear()
         emit({"type": "assistant", "message": {"content": list(blocks)}})
 
+    def write(words):
+        """Say it a few words at a time, as the model writes."""
+        if "--include-partial-messages" in argv:
+            start = {"type": "content_block_start"}
+            emit({"type": "stream_event", "event": start})
+            for piece in re.findall(r"\S+\s*\S*\s*", words):
+                delta = {"type": "text_delta", "text": piece}
+                event = {"type": "content_block_delta", "delta": delta}
+                emit({"type": "stream_event", "event": event})
+                time.sleep(pause / 30)
+        say(text(words))
+
     def came(ident, content, result, failed=False):
         """A call's result, as Claude Code records it."""
         time.sleep(pause)
@@ -213,7 +225,7 @@ def main() -> int:
                 }
             )
         time.sleep(pause * 2)
-    if code and "--permission-mode" in argv:
+    if code and os.environ.get("CODENIB_TASK_EDIT") == "1":
         name = code.group(1).upper()
         body = pricing.read_text()
         rule = '    if code == "NAME":\n        return total * 0.9\n'.replace(
@@ -245,7 +257,7 @@ def main() -> int:
         answer += "\n\nAlso heard: " + "; ".join(heard)
         if answer.startswith("Added") and "?" in heard[-1]:
             answer += "\n\n" + EXPLAINED
-    say(text(answer))
+    write(answer)
     asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
     emit(
         {

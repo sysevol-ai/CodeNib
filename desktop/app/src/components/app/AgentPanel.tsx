@@ -75,7 +75,7 @@ export function AgentPanel({ repo }: { repo: string }) {
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
   const talk = talks[repo] ?? null;
-  const { task, events, missing, running, reading } = useTaskEvents(repo, talk ?? undefined);
+  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, talk ?? undefined);
   const waiting = useWaiting(repo, task?.id);
   const findFile = useFindFile(repo, task?.diff?.files);
   useReadAnswer(repo, task);
@@ -235,7 +235,7 @@ export function AgentPanel({ repo }: { repo: string }) {
         <div className="ag-log" onClick={openNamed}>
           <StepList
             className="ag-steps"
-            events={shownEvents}
+            events={shownEvents} saying={saying}
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading`}

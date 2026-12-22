@@ -173,6 +173,8 @@ export interface Task {
   diff?: {
     files?: string[];
     stat?: string;
+    /** Commits the agent made itself, because it was asked to; oldest first. */
+    commits?: { commit: string; subject: string }[];
     /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
     pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
     /** The last follow-up changed something of its own, shown apart. */
@@ -454,6 +456,11 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
   return at;
 }
 
+/** It changed files, or made the commits it was asked for. */
+function changedAnything(task: Task): boolean {
+  return !!task.diff?.files?.length || !!task.diff?.commits?.length;
+}
+
 /** A plan-first change whose plan is written and waits for a go-ahead. */
 export function planWaits(task: Task): boolean {
   return (
@@ -462,7 +469,7 @@ export function planWaits(task: Task): boolean {
     !task.approved &&
     task.status === "done" &&
     !!task.worktree &&
-    !task.diff?.files?.length
+    !changedAnything(task)
   );
 }
 
@@ -477,7 +484,7 @@ function wasRequest(task: Task, annotations: Annotation[]): boolean {
 /** A task that ended with words, not a change to review. */
 export function isAnswer(task: Task, annotations: Annotation[]): boolean {
   if (task.kind === "question") return true;
-  return wasRequest(task, annotations) && task.mode !== "plan" && !task.diff?.files?.length;
+  return wasRequest(task, annotations) && task.mode !== "plan" && !changedAnything(task);
 }
 
 /** What the service records for an agent the person stopped. */

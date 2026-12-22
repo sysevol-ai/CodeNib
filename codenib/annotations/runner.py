@@ -60,7 +60,14 @@ from .agents import (
 from .checks import run_checks, test_hint
 from .commands import is_command
 from .crew import brief, lead_note
-from .events import EVENTS_FILE, PLAN_PREFIX, EventLog, OnEvent, relativize
+from .events import (
+    EVENTS_FILE,
+    PLAN_PREFIX,
+    EventLog,
+    OnEvent,
+    relativize,
+    set_saying,
+)
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
@@ -1050,6 +1057,11 @@ class _Emitter:
         self.last = 0.0
 
     def _write(self, event: Dict[str, Any]) -> None:
+        # In the log first, so its words are never in neither place.
+        self._append(event)
+        set_saying(self.task_id, "")
+
+    def _append(self, event: Dict[str, Any]) -> None:
         self.events.append(
             str(event.get("kind")),
             path=event.get("path"),
@@ -1078,8 +1090,16 @@ class _Emitter:
         if held is not None:
             self._write(held)
 
+    def end(self) -> None:
+        self.flush()
+        set_saying(self.task_id, "")
+
     def __call__(self, event: Dict[str, Any]) -> None:
         event = relativize(event, self.roots)
+        if event.get("kind") == "saying":
+            self.flush()
+            set_saying(self.task_id, str(event.get("text") or ""))
+            return
         if event.get("kind") == "result" and self.held is not None:
             if (
                 str(self.held.get("text") or "").strip()
@@ -1134,7 +1154,7 @@ def _record_end(emit: Optional[_Emitter], run: AgentRun) -> None:
             emit({"kind": "result", "text": text})
         if run.error:
             emit({"kind": "error", "text": run.error})
-        emit.flush()
+        emit.end()
     except Exception:  # noqa: BLE001 - the log is a view, the task goes on
         log.exception("could not record the end of a run")
 

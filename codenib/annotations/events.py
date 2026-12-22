@@ -435,6 +435,22 @@ def _result_text(content: Any) -> str:
     return _ANSI.sub("", str(content or ""))
 
 
+#: What each task's agent is in the middle of saying. Only the person watching
+#: has a use for half a sentence, so it is kept here and never in the log.
+_SAYING: Dict[str, str] = {}
+
+
+def set_saying(task_id: str, text: str) -> None:
+    if text:
+        _SAYING[task_id] = text
+    else:
+        _SAYING.pop(task_id, None)
+
+
+def saying(task_id: str) -> str:
+    return _SAYING.get(task_id, "")
+
+
 class ClaudeStream:
     """Claude Code ``stream-json`` records -> events, and the session id."""
 
@@ -445,6 +461,24 @@ class ClaudeStream:
         self.outputs = outputs
         #: Calls shown whose result has not come yet: id -> kind.
         self._open: Dict[str, str] = {}
+        #: The words of the block being written, as they come.
+        self._words: List[str] = []
+
+    def _partial(self, event: Any) -> List[Dict[str, Any]]:
+        """A ``saying`` event with the words so far of an unfinished block."""
+
+        if not isinstance(event, dict):
+            return []
+        if event.get("type") in ("message_start", "content_block_start"):
+            self._words = []
+            return []
+        delta = event.get("delta")
+        if event.get("type") != "content_block_delta" or not isinstance(delta, dict):
+            return []
+        if delta.get("type") != "text_delta":
+            return []
+        self._words.append(str(delta.get("text") or ""))
+        return [{"kind": "saying", "text": "".join(self._words)}]
 
     def _results(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         message = record.get("message")
@@ -479,6 +513,8 @@ class ClaudeStream:
         # it; they are its business, the call itself is shown.
         if record.get("parent_tool_use_id"):
             return []
+        if record.get("type") == "stream_event":
+            return self._partial(record.get("event"))
         if record.get("type") == "system" and record.get("subtype") == "api_retry":
             return [{"kind": "wait", "text": _retry_text(record)}]
         if (

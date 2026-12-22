@@ -267,6 +267,7 @@ def test_the_cursor_moves_past_left_out_events(client: TestClient, repo: Path) -
         "events": [],
         "next": hidden["seq"],
         "more": False,
+        "saying": "",
         "done": True,
         "status": "needs_review",
     }

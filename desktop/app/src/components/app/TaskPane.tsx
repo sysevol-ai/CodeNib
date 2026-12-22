@@ -136,6 +136,8 @@ interface EventsPage {
   next?: number;
   /** The page stopped short; ask again at once (newer CodeNib). */
   more?: boolean;
+  /** What the agent is in the middle of saying (newer CodeNib). */
+  saying?: string;
 }
 
 /** A task's steps, polled while it runs: what the agent read, edited, ran. */
@@ -148,6 +150,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   const key = `${repo}\0${taskId ?? ""}`;
   const [events, setEvents] = useState<TaskEvent[]>(() => readSteps.get(key) ?? []);
   const [missing, setMissing] = useState(false);
+  const [saying, setSaying] = useState("");
   // Nothing is known of the task's steps until the first answer.
   const [reading, setReading] = useState(() => !readSteps.has(key));
   const shown = useRef(events);
@@ -174,6 +177,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
           setEvents(shown.current);
           if (taskId) wereHeard(repo, taskId, fresh.flatMap((e) => (e.kind === "you" && e.call ? [e.call] : [])));
         }
+        setSaying(r.saying ?? "");
         keepSteps(key, shown.current);
         setReading(false);
         setMissing(false);
@@ -199,19 +203,21 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     shown.current = readSteps.get(key) ?? [];
     last.current = shown.current[shown.current.length - 1]?.seq ?? 0;
     setEvents(shown.current);
+    setSaying("");
     setReading(!readSteps.has(key));
     setMissing(false);
   }, [key]);
 
+  const talking = !!saying;
   useEffect(() => {
     void poll();
     // A step shows soon after the agent takes it; one request at a time, so a
     // slow connection is asked no more often than it answers.
-    const timer = window.setInterval(() => void poll(), running ? 500 : 10000);
+    const timer = window.setInterval(() => void poll(), !running ? 10000 : talking ? 200 : 500);
     return () => window.clearInterval(timer);
-  }, [poll, running]);
+  }, [poll, running, talking]);
 
-  return { task, events, missing, running, reading: reading && !!task };
+  return { task, events, missing, running, reading: reading && !!task, saying: running ? saying : "" };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
@@ -554,8 +560,38 @@ function StepSay({ e, findFile, onGoOn }: { e: TaskEvent; findFile?: FindFile; o
   );
 }
 
+/** What the agent is saying right now. Words come in batches, a few a second;
+ *  they are let out evenly, so the text runs instead of jumping. */
+function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindFile; onGrow: () => void }) {
+  const [shown, setShown] = useState(() =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? Infinity : 0,
+  );
+  const target = useRef(text);
+  // Another paragraph: start over.
+  if (!text.startsWith(target.current.slice(0, 40)) && shown !== Infinity && shown > 0) setShown(0);
+  target.current = text;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setShown((n) => {
+        const left = target.current.length - n;
+        return left <= 0 ? n : n + Math.max(2, Math.ceil(left / 8));
+      });
+    }, 33);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(onGrow, [shown, onGrow]);
+  return (
+    <li className="tp-say is-saying" data-kind="text" aria-busy="true">
+      <div className="tp-say-text note-md">
+        <Markdown text={text.slice(0, shown)} findFile={findFile} />
+      </div>
+    </li>
+  );
+}
+
 export function StepList({
   events,
+  saying = "",
   missing,
   running,
   onPage,
@@ -568,6 +604,8 @@ export function StepList({
   onGoOn,
 }: {
   events: TaskEvent[];
+  /** What the agent is in the middle of saying. */
+  saying?: string;
   missing: boolean;
   running: boolean;
   onPage: (page: string) => void;
@@ -592,6 +630,9 @@ export function StepList({
     if (events[events.length - 1]?.kind === "you") stick.current = true;
     if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [events]);
+  const follow = useCallback(() => {
+    if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, []);
   const items = useMemo(() => groupSteps(events), [events]);
   const results = useMemo(() => resultsOf(events), [events]);
   if (missing && events.length === 0) {
@@ -601,7 +642,7 @@ export function StepList({
   const lastStep = events[events.length - 1];
   const busyStep = !!lastStep?.call && lastStep.kind !== "out";
   // What was sent along with the request is not yet a step of the agent's.
-  const started = events.some((e) => e.kind !== "given");
+  const started = !!saying || events.some((e) => e.kind !== "given");
   return (
     <ol
       className={cn("tp-events", className)}
@@ -642,6 +683,7 @@ export function StepList({
           <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
         ),
       )}
+      {saying && <StepSaying text={saying} findFile={findFile} onGrow={follow} />}
       {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
       {!started && !reading && (
         <li className="tp-empty">
@@ -661,7 +703,7 @@ export function StepList({
           )}
         </li>
       )}
-      {running && started && !busyStep && events[events.length - 1].kind !== "wait" && (
+      {running && started && !saying && !busyStep && events[events.length - 1].kind !== "wait" && (
         <li className="tp-thinking">Working</li>
       )}
     </ol>
@@ -801,7 +843,7 @@ export function TaskView({
   const { data, repos, call, go, refreshNotes, refreshCheckouts, checkouts, setFork } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running, reading } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, taskId);
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -952,6 +994,7 @@ export function TaskView({
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
+  const commits = task.diff?.commits ?? [];
   const reached = (task.diff?.pages ?? [])
     .filter((p) => p.doc)
     .map((p) => ({ ...p, path: repoDocs.find((doc) => doc.id === p.id)?.path ?? "" }))
@@ -1193,7 +1236,7 @@ export function TaskView({
           )}
           <StepList
             className="tv-events ag-steps"
-            events={shownEvents}
+            events={shownEvents} saying={saying}
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading the request`}
@@ -1454,6 +1497,8 @@ export function TaskView({
               )}
               {files === null ? (
                 <p className="tv-quiet">Reading the worktree…</p>
+              ) : files.length === 0 && commits.length ? (
+                <p className="tv-quiet">Nothing beyond your own edits, now committed.</p>
               ) : files.length === 0 ? (
                 <p className="tv-quiet">No files changed yet.</p>
               ) : (
@@ -1477,6 +1522,18 @@ export function TaskView({
                   ))}
                 </ul>
               )}
+            </section>
+          )}
+          {commits.length > 0 && (
+            <section className="tv-files tv-commits">
+              <h3>{commits.length === 1 ? "Its commit" : "Its commits"}</h3>
+              <ul>
+                {commits.map((c) => (
+                  <li key={c.commit} className="tv-commit">
+                    <span className="mono tv-sha">{c.commit.slice(0, 7)}</span> {c.subject}
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
           {task.kind === "change" && reached.length > 0 && (
@@ -1575,7 +1632,13 @@ export function TaskView({
                   data-armed={armed ? "yes" : undefined}
                 >
                   <GitMerge />
-                  {armed ? `Click again to merge into ${target ?? "main"}` : `Merge into ${target ?? "main checkout"}`}
+                  {commits.length
+                    ? armed
+                      ? `Click again to add to ${target ?? "main"}`
+                      : `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
+                    : armed
+                      ? `Click again to merge into ${target ?? "main"}`
+                      : `Merge into ${target ?? "main checkout"}`}
                 </Button>
                 <Button
                   size="sm"

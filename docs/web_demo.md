@@ -525,9 +525,9 @@ cite their file. Poll with `after` set to the last `seq` you have until `done`
 is true.
 
 `accept` with `merge` commits everything in the worktree on the task's branch
-and runs `git merge --no-ff --no-edit` in your checkout. A checkout with
-uncommitted changes to tracked files, a detached `HEAD`, or a conflict
-answers 409 and changes nothing; on success the worktree and the merged
+and runs `git merge --no-ff --no-edit` in your checkout. Edits you have
+not committed stay uncommitted. A detached `HEAD`, a conflict, or an
+uncommitted edit to the same lines answers 409 and changes nothing; on success the worktree and the merged
 branch are removed and the task records `diff.merged` and
 `diff.merged_into`. `pull_request` pushes the branch with
 `git push -u origin` and runs `gh pr create --fill --head <branch>` (with
