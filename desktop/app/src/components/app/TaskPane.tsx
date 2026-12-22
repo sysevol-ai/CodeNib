@@ -788,7 +788,16 @@ const leftOpen = new Map<string, Files>();
 /** A task as its own screen, as an agent IDE shows a session: the steps the
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
-export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
+export function TaskView({
+  repo,
+  taskId,
+  switcher,
+}: {
+  repo: string;
+  taskId: string;
+  /** Another way to see this task, chosen at the end of its first line. */
+  switcher?: React.ReactNode;
+}) {
   const { data, repos, call, go, refreshNotes, refreshCheckouts, checkouts, setFork } = useStore();
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
@@ -1146,6 +1155,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             <TaskWhere place={where} />
           </span>
         )}
+        {switcher}
       </header>
       <div className={cn("tv-body", (shown || beside) && "has-file")}>
         <div

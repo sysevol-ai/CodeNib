@@ -10,21 +10,8 @@
   container: crew / inline-size;
 }
 
-.cw-tabbed {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.cw-tabbed > .cw-tabs {
-  margin: 6px 16px;
-  justify-self: end;
-}
-
-.cw-tabbed > .task-view {
-  min-height: 0;
-  border-top: 1px solid var(--line-soft);
+.cw-tabs {
+  flex: none;
 }
 
 .cw-head {

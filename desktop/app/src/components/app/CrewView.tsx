@@ -531,10 +531,7 @@ export function CrewView({ repo, lead }: { repo: string; lead: Task }) {
 
   if (!stage && tab === "change" && (lead.status === "needs_review" || lead.status === "done" || lead.status === "running"))
     return (
-      <div className="cw-tabbed">
-        <Tabs tab={tab} setTab={setTab} />
-        <TaskView repo={repo} taskId={lead.id} />
-      </div>
+      <TaskView repo={repo} taskId={lead.id} switcher={<Tabs tab={tab} setTab={setTab} />} />
     );
 
   const need = taskNeed(lead, data[repo]?.notes?.annotations ?? []);
