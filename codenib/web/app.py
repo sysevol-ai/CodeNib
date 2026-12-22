@@ -40,6 +40,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from starlette.types import ASGIApp
 
 from ..annotations.edits import apply_edit
 from ..log_utils import get_logger
@@ -380,12 +381,26 @@ app.include_router(wiki_revise.router)
 app.include_router(doc_updates.router)
 
 app.add_middleware(RequestBodyLimitMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=load_config().cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+
+class _ConfiguredCORS(CORSMiddleware):
+    """Lets the configured pages call the API.
+
+    The settings are read when the app starts to serve, not when this module
+    loads: a standby process loads it before it is told them
+    (``web/standby.py``).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(
+            app,
+            allow_origins=load_config().cors_origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+
+app.add_middleware(_ConfiguredCORS)
 
 
 @app.middleware("http")

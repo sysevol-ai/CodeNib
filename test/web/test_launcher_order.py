@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
+import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -110,3 +114,36 @@ def test_a_standby_with_nothing_to_serve_ends(
     launcher.stop_standby(process)
 
     assert process.poll() is not None
+
+
+def test_a_standby_serves_the_page_it_is_told_of(tmp_path: Path) -> None:
+    """The real one: it loads the API before it is told the settings, and must
+    still answer the page on the port they name."""
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    page = "http://127.0.0.1:4310"
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        json.dumps({"data_dir": str(tmp_path / "data"), "cors_origins": [page]})
+    )
+    process = launcher.start_standby()
+    try:
+        env = {**os.environ, "CODENIB_DEMO_CONFIG": str(config)}
+        assert launcher._serve_with(process, "127.0.0.1", port, env)
+        ask = urllib.request.Request(
+            f"http://127.0.0.1:{port}/openapi.json", headers={"Origin": page}
+        )
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                with urllib.request.urlopen(ask, timeout=5) as answer:
+                    allowed = answer.headers.get("access-control-allow-origin")
+                break
+            except OSError:
+                assert process.poll() is None and time.monotonic() < deadline
+                time.sleep(0.1)
+        assert allowed == page
+    finally:
+        launcher._stop(process)
