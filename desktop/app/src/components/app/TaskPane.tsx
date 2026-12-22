@@ -25,7 +25,8 @@ import {
   X,
   Quote,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message, type WriterId } from "@/lib/backend";
@@ -512,6 +513,9 @@ function QuietSteps({
   );
 }
 
+/** Where a task's page puts its actions: the title bar above it. */
+export const TaskTools = createContext<HTMLElement | null>(null);
+
 /** What the agent did between two things it said. Its edits show, since they
  *  are the work; what it read and ran to get there is a line in passing. */
 function ToolSteps({
@@ -899,6 +903,7 @@ export function TaskView({
   switcher?: React.ReactNode;
 }) {
   const { data, repos, call, go, refreshNotes, refreshCheckouts, checkouts, setFork } = useStore();
+  const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const { task, events, missing, running, reading, saying } = useTaskEvents(repo, taskId);
@@ -1266,6 +1271,12 @@ export function TaskView({
             </>
           )}
         </span>
+        {files && files.length > 0 && (
+          <span className="tv-sum" title={`${plural(files.length, "file", "files")} changed`}>
+            <span className="is-add">+{files.reduce((n, f) => n + f.added, 0)}</span>{" "}
+            <span className="is-del">−{files.reduce((n, f) => n + f.deleted, 0)}</span>
+          </span>
+        )}
         <span className="tv-by">
           {agentName(task.agent)}
           {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
@@ -1509,168 +1520,172 @@ export function TaskView({
             </div>
           </section>
         )}
-        <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
-          <div className="tv-actions">
-            {task.status === "needs_review" && !running && staleDocs.length > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void updateDocs()}
-                title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
-              >
-                <FileText />
-                Update the docs too
-              </Button>
-            )}
-            {planWaits(task) && !running && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
-                    `${agentName(task.agent)} is carrying out the plan`,
-                  )
-                }
-                title="The agent changes the code as its plan says, in its worktree"
-              >
-                <Check />
-                Carry out the plan
-              </Button>
-            )}
-            {answer && place.kind !== "none" && (
-              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
-                {place.kind === "file" ? <FileText /> : <BookOpen />}
-                {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
-              </Button>
-            )}
-            {task.status === "needs_review" && (
-              <>
-                {!onlyCommits && (
-                  <Button
-                    size="sm"
-                    variant={reviewed ? "outline" : "default"}
-                    title="Read the change and decide on each part"
-                    onClick={() => go({ kind: "review", repo, task: task.id })}
-                  >
-                    Review
-                  </Button>
-                )}
-                {parentTask?.status === "needs_review" && parentTask.worktree && (
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    title="Merge this fork into the change it was forked from, which then holds both"
-                    onClick={() =>
-                      void act(
-                        () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
-                        "Merged into the change it was forked from",
-                      ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
-                    }
-                  >
-                    <GitMerge />
-                    Merge into parent
-                  </Button>
-                )}
+        {tools &&
+          createPortal(
+            <div className="tv-actions">
+              {task.status === "needs_review" && !running && staleDocs.length > 0 && (
                 <Button
                   size="sm"
-                  variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
+                  variant="outline"
                   disabled={busy}
-                  onClick={() => {
-                    if (!armed) return setArmed(true);
-                    setArmed(false);
-                    void act(
-                      () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
-                      mergedNote(task, target),
-                    );
-                  }}
-                  title={
-                    commits.length
-                      ? `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
-                      : `Merge into ${target ?? "the main checkout"}`
-                  }
-                  aria-live="polite"
-                  data-armed={armed ? "yes" : undefined}
+                  onClick={() => void updateDocs()}
+                  title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
                 >
-                  <GitMerge />
-                  {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
+                  <FileText />
+                  Update the docs too
                 </Button>
+              )}
+              {planWaits(task) && !running && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
+                      `${agentName(task.agent)} is carrying out the plan`,
+                    )
+                  }
+                  title="The agent changes the code as its plan says, in its worktree"
+                >
+                  <Check />
+                  Carry out the plan
+                </Button>
+              )}
+              {answer && place.kind !== "none" && (
+                <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
+                  {place.kind === "file" ? <FileText /> : <BookOpen />}
+                  {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
+                </Button>
+              )}
+              {task.status === "needs_review" && (
+                <>
+                  {!onlyCommits && (
+                    <Button
+                      size="sm"
+                      variant={reviewed ? "outline" : "default"}
+                      title="Read the change and decide on each part"
+                      onClick={() => go({ kind: "review", repo, task: task.id })}
+                    >
+                      Review
+                    </Button>
+                  )}
+                  {parentTask?.status === "needs_review" && parentTask.worktree && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      title="Merge this fork into the change it was forked from, which then holds both"
+                      onClick={() =>
+                        void act(
+                          () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
+                          "Merged into the change it was forked from",
+                        ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
+                      }
+                    >
+                      <GitMerge />
+                      Merge into parent
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
+                    disabled={busy}
+                    onClick={() => {
+                      if (!armed) return setArmed(true);
+                      setArmed(false);
+                      void act(
+                        () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
+                        mergedNote(task, target),
+                      );
+                    }}
+                    title={
+                      commits.length
+                        ? `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
+                        : `Merge into ${target ?? "the main checkout"}`
+                    }
+                    aria-live="polite"
+                    data-armed={armed ? "yes" : undefined}
+                  >
+                    <GitMerge />
+                    {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
+                  </Button>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Push and open a pull request"
+                    title="Push and open a pull request"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
+                        if (r?.pull_request) void backend.openExternal(r.pull_request);
+                      }, "Pushed the branch")
+                    }
+                  >
+                    <GitPullRequest />
+                  </Button>
+                </>
+              )}
+              {task.pull_request && (
+                <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
+                  <GitPullRequest />
+                  Pull request
+                </Button>
+              )}
+              {task.kind === "change" && task.branch && !running && (
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Push and open a pull request"
-                  title="Push and open a pull request"
+                  aria-label="Fork"
+                  onClick={() => setFork({ repo, parent: task.id })}
+                  title="Start a new task from this change, in a worktree of its own"
+                >
+                  <GitFork />
+                </Button>
+              )}
+              {checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Browse its worktree"
+                  onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                  title="The files of the task's worktree"
+                >
+                  <BookOpen />
+                </Button>
+              )}
+              {checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Open in Terminal"
+                  title="Open its worktree in Terminal"
+                  onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+                >
+                  <TerminalSquare />
+                </Button>
+              )}
+              {!running && checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Discard"
+                  title="Discard the change and its worktree"
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
-                      const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                      if (r?.pull_request) void backend.openExternal(r.pull_request);
-                    }, "Pushed the branch")
+                      if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
+                      else await call(repo, "DELETE", `${base}/worktree`);
+                      if (task.status === "needs_review") go({ kind: "start", repo });
+                    }, "Discarded the worktree")
                   }
                 >
-                  <GitPullRequest />
+                  <Trash2 />
                 </Button>
-              </>
-            )}
-            {task.pull_request && (
-              <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
-                <GitPullRequest />
-                Pull request
-              </Button>
-            )}
-            {task.kind === "change" && task.branch && !running && (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Fork"
-                onClick={() => setFork({ repo, parent: task.id })}
-                title="Start a new task from this change, in a worktree of its own"
-              >
-                <GitFork />
-              </Button>
-            )}
-            {checkout && (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Browse its worktree"
-                onClick={() => go({ kind: "page", repo, page: "", checkout })}
-                title="The files of the task's worktree"
-              >
-                <BookOpen />
-              </Button>
-            )}
-            {checkout && (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Open in Terminal"
-                title="Open its worktree in Terminal"
-                onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
-              >
-                <TerminalSquare />
-              </Button>
-            )}
-            {!running && checkout && (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Discard"
-                title="Discard the change and its worktree"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
-                    else await call(repo, "DELETE", `${base}/worktree`);
-                    if (task.status === "needs_review") go({ kind: "start", repo });
-                  }, "Discarded the worktree")
-                }
-              >
-                <Trash2 />
-              </Button>
-            )}
-          </div>
+              )}
+            </div>,
+            tools,
+          )}
+        <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>

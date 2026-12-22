@@ -11,7 +11,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { ModelPick } from "./ModelPick";
-import { WhereBar } from "./WhereBar";
+import { AgentPick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
 
 /** The `@word` being typed just before the cursor, if any. */
@@ -195,16 +195,6 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
 
   return (
     <div className="nt-form">
-      <WhereBar
-        repo={here}
-        fork={!!fork}
-        onRepo={(path) => {
-          // The words go along to the repository they turn out to be about.
-          if (text) unsent.set(path, text);
-          unsent.delete(here);
-          go({ kind: "start", repo: path });
-        }}
-      />
       <div className="nt-box">
         <Textarea
           ref={box}
@@ -293,8 +283,23 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
           </ul>
         )}
       </div>
+      {crew && text.trim() && (
+        <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
+      )}
       <div className="composer-row">
+        {!fork && (
+          <WhereBar
+            repo={here}
+            onRepo={(path) => {
+              // The words go along to the repository they turn out to be about.
+              if (text) unsent.set(path, text);
+              unsent.delete(here);
+              go({ kind: "start", repo: path });
+            }}
+          />
+        )}
         <span className="composer-hint">
+          <AgentPick />
           <ModelPick agent={taskAgent} change={!crew} />
           {!fork && (
             <button
@@ -333,9 +338,6 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
           <ArrowUp />
         </button>
       </div>
-      {crew && text.trim() && (
-        <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
-      )}
     </div>
   );
 }

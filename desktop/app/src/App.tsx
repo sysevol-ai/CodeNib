@@ -9,7 +9,7 @@ import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { CrewView } from "@/components/app/CrewView";
-import { TaskLine, TaskView } from "@/components/app/TaskPane";
+import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
 import { taskTitle } from "@/lib/model";
 import { CommandPalette } from "@/components/app/CommandPalette";
@@ -203,6 +203,7 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
   const entry = repos.find((r) => r.path === repo);
   const notes = data[repo]?.notes;
   const shown = notes?.tasks.find((t) => t.id === task);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   // Its name is known from last time while the service starts.
   const title = shown
     ? taskTitle(shown, notes?.annotations ?? [])
@@ -213,7 +214,7 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
     if (needsStart) open(repo);
   }, [needsStart, open, repo]);
   if (!entry) return <Welcome />;
-  const bar = <Toolbar parts={[entry.name, title]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />;
+  const bar = <Toolbar parts={[entry.name, title]} tools={setTools} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />;
   if (entry.status !== "ready" || !notes)
     return (
       <>
@@ -225,9 +226,13 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
     <>
       {bar}
       {shown?.crew && shown.crew === shown.id ? (
-        <CrewView key={task} repo={repo} lead={shown} />
+        <TaskTools.Provider value={tools}>
+          <CrewView key={task} repo={repo} lead={shown} />
+        </TaskTools.Provider>
       ) : (
-        <TaskView key={task} repo={repo} taskId={task} />
+        <TaskTools.Provider value={tools}>
+          <TaskView key={task} repo={repo} taskId={task} />
+        </TaskTools.Provider>
       )}
     </>
   );

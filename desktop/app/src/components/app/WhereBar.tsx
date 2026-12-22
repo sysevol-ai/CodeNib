@@ -1,4 +1,4 @@
-import { Bot, Check, ChevronDown, FolderGit2, GitBranch, Laptop, Server, SquareTerminal } from "lucide-react";
+import { Bot, Check, ChevronDown, Laptop, Server, SquareTerminal } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -60,11 +60,31 @@ function Choice({ on, label, detail, onPick, disabled }: { on: boolean; label: s
 
 const pythonName = (p: Python) => (p.version ? `${p.name} · ${p.version}` : p.name);
 
+/** The agent that does a new task. */
+export function AgentPick() {
+  const { agents, taskAgent, setTaskAgent } = useStore();
+  return (
+    <Pick icon={<Bot />} label={agentName(taskAgent)} title="The agent that does it">
+      {(["claude-code", "codex"] as WriterId[]).map((id) => {
+        const problem = agentProblem(agents, id);
+        return (
+          <Choice
+            key={id}
+            on={taskAgent === id}
+            label={agentName(id)}
+            detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
+            onPick={() => setTaskAgent(id)}
+          />
+        );
+      })}
+    </Pick>
+  );
+}
+
 /** Where a task will run, said before it starts and changed in place: the
- *  machine and repository, the branch it starts from, the Python it finds and
- *  the agent that does it. A fork's place is settled, so it shows the agent. */
-export function WhereBar({ repo, fork = false, onRepo }: { repo: string; fork?: boolean; onRepo?: (path: string) => void }) {
-  const { repos, data, checkouts, call, agents, taskAgent, setTaskAgent } = useStore();
+ *  machine and repository, the branch it starts from and the Python it finds. */
+export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string) => void }) {
+  const { repos, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" ? repoPath(data[repo], "/environment") : null;
   const [env, setEnv] = useState<Environment | null>(null);
@@ -92,8 +112,17 @@ export function WhereBar({ repo, fork = false, onRepo }: { repo: string; fork?: 
   const using = env?.pythons.find((p) => p.id === env.python);
   return (
     <div className="where-bar" role="group" aria-label="Where it runs">
-      {!fork && here && (
-        <Pick icon={here.alias ? <Server /> : <Laptop />} label={here.alias ?? "This Mac"} title="The machine and repository the task runs in">
+      {here && (
+        <Pick
+          icon={here.alias ? <Server /> : <Laptop />}
+          label={
+            <>
+              {here.name.split("/").pop()}
+              {branch && <span className="wb-branch"> / {branch}</span>}
+            </>
+          }
+          title={`Runs on ${here.alias ?? "this Mac"}: a change gets a new worktree that starts from ${branch || "here"}, with your uncommitted edits. Your own files stay as they are.`}
+        >
           {hosts.map((host, i) => (
             <div key={host}>
               {i > 0 && <DropdownMenuSeparator />}
@@ -101,25 +130,13 @@ export function WhereBar({ repo, fork = false, onRepo }: { repo: string; fork?: 
               {repos
                 .filter((r) => r.host === host)
                 .map((r) => (
-                  <Choice key={r.path} on={r.path === repo} label={r.name} onPick={() => r.path !== repo && onRepo?.(r.path)} />
+                  <Choice key={r.path} on={r.path === repo} label={r.name} onPick={() => r.path !== repo && onRepo(r.path)} />
                 ))}
             </div>
           ))}
         </Pick>
       )}
-      {!fork && here && (
-        <span className="wb-fact" title="A change runs in a new worktree that starts from here, with your uncommitted edits. Your own files stay as they are.">
-          <FolderGit2 />
-          <span className="wb-label">{here.name}</span>
-          {branch && (
-            <>
-              <GitBranch />
-              <span className="wb-label">{branch}</span>
-            </>
-          )}
-        </span>
-      )}
-      {!fork && env && env.pythons.length > 0 && (
+      {env && env.pythons.length > 0 && (
         <Pick
           icon={<SquareTerminal />}
           label={using ? pythonName(using) : "Environment"}
@@ -134,20 +151,6 @@ export function WhereBar({ repo, fork = false, onRepo }: { repo: string; fork?: 
           <p className="wb-note">{env.proxy ? `Proxy from ${env.proxy}` : "No proxy set"}</p>
         </Pick>
       )}
-      <Pick icon={<Bot />} label={agentName(taskAgent)} title="The agent that does it">
-        {(["claude-code", "codex"] as WriterId[]).map((id) => {
-          const problem = agentProblem(agents, id);
-          return (
-            <Choice
-              key={id}
-              on={taskAgent === id}
-              label={agentName(id)}
-              detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
-              onPick={() => setTaskAgent(id)}
-            />
-          );
-        })}
-      </Pick>
     </div>
   );
 }

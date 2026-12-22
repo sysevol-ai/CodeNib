@@ -55,8 +55,8 @@
 }
 
 .app-sidebar :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
-  background: #2c2d34;
-  box-shadow: 0 0 0 100vmax #2c2d34;
+  background: #222427;
+  box-shadow: 0 0 0 100vmax #222427;
   clip-path: inset(0 -100vmax);
   font-weight: 400;
 }
@@ -130,7 +130,7 @@
 .toolbar,
 .window-main > .toolbar {
   height: 36px;
-  background: #1d1e23;
+  background: #151719;
   border-bottom-color: var(--line-soft);
 }
 
@@ -572,7 +572,7 @@ code.md-file {
 }
 
 .palette [cmdk-item][data-selected="true"] {
-  background: #2c2d34;
+  background: #222427;
 }
 
 .rail-group h3,
@@ -595,4 +595,199 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .app-sidebar .sb-fold-btn {
   margin-left: -1px;
+}
+
+/* ---------- a new task: an empty page ---------- */
+.start {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.start .start-in,
+.start .start-in:not(:has(.start-tasks, .start-opening)) {
+  display: block;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  padding: 20px 24px 48px;
+  overflow-y: auto;
+}
+
+.start .nt-form,
+.start .nt-form:focus-within .nt-box,
+.start .nt-form .nt-box {
+  border: 0;
+}
+
+.start .nt-form .nt-box {
+  max-width: 760px;
+  padding: 0;
+}
+
+.start :is(.nt-crew-note, .start-opening) {
+  max-width: 760px;
+  margin-left: 24px;
+}
+
+/* Where and how it runs, in the bar every page of the app ends in. */
+.start .composer-row {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  margin: 0;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--sheet);
+}
+
+.start .where-bar {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin: 0;
+}
+
+.start .composer-hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.composer-hint .wb-pick {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.composer-hint .wb-pick svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.wb-branch {
+  color: var(--muted-ink);
+}
+
+/* A narrow window keeps the choices and drops the words that repeat. */
+@container start (max-width: 760px) {
+  .start .wb-chev,
+  .start .crew-pick:not([aria-pressed="true"]) {
+    font-size: 0;
+  }
+
+  .start .wb-chev {
+    display: none;
+  }
+
+  .start .wb-label {
+    max-width: 120px;
+  }
+}
+
+.start {
+  container: start / inline-size;
+}
+
+/* ---------- a task's actions, in the title bar ---------- */
+.toolbar-own .tv-actions {
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.toolbar-own .tv-actions [data-slot="button"] {
+  margin: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+
+.toolbar-own .tv-actions [data-slot="button"]:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* The next step, in the nib's blue. */
+.toolbar-own .tv-actions [data-slot="button"][data-variant="default"] {
+  color: var(--nib);
+}
+
+.toolbar-own .tv-actions [data-armed="yes"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* A long name fades out; how old it is shows on asking. */
+.sb-task-name {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.sb-task:not(:hover, :focus-visible) .sb-task-age {
+  display: none;
+}
+
+.start .composer-row .ag-send {
+  margin-left: 4px;
+}
+
+.tv-sum {
+  flex: none;
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-sum .is-add {
+  color: var(--add-fg);
+}
+
+.tv-sum .is-del {
+  color: var(--del-fg);
+}
+
+@container start (max-width: 760px) {
+  .start .composer-hint,
+  .start .composer-row {
+    gap: 0;
+  }
+
+  .start .wb-pick {
+    padding: 0 6px;
+  }
+
+  .start .nt-form .model-pick {
+    padding: 0 14px 0 6px;
+    background-position: right 2px center;
+  }
+
+  .start .wb-label {
+    max-width: 150px;
+  }
+}
+
+/* "New task" under an empty repository is a row like the others. */
+.sb-note > .sb-link:only-child {
+  gap: 8px;
+  height: 28px;
+  margin: 0;
+  font-weight: 400;
+  color: var(--ink-2);
+  text-decoration: none;
+  border-bottom: 0;
+}
+
+.sb-note > .sb-link:only-child:hover {
+  color: var(--ink);
 }

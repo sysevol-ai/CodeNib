@@ -261,7 +261,7 @@ print(json.dumps([
     {"name": "14-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000,
      "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.rt-file')"},
     # The start page says where a task will run, before it does.
-    {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=2", "timeout": 20000, "settle": 200,
+    {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 20000, "settle": 200,
      "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
