@@ -74,7 +74,9 @@ from ..annotations.runner import (
     route_change,
     run_task,
     start_follow_up,
+    steer_task,
     stop_task,
+    take_back,
 )
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
@@ -1183,6 +1185,46 @@ async def send_task_message(
         return await asyncio.to_thread(begin)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class SteerIn(BaseModel):
+    id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/steer")
+async def steer_task_run(
+    repo_id: str, task_id: str, body: SteerIn, request: Request
+) -> dict:
+    """Say something to the agent while it works; ``status`` as in
+    ``runner.steer_task``. The sender chooses ``id``, so asking twice is safe."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        return {"status": "later"}
+    try:
+        status = await asyncio.to_thread(
+            steer_task, space.repo, task_id, body.id, body.text, space.state
+        )
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"status": status}
+
+
+@router.delete("/api/repos/{repo_id}/tasks/{task_id}/steer/{message_id}")
+async def take_back_message(
+    repo_id: str, task_id: str, message_id: str, request: Request
+) -> dict:
+    """Take back a message the agent has not heard yet."""
+
+    space = await _space(request, repo_id)
+    try:
+        taken = await asyncio.to_thread(
+            take_back, space.repo, task_id, message_id, space.state
+        )
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"taken": taken}
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/stop")

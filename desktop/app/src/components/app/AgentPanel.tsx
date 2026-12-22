@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
-import { draftOf, keepDraft, sendLater, sendNow, takeBack, useWaiting } from "@/lib/followUp";
+import { draftOf, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, workingHint } from "@/lib/followUp";
 import {
   agentName,
   fileThreadRoots,
@@ -188,10 +188,13 @@ export function AgentPanel({ repo }: { repo: string }) {
       setBusy(false);
     }
   };
-  const takeWaiting = () => setText((t) => [task ? takeBack(repo, task.id) : "", t].filter(Boolean).join("\n\n"));
+  const takeWaiting = async () => {
+    const back = task ? await takeBack(call, d, repo, task.id) : "";
+    if (back) setText((t) => [back, t].filter(Boolean).join("\n\n"));
+  };
   const stop = () => {
-    if (waiting) takeWaiting();
     if (base) void call(repo, "POST", `${base}/stop`).catch((e) => toast.error(message(e)));
+    if (waiting) void takeWaiting();
   };
 
   // A path the agent names opens that file, at the lines it names.
@@ -309,7 +312,7 @@ export function AgentPanel({ repo }: { repo: string }) {
           !ready
             ? "Starting CodeNib…"
             : running
-              ? `${agentName(task?.agent)} is working; what you send now goes when it is done`
+              ? workingHint(task, agentName(task?.agent))
               : task && planWaits(task)
                 ? "Go ahead, or say what to change in the plan"
                 : task
@@ -317,6 +320,7 @@ export function AgentPanel({ repo }: { repo: string }) {
                   : "Ask, or say what to change · @ for files, / for commands"
         }
         running={running}
+        hears={hearsAtOnce(task)}
         onSend={() => submit()}
         onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
         onStop={task?.kind === "change" ? stop : undefined}

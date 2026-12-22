@@ -33,7 +33,6 @@ patch. Merging, pushing and follow-ups need the Wiki on the person's machine.
 from __future__ import annotations
 
 import inspect
-import json
 import logging
 import os
 import re
@@ -46,11 +45,20 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import context
-from .agents import NEW_SESSION, STOPPED, Agent, AgentRun, add_usage, stop_agent
+from .agents import (
+    NEW_SESSION,
+    STOPPED,
+    Agent,
+    AgentRun,
+    add_usage,
+    answer_of,
+    stop_agent,
+)
 from .checks import run_checks, test_hint
 from .commands import is_command
 from .events import EVENTS_FILE, PLAN_PREFIX, EventLog, OnEvent, relativize
 from .hunks import all_hunks, parse_patch, patch_for
+from .live_input import talk_in
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
@@ -586,6 +594,25 @@ def _match_results(
     return matched
 
 
+def _match_all(
+    run: AgentRun, inputs: Sequence[Annotation]
+) -> Dict[str, Dict[str, Any]]:
+    """The results of a run by annotation id. What it answered before a last
+    message came in stays part of the answer."""
+
+    found: Dict[str, Dict[str, Any]] = {}
+    for structured in (*run.earlier, run.structured):
+        for key, item in _match_results(structured, inputs).items():
+            was = found.get(key)
+            if was is None or was["answer"] == item["answer"]:
+                found[key] = item
+                continue
+            files = [*(was.get("files") or []), *(item.get("files") or [])]
+            answer = f"{was['answer']}\n\n{item['answer']}"
+            found[key] = {**item, "answer": answer, "files": files}
+    return found
+
+
 def _existing_files(root: Path, files: Any) -> List[Dict[str, Any]]:
     kept = []
     for item in files if isinstance(files, list) else []:
@@ -827,6 +854,10 @@ def _is_plan(event: Dict[str, Any]) -> bool:
     )
 
 
+#: Ids kept of messages an agent heard while it worked.
+MAX_HEARD = 100
+
+
 class _Emitter:
     """Appends each event to the log and keeps ``progress`` on the latest one.
 
@@ -859,6 +890,11 @@ class _Emitter:
             diff=event.get("diff"),
             exit=event.get("exit"),
         )
+        if event.get("kind") == "you" and event.get("call"):
+            heard = self.tasks.get(self.task_id).heard
+            self.tasks.update(
+                self.task_id, heard=[*heard, str(event["call"])][-MAX_HEARD:]
+            )
 
     def drop(self, text: str) -> None:
         """Forget the held words if they are these: not meant for the person."""
@@ -917,28 +953,14 @@ def _say_given(emit: Optional[_Emitter], given: context.Given) -> None:
         log.exception("could not record a request's context")
 
 
-def _is_json_object(text: str) -> bool:
-    try:
-        return isinstance(json.loads(text), dict)
-    except ValueError:
-        return False
-
-
 def _record_end(emit: Optional[_Emitter], run: AgentRun) -> None:
     """A ``result`` event with the answer, and an ``error`` one if it failed."""
 
     if emit is None:
         return
-    answers = [
-        str(item.get("answer")).strip()
-        for item in (run.structured or {}).get("results") or []
-        if isinstance(item, dict) and str(item.get("answer") or "").strip()
-    ]
-    text = "\n\n".join(answers) if answers else run.text.strip()
-    if not answers and _is_json_object(text):
-        text = ""  # a structured result with nothing in it
+    text = answer_of(run)
     try:
-        if text and not (run.error and not answers):
+        if text and not (run.error and text == run.text.strip()):
             emit({"kind": "result", "text": text})
         if run.error:
             emit({"kind": "error", "text": run.error})
@@ -1095,7 +1117,7 @@ def run_task(
             _record_end(emit, run)
             usage = add_usage(usage, run.usage)
             last_error = run.error
-            results.update(_match_results(run.structured, pending))
+            results.update(_match_all(run, pending))
             if (
                 command
                 and not run.error
@@ -1677,6 +1699,54 @@ def follow_up(
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
+
+
+def steer_task(
+    repo: Path,
+    task_id: str,
+    ident: str,
+    text: str,
+    state: Optional[Path] = None,
+) -> str:
+    """Say something to the agent of a change while it works.
+
+    ``sent``: it hears it at its next step, and ``ident`` is then in the
+    task's ``heard``. ``soon``: nobody listens just now (it is starting, or
+    its tests run). ``later``: this waits until the agent is done.
+    """
+
+    task = TaskStore(repo, state).get(task_id)
+    if ident in task.heard:
+        return "sent"
+    if (
+        task.kind != "change"
+        or task.agent != "claude-code"
+        or task.planning
+        or task.status not in ("queued", "running")
+        or not text.strip()
+        or is_command(text)
+    ):
+        return "later"
+    worktree = own_worktree(repo, task)
+    talk = talk_in(worktree) if worktree is not None else None
+    if worktree is None or talk is None:
+        return "soon"
+    given = context.for_message(repo, worktree, text)
+    prompt = f"{text.strip()}\n\n{given.text}" if given.text else text.strip()
+    return "sent" if talk.say(ident, text.strip(), prompt, given.said) else "soon"
+
+
+def take_back(
+    repo: Path, task_id: str, ident: str, state: Optional[Path] = None
+) -> bool:
+    """Whether a message sent with ``steer_task`` will not be heard."""
+
+    tasks = TaskStore(repo, state)
+    worktree = own_worktree(repo, tasks.get(task_id))
+    talk = talk_in(worktree) if worktree is not None else None
+    if talk is not None and not talk.take_back(ident):
+        return False
+    return ident not in tasks.get(task_id).heard
 
 
 def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:

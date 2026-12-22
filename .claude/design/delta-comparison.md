@@ -16,7 +16,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Area | Delta | CodeNib today | Gap |
 |---|---|---|---|
 | Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
-| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Waits for the whole turn, then goes by itself; ⌥⌘↩ interrupts and sends | Open, see below |
+| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code: heard at its next step, can be taken back until then; ⌥⌘↩ interrupts and sends. Codex waits for the whole turn | Closed for Claude Code; Codex and ⌘↩ open, see below |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
@@ -181,16 +181,22 @@ Items 70-73 were checked in Chromium on Linux with a stand-in agent, and the
 reconnecting with Claude Code 2.1.355 against a local server that cuts its
 replies. They have not been seen in the Mac app or beside Delta yet.
 
-Why a message waits for the whole turn: Claude Code and Codex run here as
-one-shot commands that read their input once. Delta talks to a live session,
-so its agent hears the message between two steps. Claude Code can keep reading
-messages while it works (`--input-format stream-json`); a task that keeps that
-input open would close this gap.
+74. A message sent while Claude Code works on a change reaches it at its next
+    step (`codenib/annotations/live_input.py`: its stdin stays open, and it
+    prints each message back once it has it). The box says *Read at the next
+    step*, then the words stand in the conversation where they were heard. One
+    that comes as the turn ends is answered in the same run; one not heard
+    because the run was stopped or failed goes back to its sender.
+
+Item 74 was checked with Claude Code 2.1.355 against a local stand-in for its
+API and in Chromium on Linux, not yet in the Mac app or beside Delta. Codex
+runs as a one-shot command that reads its input once, so a message for it
+still waits for the turn, as do slash commands and messages to a turn that
+only plans.
 
 ## Still to do
 
-- Steering: a message should reach the agent at its next step, not after the
-  turn (above). The largest difference in daily use.
+- Steering Codex, which needs a live session with it instead of `codex exec`.
 - ⌘↩ does here what ↩ does; in Delta it sends the message to a new fork.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own, with *Seen*

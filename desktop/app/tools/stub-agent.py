@@ -6,7 +6,8 @@
 
 The service starts it as it starts Claude Code (``CODENIB_CLAUDE_EXECUTABLE``)
 and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
-follow-ups are the product's own; only the thinking is canned. A request that
+follow-ups are the product's own; only the thinking is canned. A message sent
+while it works is printed back at its next step, and named in its answer. A request that
 says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
 """
 
@@ -14,10 +15,19 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
 PAUSE = float(os.environ.get("STUB_AGENT_PAUSE", "0.3"))
+
+EXPLAINED = (
+    "`checkout()` in `shop/checkout.py:6` adds up `price_of()` for each item, then "
+    "passes the total and the code to `discount()` in `shop/pricing.py:11`.\n\n"
+    "- `HALF` halves the total.\n- Any other code leaves it as it is.\n\n"
+    '```python\nif code == "HALF":\n    return total / 2\n```\n\n'
+    "See [the prices](shop/pricing.py#L3)."
+)
 
 
 def main() -> int:
@@ -28,7 +38,29 @@ def main() -> int:
     if "-p" not in argv:
         print("2.0.0 (stub)")
         return 0
-    prompt = sys.stdin.read()
+    inbox = []
+    if "--input-format" in argv:
+        # A turn that listens: one record a line, until the service hangs up.
+        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+
+        def listen():
+            for line in sys.stdin:
+                record = json.loads(line)
+                if record.get("type") != "control_request":
+                    inbox.append(record)
+                    continue
+                ident = record["request"]["message_uuid"]
+                here = [r for r in inbox if r.get("uuid") == ident]
+                for r in here:
+                    inbox.remove(r)
+                said = {"cancelled": bool(here)}
+                answer = {"request_id": record["request_id"], "response": said}
+                emit({"type": "control_response", "response": answer})
+
+        threading.Thread(target=listen, daemon=True).start()
+    else:
+        prompt = sys.stdin.read()
+    heard = []
     # Asked to take its time, a turn is still running when it is interrupted.
     pause = PAUSE * (8 if "slowly" in prompt else 1)
     session = "stub"
@@ -39,8 +71,15 @@ def main() -> int:
     def emit(record):
         print(json.dumps({**record, "session_id": session}), flush=True)
 
+    def hear():
+        while inbox:
+            record = inbox.pop(0)
+            heard.append(record["message"]["content"][0]["text"])
+            emit({**record, "isReplay": True})
+
     def say(*blocks):
         time.sleep(pause)
+        hear()
         emit({"type": "assistant", "message": {"content": list(blocks)}})
 
     def came(ident, content, result, failed=False):
@@ -104,13 +143,13 @@ def main() -> int:
             "passes any code through."
         )
     else:
-        answer = (
-            "`checkout()` in `shop/checkout.py:6` adds up `price_of()` for each item, then "
-            "passes the total and the code to `discount()` in `shop/pricing.py:11`.\n\n"
-            "- `HALF` halves the total.\n- Any other code leaves it as it is.\n\n"
-            '```python\nif code == "HALF":\n    return total / 2\n```\n\n'
-            "See [the prices](shop/pricing.py#L3)."
-        )
+        answer = EXPLAINED
+    time.sleep(pause)
+    hear()
+    if heard:
+        answer += "\n\nAlso heard: " + "; ".join(heard)
+        if answer.startswith("Added") and "?" in heard[-1]:
+            answer += "\n\n" + EXPLAINED
     say(text(answer))
     asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
     emit(

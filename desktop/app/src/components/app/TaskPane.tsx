@@ -29,7 +29,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { backend, message, type WriterId } from "@/lib/backend";
-import { draftOf, followUp, keepDraft, sendLater, sendNow, takeBack, useWaiting } from "@/lib/followUp";
+import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
   STOPPED,
   agentName,
@@ -172,6 +172,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
           const from = shown.current[shown.current.length - 1]?.seq ?? 0;
           shown.current = [...shown.current, ...fresh.filter((e) => e.seq > from)];
           setEvents(shown.current);
+          if (taskId) wereHeard(repo, taskId, fresh.flatMap((e) => (e.kind === "you" && e.call ? [e.call] : [])));
         }
         keepSteps(key, shown.current);
         setReading(false);
@@ -189,7 +190,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     } finally {
       if (generation.current === mine) polling.current = false;
     }
-  }, [base, call, repo, key]);
+  }, [base, call, repo, key, taskId]);
 
   useEffect(() => {
     // Before the poll effect below, so another task starts from its own steps.
@@ -1052,11 +1053,14 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     setText(was.text);
     setQuote(was.quote);
   };
-  const takeWaiting = () => setText((t) => [takeBack(repo, task.id), t].filter(Boolean).join("\n\n"));
+  const takeWaiting = async () => {
+    const back = await takeBack(call, d, repo, task.id);
+    if (back) setText((t) => [back, t].filter(Boolean).join("\n\n"));
+  };
   const stop = () => {
     // What waited was for later; stopping comes first, so it is in the box again.
-    if (waiting) takeWaiting();
     void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+    if (waiting) void takeWaiting();
   };
   // A path in the conversation opens beside it: what the change did to that
   // file, or the file itself at the line named.
@@ -1215,7 +1219,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             box={box}
             placeholder={
               running
-                ? `${agentName(task.agent)} is working; what you send now goes when it is done`
+                ? workingHint(task, agentName(task.agent))
                 : planWaits(task)
                   ? "Go ahead, or say what to change in the plan"
                   : canRun
@@ -1225,6 +1229,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
             canSend={!busy && !(canRun && text.trim() === "!")}
             sendLabel={command ? "Run" : "Send"}
             running={running}
+            hears={hearsAtOnce(task)}
             onSend={() => void send()}
             onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
             onStop={task.status === "running" && task.kind === "change" ? stop : undefined}

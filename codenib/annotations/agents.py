@@ -20,6 +20,9 @@ The agent gets the project's own Python and the person's proxy settings (see
 ``person_env``). When the connection to the model stays down past the agent's
 own retries, its session is resumed after a pause (``RECONNECT_DELAYS``).
 
+A message can reach Claude Code while it works on a change (see
+``live_input``); a slash command, a question and Codex are given one prompt.
+
 A running agent can be stopped (``stop_agent``); what it changed so far stays
 in its worktree, and a follow-up message continues its session.
 
@@ -47,6 +50,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
+from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
 
 log = logging.getLogger(__name__)
@@ -253,6 +257,27 @@ class AgentRun:
     lost: bool = False
     #: The agent called the run an error, yet it gave its whole answer.
     recovered: bool = False
+    #: Structured results before the last one: a message that came as the
+    #: agent finished is answered in a further turn of the same run.
+    earlier: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def answer_of(run: AgentRun) -> str:
+    """What a run answered, in words."""
+
+    answers = [
+        str(item.get("answer")).strip()
+        for item in (run.structured or {}).get("results") or []
+        if isinstance(item, dict) and str(item.get("answer") or "").strip()
+    ]
+    if answers:
+        return "\n\n".join(answers)
+    text = run.text.strip()
+    try:
+        # A structured result with nothing in it says nothing.
+        return "" if isinstance(json.loads(text), dict) else text
+    except ValueError:
+        return text
 
 
 class Agent(Protocol):
@@ -328,20 +353,26 @@ def parse_claude_stream(stdout: str) -> AgentRun:
     per line (a command printing one JSON document) is read as ``json``.
     """
 
-    result = None
+    runs: List[AgentRun] = []
     said: List[str] = []
     for record in parse_lines(stdout.splitlines()):
         if record.get("type") == "result":
-            result = record
+            runs.append(_from_result(record, said))
         elif record.get("type") == "assistant" and not is_api_error(record):
             message = record.get("message")
             content = message.get("content") if isinstance(message, dict) else None
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "text":
                     said.append(str(block.get("text") or "").strip())
-    if result is None:
+    if not runs:
         return parse_claude_output(stdout)
-    return _from_result(result, said)
+    last = runs[-1]
+    for run in runs[:-1]:
+        # Each result counts its own turn, but the cost of all so far.
+        last.usage = add_usage(last.usage, {**run.usage, "cost_usd": 0.0})
+        if run.structured and not run.error:
+            last.earlier.append(run.structured)
+    return last
 
 
 _UNREACHABLE = re.compile(
@@ -435,8 +466,10 @@ def _stream(
     env: Dict[str, str],
     timeout: float,
     on_line: Callable[[str], None],
+    talk: Optional[Talk] = None,
 ) -> Tuple[Optional[int], str, str, str]:
     """Run ``argv`` with ``prompt`` on stdin, handing on each line it prints.
+    With ``talk``, stdin stays open for more messages until that closes it.
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
     installed), ``"timeout"`` (ended after ``timeout`` seconds) or
@@ -476,6 +509,9 @@ def _stream(
 
     def feed() -> None:
         assert process.stdin is not None
+        if talk is not None:
+            talk.open(process.stdin, prompt)
+            return
         try:
             process.stdin.write(prompt)
             process.stdin.close()
@@ -509,6 +545,8 @@ def _stream(
         if process.poll() is None:
             process.kill()
             process.wait()
+        if talk is not None:
+            talk.close()
         for helper in helpers:
             helper.join(timeout=5)
     failure = ""
@@ -578,6 +616,11 @@ class _ProcessAgent:
     #: Whether the command line takes Claude Code's session flags.
     session_flags = True
 
+    def _talks(self, prompt: str, edit: bool, session: Optional[str]) -> bool:
+        """Whether this run takes messages while it works."""
+
+        return False
+
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
     ) -> List[str]:
@@ -608,7 +651,32 @@ class _ProcessAgent:
         """Run to an end; ``session`` as in ``_session_flags``, events to
         ``on_event``. A run that lost its connection goes on after a pause."""
 
+        if not self._talks(prompt, edit, session):
+            return self._run(
+                prompt, None, cwd, system, schema, edit, log_dir, session, on_event
+            )
+        talk = start_talk(cwd)
+        try:
+            return self._run(
+                prompt, talk, cwd, system, schema, edit, log_dir, session, on_event
+            )
+        finally:
+            end_talk(cwd, talk)
+
+    def _run(
+        self,
+        prompt: str,
+        talk: Optional[Talk],
+        cwd: Path,
+        system: str,
+        schema: Optional[Dict[str, Any]],
+        edit: bool,
+        log_dir: Path,
+        session: Optional[str],
+        on_event: Optional[OnEvent],
+    ) -> AgentRun:
         usage: Dict[str, Any] = {}
+        earlier: List[Dict[str, Any]] = []
         for delay in (*RECONNECT_DELAYS, None):
             run = self._run_once(
                 prompt,
@@ -619,9 +687,12 @@ class _ProcessAgent:
                 log_dir=log_dir,
                 session=session,
                 on_event=on_event,
+                talk=talk,
             )
             usage = add_usage(usage, run.usage)
             run.usage = usage
+            earlier += run.earlier
+            run.earlier = earlier
             if not run.lost or delay is None:
                 return run
             if on_event is not None:
@@ -649,6 +720,7 @@ class _ProcessAgent:
         log_dir: Path,
         session: Optional[str],
         on_event: Optional[OnEvent],
+        talk: Optional[Talk] = None,
     ) -> AgentRun:
         attempt = _write_prompt(log_dir, system, prompt)
         flags, session_id = _session_flags(session)
@@ -656,6 +728,8 @@ class _ProcessAgent:
         argv = self._argv(system=system, schema=schema, edit=edit)
         if self.session_flags:
             argv += flags
+        if talk is not None:
+            argv += ["--input-format", "stream-json", "--replay-user-messages"]
         env = agent_env(cwd)
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         if edit:
@@ -678,7 +752,12 @@ class _ProcessAgent:
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
                 seen[0] = True
-                for event in stream(record):
+                events = stream(record)
+                if talk is not None:
+                    ends = record.get("type") == "result"
+                    answer = answer_of(_from_result(record)) if ends else ""
+                    events += talk.follow(record, answer)
+                for event in events:
                     if on_event is not None:
                         on_event(event)
 
@@ -689,6 +768,7 @@ class _ProcessAgent:
             env=env,
             timeout=timeout,
             on_line=on_line,
+            talk=talk,
         )
         if failure == "missing":
             return AgentRun(None, error=f"{argv[0]} is not installed")
@@ -745,6 +825,13 @@ class ClaudeCode(_ProcessAgent):
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
         self.change_timeout = change_timeout
+
+    def _talks(self, prompt: str, edit: bool, session: Optional[str]) -> bool:
+        # A change on the person's own machine. A turn that only plans, and a
+        # slash command, are answered before anything else is said.
+        from .commands import is_command
+
+        return edit and session is not None and not self.plan and not is_command(prompt)
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool

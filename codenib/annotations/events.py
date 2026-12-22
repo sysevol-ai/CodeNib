@@ -21,7 +21,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   to-do list (``text`` is the whole list as a Markdown checklist);
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
-- ``you``: the person sent this follow-up message (``text``);
+- ``you``: the person sent this message (``text``); with a ``call``, the id
+  of a message the agent heard while it worked;
 - ``wait``: the connection to the model dropped or was refused, and the agent
   is trying again (``text`` says so);
 - ``given``: what CodeNib sent the agent along with the request (``text``).

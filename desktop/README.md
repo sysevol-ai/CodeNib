@@ -134,9 +134,10 @@ What you open from a conversation appears on its right. A path the agent names
 and **Open the file** to edit it in the task's own worktree. The conversation
 keeps its place next to the sidebar; closing the file goes back to it.
 
-Write again at any time. While the agent works, the message waits and is sent
-when it is done, even if you are reading something else by then; **Send now**
-(⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
+Write again at any time. Claude Code reads a message sent while it works at its
+next step, and until then you can take it back; Codex, a slash command and an
+agent still planning get it when the turn is done, even if you are reading
+something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/` runs one of the
 agent's commands and, in a change, `!` runs a shell command in its worktree.
 
 | Keys | |

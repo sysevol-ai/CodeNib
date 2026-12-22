@@ -81,6 +81,8 @@ class Task:
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: Ids of the messages its agent heard while it worked, newest last.
+    heard: List[str] = field(default_factory=list)
 
     @property
     def planning(self) -> bool:

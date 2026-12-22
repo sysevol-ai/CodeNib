@@ -23,6 +23,7 @@ export function Composer({
   canSend = true,
   sendLabel = "Send",
   running,
+  hears,
   onSend,
   onSendNow,
   onStop,
@@ -47,6 +48,8 @@ export function Composer({
   canSend?: boolean;
   sendLabel?: string;
   running: boolean;
+  /** What is sent now reaches the working agent at its next step. */
+  hears?: boolean;
   onSend: () => void;
   /** Stops the agent to hear what is in the box, or what already waits. */
   onSendNow?: () => void;
@@ -104,7 +107,7 @@ export function Composer({
       {waiting && (
         <div className="ag-waiting" data-failed={waiting.failed ? "yes" : undefined}>
           <span title={waiting.text}>
-            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : "Next"}: {waiting.text}
+            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : waiting.sent ? "Read at the next step" : "Next"}: {waiting.text}
           </span>
           {running && onSendNow && !waiting.now && !waiting.failed && (
             <button type="button" className="ag-now" title="Stop the agent and send this now (⌥⌘↩)" onClick={onSendNow}>
@@ -157,7 +160,7 @@ export function Composer({
             type="submit"
             className={cn("ag-send", text.trim() && "is-on")}
             aria-label={sendLabel}
-            title={running ? (onSendNow ? "Send when it is done (↩), or stop it and send now (⌥⌘↩)" : "Send when it is done (↩)") : `${sendLabel} (↩)`}
+            title={running ? `${hears ? "Send, to read at its next step" : "Send when it is done"} (↩)${onSendNow ? ", or stop it and send now (⌥⌘↩)" : ""}` : `${sendLabel} (↩)`}
             disabled={!text.trim() || !canSend || disabled}
           >
             <ArrowUp />

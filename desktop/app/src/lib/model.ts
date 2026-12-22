@@ -196,6 +196,8 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** Ids of the messages its agent heard while it worked. */
+  heard?: string[];
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */

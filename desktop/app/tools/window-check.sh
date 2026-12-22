@@ -304,6 +304,17 @@ print(json.dumps([
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tp-say[data-kind=stopped]')"
                " && !document.querySelector('.tv-events').textContent.includes('Added AUTUMN')"},
     {"name": "14t-heard", "wait": "text=Added WINTER", "timeout": 60000, "settle": 500},
+    # What is sent while it works is heard at its next step, not at the end.
+    {"name": "14t1-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
+    {"name": "14t2-slow", "click": ".tv-box textarea", "type": "What does checkout do? Take it slowly", "settle": 100},
+    {"name": "14t3-works", "press": "Enter", "wait": ".tv-box .ag-send[aria-label=Stop]", "timeout": 60000, "settle": 500,
+     "expect": "/reads what you send at its next step/.test(document.querySelector('.tv-box textarea').placeholder)"},
+    {"name": "14t4-aside", "click": ".tv-box textarea", "type": "Mention the tests too", "settle": 100},
+    {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
+    {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
+     "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
+    {"name": "14t7-answered", "wait": "text=Also heard: Mention the tests too", "timeout": 60000, "settle": 1500,
+     "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # A dropped connection is said while it lasts, then only in passing.
     {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
     {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,

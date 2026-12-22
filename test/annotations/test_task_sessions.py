@@ -38,7 +38,10 @@ FAKE_CLAUDE = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+    if "--input-format" in argv:  # a live turn: stdin stays open
+        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    else:
+        prompt = sys.stdin.read()
     log = Path(os.environ["FAKE_CLAUDE_LOG"])
     calls = json.loads(log.read_text()) if log.exists() else []
     calls.append({"argv": argv, "cwd": os.getcwd(), "prompt": prompt})

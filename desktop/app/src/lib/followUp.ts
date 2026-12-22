@@ -59,12 +59,24 @@ export function keepDraft(task: string, draft: Partial<Draft>) {
   else drafts.delete(task);
 }
 
-/** Words written while the agent worked. `now`: the agent is being stopped to
- *  hear them. `failed`: they could not be sent, and wait for the person. */
+/** One message written while the agent worked. The service tells when the agent
+ *  heard it by its id. `sent`: it is with the agent, which hears it at its next
+ *  step; `sending`: on its way there; `later`: it goes once the agent is done. */
+interface Part {
+  id: string;
+  text: string;
+  state: "new" | "sending" | "sent" | "later";
+}
+
+/** Words written while the agent worked, not heard yet. `now`: the agent is
+ *  being stopped to hear them. `failed`: they could not be sent, and wait for
+ *  the person. `sent`: the agent has them, and hears them at its next step. */
 export interface Waiting {
   repo: string;
   task: string;
+  parts: Part[];
   text: string;
+  sent: boolean;
   now?: boolean;
   failed?: boolean;
 }
@@ -88,45 +100,122 @@ function useAllWaiting(): Waiting[] {
 }
 
 const is = (w: Waiting, repo: string, task: string) => w.repo === repo && w.task === task;
+const waitingFor = (repo: string, task: string) => waiting.find((w) => is(w, repo, task));
+
+const wordsOf = (parts: Part[]) => parts.map((p) => p.text).join("\n\n");
+
+/** Change what waits for a task; with no part left, nothing does. */
+function change(repo: string, task: string, to: (w: Waiting) => Partial<Waiting>) {
+  set(
+    waiting.flatMap((w) => {
+      if (!is(w, repo, task)) return [w];
+      const next = { ...w, ...to(w) };
+      if (!next.parts.length) return [];
+      return [{ ...next, text: wordsOf(next.parts), sent: next.parts.every((p) => p.state === "sent") }];
+    }),
+  );
+}
+
+const setPart = (repo: string, task: string, id: string, state: Part["state"]) =>
+  change(repo, task, (w) => ({ parts: w.parts.map((p) => (p.id === id ? { ...p, state } : p)) }));
 
 /** What waits for a task's agent, if anything. */
 export function useWaiting(repo: string, task: string | undefined): Waiting | undefined {
   return useAllWaiting().find((w) => !!task && is(w, repo, task));
 }
 
-/** Send this once the agent is done, after what already waits. */
+/** Say this to a working agent: at its next step where it can listen, else
+ *  once it is done; after what already waits. */
 export function sendLater(repo: string, task: string, text: string) {
-  const was = waiting.find((w) => is(w, repo, task));
-  set([...waiting.filter((w) => w !== was), { repo, task, text: was ? `${was.text}\n\n${text}` : text }]);
+  const part: Part = { id: crypto.randomUUID(), text, state: "new" };
+  if (!waitingFor(repo, task)) set([...waiting, { repo, task, parts: [], text: "", sent: false }]);
+  change(repo, task, (w) => ({ parts: [...w.parts, part] }));
+}
+
+/** The agent heard these: they are part of the conversation now. */
+export function wereHeard(repo: string, task: string, ids: string[]) {
+  if (waitingFor(repo, task)?.parts.some((p) => ids.includes(p.id)))
+    change(repo, task, (w) => ({ parts: w.parts.filter((p) => !ids.includes(p.id)) }));
 }
 
 /** Don't wait for the agent to finish: stop it, and what waits goes next. A
  *  task that has not started yet has nothing to stop, and hears it first. */
 export async function sendNow(call: Call, d: RepoData | undefined, repo: string, task: string) {
-  set(waiting.map((w) => (is(w, repo, task) ? { ...w, now: true } : w)));
+  change(repo, task, () => ({ now: true }));
   const path = repoPath(d, `/tasks/${task}/stop`);
   if (path) await call(repo, "POST", path);
 }
 
-/** Take back what waits, to edit it. */
-export function takeBack(repo: string, task: string): string {
-  const was = waiting.find((w) => is(w, repo, task));
-  if (was) set(waiting.filter((w) => w !== was));
-  return was?.text ?? "";
+/** Take back what waits, to edit it: the words the agent will not hear. */
+export async function takeBack(call: Call, d: RepoData | undefined, repo: string, task: string): Promise<string> {
+  const was = waitingFor(repo, task);
+  if (!was) return "";
+  set(waiting.filter((w) => w !== was));
+  const kept = await Promise.all(
+    was.parts.map(async (p) => {
+      if (p.state === "new" || p.state === "later") return p;
+      const path = repoPath(d, `/tasks/${task}/steer/${p.id}`);
+      try {
+        const { taken } = await call<{ taken: boolean }>(repo, "DELETE", path!);
+        return taken ? p : undefined;
+      } catch {
+        return p; // Better said twice than lost.
+      }
+    }),
+  );
+  if (kept.includes(undefined)) toast.info("The agent has already read it");
+  return wordsOf(kept.filter((p) => p !== undefined));
 }
+
+/** Whether a task's agent hears messages while it works. */
+export const hearsAtOnce = (task: Task | undefined): boolean =>
+  task?.kind === "change" && (task.agent ?? "claude-code") === "claude-code" && !(task.mode === "plan" && !task.approved);
+
+/** What the box says while a task's agent works. */
+export const workingHint = (task: Task | undefined, agent: string): string =>
+  hearsAtOnce(task)
+    ? `${agent} is working; it reads what you send at its next step`
+    : `${agent} is working; what you send now goes when it is done`;
 
 const busy = (t: Task) => t.status === "queued" || t.status === "running";
 
 /** The task a waiting message can go to now: its agent is at rest. */
 function rested(w: Waiting, notes: NotesState | undefined): Task | undefined {
   const task = notes?.tasks.find((t) => t.id === w.task);
-  return !task || w.failed || busy(task) ? undefined : task;
+  const unsure = w.parts.some((p) => p.state === "sending");
+  return !task || w.failed || unsure || busy(task) ? undefined : task;
 }
 
 /** The turn it waited for did not end well: the person stopped it, not to
  *  hear this, or it failed. What was to follow may no longer make sense, so
  *  it is theirs again instead of starting the agent once more. */
 const isMoot = (w: Waiting, task: Task) => (task.error === STOPPED ? !w.now : task.status === "failed");
+
+/** How soon to try an agent again that was not listening yet. */
+const LISTENS_MS = 1500;
+
+/** The next message to hand a working agent; one at a time keeps their order. */
+function nextToSay(w: Waiting): Part | undefined {
+  if (w.now || w.failed) return undefined;
+  const first = w.parts.find((p) => p.state !== "sent");
+  return first?.state === "new" ? first : undefined;
+}
+
+/** Hand one message to an agent at work. */
+async function steer(call: Call, d: RepoData | undefined, w: Waiting, part: Part) {
+  const path = repoPath(d, `/tasks/${w.task}/steer`);
+  if (!path) return;
+  setPart(w.repo, w.task, part.id, "sending");
+  let status = "later";
+  try {
+    status = (await call<{ status: string }>(w.repo, "POST", path, { id: part.id, text: part.text })).status;
+  } catch (e) {
+    // An older CodeNib cannot; anything else is a lost connection.
+    if (!/HTTP 40[45]/.test(message(e))) status = "soon";
+  }
+  if (status === "soon") await new Promise((r) => window.setTimeout(r, LISTENS_MS));
+  setPart(w.repo, w.task, part.id, status === "sent" ? "sent" : status === "soon" ? "new" : "later");
+}
 
 /** Sends what waits, whatever the window shows. Rendered once. */
 export function WaitingMessages() {
@@ -137,11 +226,21 @@ export function WaitingMessages() {
   useEffect(() => {
     for (const w of all) {
       const d = data[w.repo];
+      const known = d?.notes?.tasks.find((t) => t.id === w.task);
+      if (known?.heard && w.parts.some((p) => known.heard!.includes(p.id))) {
+        wereHeard(w.repo, w.task, known.heard);
+        return; // What is left is looked at anew.
+      }
+      const part = known && busy(known) ? nextToSay(w) : undefined;
+      if (part) {
+        void steer(call, d, w, part);
+        return;
+      }
       const task = rested(w, d?.notes);
       if (!task) continue;
       if (isMoot(w, task)) {
-        set(waiting.map((x) => (x === w ? { ...w, now: false, failed: true } : x)));
-        continue;
+        change(w.repo, w.task, () => ({ now: false, failed: true }));
+        return;
       }
       set(waiting.filter((x) => x !== w));
       void followUp(call, d, w.repo, task, w.text)
@@ -155,6 +254,7 @@ export function WaitingMessages() {
           set([...waiting, { ...w, now: false, failed: true }]);
           toast.error(`Not sent to “${taskTitle(task, d?.notes?.annotations ?? [])}”: ${message(e)}`);
         });
+      return;
     }
   }, [all, data, call, go, refreshNotes, refreshCheckouts]);
   return null;

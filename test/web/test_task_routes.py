@@ -20,12 +20,14 @@ from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
 # Claude Code's stream-json, canned: reads calc.py, edits it, answers.
-CLAUDE = textwrap.dedent(
-    """
+CLAUDE = textwrap.dedent("""
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+    if "--input-format" in argv:  # a live turn: stdin stays open
+        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    else:
+        prompt = sys.stdin.read()
     resume = "--resume" in argv
     flag = "--resume" if resume else "--session-id"
     session = argv[argv.index(flag) + 1] if flag in argv else "none"
@@ -58,8 +60,7 @@ CLAUDE = textwrap.dedent(
           "structured_output": {"results": [{"annotation": i, "answer": "Done."}
                                             for i in ids]},
           "usage": {"input_tokens": 1, "output_tokens": 1}})
-    """
-)
+    """)
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -550,6 +551,33 @@ def test_a_running_change_can_be_stopped(
     assert done["status"] == "failed" and done["error"] == "stopped by you"
     missing = client.post("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/stop")
     assert missing.status_code == 404
+
+
+def test_words_for_a_working_agent_are_taken_or_told_to_wait(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "2")
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+    ).json()
+    url = f"/api/repos/calc/tasks/{task['id']}/steer"
+    words = {"id": "11111111-1111-4111-8111-111111111111", "text": "And test it"}
+    status, deadline = "soon", time.time() + 10
+    while status == "soon" and time.time() < deadline:
+        status = client.post(url, json=words).json()["status"]
+        time.sleep(0.02)
+    assert status == "sent"
+
+    client.post(f"/api/repos/calc/tasks/{task['id']}/stop")
+
+    assert _wait(client, task["id"])["heard"] == []
+    assert client.delete(f"{url}/{words['id']}").json() == {"taken": True}
+    assert client.post(url, json=words).json() == {"status": "later"}
+    assert client.post(url, json={**words, "id": "../x"}).status_code == 422
 
 
 def test_two_launches_at_once_cannot_both_find_the_repository_idle(monkeypatch):
