@@ -344,6 +344,11 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
     # A dropped connection is said while it lasts, then only in passing.
+    # ⌘↩ sends the words to a new task that goes on from this one.
+    {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too", "settle": 100},
+    {"name": "14t10-fork", "press": "Meta+Enter", "wait": "text=forked from", "timeout": 60000, "settle": 300,
+     "expect": "document.querySelector('.tp-say').textContent.includes('SUMMER')"},
+    {"name": "14t11-back", "click": ".tv-parent", "wait": ".tp-say >> text=AUTUMN", "timeout": 20000, "settle": 300},
     {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
     {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,
      "expect": "/Connection lost; trying again/.test(document.querySelector('.tp-wait').textContent)"},

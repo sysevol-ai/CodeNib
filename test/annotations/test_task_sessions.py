@@ -49,13 +49,17 @@ FAKE_CLAUDE = textwrap.dedent(
     calls.append({"argv": argv, "cwd": os.getcwd(), "prompt": prompt})
     log.write_text(json.dumps(calls))
     cwd = os.getcwd()
-    resume = "--resume" in argv
+    forked = "--fork-session" in argv
+    resume = "--resume" in argv and not forked
     if resume:
         session = argv[argv.index("--resume") + 1]
     elif "--session-id" in argv:
         session = argv[argv.index("--session-id") + 1]
     else:
         session = "not-saved"
+    # As Claude Code does, a session that goes on counts its cost from the start.
+    of = {argv[argv.index(f) + 1] for f in ("--resume", "--session-id") if f in argv}
+    turns = sum(any(i in c["argv"] for i in of) for c in calls) or 1
     def emit(record):
         record["session_id"] = session
         print(json.dumps(record), flush=True)
@@ -72,7 +76,7 @@ FAKE_CLAUDE = textwrap.dedent(
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# checked" + chr(10))
-        elif "builds on an earlier change" in prompt:
+        elif forked or "builds on an earlier change" in prompt:
             path.write_text(path.read_text() + "# forked" + chr(10))
         else:
             path.write_text(path.read_text().replace("a - b", "a + b"))
@@ -84,7 +88,7 @@ FAKE_CLAUDE = textwrap.dedent(
     result = {"type": "result", "subtype": "success", "is_error": False,
               "result": "Added a check." if resume else "Made add add.",
               "usage": {"input_tokens": 10, "output_tokens": 2},
-              "total_cost_usd": 0.01, "num_turns": 2, "duration_ms": 5}
+              "total_cost_usd": 0.01 * turns, "num_turns": 2, "duration_ms": 5}
     if "--json-schema" in argv:
         say({"type": "tool_use", "id": "4", "name": "StructuredOutput",
              "input": structured})
@@ -313,6 +317,46 @@ def test_a_fork_starts_on_the_parents_branch(git_repo: Path, claude) -> None:
     assert "builds on an earlier change" in prompt and "Make add add." in prompt
     # The parent's fix is already in the fork's worktree.
     assert "return a + b" in (Path(ran.worktree) / "calc.py").read_text()
+
+
+def test_a_fork_goes_on_from_the_conversation(
+    git_repo: Path, claude, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    kept = tmp_path / "config" / "projects" / "a-worktree"
+    kept.mkdir(parents=True)
+    (kept / f"{done.session}.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    call = claude.calls()[-1]
+    argv = call["argv"]
+    assert argv[argv.index("--resume") + 1] == done.session
+    assert "--fork-session" in argv
+    # A conversation of its own, in its own worktree, kept out of the other.
+    assert ran.session != done.session and "--session-id" in argv
+    assert call["cwd"] == ran.worktree != done.worktree
+    assert argv[argv.index("--disallowedTools") + 1] == f"Edit(/{done.worktree}/**)"
+    assert ran.usage["cost_usd"] == 0.01  # not the original's again
+    assert "do not touch them" in call["prompt"] and done.worktree in call["prompt"]
+
+
+def test_only_a_turns_own_cost_is_counted(tmp_path: Path) -> None:
+    from codenib.annotations.agents import carry_cost, session_cost
+
+    def ended(session: str, cost: float) -> str:
+        record = {"type": "result", "session_id": session, "total_cost_usd": cost}
+        return json.dumps(record) + "\n"
+
+    (tmp_path / "output-1.jsonl").write_text(ended("a", 0.02) + ended("b", 0.5))
+    (tmp_path / "output-2.jsonl").write_text(ended("a", 0.05))
+    assert session_cost(tmp_path, "a") == 0.05
+    assert session_cost(tmp_path, "new") == 0.0
+    carry_cost(tmp_path, "new", 0.05)
+    assert session_cost(tmp_path, "new") == 0.05
 
 
 def test_a_fork_merges_back_into_its_parent(git_repo: Path, claude) -> None:

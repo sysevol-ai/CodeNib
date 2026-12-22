@@ -26,6 +26,7 @@ export function Composer({
   hears,
   onSend,
   onSendNow,
+  onFork,
   onStop,
   onEscape,
   waiting,
@@ -53,6 +54,8 @@ export function Composer({
   onSend: () => void;
   /** Stops the agent to hear what is in the box, or what already waits. */
   onSendNow?: () => void;
+  /** Sends what is in the box to a new task that goes on from this one (⌘↩). */
+  onFork?: () => void;
   /** Stops the agent: the button shows while it works and the box is empty. */
   onStop?: () => void;
   onEscape?: () => void;
@@ -141,7 +144,10 @@ export function Composer({
             e.preventDefault();
             if ((e.metaKey || e.ctrlKey) && e.altKey && running && onSendNow) {
               if (text.trim() || waiting) onSendNow();
-            } else if (text.trim() && canSend) onSend();
+            } else if (text.trim() && canSend) {
+              if ((e.metaKey || e.ctrlKey) && !e.altKey && onFork) onFork();
+              else onSend();
+            }
           } else if (e.key === "Escape" && onEscape) {
             e.preventDefault();
             onEscape();
@@ -160,7 +166,7 @@ export function Composer({
             type="submit"
             className={cn("ag-send", text.trim() && "is-on")}
             aria-label={sendLabel}
-            title={running ? `${hears ? "Send, to read at its next step" : "Send when it is done"} (↩)${onSendNow ? ", or stop it and send now (⌥⌘↩)" : ""}` : `${sendLabel} (↩)`}
+            title={running ? `${hears ? "Send, to read at its next step" : "Send when it is done"} (↩)${onSendNow ? ", or stop it and send now (⌥⌘↩)" : ""}` : `${sendLabel} (↩)${onFork ? ", or to a new fork (⌘↩)" : ""}`}
             disabled={!text.trim() || !canSend || disabled}
           >
             <ArrowUp />

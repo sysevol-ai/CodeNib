@@ -54,8 +54,13 @@ from .agents import (
     STOPPED,
     Agent,
     AgentRun,
+    ClaudeCode,
     add_usage,
     answer_of,
+    carry_cost,
+    new_session_id,
+    saved_conversation,
+    session_cost,
     stop_agent,
     work_for,
 )
@@ -156,9 +161,50 @@ def _fork_base(repo: Path, task: Task) -> str:
     return found.stdout.strip() if found.returncode == 0 else ""
 
 
-def _fork_note(repo: Path, parent: str, state: Optional[Path]) -> str:
-    """What a forked change's agent is told about the change it builds on."""
+def _copied_from(tasks: TaskStore, task: Task, agent: Any) -> Optional[Task]:
+    """The change whose conversation a fork goes on from, if it can: the same
+    agent's, not at work on it now, and still kept by Claude Code."""
 
+    if not task.parent or task.crew or not isinstance(agent, ClaudeCode):
+        return None
+    try:
+        source = tasks.get(task.parent)
+    except AnnotationError:
+        return None
+    if source.agent != task.agent or source.status in ("queued", "running"):
+        return None
+    return source if saved_conversation(source.session) else None
+
+
+def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
+    """A fork writes in its own worktree, never in the one it came from."""
+
+    if not task.parent or not isinstance(agent, ClaudeCode):
+        return
+    try:
+        folder = tasks.get(task.parent).worktree
+    except AnnotationError:
+        return
+    if folder and not re.search(r"[()*?\[\]]", folder):
+        agent.keep_out = folder
+
+
+def _fork_note(
+    repo: Path, parent: str, state: Optional[Path], here: Optional[Path] = None
+) -> str:
+    """What a forked change's agent is told about the change it builds on;
+    with ``here``, it has that change's conversation and now works there."""
+
+    if here is not None:
+        there = TaskStore(repo, state).get(parent).worktree
+        return (
+            "This conversation was copied to start a new change from here. The "
+            "work above is committed in a new worktree, "
+            f"{here}, where you are now. Paths under {there or 'the old worktree'} "
+            "belong to the original change: do not touch them, and read a file "
+            "here before you edit it. Keep the earlier work; do only what is "
+            "asked below.\n\n"
+        )
     try:
         source = TaskStore(repo, state).get(parent)
         store = AnnotationStore(repo, state)
@@ -1339,7 +1385,13 @@ def run_task(
         if names_session:
             fresh = str(uuid.uuid4())
             session = f"{NEW_SESSION}{fresh}"
+            copied = _copied_from(tasks, task, agent)
+            if copied is not None:
+                session += f"@{copied.session}"
+                spent = session_cost(tasks.run_dir(copied.id), copied.session)
+                carry_cost(run_dir, fresh, spent)
             tasks.update(task.id, session=fresh)
+        _keep_out_of_parent(tasks, task, agent)
         results: Dict[str, Dict[str, Any]] = {}
         usage: Dict[str, Any] = dict(task.usage)  # a crew's planning, if any
         last_error = ""
@@ -1376,7 +1428,7 @@ def run_task(
             given = context.Given()
             if starts and not shared:
                 given = context.gather(
-                    repo, cwd, pending, session=(session or "")[len(NEW_SESSION) :]
+                    repo, cwd, pending, session=new_session_id(session)
                 )
                 if edit:
                     note_ = workspace.left_note(left, theirs)
@@ -1400,7 +1452,8 @@ def run_task(
             if task.crew or task.kind == "change":
                 prompt = brief(repo, task) + prompt
             if task.parent and base and not task.crew:
-                prompt = _fork_note(repo, task.parent, state) + prompt
+                here = cwd if "@" in (session or "") else None
+                prompt = _fork_note(repo, task.parent, state, here) + prompt
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
             command = (
@@ -1863,6 +1916,7 @@ def follow_up(
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     task = tasks.get(task_id)
     run_dir = tasks.run_dir(task.id)
+    _keep_out_of_parent(tasks, task, agent)
     events = EventLog(run_dir / EVENTS_FILE)
     label = getattr(agent, "label", agent.name)
     emit: Optional[_Emitter] = None

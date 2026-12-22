@@ -606,8 +606,51 @@ def _write_prompt(log_dir: Path, system: str, prompt: str) -> int:
     return attempt
 
 
-#: ``session`` of ``new:<uuid>`` starts a saved session with that id.
+#: ``session`` of ``new:<uuid>`` starts a saved session with that id;
+#: ``new:<uuid>@<id>`` starts it as a copy of the conversation of ``id``.
 NEW_SESSION = "new:"
+
+
+def new_session_id(session: Optional[str]) -> str:
+    """The id a new session was given; "" for any other ``session``."""
+
+    if not session or not session.startswith(NEW_SESSION):
+        return ""
+    return session[len(NEW_SESSION) :].partition("@")[0]
+
+
+def saved_conversation(session: str) -> bool:
+    """Whether Claude Code still has this session's conversation."""
+
+    if not re.fullmatch(r"[0-9A-Za-z-]+", session or ""):
+        return False
+    home = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    projects = (Path(home) if home else Path.home() / ".claude") / "projects"
+    return any(projects.glob(f"*/{session}.jsonl"))
+
+
+def session_cost(log_dir: Path, session: str) -> float:
+    """What Claude Code last said ``session`` had cost, from the runs in
+    ``log_dir``. It counts on from there when the session goes on."""
+
+    cost = 0.0
+    for path in log_dir.glob("output-*.jsonl"):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            continue
+        for record in parse_lines(lines):
+            if record.get("type") == "result" and record.get("session_id") == session:
+                cost = max(cost, float(record.get("total_cost_usd") or 0.0))
+    return cost
+
+
+def carry_cost(log_dir: Path, session: str, cost: float) -> None:
+    """Note what the conversation a new session copies had cost already."""
+
+    record = {"type": "result", "session_id": session, "total_cost_usd": cost}
+    path = log_dir / "output-0.jsonl"
+    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
 
 
 def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
@@ -621,8 +664,10 @@ def _session_flags(session: Optional[str]) -> Tuple[List[str], str]:
     if session.startswith(NEW_SESSION):
         # A new session whose id the caller chose, so it can be resumed even
         # when this process does not live to record it.
-        fresh = session[len(NEW_SESSION) :]
-        return ["--session-id", fresh], fresh
+        fresh = new_session_id(session)
+        source = session.partition("@")[2]
+        copied = ["--resume", source, "--fork-session"] if source else []
+        return [*copied, "--session-id", fresh], fresh
     if session:
         return ["--resume", session], session
     fresh = str(uuid.uuid4())
@@ -789,6 +834,7 @@ class _ProcessAgent:
         stream = ClaudeStream(outputs=session is not None)
         if resumes:
             _recall_plan(stream, log_dir, session_id, attempt)
+        before = session_cost(log_dir, session_id) if session_id else 0.0
         seen = [False]
         timeout = self.change_timeout if edit else self.timeout
 
@@ -831,6 +877,9 @@ class _ProcessAgent:
             )
         run = parse_claude_stream(stdout)
         run.session = kept
+        if run.usage.get("cost_usd", 0.0) >= before:
+            # The cost is the whole session's; earlier turns are counted.
+            run.usage["cost_usd"] = run.usage.get("cost_usd", 0.0) - before
         if code != 0 and not run.error and not run.recovered:
             run.error = (
                 stderr.strip().splitlines()[-1]
@@ -864,6 +913,9 @@ class ClaudeCode(_ProcessAgent):
         self.executable = executable
         self.model = model
         self.effort = effort
+        #: A folder its edit tools may not write in: a fork's conversation
+        #: names files of the change it was copied from.
+        self.keep_out = ""
         self.plan = plan
         self.max_budget_usd = max_budget_usd
         self.timeout = timeout
@@ -926,6 +978,8 @@ class ClaudeCode(_ProcessAgent):
         ]
         if edit:
             argv += ["--permission-mode", task_permission_mode()]
+            if self.keep_out:
+                argv += ["--disallowedTools", f"Edit(/{self.keep_out}/**)"]
             settings = work_hooks_settings()
             if settings:
                 argv += ["--settings", settings]

@@ -19,7 +19,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code: heard at its next step, can be taken back until then; ⌥⌘↩ interrupts and sends. Codex waits for the whole turn | Closed for Claude Code; Codex and ⌘↩ open, see below |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | Crew: a goal split into parts, the split checked against the code, each part in a worktree of its own, merged into one change; one track per agent on a shared clock | Different: CodeNib orders by who uses whose code and settles conflicts |
-| What a fork carries | The whole conversation (or up to a message) and the worktrees; merging back takes files only | The parent's code, what it was asked and which files it changed; not the conversation | Behind: a fork's agent has not read the parent's conversation |
+| What a fork carries | The whole conversation (or up to a message) and the worktrees; merging back takes files only | With Claude Code, the whole conversation and the parent's code; its edit tools may not write in the parent's worktree. With Codex, the code, what was asked and which files changed | Close; not up to a chosen message |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
 | Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; a reply still arrives whole, not word by word | Open, see below |
@@ -227,6 +227,12 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 
 83. The review shows one card per file, its name kept in sight. A file marked
     *Seen* (its box, or `v`) folds, and opens again if its change is edited.
+84. ⌘↩ sends what is in the box to a new fork, which goes on from the
+    conversation (`claude --resume … --fork-session`). Tried with Claude Code
+    and Haiku: both forks knew a word said only in the first conversation, and
+    neither changed the first task's files.
+85. A task's cost counts each turn once. Claude Code reports a resumed
+    session's cost from its start, and those totals were added up.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
@@ -243,7 +249,8 @@ its worktree, through a copy of the index, and decided on once it is done.
 ## Still to do
 
 - Steering Codex, which needs a live session with it instead of `codex exec`.
-- ⌘↩ does here what ↩ does; in Delta it sends the message to a new fork.
+- ⌘↩ sends the message to a new fork, as in Delta, but only once the agent is
+  done; a fork cannot start from an earlier message.
 - Lines picked in a diff go out together in one message; Delta keeps a
   comment, and the reply to it, on each line.
 - Subagents are one step each in the task; in Delta each is a subthread that

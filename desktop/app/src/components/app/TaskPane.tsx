@@ -1174,6 +1174,28 @@ export function TaskView({
     setText(was.text);
     setQuote(was.quote);
   };
+  // The same words to a new task: it has this one's code and conversation,
+  // and this one stays as it is.
+  const forkWith = async () => {
+    const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
+    const words = quoted + text.trim();
+    await act(async () => {
+      const all = repoPath(d, "");
+      const note = await call<{ id: string }>(repo, "POST", `${all}/annotations`, { kind: "change", text: words, on: {} });
+      const made = await call<{ id: string }>(repo, "POST", `${all}/tasks`, {
+        annotations: [note.id],
+        agent: task.agent,
+        model: task.model,
+        effort: task.effort,
+        separate: true,
+        parent: task.id,
+      });
+      setText("");
+      setQuote("");
+      await refreshNotes(repo);
+      go({ kind: "task", repo, task: made.id });
+    });
+  };
   const takeWaiting = async () => {
     const back = await takeBack(call, d, repo, task.id);
     if (back) setText((t) => [back, t].filter(Boolean).join("\n\n"));
@@ -1383,6 +1405,7 @@ export function TaskView({
                   hears={hearsAtOnce(task)}
                   onSend={() => void send()}
                   onSendNow={task.kind === "change" && !command ? () => void send(true) : undefined}
+                  onFork={task.kind === "change" && task.branch && !running && !command ? () => void forkWith() : undefined}
                   onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
                   waiting={waiting}
                   onTakeBack={takeWaiting}
