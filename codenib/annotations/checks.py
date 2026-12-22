@@ -36,7 +36,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .agent_tests import passing_run
+from .agent_tests import passing_run, plain
 from .person_env import SYSTEM, chosen_python, person_path
 
 #: Longest a test run may take before it is stopped.
@@ -565,7 +565,7 @@ def run_checks(
             "seconds": 0.0,
         }
     except subprocess.TimeoutExpired as exc:
-        output = exc.output if isinstance(exc.output, str) else ""
+        output = plain(exc.output) if isinstance(exc.output, str) else ""
         return {
             "command": label,
             "status": "timeout",
@@ -573,7 +573,7 @@ def run_checks(
             "output": output[-OUTPUT_TAIL:],
             "seconds": round(time.monotonic() - started, 1),
         }
-    output = done.stdout or ""
+    output = plain(done.stdout or "")
     summary = _summary(label, output, done.returncode, argv[0])
     if scope and "could not set up" not in summary:
         summary += scope

@@ -38,6 +38,16 @@ _FAILED = re.compile(r"\b\d+ (?:failed|errors?)\b")
 _PLAIN = re.compile(r"^(?:-[qvxs]+|--no-header|--tb=\w+|--color=\w+)$")
 
 
+#: Colours a project's settings turn on even when nobody sees a terminal.
+_COLOURS = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def plain(output: str) -> str:
+    """The output of a test run without its colours."""
+
+    return _COLOURS.sub("", output)
+
+
 def _here(path: str, worktree: Path) -> str:
     for name in ("${PWD}", "$PWD"):
         path = path.replace(name, str(worktree))
@@ -235,7 +245,7 @@ def passing_run(
         ]
         if any(_here(m, worktree) != root for c in before for m in _MOVES.findall(c)):
             return None
-        output = str(done.get("output") or "")
+        output = plain(str(done.get("output") or ""))
         summary = _pass_line(label, output)
         if not summary or not _unchanged_since(
             worktree, changed, str(event.get("at") or "")

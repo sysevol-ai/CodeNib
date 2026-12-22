@@ -92,6 +92,8 @@ def test_only_the_last_run_on_the_files_as_they_are_counts(tree: Path) -> None:
     good = _ran(GOOD)
     assert _take(tree, []) is None
     assert _take(tree, good)
+    coloured = "\x1b[32m\x1b[1m6 passed\x1b[0m\x1b[32m in 0.10s\x1b[0m\x1b[0m\n"
+    assert _take(tree, _ran(GOOD, coloured))["summary"] == "6 passed in 0.10s"
     # Its output does not end in a clean pass.
     assert _take(tree, _ran(GOOD, "1 failed, 5 passed in 0.1s\n")) is None
     assert _take(tree, _ran(GOOD, "5 passed, 1 error in 0.1s\n")) is None

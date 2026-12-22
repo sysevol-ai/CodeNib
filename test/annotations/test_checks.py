@@ -267,7 +267,7 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
 
         class Done:
             returncode = 0
-            stdout = "1 passed in 0.01s\n"
+            stdout = "\x1b[32m1 passed\x1b[0m in 0.01s\n"
 
         return Done()
 
