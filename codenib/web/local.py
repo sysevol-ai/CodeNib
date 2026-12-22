@@ -102,44 +102,9 @@ def _doc_outline_choice(data_dir: Path) -> bool:
     return on
 
 
-def prepare_local_wiki(
-    repo_path: Path,
-    manifest_path: Path,
-    *,
-    frontend_port: int,
-    repository_slug: str | None = None,
-    agent_wiki: bool = False,
-    model: str | None = None,
-    api_base: str | None = None,
-    api_key_env: str | None = None,
-    embedding_api_key_env: str | None = None,
-    model_options: Mapping[str, Any] | None = None,
-    prewarm: bool = False,
-    reindex_argv: Sequence[str] = (),
-    reindex_now: bool = False,
-    reindex_fallback_argv: Sequence[str] = (),
-) -> LocalWiki:
-    """Write the registry and config consumed by the existing Wiki service."""
-    repo_path = lexical_repository_path(repo_path)
-    manifest_path = Path(os.path.abspath(os.fspath(manifest_path.expanduser())))
-    if repository_slug is not None:
-        if (
-            not isinstance(repository_slug, str)
-            or not repository_slug
-            or "\x00" in repository_slug
-        ):
-            raise ValueError("explicit repository slug must be bounded non-empty text")
-        try:
-            slug_bytes = repository_slug.encode("utf-8", errors="strict")
-        except UnicodeEncodeError as exc:
-            raise ValueError(
-                "explicit repository slug must be valid UTF-8 text"
-            ) from exc
-        if len(slug_bytes) > 4_096:
-            raise ValueError("explicit repository slug must be bounded non-empty text")
-    manifest = RepoManifest.load(str(manifest_path))
-    if not is_secure_source_fingerprint_v2(manifest.source_fingerprint):
-        raise ValueError("local wiki source reads require source fingerprint v2")
+def _check_source(repo_path: Path, manifest_path: Path, manifest: RepoManifest) -> None:
+    """Read the whole repository and require it to be what was indexed."""
+
     from .._contained_source import _attach_source_cleanup_owner
     from .._source_cleanup import SourceBindingCleanupOwner
 
@@ -168,6 +133,55 @@ def prepare_local_wiki(
     except BaseException as cleanup_failure:  # noqa: B036 - retryable owner
         _attach_source_cleanup_owner(cleanup_failure, cleanup_owner)
         raise
+
+
+def prepare_local_wiki(
+    repo_path: Path,
+    manifest_path: Path,
+    *,
+    frontend_port: int,
+    repository_slug: str | None = None,
+    agent_wiki: bool = False,
+    model: str | None = None,
+    api_base: str | None = None,
+    api_key_env: str | None = None,
+    embedding_api_key_env: str | None = None,
+    model_options: Mapping[str, Any] | None = None,
+    prewarm: bool = False,
+    reindex_argv: Sequence[str] = (),
+    reindex_now: bool = False,
+    reindex_fallback_argv: Sequence[str] = (),
+    check_source: bool = True,
+) -> LocalWiki:
+    """Write the registry and config consumed by the existing Wiki service.
+
+    ``check_source=False`` is for a caller that starts that service next: it
+    reads the repository and requires the same match before it answers
+    (``RepoRegistry._build_repo_metadata``), so reading it here too would only
+    make the person wait. Anything that uses the result itself keeps the check.
+    """
+    repo_path = lexical_repository_path(repo_path)
+    manifest_path = Path(os.path.abspath(os.fspath(manifest_path.expanduser())))
+    if repository_slug is not None:
+        if (
+            not isinstance(repository_slug, str)
+            or not repository_slug
+            or "\x00" in repository_slug
+        ):
+            raise ValueError("explicit repository slug must be bounded non-empty text")
+        try:
+            slug_bytes = repository_slug.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise ValueError(
+                "explicit repository slug must be valid UTF-8 text"
+            ) from exc
+        if len(slug_bytes) > 4_096:
+            raise ValueError("explicit repository slug must be bounded non-empty text")
+    manifest = RepoManifest.load(str(manifest_path))
+    if not is_secure_source_fingerprint_v2(manifest.source_fingerprint):
+        raise ValueError("local wiki source reads require source fingerprint v2")
+    if check_source:
+        _check_source(repo_path, manifest_path, manifest)
 
     data_dir = manifest_path.parent / "wiki"
     data_dir.mkdir(parents=True, exist_ok=True)

@@ -107,6 +107,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 - In the Mac app's path bar a file's path is one line, ending with the class
   and function the cursor is in; the list of its symbols follows the mouse and
   scrolling. Hovering a Python class shows its fields.
+- Opening a repository that is already indexed takes less time: about 5.1 s
+  instead of 6.8 s for one of 3,300 files on the same machine. `codenib wiki`
+  no longer reads the whole source a second time before the service checks it.
 - The Mac app is laid out around tasks. A repository opens on a box to start
   one, with the tasks that are working or wait for you under it; a task opens
   its conversation in the middle of the window, from your first words on. Files

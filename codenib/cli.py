@@ -2367,6 +2367,9 @@ def _run_wiki(args: argparse.Namespace) -> int:
                 if deferred_views
                 else ()
             ),
+            # The index was just brought up to date, and the service started
+            # below checks the source against it before it answers.
+            check_source=audit or args.no_index,
         )
     except ValueError as exc:
         raise CLIError(str(exc)) from exc

@@ -1,7 +1,10 @@
 # Delta 0.31.3 vs CodeNib desktop
 
 Working notes for the desktop app's parity work with Zed's Delta, kept
-up to date as each item lands (2026-12-07 to 2026-12-09).
+up to date as each item lands (2026-12-07 to 2026-12-22). The table was made
+beside Delta 0.31.3 itself; what "The task at the centre" says of Delta comes
+from its public documentation, read through a web search on 2026-12-22, not
+from the app.
 
 Delta (Zed Industries) is an agent workspace: every piece of work is a
 **thread** (an agent conversation with its own worktree), listed under its
@@ -12,6 +15,8 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 
 | Area | Delta | CodeNib today | Gap |
 |---|---|---|---|
+| Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
+| Sending while the agent works | Interrupts by default, ⌥⌘↩ queues | Queues by default, ⌘↩ stops the agent and sends | Opposite default, see below |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
@@ -22,7 +27,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Blame | Avatar, author, age, colour bar; attribution to threads | Avatar, author, day, age colour bar; attribution to agent sessions | Close |
 | Comments | Type anywhere in transcript/file/diff, ⌘↩ sends, or turn into note | Notes on Wiki words; comment mode in the editor; quote from steps or diff lines | Close |
 | Command palette | Files, threads, commands, ask mode | ⌘K: pages, files, functions and classes, words inside files, tasks, commands, task steps; ⌘P files | Close |
-| Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘P, ⌘K, ⌘[ ⌘], ⌥⌘↑↓ tasks, ⌃Tab files, ⌘/ sheet | Close |
+| Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘T tasks, ⇧⌘[ ⇧⌘] and ⌥⌘↑↓ step through them, ⌘L to the box and Esc back, ⌘P, ⌘K, ⌘[ ⌘], ⌃Tab files, ⌘/ sheet | Close |
 | Inbox | Popover, Unread/All | Full view, list/board, expandable rows | Close (CodeNib's is richer) |
 | Overview | Searchable list of all threads with filters | Inbox: find box, tag filters, list or board | Close |
 | Sharing | Cloud: share, invite, org, runners | Peers over ssh | Different model |
@@ -118,7 +123,7 @@ native Rust app:
   shows the saved Wiki meanwhile, but notes, tasks and search wait for it.
 - Typing and scrolling a large file: DOM rows (only those near the screen) vs GPU-drawn text.
 
-54. Opening a repository in the sidebar shows its README at once (~0.5 s), not an empty page.
+54. (Replaced by 64) Opening a repository in the sidebar showed its README at once (~0.5 s), not an empty page.
 55. The GitHub list in Add a Repository is kept between openings, so the dialog no longer jumps while it loads.
 56. Pictures (png, jpg, gif, webp, svg, avif, bmp) show as pictures with their size, not as binary text.
 57. ⌘K lists functions, classes and methods from the symbol graph with kind and file:line (0.4-0.6 s); choosing one opens the file at that line.
@@ -129,10 +134,55 @@ native Rust app:
 62. The path bar over a file can be clicked, as Zed's: a folder or the file's name opens the file search on that folder; the repository opens its page.
 63. "Open the answer" in the Inbox opens the task; "Add to the page" shows only where there is a page.
 
+## The task at the centre (2026-12-22)
+
+By 2026-12-21 the window had drifted into a file viewer with tasks at its
+side: a repository opened on its README, and a task opened in a narrow pane on
+the right of whatever file was open. The person's own words were not even in
+that pane. Delta puts the conversation where an editor puts the file, so:
+
+64. A repository opens on a box to start a task, with the tasks that work or
+    wait under it; the README, a file search and the Inbox are links below.
+65. A task fills the middle, from the person's first words on. A file, a diff
+    or a document opened from it appears on its right; the conversation stays
+    next to the sidebar, at its place, and closing the file gives it the room
+    back. A path the agent names opens there at its line.
+66. One composer for a new task and for a reply: ↩ sends, ⇧↩ starts a line. A
+    message sent while the agent works waits, can be taken back, and is sent
+    when the agent is done even if another task is in view by then.
+67. ⌘T lists every open repository's tasks, ⇧⌘[ and ⇧⌘] step through them. An
+    answer that was read leaves *Needs you* by itself, but its row stays where
+    it is until the person opens another.
+68. Steps show within half a second of the agent taking them, and a task
+    opened before shows its steps at once.
+69. Service start on a 3,300-file checkout: 6.8 s -> 5.1 s (medians of three
+    alternating runs on a slow 4-core container). `codenib wiki` no longer
+    reads the whole source between indexing and the service's own check, a
+    repository's card reads its files under one inventory check instead of
+    four, and counting languages takes 0.04 s instead of 0.3 s. A 128-file
+    checkout stays at ~1.5 s.
+
+Why the opposite default for a message: Claude Code and Codex run here as
+one-shot commands, so an interruption ends the command the agent was running,
+such as a test run, and the turn's unfinished work with it. Delta talks to a
+live session. Revisit when a task keeps its session open.
+
 ## Still to do
 
-- Cold start: the Python service still needs ~1.8 s before notes, tasks
-  and search answer; the window shows the saved Wiki meanwhile.
+- Subagents are one step each in the task; in Delta each is a subthread that
+  can be opened, and a review runs in a subthread of its own, with *Seen*
+  boxes on its files.
+- The sidebar groups by repository only; Delta also groups by time, state,
+  owner or tag, and lists background terminals. There is no terminal in the
+  window.
+- Dropping a task into the box does not link it; in Delta it does.
+- Steps are asked for every half second, not streamed.
+
+- Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
+  (3,300 files) before notes, tasks and search answer; the window says what it
+  waits for meanwhile. What is left is mostly the service importing its modules
+  after `codenib wiki` has finished indexing (~0.8 s), which could overlap, and
+  the two full reads of the source, one to index and one to serve it.
 - Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
   agent plans) rather than Delta's cloud.
