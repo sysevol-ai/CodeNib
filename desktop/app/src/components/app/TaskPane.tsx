@@ -804,8 +804,9 @@ export function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
 
 type DiffHunk = Hunk;
 
-/** The files a task changed so far, from its worktree's diff. */
-function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false) {
+/** The files a task changed so far, from its worktree's diff: asked again
+ *  after each edit, and now and then for what its commands changed. */
+function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false, edits = 0) {
   const { call } = useStore();
   const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
@@ -836,7 +837,8 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
       alive = false;
       window.clearInterval(timer);
     };
-  }, [repo, base, running, turn, call]);
+    // An edit just made shows at once, not at the next look.
+  }, [repo, base, running, turn, edits, call]);
   return { files, hunks };
 }
 
@@ -937,6 +939,8 @@ export function TaskView({
     task?.kind === "change" ? base : null,
     running,
     hasTurn && lastTurn,
+    // An edit is told when it starts and, by its result, when it is made.
+    events.filter((e) => e.kind === "edit" || e.kind === "out").length,
   );
   const findFile = useFindFile(repo, files?.map((f) => f.path));
   // A changed file opens beside the steps, so the work stays in view.

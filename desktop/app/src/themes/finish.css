@@ -980,7 +980,13 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
+/* Out of the flow: the WebKit of macOS still counts its widest choice. */
+.pick-fit {
+  position: relative;
+}
+
 .pick-fit > select.model-pick {
-  width: 0;
-  min-width: 100%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
 }

@@ -1607,6 +1607,9 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The terminal's PATH can take seconds to answer (version managers in
+    // .zshrc): ask while the window loads, not once it wants the repository.
+    std::thread::spawn(search_path);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(State::default())
