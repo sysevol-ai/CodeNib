@@ -34,7 +34,8 @@ TWO = "22222222-2222-4222-8222-222222222222"
 # Claude Code reading its stdin as it works. It takes a step for each file
 # ``step-<n>`` that appears, printing back what came meanwhile, and answers
 # once ``answer`` is there; what comes after that is a turn of its own.
-FAKE = textwrap.dedent("""
+FAKE = textwrap.dedent(
+    """
     import json, os, queue, re, sys, threading, time
     from pathlib import Path
     argv = sys.argv[1:]
@@ -94,7 +95,8 @@ FAKE = textwrap.dedent("""
     while not ended.wait(0.01):
         if (gate / "more").exists() and inbox:
             answer("And: " + ", ".join(hear()), 0.75)
-    """)
+    """
+)
 
 
 class Gate:

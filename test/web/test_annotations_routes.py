@@ -19,7 +19,8 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent("""
+AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -30,7 +31,8 @@ AGENT = textwrap.dedent("""
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """)
+    """
+)
 
 
 @pytest.fixture
@@ -377,7 +379,9 @@ def test_an_annotation_in_another_worktree_or_branch_stays_there(
         assert note(bad).status_code == 400
 
 
-def test_a_person_sees_and_chooses_where_tasks_run(client: TestClient, tmp_path, monkeypatch) -> None:
+def test_a_person_sees_and_chooses_where_tasks_run(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
     path = "/api/repos/calc/environment"
     env = client.get(path).json()
@@ -385,5 +389,9 @@ def test_a_person_sees_and_chooses_where_tasks_run(client: TestClient, tmp_path,
     pick = env["pythons"][-1]["id"]
     assert client.post(path, json={"python": pick}).json()["chosen"] == pick
     assert client.get(path).json()["python"] == pick
-    assert client.post(path, json={"python": "/no/such/python"}).status_code in (400, 404, 422)
+    assert client.post(path, json={"python": "/no/such/python"}).status_code in (
+        400,
+        404,
+        422,
+    )
     assert client.post(path, json={"python": ""}).json()["chosen"] == ""

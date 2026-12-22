@@ -2408,7 +2408,7 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         identity: Tuple[str, ...] = ()
         if not _git(repo, "config", "--get", "user.email", check=False).strip():
             identity = _IDENTITY
-        said = f"Merge branch '{branch}' into {target}"
+        said = f"Merge branch '{branch}' into {target}"  # noqa: B907 - git's own words
         merge = (*identity, "merge", "--no-ff", "-m", said, tip)
         if dirty:
             commit = _merge_beside(repo, into, head, merge, dirty, run_dir)

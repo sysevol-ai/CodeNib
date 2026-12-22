@@ -22,7 +22,8 @@ from codenib.web import app as web_app
 TOKEN = "test-session-token"
 URL = "/api/repos/shop"
 # Plans two parts, or writes the file its part names.
-CLAUDE = textwrap.dedent("""
+CLAUDE = textwrap.dedent(
+    """
     import json, re, sys, time
     from pathlib import Path
     argv = sys.argv[1:]
@@ -47,7 +48,8 @@ CLAUDE = textwrap.dedent("""
     ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
     emit({**done, "structured_output":
           {"results": [{"annotation": i, "answer": "Wrote it."} for i in ids]}})
-    """)
+    """
+)
 
 
 @pytest.fixture

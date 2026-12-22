@@ -21,7 +21,8 @@ PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 
 # Claude Code's stream-json, canned: its init record lists its commands; a
 # message that is a command gets the command's own output and nothing else.
-FAKE_CLAUDE = textwrap.dedent("""
+FAKE_CLAUDE = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -57,7 +58,8 @@ FAKE_CLAUDE = textwrap.dedent("""
     structured = {"results": [{"annotation": i, "answer": "Done."} for i in ids]}
     emit({"type": "result", "subtype": "success", "is_error": False,
           "result": "Done.", "structured_output": structured})
-    """)
+    """
+)
 
 
 @pytest.fixture

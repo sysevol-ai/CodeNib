@@ -12,10 +12,11 @@ On the person's own machine Claude Code runs as it does in their terminal:
 with their settings, the repository's ``CLAUDE.md``, skills and MCP servers.
 A repository's settings can run commands, so they count only where the person
 has told Claude Code itself that they trust the folder; elsewhere the agent is
-given the text of ``CLAUDE.md`` alone. Without them the same agent works to other rules than the person's, or cannot
-reach the model at all when an endpoint or a proxy is in their settings. For
-the hosted Wiki, which runs what strangers ask, it runs in restricted mode
-with none of that (``ClaudeCode.trusted``).
+given the text of ``CLAUDE.md`` alone. Without them the same agent works to
+other rules than the person's, or cannot reach the model at all when an
+endpoint or a proxy is in their settings. For the hosted Wiki, which runs what
+strangers ask, it runs in restricted mode with none of that
+(``ClaudeCode.trusted``).
 
 A question may read, search, and run commands that only read (``git log``). A
 change adds Edit, Write and every command, and runs in a worktree of its own

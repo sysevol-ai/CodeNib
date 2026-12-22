@@ -20,7 +20,8 @@ from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
 # Claude Code's stream-json, canned: reads calc.py, edits it, answers.
-CLAUDE = textwrap.dedent("""
+CLAUDE = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
@@ -60,7 +61,8 @@ CLAUDE = textwrap.dedent("""
           "structured_output": {"results": [{"annotation": i, "answer": "Done."}
                                             for i in ids]},
           "usage": {"input_tokens": 1, "output_tokens": 1}})
-    """)
+    """
+)
 
 
 def _git(repo: Path, *args: str) -> str:
