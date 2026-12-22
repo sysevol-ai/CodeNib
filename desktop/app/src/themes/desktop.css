@@ -3244,11 +3244,11 @@ button.sb-service:hover {
   grid-template-columns: minmax(300px, 0.85fr) minmax(0, 1.15fr) 280px;
 }
 
-/* Too narrow for three columns: what the task says and its buttons stack,
-   and the file keeps the other half. */
+/* Too narrow for three columns: the conversation keeps its whole height, and
+   what the task changed and its buttons sit under the file. */
 @container task (max-width: 880px) {
   .tv-body.has-file {
-    grid-template: "log file" minmax(0, 1fr) "side file" minmax(0, auto) / minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template: "log file" minmax(0, 1fr) "log side" minmax(0, auto) / minmax(0, 1fr) minmax(0, 1.2fr);
   }
 
   .tv-body.has-file > :first-child {
@@ -3261,9 +3261,18 @@ button.sb-service:hover {
 
   .tv-body.has-file > .tv-side {
     grid-area: side;
-    max-height: 210px;
+    max-height: 230px;
+    gap: 12px;
     border-top: 1px solid var(--line-soft);
-    border-left: 0;
+  }
+
+  .tv-body.has-file > .tv-side .tv-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .tv-body.has-file > .tv-side .tv-actions > * {
+    width: auto;
   }
 }
 
