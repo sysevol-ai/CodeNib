@@ -96,6 +96,12 @@ export function effortsOf(agent: WriterId, model: string, listed?: AgentModel[])
   return found ? ["", ...all.filter((e) => e && found.efforts.includes(e))] : (COMMON_EFFORTS[agent] ?? []);
 }
 
+/** What choosing a model sets: an effort it does not take would stop the
+ *  task, so that goes back to the default. */
+export function withModel(s: Pick<Settings, "agent" | "effort">, id: string, listed?: AgentModel[]): { model: string; effort?: string } {
+  return effortsOf(s.agent, id, listed).includes(s.effort) ? { model: id } : { model: id, effort: "" };
+}
+
 function Pick({ name, title, icon, label, children }: { name: string; title: string; icon: ReactNode; label: string; children: ReactNode }) {
   return (
     <DropdownMenu>
@@ -135,11 +141,6 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
   const efforts = effortsOf(agent, model, listed);
   const now = modeOf(agent, mode);
   const icon = (what: ReactNode) => (plain ? null : what);
-  const chooseModel = (id: string) => {
-    // An effort the other model does not take would stop the task.
-    const keeps = effortsOf(agent, id, listed).includes(effort);
-    set(keeps ? { model: id } : { model: id, effort: "" });
-  };
   return (
     <span className="model-picks">
       {modes && (
@@ -159,7 +160,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
           {models
             .filter((m) => !m.older || older || m.id === model)
             .map((m) => (
-              <Choice key={m.id} on={m.id === model} label={m.label} says={m.description} onPick={() => m.id !== model && chooseModel(m.id)} />
+              <Choice key={m.id} on={m.id === model} label={m.label} says={m.description} onPick={() => m.id !== model && set(withModel(settings, m.id, listed))} />
             ))}
           {!older && models.some((m) => m.older && m.id !== model) && (
             <DropdownMenuItem

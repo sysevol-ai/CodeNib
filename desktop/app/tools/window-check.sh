@@ -328,6 +328,13 @@ print(json.dumps([
                " && ['/goal', '/model', '/effort', '/mode', '/compact'].every((x) => document.querySelector('.ag-menu').textContent.includes(x))"
                " && document.querySelector('.ag-menu').getBoundingClientRect().bottom < innerHeight - 34"},
     {"name": "14a2-none", "press": "Backspace", "settle": 100, "expect": "!document.querySelector('.ag-menu')"},
+    # A model typed here drops an effort it does not take, which would stop the task.
+    {"name": "14a3-effort", "type": "/effort high", "press": "Enter", "settle": 200,
+     "expect": "!!document.querySelector('[aria-label=\"Effort: High\"]') && !document.querySelector('.start textarea').value"},
+    {"name": "14a4-model", "type": "/model haiku", "press": "Enter", "settle": 200,
+     "expect": "!!document.querySelector('[aria-label=\"Model: Haiku\"]') && !document.querySelector('[aria-label^=\"Effort\"]')"},
+    {"name": "14a5-default", "type": "/model default", "press": "Enter", "settle": 200,
+     "expect": "!!document.querySelector('[aria-label=\"Model: Default\"]') && !!document.querySelector('[aria-label=\"Effort: Effort\"]')"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100,
      "run": place("typed", ".start textarea")},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,

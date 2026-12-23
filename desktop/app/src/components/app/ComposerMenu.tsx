@@ -7,7 +7,7 @@ import { useStore } from "@/lib/store";
 import { effortLabel, modeOf, modesOf } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
 import { Marked } from "./Marked";
-import { effortsOf, modelsOf, type Settings } from "./ModelPick";
+import { effortsOf, modelsOf, withModel, type Settings } from "./ModelPick";
 
 /** A command the repository keeps for itself, for an agent that does not list it. */
 export interface ExtraCommand {
@@ -167,7 +167,7 @@ export function useComposerMenu({
           detail: c.says,
           icon: "choice",
           on: c.on,
-          run: () => settings.set({ [token.of!]: c.id }),
+          run: () => settings.set(token.of === "model" ? withModel(settings, c.id, offers?.models) : { [token.of!]: c.id }),
         }));
     }
     if (token.kind === "/") {

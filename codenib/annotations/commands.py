@@ -152,7 +152,7 @@ def _probe(argv: List[str], cwd: Path) -> Dict[str, Any]:
     """Claude Code's answer to ``initialize``, or its ``init`` record from a
     version that gives none; read before it asks the model."""
 
-    from .agents import agent_env
+    from .agents import _end, agent_env
 
     try:
         process = subprocess.Popen(
@@ -168,7 +168,9 @@ def _probe(argv: List[str], cwd: Path) -> Dict[str, Any]:
         )
     except OSError:
         return {}
-    timer = threading.Timer(PROBE_SECONDS, process.kill)
+    # Asked to end, a launcher (npm's, for Codex) ends the program it started;
+    # killed, it leaves that with the pipe that is read here.
+    timer = threading.Timer(PROBE_SECONDS, _end, [process])
     timer.start()
     context = {"role": "user", "content": [{"type": "text", "text": "/context"}]}
     asked = {
@@ -301,7 +303,7 @@ def codex_skills(repo: Path) -> List[Dict[str, str]]:
 def _codex_list(command: str, cwd: Path) -> List[Dict[str, Any]]:
     """What Codex answers to ``model/list``; [] from one that has no such."""
 
-    from .agents import agent_env
+    from .agents import _end, agent_env
 
     try:
         process = subprocess.Popen(
@@ -317,7 +319,9 @@ def _codex_list(command: str, cwd: Path) -> List[Dict[str, Any]]:
         )
     except OSError:
         return []
-    timer = threading.Timer(PROBE_SECONDS, process.kill)
+    # Asked to end, a launcher (npm's, for Codex) ends the program it started;
+    # killed, it leaves that with the pipe that is read here.
+    timer = threading.Timer(PROBE_SECONDS, _end, [process])
     timer.start()
 
     def write(record: Dict[str, Any]) -> None:

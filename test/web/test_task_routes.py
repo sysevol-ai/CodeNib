@@ -704,6 +704,32 @@ def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
     assert _wait(client, task.json()["id"])["effort"] == "high"
 
 
+@pytest.mark.parametrize("agent, takes", [("codex", True), ("claude-code", False)])
+def test_each_agent_takes_its_own_efforts(
+    client: TestClient, agent: str, takes: bool
+) -> None:
+    """What the window offers for Codex can start a task and change one."""
+
+    def ask() -> str:
+        return client.post(
+            "/api/repos/calc/annotations",
+            json={"kind": "question", "text": "Why?", "on": {"page": "math"}},
+        ).json()["id"]
+
+    url = "/api/repos/calc/tasks"
+    for effort in ("ultra", "persistent"):
+        started = client.post(
+            url, json={"annotations": [ask()], "agent": agent, "effort": effort}
+        )
+        assert started.status_code == (200 if takes else 422), started.text
+        if takes:
+            assert _wait(client, started.json()["id"])["effort"] == effort
+    plain = client.post(url, json={"annotations": [ask()], "agent": agent}).json()["id"]
+    _wait(client, plain)
+    changed = client.post(f"{url}/{plain}/settings", json={"effort": "ultra"})
+    assert changed.status_code == (200 if takes else 422), changed.text
+
+
 def test_a_change_can_ask_for_a_plan_first(client: TestClient) -> None:
     def ask(kind: str) -> str:
         return client.post(

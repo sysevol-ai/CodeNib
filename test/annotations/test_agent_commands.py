@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -253,6 +254,40 @@ def test_codex_lists_the_models_of_the_account(
         ("new", "NEW", ["low", "ultra"], False),
         ("old", "OLD", ["low"], True),
     ]
+
+
+LAUNCHER = """#!{python}
+import signal, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", {program!r}])
+signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+sys.exit(child.wait())
+"""
+
+
+@pytest.mark.parametrize("agent", ["codex", "claude-code"])
+def test_an_agent_that_says_nothing_is_given_up_with_its_launcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent: str
+) -> None:
+    """npm starts Codex through a launcher, which hands its output on."""
+
+    gone = tmp_path / "gone"
+    silent = (
+        "import pathlib, signal, sys, time\n"
+        f"end = lambda *_: (pathlib.Path({str(gone)!r}).touch(), sys.exit())\n"
+        "signal.signal(signal.SIGTERM, end)\n"
+        "time.sleep(30)\n"
+    )
+    launcher = tmp_path / "launcher"
+    launcher.write_text(LAUNCHER.format(python=sys.executable, program=silent))
+    launcher.chmod(0o755)
+    monkeypatch.setattr(agent_commands, "PROBE_SECONDS", 1.0)
+
+    began = time.monotonic()
+    if agent == "codex":
+        assert agent_commands._codex_list(str(launcher), tmp_path) == []
+    else:
+        assert agent_commands._probe([str(launcher)], tmp_path) == {}
+    assert time.monotonic() - began < 10 and gone.exists()
 
 
 def test_a_command_starts_a_conversation_as_typed(git_repo: Path, claude) -> None:

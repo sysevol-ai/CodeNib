@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import Any, Callable, Dict, List, Literal, TypeVar
+from typing import Any, Callable, Dict, List, TypeVar
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -42,7 +42,7 @@ class CrewIn(BaseModel):
     model: str = Field(
         default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
     )
-    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    effort: str = Field(default="", max_length=32)  # one of its ``EFFORTS``
 
 
 class GoIn(BaseModel):

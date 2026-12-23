@@ -406,7 +406,7 @@ class TaskIn(BaseModel):
         default="", max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
     )
     # How hard the agent thinks; "" for its default.
-    effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
+    effort: str = Field(default="", max_length=32)  # one of its ``EFFORTS``
     # What a change's agent may do unasked (``agents.MODES``); "plan": it plans
     # first and edits only once told to.
     mode: Mode = ""
@@ -1727,7 +1727,7 @@ class SettingsIn(BaseModel):
     model: Optional[str] = Field(
         default=None, max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
     )
-    effort: Optional[Literal["", "low", "medium", "high", "xhigh", "max"]] = None
+    effort: Optional[str] = Field(default=None, max_length=32)
     mode: Optional[Mode] = None
 
 
