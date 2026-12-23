@@ -1,7 +1,7 @@
 # Delta 0.31.3 vs CodeNib desktop
 
 Working notes for the desktop app's parity work with Zed's Delta, kept
-up to date as each item lands (2026-12-07 to 2026-12-22). The table was made
+up to date as each item lands (2026-12-07 to 2026-12-23). The table was made
 beside Delta 0.31.3 itself; what "The task at the centre" and "Still to do"
 say of Delta comes from its documentation at 0.33.0 (delta.dev/docs, read on
 2026-12-22), not from the app.
@@ -21,8 +21,10 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | Crew: a goal split into parts, the split checked against the code, each part in a worktree of its own, merged into one change; one track per agent on a shared clock | Different: CodeNib orders by who uses whose code and settles conflicts |
 | What a fork carries | The whole conversation (or up to a message) and the worktrees; merging back takes files only | With Claude Code, the conversation and the parent's code, whole or up to a reply; its edit tools may not write in the parent's worktree. With Codex, the code, what was asked and which files changed | Even for Claude Code |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
-| Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
-| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; a reply still arrives whole, not word by word | Open, see below |
+| Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
+| Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
+| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
+| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; Claude Code's words show as they are written, Codex's reply arrives whole | Close for Claude Code |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
