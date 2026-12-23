@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""What the person is shown of a task's session."""
+
+import json
+from pathlib import Path
+
+from codenib.annotations.session import SessionInfo, session_view
+
+
+def _reply(*tools, context=0, parent=None):
+    return {
+        "type": "assistant",
+        "parent_tool_use_id": parent,
+        "message": {
+            "usage": {"input_tokens": 2, "cache_read_input_tokens": context},
+            "content": [
+                {"type": "tool_use", "name": name, "input": given}
+                for name, given in tools
+            ],
+        },
+    }
+
+
+def _records(memory):
+    return [
+        {"type": "autocompact_state", "value": {"effective_window": 200_000}},
+        {
+            "type": "system",
+            "subtype": "init",
+            "model": "claude-x",
+            "cwd": "/work/shop",
+            "mcp_servers": [
+                {"name": "code index", "status": "connected"},
+                {"name": "mail", "status": "failed"},
+            ],
+            "skills": ["review", "deploy"],
+            "agents": ["Explore"],
+            "memory_paths": {"auto": str(memory)},
+        },
+        _reply(("Read", {"file_path": "a.py"}), context=1_000),
+        _reply(("mcp__code_index__find", {}), ("Skill", {"skill": "review"})),
+        # A subagent's context is its own; its calls count.
+        _reply(("Read", {}), context=90_000, parent="call-1"),
+        _reply(("StructuredOutput", {}), context=50_000),
+        {
+            "type": "result",
+            "modelUsage": {"claude-x": {"contextWindow": 1_000_000}},
+        },
+    ]
+
+
+def test_a_session_from_its_saved_output(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    memory = home / ".claude/projects/shop/memory"
+    memory.mkdir(parents=True)
+    (memory / "MEMORY.md").write_text("- prices are in cents\n")
+    (home / ".claude/CLAUDE.md").write_text("Be brief.\n")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    repo = tmp_path / "shop"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text("Run the tests.\n")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    lines = [json.dumps(r) for r in _records(memory)]
+    (run_dir / "output-1.jsonl").write_text("\n".join(lines) + "\n{cut off")
+
+    view = session_view(run_dir, "claude-code", repo)
+
+    assert (view["model"], view["window"]) == ("claude-x", 200_000)
+    assert view["context"] == 50_002
+    assert view["mcp"] == [
+        {"name": "code index", "status": "connected", "calls": 1},
+        {"name": "mail", "status": "failed", "calls": 0},
+    ]
+    assert view["skills_used"] == {"review": 1}
+    assert view["tools"] == {"Read": 2, "Skill": 1}
+    assert [i["name"] for i in view["instructions"]] == [
+        "CLAUDE.md",
+        "~/.claude/CLAUDE.md",
+    ]
+    assert view["memory"] == [{"path": str(memory), "notes": ["MEMORY.md"]}]
+    # Read once: the sum is kept beside the output.
+    assert (run_dir / "session-1.json").is_file()
+    assert session_view(run_dir, "claude-code", repo) == view
+
+
+def test_runs_add_up_and_the_latest_says_how_full_it_is(tmp_path):
+    for attempt, size in ((1, 80_000), (2, 20_000)):
+        info = SessionInfo()
+        info.take(_reply(("Bash", {"command": "ls"}), context=size))
+        info.save(tmp_path, attempt)
+
+    view = session_view(tmp_path, "claude-code", None)
+
+    assert view["context"] == 20_002
+    assert view["tools"] == {"Bash": 2}
+
+
+def test_only_the_agents_own_folder_is_listed(tmp_path):
+    info = SessionInfo()
+    (tmp_path / "secret.md").write_text("x")
+    info.take(
+        {
+            "type": "system",
+            "subtype": "init",
+            "memory_paths": {"auto": str(tmp_path)},
+        }
+    )
+    info.save(tmp_path, 1)
+
+    assert session_view(tmp_path, "claude-code", None)["memory"] == []
+
+
+def test_a_task_that_never_ran_says_so(tmp_path):
+    view = session_view(tmp_path / "none", "codex", None)
+    assert view["known"] is False
+    assert view["mcp"] == [] and view["context"] is None

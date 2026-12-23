@@ -62,6 +62,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tupl
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
 from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
+from .session import SessionInfo
 
 log = logging.getLogger(__name__)
 
@@ -842,10 +843,16 @@ class _ProcessAgent:
         before = session_cost(log_dir, session_id) if session_id else 0.0
         seen = [False]
         timeout = self.change_timeout if edit else self.timeout
+        info = SessionInfo()
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
                 seen[0] = True
+                if info.take(record):
+                    try:
+                        info.save(log_dir, attempt)
+                    except OSError:  # only shown to the person
+                        pass
                 events = stream(record)
                 if talk is not None:
                     ends = record.get("type") == "result"

@@ -84,6 +84,7 @@ from ..annotations.runner import (
 from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
+from ..annotations.session import session_view
 from ..annotations.tasks import Task
 from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
@@ -1142,6 +1143,29 @@ async def check_task_again(repo_id: str, task_id: str, request: Request) -> dict
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"checks": task.checks}
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/session")
+async def get_task_session(repo_id: str, task_id: str, request: Request) -> dict:
+    """What the task's agent works with: its model, how full its context is,
+    its MCP servers, skills and memory, and which of them it used."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Shown only in the app on your machine"
+        )
+
+    def read() -> dict:
+        tasks = TaskStore(space.repo, space.state)
+        task = tasks.get(task_id)
+        folder = own_worktree(space.repo, task) or space.repo
+        return session_view(tasks.run_dir(task.id), task.agent, folder)
+
+    try:
+        return await asyncio.to_thread(read)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/patch")
