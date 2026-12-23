@@ -93,6 +93,27 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   );
 }
 
+/** Whether a fence holds the document's front matter (the server says so). */
+function isFrontMatter(code: ReactNode): boolean {
+  if (!isValidElement<{ node?: { data?: { meta?: string | null } } }>(code)) return false;
+  return code.props.node?.data?.meta === "front-matter";
+}
+
+/** What a document says about itself above its text: its names on one quiet
+ *  line, and all of it when asked for. */
+function FrontMatter({ text }: { text: string }) {
+  const names = text.split("\n").flatMap((line) => /^([A-Za-z_][\w .-]*):(?:\s|$)/.exec(line)?.[1] ?? []);
+  return (
+    <details className="md-front">
+      <summary>
+        <span>Properties</span>
+        <span className="md-front-names">{names.join(", ")}</span>
+      </summary>
+      <CodeBlock code={text} lang="yaml" />
+    </details>
+  );
+}
+
 /** The language a fenced block names: ```python gives "python". */
 function fenceLanguage(node: ReactNode): string {
   if (!isValidElement<{ className?: string }>(node)) return "";
@@ -329,6 +350,7 @@ export function Markdown({
           </Suspense>
         );
       }
+      if (isFrontMatter(code)) return <FrontMatter text={text} />;
       return <CodeBlock code={text} lang={lang} />;
     },
     table: ({ children }) => (

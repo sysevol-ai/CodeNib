@@ -32,7 +32,7 @@ from urllib.parse import quote, urlencode
 
 import yaml
 
-from .doc_formats import to_markdown, wiki_links_to_markdown
+from .doc_formats import front_matter_end, to_markdown, wiki_links_to_markdown
 
 PREFIX = "doc--"
 DOC_DIRS = ("docs", "doc", "documentation")
@@ -212,7 +212,8 @@ def _visible(path: Path, root: Path) -> bool:
 
 
 def _title(path: Path, text: str, *, root: Optional[Path] = None) -> str:
-    text = to_markdown(text, path.name)
+    lines = text.splitlines()
+    text = to_markdown("\n".join(lines[front_matter_end(lines) :]), path.name)
     fenced = False
     for line in text.splitlines()[:80]:
         if _FENCE.match(line):
@@ -744,6 +745,10 @@ def doc_page(
         readable = wiki_links_to_markdown(readable)
     markdown = clean_markdown(readable, doc.path, same_source)
     if not markdown.startswith("# "):
+        if markdown.startswith("````yaml front-matter"):
+            # Its own title comes after the front matter: said once, on top.
+            own = rf"(?m)\A(````.*?^````\n\s*)# +{re.escape(doc.title)}[ \t]*$"
+            markdown = re.sub(own, r"\1", markdown, count=1, flags=re.DOTALL)
         markdown = f"# {doc.title}\n\n{markdown}"
     lines = max(1, text.count("\n") + 1)
     citations: List[Dict[str, Any]] = [
