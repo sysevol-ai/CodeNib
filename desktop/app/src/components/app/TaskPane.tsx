@@ -56,6 +56,7 @@ import { splitAbout } from "@/lib/agent";
 import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -87,6 +88,8 @@ import { Composer } from "./Composer";
 import { Impact, type Reached } from "./Impact";
 import { GoalPart } from "./GoalPart";
 import { Picture, SentPictures, TalkPlace } from "./Pictures";
+import { bring, originOf } from "@/lib/machines";
+import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
@@ -119,6 +122,8 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   ask: <MessageSquare />,
   asked: <MessageSquare />,
   image: <ImageIcon />,
+  letter: <MessageSquare />,
+  sent: <MessageSquare />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -135,6 +140,8 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   ask: "Asked",
   asked: "Answered",
   image: "Looked at",
+  letter: "Heard",
+  sent: "Wrote",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
@@ -1061,6 +1068,8 @@ export function StepList({
             live={running && i === items.length - 1}
             ended={i === items.length - 1 || isError(items[i + 1])}
           />
+        ) : item.one.kind === "letter" || item.one.kind === "sent" ? (
+          <StepLetter key={item.one.seq} e={item.one} findFile={findFile} />
         ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
           <StepSay
             key={item.one.seq}
@@ -1511,6 +1520,12 @@ export function TaskView({
       .catch(() => undefined);
   }, [unrun, base, taskId, call, repo, refreshNotes]);
 
+  // The same parts stand beside a file opened from here.
+  const sideNow = useRef<TaskSide | null>(null);
+  useLayoutEffect(() => {
+    if (sideNow.current) keepSide(taskId, sideNow.current);
+  });
+  const sideScroll = useSideScroll(repo);
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
@@ -1621,6 +1636,8 @@ export function TaskView({
   };
   // It ended in words, not a change: a question, or a request with no edit.
   const answer = isAnswer(task, annotations) && !running;
+  const origin = originOf(repos, data, repo, task);
+  const parentOpen = !!parentTask?.worktree && ["queued", "running", "needs_review"].includes(parentTask.status);
   const checkAgain = async () => {
     try {
       await call(repo, "POST", `${base}/checks`);
@@ -1722,6 +1739,196 @@ export function TaskView({
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
       : events;
 
+  const goalPart = session?.goal && (
+            <GoalPart
+              goal={session.goal}
+              running={running}
+              busy={busy}
+              onEdit={() => {
+                const { paths } = splitPictures(text);
+                setText(joinPictures(`/goal ${session.goal!.text}`, paths));
+                box.current?.focus();
+              }}
+              onClear={() => {
+                if (!running) return void say("/goal clear");
+                sendLater(repo, task.id, "/goal clear");
+                void act(() => sendNow(call, d, repo, task.id));
+              }}
+            />
+          );
+  const sideParts = (pick: (path: string) => void, at: string | null, open: string[] = []) => (
+    <>
+          {(task.kind === "question" || answer) && (
+            <section className="tv-files tv-asked">
+              <h3>Asked</h3>
+              <dl className="tv-facts">
+                <dt>Where</dt>
+                <dd>
+                  {place.kind === "none" ? placeLabel : <button
+                    type="button"
+                    className="sb-link tv-where"
+                    onClick={openPlace}
+                    title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
+                  >
+                    {/* A long path breaks after a slash. */}
+                    {placeLabel.split("/").map((part, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && (
+                          <>
+                            /<wbr />
+                          </>
+                        )}
+                        {part}
+                      </Fragment>
+                    ))}
+                  </button>}
+                </dd>
+                <dt>Agent</dt>
+                <dd>
+                  {agentName(task.agent)}
+                  {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
+                </dd>
+                <dt>Asked</dt>
+                <dd>{since(task.created)}</dd>
+                {task.finished && task.status === "done" && (
+                  <>
+                    <dt>Answered</dt>
+                    <dd>{since(task.finished)}</dd>
+                  </>
+                )}
+              </dl>
+            </section>
+          )}
+          {/* Until something changed, the docs and files keep the place they had. */}
+          {task.kind === "change" && !answer && (!running || !!files?.length || commits.length > 0) && (
+            <section className="tv-files">
+              <h3>{running ? "Changed so far" : "Changed"}</h3>
+              {hasTurn && (
+                <div className="seg tv-turn" role="radiogroup" aria-label="Which changes">
+                  {[
+                    { on: false, label: "All changes" },
+                    { on: true, label: "Last turn" },
+                  ].map((o) => (
+                    <button
+                      key={o.label}
+                      type="button"
+                      role="radio"
+                      aria-checked={lastTurn === o.on}
+                      className={cn("seg-option", lastTurn === o.on && "is-on")}
+                      onClick={() => setLastTurn(o.on)}
+                      title={o.on ? "Only what your last message changed" : "Everything the task changed"}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {files === null ? (
+                <p className="tv-quiet">Reading the worktree…</p>
+              ) : ownFiles.length === 0 && pulled ? (
+                <p className="tv-quiet">Nothing of its own: only what it pulled in.</p>
+              ) : files.length === 0 && commits.length ? (
+                <p className="tv-quiet">Nothing beyond your own edits, now committed.</p>
+              ) : files.length === 0 ? (
+                <p className="tv-quiet">No files changed yet.</p>
+              ) : (
+                <FileRows
+                  files={ownFiles}
+                  shown={at}
+                  open={open}
+                  onPick={pick}
+                />
+              )}
+            </section>
+          )}
+          {pulled && !!files && files.length > ownFiles.length && (
+            <PulledFiles
+              pulled={pulled}
+              files={files.filter((f) => f.pulled)}
+              shown={at}
+              open={open}
+              onPick={pick}
+            />
+          )}
+          {ownCommits.length > 0 && (
+            <section className="tv-files tv-commits">
+              <h3>{ownCommits.length === 1 ? "Its commit" : "Its commits"}</h3>
+              <ul>
+                {ownCommits.map((c) => (
+                  <li key={c.commit} className="tv-commit">
+                    <span className="mono tv-sha">{c.commit.slice(0, 7)}</span> {c.subject}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {reach.length > 0 && (
+            <section className="tv-files tv-reach">
+              <h3>Uses what it changed</h3>
+              <ul>
+                {reach.slice(0, 6).map((p) => (
+                  <li key={`${p.path}:${p.line}`}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => readFile(p.path, p.line)}
+                      title={`${p.path}:${p.line} uses ${p.uses.join(", ")}, which this change edits`}
+                    >
+                      <span className="mono tv-path">{p.in || p.path.split("/").pop()}</span>
+                      <span className="tv-count">
+                        {p.path.split("/").pop()}:{p.line}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {reach.length > 6 && <p className="tv-quiet">{reach.length - 6} more</p>}
+            </section>
+          )}
+          {about.size > 0 && (
+            <section className="tv-files tv-docs">
+              <h3>Docs about this code</h3>
+              <ul>
+                {[...about.values()].slice(0, 6).map((p) => (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      data-wrong={wrong.has(p.path) ? "yes" : undefined}
+                      // One that is wrong opens where it is, to put right.
+                      onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
+                      title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
+                    >
+                      <span className="mono tv-path">{p.path}</span>
+                      {p.tag && <span className="tv-count">{p.tag}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {nearby.length > 0 && (
+            <section className="tv-files tv-nearby">
+              <h3>Notes on this code</h3>
+              <ul>
+                {nearby.slice(-4).map((a) => (
+                  <li key={a.id}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => readFile(a.on.path!, a.on.start_line ?? undefined)}
+                      title={a.text}
+                    >
+                      <span className="tv-note">{a.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+    </>
+  );
+  sideNow.current = { run: runOf(task), first, events: shownEvents, goal: goalPart, parts: sideParts };
   return (
     <section
       className="task-view"
@@ -1770,6 +1977,8 @@ export function TaskView({
             ? workingOn(task)
             : task.error === STOPPED
               ? "Stopped"
+              : task.joining === "waiting"
+                ? "Merges into its parent when that rests"
               : answer
                 ? need === "needs"
                   ? `New answer from ${agentName(task.agent)}`
@@ -2110,16 +2319,50 @@ export function TaskView({
                       Review
                     </Button>
                   )}
-                  {parentTask?.status === "needs_review" && parentTask.worktree && (
+                  {origin && !parentOpen && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      title={`Bring this back to “${task.away?.title}” on ${origin.host} and merge it there. This copy is then finished.`}
+                      onClick={() =>
+                        void act(async () => {
+                          const now = await bring(data, repo, task, origin.repo, { parent: origin.task });
+                          await call(repo, "POST", `${base}/went`, { to: origin.host });
+                          void refreshNotes(origin.repo);
+                          toast(
+                            now.status === "done"
+                              ? `Merged into its thread on ${origin.host}`
+                              : now.joining === "waiting"
+                                ? `It is on ${origin.host} and is merged once that thread rests`
+                                : `The two conflict: an agent on ${origin.host} settles it, then it is merged`,
+                          );
+                          go({ kind: "task", repo: origin.repo, task: now.status === "done" ? origin.task : now.id });
+                        })
+                      }
+                    >
+                      <GitMerge />
+                      Merge on {origin.host}
+                    </Button>
+                  )}
+                  {parentOpen && !task.joining && (
                     <Button
                       size="sm"
                       disabled={busy}
-                      title="Merge this fork into the change it was forked from, which then holds both"
+                      title={`Merge this into “${taskTitle(parentTask!, annotations)}”, which then holds both. If the two conflict, this thread's agent settles it first.`}
                       onClick={() =>
-                        void act(
-                          () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
-                          "Merged into the change it was forked from",
-                        ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
+                        void act(async () => {
+                          const now = await call<Task>(repo, "POST", `${base}/accept`, { mode: "parent" });
+                          if (now.status === "done") {
+                            toast("Merged into its parent thread");
+                            go({ kind: "task", repo, task: parentTask!.id });
+                          } else
+                            toast(
+                              now.joining === "waiting"
+                                ? "It is merged once the parent thread rests"
+                                : `The two conflict: ${agentName(task.agent)} settles it, then it is merged`,
+                            );
+                        })
                       }
                     >
                       <GitMerge />
@@ -2128,7 +2371,7 @@ export function TaskView({
                   )}
                   <Button
                     size="sm"
-                    variant={parentTask?.status === "needs_review" || (!reviewed && !onlyCommits) ? "outline" : "default"}
+                    variant={parentOpen || origin || (!reviewed && !onlyCommits) ? "outline" : "default"}
                     disabled={busy}
                     onClick={() => {
                       if (!armed) return setArmed(true);
@@ -2227,193 +2470,10 @@ export function TaskView({
             tools,
           )}
         {context && <PaneEdge pane="side" />}
-        {context && <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
-          {session?.goal && (
-            <GoalPart
-              goal={session.goal}
-              running={running}
-              busy={busy}
-              onEdit={() => {
-                const { paths } = splitPictures(text);
-                setText(joinPictures(`/goal ${session.goal!.text}`, paths));
-                box.current?.focus();
-              }}
-              onClear={() => {
-                if (!running) return void say("/goal clear");
-                sendLater(repo, task.id, "/goal clear");
-                void act(() => sendNow(call, d, repo, task.id));
-              }}
-            />
-          )}
+        {context && <aside className="tv-side" {...sideScroll} aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          {goalPart}
           <TalkContents task={taskId} first={first} events={shownEvents} />
-          {(task.kind === "question" || answer) && (
-            <section className="tv-files tv-asked">
-              <h3>Asked</h3>
-              <dl className="tv-facts">
-                <dt>Where</dt>
-                <dd>
-                  {place.kind === "none" ? placeLabel : <button
-                    type="button"
-                    className="sb-link tv-where"
-                    onClick={openPlace}
-                    title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
-                  >
-                    {/* A long path breaks after a slash. */}
-                    {placeLabel.split("/").map((part, i) => (
-                      <Fragment key={i}>
-                        {i > 0 && (
-                          <>
-                            /<wbr />
-                          </>
-                        )}
-                        {part}
-                      </Fragment>
-                    ))}
-                  </button>}
-                </dd>
-                <dt>Agent</dt>
-                <dd>
-                  {agentName(task.agent)}
-                  {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
-                </dd>
-                <dt>Asked</dt>
-                <dd>{since(task.created)}</dd>
-                {task.finished && task.status === "done" && (
-                  <>
-                    <dt>Answered</dt>
-                    <dd>{since(task.finished)}</dd>
-                  </>
-                )}
-              </dl>
-            </section>
-          )}
-          {/* Until something changed, the docs and files keep the place they had. */}
-          {task.kind === "change" && !answer && (!running || !!files?.length || commits.length > 0) && (
-            <section className="tv-files">
-              <h3>{running ? "Changed so far" : "Changed"}</h3>
-              {hasTurn && (
-                <div className="seg tv-turn" role="radiogroup" aria-label="Which changes">
-                  {[
-                    { on: false, label: "All changes" },
-                    { on: true, label: "Last turn" },
-                  ].map((o) => (
-                    <button
-                      key={o.label}
-                      type="button"
-                      role="radio"
-                      aria-checked={lastTurn === o.on}
-                      className={cn("seg-option", lastTurn === o.on && "is-on")}
-                      onClick={() => setLastTurn(o.on)}
-                      title={o.on ? "Only what your last message changed" : "Everything the task changed"}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {files === null ? (
-                <p className="tv-quiet">Reading the worktree…</p>
-              ) : ownFiles.length === 0 && pulled ? (
-                <p className="tv-quiet">Nothing of its own: only what it pulled in.</p>
-              ) : files.length === 0 && commits.length ? (
-                <p className="tv-quiet">Nothing beyond your own edits, now committed.</p>
-              ) : files.length === 0 ? (
-                <p className="tv-quiet">No files changed yet.</p>
-              ) : (
-                <FileRows
-                  files={ownFiles}
-                  shown={shown}
-                  open={tabs}
-                  onPick={(path) => (shown === path ? closeTab(path) : openFile(path))}
-                />
-              )}
-            </section>
-          )}
-          {pulled && !!files && files.length > ownFiles.length && (
-            <PulledFiles
-              pulled={pulled}
-              files={files.filter((f) => f.pulled)}
-              shown={shown}
-              open={tabs}
-              onPick={(path) => (shown === path ? closeTab(path) : openFile(path))}
-            />
-          )}
-          {ownCommits.length > 0 && (
-            <section className="tv-files tv-commits">
-              <h3>{ownCommits.length === 1 ? "Its commit" : "Its commits"}</h3>
-              <ul>
-                {ownCommits.map((c) => (
-                  <li key={c.commit} className="tv-commit">
-                    <span className="mono tv-sha">{c.commit.slice(0, 7)}</span> {c.subject}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {reach.length > 0 && (
-            <section className="tv-files tv-reach">
-              <h3>Uses what it changed</h3>
-              <ul>
-                {reach.slice(0, 6).map((p) => (
-                  <li key={`${p.path}:${p.line}`}>
-                    <button
-                      type="button"
-                      className="tv-file"
-                      onClick={() => readFile(p.path, p.line)}
-                      title={`${p.path}:${p.line} uses ${p.uses.join(", ")}, which this change edits`}
-                    >
-                      <span className="mono tv-path">{p.in || p.path.split("/").pop()}</span>
-                      <span className="tv-count">
-                        {p.path.split("/").pop()}:{p.line}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {reach.length > 6 && <p className="tv-quiet">{reach.length - 6} more</p>}
-            </section>
-          )}
-          {about.size > 0 && (
-            <section className="tv-files tv-docs">
-              <h3>Docs about this code</h3>
-              <ul>
-                {[...about.values()].slice(0, 6).map((p) => (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      className="tv-file"
-                      data-wrong={wrong.has(p.path) ? "yes" : undefined}
-                      // One that is wrong opens where it is, to put right.
-                      onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
-                      title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
-                    >
-                      <span className="mono tv-path">{p.path}</span>
-                      {p.tag && <span className="tv-count">{p.tag}</span>}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {nearby.length > 0 && (
-            <section className="tv-files tv-nearby">
-              <h3>Notes on this code</h3>
-              <ul>
-                {nearby.slice(-4).map((a) => (
-                  <li key={a.id}>
-                    <button
-                      type="button"
-                      className="tv-file"
-                      onClick={() => readFile(a.on.path!, a.on.start_line ?? undefined)}
-                      title={a.text}
-                    >
-                      <span className="tv-note">{a.text}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {sideParts((path) => (shown === path ? closeTab(path) : openFile(path)), shown, tabs)}
           {entry && (
             <section className="tv-files tv-tree">
               <h3>Docs and files</h3>

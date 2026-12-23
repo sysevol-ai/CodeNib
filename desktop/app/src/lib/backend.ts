@@ -287,6 +287,7 @@ export const backend = {
   openTerminal: (checkout: string) => invoke<void>("open_terminal", { checkout }),
   openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
+  openClone: (repo: string, clone: string) => invoke<RepoView>("open_clone", { repo, clone }),
   hosts: () => invoke<HostView[]>("hosts"),
   probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),
   hostFolders: (alias: string, typed: string) => invoke<HostFolders>("host_folders", { alias, typed }),

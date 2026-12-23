@@ -67,7 +67,9 @@ async function audit(page, label) {
     if (!document.querySelector("[role=dialog]"))
       for (const el of document.querySelectorAll("button, a, input, h1, h2, h3, .ag-head span, .toolbar span")) {
         const r = el.getBoundingClientRect();
-        if (r.width && r.height && r.left < 78 && r.right > 8 && r.top < 26 && r.bottom > 8 && el.checkVisibility?.({ visibilityProperty: true }) !== false)
+        if (r.width && r.height && r.left < 78 && r.right > 8 && r.top < 26 && r.bottom > 8 && el.checkVisibility?.({ visibilityProperty: true }) !== false
+          // Not what is scrolled away behind the title bar.
+          && el.contains(document.elementFromPoint((Math.max(r.left, 8) + Math.min(r.right, 78)) / 2, (Math.max(r.top, 8) + Math.min(r.bottom, 26)) / 2)))
           issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
       }
     return issues;

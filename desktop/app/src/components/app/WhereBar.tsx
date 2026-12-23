@@ -1,5 +1,5 @@
 import { Bot, Check, ChevronDown, Laptop, Server, SquareTerminal } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import { toast } from "sonner";
 import {
   DropdownMenu,
@@ -31,7 +31,9 @@ interface Environment {
   proxy: string;
 }
 
-function Pick({ icon, label, title, children }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode }) {
+/** With *box*, a choice leaves the words being written in focus, so Enter
+ *  still sends them. */
+export function Pick({ icon, label, title, children, box }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode; box?: RefObject<HTMLElement | null> }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -41,14 +43,22 @@ function Pick({ icon, label, title, children }: { icon: ReactNode; label: ReactN
           <ChevronDown className="wb-chev" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="wb-menu">
+      <DropdownMenuContent
+        align="start"
+        className="wb-menu"
+        onCloseAutoFocus={(e) => {
+          if (!box?.current) return;
+          e.preventDefault();
+          box.current.focus();
+        }}
+      >
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function Choice({ on, label, detail, onPick, disabled }: { on: boolean; label: string; detail?: string; onPick: () => void; disabled?: boolean }) {
+export function Choice({ on, label, detail, onPick, disabled }: { on: boolean; label: string; detail?: string; onPick: () => void; disabled?: boolean }) {
   return (
     <DropdownMenuItem onSelect={onPick} disabled={disabled}>
       <Check className="wb-check" data-on={on ? "yes" : "no"} />

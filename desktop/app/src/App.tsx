@@ -22,7 +22,7 @@ import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
-import { BesideFile, FileTabs } from "./components/app/FileTabs";
+import { BesideFile, FileTabs, tabOf } from "./components/app/FileTabs";
 import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
@@ -116,6 +116,8 @@ function PageScreen({
       : checkout && !unread && doc && doc.source !== "github_wiki"
         ? doc.path
         : undefined;
+  // A document has its tab among the open files.
+  const tab = shown ?? (doc && tabOf(doc));
   const other = checkouts[repo]?.find((c) => c.key === checkout);
   // The task beside the file names itself, and the worktree is its own.
   const itsTask = !!other?.task && agent.open && agent.talks[repo] === other.task;
@@ -157,9 +159,8 @@ function PageScreen({
         tools={setTools}
         trail={setTrail}
       />
+      {tab && <FileTabs repo={repo} file={tab} checkout={checkout} />}
       {shown ? (
-        <>
-          {mode === "files" && <FileTabs repo={repo} file={shown} checkout={checkout} />}
           <div className="file-sides">
             <FileScreen
               repo={repo}
@@ -171,10 +172,10 @@ function PageScreen({
               banner={working}
               about={about}
             />
-            {mode === "files" && <BesideFile repo={repo} file={shown} checkout={checkout} />}
+            <BesideFile repo={repo} file={shown} checkout={checkout} />
           </div>
-        </>
       ) : (
+      <div className="file-sides">
       <PageScroll at={`${mode}:${pageId}`}>
         {about}
         {working}
@@ -196,6 +197,8 @@ function PageScreen({
         )}
         </Fragment>
       </PageScroll>
+        {tab && <BesideFile repo={repo} file={tab} checkout={checkout} />}
+      </div>
       )}
     </>
   );

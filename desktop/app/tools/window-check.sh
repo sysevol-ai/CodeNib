@@ -234,7 +234,8 @@ print(json.dumps([
     {"name": "1a-symbol-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.outline-row')"},
     {"name": "1b-type", "run": "document.querySelector('.cm-content').focus()", "type": "# typed ", "wait": ".icon-tool.is-unsaved",
      "settle": 1000, "expect": f"{code}.includes('# typed')"},
-    {"name": "1b-leave", "click": ".rt-file >> text=README.md", "wait": ".article", "settle": 600},
+    {"name": "1b-leave", "click": ".rt-file >> text=README.md", "wait": ".article", "settle": 600,
+     "expect": "document.querySelector('.file-tab.is-on').textContent === 'README.md' && !!document.querySelector('.file-tab-x')"},
     {"name": "1b-return", "press": "Meta+[", "wait": ".icon-tool.is-unsaved", "settle": 600, "expect": f"{code}.includes('# typed')"},
     {"name": "1b-undo", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
      "settle": 200},
@@ -285,7 +286,7 @@ print(json.dumps([
     {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner >> text=not this clone", "settle": 800,
      # One line, against the title bar and as wide as the page.
      "expect": "(() => { const all = document.querySelectorAll('.checkout-banner'), b = all[0].getBoundingClientRect(),"
-               " p = all[0].parentElement.getBoundingClientRect(), t = document.querySelector('.toolbar').getBoundingClientRect();"
+               " p = all[0].parentElement.getBoundingClientRect(), t = document.querySelector('.file-tabs').getBoundingClientRect();"
                " return all.length === 1 && b.height < 36 && Math.abs(b.top - t.bottom) < 1 && Math.abs(b.left - p.left) < 1 && p.right - b.right < 18; })()"},
     {"name": "5-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "5-new-worktree", "click": '[aria-label="New worktree"]', "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
@@ -461,7 +462,7 @@ print(json.dumps([
     {"name": "14k1b1-other", "click": ".context-pane .rt-row >> text=pricing.py", "wait": ".file-tab.is-on >> text=pricing.py", "settle": 500},
     {"name": "14k1b2-again", "click": ".context-pane .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500},
     {"name": "14k1c-tabs", "wait": ".file-tab >> nth=1", "settle": 100,
-     "expect": "document.querySelector('.file-tab.is-on').textContent === 'checkout.py' && document.querySelectorAll('.file-tab').length === 2"
+     "expect": "document.querySelector('.file-tab.is-on').textContent === 'checkout.py' && document.querySelectorAll('.file-tab').length === 4"
                # Where the task runs shows here too, beside the file.
                " && ((s) => s.width > 60 && s.right <= document.querySelector('.window-main').getBoundingClientRect().left)(document.querySelector('.ag-bar .ss-open').getBoundingClientRect())"},
     {"name": "14k1d-two", "click": "[aria-label='Two files side by side']", "wait": ".file-beside .cm-line", "settle": 600,
@@ -471,7 +472,7 @@ print(json.dumps([
     {"name": "14k1e-next", "press": "Control+Tab", "wait": ".file-tab.is-on >> text=pricing.py", "settle": 500,
      "expect": "!document.querySelector('.file-beside')"},
     {"name": "14k1f-back", "press": "Control+Tab", "wait": ".file-beside", "settle": 400},
-    {"name": "14k1g-one", "click": "[aria-label='Close this side']", "settle": 200, "expect": "!document.querySelector('.file-beside') && document.querySelectorAll('.file-tab').length === 2"},
+    {"name": "14k1g-one", "click": "[aria-label='Close this side']", "settle": 200, "expect": "!document.querySelector('.file-beside') && document.querySelectorAll('.file-tab').length === 4"},
     {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200,
      "expect": "!document.querySelector('.context-pane') && !!document.querySelector('.app-sidebar')"},
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
@@ -648,10 +649,20 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-rest') && document.querySelector('.tp-events').scrollHeight === window.__tall"},
     {"name": "14t8j6-next", "run": "document.activeElement.blur()", "press": "Meta+Shift+ArrowDown", "settle": 300,
      "expect": "!document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
-    {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too", "settle": 100},
+    {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too, and ask your parent which codes it has", "settle": 100},
     {"name": "14t10-fork", "press": "Meta+Enter", "wait": "text=forked from", "timeout": 60000, "settle": 300,
      "expect": "document.querySelector('.tp-say').textContent.includes('SUMMER')"},
-    {"name": "14t11-back", "click": ".tv-parent", "wait": ".tp-say >> text=AUTUMN", "timeout": 20000, "settle": 300},
+    # A thread writes to another: both show the message, and the one at rest goes on.
+    {"name": "14t10a-wrote", "wait": ".tp-letter[data-way=sent]", "timeout": 60000, "settle": 300,
+     "expect": "!document.querySelector('.tp-letter[data-held]') && !!document.querySelector('.tp-letter-text em') && new Set([...document.querySelectorAll('.sb-task[data-task]')].map((x) => x.dataset.task)).size === document.querySelectorAll('.sb-task[data-task]').length"},
+    {"name": "14t11-back", "click": ".tp-letter .sb-link", "wait": ".tp-letter[data-way=heard]", "timeout": 60000, "settle": 300,
+     "expect": "/SUMMER/.test(document.querySelector('.tp-letter .sb-link').textContent)"},
+    {"name": "14t11a-answered", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500},
+    # A fork can go to both kinds of agent; the other kind is handed the talk.
+    {"name": "14t11b-forks", "click": "[aria-label=Fork]", "wait": ".new-task .fork-takers", "settle": 200},
+    {"name": "14t11c-both", "click": ".fork-takers >> text=Codex", "settle": 200,
+     "expect": "document.querySelectorAll('.fork-takers [aria-pressed=true]').length === 2 && /hands\\s+over/.test(document.querySelector('.new-task').textContent)"},
+    {"name": "14t11d-not", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.new-task')"},
     {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
     {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,
      "expect": "/Connection lost; trying again/.test(document.querySelector('.tp-wait').textContent)"},

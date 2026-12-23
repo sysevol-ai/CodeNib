@@ -1713,7 +1713,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* Where two would be too narrow to read, one stands under the other. */
 @container (max-width: 700px) {
-  .file-sides > .file-pane:not(:last-child) {
+  .file-sides > :first-child:not(:last-child) {
     position: absolute;
     inset: 0 0 50% 0;
   }
@@ -2512,4 +2512,61 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-right: 8px;
   vertical-align: -2px;
   color: var(--muted-ink);
+}
+
+/* ---------- a message from one thread to another ---------- */
+.tp-letter {
+  list-style: none;
+  margin: 10px 0;
+  padding: 2px 0 2px 24px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tp-letter {
+  position: relative;
+}
+
+.tp-letter-who {
+  color: var(--muted-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-letter-who svg {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.tp-letter-text[data-cut] {
+  max-height: 120px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
+.tp-letter-held {
+  color: var(--warn);
+}
+
+.fork-takers {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* The status line gives way first in its words, never in what it runs on. */
+.tv-head > .tv-state {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-head > :not(.tv-state) {
+  flex-shrink: 0;
 }

@@ -20,6 +20,7 @@ import {
   type Setup,
   type WriterId,
 } from "./backend";
+import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
 import { showAgent, talkTo } from "./agent";
@@ -733,6 +734,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     });
   }, [refreshRepos, reload]);
+
+  useMachines(repos, data, refreshNotes);
 
   // Tasks move on their own: poll quickly while one runs, slowly otherwise.
   useEffect(() => {

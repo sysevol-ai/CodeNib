@@ -1,20 +1,23 @@
-import { ArrowUp, Network } from "lucide-react";
+import { ArrowUp, Bot, Laptop, Network, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { message } from "@/lib/backend";
-import { taskTitle, type Annotation, type Task } from "@/lib/model";
+import { backend, message, type WriterId } from "@/lib/backend";
+import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings } from "./ModelPick";
-import { AgentPick, WhereBar } from "./WhereBar";
+import { bring, siblings } from "@/lib/machines";
+import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
 import { usePastedPictures } from "./Pictures";
 import { dropThread, moveThread, useNewThreads, writeThread } from "@/lib/newThreads";
+
+const WRITERS: WriterId[] = ["claude-code", "codex"];
 
 /** A command the repository keeps in .claude/commands. */
 interface RepoCommand {
@@ -46,7 +49,7 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
  *  starts from that change instead of the repository; else its words are those
  *  of the unsent *thread*, which keeps them while the person reads elsewhere. */
 export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo: string; fork?: string; thread?: string; onCancel?: () => void }) {
-  const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
+  const { repos, data, checkouts, open, refreshRepos, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
   const threads = useNewThreads(here);
   const [forkText, setForkText] = useState("");
   const text = fork ? forkText : (threads.list.find((t) => t.id === thread)?.text ?? "");
@@ -59,6 +62,35 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     else writeThread(here, thread, now.current);
   };
   const [busy, setBusy] = useState(false);
+  /** Agents that each get a fork of their own. */
+  const [takers, setTakers] = useState<WriterId[]>([taskAgent]);
+  const takes = (id: WriterId, on: boolean) =>
+    setTakers((was) => (on ? [...was, id] : was.length > 1 ? was.filter((x) => x !== id) : was));
+  /** The machine a fork goes to: this project there, open or a clone to open. */
+  const [there, setThere] = useState(here);
+  const host = repos.find((r) => r.path === here)?.host ?? "";
+  const machines = fork
+    ? [
+        { path: here, host, open: true },
+        ...siblings(repos, here).map((r) => ({ path: r.path, host: r.host, open: true })),
+        ...(checkouts[here] ?? [])
+          .filter((c) => c.kind === "clone" && c.host !== host && !c.error && !repos.some((r) => r.path === c.key))
+          .map((c) => ({ path: c.key, host: c.host, open: false })),
+      ]
+    : [];
+  const goThere = async (to: (typeof machines)[number]) => {
+    setThere(to.path);
+    try {
+      if (!to.open) {
+        await backend.openClone(here, to.path);
+        await refreshRepos();
+      } else if (repos.find((r) => r.path === to.path)?.status !== "ready") open(to.path);
+    } catch (error) {
+      setThere(here);
+      toast.error(message(error));
+    }
+  };
+  const opening = there !== here && !data[there]?.info;
   /** Several agents: the goal is split first, and starts on a go. */
   const [crew, setCrew] = useState(false);
   /** Sent while the repository was still opening: it goes once that is done. */
@@ -103,7 +135,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const send = async () => {
     if (!text.trim() || busy || pics.busy) return;
     if (!ready) return setHeld(true);
-    const problem = agentProblem(agents, taskAgent);
+    const problem = (parent ? takers : [taskAgent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
       setAccountsOpen(true);
       toast.error(problem);
@@ -113,12 +145,38 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     if (!base) return toast.error("This project is not open yet");
     setBusy(true);
     try {
-      const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
-        kind: parent ? "change" : "request",
-        text: expandCommand(text, commands),
-        on: {},
-      });
-      const how = { agent: taskAgent, model: taskModel(taskAgent), effort: taskEffort(taskAgent) };
+      const write = () =>
+        call<Annotation>(here, "POST", `${base}/annotations`, {
+          kind: parent ? "change" : "request",
+          text: expandCommand(text, commands),
+          on: {},
+        });
+      const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
+      const forkTo = async (id: WriterId) =>
+        call<Task>(here, "POST", `${base}/tasks`, {
+          annotations: [(await write()).id],
+          ...runBy(id),
+          mode: taskMode(id),
+          separate: true,
+          parent: parent!.id,
+        });
+      if (parent) {
+        const made: Task[] = [];
+        for (const id of takers) {
+          if (there === here) {
+            made.push(await forkTo(id));
+            continue;
+          }
+          const task = await bring(data, here, parent, there, { agent: id });
+          await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(text, commands) });
+          made.push(task);
+        }
+        await refreshNotes(there);
+        onCancel?.();
+        return go({ kind: "task", repo: there, task: made[0].id });
+      }
+      const note = await write();
+      const how = runBy(taskAgent);
       const task = crew
         ? await call<Task>(here, "POST", `${base}/crews`, { annotation: note.id, ...how })
         : await call<Task>(here, "POST", `${base}/tasks`, {
@@ -126,7 +184,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             ...how,
             mode: taskMode(taskAgent),
             separate: true,
-            ...(parent ? { parent: parent.id } : {}),
           });
       // The task's own screen reads it from the notes: have them first.
       await refreshNotes(here);
@@ -182,6 +239,20 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         />
         {menu.menu}
       </div>
+      {parent && there !== here && (
+        <p className="nt-crew-note">
+          {opening
+            ? `Opening the project on ${machines.find((m) => m.path === there)?.host}…`
+            : "It goes on there with its commits and what was said, in that machine's environment and with its sign-in. Merge it back from there."}
+        </p>
+      )}
+      {parent && there === here && takers.some((id) => id !== parent.agent) && (
+        <p className="nt-crew-note">
+          {takers.length > 1 ? "Each works on a fork of its own. " : ""}
+          {takers.filter((id) => id !== parent.agent).map(agentName).join(" and ")} cannot open {agentName(parent.agent)}'s session, so CodeNib hands
+          over what was said there and every change made.
+        </p>
+      )}
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
@@ -197,8 +268,45 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           />
         )}
         <span className="composer-hint">
-          <AgentPick />
-          <SettingPicks repo={here} settings={settings} />
+          {fork ? (
+            <>
+            {machines.length > 1 && (
+              <Pick
+                icon={there === here ? <Laptop /> : <Server />}
+                label={machines.find((m) => m.path === there)?.host ?? host}
+                title="The machine it works on"
+                box={box}
+              >
+                {machines.map((m) => (
+                  <Choice key={m.path} on={m.path === there} label={m.host} detail={m.path === here ? "with this thread" : undefined} onPick={() => void goThere(m)} />
+                ))}
+              </Pick>
+            )}
+            <span className="fork-takers" role="group" aria-label="Who gets a fork">
+              {WRITERS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="crew-pick"
+                  aria-pressed={takers.includes(id)}
+                  title={agentProblem(agents, id) || `${takers.includes(id) ? "Leave out" : "Give a fork to"} ${agentName(id)}`}
+                  onClick={() => {
+                    takes(id, !takers.includes(id));
+                    box.current?.focus();
+                  }}
+                >
+                  <Bot />
+                  {agentName(id)}
+                </button>
+              ))}
+            </span>
+            </>
+          ) : (
+            <>
+              <AgentPick />
+              <SettingPicks repo={here} settings={settings} />
+            </>
+          )}
           {!fork && (
             <button
               type="button"
@@ -231,7 +339,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           aria-label={fork ? "Fork" : "Send"}
           title={`${fork ? "Fork" : "Send"} (↩)`}
           onClick={() => void send()}
-          disabled={busy || held || pics.busy || !text.trim()}
+          disabled={busy || held || pics.busy || opening || !text.trim()}
         >
           <ArrowUp />
         </button>
@@ -252,8 +360,8 @@ export function ForkDialog() {
         <DialogHeader>
           <DialogTitle>Fork this change</DialogTitle>
           <DialogDescription>
-            A new task that starts from {title} with its changes, in a worktree of its own. Merging it brings that
-            change too.
+            It starts from {title}, with its changes, in a worktree of its own. Merge it back into that thread, or on
+            its own.
           </DialogDescription>
         </DialogHeader>
         {fork && <NewTaskForm repo={fork.repo} fork={fork.parent} onCancel={() => setFork(null)} />}

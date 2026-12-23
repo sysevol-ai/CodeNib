@@ -1049,6 +1049,41 @@ async fn add_repository(
     Ok(view(&app.state::<State>(), &config))
 }
 
+/// Run threads in another clone of a project, such as one on a host: it gets
+/// a service of its own and is listed beside the project.
+#[tauri::command]
+async fn open_clone(app: AppHandle, repo: String, clone: String) -> Result<RepoView, String> {
+    let main = find_repo(&app, &repo)?;
+    if let Ok(open) = find_repo(&app, &clone) {
+        start_backend(&app, &open)?;
+        return Ok(view(&app.state::<State>(), &open));
+    }
+    if !main.clones.contains(&clone) {
+        return Err(format!("{clone} is not a clone of this project"));
+    }
+    let config = RepoConfig {
+        path: clone,
+        id: main.id.clone(),
+        clones: Vec::new(),
+        analysis: main.analysis,
+        generate: false,
+        writer: None,
+        remote: main.remote.clone(),
+    };
+    {
+        let state = app.state::<State>();
+        let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        let after = repos
+            .iter()
+            .position(|r| r.path == repo)
+            .map_or(repos.len(), |at| at + 1);
+        repos.insert(after, config.clone());
+        save_repos(&app, &repos);
+    }
+    start_backend(&app, &config)?;
+    Ok(view(&app.state::<State>(), &config))
+}
+
 /// Build the repository's Wiki on another of its checkouts. Notes, tasks and
 /// page edits live in each checkout's `.codenib/`; on the same machine they
 /// are copied along (never over the new checkout's own).
@@ -1058,6 +1093,9 @@ async fn set_wiki_source(
     repo: String,
     checkout: String,
 ) -> Result<RepoView, String> {
+    if repo != checkout && find_repo(&app, &checkout).is_ok() {
+        return Err("Threads already run in that clone; remove it from the list first".to_owned());
+    }
     let mut config = find_repo(&app, &repo)?;
     if workbench::same_checkout(&checkout, &config.path) {
         return Ok(view(&app.state::<State>(), &config));
@@ -1722,6 +1760,7 @@ pub fn run() {
             github_lookup,
             clone_repository,
             set_wiki_source,
+            open_clone,
             checkouts::checkouts,
             checkouts::checkout_changes,
             checkouts::fetch_checkout,

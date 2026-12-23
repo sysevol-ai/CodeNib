@@ -3,10 +3,22 @@ import { useEffect, useRef } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { closeFile, closeOthers, fileOpened, placeOf, showBeside, useOpenFiles } from "@/lib/openFiles";
 import { useAgent } from "@/lib/agent";
-import { useStore } from "@/lib/store";
+import type { DocRef } from "@/lib/model";
+import { useStore, type View } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { FileScreen } from "./FileView";
 import { IconButton } from "./IconButton";
+
+/** A document that is no file of the project (a GitHub Wiki page) has a tab
+ *  by its id. */
+const PAGE = "page:";
+export const tabOf = (doc: DocRef) => (doc.source === "github_wiki" ? PAGE + doc.id : doc.path);
+const docOfTab = (tab: string, docs: DocRef[]) => (tab.startsWith(PAGE) ? docs.find((d) => PAGE + d.id === tab) : undefined);
+/** What a tab opens: a document as it reads, any other file in the editor. */
+function viewOf(repo: string, tab: string, docs: DocRef[], checkout?: string): View {
+  const doc = docs.find((d) => tabOf(d) === tab);
+  return doc ? { kind: "page", repo, page: doc.id, checkout } : { kind: "files", repo, page: "", file: tab, checkout };
+}
 
 const nameOf = (file: string) => file.split("/").pop() ?? file;
 
@@ -14,11 +26,13 @@ const nameOf = (file: string) => file.split("/").pop() ?? file;
  *  ⌃Tab goes to the next. Closing the last leads back to the task the files
  *  were read beside, or to the project. */
 export function FileTabs({ repo, file, checkout }: { repo: string; file: string; checkout?: string }) {
-  const { go } = useStore();
+  const { go, data } = useStore();
   const agent = useAgent();
   const talk = agent.open ? agent.talks[repo] : undefined;
   const place = placeOf(repo, checkout);
-  const { tabs, beside } = useOpenFiles(place);
+  const { tabs: kept, beside } = useOpenFiles(place);
+  // The file in view has its tab from the first frame.
+  const tabs = kept.includes(file) ? kept : [...kept, file];
   /** The file in view before this one, in this place. */
   const before = useRef({ place, file: "" });
   const row = useRef<HTMLDivElement>(null);
@@ -29,7 +43,8 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
   useEffect(() => {
     row.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [place, file, tabs.length]);
-  const show = (t: string) => go({ kind: "files", repo, page: "", file: t, checkout });
+  const docs = data[repo]?.tree?.docs ?? [];
+  const show = (t: string) => go(viewOf(repo, t, docs, checkout));
   const close = (t: string) => {
     const next = closeFile(place, t);
     if (next) return t === file ? show(next) : undefined;
@@ -47,10 +62,9 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs, place, file]);
-  if (!tabs.length) return null;
   // Two files of one name say which folder each is in.
   const label = (t: string) => {
-    const name = nameOf(t);
+    const name = docOfTab(t, docs)?.title ?? nameOf(t);
     const twin = tabs.some((o) => o !== t && nameOf(o) === name);
     return twin ? t.split("/").slice(-2).join("/") : name;
   };
@@ -71,7 +85,7 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
                     aria-selected={on}
                     className="file-tab-name"
                     title={`${t}\n⌥-click to show it beside`}
-                    onClick={(e) => (e.altKey && !on ? showBeside(place, t) : show(t))}
+                    onClick={(e) => (e.altKey && !on && !t.startsWith(PAGE) ? showBeside(place, t) : show(t))}
                   >
                     {label(t)}
                   </button>
@@ -81,7 +95,7 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
                 </div>
               </ContextMenuTrigger>
               <ContextMenuContent>
-                {!on && <ContextMenuItem onSelect={() => showBeside(place, t)}>Show beside</ContextMenuItem>}
+                {!on && !t.startsWith(PAGE) && <ContextMenuItem onSelect={() => showBeside(place, t)}>Show beside</ContextMenuItem>}
                 <ContextMenuItem onSelect={() => close(t)}>Close</ContextMenuItem>
                 <ContextMenuItem
                   disabled={tabs.length < 2}
@@ -110,7 +124,7 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
 
 /** The file beside the one in view: an editor of its own. */
 export function BesideFile({ repo, file, checkout }: { repo: string; file: string; checkout?: string }) {
-  const { go } = useStore();
+  const { go, data } = useStore();
   const place = placeOf(repo, checkout);
   const { beside } = useOpenFiles(place);
   if (!beside || beside === file) return null;
@@ -123,7 +137,7 @@ export function BesideFile({ repo, file, checkout }: { repo: string; file: strin
           title={`${beside}\nClick to swap the two`}
           onClick={() => {
             showBeside(place, file);
-            go({ kind: "files", repo, page: "", file: beside, checkout });
+            go(viewOf(repo, beside, data[repo]?.tree?.docs ?? [], checkout));
           }}
         >
           {nameOf(beside)}

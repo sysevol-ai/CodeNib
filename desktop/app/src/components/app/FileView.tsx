@@ -441,7 +441,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
                 {rendered ? <Code2 /> : <FileText />}
               </IconButton>
             )}
-            {coding && (
+            {!picture && !rendered && (
               <>
                 <IconButton label="Symbols" keys="⌘J" onClick={() => setPalette({ open: true, mode: "outline" })}>
                   <ListTree />
@@ -463,7 +463,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
             <IconButton label="History" on={history} onClick={() => setHistory((x) => !x)}>
               <History />
             </IconButton>
-            {coding && <ViewMenu />}
+            {!picture && !rendered && <ViewMenu />}
           </>,
           tools,
         )}

@@ -188,6 +188,8 @@ def main() -> int:
         threading.Thread(target=listen, daemon=True).start()
     else:
         prompt = sys.stdin.read()
+    parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
+    prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
     heard = []
     # Asked to take its time, a turn is still running when it is interrupted.
     pause = PAUSE * (8 if "slowly" in prompt else 1)
@@ -309,6 +311,11 @@ def main() -> int:
         # Sent along with the words; it looks at one again, as it reads a file.
         say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
         came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
+    if parent and "ask your parent" in prompt:
+        Path(".codenib/send").mkdir(parents=True, exist_ok=True)
+        Path(f".codenib/send/{parent.group(1)}.md").write_text(
+            "Which codes does `discount` take *now*?"
+        )
     goal = re.search(r"\A/goal (.+)", prompt)
     if goal:
         pursue(session, goal.group(1), emit)

@@ -193,6 +193,10 @@ export interface Task {
   pull_request?: string;
   /** The change this one was forked from. */
   parent?: string;
+  /** The thread on another machine this one was continued from. */
+  away?: { machine?: string; id?: string; title?: string; words?: string };
+  /** A fork on its way into its parent. */
+  joining?: "" | "settling" | "waiting";
   /** How each of its turns ended: the last step, and the message a fork can
    *  start after. */
   turns?: { seq: number; message: string }[];
@@ -266,7 +270,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image" | "letter" | "sent";
   /** A picture the agent looked at, by its name in the task's folder. */
   picture?: string;
   path?: string;
@@ -277,6 +281,9 @@ export interface TaskEvent {
   output?: string;
   diff?: string;
   exit?: number;
+  /** Of a message between threads: the other one's id, and what it is called. */
+  thread?: string;
+  name?: string;
   /** Wiki pages citing the file read or edited. */
   pages?: { id: string; title: string }[];
 }
@@ -530,7 +537,8 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
 /** The words a task is about: its first input's text. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
-  const asked = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  // One from another machine is named by what it is for here.
+  const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
   // A crew's part starts with its title, on a line of its own.
   const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
   // A goal is named by what it asks for, a picture by the words with it.

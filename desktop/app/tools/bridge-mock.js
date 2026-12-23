@@ -5,6 +5,7 @@
   const repos = (window.__MOCK_REPOS__ || []).map((r) => ({
     path: r.path,
     name: r.name,
+    id: r.id || null,
     analysis: true,
     generate: false,
     writer: r.writer || null,

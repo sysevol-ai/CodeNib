@@ -167,3 +167,7 @@ export function blameView(
     );
   return parts;
 }
+
+/** The gutter that marks agents' lines, before it is known which those are:
+ *  the code does not move once it is. */
+export const blameRoom = (show: { agents: boolean }): Extension => (show.agents ? gutter({ class: "cm-agents" }) : []);

@@ -2,6 +2,7 @@
 // where it is, and the files changed and not committed marked as editors mark
 // them. The pages CodeNib writes (the Wiki) belong to the online product.
 
+import { keepFolders, openFolders } from "@/lib/taskSide";
 import { ChevronRight, File, FileCode2, FileImage, FileTerminal, FileText, GitBranch, Lock, RefreshCw, Scale, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
@@ -88,7 +89,8 @@ export function RepoFiles({ repo, trail, onOpenFile }: {
   const changed = new Set(follow?.state === "updating" ? follow.changed ?? [] : []);
 
   // Open the folders around what is shown, keep what the person opened.
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<Set<string>>(() => openFolders(repo.path));
+  useEffect(() => keepFolders(repo.path, open), [repo.path, open]);
   const shownAt = currentFile ?? (currentPage ? docById.get(currentPage)?.path ?? "" : "");
   useEffect(() => {
     if (!shownAt) return;
