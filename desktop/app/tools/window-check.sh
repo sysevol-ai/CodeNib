@@ -383,7 +383,10 @@ print(json.dumps([
     {"name": "14g1e-kept", "press": "Enter", "wait": ".tv-file-pane .rv-send", "settle": 300,
      "expect": "document.querySelector('.tv-file-pane .rv-notes').previousElementSibling.matches('.diff-row.is-add')"
                " && !document.querySelector('.tv-quote')"
-               " && document.querySelector('.tv-file-pane').scrollWidth <= document.querySelector('.tv-file-pane').clientWidth"},
+               " && document.querySelector('.tv-file-pane').scrollWidth <= document.querySelector('.tv-file-pane').clientWidth"
+               # Writing it did not push the code aside, and it stands in view.
+               " && ((d, n) => !d.scrollLeft && n.width <= d.clientWidth + 1 && n.left >= d.getBoundingClientRect().left)"
+               "(document.querySelector('.tv-file-pane .diff:has(.rv-notes)'), document.querySelector('.tv-file-pane .rv-notes').getBoundingClientRect())"},
     {"name": "14g1f-clean", "click": ".tv-file-pane .rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note')"},
     # Showing the docs and files moves everything once: they stand beside the
     # changes, which stand beside the conversation, and it goes back.

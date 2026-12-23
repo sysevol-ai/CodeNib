@@ -1606,3 +1606,27 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--hl-fn);
   font-weight: 600;
 }
+
+/* A diff's lines are all as wide as its longest, so an added line's colour
+   reaches the edge. Comments keep to what is in view, however far the code
+   beside them is scrolled. */
+.diff > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.diff > code > .diff-row {
+  width: auto;
+}
+
+.diff:has(.rv-notes) {
+  container-type: inline-size;
+}
+
+.diff .rv-notes {
+  position: sticky;
+  left: 0;
+  width: min(640px, 100cqw);
+  box-sizing: border-box;
+}
