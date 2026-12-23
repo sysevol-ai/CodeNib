@@ -2,6 +2,7 @@
 // line until it is deleted: first to be sent, then as what was asked there.
 
 import { useSyncExternalStore } from "react";
+import type { TaskEvent } from "./model";
 
 export interface LineComment {
   id: string;
@@ -93,7 +94,51 @@ export function placeComments(comments: LineComment[], rows: (Omit<Line, "path">
 
 /** What the agent is told: each line, then what was said of it. */
 export function commentsMessage(comments: LineComment[]): string {
-  return comments
-    .map((c) => `> ${c.n ? `${c.path}:${c.n}` : `${c.path} (removed)`}  ${c.line.trim()}\n${c.words}`)
-    .join("\n\n");
+  const all = comments.map(asked).join("\n\n");
+  return comments.length > 1 ? `${all}\n\nAnswer each one, under its file and line on a line of its own.` : all;
+}
+
+const asked = (c: LineComment) => `> ${c.n ? `${c.path}:${c.n}` : `${c.path} (removed)`}  ${c.line.trim()}\n${c.words}`;
+
+/** What the agent answered to one comment: its own part of the reply, or
+ *  "" where the reply does not tell the comments apart. */
+export interface Answer {
+  text: string;
+}
+
+const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The answers to the comments sent, by comment. One the agent has not
+ *  finished with has none yet. */
+export function answersOf(events: TaskEvent[], comments: LineComment[], running: boolean): Map<string, Answer> {
+  const answers = new Map<string, Answer>();
+  const sent = comments.filter((c) => c.sent);
+  const asks = events.flatMap((e, i) => (e.kind === "you" ? [i] : []));
+  asks.forEach((at, k) => {
+    const told = events[at].text ?? "";
+    const here = sent.filter((c) => told.includes(asked(c)));
+    if (!here.length || (running && k === asks.length - 1)) return;
+    const said = events.slice(at + 1, asks[k + 1]).filter((e) => (e.kind === "text" || e.kind === "result") && e.text?.trim());
+    const reply = said[said.length - 1]?.text?.trim();
+    if (!reply) return;
+    // Other words went with it, or other comments: only a part is its answer.
+    const alone = here.length === 1 && told.trim() === asked(here[0]);
+    if (alone) return void answers.set(here[0].id, { text: reply });
+    const lines = reply.split("\n");
+    const starts: { line: number; of: string; rest: string }[] = [];
+    const places = new Set([...told.matchAll(/^> (\S+:\d+) {2}/gm)].map((m) => m[1]));
+    lines.forEach((line, i) => {
+      for (const of of places) {
+        const found = line.match(new RegExp(`^[\\s#>*\\-\\d.\`\\[]*${escaped(of)}(?!\\d)[\\s\`*:)\\]\u2014\u2013-]*(.*)$`));
+        if (found) return void starts.push({ line: i, of, rest: found[1] });
+      }
+    });
+    for (const c of here) {
+      const mine = starts.flatMap((s, i) =>
+        s.of === `${c.path}:${c.n}` ? [[s.rest, ...lines.slice(s.line + 1, starts[i + 1]?.line)].join("\n").trim()] : [],
+      );
+      answers.set(c.id, { text: mine.filter(Boolean).join("\n\n") });
+    }
+  });
+  return answers;
 }

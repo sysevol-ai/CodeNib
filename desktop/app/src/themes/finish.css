@@ -1515,3 +1515,20 @@ input:is([type="radio"], [type="checkbox"]) {
 .tv-docs [data-wrong] .tv-count {
   color: var(--warn);
 }
+
+/* What the agent answered, under the comment it answers. */
+.rv-answer {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  white-space: normal;
+}
+.rv-answer > :first-child {
+  margin-top: 0;
+}
+.rv-answer > :last-child {
+  margin-bottom: 0;
+}
+.rv-note-follow:hover {
+  color: var(--ink);
+}

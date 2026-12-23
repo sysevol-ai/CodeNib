@@ -263,6 +263,9 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 93. Startup lines are kept back unless a repository fails to open.
 94. Notices about a checkout are one line under the title bar, with the rest
     folded or on hover, instead of bordered cards.
+95. The agent's answer stands under the comment it answers, in the review. With
+    several comments sent at once, each gets its own part of the reply; where
+    the reply does not tell them apart, the comment links to the conversation.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
@@ -313,9 +316,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Steering Codex, which needs a live session with it instead of `codex exec`.
 - While the agent works, ⌘↩ forks from its last whole turn, without what it is
   in the middle of. A fork starts after a turn's last reply, not after any step.
-- Comments in the review stay on their lines, but the agent's answer is in the
-  conversation, not under each comment as in Delta. In the diff beside a task,
-  a picked line still goes into the message box.
+- In the diff beside a task, a picked line still goes into the message box; in
+  the review a comment stays on its line and is answered there.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own.
 - One file beside the task at a time (as tabs); Delta splits that area, and

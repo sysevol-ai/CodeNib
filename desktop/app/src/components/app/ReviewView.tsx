@@ -17,6 +17,8 @@ import { backend, message } from "@/lib/backend";
 import { followUp, sendLater } from "@/lib/followUp";
 import {
   addComment,
+  answersOf,
+  type Answer,
   commentsMessage,
   dropComment,
   markSent,
@@ -24,7 +26,7 @@ import {
   useLineComments,
   type LineComment,
 } from "@/lib/lineComments";
-import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
+import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle, type TaskEvent } from "@/lib/model";
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -121,14 +123,26 @@ export function HunkDiff({
 }
 
 /** A comment on a line of the change: to be sent, or what was asked there. */
-function CommentCard({ c, gone, onDrop }: { c: LineComment; gone?: boolean; onDrop: () => void }) {
+function CommentCard({ c, gone, answer, onFollow, onDrop }: { c: LineComment; gone?: boolean; answer?: Answer; onFollow?: () => void; onDrop: () => void }) {
   return (
     <span className={cn("rv-note", c.sent && "is-sent")}>
       <span className="rv-note-text">
         {gone && <span className="rv-note-line mono">{c.line.trim()}</span>}
         {c.words}
+        {answer?.text && (
+          <span className="rv-answer note-md">
+            <Markdown text={answer.text} />
+          </span>
+        )}
       </span>
-      {c.sent && <span className="rv-note-state">Sent</span>}
+      {c.sent &&
+        (answer && !answer.text ? (
+          <button type="button" className="rv-note-state rv-note-follow" onClick={onFollow}>
+            Answered in the conversation
+          </button>
+        ) : (
+          !answer && <span className="rv-note-state">Sent</span>
+        ))}
       <button type="button" className="rv-note-x" aria-label="Delete the comment" title="Delete the comment" onClick={onDrop}>
         <X />
       </button>
@@ -305,6 +319,26 @@ export function ReviewView({
     }
     return all;
   }, [comments, files]);
+  // The agent's answers stand under what they answer. Read once it rests.
+  const awaited = comments.some((c) => c.sent);
+  const [events, setEvents] = useState<TaskEvent[]>([]);
+  useEffect(() => {
+    if (!base || !awaited || status === "running") return;
+    let alive = true;
+    void (async () => {
+      const all: TaskEvent[] = [];
+      for (let after = 0, page = 0; page < 20; page++) {
+        const r = await call<{ events: TaskEvent[]; next?: number; more?: boolean }>(repo, "GET", `${base}/events?after=${after}`);
+        all.push(...r.events);
+        after = r.next ?? r.events[r.events.length - 1]?.seq ?? after;
+        if (!r.more || !r.events.length) break;
+      }
+      if (alive) setEvents(all);
+    })().catch(() => undefined); // the conversation still has them
+    return () => void (alive = false);
+  }, [awaited, base, call, repo, status]);
+  const answers = useMemo(() => answersOf(events, comments, status === "running"), [events, comments, status]);
+  const follow = () => go({ kind: "task", repo, task: taskId });
   const sendComments = async (list: LineComment[]) => {
     if (!task || busy || !list.length) return;
     const words = commentsMessage(list);
@@ -538,7 +572,7 @@ export function ReviewView({
                         return (
                           <span className="rv-notes">
                             {here.map((c) => (
-                              <CommentCard key={c.id} c={c} onDrop={() => dropComment(taskId, c.id)} />
+                              <CommentCard key={c.id} c={c} answer={answers.get(c.id)} onFollow={follow} onDrop={() => dropComment(taskId, c.id)} />
                             ))}
                             {writing === key && canComment && (
                               <CommentBox
@@ -588,13 +622,13 @@ export function ReviewView({
                 </ContextMenuContent>
               </ContextMenu>
               ))}
-            {!done && drafts.some((c) => c.path === file.path && !placed.has(c.id)) && (
+            {!done && comments.some((c) => c.path === file.path && !placed.has(c.id) && (!c.sent || answers.has(c.id))) && (
               // Its line is no longer in the change; the words are not lost.
               <div className="rv-notes is-loose">
-                {drafts
-                  .filter((c) => c.path === file.path && !placed.has(c.id))
+                {comments
+                  .filter((c) => c.path === file.path && !placed.has(c.id) && (!c.sent || answers.has(c.id)))
                   .map((c) => (
-                    <CommentCard key={c.id} c={c} gone onDrop={() => dropComment(taskId, c.id)} />
+                    <CommentCard key={c.id} c={c} gone answer={answers.get(c.id)} onFollow={follow} onDrop={() => dropComment(taskId, c.id)} />
                   ))}
               </div>
             )}
