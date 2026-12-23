@@ -16,7 +16,8 @@ write a file can send. CodeNib takes it away and delivers it:
 | At rest | Now: it is given a turn |
 | Its plan waits, or the person stopped it | Not until the person goes on |
 
-Two threads stop after 8 messages without the person. A message is said to be
+Two threads stop after 8 messages without the person, whose word to either
+lets them go on. A message is said to be
 from an agent and is never the person's approval. In a real run the asked agent
 kept silent because only a person could decide, and the asker waited for ever;
 it is now told to answer that too.

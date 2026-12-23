@@ -1297,6 +1297,11 @@ def _make_workspace(
         )
         if clones:
             sharing.lay_out([*near, edits_of or repo], worktree)
+            # A project may set up its worktrees in this hook, which git runs
+            # for a new one, but not with ``--no-checkout``.
+            head = _git(worktree, "rev-parse", "HEAD").strip()
+            told = ("post-checkout", "--", "0" * len(head), head, "1")
+            _git_run(worktree, "hook", "run", "--ignore-missing", *told)
         _follow(edits_of or repo, worktree)
     if parent and edits_of:
         workspace.show_edits(edits_of, worktree, base)
@@ -1509,6 +1514,8 @@ class _Emitter:
             self.tasks.update(
                 self.task_id, heard=[*heard, str(event["call"])][-MAX_HEARD:]
             )
+            if self.tasks.state is None:
+                letters.person_spoke(self.tasks.repo, self.task_id)
 
         if event.get("kind") in ("ask", "asked"):
             ident = str(event.get("call") or "")

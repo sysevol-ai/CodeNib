@@ -9,6 +9,7 @@ The agents are stand-ins that run the shell line in what they are asked.
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 import textwrap
@@ -165,7 +166,7 @@ class Shop:
 
 
 def _write(to: str, text: str) -> str:
-    return f"mkdir -p .codenib/send; echo '{text}' > .codenib/send/{to}.md"
+    return f"mkdir -p .codenib/send; echo {shlex.quote(text)} > .codenib/send/{to}.md"
 
 
 @pytest.mark.parametrize("agent", ["claude-code", "codex"])
@@ -203,7 +204,9 @@ def test_an_answer_reopens_a_thread_that_changed_nothing(shop: Shop) -> None:
     assert len(shop.turns(me)) == 2
 
 
-def test_two_threads_do_not_write_to_each_other_for_ever(shop: Shop) -> None:
+def _for_ever(shop: Shop) -> tuple:
+    """Two threads that write to each other as long as they may."""
+
     a = shop.start("Add a. RUN: echo a >> list.txt")
     b = shop.start("Add b. RUN: echo b >> list.txt")
     shop.rest(a, b)
@@ -216,15 +219,65 @@ def test_two_threads_do_not_write_to_each_other_for_ever(shop: Shop) -> None:
     (runner.task_worktree(shop.repo, a).parents[2] / "loop").write_text(line)
     shop.post(f"/tasks/{a}/messages", {"text": f"Go. RUN: {line}"})
     shop.rest(a, b)
+    return a, b, line
+
+
+def _told(shop: Shop, *ids: str) -> list:
+    return [e for i in ids for e in shop.events(i, "letter") if not e.get("output")]
+
+
+def test_two_threads_do_not_write_to_each_other_for_ever(shop: Shop) -> None:
+    a, b, _line = _for_ever(shop)
 
     heard = shop.events(a, "letter") + shop.events(b, "letter")
-    assert len([e for e in heard if not e.get("output")]) == letters.MAX_HOPS
+    assert len(_told(shop, a, b)) == letters.MAX_HOPS
     # Whichever log could say it says that the last one waits for the person.
     held = [e["output"] for e in heard if e.get("output")]
     held += [
         e["output"] for t in (a, b) for e in shop.events(t, "sent") if e.get("output")
     ]
     assert len(held) == 1 and "waits for you" in held[0]
+
+
+@pytest.mark.parametrize("to_the_one_that_waits", [True, False])
+def test_the_persons_word_lets_two_threads_go_on(
+    shop: Shop, to_the_one_that_waits: bool
+) -> None:
+    a, b, line = _for_ever(shop)
+    held, other = (b, a) if letters.waiting(shop.repo, b) else (a, b)
+    before = len(_told(shop, a, b))
+    to = held if to_the_one_that_waits else other
+    shop.post(f"/tasks/{to}/messages", {"text": f"Go on. RUN: {line}"})
+    shop.rest(a, b)
+
+    assert len(_told(shop, a, b)) - before >= letters.MAX_HOPS
+
+
+def test_the_limit_holds_for_threads_that_both_work(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.annotations import live_input
+
+    task = shop.start("Add a. RUN: sleep 2")
+    said = []
+
+    class Talk:
+        def say(self, ident: str, *_words, **_event) -> bool:
+            return bool(said.append(ident)) or True
+
+    monkeypatch.setattr(live_input, "talk_in", lambda _where: Talk())
+    while not shop.task(task).worktree:
+        time.sleep(0.05)
+    for ident, hops in {"last": letters.MAX_HOPS, "over": letters.MAX_HOPS + 1}.items():
+        letter = letters.Letter(ident, "", "zzzzzz", "another", "Hi", hops=hops)
+        letters.deliver(shop.repo, task, letter)
+    assert set(said) == {"last"}
+    assert len(letters.waiting(shop.repo, task)) == 2
+    # Their word to it while it works counts, too.
+    letters.person_spoke(shop.repo, task)
+    letters.hand_over(shop.repo, task)
+    assert set(said) == {"last", "over"}
+    shop.rest(task)
 
 
 def test_a_stopped_thread_is_not_woken(shop: Shop) -> None:
@@ -589,6 +642,21 @@ def test_a_resting_thread_gives_up_its_copies_only(shop: Shop, clones: list) -> 
     # Looked at once: nothing is read again.
     clones.clear()
     assert sharing.share(mine, [other], ["lib"]) == 0 and not clones
+
+
+def test_a_worktree_of_clones_runs_the_projects_hook(shop: Shop, clones: list) -> None:
+    """Git runs it for a new worktree, for a project to set it up."""
+
+    ran = shop.repo.parent / "ran"
+    hook = shop.repo / ".git/hooks/post-checkout"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f'#!/bin/sh\necho "$PWD $1 $3 $(ls | wc -l)" >> {ran}\n')
+    hook.chmod(0o755)
+    task = shop.start("Add a. RUN: echo a >> list.txt")
+    shop.rest(task)
+    assert clones
+    where = runner.task_worktree(shop.repo, task).resolve()
+    assert ran.read_text().split() == [str(where), "0" * 40, "1", "1"]
 
 
 def test_nothing_is_shared_with_a_thread_that_works(shop: Shop, clones: list) -> None:

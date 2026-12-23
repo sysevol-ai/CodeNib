@@ -15,8 +15,9 @@ The answer comes back the same way, so nobody waits in a loop: an agent that
 needs it ends its turn and is carried on by the answer.
 
 Two agents could write to each other for ever, at the person's cost. A turn
-that a message began counts one more hop than the message, a turn the person
-began counts none, and past ``MAX_HOPS`` a message waits for the person.
+the person began counts no hops, one that messages began as many as the least
+of them, and one it hears later adds its own. A message counts one more than
+the turn it was written in, and past ``MAX_HOPS`` it waits for the person.
 
 A message is one agent's words. It never counts as the person's go-ahead: it
 does not reach an agent whose plan waits for one, nor wake one they stopped.
@@ -162,10 +163,30 @@ def begin_turn(repo: Path, task_id: str, by_person: bool) -> List[Letter]:
     tasks = TaskStore(repo)
     with tasks.lock:
         data = _read(tasks, task_id)
-        if by_person and data["hops"]:
-            data["hops"] = 0
-            _write(tasks, task_id, data)
-        return [Letter(**each) for each in data["waiting"]]
+        hops = [e["hops"] for e in data["waiting"] if e["wakes"]]
+        # The least: one held long ago does not hold what the person began since.
+        _count_from(tasks, task_id, 0 if by_person else min(hops or [data["hops"]]))
+        return waiting(repo, task_id)
+
+
+def person_spoke(repo: Path, task_id: str) -> None:
+    """The person wrote to a thread that works: it counts anew from there."""
+
+    tasks = TaskStore(repo)
+    with tasks.lock:
+        _count_from(tasks, task_id, 0)
+
+
+def _count_from(tasks: TaskStore, task_id: str, hops: int) -> None:
+    """The count of a thread's turn, and of what waits to be told in it: else
+    the answer to a message that was held would be held as well."""
+
+    data = _read(tasks, task_id)
+    if any(each["hops"] != hops for each in [data, *data["waiting"]]):
+        data["hops"] = hops
+        for each in data["waiting"]:
+            each["hops"] = hops
+        _write(tasks, task_id, data)
 
 
 def prompt_of(letters: List[Letter]) -> str:
@@ -409,7 +430,7 @@ def turn_over(repo: Path, task_id: str) -> None:
     if not why.startswith("waits for you"):
         return
     log_ = EventLog(TaskStore(repo).run_dir(task_id) / EVENTS_FILE)
-    last = waiting(repo, task_id)[-1]
+    last = [each for each in waiting(repo, task_id) if each.wakes][-1]
     log_.append(
         "letter", text=last.text, thread=last.sender, name=last.title, output=why
     )
@@ -454,15 +475,17 @@ def hand_over(repo: Path, task_id: str) -> str:
         talk = talk_in(worktree) if worktree is not None else None
         if talk is not None:
             for each in letters:
-                talk.say(each.id, each.text, each.prompt(), event=each.event())
+                if each.hops <= MAX_HOPS:
+                    talk.say(each.id, each.text, each.prompt(), event=each.event())
         return ""  # what it does not hear, its end hands over
-    if not any(each.wakes for each in letters):
+    hops = [each.hops for each in letters if each.wakes]
+    if not hops:
         return ""
     if task.error == STOPPED:
         return "waits: you stopped that thread"
     if task.crew and task.crew != task.id:
         return ""  # its crew carries it on
-    if min(each.hops for each in letters) > MAX_HOPS:
+    if min(hops) > MAX_HOPS:
         return (
             f"waits for you: the two threads wrote to each other {MAX_HOPS} times "
             "without a word from you"
