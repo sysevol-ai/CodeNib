@@ -330,10 +330,10 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-output')"},
     # On its right: what it changed, the code that uses it, the docs that speak
     # of it, and the tree with a mark on each file it has been at.
-    {"name": "14f0-around", "wait": ".tv-reach .tv-file", "timeout": 20000, "settle": 500,
+    # While the task still runs, the last of them is marked as where the agent is.
+    {"name": "14f0-around", "wait": ".tv-side:has(.tv-reach .tv-file) .tv-tree .rt-row[data-trail=edited]",
+     "timeout": 20000, "settle": 500,
      "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach').textContent)"
-               # On a slow machine the agent is still at work in it.
-               " && !!document.querySelector('.tv-tree .rt-row:is([data-trail=edited], [data-trail=now])')"
                " && !document.querySelector('.app-sidebar .rt-file')"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
