@@ -104,7 +104,9 @@ FIX_ROUNDS = 1
 #: How ``accept`` finishes a change; ``apply`` is the default.
 ACCEPT_MODES = ("apply", "merge", "pull_request", "parent")
 WORKTREES_ENV = "CODENIB_TASK_WORKTREES"
-_EXCLUDE = ":(exclude).codenib"
+#: Never part of a change: the notes, and what running Python leaves behind (a
+#: young repository has no .gitignore to say so).
+_EXCLUDE = (":(exclude).codenib", ":(exclude,glob)**/__pycache__/**")
 _MAX_PATCH_BYTES = 2_000_000
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 _GITHUB = re.compile(r"github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
@@ -145,7 +147,7 @@ def _snapshot_tree(repo: Path, leave: Sequence[str] = ()) -> str:
                 raise AnnotationError(done.stderr.strip() or f"git {args[0]} failed")
             return done.stdout
 
-        run("add", "-A", "--", ".", _EXCLUDE, *workspace.excluded(leave))
+        run("add", "-A", "--", ".", *_EXCLUDE, *workspace.excluded(leave))
         return run("write-tree").strip()
 
 
@@ -334,7 +336,7 @@ def _task_base(repo: Path, task_id: str) -> str:
     leave: List[str] = []
     if not _unborn(repo):
         head = _git(repo, "rev-parse", "HEAD").strip()
-        if not _git(repo, "status", "--porcelain", "--", ".", _EXCLUDE).strip():
+        if not _git(repo, "status", "--porcelain", "--", ".", *_EXCLUDE).strip():
             return head
         parent = ("-p", head)
         leave = workspace.large_untracked(repo)
@@ -808,13 +810,13 @@ def _existing_files(root: Path, files: Any) -> List[Dict[str, Any]]:
 
 
 def _diff(worktree: Path, base: str) -> Dict[str, Any]:
-    _git(worktree, "add", "-A", "--", ".", _EXCLUDE)
-    patch = _git(worktree, "diff", "--cached", "--binary", base, "--", ".", _EXCLUDE)
+    _git(worktree, "add", "-A", "--", ".", *_EXCLUDE)
+    patch = _git(worktree, "diff", "--cached", "--binary", base, "--", ".", *_EXCLUDE)
     if not patch.strip():
         return {}
     files = []
     stat = _git(
-        worktree, "diff", "--cached", "--numstat", "-z", base, "--", ".", _EXCLUDE
+        worktree, "diff", "--cached", "--numstat", "-z", base, "--", ".", *_EXCLUDE
     )
     fields = iter(stat.split("\0"))
     for field in fields:
@@ -1001,7 +1003,7 @@ def _commit_staged(worktree: Path, message: str) -> bool:
 def _commit_all(worktree: Path, message: str) -> bool:
     """Commit everything in the worktree, the person's own edits included."""
 
-    _git(worktree, "add", "-A", "--", ".", _EXCLUDE)
+    _git(worktree, "add", "-A", "--", ".", *_EXCLUDE)
     return _commit_staged(worktree, message)
 
 
@@ -2249,7 +2251,7 @@ def _turn_patch(worktree: Path, turn_from: str) -> str:
         "HEAD",
         "--",
         ".",
-        _EXCLUDE,
+        *_EXCLUDE,
         check=False,
     )
 
@@ -2278,7 +2280,7 @@ def _live_patch(repo: Path, task: Task) -> Optional[str]:
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "index"
         env = {**os.environ, **_QUIET, "GIT_INDEX_FILE": str(copy)}
-        only = ("--", ".", _EXCLUDE)
+        only = ("--", ".", *_EXCLUDE)
         try:
             # With the index's file times, only edited files are read again.
             if index and (worktree / index).is_file():
@@ -2541,7 +2543,7 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         if into == repo and _unborn(repo):
             return _merge_into_empty(repo, task, target, worktree, every, state)
         dirty = _git(
-            into, "status", "--porcelain", "--untracked-files=no", "--", ".", _EXCLUDE
+            into, "status", "--porcelain", "--untracked-files=no", "--", ".", *_EXCLUDE
         ).splitlines()
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))

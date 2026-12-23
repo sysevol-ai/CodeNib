@@ -48,7 +48,7 @@ def client(monkeypatch, tmp_path):
             yield bundle if repo_id == REPO_ID else None
 
     monkeypatch.setattr(web_app.app.state, "registry", Registry(), raising=False)
-    monkeypatch.setattr(web_app, "load_config", lambda: SimpleNamespace(data_dir=str(tmp_path)))
+    monkeypatch.setattr(web_app, "load_config", lambda: SimpleNamespace(data_dir=str(tmp_path), cors_origins=[]))
     return TestClient(web_app.app)
 
 
