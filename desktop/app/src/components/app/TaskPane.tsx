@@ -847,15 +847,16 @@ export function StepList({
     if (!was || !el) return;
     el.scrollTop += (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top;
   }, [away]);
-  /** Until when a scroll is a jump's own, whose message is known. */
-  const jumped = useRef(0);
+  /** Where a jump scrolled to: while it stays there its message is the one
+   *  being read, however late the browser says that it scrolled. */
+  const jumped = useRef<number | null>(null);
   const jump = (turn: number) => {
     const el = listRef.current;
     const to = mine(turn);
     if (!el || !to) return;
     stick.current = false;
-    jumped.current = performance.now() + 200;
     el.scrollTop += to.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    jumped.current = el.scrollTop;
     readingAt(taskId, turn);
     to.animate?.([{ backgroundColor: "color-mix(in oklab, var(--nib) 16%, transparent)" }, { backgroundColor: "transparent" }], 700);
   };
@@ -863,7 +864,9 @@ export function StepList({
   /** Which message is being read, once its steps have moved. */
   const mark = () => {
     const el = listRef.current;
-    if (!el || !taskId || performance.now() < jumped.current) return;
+    if (!el || !taskId) return;
+    if (jumped.current !== null && Math.abs(el.scrollTop - jumped.current) < 1) return;
+    jumped.current = null;
     const { top, height } = el.getBoundingClientRect();
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 4 && el.scrollTop > 0) return readingAt(taskId, said[said.length - 1]);
     let at = 0;

@@ -682,6 +682,9 @@ print(json.dumps([
     {"name": "14t8j2-first", "run": "document.querySelector('.tv-contents .tv-file').click()", "settle": 400,
      "expect": "((e, l) => e.top >= l.top - 1 && e.top < l.top + 40)(document.querySelector('.tp-events > [data-turn]').getBoundingClientRect(), document.querySelector('.tp-events').getBoundingClientRect())"
                " && document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
+    # It stays the one being read when the browser tells of the scroll late.
+    {"name": "14t8j2-late", "run": "document.querySelector('.tp-events').dispatchEvent(new Event('scroll'))", "settle": 200,
+     "expect": "document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
     # While an answer runs past the top, its question stays there in a line,
     # and opens all of them with what came of each.
     {"name": "14t8j2a-head", "run": "((l) => { const m = l.querySelectorAll(':scope > [data-turn]')[1]; l.scrollTop += m.getBoundingClientRect().bottom - l.getBoundingClientRect().top + 4; })(document.querySelector('.tp-events'))",
