@@ -1510,3 +1510,8 @@ input:is([type="radio"], [type="checkbox"]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A document that names what is gone says so before the ones that may. */
+.tv-docs [data-wrong] .tv-count {
+  color: var(--warn);
+}

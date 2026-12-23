@@ -290,6 +290,24 @@ steps near the window until the edge is let go.
 A folder that holds only one folder shares its row, and files carry an icon for
 what they are.
 
+## Documents and navigation keep up (2026-12-23)
+
+Neither is in Delta; both are what CodeNib knows that a chat does not.
+
+- When a change ends, its documents are checked against it. One that still names
+  a function, path or link the change took away says so beside the conversation
+  ("still says discount"), and "Update the docs too" hands the agent the file and
+  the lines. Only what certainly points at nothing is reported; a document that
+  merely links to edited code keeps the quiet "may be stale".
+  Tried with real Claude Code: a rename in two Python files left the README and
+  one doc wrong; both were named as the task ended and right after one click.
+- A name jumps at once after an edit (about 30 ms, by name). The exact answer
+  follows in 14 s on CodeNib itself (about 1,000 Python files, 4 cores), down
+  from 27 s: the update starts from the graph in memory. Not timed against
+  Zed's language servers.
+- The full rebuild after an edit runs at a low priority, waits for a longer pause
+  where it is slow, and stops with the service instead of running on.
+
 ## Still to do
 
 - Steering Codex, which needs a live session with it instead of `codex exec`.

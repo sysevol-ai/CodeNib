@@ -84,6 +84,7 @@ from ..annotations.sandbox import DEFAULT_BUDGET_USD, SandboxedClaude
 from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..annotations.tasks import Task
+from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
 from .tokens import TOKEN_ENV
 
@@ -983,6 +984,25 @@ async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)
     try:
         return {"places": await asyncio.to_thread(_reach, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _left_behind(space: Space, task_id: str) -> List[Dict[str, Any]]:
+    task = TaskStore(space.repo, space.state).get(task_id)
+    if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
+        return []
+    hunks = review(space.repo, task_id, space.state)["hunks"]
+    return left_behind(Path(space.repo), Path(task.worktree), hunks) if hunks else []
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/docs")
+async def get_task_docs(repo_id: str, task_id: str, request: Request) -> dict:
+    """Documents that name something this change took away."""
+
+    space = await _space(request, repo_id)
+    try:
+        return {"docs": await asyncio.to_thread(_left_behind, space, task_id)}
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

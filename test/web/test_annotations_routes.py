@@ -201,6 +201,9 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     reached = client.get(f"/api/repos/calc/tasks/{done['id']}/reach")
     assert reached.status_code == 200 and reached.json() == {"places": []}
     assert client.get("/api/repos/calc/tasks/none/reach").status_code == 404
+    behind = client.get(f"/api/repos/calc/tasks/{done['id']}/docs")
+    assert behind.status_code == 200 and behind.json() == {"docs": []}
+    assert client.get("/api/repos/calc/tasks/none/docs").status_code == 404
 
     accepted = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert accepted.status_code == 200, accepted.text

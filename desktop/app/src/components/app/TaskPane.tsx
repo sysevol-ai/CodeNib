@@ -974,6 +974,28 @@ interface Reached {
   uses: string[];
 }
 
+/** A document that names what this change took away, and where. */
+interface LeftBehind {
+  path: string;
+  title: string;
+  broken: { text: string; line: number }[];
+}
+
+/** The documents the change made wrong, checked once the agent rests. */
+function useLeftBehind(repo: string, base: string | null, edits: number): LeftBehind[] {
+  const { call } = useStore();
+  const [docs, setDocs] = useState<LeftBehind[]>([]);
+  useEffect(() => {
+    if (!base) return setDocs([]);
+    let alive = true;
+    void call<{ docs: LeftBehind[] }>(repo, "GET", `${base}/docs`)
+      .then((r) => alive && setDocs(r.docs ?? []))
+      .catch(() => undefined); // an older service has none to give
+    return () => void (alive = false);
+  }, [repo, base, edits, call]);
+  return docs;
+}
+
 /** The code the change did not touch and may still affect, looked up again
  *  as it edits. */
 function useReach(repo: string, base: string | null, edits: number): Reached[] {
@@ -1108,6 +1130,11 @@ export function TaskView({
     repo,
     task?.kind === "change" && task.worktree && files?.length ? base : null,
     events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
+  );
+  const wrongDocs = useLeftBehind(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
+    events.filter((e) => e.kind === "edit").length,
   );
   const context = useContextShown();
   // What changed in a file shows beside the steps, so the work stays in view.
@@ -1244,9 +1271,19 @@ export function TaskView({
     .map((p) => ({ ...p, path: repoDocs.find((doc) => doc.id === p.id)?.path ?? "" }))
     .filter((p) => p.path);
   const changedPaths = new Set((files ?? []).map((f) => f.path));
-  const staleDocs = reached.filter((p) => !changedPaths.has(p.path));
+  const wrong = new Map(wrongDocs.map((doc) => [doc.path, doc]));
+  const staleDocs = [
+    ...wrongDocs.map(({ path }) => reached.find((p) => p.path === path) ?? { id: path, path, files: [], sections: [] }),
+    ...reached.filter((p) => !changedPaths.has(p.path) && !wrong.has(p.path)),
+  ];
   // Docs that speak of what it read, beside those its change reaches.
-  const about = new Map(reached.map((p) => [p.id, { ...p, tag: changedPaths.has(p.path) ? "updated" : "may be stale" }]));
+  const about = new Map(
+    [...staleDocs, ...reached].map((p) => {
+      const names = wrong.get(p.path)?.broken.map((b) => b.text);
+      const id = repoDocs.find((doc) => doc.path === p.path)?.id ?? p.id;
+      return [id, { ...p, id, tag: names ? `still says ${names[0]}` : changedPaths.has(p.path) ? "updated" : "may be stale" }];
+    }),
+  );
   for (const e of events)
     for (const p of e.pages ?? []) {
       const path = repoDocs.find((doc) => doc.id === p.id)?.path;
@@ -1270,11 +1307,14 @@ export function TaskView({
           text:
             "Also bring these docs in line with your change, in this worktree: " +
             staleDocs
-              .map((p) =>
-                p.sections?.length
+              .map((p) => {
+                const names = wrong.get(p.path)?.broken;
+                if (names)
+                  return `${p.path} (it still names ${names.map((b) => `\`${b.text}\` on line ${b.line}`).join(", ")}, which your change took away)`;
+                return p.sections?.length
                   ? `${p.path} (its ${p.sections.map((s) => `"${s}"`).join(", ")} ${p.sections.length === 1 ? "section links" : "sections link"} to ${(p.files ?? []).join(", ")})`
-                  : `${p.path} (it links to ${(p.files ?? []).join(", ")})`,
-              )
+                  : `${p.path} (it links to ${(p.files ?? []).join(", ")})`;
+              })
               .join("; ") +
             ". Change only what your change made wrong; keep the rest as it is written.",
         }),
@@ -2031,8 +2071,10 @@ export function TaskView({
                     <button
                       type="button"
                       className="tv-file"
-                      onClick={() => go({ kind: "page", repo, page: p.id })}
-                      title={`${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
+                      data-wrong={wrong.has(p.path) ? "yes" : undefined}
+                      // One that is wrong opens where it is, to put right.
+                      onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
+                      title={wrong.has(p.path) ? `${p.path} still names ${wrong.get(p.path)!.broken.map((b) => b.text).join(", ")}, which this change took away` : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
                       <span className="mono tv-path">{p.path}</span>
                       {p.tag && <span className="tv-count">{p.tag}</span>}
