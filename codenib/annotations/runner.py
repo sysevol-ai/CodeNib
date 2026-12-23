@@ -1803,7 +1803,15 @@ def run_task(
                 session = f"{NEW_SESSION}{fresh}"
                 tasks.update(task.id, session=fresh)
                 continue
-            if keep and run.session:
+            if names_session and run.error and run.usage.get("turns") == 0:
+                # Claude Code named the session but kept none, as when it could
+                # not start on the message: going on with it would fail too,
+                # and its error would hide this one.
+                copied = (session or "").partition("@")[2]
+                fresh = str(uuid.uuid4())
+                session = f"{NEW_SESSION}{fresh}" + (f"@{copied}" if copied else "")
+                tasks.update(task.id, session=fresh)
+            elif keep and run.session:
                 # The retry continues the same session.
                 session = run.session
                 tasks.update(task.id, session=session)

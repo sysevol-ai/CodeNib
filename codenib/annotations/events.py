@@ -738,6 +738,8 @@ class CodexStream:
             if text and not _is_json_object(text):
                 return [{"kind": "text", "text": text}]
         if item_type == "error" and item.get("message"):
+            if item.get("severity") == "warning":
+                return []  # about Codex's own set-up; its output file has it
             return [{"kind": "error", "text": str(item["message"])}]
         return []
 

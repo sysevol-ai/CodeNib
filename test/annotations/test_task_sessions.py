@@ -207,6 +207,31 @@ def test_claude_streams_events_and_keeps_its_session(git_repo: Path, claude) -> 
     assert all(e["at"].endswith("Z") for e in events)
 
 
+def test_a_try_that_never_began_is_not_resumed(
+    git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code names the session of such a try, but saves none."""
+
+    once, log = tmp_path / "failed-once", tmp_path / "calls.json"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    begins = 'emit({"type": "system", "subtype": "init", "cwd": cwd})\n'
+    source = FAKE_CLAUDE.replace(
+        begins,
+        begins + f"if not Path({str(once)!r}).exists():\n"
+        f"    Path({str(once)!r}).touch()\n"
+        '    emit({"type": "result", "subtype": "error_during_execution",\n'
+        '          "is_error": True, "num_turns": 0, "errors": ["No settings"]})\n'
+        "    sys.exit(1)\n",
+    )
+    assert source != FAKE_CLAUDE
+    done, _ = _change(git_repo, ClaudeCode(str(_launcher(tmp_path, "flaky", source))))
+    first, second = (call["argv"] for call in json.loads(log.read_text())[:2])
+
+    assert done.status == "needs_review", done.error
+    assert "--resume" not in second
+    assert done.session in second and done.session not in first
+
+
 def test_a_question_streams_too_but_saves_no_session(git_repo: Path, claude) -> None:
     done, _ = _change(git_repo, claude, kind="question")
 
@@ -628,6 +653,17 @@ def test_event_helpers(tmp_path: Path) -> None:
     assert [e["seq"] for e in log.read(after=1)] == [2, 3]
     with pytest.raises(ValueError):
         log.append("nope")
+
+
+def test_a_warning_of_codex_is_no_error() -> None:
+    from codenib.annotations.events import CodexStream
+
+    item = {"id": "1", "type": "error", "message": "No metadata for this model"}
+    said = {"type": "item.completed", "item": item}
+    warned = {"type": "item.completed", "item": {**item, "severity": "warning"}}
+
+    assert CodexStream()(said)[0]["kind"] == "error"
+    assert CodexStream()(warned) == []
 
 
 def test_a_session_claude_code_no_longer_has_is_reported() -> None:
