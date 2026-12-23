@@ -204,6 +204,8 @@ def still(name, at):
 # them back, in the sidebar's place.
 # The docs and files stand beside the code: neither covers the other.
 apart = "((side, main) => side.left >= main.right - 1 && main.width > 300)(document.querySelector('.context-pane').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"
+follows = ("window.__drag.every((d, i, all) => Math.abs(d.end - d.edge) < 6"
+           " && (!i || d.end < all[i - 1].end && d.words < all[i - 1].words + 1))")
 row = ("((r) => r('.tp-events').right <= r('.tv-file-pane').left + 1 && r('.tv-file-pane').right <= r('.tv-side').left + 1)"
        "((q) => document.querySelector(q).getBoundingClientRect())")
 around = "document.querySelector('.context-pane') || document.querySelector('[aria-label=\"Show the docs and files\"]').click()"
@@ -334,6 +336,9 @@ print(json.dumps([
                " && !document.querySelector('.app-sidebar .rt-file')"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
+    # The conversation follows the edge at every move, not once it is let go.
+    {"name": "14f0c-follow", "drag": [".tv-side .side-edge, .side-edge", -90], "settle": 200, "expect": follows},
+    {"name": "14f0d-usual", "run": "document.querySelector('.side-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200},
     # Its code is coloured, and the files it names look like links.
     {"name": "14f-colours", "settle": 100,
      "expect": "!!document.querySelector('.tv-events .md-code .hljs-keyword')"

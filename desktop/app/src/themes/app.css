@@ -130,10 +130,18 @@
 
 /* While dragging, the whole window keeps the resize cursor and no text gets
    selected under the pointer. */
-.is-resizing,
-.is-resizing * {
-  cursor: col-resize !important;
-  user-select: none !important;
+.is-resizing body {
+  user-select: none;
+}
+
+/* One sheet over the window: a rule for every element would restyle them all
+   as the drag starts. */
+.is-resizing body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  cursor: col-resize;
 }
 
 .sb-head {

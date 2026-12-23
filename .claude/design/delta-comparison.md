@@ -23,7 +23,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
 | Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; a reply still arrives whole, not word by word | Open, see below |
-| Files beside the work | File pane splits next to the thread, tabs, breadcrumb | Files beside a task, as tabs; changes or whole file | Close |
+| Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
 | Blame | Avatar, author, age, colour bar; attribution to threads | Avatar, author, day, age colour bar; attribution to agent sessions | Close |
@@ -275,6 +275,20 @@ showed only there: the pickers in the bottom bar were as wide as their widest
 choice, and "Changed so far" stayed empty for the whole first turn, because the
 diff was written when a turn ended. A running task's change is now read from
 its worktree, through a copy of the index, and decided on once it is done.
+
+### Panes side by side (2026-12-23)
+
+A file no longer lies over the conversation, and the docs and files no longer
+lie over the file. This replaces the overlay described above. Each pane ends
+where the next begins; in a small window the sidebar steps aside. Dragging an
+edge on a conversation of 10,000 elements, measured in Chromium without a GPU:
+one frame in twenty took 150 ms or more before, 50 ms after; an ordinary
+conversation holds 60 frames a second. The gain comes from setting the width on
+the panes' own frame instead of the document, and from laying out only the
+steps near the window until the edge is let go.
+
+A folder that holds only one folder shares its row, and files carry an icon for
+what they are.
 
 ## Still to do
 

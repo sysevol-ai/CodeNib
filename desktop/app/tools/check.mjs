@@ -98,7 +98,18 @@ for (const name of engines) {
         const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
         await page.mouse.move(x, y);
         await page.mouse.down();
-        await page.mouse.move(x + step.drag[1], y, { steps: 6 });
+        // window.__drag: at each move, where the edge is and the conversation's
+        // words begin and end, so a step can expect them to follow it.
+        const seen = [];
+        for (let i = 1; i <= 6; i++) {
+          await page.mouse.move(x + (step.drag[1] * i) / 6, y);
+          seen.push(await page.evaluate(`((q) => {
+            const e = document.querySelector(${JSON.stringify(step.drag[0])}).getBoundingClientRect();
+            const l = q && q.getBoundingClientRect(), c = q && getComputedStyle(q);
+            return { edge: e.left + e.width / 2, end: l && l.right, words: l && l.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) };
+          })(document.querySelector(".tp-events.tv-events"))`));
+        }
+        await page.evaluate(`window.__drag = ${JSON.stringify(seen)}`);
         await page.mouse.up();
       }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });

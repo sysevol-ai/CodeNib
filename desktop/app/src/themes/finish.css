@@ -93,6 +93,20 @@
   min-height: 24px;
 }
 
+/* A thin line under each open folder says what it holds. */
+.sb-sub .rt-row[style*="--depth"] {
+  position: relative;
+}
+
+.sb-sub .rt-row[style*="--depth"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 15px;
+  width: var(--depth);
+  background: repeating-linear-gradient(to right, var(--line-soft) 0 1px, transparent 1px 12px);
+  pointer-events: none;
+}
+
 /* Names of files are names, not code. */
 :is(.app-sidebar, .cx) .sb-sub .rt-row .mono,
 :is(.app-sidebar, .cx) .sb-sub .co-row > .co-name {
@@ -1373,6 +1387,20 @@ input:is([type="radio"], [type="checkbox"]) {
 .tv-body:not(.no-side) > .tv-file-pane {
   right: var(--side-w, 300px);
   max-width: max(380px, calc(100vw - var(--left, 0px) - var(--side-w, 300px) - 340px));
+}
+
+/* The panes' widths end here: nothing inside these reads them, so a drag
+   restyles only the frame around them, however long a conversation is. */
+.tp-events > *,
+.app-sidebar > *,
+.toolbar > *,
+.ag-head > *,
+.sb-sub > *,
+.cm-editor {
+  --side-w: initial;
+  --file-w: initial;
+  --file: initial;
+  --aside: initial;
 }
 
 .file-edge {

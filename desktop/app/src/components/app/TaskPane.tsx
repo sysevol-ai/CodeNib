@@ -720,16 +720,47 @@ export function StepList({
   useLayoutEffect(() => {
     const el = listRef.current;
     if (!el || !taskId) return;
+    const keep = (was: { step: number; off: number }) => {
+      const step = el.children[was.step] as HTMLElement | undefined;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+    };
+    // While an edge is dragged only the steps near the window break their lines
+    // anew; the others keep their height until it is let go.
+    let resting: HTMLElement[] = [];
+    const rest = () => {
+      const view = el.getBoundingClientRect();
+      const far = ([...el.children] as HTMLElement[])
+        .map((step) => ({ step, at: step.getBoundingClientRect() }))
+        .filter(({ at }) => at.bottom < view.top - view.height || at.top > view.bottom + view.height);
+      for (const { step, at } of far) {
+        step.style.contentVisibility = "hidden";
+        step.style.containIntrinsicSize = `auto ${at.height}px`;
+      }
+      resting = far.map(({ step }) => step);
+    };
+    const wake = () => {
+      if (!resting.length) return;
+      for (const step of resting) step.style.contentVisibility = step.style.containIntrinsicSize = "";
+      resting = [];
+      const was = readTo.get(taskId);
+      if (was) keep(was);
+    };
     const watch = new ResizeObserver(() => {
       const was = readTo.get(taskId);
       if (!was || was.width === el.clientWidth) return;
       was.width = el.clientWidth;
-      const step = el.children[was.step] as HTMLElement | undefined;
-      if (stick.current) el.scrollTop = el.scrollHeight;
-      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+      if (!resting.length && document.documentElement.classList.contains("is-resizing")) rest();
+      keep(was);
     });
     watch.observe(el);
-    return () => watch.disconnect();
+    window.addEventListener("pointerup", wake);
+    window.addEventListener("pointercancel", wake);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("pointerup", wake);
+      window.removeEventListener("pointercancel", wake);
+    };
   }, [taskId]);
   // Opened from a part of the change: show the step that wrote it.
   useEffect(() => {
