@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib.annotations.crew_plan import Code
 from codenib.annotations.hunks import all_hunks, parse_patch
 from codenib.annotations.reach import changed_lines, reach
 
@@ -109,3 +110,35 @@ def test_a_word_of_the_same_spelling_is_not_a_use(shop):
     paths = [p["path"] for p in reach(shop, _hunks(shop))]
 
     assert paths == ["shop/checkout.py", "tests/test_pricing.py"]
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("a.js", 'const { price, discount } = require("./pricing");\n'),
+        ("b.js", 'const {\n  price,\n  discount: d,\n} = await import("./pricing");\n'),
+        ("c.js", 'const discount = require("./discount");\n'),
+        ("d.ts", 'import type { price, discount } from "./pricing";\n'),
+        ("e.js", 'const pricing = require("./pricing");\npricing.discount(1);\n'),
+        ("f.py", "from shop.pricing import (\n    price,  # (net)\n    discount,\n)\n"),
+        ("g.py", "from shop.pricing import price, \\\n    discount\n"),
+    ],
+)
+def test_the_ways_a_file_takes_a_name_from_another(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+
+    assert Code(tmp_path)._brings_in(name, "discount")
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("a.js", 'const fs = require("fs");\nconst discount = 1;\n'),
+        ("b.js", "function f({ discount }) {\n  return discount;\n}\n"),
+        ("c.py", "import os\n\n\ndef f(discount):\n    return discount\n"),
+    ],
+)
+def test_a_name_of_its_own_is_not_taken_from_another(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+
+    assert not Code(tmp_path)._brings_in(name, "discount")

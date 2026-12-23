@@ -281,11 +281,17 @@ class Code:
             text = (self.root / path).read_text("utf-8", errors="replace")
         except OSError:
             return False
+        if path.endswith((".py", ".pyi")):
+            # A comment may hold a bracket; a backslash carries an import on.
+            text = re.sub(r"#[^\n]*", "", text).replace("\\\n", " ")
         word = rf"\b{re.escape(name)}\b"
         return bool(
             re.search(
                 rf"\bimport\b[^\n({{;]*{word}|\bimport\s*(?:\w+\s*,\s*)?"
-                rf"(?:type\s*)?[({{][^)}}]*{word}|\.{word}|\bimport \*",
+                rf"(?:type\s*)?[({{][^)}}]*{word}|\.{word}|\bimport \*"
+                # const { name } = require("./there"), or await import(...)
+                rf"|\b(?:const|let|var)\s+(?:{word}|{{[^}}]*{word}[^}}]*}})\s*="
+                r"\s*(?:await\s+)?(?:require|import)\s*\(",
                 text,
             )
         )

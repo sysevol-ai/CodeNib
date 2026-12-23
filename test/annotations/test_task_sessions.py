@@ -1064,6 +1064,6 @@ def test_a_command_leaves_out_going_to_where_it_is(tmp_path):
         return relativize({"command": command}, (work, other))["command"]
 
     assert said(f"cd {work}; pytest -q") == "pytest -q"
-    assert said(f'cd "{work}" && ls {work}/src') == "ls src"
+    assert said('cd "%s" && ls %s/src' % (work, work)) == "ls src"
     assert said(f"cd {other}; git log") == f"cd {other}; git log"
     assert said(f"cd {work}") == f"cd {work}"
