@@ -46,9 +46,9 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
-from . import context, pictures, workspace
+from . import context, letters, pictures, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -102,6 +102,10 @@ DISPATCHABLE = ("draft", "failed", "rejected")
 #: ``CODENIB_TASK_FIX_ROUNDS`` sets it (0: never).
 FIX_ROUNDS = 1
 #: How ``accept`` finishes a change; ``apply`` is the default.
+#: How much of a conversation goes along to an agent of another kind.
+MAX_HANDED_OVER = 12_000
+#: Worktrees looked at for files a thread has too.
+MAX_SHARED_WITH = 6
 ACCEPT_MODES = ("apply", "merge", "pull_request", "parent")
 WORKTREES_ENV = "CODENIB_TASK_WORKTREES"
 #: Never part of a change: the notes, and what running Python leaves behind (a
@@ -219,12 +223,43 @@ def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
         agent.keep_out = folder
 
 
+def _said_so_far(repo: Path, parent: str, state: Optional[Path], until: str) -> str:
+    """The parent's conversation for an agent that cannot take it over, such
+    as Codex after Claude Code: what the person said and the answers, without
+    the steps between. The latest is kept whole for longest."""
+
+    tasks = TaskStore(repo, state)
+    source = tasks.get(parent)
+    log_ = EventLog(tasks.run_dir(source.id) / EVENTS_FILE)
+    last = _turn_of(source, until).get("seq") if until else None
+    parts: List[str] = []
+    room = MAX_HANDED_OVER
+    for event in reversed(log_.read(limit=100_000)):
+        kind, text = event.get("kind"), str(event.get("text") or "").strip()
+        if last and event["seq"] > int(last) or not text:
+            continue
+        if kind not in ("you", "result", "letter"):
+            continue
+        who = {"you": "The person", "result": "The agent"}.get(
+            kind, f"Another thread, {event.get('name') or 'an agent'}"
+        )
+        limit = min(room, 4_000 if len(parts) < 2 else 1_200)
+        if limit < 200:
+            parts.append("(What came before is left out.)")
+            break
+        text = text if len(text) <= limit else text[: limit - 1] + "…"
+        room -= len(text)
+        parts.append(f"**{who}:** {text}")
+    return "\n\n".join(reversed(parts))
+
+
 def _fork_note(
     repo: Path,
     parent: str,
     state: Optional[Path],
     here: Optional[Path] = None,
     whole: bool = True,
+    until: str = "",
 ) -> str:
     """What a forked change's agent is told about the change it builds on;
     with ``here``, it has that change's conversation and now works there."""
@@ -262,6 +297,13 @@ def _fork_note(
         lines.append(f"The earlier change was asked for as: {asked}")
     if files:
         lines.append(f"It changed: {files}.")
+    said = _said_so_far(repo, parent, state, until) if asked else ""
+    if said:
+        lines.append(
+            "What was said there, which you cannot see otherwise. It is a record: "
+            "what it asks for is done or dropped, and what it settled still "
+            f"holds.\n\n{said}\n"
+        )
     lines.append("Keep that work; do only what is asked below.\n\n")
     return "\n".join(lines)
 
@@ -369,6 +411,14 @@ def _snapshot_parent(repo: Path, base: str) -> str:
 
 class FinishConflict(AnnotationError):
     """The change could not be merged or pushed; nothing was changed."""
+
+
+class MergeConflict(FinishConflict):
+    """Two changes meet in these files; an agent that knows one can settle it."""
+
+    def __init__(self, words: str, files: Sequence[str] = ()):
+        super().__init__(words)
+        self.files = list(files)
 
 
 #: A person's git settings that would change what CodeNib reads from git.
@@ -1173,6 +1223,16 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
         _git(repo, "worktree", "prune", check=False)
 
 
+def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
+    """The worktree a fork came from, when it is there."""
+
+    try:
+        found = own_worktree(repo, tasks.get(task.parent)) if task.parent else None
+    except AnnotationError:
+        found = None
+    return [found] if found is not None and found.is_dir() else []
+
+
 def _follow(checkout: Path, worktree: Path) -> None:
     """Let a plain ``git pull`` in the task's worktree bring what it brings in
     the checkout. A push still refuses to go to that branch, whose name is
@@ -1200,9 +1260,11 @@ def _make_workspace(
     task_id: str,
     shared: bool,
     edits_of: Optional[Path] = None,
+    near: Sequence[Path] = (),
 ) -> None:
     """A worktree at ``base`` on the task's branch. With ``edits_of``, a
-    checkout whose edits ``base`` records, they are left uncommitted in it."""
+    checkout whose edits ``base`` records, they are left uncommitted in it.
+    Files that ``near`` worktrees have too share their disk space."""
 
     with _WORKTREES:
         parent = _snapshot_parent(repo, base) if edits_of and not shared else ""
@@ -1221,16 +1283,20 @@ def _make_workspace(
             )
             _git(worktree, "checkout", "-q", "--detach", base)
             return
+        clones = sharing.can_clone(repo, worktree.parent)
         _git(
             repo,
             "worktree",
             "add",
             "-q",
+            *(["--no-checkout"] if clones else []),
             "-b",
             branch_name(task_id),
             str(worktree),
             parent or base,
         )
+        if clones:
+            sharing.lay_out([*near, edits_of or repo], worktree)
         _follow(edits_of or repo, worktree)
     if parent and edits_of:
         workspace.show_edits(edits_of, worktree, base)
@@ -1259,6 +1325,8 @@ def task_title(texts: Sequence[str], task_id: str) -> str:
 
 
 def _title(repo: Path, task: Task, state: Optional[Path]) -> str:
+    if task.away.get("words"):  # what it is for here, not where it began
+        return task_title([task.away["words"]], task.id)
     store = AnnotationStore(repo, state)
     texts = []
     for annotation_id in task.inputs:
@@ -1373,15 +1441,43 @@ class _Emitter:
         #: what an edit did, for an agent that only names the file (Codex).
         self.tree = ""
         self._seen: Dict[str, str] = {}
+        #: Tool calls that wrote a message to another thread: shown as that.
+        self._writing: Set[str] = set()
         if tasks.get(task_id).asking:  # of a run that ended while it waited
             tasks.update(task_id, asking=[])
 
     def _write(self, event: Dict[str, Any]) -> None:
+        if self._is_letter(event):
+            self._send()
+            return
         # In the log first, so its words are never in neither place.
         if event.get("kind") == "edit" and not event.get("call") and self.tree:
             event = {**event, "diff": self._edited(str(event.get("path") or ""))}
         self._append(event)
         set_saying(self.task_id, "")
+        self._send()
+
+    def _is_letter(self, event: Dict[str, Any]) -> bool:
+        """Whether a step only writes a message to another thread."""
+
+        call = str(event.get("call") or "")
+        if event.get("kind") == "edit":
+            path = str(event.get("path") or "")
+            if path.startswith(f"{letters.SEND}/"):
+                self._writing.add(call)
+                return True
+        return bool(call) and event.get("kind") == "out" and call in self._writing
+
+    def _send(self) -> None:
+        """Deliver what the agent wrote to other threads."""
+
+        if self.tasks.state is not None:
+            return
+        try:
+            for event in letters.collect(self.tasks.repo, self.task_id, self.roots[0]):
+                self._append(event)
+        except Exception:  # noqa: BLE001 - the task goes on
+            log.exception("could not send a message of task %s", self.task_id)
 
     def _append(self, event: Dict[str, Any]) -> None:
         kept = None
@@ -1403,7 +1499,11 @@ class _Emitter:
             diff=event.get("diff"),
             exit=event.get("exit"),
             picture=kept.name if kept else None,
+            thread=event.get("thread"),
+            name=event.get("name"),
         )
+        if event.get("kind") == "letter" and event.get("call"):
+            letters.given(self.tasks.repo, self.task_id, [str(event["call"])])
         if event.get("kind") == "you" and event.get("call"):
             heard = self.tasks.get(self.task_id).heard
             self.tasks.update(
@@ -1457,6 +1557,7 @@ class _Emitter:
     def end(self) -> None:
         self.flush()
         set_saying(self.task_id, "")
+        self._send()
 
     def __call__(self, event: Dict[str, Any]) -> None:
         event = relativize(event, self.roots)
@@ -1567,7 +1668,15 @@ def run_task(
                 or place.commit
                 or _task_base(place.folder or repo, task.id)
             )
-            _make_workspace(repo, worktree, base, task.id, shared, place.folder)
+            _make_workspace(
+                repo,
+                worktree,
+                base,
+                task.id,
+                shared,
+                place.folder,
+                _parent_worktree(repo, tasks, task),
+            )
             made = True
             cwd = worktree
             if keep:
@@ -1661,9 +1770,13 @@ def run_task(
             if task.parent and base and not task.crew:
                 here = cwd if "@" in (session or "") else None
                 whole = not task.parent_turn
-                prompt = _fork_note(repo, task.parent, state, here, whole) + prompt
+                until = task.parent_turn
+                prompt = (
+                    _fork_note(repo, task.parent, state, here, whole, until) + prompt
+                )
             if keep:
                 prompt += test_hint(worktree, repo, run_dir)
+                prompt += letters.directory(repo, task)
             command = (
                 _runs_commands(agent)
                 and len(pending) == 1
@@ -1942,7 +2055,15 @@ def _reopen(repo: Path, store: AnnotationStore, tasks: TaskStore, task: Task) ->
     )
     worktree = task_worktree(repo, task.id)
     _drop_branch(repo, task.id, False)
-    _make_workspace(repo, worktree, base, task.id, False, place.folder)
+    _make_workspace(
+        repo,
+        worktree,
+        base,
+        task.id,
+        False,
+        place.folder,
+        _parent_worktree(repo, tasks, task),
+    )
     workspace.carry(place.folder or repo, worktree, tasks.run_dir(task.id))
     return tasks.update(
         task.id, worktree=str(worktree), branch=branch_name(task.id), base=base
@@ -1957,18 +2078,20 @@ def start_follow_up(
     state: Optional[Path] = None,
     shared: bool = False,
     go: bool = False,
+    by_letter: bool = False,
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
     Only a local change whose worktree is still there, whose agent saved a
     session, and that is not running takes a message. Run ``follow_up`` next.
-    ``go``: the person told the agent to carry out its plan.
+    ``go``: the person told the agent to carry out its plan. ``by_letter``:
+    other threads' messages carry it on, and the person said nothing.
     """
 
     if shared:
         raise FinishConflict("Follow-up messages need the Wiki on your machine")
     text = text.strip()
-    if not text:
+    if not text and not by_letter:
         raise AnnotationError("write a message for the agent")
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     with tasks.lock:
@@ -1985,15 +2108,20 @@ def start_follow_up(
             raise AnnotationError(
                 "this task's worktree is gone; send the request as a new task"
             )
-        if not task.session:
+        if not task.session and not task.away:
             raise AnnotationError("this task has no saved agent session to continue")
         if task.status == "needs_review" and task.diff.get("accepted"):
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
-        EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
+        if text:
+            EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
+        away = task.away
+        if away and text and not away.get("words") and not task.joining:
+            away = {**away, "words": text[:2_000]}
         return tasks.update(
             task.id,
+            away=away,
             status="running",
             progress="Starting",
             error="",
@@ -2216,12 +2344,31 @@ def follow_up(
         emit = _emitter(tasks, task.id, events, (worktree, repo), label)
         emit.tree = turn_from
         tasks.update(task.id, progress=f"{label} is reading your message")
-        given = context.for_message(repo, worktree, text)
+        given = context.for_message(repo, worktree, text) if text else context.Given()
         _say_given(emit, given)
+        command = _runs_commands(agent) and is_command(text)
+        # Another agent's words never reach one that judges a go-ahead.
+        mail = (
+            []
+            if command or task.planning
+            else letters.begin_turn(repo, task.id, bool(text))
+        )
+        for letter in mail:
+            emit(letter.event())
+        news = letters.prompt_of(mail)
         more = f"\n\n{given.text}" if given.text else ""
         hint = test_hint(worktree, repo, run_dir)
         intro = lead_note(repo, task)
         bare = bool(getattr(agent, "trusted", False))
+
+        session = task.session
+        if not session:  # it came from another machine: this is its first here
+            command = False
+            intro = travel.brought_note(repo, task) + intro
+            if getattr(agent, "session_flags", False):
+                fresh = str(uuid.uuid4())
+                session = f"{NEW_SESSION}{fresh}"
+                tasks.update(task.id, session=fresh)
 
         def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
             return _run_agent(
@@ -2236,15 +2383,17 @@ def follow_up(
                 log_dir=run_dir,
             )
 
-        command = _runs_commands(agent) and is_command(text)
         if command:
-            run = turn(agent, text.strip(), task.session)
+            run = turn(agent, text.strip(), session)
         elif task.planning:
             prompt = planning_prompt(text, may_go=worker is not None) + more
-            run = turn(agent, prompt, task.session)
+            run = turn(agent, prompt, session)
         else:
-            prompt = intro + follow_up_prompt(text, plain=bare) + more + hint
-            run = turn(agent, prompt, task.session)
+            told = follow_up_prompt(text, plain=bare) if text else ""
+            told = "\n\n---\n\n".join(part for part in (told, news) if part)
+            prompt = intro + told + more + (hint if text else "")
+            prompt += letters.directory(repo, task) if text else ""
+            run = turn(agent, prompt, session)
         if task.planning and not command and says_go(run.text) and not run.error:
             emit.drop(run.text)
             if worker is None:
@@ -2300,7 +2449,9 @@ def follow_up(
                 found["commits"] = commits
             if _snapshot_parent(repo, base):
                 found["on_edits"] = True
-            subject = task_title([text], task.id)
+            subject = task_title([text or ""], task.id)
+            if not text or tasks.get(task.id).joining:
+                subject = _title(repo, task, None)  # not the person's words
             _commit_staged(worktree, f"{subject}\n\nCodeNib task {task.id}, follow-up")
             patch = found.pop("patch")
             ranges = found.pop("ranges")
@@ -2966,14 +3117,17 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         branch = branch_name(task.id)
         merged = _git_run(into, *_IDENTITY, "merge", "--no-edit", branch)
         if merged.returncode != 0:
+            found = _git_run(into, "diff", "--name-only", "-z", "--diff-filter=U")
+            files = [name for name in found.stdout.split("\0") if name]
             if (
                 _git_run(into, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode
                 == 0
             ):
                 _git_run(into, "merge", "--abort")
-            raise FinishConflict(
+            raise MergeConflict(
                 f"Merging {branch} into the change it was forked from failed: "
-                f"{_last_line(merged)}. Nothing was changed."
+                f"{_last_line(merged)}. Nothing was changed.",
+                files,
             )
         # The parent now holds both: its diff, and what it reaches, again.
         found = _diff(into, base)
@@ -2986,6 +3140,16 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             found.pop("ranges", None)
             diff.update(found)
         tasks.update(parent.id, diff=diff)
+        if state is None:
+            files = [f["path"] for f in task.diff.get("files") or []]
+            letters.tell(
+                repo,
+                parent.id,
+                task,
+                "(From CodeNib: this thread was forked from yours and is now merged "
+                f"into your worktree. It changed {', '.join(files[:12]) or 'files'}; "
+                "read them again before you edit them.)",
+            )
         changes = _close_change(repo, task, "applied", state)
         if _git_run(repo, "branch", "-D", branch).returncode == 0:
             changes["branch"] = ""
@@ -3001,6 +3165,125 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             },
             **changes,
         )
+
+
+def settle_with_parent(repo: Path, task_id: str) -> str:
+    """Merge a fork into the change it came from. "" once it is, or will be
+    when the parent's turn ends (``joining``). Where the two conflict, the
+    fork's agent, who knows why it wrote its side, is to settle it: its
+    worktree then holds the merge, this returns what to tell it, and
+    ``settled`` goes on when its turn is over."""
+
+    tasks = TaskStore(repo)
+    with tasks.lock:
+        task = tasks.get(task_id)
+        parent = tasks.get(task.parent) if task.parent else None
+        if parent is not None and parent.status in ("queued", "running"):
+            _ready_to_finish(repo, task, None)
+            tasks.update(task.id, joining="waiting")
+            return ""
+        tasks.update(task.id, joining="")
+    try:
+        _merge_into_parent(repo, task_id, None)
+        return ""
+    except MergeConflict as exc:
+        mine = own_worktree(repo, task)
+        goes_on = task.session or task.away
+        if mine is None or not mine.is_dir() or not goes_on or not exc.files:
+            raise
+        assert parent is not None
+        with tasks.lock:
+            _git_run(
+                mine,
+                *_IDENTITY,
+                "merge",
+                "--no-ff",
+                "--no-commit",
+                branch_name(parent.id),
+            )
+            tasks.update(task.id, joining="settling")
+        where = ", ".join(exc.files[:8])
+        return (
+            "Merge this into the thread it was forked from, "
+            f"“{_title(repo, parent, None)}”. That went on meanwhile, and the two "
+            f"conflict in {where}. CodeNib has merged its work into your worktree: "
+            "edit those files so that both do what they were meant to, leave no "
+            "conflict marker (<<<<<<<, =======, >>>>>>>), and run the tests that "
+            "cover them. Do not run git merge or commit; CodeNib finishes the "
+            "merge when you are done."
+        )
+
+
+#: One at a time: it reads much of the disk.
+_sharing = threading.Lock()
+
+
+def share_space(repo: Path, task_id: str) -> int:
+    """Have a thread that rests share, with the checkout and other threads,
+    the disk space of what it installed or built the same; the bytes saved."""
+
+    tasks = TaskStore(repo)
+
+    def resting() -> bool:
+        return tasks.get(task_id).status not in ("queued", "running")
+
+    worktree = own_worktree(repo, tasks.get(task_id))
+    if worktree is None or not worktree.is_dir() or not _sharing.acquire(False):
+        return 0
+    try:
+        others = [Path(repo)]
+        for each in reversed(tasks.list()):
+            place = own_worktree(repo, each) if each.id != task_id else None
+            if place is not None and place.is_dir() and len(others) < MAX_SHARED_WITH:
+                others.append(place)
+        return workspace.share(worktree, others, lambda: not resting())
+    finally:
+        _sharing.release()
+
+
+def conflicts_left(where: Path, base: str) -> List[str]:
+    """Files changed since ``base`` that still hold a conflict marker."""
+
+    found = _git_run(
+        where, "grep", "-lzE", "-e", "^(<<<<<<<|>>>>>>>) ", "--", "."
+    ).stdout
+    changed = set(_git_run(where, "diff", "--name-only", "-z", base).stdout.split("\0"))
+    return [f for f in found.split("\0") if f and f in changed]
+
+
+def _merge_open(worktree: Path) -> bool:
+    done = _git_run(worktree, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+    return done.returncode == 0
+
+
+def settled(repo: Path, task_id: str) -> bool:
+    """Whether a fork's agent settled the conflict it was given: the merge is
+    then committed, and the fork can go into its parent. Otherwise its log
+    says what is left, and the person decides."""
+
+    tasks = TaskStore(repo)
+    task = tasks.update(task_id, joining="")
+    mine = own_worktree(repo, task)
+    if task.error or mine is None:
+        why = "Its agent did not finish; send it a message to go on."
+    else:
+        left = conflicts_left(mine, task.base)
+        why = f"Conflicts are left in {', '.join(left[:5])}." if left else ""
+    if why:
+        not_joined(repo, task_id, why)
+        return False
+    assert mine is not None
+    if _merge_open(mine):
+        _commit_all(mine, _title(repo, task, None))
+        if _merge_open(mine):  # settled to exactly what it had
+            _git(mine, *_IDENTITY, "commit", "-q", "--no-edit")
+    return True
+
+
+def not_joined(repo: Path, task_id: str, why: str) -> None:
+    EventLog(TaskStore(repo).run_dir(task_id) / EVENTS_FILE).append(
+        "error", text=f"Not merged into the thread it was forked from. {why}"
+    )
 
 
 def _merge_into_empty(

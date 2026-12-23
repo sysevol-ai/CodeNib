@@ -81,6 +81,11 @@ class Task:
     #: Where in that change it starts: the ``message`` of one of its turns;
     #: "" for its end.
     parent_turn: str = ""
+    #: A fork on its way into its parent: ``settling`` while its agent settles
+    #: a conflict, ``waiting`` for the parent's own turn to end; else "".
+    joining: str = ""
+    #: Of one that came from another machine: ``{"machine", "id", "title"}``.
+    away: Dict[str, str] = field(default_factory=dict)
     #: How each turn ended, oldest first, for a fork to start there:
     #: ``{"seq", "message", "session", "commit"}``.
     turns: List[Dict[str, Any]] = field(default_factory=list)
@@ -154,7 +159,8 @@ class TaskStore:
         tasks: List[Task] = []
         if not self.directory.is_dir():
             return tasks
-        for path in sorted(self.directory.glob("*.json")):
+        # A file replaced while the folder is read can be listed twice.
+        for path in sorted(set(self.directory.glob("*.json"))):
             try:
                 tasks.append(Task.from_json(json.loads(path.read_text("utf-8"))))
             except (OSError, ValueError, TypeError, AnnotationError):

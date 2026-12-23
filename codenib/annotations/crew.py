@@ -588,7 +588,7 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
         raise AnnotationError("the crew's worktree is gone")
     branch = runner.branch_name(task.id)
     if mine is not None:
-        left = _unsettled(mine, task.base) if part["tries"] else []
+        left = runner.conflicts_left(mine, task.base) if part["tries"] else []
         if left:
             store.set_part(
                 crew.id,
@@ -663,18 +663,6 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
         "conflict marker (<<<<<<<, =======, >>>>>>>). Do not run git merge or "
         "commit; CodeNib does.",
     )
-
-
-def _unsettled(where: Path, base: str) -> List[str]:
-    """Files changed since ``base`` that still hold a conflict marker."""
-
-    from .runner import _git_run
-
-    found = _git_run(
-        where, "grep", "-lzE", "-e", "^(<<<<<<<|>>>>>>>) ", "--", "."
-    ).stdout
-    changed = set(_git_run(where, "diff", "--name-only", "-z", base).stdout.split("\0"))
-    return [f for f in found.split("\0") if f and f in changed]
 
 
 def _watch(repo: Path, crew: Crew) -> None:

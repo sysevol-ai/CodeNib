@@ -72,6 +72,8 @@ EVENT_KINDS = (
     "out",
     "ask",
     "asked",
+    "letter",
+    "sent",
 )
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
@@ -160,6 +162,8 @@ class EventLog:
         diff: Optional[str] = None,
         exit: Optional[int] = None,
         picture: Optional[str] = None,
+        thread: Optional[str] = None,
+        name: Optional[str] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -183,6 +187,10 @@ class EventLog:
                 record["exit"] = exit
             if picture:
                 record["picture"] = picture
+            if thread:  # the one a message is from, or went to
+                record["thread"] = _clip(thread, 200)
+            if name:
+                record["name"] = _clip(name, 200)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")

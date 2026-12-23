@@ -47,7 +47,14 @@ from typing import Any, Callable, Dict, List, Literal, Optional
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from ..annotations import AnnotationError, AnnotationStore, TaskStore, pictures
+from ..annotations import (
+    AnnotationError,
+    AnnotationStore,
+    TaskStore,
+    letters,
+    pictures,
+    travel,
+)
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
@@ -72,12 +79,16 @@ from ..annotations.runner import (
     drop_worktree,
     follow_up,
     kept_patch,
+    not_joined,
     own_worktree,
     reject,
     review,
     route_change,
     run_task,
     set_task,
+    settle_with_parent,
+    settled,
+    share_space,
     start_follow_up,
     steer_task,
     stop_task,
@@ -206,7 +217,9 @@ async def _space(request: Request, repo_id: str) -> Space:
         return Space(repo_id, repo, name, _visitor_folder(repo_id, visitor))
     _authorize(request)
     repo, name = await asyncio.to_thread(_repo, repo_id)
-    return Space(repo_id, repo, name)
+    space = Space(repo_id, repo, name)
+    _spaces[str(repo)] = space
+    return space
 
 
 def _local_only(space: Space) -> None:
@@ -215,6 +228,12 @@ def _local_only(space: Space) -> None:
             status_code=403,
             detail="Editing Wiki pages needs the Wiki on your machine for now",
         )
+
+
+async def _local_space(request: Request, repo_id: str) -> Space:
+    space = await _space(request, repo_id)
+    _local_only(space)
+    return space
 
 
 def _authorize(request: Request) -> None:
@@ -685,6 +704,91 @@ def _launch(space: Space, task_id: str, agent: Any) -> bool:
     return True
 
 
+#: The person's own repositories by path, for a thread that a message wakes.
+_spaces: Dict[str, Space] = {}
+
+
+def _carry_on(repo: Path, task_id: str) -> bool:
+    """Continue a resting thread with the messages of others that wait for
+    it; False when it cannot go on."""
+
+    space = _spaces.get(str(repo))
+    if space is None:
+        return False
+    try:
+        agent = _agent_of(TaskStore(repo).get(task_id))
+        with _running_lock:
+            if task_id in _running:
+                return True  # its end hands them over
+            _running.add(task_id)
+        try:
+            start_follow_up(repo, task_id, "", by_letter=True)
+        except AnnotationError:
+            with _running_lock:
+                _running.discard(task_id)
+            raise
+    except AnnotationError:
+        log.info("a message cannot carry on task %s", task_id, exc_info=True)
+        return False
+    _start(space, task_id, agent, message="")
+    return True
+
+
+letters.on_wake(_carry_on)
+
+
+def _join(space: Space, task_id: str) -> Task:
+    """Merge a fork into its parent, now or after the parent's turn, or have
+    its agent settle what conflicts first."""
+
+    repo = Path(space.repo)
+    words = settle_with_parent(repo, task_id)
+    task = TaskStore(repo).get(task_id)
+    if not words:
+        return task
+    agent = _agent_of(task)
+    with _running_lock:
+        _running.add(task_id)
+    try:
+        task = start_follow_up(repo, task_id, words)
+    except AnnotationError:
+        with _running_lock:
+            _running.discard(task_id)
+        raise
+    _start(space, task_id, agent, message=words)
+    return task
+
+
+def _after_turn(space: Space, task_id: str) -> None:
+    """What waited for a thread's turn to end: its own merge into the thread
+    it was forked from, those of its forks, and messages. Then it rests, and
+    what it has in common with other threads takes their disk space only."""
+
+    repo = Path(space.repo)
+    tasks = TaskStore(repo)
+
+    def join(each: str) -> None:
+        try:
+            _join(space, each)
+        except AnnotationError as exc:
+            not_joined(repo, each, str(exc))
+
+    try:
+        if tasks.get(task_id).joining == "settling" and settled(repo, task_id):
+            join(task_id)
+        # One at a time, each onto what the last one left.
+        for fork in tasks.list():
+            if fork.parent == task_id and fork.joining == "waiting":
+                join(fork.id)
+        letters.turn_over(repo, task_id)
+    except Exception:  # noqa: BLE001 - they wait for the next turn
+        log.exception("could not go on after task %s", task_id)
+    try:
+        share_space(repo, task_id)
+    except Exception:  # noqa: BLE001 - it only takes more room
+        log.exception("could not share the files of task %s", task_id)
+
+
 def _start(
     space: Space,
     task_id: str,
@@ -752,6 +856,8 @@ def _start(
                         del _busy[line]
             if following is not None:
                 _start(space, *following, reserved=True)
+            if not space.hosted:
+                _after_turn(space, task_id)
 
     with _running_lock:
         _running.add(task_id)
@@ -1403,6 +1509,117 @@ async def get_task_events(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+class ThreadsIn(BaseModel):
+    here: str
+    threads: List[Dict[str, Any]] = Field(max_length=200)
+
+
+@router.put("/api/repos/{repo_id}/elsewhere")
+async def set_elsewhere(repo_id: str, body: ThreadsIn, request: Request) -> dict:
+    """What the app knows of the other machines; what waits to go there."""
+
+    space = await _local_space(request, repo_id)
+    repo = Path(space.repo)
+
+    def note() -> dict:
+        travel.set_elsewhere(repo, body.here, body.threads)
+        return {"letters": travel.outbox(repo)}
+
+    return await asyncio.to_thread(note)
+
+
+@router.post("/api/repos/{repo_id}/letters")
+async def letter_arrives(repo_id: str, body: Dict[str, Any], request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    try:
+        why = await asyncio.to_thread(letters.arrived, Path(space.repo), body)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="not a message") from exc
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
+    return {"held": why}
+
+
+@router.delete("/api/repos/{repo_id}/letters/{letter_id}")
+async def letter_sent(repo_id: str, letter_id: str, request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    await asyncio.to_thread(travel.sent, Path(space.repo), letter_id)
+    return {}
+
+
+class HaveIn(BaseModel):
+    have: List[str] = Field(default_factory=list, max_length=1000)
+
+
+@router.get("/api/repos/{repo_id}/commits")
+async def known_commits(repo_id: str, request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    return {"have": await asyncio.to_thread(travel.known, Path(space.repo))}
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/parcel")
+async def pack_task(repo_id: str, task_id: str, body: HaveIn, request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    try:
+        return await asyncio.to_thread(
+            travel.pack, Path(space.repo), task_id, body.have
+        )
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
+
+
+class ArrivalIn(BaseModel):
+    parcel: Dict[str, Any]
+    agent: str = ""
+    model: str = ""
+    effort: str = ""
+    mode: str = ""
+    #: The thread here that it is merged into: it comes home.
+    parent: str = ""
+
+
+@router.post("/api/repos/{repo_id}/arrivals")
+async def task_arrives(repo_id: str, body: ArrivalIn, request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    agent = body.agent or str(body.parcel.get("agent") or "")
+    if agent not in AGENTS:
+        raise HTTPException(status_code=422, detail=f"No adapter for {agent!r} yet")
+    if body.effort and body.effort not in EFFORTS.get(agent, ()):
+        raise HTTPException(status_code=422, detail=f"{agent} takes no such effort")
+    _check_mode(agent, body.mode)
+
+    def take() -> dict:
+        task = travel.arrive(
+            Path(space.repo),
+            body.parcel,
+            agent=agent,
+            model=body.model,
+            effort=body.effort,
+            mode=body.mode,
+            parent=body.parent,
+        )
+        return (_join(space, task.id) if body.parent else task).to_json()
+
+    try:
+        return await asyncio.to_thread(take)
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
+
+
+class WentIn(BaseModel):
+    to: str
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/went")
+async def task_went(repo_id: str, task_id: str, body: WentIn, request: Request) -> dict:
+    space = await _local_space(request, repo_id)
+    try:
+        task = await asyncio.to_thread(travel.went, Path(space.repo), task_id, body.to)
+    except AnnotationError as exc:
+        raise _fail(exc) from exc
+    return task.to_json()
+
+
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     # The person pressed "Carry out the plan": nothing is left to judge.
@@ -1625,6 +1842,8 @@ async def decide_task(
                 space.hosted,
                 keep_branch=bool(body and body.keep_branch),
             )
+        if body and body.mode == "parent" and not space.hosted:
+            return _join(space, task_id)
         return accept(
             space.repo,
             task_id,

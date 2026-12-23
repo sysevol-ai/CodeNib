@@ -39,6 +39,8 @@ class _Message:
     prompt: str
     #: What the person is told about that context.
     given: str = ""
+    #: What the log says once it is heard; None: the person said it.
+    event: Optional[Dict[str, Any]] = None
 
 
 def _line(record: Dict[str, Any]) -> str:
@@ -150,10 +152,17 @@ class Talk:
         with self._writing:
             return self._put(stdin, line)
 
-    def say(self, ident: str, text: str, prompt: str = "", given: str = "") -> bool:
+    def say(
+        self,
+        ident: str,
+        text: str,
+        prompt: str = "",
+        given: str = "",
+        event: Optional[Dict[str, Any]] = None,
+    ) -> bool:
         """Send a message; False when nobody reads any more. Safe to repeat."""
 
-        message = _Message(text, prompt or text, given)
+        message = _Message(text, prompt or text, given, event)
         with self._changed:
             if ident in self._heard or ident in self._unheard:
                 return True
@@ -273,7 +282,8 @@ class Talk:
                 return []
             self._heard.add(ident)
             self._changed.notify_all()
-            events = [{"kind": "you", "text": message.text, "call": ident}]
+            said = {"kind": "you", "text": message.text, "call": ident}
+            events = [message.event or said]
             if message.given:
                 events.append({"kind": "given", "text": message.given})
             return events

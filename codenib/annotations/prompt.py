@@ -104,7 +104,8 @@ and edit nothing.
 - Check a change as you would in a terminal, as far as it calls for it: run \
 the tests that cover it, and fix what you broke.
 - Commit only when they ask for a commit; otherwise CodeNib commits your \
-change for review. Never touch .codenib/.
+change for review. Never touch .codenib/, except to write to another thread \
+as you are told to.
 - The person follows your plan in your to-do list: when a change has several \
 parts and you have a to-do tool (TaskCreate, TodoWrite), list one item per \
 part before your first edit and mark each in progress and done as you go.
@@ -119,7 +120,8 @@ _FOLLOW_UP = """\
 The person you are working for sent you another message. You are in the same \
 worktree, with your change so far, if any. If it is a question, answer it \
 and edit nothing. If it asks for a change, make it, and check it as before by \
-running the tests that cover it; never touch .codenib/. \
+running the tests that cover it; never touch .codenib/, \
+except to write to another thread as you were told to. \
 No structured result is needed: end with Markdown that answers the \
 question, or says what you changed, or why you changed nothing.
 

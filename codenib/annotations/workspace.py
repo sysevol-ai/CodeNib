@@ -24,7 +24,6 @@ checkout does well. So:
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import logging
@@ -34,7 +33,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
+
+from . import sharing
 
 log = logging.getLogger(__name__)
 
@@ -161,13 +162,7 @@ def _clone(source: Path, target: Path) -> bool:
     system makes them."""
 
     if sys.platform == "darwin":
-        try:
-            clonefile = ctypes.CDLL(None, use_errno=True).clonefile
-        except (OSError, AttributeError):
-            return False
-        # CLONE_NOFOLLOW: a link is cloned as the link it is.
-        done = clonefile(os.fsencode(source), os.fsencode(target), 1)
-        return bool(done == 0)
+        return sharing.clone_file(str(source), str(target))
     done = subprocess.run(
         ["cp", "-a", "--reflink=always", str(source), str(target)],
         stdin=subprocess.DEVNULL,
@@ -390,7 +385,22 @@ def carry(checkout: Path, worktree: Path, run_dir: Path) -> List[str]:
     }
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / CARRIED).write_text(json.dumps(record), encoding="utf-8")
+    sharing.looked(worktree)
     return left
+
+
+def share(worktree: Path, others: List[Path], stop: Callable[[], bool]) -> int:
+    """Give up what the resting worktree holds twice of installed and built
+    things that another worktree has; the bytes saved."""
+
+    if not sharing.can_clone(worktree, worktree.parent):
+        return 0
+    folders = [
+        name
+        for name in _ignored(worktree)
+        if (worktree / name).is_dir() and not (worktree / name).is_symlink()
+    ]
+    return sharing.share(worktree, others, folders, stop=stop)
 
 
 # --- What the agent did there --------------------------------------------------
