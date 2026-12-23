@@ -295,9 +295,9 @@ at the bottom of the sidebar, shows what it found.
 **Sign in with GitHub** opens github.com in your browser, where you enter a
 short code. If your organization uses single sign-on, you approve it on the
 same page. When a repository still needs that approval, the app says so and
-links to the page that gives it. The button appears only in a build made with
-`CODENIB_GITHUB_CLIENT_ID` set to the client ID of a GitHub OAuth app that has
-device flow turned on; other builds take a token.
+links to the page that gives it. A build of your own can use another GitHub
+OAuth app with device flow turned on: set `CODENIB_GITHUB_CLIENT_ID` to its
+client ID.
 
 ### Usage log
 

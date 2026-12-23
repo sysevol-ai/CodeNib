@@ -101,12 +101,22 @@ impl Session {
     }
 }
 
-/// The OAuth app used for GitHub's device sign-in, when this build has one.
+/// CodeNib's own OAuth app. A client ID is public: device sign-in uses no
+/// secret, and the person approves it on github.com.
+const CLIENT_ID: &str = "Ov23liXJKiCH8AOGFqfs";
+
+/// The OAuth app used for GitHub's device sign-in: CodeNib's, unless the
+/// environment or the build names another.
 pub fn client_id() -> Option<String> {
-    std::env::var("CODENIB_GITHUB_CLIENT_ID")
-        .ok()
-        .or_else(|| option_env!("CODENIB_GITHUB_CLIENT_ID").map(str::to_owned))
-        .filter(|id| !id.trim().is_empty())
+    [
+        std::env::var("CODENIB_GITHUB_CLIENT_ID").ok(),
+        option_env!("CODENIB_GITHUB_CLIENT_ID").map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|id| id.trim().to_owned())
+    .find(|id| !id.is_empty())
+    .or_else(|| Some(CLIENT_ID.to_owned()))
 }
 
 fn keychain() -> Option<keyring::Entry> {
@@ -561,13 +571,35 @@ pub fn clone(
 /// Start GitHub's device sign-in: the code the person types at github.com.
 pub fn device_start() -> Result<DeviceCode, String> {
     let id = client_id().ok_or("GitHub sign-in is not configured in this build")?;
-    let value: Value = agent()
+    let answer = agent()
         .post("https://github.com/login/device/code")
         .set("Accept", "application/json")
-        .send_form(&[("client_id", id.as_str()), ("scope", "repo read:user")])
-        .map_err(|error| format!("GitHub did not answer: {error}"))?
-        .into_json()
-        .map_err(|error| error.to_string())?;
+        .send_form(&[("client_id", id.as_str()), ("scope", "repo read:user")]);
+    let value: Value = match answer {
+        // A refusal says why in its body, like an answer.
+        Ok(response) | Err(ureq::Error::Status(_, response)) => {
+            response.into_json().unwrap_or(Value::Null)
+        }
+        Err(error) => return Err(format!("GitHub did not answer: {error}")),
+    };
+    device_code(&value)
+}
+
+fn device_code(value: &Value) -> Result<DeviceCode, String> {
+    match value.get("error").and_then(Value::as_str) {
+        Some("device_flow_disabled") => {
+            return Err(
+                "CodeNib's GitHub app does not allow this sign-in yet: Enable Device Flow \
+                 is off in its settings on github.com"
+                    .to_owned(),
+            )
+        }
+        Some("incorrect_client_credentials" | "Not Found") => {
+            return Err("GitHub does not know this build's client ID".to_owned())
+        }
+        Some(other) => return Err(format!("GitHub refused the sign-in: {other}")),
+        None => {}
+    }
     let field = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     Ok(DeviceCode {
         user_code: field("user_code").ok_or("GitHub returned no code")?,
@@ -621,6 +653,20 @@ pub fn device_wait(device: &DeviceCode, cancelled: impl Fn() -> bool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_why_a_browser_sign_in_cannot_start() {
+        let off = serde_json::json!({"error": "device_flow_disabled"});
+        assert!(device_code(&off)
+            .err()
+            .unwrap()
+            .contains("Enable Device Flow"));
+        assert!(device_code(&Value::Null).is_err());
+        let given = serde_json::json!({"user_code": "AB-12", "device_code": "d", "interval": 7});
+        let code = device_code(&given).unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!((code.user_code.as_str(), code.interval), ("AB-12", 7));
+        assert!(client_id().is_some());
+    }
 
     #[test]
     fn reads_a_repository_from_what_people_paste() {
