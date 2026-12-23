@@ -1,6 +1,6 @@
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,24 +14,14 @@ import {
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
-import { followUp, sendLater } from "@/lib/followUp";
-import {
-  addComment,
-  answersOf,
-  type Answer,
-  commentsMessage,
-  dropComment,
-  markSent,
-  placeComments,
-  useLineComments,
-  type LineComment,
-} from "@/lib/lineComments";
-import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle, type TaskEvent } from "@/lib/model";
+import { numbered } from "@/lib/lineComments";
+import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { seekStep } from "@/lib/wrote";
 import { CodeLine } from "./CodeLines";
+import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
 
@@ -43,17 +33,6 @@ export interface Hunk {
   deleted: number;
   state: "open" | "accepted" | "rejected";
   lines: string[];
-}
-
-/** Line numbers on the new side, from the hunk header's +start. */
-function numbered(header: string, lines: string[]) {
-  let n = Number(/\+(\d+)/.exec(header)?.[1] ?? "0");
-  return lines.map((line) => {
-    const sign = line[0] === "+" || line[0] === "-" ? line[0] : " ";
-    const shown = sign === "-" ? "" : String(n);
-    if (sign !== "-") n += 1;
-    return { sign, text: line.slice(1), n: shown };
-  });
 }
 
 export interface DiffLine {
@@ -122,79 +101,7 @@ export function HunkDiff({
   );
 }
 
-/** A comment on a line of the change: to be sent, or what was asked there. */
-function CommentCard({ c, gone, answer, onFollow, onDrop }: { c: LineComment; gone?: boolean; answer?: Answer; onFollow?: () => void; onDrop: () => void }) {
-  return (
-    <span className={cn("rv-note", c.sent && "is-sent")}>
-      <span className="rv-note-text">
-        {gone && <span className="rv-note-line mono">{c.line.trim()}</span>}
-        {c.words}
-        {answer?.text && (
-          <span className="rv-answer note-md">
-            <Markdown text={answer.text} />
-          </span>
-        )}
-      </span>
-      {c.sent &&
-        (answer && !answer.text ? (
-          <button type="button" className="rv-note-state rv-note-follow" onClick={onFollow}>
-            Answered in the conversation
-          </button>
-        ) : (
-          !answer && <span className="rv-note-state">Sent</span>
-        ))}
-      <button type="button" className="rv-note-x" aria-label="Delete the comment" title="Delete the comment" onClick={onDrop}>
-        <X />
-      </button>
-    </span>
-  );
-}
-
-/** Where a comment is written: ↩, or going elsewhere, keeps it; ⌘↩ sends it
- *  with the others; Esc drops it. */
-function CommentBox({ onKeep, onSend, onClose }: { onKeep: (words: string) => void; onSend: (words: string) => void; onClose: () => void }) {
-  const [words, setWords] = useState("");
-  const done = useRef(false);
-  const end = (how: () => void) => {
-    if (done.current) return;
-    done.current = true;
-    how();
-  };
-  return (
-    <span className="rv-note is-open">
-      <textarea
-        autoFocus
-        rows={2}
-        value={words}
-        placeholder="Say what to change here"
-        aria-label="Comment on this line"
-        onChange={(e) => setWords(e.target.value)}
-        onBlur={() => {
-          // Another window in front is not going elsewhere.
-          if (words.trim() && document.hasFocus()) end(() => onKeep(words.trim()));
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            end(onClose);
-          }
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          if (!words.trim()) return;
-          end(() => (e.metaKey || e.ctrlKey ? onSend : onKeep)(words.trim()));
-        }}
-      />
-      <span className="rv-note-keys">
-        <span>
-          <Kbd>↩</Kbd> keep
-        </span>
-        <span>
-          <Kbd>⌘↩</Kbd> send
-        </span>
-      </span>
-    </span>
-  );
-}
+const NO_HUNKS: Hunk[] = [];
 
 /** Review a change hunk by hunk: a to apply, x to discard, right-click for more. */
 export function ReviewView({
@@ -304,61 +211,7 @@ export function ReviewView({
     [taskId],
   );
   const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
-  // Comments stay on their lines, to go to the agent together.
-  const comments = useLineComments(taskId);
-  const [writing, setWriting] = useState("");
-  const drafts = comments.filter((c) => !c.sent);
-  const canComment = task?.kind === "change" && !!task.worktree && (settled || status === "running");
-  const placed = useMemo(() => {
-    const all = new Map<string, string>();
-    for (const f of files) {
-      const rows = f.own.flatMap((h) =>
-        numbered(h.header, h.lines).map((l, i) => ({ key: `${h.id}:${i}`, n: l.n, sign: l.sign, line: l.text })),
-      );
-      placeComments(comments.filter((c) => c.path === f.path), rows).forEach((key, id) => all.set(id, key));
-    }
-    return all;
-  }, [comments, files]);
-  // The agent's answers stand under what they answer. Read once it rests.
-  const awaited = comments.some((c) => c.sent);
-  const [events, setEvents] = useState<TaskEvent[]>([]);
-  useEffect(() => {
-    if (!base || !awaited || status === "running") return;
-    let alive = true;
-    void (async () => {
-      const all: TaskEvent[] = [];
-      for (let after = 0, page = 0; page < 20; page++) {
-        const r = await call<{ events: TaskEvent[]; next?: number; more?: boolean }>(repo, "GET", `${base}/events?after=${after}`);
-        all.push(...r.events);
-        after = r.next ?? r.events[r.events.length - 1]?.seq ?? after;
-        if (!r.more || !r.events.length) break;
-      }
-      if (alive) setEvents(all);
-    })().catch(() => undefined); // the conversation still has them
-    return () => void (alive = false);
-  }, [awaited, base, call, repo, status]);
-  const answers = useMemo(() => answersOf(events, comments, status === "running"), [events, comments, status]);
-  const follow = () => go({ kind: "task", repo, task: taskId });
-  const sendComments = async (list: LineComment[]) => {
-    if (!task || busy || !list.length) return;
-    const words = commentsMessage(list);
-    const ids = list.map((c) => c.id);
-    setBusy(true);
-    markSent(taskId, ids);
-    try {
-      if (status === "running") sendLater(repo, taskId, words);
-      else await followUp(call, d, repo, task, words);
-      toast(`Sent to ${agentName(task.agent)}`, {
-        action: { label: "Follow it", onClick: () => go({ kind: "task", repo, task: taskId }) },
-      });
-      await refreshNotes(repo);
-    } catch (e) {
-      markSent(taskId, ids, false);
-      toast.error(message(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const notes = useLineNotes({ repo, task, hunks: hunks ?? NO_HUNKS });
 
   // The keys act on the first open hunk that can be read.
   const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
@@ -445,7 +298,7 @@ export function ReviewView({
           <div className="tv-actions">
             {whole && (
               // With comments to send, sending them is the main thing to do.
-              <Button variant={drafts.length ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
+              <Button variant={notes.drafts ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
                 {commits ? `Add to ${target ?? "main"}` : "Merge"}
               </Button>
             )}
@@ -559,31 +412,7 @@ export function ReviewView({
                     <HunkDiff
                       hunk={hunk}
                       bare
-                      onLine={canComment ? (_, i) => setWriting(`${hunk.id}:${i}`) : undefined}
-                      under={(i) => {
-                        const key = `${hunk.id}:${i}`;
-                        const here = comments.filter((c) => placed.get(c.id) === key);
-                        if (!here.length && writing !== key) return null;
-                        const keep = (words: string) => {
-                          const l = numbered(hunk.header, hunk.lines)[i];
-                          setWriting((was) => (was === key ? "" : was));
-                          return addComment(taskId, { path: hunk.path, n: l.n, sign: l.sign, line: l.text }, words);
-                        };
-                        return (
-                          <span className="rv-notes">
-                            {here.map((c) => (
-                              <CommentCard key={c.id} c={c} answer={answers.get(c.id)} onFollow={follow} onDrop={() => dropComment(taskId, c.id)} />
-                            ))}
-                            {writing === key && canComment && (
-                              <CommentBox
-                                onKeep={keep}
-                                onSend={(words) => void sendComments([...drafts, keep(words)])}
-                                onClose={() => setWriting("")}
-                              />
-                            )}
-                          </span>
-                        );
-                      }}
+                      {...notes.on(hunk)}
                     />
                   </div>
                 </ContextMenuTrigger>
@@ -622,29 +451,11 @@ export function ReviewView({
                 </ContextMenuContent>
               </ContextMenu>
               ))}
-            {!done && comments.some((c) => c.path === file.path && !placed.has(c.id) && (!c.sent || answers.has(c.id))) && (
-              // Its line is no longer in the change; the words are not lost.
-              <div className="rv-notes is-loose">
-                {comments
-                  .filter((c) => c.path === file.path && !placed.has(c.id) && (!c.sent || answers.has(c.id)))
-                  .map((c) => (
-                    <CommentCard key={c.id} c={c} gone answer={answers.get(c.id)} onFollow={follow} onDrop={() => dropComment(taskId, c.id)} />
-                  ))}
-              </div>
-            )}
+            {!done && notes.loose(file.path)}
           </section>
         );
       })}
-      {drafts.length > 0 && canComment && (
-        <div className="rv-send">
-          <span>
-            {drafts.length} {drafts.length === 1 ? "comment" : "comments"} to send
-          </span>
-          <Button size="sm" disabled={busy} onClick={() => void sendComments(drafts)}>
-            Send to {agentName(task?.agent)}
-          </Button>
-        </div>
-      )}
+      {notes.bar}
     </section>
   );
 }

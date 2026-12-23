@@ -377,6 +377,14 @@ print(json.dumps([
                " && document.querySelector('.agent-panel .tp-events').getBoundingClientRect().right <= document.querySelector('.window-main').getBoundingClientRect().left + 1"},
     # What the change did to it is one click away, and so is the way back.
     {"name": "14g1-changes", "click": ".toolbar .tv-file-mode >> text=Changes", "wait": ".tv-file-pane .diff-row.is-add", "settle": 300},
+    # A line of it takes a comment where it stands, as in the review.
+    {"name": "14g1c-line", "click": ".tv-file-pane .diff-row.is-add .diff-n-pick", "wait": ".tv-file-pane .rv-note textarea", "settle": 100},
+    {"name": "14g1d-typed", "click": ".tv-file-pane .rv-note textarea", "type": "Name this rate", "settle": 100},
+    {"name": "14g1e-kept", "press": "Enter", "wait": ".tv-file-pane .rv-send", "settle": 300,
+     "expect": "document.querySelector('.tv-file-pane .rv-notes').previousElementSibling.matches('.diff-row.is-add')"
+               " && !document.querySelector('.tv-quote')"
+               " && document.querySelector('.tv-file-pane').scrollWidth <= document.querySelector('.tv-file-pane').clientWidth"},
+    {"name": "14g1f-clean", "click": ".tv-file-pane .rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note')"},
     # Showing the docs and files moves everything once: they stand beside the
     # changes, which stand beside the conversation, and it goes back.
     {"name": "14g1a-docs", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 300,
@@ -399,8 +407,11 @@ print(json.dumps([
     {"name": "14k1-room", "press": "Meta+Alt+b", "wait": ".context-pane .rt-row", "settle": 300,
      "expect": f"{apart} && !document.querySelector('.app-sidebar')"},
     # Their edge drags, and both keep out of each other's way.
+    # It moves only the two it is between: the conversation and where the file
+    # begins stay.
+    {"name": "14k1a0-from", "run": "window.__from = [document.querySelector('.window-main').getBoundingClientRect().left, document.querySelector('.agent-panel .tp-events').getBoundingClientRect().width].join()", "settle": 50},
     {"name": "14k1a-drag", "drag": [".side-edge", 60], "settle": 200,
-     "expect": f"{apart} && Math.abs(document.querySelector('.context-pane').offsetWidth - 240) < 2 && localStorage['codenib.side-width'] === '240'"},
+     "expect": f"{apart} && window.__from === [document.querySelector('.window-main').getBoundingClientRect().left, document.querySelector('.agent-panel .tp-events').getBoundingClientRect().width].join() && Math.abs(document.querySelector('.context-pane').offsetWidth - 240) < 2 && localStorage['codenib.side-width'] === '240'"},
     {"name": "14k1b-usual", "run": "document.querySelector('.side-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200,
      "expect": "document.querySelector('.context-pane').offsetWidth === 300 && !localStorage['codenib.side-width']"},
     {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200,

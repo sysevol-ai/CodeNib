@@ -1364,7 +1364,7 @@ input:is([type="radio"], [type="checkbox"]) {
   inset: 0 0 0 auto;
   width: var(--file-w, clamp(480px, 30vw, 760px));
   /* It gives way before the conversation is too narrow to read. */
-  max-width: max(380px, calc(100vw - var(--left, 0px) - 340px));
+  max-width: max(380px, calc(100vw - var(--left, 0px) - 320px));
   border-left: 1px solid var(--line);
   background: var(--sheet);
 }
@@ -1377,7 +1377,7 @@ input:is([type="radio"], [type="checkbox"]) {
 /* The docs and files stand beside the file, not on it. */
 .window-body:has(> .context-pane) > .window-main[data-over="yes"] {
   width: calc(var(--file-w, clamp(480px, 30vw, 760px)) + var(--side-w, 300px));
-  max-width: max(380px + var(--side-w, 300px), 100vw - var(--left, 0px) - 340px);
+  max-width: max(380px + var(--side-w, 300px), 100vw - var(--left, 0px) - 320px);
 }
 
 .window-body:has(> .window-main[data-over="yes"]) > .context-pane {
@@ -1386,7 +1386,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tv-body:not(.no-side) > .tv-file-pane {
   right: var(--side-w, 300px);
-  max-width: max(380px, calc(100vw - var(--left, 0px) - var(--side-w, 300px) - 340px));
+  max-width: max(380px, calc(100vw - var(--left, 0px) - var(--side-w, 300px) - 320px));
 }
 
 /* The panes' widths end here: nothing inside these reads them, so a drag
@@ -1451,11 +1451,11 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel[data-wide] .ag-log {
-  margin-right: min(var(--file), max(380px, 100% - 340px));
+  margin-right: min(var(--file), max(380px, 100% - 320px));
 }
 
 .window-body:has(> .context-pane) .agent-panel[data-wide] .ag-log {
-  margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 340px));
+  margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 320px));
 }
 
 .tv-body.has-file {
@@ -1467,7 +1467,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .tv-body.has-file > .tv-log {
-  margin-right: min(var(--file), max(380px, 100% - 340px));
+  margin-right: min(var(--file), max(380px, 100% - 320px));
 }
 
 .agent-panel[data-wide] .tp-events.tv-events,
@@ -1560,4 +1560,49 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 .note-md .md-table {
   margin: 8px 0 16px;
+}
+.tv-file-pane .rv-send {
+  margin-top: 0;
+  padding-inline: 16px;
+}
+
+/* What a document says about itself, above its text. */
+.md-front {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.md-front > summary {
+  display: flex;
+  gap: 8px;
+  color: var(--muted-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.md-front > summary::-webkit-details-marker {
+  display: none;
+}
+
+.md-front > summary:hover,
+.md-front[open] > summary {
+  color: var(--ink);
+}
+
+.md-front-names {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-front[open] .md-front-names {
+  visibility: hidden;
+}
+
+.cm-line.cm-title-line {
+  color: var(--hl-fn);
+  font-weight: 600;
 }

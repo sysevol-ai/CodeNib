@@ -470,7 +470,7 @@ function Shell() {
   const changesOpen = useChangesOpen();
   const across = useWindowWidth() - sideWidth();
   const enough = view.kind === "files" ? 420 : 600;
-  const task = view.kind === "task" ? 340 + fileWidth() - enough : !besideTask ? 0 : over ? 340 + fileWidth() - enough : agentWidth();
+  const task = view.kind === "task" ? 320 + fileWidth() - enough : !besideTask ? 0 : over ? 320 + fileWidth() - enough : agentWidth();
   // A file, or its changes, beside a conversation: that needs its column too.
   const fits = (view.kind === "task" && !changesOpen) || across - (sidebarAsked() ? sidebar.width : 0) - task >= enough;
   contextFits(fits, besideTask && !over && across - task < enough);

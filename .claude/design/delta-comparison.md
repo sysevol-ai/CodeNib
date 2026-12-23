@@ -266,6 +266,15 @@ chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac ap
 95. The agent's answer stands under the comment it answers, in the review. With
     several comments sent at once, each gets its own part of the reply; where
     the reply does not tell them apart, the comment links to the conversation.
+96. The diff beside a conversation takes comments on its lines as the review
+    does, answered in place.
+97. A pane edge moves only the two panes it stands between. With a file open the
+    docs and files used to push it, and the conversation gave way too.
+98. A project with no Python environment has its tests run all the same: CodeNib
+    makes one outside the repository from the test dependencies it declares.
+    Tests that could not run say so in one grey line, with Run again.
+99. A document's front matter is one line that opens, not a heading; rst source
+    is coloured in the editor.
 
 Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
 empty thread in Delta on macOS and Delta's public screenshots and docs. The
@@ -316,8 +325,6 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Steering Codex, which needs a live session with it instead of `codex exec`.
 - While the agent works, ⌘↩ forks from its last whole turn, without what it is
   in the middle of. A fork starts after a turn's last reply, not after any step.
-- In the diff beside a task, a picked line still goes into the message box; in
-  the review a comment stays on its line and is answered there.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own.
 - One file beside the task at a time (as tabs); Delta splits that area, and

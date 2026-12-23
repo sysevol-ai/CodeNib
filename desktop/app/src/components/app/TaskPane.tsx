@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CircleDashed,
   FileText,
   GitFork,
   GitMerge,
@@ -74,7 +75,8 @@ const GO_ON = "Go on from where you stopped.";
 import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
-import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
+import { useLineNotes } from "./LineNotes";
+import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
@@ -908,19 +910,43 @@ function Elapsed({ since }: { since?: string }) {
 }
 
 /** The repository's tests as CodeNib ran them after the agent. */
-export function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
+export function Checks({ checks, onAgain }: { checks: NonNullable<Task["checks"]>; onAgain?: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [again, setAgain] = useState(false);
   if (!checks.status || checks.status === "none") return null;
   const ok = checks.status === "passed";
+  // Tests that never ran say nothing about the change.
+  const off = checks.status === "error";
+  if (again)
+    return (
+      <div className="tp-checks is-off">
+        <span className="tp-checks-head">
+          <LoaderCircle className="status-spin" />
+          <span>Running the tests</span>
+        </span>
+      </div>
+    );
   return (
-    <div className={cn("tp-checks", ok ? "is-ok" : "is-bad")}>
+    <div className={cn("tp-checks", ok ? "is-ok" : off ? "is-off" : "is-bad")}>
       <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {ok ? <CircleCheck /> : <AlertTriangle />}
+        {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
         <span>
           {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
         </span>
         {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
       </button>
+      {!ok && onAgain && (
+        <button
+          type="button"
+          className="tp-checks-again"
+          onClick={() => {
+            setAgain(true);
+            void onAgain().finally(() => setAgain(false));
+          }}
+        >
+          Run again
+        </button>
+      )}
       {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
     </div>
   );
@@ -1124,6 +1150,7 @@ export function TaskView({
     // An edit is told when it starts and, by its result, when it is made.
     events.filter((e) => e.kind === "edit" || e.kind === "out").length,
   );
+  const notes = useLineNotes({ repo, task, hunks, steps: events });
   const findFile = useFindFile(repo, files?.map((f) => f.path));
   const trail = useMemo(() => trailOf(events, files, running), [events, files, running]);
   const reach = useReach(
@@ -1338,16 +1365,15 @@ export function TaskView({
       setBusy(false);
     }
   };
-  // A line of the change's diff, clicked, joins the quote of the next
-  // message: comment on several lines, then send them together.
   // It ended in words, not a change: a question, or a request with no edit.
   const answer = isAnswer(task, annotations) && !running;
-  const canComment = task.kind === "change" && !running && !!task.worktree;
-  const commentOn = (line: DiffLine) => {
-    const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
-    const entry = `${where}  ${line.text.trim()}`;
-    setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
-    box.current?.focus();
+  const checkAgain = async () => {
+    try {
+      await call(repo, "POST", `${base}/checks`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
   };
   const canRun = task.kind === "change" && !running && !forkAt && !!task.worktree;
   const endOfLast = task.turns?.[task.turns.length - 1]?.message ?? "";
@@ -1594,7 +1620,7 @@ export function TaskView({
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
               <>
-                {task.checks && !running && <Checks checks={task.checks} />}
+                {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} />}
                 {runs.length > 0 && (
                   <div className="tv-runs" aria-label="Commands you ran">
                     {runs.map((r, i) => (
@@ -1760,9 +1786,11 @@ export function TaskView({
             </header>
             <div className="tv-file-body">
                   {hunks.filter((h) => h.path === shown).map((h) => (
-                    <HunkDiff key={h.id} hunk={h} onLine={canComment ? commentOn : undefined} />
+                    <HunkDiff key={h.id} hunk={h} {...notes.on(h)} />
                   ))}
                   {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
+                  {notes.loose(shown)}
+                  {notes.bar}
             </div>
           </section>
         )}

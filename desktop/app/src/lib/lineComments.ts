@@ -92,6 +92,17 @@ export function placeComments(comments: LineComment[], rows: (Omit<Line, "path">
   return placed;
 }
 
+/** Line numbers on the new side, from the hunk header's +start. */
+export function numbered(header: string, lines: string[]) {
+  let n = Number(/\+(\d+)/.exec(header)?.[1] ?? "0");
+  return lines.map((line) => {
+    const sign = line[0] === "+" || line[0] === "-" ? line[0] : " ";
+    const shown = sign === "-" ? "" : String(n);
+    if (sign !== "-") n += 1;
+    return { sign, text: line.slice(1), n: shown };
+  });
+}
+
 /** What the agent is told: each line, then what was said of it. */
 export function commentsMessage(comments: LineComment[]): string {
   const all = comments.map(asked).join("\n\n");
