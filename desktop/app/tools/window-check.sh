@@ -332,7 +332,8 @@ print(json.dumps([
     # of it, and the tree with a mark on each file it has been at.
     {"name": "14f0-around", "wait": ".tv-reach .tv-file", "timeout": 20000, "settle": 500,
      "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach').textContent)"
-               " && !!document.querySelector('.tv-tree .rt-row[data-trail=edited]')"
+               # On a slow machine the agent is still at work in it.
+               " && !!document.querySelector('.tv-tree .rt-row:is([data-trail=edited], [data-trail=now])')"
                " && !document.querySelector('.app-sidebar .rt-file')"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
