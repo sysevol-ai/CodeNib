@@ -16,7 +16,8 @@ and Claude Code runs it, as in its own terminal.
 ``codex exec`` runs no slash commands, but Codex takes a skill named in the
 message as ``$name``. ``codex_skills`` lists the skills Codex finds: the
 person's (``$CODEX_HOME/skills``) and the repository's (``.agents/skills``,
-``.codex/skills``).
+``.codex/skills``). Its models are those ``codex app-server`` lists for the
+account, asked of it before any model runs.
 
 Lists are kept for ``TTL_SECONDS`` per agent and folder.
 """
@@ -297,6 +298,100 @@ def codex_skills(repo: Path) -> List[Dict[str, str]]:
     return list(found.values())
 
 
+def _codex_list(command: str, cwd: Path) -> List[Dict[str, Any]]:
+    """What Codex answers to ``model/list``; [] from one that has no such."""
+
+    from .agents import agent_env
+
+    try:
+        process = subprocess.Popen(
+            [command, "app-server"],
+            cwd=str(cwd),
+            env=agent_env(cwd),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError:
+        return []
+    timer = threading.Timer(PROBE_SECONDS, process.kill)
+    timer.start()
+
+    def write(record: Dict[str, Any]) -> None:
+        assert process.stdin is not None
+        try:
+            process.stdin.write(json.dumps(record) + "\n")
+            process.stdin.flush()
+        except OSError:
+            pass
+
+    client = {"name": "codenib", "title": "CodeNib", "version": "1"}
+    hello = {"clientInfo": client, "capabilities": None}
+    try:
+        write({"id": "hello", "method": "initialize", "params": hello})
+        assert process.stdout is not None
+        for line in process.stdout:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            if record.get("id") == "hello":
+                write({"method": "initialized"})
+                write({"id": "models", "method": "model/list", "params": {}})
+            if record.get("id") == "models":
+                found = (record.get("result") or {}).get("data")
+                return [m for m in found or [] if isinstance(m, dict)]
+        return []
+    finally:
+        timer.cancel()
+        process.kill()
+        process.wait()
+
+
+def codex_models(repo: Path) -> List[Dict[str, Any]]:
+    """The models of the person's Codex account, as ``_models`` gives them."""
+
+    from ..llm.codex_cli import executable
+
+    found = []
+    default: List[str] = []
+    for each in _codex_list(executable(), repo):
+        name = each.get("model") or each.get("id")
+        if not isinstance(name, str) or not name or each.get("hidden"):
+            continue
+        efforts = [
+            str(level["reasoningEffort"])
+            for level in each.get("supportedReasoningEfforts") or []
+            if isinstance(level, dict) and level.get("reasoningEffort")
+        ]
+        if each.get("isDefault"):
+            default = efforts
+        found.append(
+            {
+                "id": name,
+                "label": str(each.get("displayName") or name),
+                "description": str(each.get("description") or ""),
+                "efforts": efforts,
+                "older": bool(each.get("upgrade")),
+            }
+        )
+    if not found:
+        return []
+    first = {
+        "id": "",
+        "label": "Default",
+        "description": "The model Codex is set to use",
+        "efforts": default or found[0]["efforts"],
+        "older": False,
+    }
+    return [first, *found]
+
+
 def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
     """``{"agent", "commands", "models"}``, as the agent lists them here."""
 
@@ -308,7 +403,7 @@ def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
             return hit[1]
     offers: Dict[str, Any] = {"commands": [], "models": []}
     if agent == "codex":
-        offers["commands"] = codex_skills(repo)
+        offers = {"commands": codex_skills(repo), "models": codex_models(repo)}
     else:
         from .agents import ClaudeCode, agent_for, work_for
 
@@ -318,7 +413,7 @@ def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
             argv = made._argv(system="", schema=None, edit=True)
             offers = claude_offers(repo, argv)
     answer = {"agent": agent, **offers}
-    if offers["commands"]:
+    if offers["models"] or (agent != "codex" and offers["commands"]):
         with _cache_lock:
             _cache[key] = (now, answer)
     return answer

@@ -1495,7 +1495,7 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$")
 #: ``model_reasoning_effort``.
 EFFORTS: Dict[str, Tuple[str, ...]] = {
     "claude-code": ("low", "medium", "high", "xhigh", "max"),
-    "codex": ("low", "medium", "high"),
+    "codex": ("low", "medium", "high", "xhigh", "max", "ultra", "persistent"),
 }
 
 

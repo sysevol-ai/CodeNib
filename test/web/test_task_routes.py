@@ -696,7 +696,7 @@ def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
     bad = client.post(url, json={"annotations": ids, "effort": "huge"})
     assert bad.status_code == 422
     codex = client.post(
-        url, json={"annotations": ids, "agent": "codex", "effort": "max"}
+        url, json={"annotations": ids, "agent": "codex", "effort": "huge"}
     )
     assert codex.status_code == 422
     task = client.post(url, json={"annotations": ids, "effort": "high"})

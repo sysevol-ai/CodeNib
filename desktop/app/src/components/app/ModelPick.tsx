@@ -12,6 +12,7 @@ import { message, type WriterId } from "@/lib/backend";
 import type { Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import {
+  COMMON_EFFORTS,
   EFFORTS,
   effortLabel,
   modeOf,
@@ -92,7 +93,7 @@ export function modelName(agent: WriterId, id: string, listed?: AgentModel[]): s
 export function effortsOf(agent: WriterId, model: string, listed?: AgentModel[]): string[] {
   const all = EFFORTS[agent] ?? [];
   const found = listed?.find((m) => m.id === model);
-  return found ? ["", ...all.filter((e) => e && found.efforts.includes(e))] : all;
+  return found ? ["", ...all.filter((e) => e && found.efforts.includes(e))] : (COMMON_EFFORTS[agent] ?? []);
 }
 
 function Pick({ name, title, icon, label, children }: { name: string; title: string; icon: ReactNode; label: string; children: ReactNode }) {

@@ -53,7 +53,7 @@ export function useOffers(repo: string, agent: WriterId, wanted = true): Offers 
         .catch(() => NONE);
       asked.set(key, ask);
       // An empty answer (the agent was still starting) is asked again later.
-      void ask.then((found) => (found.commands.length ? known.set(key, found) : asked.delete(key)));
+      void ask.then((found) => (found.commands.length || found.models.length ? known.set(key, found) : asked.delete(key)));
     }
     void ask.then((offers) => live && setFound({ key, offers }));
     return () => {

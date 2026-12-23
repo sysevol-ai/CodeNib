@@ -216,6 +216,45 @@ def test_codex_lists_its_skills_as_dollar_mentions(
     ]
 
 
+CODEX_SERVER = """#!{python}
+import json, sys
+assert sys.argv[1:] == ["app-server"]
+def model(name, efforts, **more):
+    return {{"id": name, "model": name, "displayName": name.upper(),
+             "description": "d", "hidden": False, "upgrade": None,
+             "isDefault": False, **more,
+             "supportedReasoningEfforts": [{{"reasoningEffort": e}} for e in efforts]}}
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["method"] == "initialize":
+        print(json.dumps({{"id": asked["id"], "result": {{}}}}), flush=True)
+    if asked["method"] == "model/list":
+        print(json.dumps({{"id": asked["id"], "result": {{"data": [
+            model("new", ["low", "ultra"], isDefault=True),
+            model("old", ["low"], upgrade="new"),
+            model("secret", ["low"], hidden=True)]}}}}), flush=True)
+"""
+
+
+def test_codex_lists_the_models_of_the_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = tmp_path / "codex"
+    server.write_text(CODEX_SERVER.format(python=sys.executable))
+    server.chmod(0o755)
+    monkeypatch.setenv("CODENIB_CODEX_EXECUTABLE", str(server))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home"))
+    agent_commands._cache.clear()
+
+    models = agent_commands.agent_commands("codex", tmp_path)["models"]
+
+    assert [(m["id"], m["label"], m["efforts"], m["older"]) for m in models] == [
+        ("", "Default", ["low", "ultra"], False),
+        ("new", "NEW", ["low", "ultra"], False),
+        ("old", "OLD", ["low"], True),
+    ]
+
+
 def test_a_command_starts_a_conversation_as_typed(git_repo: Path, claude) -> None:
     store = AnnotationStore(git_repo)
     asked = store.create(kind="question", text="/context", on={"page": "math"})

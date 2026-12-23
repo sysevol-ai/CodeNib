@@ -47,6 +47,12 @@ export function useTaskModel(agent: WriterId): string {
  *  Code) or `model_reasoning_effort` (Codex) takes it; "" for its default. */
 export const EFFORTS: Record<WriterId, string[]> = {
   "claude-code": ["", "low", "medium", "high", "xhigh", "max"],
+  codex: ["", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+};
+
+/** What to offer until the agent has said what its models take. */
+export const COMMON_EFFORTS: Record<WriterId, string[]> = {
+  "claude-code": EFFORTS["claude-code"],
   codex: ["", "low", "medium", "high"],
 };
 
