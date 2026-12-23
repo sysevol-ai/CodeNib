@@ -128,8 +128,18 @@ for (const name of engines) {
         }
       }
       await page.waitForTimeout(step.settle ?? 500);
-      // expect: a script that must be true in the page, e.g. about the mock's state.
-      if (step.expect && !(await page.evaluate(step.expect))) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
+      // expect: a script that must be true in the page, e.g. about the mock's
+      // state. A slow machine may still be closing what the step closed, so it
+      // gets a few seconds; what never comes true is a problem.
+      if (step.expect) {
+        const until = Date.now() + 5000;
+        let met = await page.evaluate(step.expect);
+        while (!met && Date.now() < until) {
+          await page.waitForTimeout(100);
+          met = await page.evaluate(step.expect);
+        }
+        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
+      }
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
     }
