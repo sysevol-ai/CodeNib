@@ -13,14 +13,22 @@ the same ``codenib index`` the Wiki was started with, and then the caller
 publishes a new bundle generation and carries forward the written pages whose
 files did not change. A failed update is not retried until the tree changes
 again.
+
+An update can take minutes and most of the machine. It runs at a low priority,
+so code navigation, which follows each edit by itself (``code_nav``), and the
+person's own work go first; and where updates are slow, it waits for a longer
+pause than the one between two edits.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import os
+import shutil
+import signal
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Dict, Optional, Sequence, Set, Tuple
 
@@ -30,6 +38,10 @@ logger = get_logger(__name__)
 
 Tree = Dict[str, object]
 IGNORED_PREFIXES = (".codenib/",)
+#: The longest an update waits for the edits to pause.
+MAX_PAUSE_SECONDS = 20.0
+#: An update shorter than this waits for no longer pause than one poll.
+SLOW_UPDATE_SECONDS = 10.0
 
 
 def _now() -> str:
@@ -68,6 +80,9 @@ class WorktreeFollower:
         # brings it up to date even though no file changed.
         self._indexed: Tree = {} if stale else self.tree()
         self._pending: Optional[Tree] = None
+        self._pending_since = 0.0
+        #: How long the last update took.
+        self._took = 0.0
         self._failed: Optional[Tree] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -178,10 +193,15 @@ class WorktreeFollower:
             return False
         if current != self._pending:
             # Wait for the tree to hold still for one poll before indexing.
-            self._pending = current
+            self._pending, self._pending_since = current, time.monotonic()
+            return False
+        slow = self._took >= SLOW_UPDATE_SECONDS
+        pause = min(self._took / 4, MAX_PAUSE_SECONDS) if slow else 0.0
+        if time.monotonic() - self._pending_since < pause:
             return False
         changed = self.changed_between(self._indexed, current)
         self.state, self.changed = "updating", changed
+        started = time.monotonic()
         try:
             if self.before_update is not None:
                 self.before_update()
@@ -205,6 +225,7 @@ class WorktreeFollower:
             self.state, self.error = "failed", str(exc)
             self._failed = current
             return False
+        self._took = time.monotonic() - started
         self._indexed, self._pending, self._failed = current, None, None
         self.state, self.error, self.updated_at = "current", "", _now()
         logger.info("Wiki updated for %d changed file(s)", len(changed))
@@ -212,18 +233,40 @@ class WorktreeFollower:
 
     def _run(self, argv: Sequence[str]) -> "subprocess.CompletedProcess[bytes]":
         log = open(self.log_path, "a") if self.log_path else subprocess.DEVNULL
+        polite = ["nice", "-n", "10"] if shutil.which("nice") else []
         try:
-            return subprocess.run(
-                list(argv),
+            process = subprocess.Popen(
+                [*polite, *argv],
                 cwd=str(self.repo),
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                timeout=self.timeout,
-                check=False,
             )
+            deadline = time.monotonic() + self.timeout
+            while True:
+                try:
+                    code = process.wait(timeout=0.2)
+                    return subprocess.CompletedProcess(list(argv), code)
+                except subprocess.TimeoutExpired:
+                    if self._stop.is_set() or time.monotonic() > deadline:
+                        self._end(process)
+                        raise RuntimeError("updating the index was stopped") from None
         finally:
             if self.log_path:
                 log.close()  # type: ignore[union-attr]
+
+    @staticmethod
+    def _end(process: "subprocess.Popen[bytes]") -> None:
+        """Stop an update as Ctrl-C would, so it ends what it started."""
+
+        if os.name == "posix":
+            process.send_signal(signal.SIGINT)
+        else:  # pragma: no cover - Windows runner
+            process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
     def status(self) -> Dict[str, object]:
         return {
@@ -249,3 +292,6 @@ class WorktreeFollower:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            # An update under way is ended with the service, not left behind.
+            self._thread.join(timeout=8)

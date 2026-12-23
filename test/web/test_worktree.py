@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -212,3 +213,40 @@ def test_a_failed_optional_view_falls_back_and_keeps_following(
     assert follower.status()["state"] == "current"
     assert follower.fallback_argv == []
     assert "exit(0)" in follower.argv[-1]
+
+
+def test_stopping_ends_an_update_under_way(repo: Path, tmp_path: Path) -> None:
+    ended = tmp_path / "ended"
+    ready = tmp_path / "ready"
+    script = (
+        "import pathlib, time\n"
+        f"pathlib.Path({str(ready)!r}).touch()\n"
+        "try:\n    time.sleep(60)\n"
+        f"finally:\n    pathlib.Path({str(ended)!r}).touch()\n"
+    )
+    follower = WorktreeFollower(
+        repo,
+        [sys.executable, "-c", script],
+        on_updated=lambda changed: None,
+        interval=0.05,
+        stale=True,
+    ).start()
+    deadline = time.monotonic() + 20
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+    follower.stop()
+
+    # It cleaned up after itself, as it does on Ctrl-C.
+    assert ended.exists() and not follower._thread.is_alive()
+
+
+def test_a_slow_update_waits_for_a_longer_pause(repo: Path, tmp_path: Path) -> None:
+    follower, updates = _follower(repo, tmp_path)
+    follower._took = 100.0
+    (repo / "calc.py").write_text("x = 3\n")
+
+    assert follower.step() is False
+    assert follower.step() is False and updates == []  # still within the pause
+    follower._pending_since -= 21
+    assert follower.step() is True

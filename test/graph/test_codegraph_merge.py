@@ -105,3 +105,16 @@ def test_merge_from_later_reference_does_not_erase_definition_provenance():
     assert attrs["file"] == "types.ts"
     assert attrs["start_line"] == 2
     assert attrs["symbol_kind"] == "interface"
+
+
+def test_a_copy_changes_apart_from_the_graph_it_came_from():
+    graph = CodeGraph()
+    graph.add_file_node("a.py")
+    graph.lsp_occurrence_index = positions = object()
+
+    twin = graph.copy()
+    twin.add_file_node("b.py")
+
+    assert "b.py" in twin.name_to_vertex and "b.py" not in graph.name_to_vertex
+    assert twin.graph.vcount() == graph.graph.vcount() + 1
+    assert twin.lsp_occurrence_index is positions
