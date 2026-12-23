@@ -1,25 +1,18 @@
 import { ArrowUp, Network } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { message } from "@/lib/backend";
-import { matchFiles } from "@/lib/fileMatch";
 import { taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
-import { ModelPick } from "./ModelPick";
+import { useComposerMenu } from "./ComposerMenu";
+import { SettingPicks, useNextSettings } from "./ModelPick";
 import { AgentPick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
-
-/** The `@word` being typed just before the cursor, if any. */
-function mentionAt(text: string, cursor: number): { start: number; query: string } | null {
-  const before = text.slice(0, cursor);
-  const m = /(^|\s)@([^\s@]*)$/.exec(before);
-  return m ? { start: cursor - m[2].length - 1, query: m[2] } : null;
-}
 
 /** A command the repository keeps in .claude/commands. */
 interface RepoCommand {
@@ -27,12 +20,6 @@ interface RepoCommand {
   description: string;
   hint: string;
   body: string;
-}
-
-/** The `/name` being typed at the very start of the task, if any. */
-function commandAt(text: string, cursor: number): { query: string } | null {
-  const m = /^\/([^\s]*)$/.exec(text.slice(0, cursor));
-  return m ? { query: m[1].toLowerCase() } : null;
 }
 
 /** A task that starts with one of the repository's commands becomes that
@@ -62,8 +49,6 @@ const unsent = new Map<string, string>();
 export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork?: string; onCancel?: () => void }) {
   const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
   const [text, setText] = useState(() => (fork ? "" : (unsent.get(here) ?? "")));
-  const [cursor, setCursor] = useState(0);
-  const [pick, setPick] = useState(0);
   const [busy, setBusy] = useState(false);
   /** Several agents: the goal is split first, and starts on a go. */
   const [crew, setCrew] = useState(false);
@@ -106,44 +91,8 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
     // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
-  const slash = commandAt(text, cursor);
-  const commandOffers = slash
-    ? commands
-        .filter((c) => c.name.toLowerCase().includes(slash.query))
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(slash.query)) - Number(!b.name.toLowerCase().startsWith(slash.query)))
-        .slice(0, 8)
-    : [];
-
-  const mention = mentionAt(text, cursor);
-  const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
-  const fileOffers = mention ? (mention.query ? matchFiles(paths, mention.query, 8) : paths.slice(0, 8)) : [];
-  const offers = commandOffers.length ? commandOffers.map((c) => c.name) : fileOffers;
-
-  const pickCommand = (name: string) => {
-    const next = `/${name} ${text.slice(cursor).replace(/^\s+/, "")}`;
-    const at = name.length + 2;
-    setText(next);
-    setPick(0);
-    window.requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(at, at);
-      setCursor(at);
-    });
-  };
-  const choose = (offer: string) => (commandOffers.length ? pickCommand(offer) : insert(offer));
-
-  const insert = (path: string) => {
-    if (!mention) return;
-    const next = `${text.slice(0, mention.start)}@${path} ${text.slice(cursor)}`;
-    const at = mention.start + path.length + 2;
-    setText(next);
-    setPick(0);
-    window.requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(at, at);
-      setCursor(at);
-    });
-  };
+  const settings = useNextSettings(taskAgent, !crew);
+  const menu = useComposerMenu({ repo: here, agent: taskAgent, text, setText, box, settings, extra: commands });
 
   const send = async () => {
     if (!text.trim() || busy) return;
@@ -155,7 +104,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
       return;
     }
     const base = repoPath(data[here], "");
-    if (!base) return toast.error("This repository is not open yet");
+    if (!base) return toast.error("This project is not open yet");
     setBusy(true);
     try {
       const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
@@ -169,7 +118,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
         : await call<Task>(here, "POST", `${base}/tasks`, {
             annotations: [note.id],
             ...how,
-            mode: taskMode(),
+            mode: taskMode(taskAgent),
             separate: true,
             ...(parent ? { parent: parent.id } : {}),
           });
@@ -206,82 +155,25 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
               ? "What should the fork do next? Type @ to point at a file."
               : crew
                 ? "State a goal. One agent splits it, CodeNib checks the split against the code, and you say go."
-                : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
+                : `Ask, or say what to change. Type @ to point at a file, / for commands.`
           }
           onChange={(e) => {
             setText(e.target.value);
-            setCursor(e.target.selectionStart);
-            setPick(0);
+            menu.track(e);
             setHeld(false);
           }}
-          onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
+          onSelect={menu.track}
           onKeyDown={(e) => {
             // Enter also ends a word typed with an input method.
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (offers.length) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const step = e.key === "ArrowDown" ? 1 : -1;
-                setPick((p) => (p + step + offers.length) % offers.length);
-                return;
-              }
-              if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey) || e.key === "Tab") {
-                e.preventDefault();
-                choose(offers[Math.min(pick, offers.length - 1)]);
-                return;
-              }
-            }
+            if (menu.onKey(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void send();
             }
           }}
         />
-        {commandOffers.length > 0 && (
-          <ul className="nt-mentions" role="listbox" aria-label="Commands">
-            {commandOffers.map((c, i) => (
-              <li key={c.name}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === pick}
-                  className={cn("nt-mention", i === pick && "is-on")}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    pickCommand(c.name);
-                  }}
-                >
-                  <span className="nt-mention-name">
-                    /{c.name}
-                    {c.hint && <span className="nt-command-hint"> {c.hint}</span>}
-                  </span>
-                  <span className="nt-mention-dir">{c.description}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {!commandOffers.length && offers.length > 0 && (
-          <ul className="nt-mentions" role="listbox" aria-label="Files">
-            {offers.map((path, i) => (
-              <li key={path}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={i === pick}
-                  className={cn("nt-mention", i === pick && "is-on")}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    insert(path);
-                  }}
-                >
-                  <span className="nt-mention-name">{path.split("/").pop()}</span>
-                  <span className="nt-mention-dir">{path.split("/").slice(0, -1).join("/")}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {menu.menu}
       </div>
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
@@ -300,7 +192,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
         )}
         <span className="composer-hint">
           <AgentPick />
-          <ModelPick agent={taskAgent} change={!crew} />
+          <SettingPicks repo={here} settings={settings} />
           {!fork && (
             <button
               type="button"

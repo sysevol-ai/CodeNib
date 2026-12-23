@@ -45,7 +45,7 @@ export function StartScreen({ repo }: { repo: string }) {
             <div className="start-opening late-in" role="status">
               <p>
                 <LoaderCircle className="status-spin" />
-                Reading the repository for the first time, which can take a few minutes. A task sent now starts once it is
+                Reading the project for the first time, which can take a few minutes. A task sent now starts once it is
                 done.
               </p>
             </div>

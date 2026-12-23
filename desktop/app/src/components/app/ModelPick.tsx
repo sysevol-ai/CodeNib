@@ -1,9 +1,22 @@
-import type { ReactNode } from "react";
-import type { WriterId } from "@/lib/backend";
+import { Brain, Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, Sparkle } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useOffers, type AgentModel } from "@/lib/agentOffers";
+import { message, type WriterId } from "@/lib/backend";
+import type { Task } from "@/lib/model";
+import { repoPath, useStore } from "@/lib/store";
 import {
   EFFORTS,
+  effortLabel,
+  modeOf,
   MODELS,
-  MODES,
+  modesOf,
   setTaskEffort,
   setTaskMode,
   setTaskModel,
@@ -12,80 +25,171 @@ import {
   useTaskModel,
 } from "@/lib/taskModel";
 
-/** A select as wide as the choice it shows. WebKit makes one as wide as its
- *  widest choice, so an unseen copy of the words sets the width. */
-function Fit({ shows, children }: { shows?: string; children: ReactNode }) {
+/** What an agent runs with, and how to change it. */
+export interface Settings {
+  agent: WriterId;
+  model: string;
+  effort: string;
+  mode: string;
+  /** Whether a mode means anything: it does for a change. */
+  modes: boolean;
+  set: (change: { model?: string; effort?: string; mode?: string }) => void;
+}
+
+/** What the next new task runs with, kept on this Mac. */
+export function useNextSettings(agent: WriterId, modes = true): Settings {
+  return {
+    agent,
+    model: useTaskModel(agent),
+    effort: useTaskEffort(agent),
+    mode: useTaskMode(agent),
+    modes,
+    set: ({ model, effort, mode }) => {
+      if (model !== undefined) setTaskModel(agent, model);
+      if (effort !== undefined) setTaskEffort(agent, effort);
+      if (mode !== undefined) setTaskMode(mode);
+    },
+  };
+}
+
+/** What a task's next turn runs with. */
+export function useTaskSettings(repo: string, task: Task | undefined, fallback: Settings): Settings {
+  const { data, call, refreshNotes } = useStore();
+  if (!task) return fallback;
+  return {
+    agent: (task.agent ?? "claude-code") as WriterId,
+    model: task.model ?? "",
+    effort: task.effort ?? "",
+    // A plan the person agreed to is over: its agent works as usual.
+    mode: task.mode === "plan" && task.approved ? "" : (task.mode ?? ""),
+    modes: task.kind === "change",
+    set: (change) => {
+      const path = repoPath(data[repo], `/tasks/${task.id}/settings`);
+      if (!path) return;
+      void call(repo, "POST", path, change)
+        .then(() => refreshNotes(repo))
+        .then(() => {
+          if (task.status === "running" && change.mode !== undefined) toast("From its next turn on");
+        })
+        .catch((e) => toast.error(message(e)));
+    },
+  };
+}
+
+/** The models to choose from: the agent's own list, once it has given it. */
+export function modelsOf(agent: WriterId, listed: AgentModel[] | undefined): AgentModel[] {
+  if (listed?.length) return listed;
+  return (MODELS[agent] ?? []).map((m) => ({ ...m, description: "", efforts: [], older: false }));
+}
+
+export function modelName(agent: WriterId, id: string, listed?: AgentModel[]): string {
+  const found = modelsOf(agent, listed).find((m) => m.id === id);
+  if (found) return found.label.replace(/ \(recommended\)$/, "");
+  return id ? id[0].toUpperCase() + id.slice(1) : "Default";
+}
+
+/** The efforts a model takes; a model that says none takes no effort. */
+export function effortsOf(agent: WriterId, model: string, listed?: AgentModel[]): string[] {
+  const all = EFFORTS[agent] ?? [];
+  const found = listed?.find((m) => m.id === model);
+  return found ? ["", ...all.filter((e) => e && found.efforts.includes(e))] : all;
+}
+
+function Pick({ name, title, icon, label, children }: { name: string; title: string; icon: ReactNode; label: string; children: ReactNode }) {
   return (
-    <span className="pick-fit">
-      <span className="model-pick" aria-hidden="true">
-        {shows}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="wb-pick mp-pick" aria-label={`${name}: ${label}`} title={title}>
+          {icon}
+          <span className="wb-label">{label}</span>
+          <ChevronDown className="wb-chev" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="wb-menu mp-menu" aria-label={name}>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function Choice({ on, label, says, onPick }: { on: boolean; label: string; says?: string; onPick: () => void }) {
+  return (
+    <DropdownMenuItem onSelect={onPick} className="mp-item" data-chosen={on ? "yes" : undefined}>
+      <Check className="wb-check" data-on={on ? "yes" : "no"} />
+      <span className="mp-words">
+        <span>{label}</span>
+        {says && <span className="mp-says">{says}</span>}
       </span>
-      {children}
+    </DropdownMenuItem>
+  );
+}
+
+/** The model, how hard it thinks and what it may do unasked: one quiet
+ *  button each, whose list says what each choice means. */
+export function SettingPicks({ repo, settings, plain = false }: { repo: string; settings: Settings; plain?: boolean }) {
+  const { agent, model, effort, mode, modes, set } = settings;
+  const listed = useOffers(repo, agent)?.models;
+  const [older, setOlder] = useState(false);
+  const models = modelsOf(agent, listed);
+  const efforts = effortsOf(agent, model, listed);
+  const now = modeOf(agent, mode);
+  const icon = (what: ReactNode) => (plain ? null : what);
+  const chooseModel = (id: string) => {
+    // An effort the other model does not take would stop the task.
+    const keeps = effortsOf(agent, id, listed).includes(effort);
+    set(keeps ? { model: id } : { model: id, effort: "" });
+  };
+  return (
+    <span className="model-picks">
+      {modes && (
+        <Pick
+          name="Mode"
+          title={`${now.label}: ${now.says}`}
+          icon={icon(now.id === "bypassPermissions" ? <ShieldAlert /> : <ShieldCheck />)}
+          label={now.label}
+        >
+          {modesOf(agent).map((m) => (
+            <Choice key={m.id} on={m === now} label={m.label} says={m.says} onPick={() => m !== now && set({ mode: m.id })} />
+          ))}
+        </Pick>
+      )}
+      {models.length > 1 && (
+        <Pick name="Model" title="The model it runs on" icon={icon(<Sparkle />)} label={modelName(agent, model, listed)}>
+          {models
+            .filter((m) => !m.older || older || m.id === model)
+            .map((m) => (
+              <Choice key={m.id} on={m.id === model} label={m.label} says={m.description} onPick={() => m.id !== model && chooseModel(m.id)} />
+            ))}
+          {!older && models.some((m) => m.older && m.id !== model) && (
+            <DropdownMenuItem
+              className="mp-item mp-more"
+              onSelect={(e) => {
+                e.preventDefault();
+                setOlder(true);
+              }}
+            >
+              <ChevronRight className="wb-check" /> Earlier models
+            </DropdownMenuItem>
+          )}
+        </Pick>
+      )}
+      {efforts.length > 1 && (
+        <Pick
+          name="Effort"
+          title="How hard it thinks: more is slower and costs more"
+          icon={icon(<Brain />)}
+          label={effort ? effortLabel(effort) : "Effort"}
+        >
+          {efforts.map((e) => (
+            <Choice key={e} on={e === effort} label={effortLabel(e)} onPick={() => e !== effort && set({ effort: e })} />
+          ))}
+        </Pick>
+      )}
     </span>
   );
 }
 
-/** Which model the agent runs the task on, how hard it thinks and, for a
- *  change, whether it plans first: beside the agent's name. */
-export function ModelPick({ agent, change = false }: { agent: WriterId; change?: boolean }) {
-  const model = useTaskModel(agent);
-  const effort = useTaskEffort(agent);
-  const mode = useTaskMode();
-  const models = MODELS[agent] ?? [];
-  const efforts = EFFORTS[agent] ?? [];
-  return (
-    <span className="model-picks">
-      {models.length > 1 && (
-        <Fit shows={models.find((m) => m.id === model)?.label ?? models[0]?.label}>
-          <select
-            className="model-pick"
-            aria-label="Model"
-            title="The model the agent runs this on"
-            value={model}
-            onChange={(e) => setTaskModel(agent, e.target.value)}
-          >
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Fit>
-      )}
-      {efforts.length > 1 && (
-        <Fit shows={efforts.find((m) => m.id === effort)?.label ?? efforts[0]?.label}>
-          <select
-            className="model-pick"
-            aria-label="Effort"
-            title="How hard the agent thinks: more effort is slower and costs more"
-            value={effort}
-            onChange={(e) => setTaskEffort(agent, e.target.value)}
-          >
-            {efforts.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Fit>
-      )}
-      {change && (
-        <Fit shows={MODES.find((m) => m.id === mode)?.label ?? MODES[0]?.label}>
-          <select
-            className="model-pick"
-            aria-label="How it starts"
-            title="Plan first: the agent reads and writes a plan; it changes code once you tell it to go ahead"
-            value={mode}
-            onChange={(e) => setTaskMode(e.target.value)}
-          >
-            {MODES.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </Fit>
-      )}
-    </span>
-  );
+/** The same for the next new task. */
+export function ModelPick({ repo, agent, change = false }: { repo: string; agent: WriterId; change?: boolean }) {
+  return <SettingPicks repo={repo} settings={useNextSettings(agent, change)} />;
 }

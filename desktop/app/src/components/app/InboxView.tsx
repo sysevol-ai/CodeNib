@@ -55,7 +55,7 @@ interface Row {
 
 function what(task: Task, need: Need, annotations: Annotation[]): string {
   if (task.status === "needs_review") return "Review the change";
-  if (need === "needs") return "New answer";
+  if (need === "needs") return task.status === "running" ? "Asks for your OK" : "New answer";
   if (need === "working") return task.progress || (task.status === "queued" ? "Waiting" : "Working");
   if (need === "failed") return task.error ? task.error.slice(0, 60) : "Did not finish";
   if (!isAnswer(task, annotations)) {
@@ -277,7 +277,7 @@ export function InboxView() {
             ? ""
             : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
-            : `Tasks from ${repos.length === 1 ? "your repository" : `your ${repos.length} repositories`} on this Mac, newest first.`}
+            : `Tasks from ${repos.length === 1 ? "your project" : `your ${repos.length} projects`} on this Mac, newest first.`}
         </p>
 
         {(everyRow.length > 0 || find) && (

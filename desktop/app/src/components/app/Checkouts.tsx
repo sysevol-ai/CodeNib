@@ -622,7 +622,7 @@ export function NewWorktreeDialog() {
         <DialogHeader>
           <DialogTitle>New worktree</DialogTitle>
           <DialogDescription>
-            A second checkout of {repo?.name ?? "the repository"} on its own branch, in ~/CodeNib/worktrees
+            A second checkout of {repo?.name ?? "the project"} on its own branch, in ~/CodeNib/worktrees
             {where?.alias ? ` on ${where.alias}` : ""}. The Wiki shows what it changes.
           </DialogDescription>
         </DialogHeader>
@@ -773,7 +773,7 @@ export function HostsSection() {
                       disabled={checking === h.alias}
                       title={
                         h.outdated
-                          ? `Install this app's CodeNib on ${h.alias} and start its repositories there again`
+                          ? `Install this app's CodeNib on ${h.alias} and start its projects there again`
                           : `Install this app's CodeNib on ${h.alias}`
                       }
                       onClick={() => {
@@ -974,7 +974,7 @@ export function HostSide({
         <Input
           id="host-path"
           className="mono"
-          placeholder={host ? "Type a path, or pick from the list" : "/home/me/code/repository"}
+          placeholder={host ? "Type a path, or pick from the list" : "/home/me/code/project"}
           value={path}
           autoComplete="off"
           spellCheck={false}

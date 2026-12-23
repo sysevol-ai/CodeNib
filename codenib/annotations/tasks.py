@@ -89,6 +89,8 @@ class Task:
     checks: Dict[str, Any] = field(default_factory=dict)
     #: Ids of the messages its agent heard while it worked, newest last.
     heard: List[str] = field(default_factory=list)
+    #: The permissions its agent waits for (``ask`` events), by request id.
+    asking: List[str] = field(default_factory=list)
     #: The crew it belongs to, by the id of the crew's lead task (which names
     #: itself); see ``crew``.
     crew: str = ""

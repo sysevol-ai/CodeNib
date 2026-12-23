@@ -3,6 +3,7 @@
 // it again. The order comes from the code (codenib/annotations/crew_plan.py),
 // so each wait can name the line it is for.
 
+import { useAnswer } from "./AskCard";
 import { ArrowRight, GitMerge, Play, RotateCw, Square, UserRound, X } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -442,6 +443,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const waiting = useWaiting(repo, id);
+  const onAnswer = useAnswer(repo, task);
   const live = part ? running : !!lead.stage && lead.stage !== "ready" && running;
   return (
     <section className="cw-steps" aria-label={part ? `Steps of ${part.title}` : "Steps of the whole"}>
@@ -462,6 +464,8 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
           reading={reading}
           waiting={part ? `${agentName(task?.agent)} is reading its part` : `${agentName(lead.agent)} is reading the code`}
           since={task?.started}
+          agent={task?.agent}
+          onAnswer={onAnswer}
           onPage={(page) => go({ kind: "page", repo, page })}
         />
       )}

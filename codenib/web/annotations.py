@@ -64,6 +64,7 @@ from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.reach import reach
 from ..annotations.runner import (
     accept,
+    answer_ask,
     attach_change,
     check_again,
     detach_change,
@@ -76,6 +77,7 @@ from ..annotations.runner import (
     review,
     route_change,
     run_task,
+    set_task,
     start_follow_up,
     steer_task,
     stop_task,
@@ -359,6 +361,9 @@ class AnnotationPatch(BaseModel):
     status: Optional[Literal["draft", "open", "resolved"]] = None
 
 
+Mode = Literal["", "plan", "manual", "acceptEdits", "auto", "bypassPermissions"]
+
+
 class TaskIn(BaseModel):
     annotations: List[str] = Field(min_length=1, max_length=50)
     agent: str = "claude-code"
@@ -368,8 +373,9 @@ class TaskIn(BaseModel):
     )
     # How hard the agent thinks; "" for its default.
     effort: Literal["", "low", "medium", "high", "xhigh", "max"] = ""
-    # "plan": a change's agent plans first and edits only once told to.
-    mode: Literal["", "plan"] = ""
+    # What a change's agent may do unasked (``agents.MODES``); "plan": it plans
+    # first and edits only once told to.
+    mode: Mode = ""
     # A change request near an open change joins it unless this is set.
     separate: bool = False
     # Fork: a new change that starts on this change's branch.
@@ -793,6 +799,11 @@ def _hosted_agent(request: Request) -> SandboxedClaude:
     return SandboxedClaude(key, provider=provider)
 
 
+def _check_mode(agent: str, mode: str) -> None:
+    if mode not in ("", "plan") and agent != "claude-code":
+        raise HTTPException(status_code=422, detail=f"{agent} has no mode {mode!r}")
+
+
 @router.post("/api/repos/{repo_id}/tasks")
 async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
     space = await _space(request, repo_id)
@@ -810,6 +821,7 @@ async def create_task(repo_id: str, body: TaskIn, request: Request) -> dict:
         raise HTTPException(
             status_code=422, detail=f"{body.agent} takes no effort {body.effort!r}"
         )
+    _check_mode(body.agent, body.mode)
     agent: Any = None
     if space.hosted:
         agent = await asyncio.to_thread(_hosted_agent, request)
@@ -853,7 +865,9 @@ def _agent_of(task: Task) -> Any:
     """The agent a stored task runs with: one that only reads while its plan
     waits for a go-ahead."""
 
-    return agent_for(task.agent, task.model, task.effort, plan=task.planning)
+    return agent_for(
+        task.agent, task.model, task.effort, plan=task.planning, mode=task.mode
+    )
 
 
 def _route(space: Space, body: TaskIn) -> Optional[dict]:
@@ -864,7 +878,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
         space.hosted
         or body.separate
         or body.parent
-        or body.mode
+        or body.mode == "plan"
         or len(body.annotations) != 1
     ):
         return None
@@ -895,13 +909,13 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
 async def agent_commands_route(
     repo_id: str, request: Request, agent: str = "claude-code"
 ) -> dict:
-    """The slash commands and skills the agent has here, for ``/`` in the box."""
+    """The agent's slash commands and skills here, and the models it can run."""
 
     from ..annotations.commands import agent_commands
 
     space = await _space(request, repo_id)
     if space.hosted or agent not in AGENTS:
-        return {"agent": agent, "commands": []}
+        return {"agent": agent, "commands": [], "models": []}
     return await asyncio.to_thread(agent_commands, agent, Path(space.repo))
 
 
@@ -1381,6 +1395,71 @@ async def take_back_message(
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"taken": taken}
+
+
+class SettingsIn(BaseModel):
+    model: Optional[str] = Field(
+        default=None, max_length=64, pattern=r"^([A-Za-z0-9][A-Za-z0-9._:\[\]-]*)?$"
+    )
+    effort: Optional[Literal["", "low", "medium", "high", "xhigh", "max"]] = None
+    mode: Optional[Mode] = None
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/settings")
+async def set_task_route(
+    repo_id: str, task_id: str, body: SettingsIn, request: Request
+) -> dict:
+    """Change the model, the effort or the mode of a task's next turn."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+
+    def change() -> dict:
+        task = TaskStore(space.repo, space.state).get(task_id)
+        if body.effort and body.effort not in EFFORTS.get(task.agent, ()):
+            raise HTTPException(
+                status_code=422, detail=f"{task.agent} takes no effort {body.effort!r}"
+            )
+        _check_mode(task.agent, body.mode or "")
+        changes = body.model_dump(exclude_none=True)
+        return set_task(space.repo, task_id, space.state, **changes).to_json()
+
+    try:
+        return await asyncio.to_thread(change)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class AnswerIn(BaseModel):
+    id: str = Field(min_length=1, max_length=200)
+    allow: bool
+    # Not to be asked about the like again in this turn.
+    always: bool = False
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/answer")
+async def answer_ask_route(
+    repo_id: str, task_id: str, body: AnswerIn, request: Request
+) -> dict:
+    """Allow, or refuse, what the agent asked for in an ``ask`` event."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    try:
+        heard = await asyncio.to_thread(
+            answer_ask,
+            space.repo,
+            task_id,
+            body.id,
+            allow=body.allow,
+            always=body.always,
+            state=space.state,
+        )
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not heard:
+        raise HTTPException(status_code=409, detail="the agent no longer waits for it")
+    return {"answered": True}
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/stop")

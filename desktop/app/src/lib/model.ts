@@ -201,6 +201,8 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** The permissions its agent waits for. */
+  asking?: string[];
   /** Ids of the messages its agent heard while it worked. */
   heard?: string[];
   /** The crew it belongs to: the id of the crew's lead task. */
@@ -261,7 +263,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked";
   path?: string;
   command?: string;
   text?: string;
@@ -505,6 +507,7 @@ export function takesMessages(task: Task, annotations: Annotation[]): boolean {
 }
 
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
+  if (task.asking?.length && task.status === "running") return "needs";
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";

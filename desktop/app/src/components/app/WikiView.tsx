@@ -71,7 +71,7 @@ export function useAnnotate(repo: string, at = "") {
     async (kind: Kind, text: string, on: Anchor, replyTo?: string, agent: WriterId = taskAgent) => {
       const d = data[repo];
       const base = repoPath(d, "");
-      if (!base) throw new Error("This repository is not open yet");
+      if (!base) throw new Error("This project is not open yet");
       const problem = kind === "note" ? null : agentProblem(agents, agent);
       if (problem) {
         setAccountsOpen(true);
@@ -97,7 +97,7 @@ export function useAnnotate(repo: string, at = "") {
           agent,
           model: taskModel(agent),
           effort: taskEffort(agent),
-          mode: api === "note" ? "" : taskMode(),
+          mode: api === "note" ? "" : taskMode(agent),
         });
         if (task.routed) {
           // Near an open change: the same agent session and worktree take it,
@@ -124,7 +124,7 @@ export function Composer({
   onClose: () => void;
   initial?: string;
 }) {
-  const { taskAgent, setTaskAgent, agents } = useStore();
+  const { taskAgent, setTaskAgent, agents, view } = useStore();
   // Starts on the last agent used; a pick here becomes the next default.
   const [agent, setAgent] = useState<WriterId>(taskAgent);
   const [text, setText] = useState(initial);
@@ -163,7 +163,7 @@ export function Composer({
       />
       <div className="composer-row">
         <span className="composer-hint">
-          {kind === "note" ? "Saved in the repository's .codenib/notes/." : "Runs on this Mac with"}{" "}
+          {kind === "note" ? "Saved in the project's .codenib/notes/." : "Runs on this Mac with"}{" "}
           {kind !== "note" && (
             <span className="agent-pick" role="radiogroup" aria-label="Send to">
               {(["claude-code", "codex"] as WriterId[]).map((id) => {
@@ -187,7 +187,7 @@ export function Composer({
               })}
             </span>
           )}
-          {kind !== "note" && <ModelPick agent={agent} change={kind !== "revise"} />}
+          {kind !== "note" && <ModelPick repo={"repo" in view ? view.repo : ""} agent={agent} change={kind !== "revise"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>
@@ -959,7 +959,7 @@ function PageWait({ repo, pageId }: { repo: string; pageId: string }) {
           ) : d?.notes ? (
             "Opening the page…"
           ) : (
-            "Opening the repository…"
+            "Opening the project…"
           )}
         </p>
       </div>
@@ -1221,7 +1221,7 @@ export function WikiView({ repo, pageId, onReview }: { repo: string; pageId: str
   const writerName = page.generation?.model?.startsWith("codex") ? "Codex" : "Claude Code";
   const health = page.doc_health;
   const meta = isDoc
-    ? `${page.generation?.source === "github_wiki" ? "GitHub Wiki" : "Docs · from the repository"}${
+    ? `${page.generation?.source === "github_wiki" ? "GitHub Wiki" : "Docs · from the project"}${
         health?.checked ? ` · ${health.links} ${health.links === 1 ? "link" : "links"} to code` : ""
       }`
     : `Analysis · ${d?.info?.repo ?? ""}${d?.info?.commit_short ? ` at ${d.info.commit_short}` : ""} · ${

@@ -142,7 +142,7 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
           label={using ? pythonName(using) : "Environment"}
           title={`The Python the agent's commands and tests run on${env.proxy ? `. Proxy from ${env.proxy}` : ""}`}
         >
-          <DropdownMenuLabel>Python for this repository</DropdownMenuLabel>
+          <DropdownMenuLabel>Python for this project</DropdownMenuLabel>
           <Choice on={!env.chosen} label="Automatic" detail="the project's own, if it has one" onPick={() => choose("")} />
           {env.pythons.map((p) => (
             <Choice key={p.id} on={env.chosen === p.id} label={p.name} detail={p.version} onPick={() => choose(p.id)} />

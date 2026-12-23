@@ -11,15 +11,15 @@ export function Welcome() {
   return (
     <div className="welcome">
       <NibMark size={28} />
-      <h1>{repos.length ? "Open a repository" : "Add a repository"}</h1>
+      <h1>{repos.length ? "Open a project" : "Add a project"}</h1>
       <p className="lead">
         Read its docs and code, ask about them and change them with your own Claude Code or Codex. Notes and tasks stay in the
-        repository, on this Mac.
+        project, on this Mac.
       </p>
       <div className="welcome-actions">
         <Button onClick={() => openAdd()}>
           <Plus />
-          Add a repository…
+          Add a project…
           <Kbd>⌘O</Kbd>
         </Button>
       </div>
@@ -36,7 +36,7 @@ export function Opening({ repo }: { repo: RepoView }) {
     return (
       <div className="opening">
         <h1>{repo.name} did not open</h1>
-        <p className="lead">{repo.error || "CodeNib stopped before the repository was ready."}</p>
+        <p className="lead">{repo.error || "CodeNib stopped before the project was ready."}</p>
         {shown.length > 0 && (
           <details className="opening-log">
             <summary>What it said last</summary>

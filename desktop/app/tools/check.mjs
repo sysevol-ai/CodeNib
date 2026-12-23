@@ -103,13 +103,19 @@ for (const name of engines) {
         const seen = [];
         for (let i = 1; i <= 6; i++) {
           await page.mouse.move(x + (step.drag[1] * i) / 6, y);
+          if (i === 6) await page.waitForTimeout(200);
           seen.push(await page.evaluate(`((q) => {
-            const e = document.querySelector(${JSON.stringify(step.drag[0])}).getBoundingClientRect();
+            const e = document.querySelector(${JSON.stringify(step.drag[0])})?.getBoundingClientRect() ?? { left: 0, width: 0 };
             const l = q && q.getBoundingClientRect(), c = q && getComputedStyle(q);
-            return { edge: e.left + e.width / 2, end: l && l.right, words: l && l.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) };
+            // Only the edge in hand is lit.
+            const lit = [...document.querySelectorAll("[role=separator]")].filter((x) => +getComputedStyle(x, "::after").opacity > 0.9).length;
+            return { lit, edge: e.left + e.width / 2, start: l && l.left + parseFloat(c.paddingLeft), end: l && l.right, words: l && l.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) };
           })(document.querySelector(".tp-events.tv-events"))`));
         }
+        if (seen.some((s) => s.lit > 1)) problems.push(`${label}: another edge lights up with ${step.drag[0]}`);
         await page.evaluate(`window.__drag = ${JSON.stringify(seen)}`);
+        // back: and out again in the same move.
+        if (step.back) await page.mouse.move(x, y, { steps: 4 });
         await page.mouse.up();
       }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });

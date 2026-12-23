@@ -190,7 +190,7 @@ function PageScreen({
           <div className="no-docs">
             <h1>{entry.name}</h1>
             <p>
-              This repository has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
+              This project has no documents of its own yet. Open a file from the sidebar, or press ⌘K to find one.
             </p>
           </div>
         )}
@@ -471,7 +471,7 @@ function Shell() {
     return () => window.removeEventListener("keydown", back);
   }, [under, go]);
   // The docs and files stand on the right while there is room left to read in.
-  const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files";
+  const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files" || view.kind === "review";
   // Where there is not, asking for them puts the sidebar away meanwhile: the
   // window's panes stand side by side and none covers another.
   const changesOpen = useChangesOpen();
@@ -549,7 +549,7 @@ function Shell() {
             </>
           )}
         </main>
-        {hasContext && context && <ContextPane repo={view.repo} task={over ? talks[view.repo] ?? undefined : undefined} />}
+        {hasContext && context && <ContextPane repo={view.repo} task={view.kind === "review" ? view.task : over ? talks[view.repo] ?? undefined : undefined} />}
       </SidebarProvider>
     </div>
   );

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import io
+import json
 import sys
 import textwrap
 import threading
@@ -14,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from codenib.annotations import live_input
-from codenib.annotations.agents import ClaudeCode, stop_agent
+from codenib.annotations.agents import ClaudeCode, agent_for, stop_agent
 from codenib.annotations.events import EVENTS_FILE, EventLog
 from codenib.annotations.model import AnnotationStore
 from codenib.annotations.runner import (
@@ -297,3 +299,75 @@ def test_a_lost_connection_keeps_what_was_not_heard(tmp_path):
     talk.open(second, "go on")
 
     assert len(second) == 2 and ONE in second[1] and "Hello" in second[1]
+
+
+def test_a_permission_waits_for_the_person() -> None:
+    written = io.StringIO()
+    written.close = lambda: None  # type: ignore[method-assign]
+    talk = live_input.Talk()
+    talk.open(written, "Go")
+    asked = {
+        "type": "control_request",
+        "request_id": "r1",
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "Edit",
+            "input": {
+                "file_path": "a.py",
+                "old_string": "x = 1",
+                "new_string": "x = 2",
+            },
+            "permission_suggestions": [
+                {"type": "setMode", "mode": "acceptEdits", "destination": "local"}
+            ],
+        },
+    }
+
+    (event,) = talk.follow(asked)
+
+    assert event["kind"] == "ask" and event["path"] == "a.py"
+    assert event["diff"].splitlines()[1:] == ["-x = 1", "+x = 2"]
+    assert talk.answer("r1", True, always=True)
+    said = json.loads(written.getvalue().splitlines()[-1])["response"]
+    assert said["request_id"] == "r1"
+    assert said["response"]["behavior"] == "allow"
+    assert said["response"]["updatedInput"] == asked["request"]["input"]
+    # For this run only: nothing is written to the person's settings.
+    (rule,) = said["response"]["updatedPermissions"]
+    assert rule["destination"] == "session"
+    # One answer each.
+    assert not talk.answer("r1", False)
+
+    talk.follow({**asked, "request_id": "r2"})
+    assert talk.answer("r2", False)
+    said = json.loads(written.getvalue().splitlines()[-1])["response"]["response"]
+    assert said["behavior"] == "deny" and said["message"]
+
+    # It gave up waiting by itself.
+    talk.follow({**asked, "request_id": "r3"})
+    (gone,) = talk.follow({"type": "control_cancel_request", "request_id": "r3"})
+    assert gone == {"kind": "asked", "call": "r3", "text": "withdrawn"}
+    assert not talk.answer("r3", True)
+
+
+@pytest.mark.parametrize(
+    "mode, flag",
+    [
+        ("", "auto"),
+        ("manual", "default"),
+        ("acceptEdits", "acceptEdits"),
+        ("bypassPermissions", "bypassPermissions"),
+    ],
+)
+def test_the_mode_the_person_chose_is_the_agent_s(
+    mode: str, flag: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODENIB_TASK_AGENT_COMMAND", raising=False)
+    monkeypatch.delenv("CODENIB_TASK_PERMISSION_MODE", raising=False)
+    argv = agent_for(mode=mode)._argv(system="", schema=None, edit=True)
+    assert argv[argv.index("--permission-mode") + 1] == flag
+
+
+def test_codex_has_no_mode_that_asks() -> None:
+    with pytest.raises(ValueError, match="no mode"):
+        agent_for("codex", mode="manual")

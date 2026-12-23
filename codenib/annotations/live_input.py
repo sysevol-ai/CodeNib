@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Dict, List, Optional, Set
@@ -52,6 +53,39 @@ def _user(text: str, ident: str = "") -> str:
     return _line(record)
 
 
+def ask_event(ident: str, request: Dict[str, Any]) -> Dict[str, Any]:
+    """What the agent wants to do, for the person to allow or not: the
+    command, or the file and the lines it would change."""
+
+    data = request.get("input")
+    data = data if isinstance(data, dict) else {}
+    event: Dict[str, Any] = {
+        "kind": "ask",
+        "call": ident,
+        "text": str(
+            request.get("display_name") or request.get("tool_name") or "a tool"
+        ),
+    }
+    path = data.get("file_path") or data.get("notebook_path")
+    if data.get("command"):
+        event["command"] = str(data["command"])
+    elif path:
+        event["path"] = str(path)
+        edits = data.get("edits") if isinstance(data.get("edits"), list) else [data]
+        lines: List[str] = []
+        for edit in edits:
+            if not isinstance(edit, dict):
+                continue
+            new = edit.get("new_string", edit.get("content", edit.get("new_source")))
+            lines += [f"-{x}" for x in str(edit.get("old_string") or "").splitlines()]
+            lines += [f"+{x}" for x in str(new or "").splitlines()]
+        if lines:
+            event["diff"] = "\n".join(["@@ -1 +1 @@", *lines])
+    elif data:
+        event["command"] = json.dumps(data, ensure_ascii=False)
+    return event
+
+
 class Talk:
     """The stdin of a running agent, open for more messages."""
 
@@ -62,6 +96,8 @@ class Talk:
         self._heard: Set[str] = set()
         #: Messages the agent would not give back.
         self._kept: Set[str] = set()
+        #: Permissions it waits for: request id -> what it asked.
+        self._asks: Dict[str, Dict[str, Any]] = {}
         #: It answered, and goes on only for what is still unheard.
         self._idle = False
 
@@ -108,6 +144,48 @@ class Talk:
             self._unheard[ident] = message
             return True
 
+    def control(self, **request: Any) -> bool:
+        """Change a setting of the running agent, such as its model."""
+
+        ident = f"set-{uuid.uuid4()}"
+        with self._changed:
+            return self._write(
+                _line(
+                    {
+                        "type": "control_request",
+                        "request_id": ident,
+                        "request": request,
+                    }
+                )
+            )
+
+    def answer(self, ident: str, allow: bool, always: bool = False) -> bool:
+        """Answer a permission the agent asked for; False when it is not
+        waiting for this one (any more). ``always``: for the rest of the run."""
+
+        with self._changed:
+            asked = self._asks.pop(ident, None)
+            if asked is None:
+                return False
+            said: Dict[str, Any] = {
+                "behavior": "deny",
+                "message": "The person said no to this. Do it another way, or "
+                "stop and ask them what they want.",
+            }
+            if allow:
+                said = {"behavior": "allow", "updatedInput": asked.get("input") or {}}
+                rules = [
+                    {**each, "destination": "session"}
+                    for each in asked.get("permission_suggestions") or []
+                    if isinstance(each, dict)
+                ]
+                if always and rules:
+                    said["updatedPermissions"] = rules
+            response = {"subtype": "success", "request_id": ident, "response": said}
+            return self._write(
+                _line({"type": "control_response", "response": response})
+            )
+
     def take_back(self, ident: str) -> bool:
         """Whether the agent will not hear this message after all."""
 
@@ -147,6 +225,20 @@ class Talk:
 
         kind = record.get("type")
         with self._changed:
+            if kind == "control_request":
+                request = record.get("request")
+                ident = str(record.get("request_id") or "")
+                if not isinstance(request, dict) or not ident:
+                    return []
+                if request.get("subtype") != "can_use_tool":
+                    return []
+                self._asks[ident] = request
+                return [ask_event(ident, request)]
+            if kind == "control_cancel_request":
+                ident = str(record.get("request_id") or "")
+                if self._asks.pop(ident, None) is None:
+                    return []
+                return [{"kind": "asked", "call": ident, "text": "withdrawn"}]
             if kind == "user" and record.get("isReplay"):
                 self._idle = False
                 ident = str(record.get("uuid") or "")

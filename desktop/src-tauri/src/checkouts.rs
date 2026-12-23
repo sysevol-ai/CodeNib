@@ -289,7 +289,7 @@ pub async fn remove_worktree(
     let found = list(&config)
         .into_iter()
         .find(|c| workbench::same_checkout(&c.key, &checkout))
-        .ok_or("That worktree is not part of this repository")?;
+        .ok_or("That worktree is not part of this project")?;
     let clone = location(&found.clone)?;
     let path = found.path.clone();
     blocking(move || workbench::remove_worktree(&exec(), &clone, &path, force)).await?;
@@ -580,7 +580,7 @@ pub fn remove_host(app: AppHandle, alias: String) -> Result<Vec<HostView>, Strin
         });
     if used {
         return Err(format!(
-            "Repositories on {alias} are still in CodeNib; remove them first"
+            "Projects on {alias} are still in CodeNib; remove them first"
         ));
     }
     {
@@ -991,7 +991,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
                 return set_failed(
                     &app,
                     &key,
-                    format!("CodeNib on {alias} took too long to open this repository"),
+                    format!("CodeNib on {alias} took too long to open this project"),
                 );
             }
             let status = workbench::finish(

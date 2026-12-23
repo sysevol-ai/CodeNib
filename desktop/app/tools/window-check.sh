@@ -205,7 +205,9 @@ def still(name, at):
 # The docs and files stand beside the code: neither covers the other.
 apart = "((side, main) => side.left >= main.right - 1 && main.width > 300)(document.querySelector('.context-pane').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"
 follows = ("window.__drag.every((d, i, all) => Math.abs(d.end - d.edge) < 6"
-           " && (!i || d.end < all[i - 1].end && d.words < all[i - 1].words + 1))")
+           " && (!i || d.end < all[i - 1].end && d.words < all[i - 1].words + 1))"
+           # Its left margin is small, and no drag touches it.
+           " && window.__drag.every((d) => d.start === window.__drag[0].start && d.start - document.querySelector('.window-main').getBoundingClientRect().left < 30)")
 row = ("((r) => r('.tp-events').right <= r('.tv-file-pane').left + 1 && r('.tv-file-pane').right <= r('.tv-side').left + 1)"
        "((q) => document.querySelector(q).getBoundingClientRect())")
 around = "document.querySelector('.context-pane') || document.querySelector('[aria-label=\"Show the docs and files\"]').click()"
@@ -226,6 +228,10 @@ print(json.dumps([
     {"name": "1a-back", "press": "Escape", "settle": 400,
      "expect": "!document.querySelector('.outline-row') && document.querySelector('.cm-activeLine').textContent.includes('Prices and')"},
     # A file opens to edit: typing marks it unsaved, and leaving it keeps that.
+    # Its symbols are part of the same button.
+    {"name": "1a-line", "click": ".cm-line >> text=def discount", "wait": ".crumb-symbol", "settle": 200},
+    {"name": "1a-symbol", "click": ".crumb-symbol", "wait": ".outline-row", "settle": 300},
+    {"name": "1a-symbol-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.outline-row')"},
     {"name": "1b-type", "run": "document.querySelector('.cm-content').focus()", "type": "# typed ", "wait": ".icon-tool.is-unsaved",
      "settle": 1000, "expect": f"{code}.includes('# typed')"},
     {"name": "1b-leave", "click": ".rt-file >> text=README.md", "wait": ".article", "settle": 600},
@@ -286,7 +292,7 @@ print(json.dumps([
                # The quiet rows are rows: their words shown, on one line.
                " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
                " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
-    {"name": "9-add-on-host", "click": "text=Add a repository", "wait": ".add-dialog", "settle": 400},
+    {"name": "9-add-on-host", "click": "text=Add a project", "wait": ".add-dialog", "settle": 400},
     {"name": "10-host-tab", "click": ".segment >> text=On a host", "wait": "#host-alias", "settle": 600},
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
     {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path", "settle": 400},
@@ -305,6 +311,12 @@ print(json.dumps([
     # The start page says where a task will run, before it does.
     {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 20000, "settle": 200,
      "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
+    # "/" lists all the agent has, in groups, with what each takes and does.
+    {"name": "14a1-slash", "type": "/", "wait": ".ag-menu-item >> text=/release-notes", "timeout": 20000, "settle": 300,
+     "expect": "[...document.querySelectorAll('.ag-menu-group')].map((x) => x.textContent).join() === 'This project,Commands'"
+               " && ['/goal', '/model', '/effort', '/mode', '/compact'].every((x) => document.querySelector('.ag-menu').textContent.includes(x))"
+               " && document.querySelector('.ag-menu').getBoundingClientRect().bottom < innerHeight - 34"},
+    {"name": "14a2-none", "press": "Backspace", "settle": 100, "expect": "!document.querySelector('.ag-menu')"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100,
      "run": place("typed", ".start textarea")},
     {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
@@ -343,6 +355,13 @@ print(json.dumps([
                " && document.querySelector('.tp-impact').scrollWidth <= document.querySelector('.tp-impact').clientWidth"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
+    # Pulled past its least width, a side pane is put away; the sidebar comes
+    # back out in the same move, and as wide as it was the next time.
+    {"name": "14f0b1-away", "drag": [".side-edge", 230], "settle": 200, "expect": "!document.querySelector('.tv-side') && !localStorage['codenib.side-width']"},
+    {"name": "14f0b2-shown", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200, "expect": "document.querySelector('.tv-side').offsetWidth === 300"},
+    {"name": "14f0b3-left", "drag": [".sidebar-resizer", -230], "settle": 200, "expect": "!document.querySelector('.app-sidebar')"},
+    {"name": "14f0b4-back", "press": "Meta+Backslash", "wait": ".app-sidebar", "settle": 200, "expect": "document.querySelector('.app-sidebar').offsetWidth === 272"},
+    {"name": "14f0b5-out", "drag": [".sidebar-resizer", -230], "back": True, "settle": 200, "expect": "document.querySelector('.app-sidebar').offsetWidth === 272"},
     # The conversation follows the edge at every move, not once it is let go.
     {"name": "14f0c-follow", "drag": [".tv-side .side-edge, .side-edge", -90], "settle": 200, "expect": follows},
     {"name": "14f0d-usual", "run": "document.querySelector('.side-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200},
@@ -448,6 +467,20 @@ print(json.dumps([
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
     # Where it runs and how full its context is are always in view; all it
     # works with is a click away.
+    # The plus beside a file starts a new task, whose page says so throughout.
+    {"name": "14l0-file", "press": "Meta+p", "wait": "[cmdk-input]", "settle": 500},
+    {"name": "14l0a-open", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
+    {"name": "14l0b-beside", "press": "Enter", "wait": ".agent-panel [aria-label='New task']", "settle": 400},
+    {"name": "14l0c-plus", "click": ".agent-panel [aria-label='New task']", "wait": ".start textarea", "settle": 400,
+     "expect": "!document.querySelector('.agent-panel, .tv-reach')"},
+    {"name": "14l0d-back", "press": "Meta+[", "settle": 300},
+    {"name": "14l0e-task", "click": ".sb-task", "wait": ".task-view .tp-say", "settle": 400},
+    {"name": "14k9-changes", "click": ".tv-files .tv-file", "wait": ".file-editor .cm-line", "timeout": 20000, "settle": 300,
+     # A narrow title keeps the path, and the arrow after it, on one line.
+     "expect": "document.querySelector('.path-whole').getBoundingClientRect().height < 30"},
+    {"name": "14k9a-middle", "drag": [".file-edge", -80], "settle": 200, "expect": "window.__drag.every((d) => d.start === window.__drag[0].start) && window.__drag[0].start - document.querySelector('.window-main').getBoundingClientRect().left < 30 && window.__drag.at(-1).end < window.__drag[0].end"},
+    {"name": "14k9b-usual", "run": "document.querySelector('.file-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200},
+    {"name": "14k9c-close", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
     {"name": "14l1-session", "click": ".tv-head .ss-open", "wait": ".ss-pop .ss-bar", "settle": 500,
      "expect": "document.querySelector('.tv-head .ss-open').textContent === 'This Mac24%'"
                " && ['48k of 200k', 'issues', '2 available', 'Symbol graph'].every((x) => document.querySelector('.ss-pop').textContent.includes(x))"
@@ -490,9 +523,13 @@ print(json.dumps([
     {"name": "14t8-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # A dropped connection is said while it lasts, then only in passing.
+    # The review stands in the very column its conversation has.
+    {"name": "14t8c1-column", "run": "window.__col = [...document.querySelectorAll('.tv-events > .tp-say .tp-say-text')].at(-1).getBoundingClientRect().left", "settle": 50},
     {"name": "14t8d-review", "press": "Meta+Shift+r", "wait": ".rv-hunk .diff-n-pick", "timeout": 20000, "settle": 300,
      # What is done with the whole change is in the title bar, as in the task.
      "expect": "/Merge/.test(document.querySelector('.toolbar').textContent) && !document.querySelector('.review-page .tv-actions')"},
+    {"name": "14t8d1-same", "wait": ".review-title", "settle": 100,
+     "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
     {"name": "14t8g-sent", "press": "Meta+Enter", "wait": ".rv-note.is-sent", "timeout": 20000, "settle": 300,
@@ -507,6 +544,25 @@ print(json.dumps([
     {"name": "14t8b-from", "click": ".tp-fork", "wait": ".tv-fork", "settle": 200,
      "expect": "document.activeElement.matches('.tv-box textarea') && /earlier reply/.test(document.querySelector('.tv-fork').textContent)"},
     {"name": "14t8c-not", "click": ".tv-fork .tv-quote-x", "settle": 200, "expect": "!document.querySelector('.tv-fork')"},
+    # A setting is chosen from the box: its values are listed, and nothing is sent.
+    {"name": "14t8j-model", "click": ".tv-box textarea", "type": "/mo", "wait": ".ag-menu-item >> text=/model", "settle": 200,
+     "expect": "document.querySelector('.ag-menu-item.is-on mark').textContent === 'mo' && !!document.querySelector('.ag-menu-about')"
+               " && ((r) => r.top > 36 && r.bottom < innerHeight - 30)(document.querySelector('.ag-menu').getBoundingClientRect())"},
+    {"name": "14t8k-values", "press": "Enter", "wait": ".ag-menu[data-kind=set] >> text=Haiku", "settle": 200,
+     "expect": "/Fastest/.test(document.querySelector('.ag-menu').textContent)"
+               # And nothing pushes the page sideways.
+               " && ((q) => { const w = q.getBoundingClientRect().right; window.__now = [q.scrollWidth, q.clientWidth, q.scrollLeft, ...[...q.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > w).slice(0, 3).map((x) => x.className)]; return q.scrollWidth <= q.clientWidth; })(document.querySelector('.tv-events'))"},
+    {"name": "14t8l-pick", "type": "hai", "press": "Enter", "wait": ".tv-by >> text=Haiku", "timeout": 20000, "settle": 200,
+     "expect": "document.querySelector('.tv-box textarea').value === '' && !document.querySelector('.tv-by [aria-label^=Effort]')"},
+    # In a mode that asks, the agent waits for a yes, with the lines it would change.
+    {"name": "14t8m-manual", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
+    {"name": "14t8n-asks", "type": "Please add EASTER too", "press": "Enter", "wait": ".tp-ask", "timeout": 60000, "settle": 500,
+     "expect": "/wants to change pricing.py/.test(document.querySelector('.tp-ask').textContent) && !!document.querySelector('.tp-ask .diff-row.is-add')"
+               " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"},
+    {"name": "14t8o-allowed", "click": ".tp-ask button >> text=Allow", "wait": "text=Added EASTER", "timeout": 60000, "settle": 1500,
+     "expect": "!document.querySelector('.tp-ask')"},
+    {"name": "14t8p-modes", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
+    {"name": "14t8q-auto", "click": ".mp-menu >> text=risky steps", "wait": ".tv-by >> text=Auto", "timeout": 20000, "settle": 200},
     {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too", "settle": 100},
     {"name": "14t10-fork", "press": "Meta+Enter", "wait": "text=forked from", "timeout": 60000, "settle": 300,
      "expect": "document.querySelector('.tp-say').textContent.includes('SUMMER')"},
@@ -537,12 +593,12 @@ print(json.dumps([
      "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-path')].map((x) => x.textContent).join() === 'shop/checkout.py,shop/pricing.py,shop/receipt.py'"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
-    {"name": "15-add", "click": "text=Add a repository", "wait": ".add-dialog", "settle": 300},
+    {"name": "15-add", "click": "text=Add a project", "wait": ".add-dialog", "settle": 300},
     {"name": "15a-folder", "click": ".segment >> text=Folder on this Mac", "settle": 200,
      "run": "window.__MOCK_PICK__ = '/Volumes/work/' + 'a-long-folder-name/'.repeat(8) + 'shop'"},
     {"name": "15b-chosen", "click": ".add-folder button", "settle": 300,
      "expect": "(() => { const d = document.querySelector('.add-dialog'); return d.scrollWidth <= d.clientWidth + 1; })()"},
-    {"name": "15c-added", "click": ".add-dialog button >> text=Add repository", "wait": ".start textarea", "settle": 600,
+    {"name": "15c-added", "click": ".add-dialog button >> text=Add project", "wait": ".start textarea", "settle": 600,
      "expect": "document.activeElement.matches('.start textarea')"},
 ]))
 PY

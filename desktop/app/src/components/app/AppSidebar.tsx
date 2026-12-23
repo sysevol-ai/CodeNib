@@ -482,7 +482,7 @@ export function AppSidebar() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem onSelect={() => openAdd()}>Add a repository…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openAdd()}>Add a project…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setAccountsOpen(true)}>Accounts…</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled>{setup?.version ?? "CodeNib"}</DropdownMenuItem>
@@ -516,7 +516,7 @@ export function AppSidebar() {
 
       <SidebarContent className="sb-content" onScroll={showScrollbar}>
         <SidebarGroup>
-          <SidebarGroupLabel className="sb-label">Repositories</SidebarGroupLabel>
+          <SidebarGroupLabel className="sb-label">Projects</SidebarGroupLabel>
           <SidebarMenu>
             {repos.map((repo) => (
               <RepoTree key={repo.path} repo={repo} />
@@ -524,7 +524,7 @@ export function AppSidebar() {
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => openAdd()} className="sb-quiet">
                 <Plus />
-                <span>Add a repository</span>
+                <span>Add a project</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -543,7 +543,7 @@ export function AppSidebar() {
           <div>
             <div
               className="sb-service-sub is-line"
-              title={`${running} of ${repos.length} repositories open. ${agentLine}${ready ? " signed in" : ""}${github?.signed_in ? `, GitHub ${github.login}` : ""}`}
+              title={`${running} of ${repos.length} projects open. ${agentLine}${ready ? " signed in" : ""}${github?.signed_in ? `, GitHub ${github.login}` : ""}`}
             >
               <span className="sb-dot" data-ok={ready ? "yes" : "no"} />
               {agentLine}

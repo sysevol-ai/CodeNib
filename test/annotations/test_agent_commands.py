@@ -26,8 +26,39 @@ FAKE_CLAUDE = textwrap.dedent(
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
+    offers = None
     if "--input-format" in argv:  # a live turn: stdin stays open
-        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+        first = json.loads(sys.stdin.readline())
+        if first["type"] == "control_request":  # what it has to offer
+            log = Path(os.environ["FAKE_CLAUDE_LOG"])
+            log.write_text(json.dumps([{"argv": argv, "prompt": ""}]))
+            offers = {
+                "commands": [
+                    {"name": "goal", "description": "Set a goal", "argumentHint": ""},
+                    {"name": "context", "description": "Show context usage"},
+                    {"name": "compact", "description": "Free up context",
+                     "argumentHint": "<instructions>", "aliases": ["shrink"]},
+                    {"name": "color", "description": "Set the color"},
+                    {"name": "tidy", "description": "Tidy the imports. (project)",
+                     "source": "project"},
+                ],
+                "models": [
+                    {"value": "default", "displayName": "Default (recommended)",
+                     "description": "For everyday tasks",
+                     "supportedEffortLevels": ["low", "high"]},
+                    {"value": "claude-old-1", "displayName": "Old 1",
+                     "overflow": True},
+                ],
+            }
+            if os.environ.get("FAKE_CLAUDE_OLD"):
+                answer = {"subtype": "error", "request_id": first["request_id"]}
+            else:
+                answer = {"subtype": "success", "request_id": first["request_id"],
+                          "response": offers}
+            print(json.dumps({"type": "control_response", "response": answer}),
+                  flush=True)
+            first = json.loads(sys.stdin.readline())
+        prompt = first["message"]["content"][0]["text"]
     else:
         prompt = sys.stdin.read()
     log = Path(os.environ["FAKE_CLAUDE_LOG"])
@@ -106,15 +137,27 @@ def test_the_list_is_what_a_task_s_claude_code_reports(git_repo: Path, claude) -
     found = agent_commands.agent_commands("claude-code", git_repo)
 
     listed = {c["name"]: c for c in found["commands"]}
-    assert list(listed) == ["goal", "context", "compact", "tidy", "plug:review"]
+    assert list(listed) == ["goal", "context", "compact", "tidy"]
     assert listed["goal"]["kind"] == "command"
     assert listed["goal"]["description"].startswith("Keep working until")
+    assert listed["goal"]["hint"] == "<condition>"
+    assert listed["compact"]["hint"] == "<instructions>"
+    assert listed["compact"]["aliases"] == ["shrink"]
     assert listed["tidy"] == {
         "name": "tidy",
         "insert": "/tidy",
         "kind": "skill",
         "description": "Tidy the imports.",
+        "hint": "",
+        "aliases": [],
+        "source": "project",
     }
+    # The account's models: "" is the agent's own default.
+    assert [(m["id"], m["label"], m["older"]) for m in found["models"]] == [
+        ("", "Default (recommended)", False),
+        ("claude-old-1", "Old 1", True),
+    ]
+    assert found["models"][0]["efforts"] == ["low", "high"]
     # Probed with the flags a task runs with, and never kept as a session.
     (call,) = claude.calls()
     assert "--restricted" not in call["argv"]
@@ -123,6 +166,32 @@ def test_the_list_is_what_a_task_s_claude_code_reports(git_repo: Path, claude) -
     # Asked once, then kept.
     agent_commands.agent_commands("claude-code", git_repo)
     assert len(claude.calls()) == 1
+
+
+def test_an_older_claude_code_still_names_its_commands(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CLAUDE_OLD", "1")
+
+    found = agent_commands.agent_commands("claude-code", git_repo)
+
+    names = [c["name"] for c in found["commands"]]
+    assert names == ["goal", "context", "compact", "tidy", "plug:review"]
+    assert found["models"] == []
+
+
+@pytest.mark.parametrize(
+    "text, works",
+    [
+        ("/goal tests pass", True),
+        ("/goal", False),
+        ("/goal clear", False),
+        ("/context", False),
+        ("why?", False),
+    ],
+)
+def test_a_goal_keeps_the_agent_at_work(text: str, works: bool) -> None:
+    assert agent_commands.works(text) is works
 
 
 def test_codex_lists_its_skills_as_dollar_mentions(

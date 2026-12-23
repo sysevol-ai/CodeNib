@@ -123,7 +123,7 @@
 }
 
 .sidebar-resizer:focus-visible::after,
-.is-resizing .sidebar-resizer::after {
+.sidebar-resizer[data-dragging]::after {
   opacity: 1;
   transition-delay: 0ms;
 }

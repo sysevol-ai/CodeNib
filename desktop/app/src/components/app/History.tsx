@@ -1,6 +1,6 @@
 // Why the code is the way it is: the past agent sessions that discussed a
 // file, the commits that wrote it, and the sessions that ran in a worktree.
-// Repository memory finds them from the agents' own transcripts and git on the
+// Project memory finds them from the agents' own transcripts and git on the
 // machine the Wiki runs on; nothing is summarised, every excerpt is quoted.
 
 import { Bot, ChevronRight, GitCommitHorizontal, History as HistoryIcon, LoaderCircle } from "lucide-react";
@@ -68,7 +68,7 @@ function Waiting({ answer, what }: { answer: ReturnType<typeof useMemory>; what:
         {answer ? `Reading past agent sessions and commits for the first time… ${what}` : "Reading the history…"}
       </p>
     );
-  if (answer.status === "off") return <p className="hist-note">Repository memory is turned off (CODENIB_MEMORY=0).</p>;
+  if (answer.status === "off") return <p className="hist-note">Project memory is turned off (CODENIB_MEMORY=0).</p>;
   if (answer.status === "failed" || answer.status === "error")
     return <p className="hist-note">Could not read the history: {answer.error || "the index could not be built"}.</p>;
   return null;
@@ -146,7 +146,7 @@ export function FileHistory({
       </h2>}
       {shown &&
         (!ready ? (
-          <Waiting answer={answer} what="This happens once per repository." />
+          <Waiting answer={answer} what="This happens once per project." />
         ) : (
           <>
             {sessions.length === 0 && commits.length === 0 && (

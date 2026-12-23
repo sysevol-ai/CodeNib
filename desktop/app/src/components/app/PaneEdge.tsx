@@ -1,4 +1,6 @@
 import { useRef } from "react";
+import { toggleContext } from "@/lib/panes";
+import { CLOSES } from "./SidebarResizer";
 
 // What stands on the right of the window: a file opened from a conversation,
 // and the docs and files. Both are as wide as the person drags them, and the
@@ -42,6 +44,7 @@ const sideNow = () => document.querySelector(".tv-side")?.getBoundingClientRect(
 
 /** The left edge, to drag; a double click goes back to the usual width. */
 export function PaneEdge({ pane }: { pane: Pane }) {
+  const edge = useRef<HTMLDivElement>(null);
   const from = useRef<{ x: number; width: number; most: number; file: number } | null>(null);
   const width = useRef(0);
   // What the file beside it is left with, when the docs and files are dragged.
@@ -53,6 +56,7 @@ export function PaneEdge({ pane }: { pane: Pane }) {
     if (!from.current) return;
     from.current = null;
     document.documentElement.classList.remove("is-resizing");
+    edge.current?.removeAttribute("data-dragging");
     if (!width.current) return;
     apply(pane, width.current);
     if (frame.current) apply(pane, 0, frame.current);
@@ -65,6 +69,7 @@ export function PaneEdge({ pane }: { pane: Pane }) {
   const { key, label, min, max, usual } = PANES[pane];
   return (
     <div
+      ref={edge}
       className={pane === "file" ? "file-edge" : "side-edge"}
       role="separator"
       aria-orientation="vertical"
@@ -87,10 +92,20 @@ export function PaneEdge({ pane }: { pane: Pane }) {
         width.current = 0;
         file.current = 0;
         document.documentElement.classList.add("is-resizing");
+        e.currentTarget.dataset.dragging = "yes";
       }}
       onPointerMove={(e) => {
         if (!from.current) return;
         const next = from.current.width + from.current.x - e.clientX;
+        // Pulled well past its least width, it is put away, as the sidebar is,
+        // and comes back as wide as it was.
+        if (pane === "side" && next < min * CLOSES) {
+          if (frame.current) for (const each of ["side", "file"] as const) apply(each, 0, frame.current);
+          width.current = 0;
+          done();
+          toggleContext();
+          return;
+        }
         width.current = Math.round(Math.max(min, Math.min(from.current.most, next)));
         apply(pane, width.current, frame.current ?? undefined);
         if (!from.current.file) return;

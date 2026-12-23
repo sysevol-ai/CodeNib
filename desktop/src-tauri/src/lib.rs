@@ -939,7 +939,7 @@ fn repositories(app: AppHandle) -> Vec<RepoView> {
 async fn pick_folder(app: AppHandle) -> Option<String> {
     app.dialog()
         .file()
-        .set_title("Add a repository")
+        .set_title("Add a project")
         .blocking_pick_folder()
         .and_then(|picked| picked.into_path().ok())
         .map(|path| path.display().to_string())
@@ -1073,7 +1073,7 @@ async fn set_wiki_source(
     .unwrap_or(false);
     if !known {
         return Err(
-            "That checkout is not part of this repository, or its host is offline".to_owned(),
+            "That checkout is not part of this project, or its host is offline".to_owned(),
         );
     }
     // The notes, tasks and page edits go with the Wiki when both checkouts
@@ -1177,9 +1177,9 @@ async fn api(
                 (backend.api_port, backend.session.clone())
             }
             Some(backend) if backend.status == Status::Starting => {
-                return Err("starting: CodeNib is still opening this repository".to_owned())
+                return Err("starting: CodeNib is still opening this project".to_owned())
             }
-            _ => return Err("stopped: this repository is not open".to_owned()),
+            _ => return Err("stopped: this project is not open".to_owned()),
         }
     };
     let url = format!("http://127.0.0.1:{port}{path}");
@@ -1540,7 +1540,7 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let add = MenuItem::with_id(
         app,
         "add-repository",
-        "Add a Repository…",
+        "Add a Project…",
         true,
         Some("CmdOrCtrl+O"),
     )?;

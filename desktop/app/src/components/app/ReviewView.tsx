@@ -154,7 +154,7 @@ export function ReviewView({
       setBusy(true);
       try {
         await call(repo, "POST", `${base}/${decision}`, { hunks: ids });
-        const where = repos.find((r) => r.path === repo)?.name ?? "the repository";
+        const where = repos.find((r) => r.path === repo)?.name ?? "the project";
         toast(decision === "accept" ? `Applied to ${where}` : "Discarded", {
           description: ids.length === 1 ? hunks?.find((h) => h.id === ids[0])?.path : `${ids.length} hunks`,
         });

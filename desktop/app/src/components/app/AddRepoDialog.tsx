@@ -274,7 +274,7 @@ export function AddRepoDialog() {
         }}
       >
         <DialogHeader>
-          <DialogTitle>Add a repository</DialogTitle>
+          <DialogTitle>Add a project</DialogTitle>
           <DialogDescription>
             {tab === "folder"
               ? "CodeNib reads it on this Mac. The code stays where it is."
@@ -283,7 +283,7 @@ export function AddRepoDialog() {
                 : "CodeNib clones it to ~/CodeNib on this Mac, then reads it there."}
           </DialogDescription>
         </DialogHeader>
-        <div className="segmented add-tabs" role="tablist" aria-label="Where the repository is">
+        <div className="segmented add-tabs" role="tablist" aria-label="Where the project is">
           <button
             type="button"
             role="tab"
@@ -400,7 +400,7 @@ export function AddRepoDialog() {
                   : "Adding…"
               : tab === "github"
                 ? "Clone and open"
-                : "Add repository"}
+                : "Add project"}
           </Button>
         </DialogFooter>
       </DialogContent>

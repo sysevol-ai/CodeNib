@@ -1254,6 +1254,8 @@ class _Emitter:
         #: what an edit did, for an agent that only names the file (Codex).
         self.tree = ""
         self._seen: Dict[str, str] = {}
+        if tasks.get(task_id).asking:  # of a run that ended while it waited
+            tasks.update(task_id, asking=[])
 
     def _write(self, event: Dict[str, Any]) -> None:
         # In the log first, so its words are never in neither place.
@@ -1278,6 +1280,15 @@ class _Emitter:
             self.tasks.update(
                 self.task_id, heard=[*heard, str(event["call"])][-MAX_HEARD:]
             )
+
+        if event.get("kind") in ("ask", "asked"):
+            ident = str(event.get("call") or "")
+            with self.tasks.lock:
+                asking = self.tasks.get(self.task_id).asking
+                asking = [each for each in asking if each != ident]
+                if event["kind"] == "ask":
+                    asking.append(ident)
+                self.tasks.update(self.task_id, asking=asking)
 
     def _edited(self, path: str) -> str:
         """The hunks between a file as last seen and as it is now."""
@@ -2230,6 +2241,63 @@ def take_back(
     if talk is not None and not talk.take_back(ident):
         return False
     return ident not in tasks.get(task_id).heard
+
+
+def answer_ask(
+    repo: Path,
+    task_id: str,
+    ident: str,
+    *,
+    allow: bool,
+    always: bool = False,
+    state: Optional[Path] = None,
+) -> bool:
+    """Tell a waiting agent whether it may; False when it no longer waits."""
+
+    tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
+    worktree = own_worktree(repo, task)
+    talk = talk_in(worktree) if worktree is not None else None
+    if talk is None or not talk.answer(ident, allow, always):
+        return False
+    said = ("always" if always else "allowed") if allow else "denied"
+    log_ = EventLog(tasks.run_dir(task_id) / EVENTS_FILE)
+    log_.append("asked", call=ident, text=said)
+    with tasks.lock:
+        asking = [each for each in tasks.get(task_id).asking if each != ident]
+        tasks.update(task_id, asking=asking)
+    return True
+
+
+def set_task(
+    repo: Path,
+    task_id: str,
+    state: Optional[Path] = None,
+    *,
+    model: Optional[str] = None,
+    effort: Optional[str] = None,
+    mode: Optional[str] = None,
+) -> Task:
+    """Change what a task's next turn runs with; a new model reaches the
+    agent that is at work too."""
+
+    tasks = TaskStore(repo, state)
+    with tasks.lock:
+        task = tasks.get(task_id)
+        changes: Dict[str, Any] = {}
+        if model is not None:
+            changes["model"] = model
+        if effort is not None:
+            changes["effort"] = effort
+        if mode is not None and mode != task.mode:
+            # Back to planning needs a go-ahead of its own.
+            changes.update(mode=mode, approved=False if mode == "plan" else True)
+        task = tasks.update(task_id, **changes)
+    worktree = own_worktree(repo, task)
+    talk = talk_in(worktree) if worktree is not None else None
+    if talk is not None and model is not None:
+        talk.control(subtype="set_model", model=model or "default")
+    return task
 
 
 def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:

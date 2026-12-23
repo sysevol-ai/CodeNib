@@ -198,7 +198,6 @@ function GitHubRow() {
 }
 
 function AgentRow({ agent }: { agent: AgentStatus }) {
-  const { taskAgent, setTaskAgent } = useStore();
   const state = !agent.installed
     ? "Not installed"
     : agent.signed_in
@@ -238,17 +237,6 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
           </Button>
         </div>
       )}
-      {agent.installed && agent.signed_in && (
-        <label className="acct-radio">
-          <input
-            type="radio"
-            name="task-agent"
-            checked={taskAgent === agent.id}
-            onChange={() => setTaskAgent(agent.id)}
-          />
-          Send questions and changes to {agent.name}
-        </label>
-      )}
     </Row>
   );
 }
@@ -281,7 +269,7 @@ function UsageRow({ open }: { open: boolean }) {
       </label>
       <p className="add-sub">
         It counts, per day, which views you open (docs, files, the Inbox, a worktree) and the notes, questions and changes
-        you send. It holds no repository names, paths, code or text, and CodeNib never sends it anywhere: if you take
+        you send. It holds no project names, paths, code or text, and CodeNib never sends it anywhere: if you take
         part in a CodeNib study, you share the file yourself.
       </p>
       {(status.enabled || status.days > 0) && (
@@ -317,7 +305,7 @@ export function AccountsDialog() {
         <DialogHeader>
           <DialogTitle>Accounts</DialogTitle>
           <DialogDescription>
-            CodeNib uses your own sign-ins. It never sees your Claude or Codex credentials: each agent keeps its own.
+            CodeNib uses your own sign-ins. It never sees your Claude or Codex credentials: each agent keeps its own. You choose the agent when you start a task.
           </DialogDescription>
         </DialogHeader>
         <GitHubRow />

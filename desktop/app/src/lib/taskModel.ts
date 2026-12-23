@@ -1,16 +1,16 @@
 import { useSyncExternalStore } from "react";
 import type { WriterId } from "./backend";
 
-/** The models a task can run on, per agent, as each agent's `--model` takes
- *  them; "" leaves the choice to the agent (its own default or setting). */
+/** The models to choose from until the agent has listed its own (see
+ *  `useOffers`), as its `--model` takes them; "" leaves the choice to it. */
 export const MODELS: Record<WriterId, { id: string; label: string }[]> = {
   "claude-code": [
-    { id: "", label: "Default model" },
+    { id: "", label: "Default" },
     { id: "opus", label: "Opus" },
     { id: "sonnet", label: "Sonnet" },
     { id: "haiku", label: "Haiku" },
   ],
-  codex: [{ id: "", label: "Default model" }],
+  codex: [{ id: "", label: "Default" }],
 };
 
 const KEY = "codenib.task-model:";
@@ -24,8 +24,7 @@ function subscribe(l: () => void) {
 /** The model chosen last for an agent, kept on this Mac. */
 export function taskModel(agent: WriterId | string): string {
   try {
-    const id = localStorage.getItem(KEY + agent) ?? "";
-    return (MODELS[agent as WriterId] ?? []).some((m) => m.id === id) ? id : "";
+    return localStorage.getItem(KEY + agent) ?? "";
   } catch {
     return "";
   }
@@ -46,22 +45,13 @@ export function useTaskModel(agent: WriterId): string {
 
 /** How hard each agent can be asked to think, as its `--effort` (Claude
  *  Code) or `model_reasoning_effort` (Codex) takes it; "" for its default. */
-export const EFFORTS: Record<WriterId, { id: string; label: string }[]> = {
-  "claude-code": [
-    { id: "", label: "Default effort" },
-    { id: "low", label: "Low effort" },
-    { id: "medium", label: "Medium effort" },
-    { id: "high", label: "High effort" },
-    { id: "xhigh", label: "Extra high effort" },
-    { id: "max", label: "Max effort" },
-  ],
-  codex: [
-    { id: "", label: "Default effort" },
-    { id: "low", label: "Low effort" },
-    { id: "medium", label: "Medium effort" },
-    { id: "high", label: "High effort" },
-  ],
+export const EFFORTS: Record<WriterId, string[]> = {
+  "claude-code": ["", "low", "medium", "high", "xhigh", "max"],
+  codex: ["", "low", "medium", "high"],
 };
+
+export const effortLabel = (effort: string) =>
+  effort === "" ? "Default" : effort === "xhigh" ? "Extra high" : effort[0].toUpperCase() + effort.slice(1);
 
 const EFFORT_KEY = "codenib.task-effort:";
 
@@ -69,7 +59,7 @@ const EFFORT_KEY = "codenib.task-effort:";
 export function taskEffort(agent: WriterId | string): string {
   try {
     const id = localStorage.getItem(EFFORT_KEY + agent) ?? "";
-    return (EFFORTS[agent as WriterId] ?? []).some((m) => m.id === id) ? id : "";
+    return (EFFORTS[agent as WriterId] ?? []).includes(id) ? id : "";
   } catch {
     return "";
   }
@@ -96,18 +86,37 @@ export function modelLabel(model?: string, effort?: string): string {
   return parts.join(" · ");
 }
 
-/** How a change starts: editing at once, or with a plan to agree first. */
-export const MODES: { id: "" | "plan"; label: string }[] = [
-  { id: "", label: "Edit at once" },
-  { id: "plan", label: "Plan first" },
+/** What a change's agent may do without asking, as Claude Code's own modes. */
+export type TaskMode = "" | "plan" | "manual" | "acceptEdits" | "auto" | "bypassPermissions";
+
+export const MODES: { id: TaskMode; label: string; says: string }[] = [
+  { id: "manual", label: "Manual", says: "Asks before each edit and command" },
+  { id: "acceptEdits", label: "Accept edits", says: "Edits files freely; asks before commands" },
+  { id: "plan", label: "Plan", says: "Writes a plan first, and starts once you agree" },
+  { id: "auto", label: "Auto", says: "Works on its own; risky steps are held back" },
+  { id: "bypassPermissions", label: "Bypass permissions", says: "Never asks and is never held back" },
 ];
+const CODEX_MODES: typeof MODES = [
+  { id: "", label: "Auto", says: "Works on its own, inside its sandbox" },
+  { id: "plan", label: "Plan", says: "Writes a plan first, and starts once you agree" },
+];
+
+export const modesOf = (agent: WriterId | string) => (agent === "codex" ? CODEX_MODES : MODES);
+
+/** The mode to show as chosen: left alone, Claude Code works on its own. */
+export const modeOf = (agent: WriterId | string, mode: string) => {
+  const modes = modesOf(agent);
+  return modes.find((m) => m.id === mode) ?? modes.find((m) => m.label === "Auto")!;
+};
 
 const MODE_KEY = "codenib.task-mode";
 
-/** The way changes started last, kept on this Mac. */
-export function taskMode(): "" | "plan" {
+/** The mode changes started in last, kept on this Mac. */
+export function taskMode(agent: WriterId | string): TaskMode {
   try {
-    return localStorage.getItem(MODE_KEY) === "plan" ? "plan" : "";
+    const mode = localStorage.getItem(MODE_KEY) ?? "";
+    // "" and not "auto": a service may be set to another default.
+    return mode !== "auto" && modesOf(agent).some((m) => m.id === mode) ? (mode as TaskMode) : "";
   } catch {
     return "";
   }
@@ -122,6 +131,6 @@ export function setTaskMode(mode: string) {
   for (const l of listeners) l();
 }
 
-export function useTaskMode(): "" | "plan" {
-  return useSyncExternalStore(subscribe, taskMode);
+export function useTaskMode(agent: WriterId): TaskMode {
+  return useSyncExternalStore(subscribe, () => taskMode(agent));
 }

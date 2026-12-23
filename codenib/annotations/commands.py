@@ -1,16 +1,17 @@
 # SPDX-FileCopyrightText: 2025-2026 CodeNib Contributors
 #
 # SPDX-License-Identifier: Apache-2.0
-"""What the person can type after ``/`` in the agent panel: the agent's own.
+"""What the person can type after ``/``, and the models a task can run on: as
+the agent itself lists them.
 
-Claude Code says which slash commands and skills it has when a session
-starts (the ``system`` ``init`` record of ``--output-format stream-json``).
-``claude_commands`` starts it with the very flags a task runs with, reads that
-record and stops it before it asks the model anything, so the list is what a
-task's Claude Code will really run: its built-in commands such as ``/goal``
-and ``/compact``, and the person's and the repository's skills. A message
-that starts with one of them is sent to Claude Code as it is (see
-``is_command``), and Claude Code runs it, as in its own terminal.
+Claude Code answers an ``initialize`` request on its ``stream-json`` input
+with its slash commands and skills (what each takes and does) and the models
+of the person's account. ``claude_offers`` starts it with the very flags a
+task runs with, reads that answer and stops it before it asks the model
+anything, so the list is what a task's Claude Code will really run. One too
+old to answer still names its commands in its ``init`` record. A message that
+starts with a command is sent to Claude Code as it is (see ``is_command``),
+and Claude Code runs it, as in its own terminal.
 
 ``codex exec`` runs no slash commands, but Codex takes a skill named in the
 message as ``$name``. ``codex_skills`` lists the skills Codex finds: the
@@ -29,7 +30,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 TTL_SECONDS = 600.0
 PROBE_SECONDS = 20.0
@@ -80,6 +81,13 @@ DESCRIPTIONS: Dict[str, str] = {
     "config": "Show the settings",
 }
 
+#: What a command takes, for those that do not say.
+HINTS: Dict[str, str] = {"goal": "<condition>"}
+
+#: Commands that set the agent to work, and so hear the person meanwhile. Most
+#: others answer by themselves, which Claude Code does only once its input ends.
+WORKING = frozenset({"goal"})
+
 _cache: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
 _cache_lock = threading.Lock()
 
@@ -88,6 +96,13 @@ def is_command(text: str) -> bool:
     """A message that is a slash command: ``/name`` first, then anything."""
 
     return bool(re.match(r"\A/[A-Za-z][\w:.-]*(?:\s|\Z)", text.lstrip()))
+
+
+def works(text: str) -> bool:
+    """Whether a command keeps the agent at work, as ``/goal <condition>``."""
+
+    name, _, rest = text.strip().partition(" ")
+    return name[1:] in WORKING and rest.strip() not in ("", "clear")
 
 
 def _frontmatter(path: Path) -> Dict[str, str]:
@@ -106,9 +121,9 @@ def _frontmatter(path: Path) -> Dict[str, str]:
     return found
 
 
-def _short(text: str) -> str:
+def _short(text: str, most: int = 140) -> str:
     text = re.sub(r"\s+", " ", text).strip()
-    return text if len(text) <= 140 else text[:137].rstrip() + "…"
+    return text if len(text) <= most else text[: most - 3].rstrip() + "…"
 
 
 def _claude_skill_files(repo: Path) -> Dict[str, Path]:
@@ -132,8 +147,9 @@ def _claude_skill_files(repo: Path) -> Dict[str, Path]:
     return found
 
 
-def _probe(argv: List[str], cwd: Path) -> Optional[Dict[str, Any]]:
-    """Claude Code's ``init`` record, read before it asks the model."""
+def _probe(argv: List[str], cwd: Path) -> Dict[str, Any]:
+    """Claude Code's answer to ``initialize``, or its ``init`` record from a
+    version that gives none; read before it asks the model."""
 
     from .agents import agent_env
 
@@ -146,55 +162,118 @@ def _probe(argv: List[str], cwd: Path) -> Optional[Dict[str, Any]]:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
     except OSError:
-        return None
+        return {}
     timer = threading.Timer(PROBE_SECONDS, process.kill)
     timer.start()
-    try:
-        assert process.stdin is not None and process.stdout is not None
+    context = {"role": "user", "content": [{"type": "text", "text": "/context"}]}
+    asked = {
+        "type": "control_request",
+        "request_id": "offers",
+        "request": {"subtype": "initialize"},
+    }
+
+    def write(record: Dict[str, Any]) -> None:
+        assert process.stdin is not None
         try:
-            process.stdin.write("/context")
-            process.stdin.close()
+            process.stdin.write(json.dumps(record) + "\n")
+            process.stdin.flush()
         except OSError:
             pass
+
+    try:
+        assert process.stdout is not None
+        write(asked)
         for line in process.stdout:
             try:
                 record = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(record, dict):
+                continue
+            if record.get("type") == "control_response":
+                response = record.get("response") or {}
+                found = response.get("response")
+                if isinstance(found, dict) and found.get("commands"):
+                    return found
+                write({"type": "user", "message": context})
             if record.get("type") == "system" and record.get("subtype") == "init":
                 return record
-        return None
+        return {}
     finally:
         timer.cancel()
         process.kill()
         process.wait()
 
 
-def claude_commands(repo: Path, argv: List[str]) -> List[Dict[str, str]]:
-    record = _probe([*argv, "--no-session-persistence"], repo)
-    if record is None:
-        return []
+def _commands(record: Dict[str, Any], repo: Path) -> List[Dict[str, Any]]:
     skills = set(record.get("skills") or [])
     files = _claude_skill_files(repo)
+    listed = record.get("commands") or [
+        {"name": name} for name in record.get("slash_commands") or []
+    ]
     found = []
-    for name in record.get("slash_commands") or []:
+    for each in listed:
+        name = each.get("name") if isinstance(each, dict) else None
         if not isinstance(name, str) or name.startswith("_") or name in HIDDEN:
             continue
         short = name.split(":")[-1]
-        description = DESCRIPTIONS.get(name, "")
+        says = str(each.get("description") or "")
+        description = DESCRIPTIONS.get(name, "") or says
         if not description and short in files:
             description = _frontmatter(files[short]).get("description", "")
+        source = str(each.get("source") or "")
+        # Its own commands come without a source; "(project)" is said there.
+        description = re.sub(r"\s*\((?:project|user|local)\)\s*\Z", "", description)
+        skill = name in skills or bool(source) or (says and short in files)
         found.append(
             {
                 "name": name,
                 "insert": f"/{name}",
-                "kind": "skill" if name in skills else "command",
-                "description": _short(description),
+                "kind": "skill" if skill else "command",
+                "description": _short(description, 700),
+                "hint": _short(
+                    str(each.get("argumentHint") or "") or HINTS.get(name, "")
+                ),
+                "aliases": [a for a in each.get("aliases") or [] if isinstance(a, str)],
+                "source": source,
             }
         )
     return found
+
+
+def _models(record: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The account's models: ``id`` is what ``--model`` takes, "" the default."""
+
+    found = []
+    for each in record.get("models") or []:
+        value = each.get("value") if isinstance(each, dict) else None
+        if not isinstance(value, str) or not value:
+            continue
+        levels = each.get("supportedEffortLevels") or []
+        found.append(
+            {
+                "id": "" if value == "default" else value,
+                "label": str(each.get("displayName") or value),
+                "description": str(each.get("description") or ""),
+                "efforts": [level for level in levels if isinstance(level, str)],
+                #: An earlier one, listed after the others.
+                "older": bool(each.get("overflow")),
+            }
+        )
+    return found
+
+
+def claude_offers(repo: Path, argv: List[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """``{"commands": [...], "models": [...]}`` of the person's Claude Code."""
+
+    record = _probe(
+        [*argv, "--input-format", "stream-json", "--no-session-persistence"], repo
+    )
+    return {"commands": _commands(record, repo), "models": _models(record)}
 
 
 def codex_skills(repo: Path) -> List[Dict[str, str]]:
@@ -219,7 +298,7 @@ def codex_skills(repo: Path) -> List[Dict[str, str]]:
 
 
 def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
-    """``{"agent", "commands": [{"name", "insert", "kind", "description"}]}``."""
+    """``{"agent", "commands", "models"}``, as the agent lists them here."""
 
     key = (agent, str(repo))
     now = time.monotonic()
@@ -227,21 +306,19 @@ def agent_commands(agent: str, repo: Path) -> Dict[str, Any]:
         hit = _cache.get(key)
         if hit and now - hit[0] < TTL_SECONDS:
             return hit[1]
+    offers: Dict[str, Any] = {"commands": [], "models": []}
     if agent == "codex":
-        commands = codex_skills(repo)
+        offers["commands"] = codex_skills(repo)
     else:
         from .agents import ClaudeCode, agent_for, work_for
 
         made = agent_for("claude-code")
         work_for(made, repo)
-        argv = (
-            made._argv(system="", schema=None, edit=True)
-            if isinstance(made, ClaudeCode)
-            else []
-        )
-        commands = claude_commands(repo, argv) if argv else []
-    answer = {"agent": agent, "commands": commands}
-    if commands:
+        if isinstance(made, ClaudeCode):
+            argv = made._argv(system="", schema=None, edit=True)
+            offers = claude_offers(repo, argv)
+    answer = {"agent": agent, **offers}
+    if offers["commands"]:
         with _cache_lock:
             _cache[key] = (now, answer)
     return answer

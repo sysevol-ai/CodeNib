@@ -427,7 +427,14 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
         coding &&
         createPortal(
           inside.map((i) => (
-            <span key={`${i.name}:${i.line}`} className="crumb-symbol" data-kind={i.kind}>
+            <span
+              key={`${i.name}:${i.line}`}
+              className="crumb-symbol"
+              data-kind={i.kind}
+              // Drawn inside the path's button, but a click here is heard by
+              // this view and never by that button.
+              onClick={() => setPalette({ open: true, mode: "outline" })}
+            >
               <span className="crumb-head">{i.head}</span> <span className="crumb-name">{i.name}</span>
             </span>
           )),

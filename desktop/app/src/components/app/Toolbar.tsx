@@ -1,4 +1,4 @@
-import { Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
 import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
@@ -86,7 +86,7 @@ export function Toolbar({
   // A file the task changed can be seen as its changes instead.
   const changed =
     beside && view.kind === "files" && changedPaths(data[repo]?.notes?.tasks?.find((t) => t.id === beside)).includes(view.file ?? "");
-  const hasContext = ["start", "page", "files", "task"].includes(view.kind);
+  const hasContext = ["start", "page", "files", "task", "review"].includes(view.kind);
   const context = useContextShown();
   const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
@@ -104,6 +104,7 @@ export function Toolbar({
             {/* Beside a conversation there is room for its name. */}
             <span>{beside ? path.split("/").pop() : path}</span>
             <span ref={trail} className="crumb-trail" />
+            <ChevronDown className="crumb-more" aria-hidden="true" />
           </button>
         ) : (
           <Crumbs parts={parts} onPick={onCrumb} />

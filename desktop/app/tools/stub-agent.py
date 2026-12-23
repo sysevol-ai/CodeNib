@@ -59,6 +59,50 @@ PLAN = {
         },
     ],
 }
+#: What it has to offer, as Claude Code answers ``initialize``.
+OFFERS = {
+    "commands": [
+        {
+            "name": "goal",
+            "description": "Set a goal and keep working until the condition is met",
+            "argumentHint": "[<condition> | clear]",
+        },
+        {
+            "name": "compact",
+            "description": "Free up context by summarizing the conversation so far",
+            "argumentHint": "<instructions>",
+        },
+        {
+            "name": "code-review",
+            "description": "Review the current diff for correctness bugs, at the "
+            "effort level given first: few findings of high confidence at low, "
+            "broader coverage at high.",
+            "argumentHint": "[low|medium|high]",
+            "aliases": ["review"],
+        },
+        {
+            "name": "release-notes",
+            "description": "Write the notes of a release (project)",
+            "argumentHint": "<version>",
+            "source": "project",
+        },
+    ],
+    "models": [
+        {
+            "value": value,
+            "displayName": name,
+            "description": says,
+            "supportedEffortLevels": efforts,
+            "overflow": older,
+        }
+        for value, name, says, efforts, older in (
+            ("default", "Default (recommended)", "Opus, for complex work", ["high"], 0),
+            ("sonnet", "Sonnet", "For everyday tasks", ["low", "high"], 0),
+            ("haiku", "Haiku", "Fastest, for quick answers", [], 0),
+            ("claude-old-1", "Old 1", "", [], 1),
+        )
+    ],
+}
 #: What each part of it changes: file, old text ("" for a new file), new text.
 PARTS = {
     "codes": (
@@ -88,13 +132,27 @@ def main() -> int:
         print("2.0.0 (stub)")
         return 0
     inbox = []
+    allowed = []
     if "--input-format" in argv:
         # A turn that listens: one record a line, until the service hangs up.
-        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+        first = json.loads(sys.stdin.readline())
+        if first["type"] == "control_request":
+            said = {"request_id": first["request_id"], "response": OFFERS}
+            print(json.dumps({"type": "control_response", "response": said}))
+            return 0
+        prompt = first["message"]["content"][0]["text"]
 
         def listen():
             for line in sys.stdin:
                 record = json.loads(line)
+                if record.get("type") == "control_response":
+                    said = record["response"]["response"]
+                    allowed.append(said["behavior"] == "allow")
+                    continue
+                if record.get("type") == "control_request" and (
+                    "message_uuid" not in record["request"]
+                ):
+                    continue
                 if record.get("type") != "control_request":
                     inbox.append(record)
                     continue
@@ -247,6 +305,18 @@ def main() -> int:
         rule = '    if code == "NAME":\n        return total * 0.9\n'.replace(
             "NAME", name
         )
+        if "--permission-prompt-tool" in argv:
+            # A mode that asks: it waits for the person.
+            edit = {"file_path": str(pricing), "old_string": "    return total"}
+            request = {
+                "subtype": "can_use_tool",
+                "tool_name": "Edit",
+                "input": {**edit, "new_string": f"{rule}    return total"},
+                "permission_suggestions": [],
+            }
+            emit({"type": "control_request", "request_id": "ask", "request": request})
+            while not allowed:
+                time.sleep(0.05)
         if rule not in body:
             pricing.write_text(
                 body.replace("    return total\n", f"{rule}    return total\n")

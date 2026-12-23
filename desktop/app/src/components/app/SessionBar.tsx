@@ -160,7 +160,7 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
               onClick={() => go({ kind: "files", repo, page: "", file: i.path, checkout: task.worktree ? checkout : undefined })}
             >
               <span className="ss-name mono">{i.name}</span>
-              <span className="ss-what">repository</span>
+              <span className="ss-what">project</span>
             </button>
           ) : (
             <Row key={i.name} name={<span className="mono">{i.name}</span>}>

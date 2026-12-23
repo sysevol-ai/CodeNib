@@ -617,7 +617,7 @@ input:is([type="radio"], [type="checkbox"]) {
   height: 100%;
   margin: 0;
   /* The column its conversation will have, so nothing moves once it is sent. */
-  padding: 18px max(24px, calc((100% - var(--beside, 0px) - 760px) / 2)) 48px;
+  padding: 18px max(24px, 100% - 860px) 48px 24px;
   overflow-y: auto;
 }
 
@@ -628,12 +628,12 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .start .nt-form .nt-box {
-  max-width: 760px;
+  max-width: 836px;
   padding: 0;
 }
 
 .start :is(.nt-crew-note, .start-opening) {
-  max-width: 760px;
+  max-width: 836px;
   margin-left: 24px;
 }
 
@@ -771,11 +771,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
   .start .wb-pick {
     padding: 0 6px;
-  }
-
-  .start .nt-form .model-pick {
-    padding: 0 14px 0 6px;
-    background-position: right 2px center;
   }
 
   .start .wb-label {
@@ -956,32 +951,6 @@ input:is([type="radio"], [type="checkbox"]) {
   outline-offset: 2px;
 }
 
-.pick-fit {
-  display: inline-grid;
-  min-width: 0;
-}
-
-.pick-fit > .model-pick {
-  grid-area: 1 / 1;
-}
-
-.pick-fit > span.model-pick {
-  visibility: hidden;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-/* Out of the flow: the WebKit of macOS still counts its widest choice. */
-.pick-fit {
-  position: relative;
-}
-
-.pick-fit > select.model-pick {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-}
-
 /* Fork from a reply: beside it, seen when the reply is pointed at. */
 .ag-steps .tp-say {
   position: relative;
@@ -989,7 +958,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-fork {
   position: absolute;
   top: 0;
-  right: -28px;
+  right: -24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1148,7 +1117,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .window-body:has(> .context-pane) > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
 .window-body:has(> .context-pane) .start > .start-in {
-  --beside: var(--side-w, 300px);
   margin-right: var(--side-w, 300px) !important;
 }
 
@@ -1400,7 +1368,6 @@ input:is([type="radio"], [type="checkbox"]) {
   --side-w: initial;
   --file-w: initial;
   --file: initial;
-  --aside: initial;
 }
 
 .file-edge {
@@ -1446,9 +1413,6 @@ input:is([type="radio"], [type="checkbox"]) {
   --file: var(--file-w, clamp(480px, 30vw, 760px));
 }
 
-.agent-panel[data-wide="side"] {
-  --aside: var(--side-w, 300px);
-}
 
 .agent-panel[data-wide] .ag-log {
   margin-right: min(var(--file), max(380px, 100% - 320px));
@@ -1462,9 +1426,6 @@ input:is([type="radio"], [type="checkbox"]) {
   --file: var(--file-w, clamp(480px, 30vw, 760px));
 }
 
-.tv-body.from-side {
-  --aside: var(--side-w, 300px);
-}
 
 .tv-body.has-file > .tv-log {
   margin-right: min(var(--file), max(380px, 100% - 320px));
@@ -1472,8 +1433,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .agent-panel[data-wide] .tp-events.tv-events,
 .tv-body.has-file .tp-events.tv-events {
-  /* Where it was, unless that would leave its lines too short. */
-  padding-left: max(24px, min((100vw - var(--left, 0px) - var(--aside, 0px) - 760px) / 2, 100% - 504px));
   padding-right: 24px;
 }
 
@@ -2005,4 +1964,176 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tp-impact > .tp-checks-again:hover {
   color: var(--ink);
+}
+
+/* ---------- what an agent runs with, and may do ---------- */
+.nt-box {
+  position: relative;
+}
+
+.nt-box > .ag-menu {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.mp-pick {
+  color: var(--muted-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.mp-pick > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.mp-pick > .wb-chev {
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+}
+
+.tv-by {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tv-by .mp-pick {
+  padding: 0 6px;
+}
+
+.tv-by .wb-chev {
+  display: none;
+}
+
+.mp-menu {
+  max-width: 340px;
+}
+
+.mp-menu .mp-item {
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mp-item .wb-check {
+  margin-top: 2px;
+}
+
+.mp-more {
+  color: var(--muted-ink);
+}
+
+.mp-words {
+  display: grid;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.mp-says {
+  color: var(--muted-ink);
+}
+
+/* The agent waits for a yes: the one thing on the page to act on. */
+.tp-ask {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.tp-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 500;
+}
+
+.tp-ask-head svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--nib);
+}
+
+.tp-ask .diff,
+.tp-ask-cmd {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+}
+
+.tp-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-asked {
+  color: var(--muted-ink);
+}
+
+/* ---------- the edges between panes ---------- */
+/* Only the one under the pointer, or in hand, shows itself. */
+:is(.side-edge, .file-edge, .agent-edge)::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--nib-line);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+:is(.side-edge, .file-edge, .agent-edge):hover::after {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+
+:is(.side-edge, .file-edge, .agent-edge)[data-dragging]::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+/* The whole path opens the list of what the file holds. */
+.path-whole {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.crumb-more {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  color: var(--muted-ink);
+}
+
+/* The review keeps the column of the conversation it is about. */
+.review-page {
+  max-width: none;
+  /* Its words begin where the conversation's do, after the mark. */
+  padding-inline: 48px max(24px, 100% - 860px);
+}
+
+:is(.tv-box, .nt-box) > .ag-menu[data-up] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.path-whole > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrow title the file's name stays whole; the symbol after it gives way. */
+.path-whole > span:first-child {
+  flex: 0 0 auto;
+  max-width: 100%;
 }

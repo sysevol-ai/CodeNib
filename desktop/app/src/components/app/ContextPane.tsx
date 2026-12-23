@@ -53,8 +53,12 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
                 <button
                   type="button"
                   className={cn("tv-file", file === path && "is-on")}
-                  onClick={() => go({ kind: "files", repo, page: "", file: path, checkout })}
-                  title={`Open ${path}`}
+                  onClick={() =>
+                    view.kind === "review"
+                      ? document.querySelector(`.rv-file[aria-label="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" })
+                      : go({ kind: "files", repo, page: "", file: path, checkout })
+                  }
+                  title={view.kind === "review" ? `Show ${path}` : `Open ${path}`}
                 >
                   <span className="mono tv-path">{path}</span>
                   <span className="tv-count">
@@ -68,7 +72,7 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
       )}
       <section className="tv-files tv-tree">
         <h3>Docs and files</h3>
-        <RepoContents repo={entry} />
+        <RepoContents repo={entry} checkouts={view.kind !== "review"} />
       </section>
     </aside>
     </>

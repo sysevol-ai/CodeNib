@@ -25,6 +25,10 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   of a message the agent heard while it worked;
 - ``wait``: the connection to the model dropped or was refused, and the agent
   is trying again (``text`` says so);
+- ``ask``: it waits for the person to allow a tool (``text``): the
+  ``command``, or the ``path`` and the ``diff``; ``call`` names the request;
+- ``asked``: how the ``ask`` with the same ``call`` ended (``text``:
+  ``allowed``, ``always``, ``denied`` or ``withdrawn``);
 - ``given``: what CodeNib sent the agent along with the request (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
@@ -63,6 +67,8 @@ EVENT_KINDS = (
     "given",
     "wait",
     "out",
+    "ask",
+    "asked",
 )
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000

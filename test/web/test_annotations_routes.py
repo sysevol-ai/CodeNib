@@ -212,6 +212,32 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     assert again.status_code == 409
 
 
+def test_a_tasks_settings_and_what_it_asks(client: TestClient, repo: Path) -> None:
+    change = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    started = client.post("/api/repos/calc/tasks", json={"annotations": [change["id"]]})
+    task = f"/api/repos/calc/tasks/{_wait(client, started.json()['id'])['id']}"
+    chosen = {"model": "haiku", "effort": "high", "mode": "manual"}
+    changed = client.post(f"{task}/settings", json=chosen)
+    assert changed.status_code == 200, changed.text
+    now = client.get(task).json()
+    assert {key: now[key] for key in chosen} == chosen
+    # What is left out stays.
+    client.post(f"{task}/settings", json={"mode": "auto"})
+    assert client.get(task).json()["model"] == "haiku"
+    assert (
+        client.post(f"{task}/settings", json={"effort": "endless"}).status_code == 422
+    )
+    assert client.post(f"{task}/settings", json={"mode": "yolo"}).status_code == 422
+    none = "/api/repos/calc/tasks/none"
+    assert client.post(f"{none}/settings", json={"model": ""}).status_code == 404
+    # A turn that has ended waits for nothing.
+    late = client.post(f"{task}/answer", json={"id": "ask", "allow": True})
+    assert late.status_code == 409
+
+
 def test_drafts_can_be_edited_and_deleted(client: TestClient, repo: Path) -> None:
     draft = client.post(
         "/api/repos/calc/annotations",

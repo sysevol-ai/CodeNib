@@ -134,9 +134,17 @@ PLAN_FIRST = (
 )
 
 
-def task_permission_mode() -> str:
+#: How a change's agent may act, as the person chose: "" leaves it to
+#: ``task_permission_mode``, and ``plan`` only reads until told to go ahead.
+#: The two that ask do so in the conversation.
+ASKS = {"manual": "default", "acceptEdits": "acceptEdits"}
+MODES = ("", "plan", *ASKS, "auto", "bypassPermissions")
+
+
+def task_permission_mode(chosen: str = "") -> str:
     explicit = os.environ.get("CODENIB_TASK_PERMISSION_MODE", "").strip()
-    return explicit or ("auto" if task_shell() else "acceptEdits")
+    chosen = ASKS.get(chosen, chosen)
+    return chosen or explicit or ("auto" if task_shell() else "acceptEdits")
 
 
 #: Claude Code events that carry the parallel-agent board (``codenib work``).
@@ -274,7 +282,9 @@ def _end(process: "subprocess.Popen[str]") -> None:
 
 #: A question; a change may take much longer: it plans, edits and runs tests.
 DEFAULT_TIMEOUT_SECONDS = 900.0
-CHANGE_TIMEOUT_SECONDS = 3600.0
+#: A change is stopped by the person, not by a clock: with ``/goal`` it may
+#: work for hours. This only ends one that nobody looks after any more.
+CHANGE_TIMEOUT_SECONDS = 12 * 3600.0
 #: What the agent's own test runs must not leave in the worktree, where the
 #: change is committed from.
 _QUIET_ENV = {"PYTHONDONTWRITEBYTECODE": "1", "PYTEST_ADDOPTS": "-p no:cacheprovider"}
@@ -822,6 +832,10 @@ class _ProcessAgent:
         argv = self._argv(system=system, schema=schema, edit=edit)
         if self.session_flags:
             argv += flags
+        if talk is not None and getattr(self, "mode", "") in ASKS:
+            # What needs a yes is asked on stdout and answered on stdin.
+            at = argv.index("--permission-prompts")
+            argv[at : at + 2] = ["--permission-prompt-tool", "stdio"]
         if talk is not None:
             argv += ["--input-format", "stream-json", "--replay-user-messages"]
         env = agent_env(cwd)
@@ -919,10 +933,13 @@ class ClaudeCode(_ProcessAgent):
         model: Optional[str] = None,
         effort: Optional[str] = None,
         plan: bool = False,
+        mode: str = "",
         max_budget_usd: Optional[float] = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         change_timeout: float = CHANGE_TIMEOUT_SECONDS,
     ):
+        #: One of ``MODES``; what it may do without asking.
+        self.mode = "" if mode == "plan" else mode
         self.executable = executable
         self.model = model
         self.effort = effort
@@ -952,11 +969,13 @@ class ClaudeCode(_ProcessAgent):
         return tools + OWN_TOOLS if self.trusted else tools
 
     def _talks(self, prompt: str, edit: bool, session: Optional[str]) -> bool:
-        # A change on the person's own machine. A turn that only plans, and a
-        # slash command, are answered before anything else is said.
-        from .commands import is_command
+        # A change on the person's own machine. A turn that only plans, and most
+        # slash commands, are answered before anything else is said.
+        from .commands import is_command, works
 
-        return edit and session is not None and not self.plan and not is_command(prompt)
+        if not edit or session is None or self.plan:
+            return False
+        return works(prompt) or not is_command(prompt)
 
     def _argv(
         self, *, system: str, schema: Optional[Dict[str, Any]], edit: bool
@@ -990,7 +1009,7 @@ class ClaudeCode(_ProcessAgent):
             system,
         ]
         if edit:
-            argv += ["--permission-mode", task_permission_mode()]
+            argv += ["--permission-mode", task_permission_mode(self.mode)]
             if self.keep_out:
                 argv += ["--disallowedTools", f"Edit(/{self.keep_out}/**)"]
             settings = work_hooks_settings()
@@ -1362,11 +1381,16 @@ EFFORTS: Dict[str, Tuple[str, ...]] = {
 
 
 def agent_for(
-    name: str = "claude-code", model: str = "", effort: str = "", plan: bool = False
+    name: str = "claude-code",
+    model: str = "",
+    effort: str = "",
+    plan: bool = False,
+    mode: str = "",
 ) -> Agent:
     """The agent a task runs with; ``model`` and ``effort`` (chosen for the
     task) win over the service's ``CODENIB_TASK_MODEL`` setting. With
-    ``plan``, it only plans: it reads, and changes nothing."""
+    ``plan``, it only plans: it reads, and changes nothing. ``mode``: what
+    else it may do without asking (``MODES``)."""
 
     command = os.environ.get("CODENIB_TASK_AGENT_COMMAND", "").strip()
     if command:
@@ -1377,6 +1401,8 @@ def agent_for(
         )
     if model and not MODEL_NAME.match(model):
         raise ValueError(f"not a model name: {model!r}")
+    if mode not in MODES or (name != "claude-code" and mode not in ("", "plan")):
+        raise ValueError(f"{name} has no mode {mode!r}")
     if effort and effort not in EFFORTS.get(name, ()):
         raise ValueError(f"{name} takes no effort {effort!r}")
     question_timeout, change_timeout = _timeouts()
@@ -1397,6 +1423,7 @@ def agent_for(
         model=model or None,
         effort=effort or None,
         plan=plan,
+        mode=mode,
         max_budget_usd=float(budget) if budget else None,
         timeout=question_timeout,
         change_timeout=change_timeout,

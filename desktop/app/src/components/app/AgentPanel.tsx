@@ -18,14 +18,16 @@ import {
 import { useContextPane } from "@/lib/panes";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
-import { ModelPick } from "./ModelPick";
+import { useAnswer } from "./AskCard";
+import { AgentPick } from "./WhereBar";
+import { ModelPick, useNextSettings, useTaskSettings } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
 import { SidebarToggle } from "./Toolbar";
 import { SessionBar } from "./SessionBar";
 import { TaskSwitch, taskEnv } from "./TaskList";
 import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
 import { Composer } from "./Composer";
-import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
+import { NoteThread, threadsOf, useAnnotate } from "./WikiView";
 
 const WIDTH = "codenib.agent-width";
 const MIN = 300;
@@ -53,10 +55,12 @@ function Edge({ width, setWidth }: { width: number; setWidth: (w: number) => voi
         e.currentTarget.setPointerCapture(e.pointerId);
         from.current = { x: e.clientX, width };
         document.documentElement.classList.add("is-resizing");
+        e.currentTarget.dataset.dragging = "yes";
       }}
       onPointerMove={(e) => from.current && setWidth(Math.max(MIN, from.current.width + e.clientX - from.current.x))}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
         from.current = null;
+        e.currentTarget.removeAttribute("data-dragging");
         document.documentElement.classList.remove("is-resizing");
         localStorage.setItem(WIDTH, String(width));
       }}
@@ -73,7 +77,7 @@ export function AgentPanel({ repo, wide = false }: {
   /** As the task's own page, under the file opened from it. */
   wide?: boolean;
 }) {
-  const { data, repos, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
+  const { data, repos, call, go, refreshNotes, refreshCheckouts, taskAgent, checkouts } = useStore();
   const { screen: shown, picked: chosen, seed, talks } = useAgent();
   const [width, setWidth] = useWidth();
   const d = data[repo];
@@ -106,6 +110,8 @@ export function AgentPanel({ repo, wide = false }: {
   useEffect(() => {
     if (talk) keepDraft(talk, { text });
   }, [talk, text]);
+  const onAnswer = useAnswer(repo, task);
+  const settings = useTaskSettings(repo, task, useNextSettings(taskAgent));
   const [busy, setBusy] = useState(false);
   const [options, setOptions] = useState(false);
   /** Sent, and not among the agent's steps yet. */
@@ -238,7 +244,6 @@ export function AgentPanel({ repo, wide = false }: {
     : [];
   const ready = !!notes;
   const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
-  const problem = agentProblem(agents, taskAgent);
 
   // The conversation is a page: what comes next is written on its last line.
   const last = (
@@ -262,6 +267,7 @@ export function AgentPanel({ repo, wide = false }: {
       <Composer
         className="tv-box"
         repo={repo}
+        settings={settings}
         agent={(task?.agent as WriterId | undefined) ?? taskAgent}
         text={text}
         setText={setText}
@@ -304,26 +310,14 @@ export function AgentPanel({ repo, wide = false }: {
           options &&
           !task && (
             <div className="ag-row">
-              <ModelPick agent={taskAgent} change />
+              <ModelPick repo={repo} agent={taskAgent} change />
             </div>
           )
         }
         foot={
           !task && (
             <>
-              <select
-                className="model-pick"
-                aria-label="Agent"
-                title={problem ?? "The agent that works on this Mac"}
-                value={taskAgent}
-                onChange={(e) => setTaskAgent(e.target.value as WriterId)}
-              >
-                {(["claude-code", "codex"] as WriterId[]).map((id) => (
-                  <option key={id} value={id}>
-                    {agentName(id)}
-                  </option>
-                ))}
-              </select>
+              <AgentPick />
               <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
                 <SlidersHorizontal />
               </IconButton>
@@ -345,7 +339,7 @@ export function AgentPanel({ repo, wide = false }: {
       <header className="ag-head" data-tauri-drag-region>
         <SidebarToggle />
         <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
-        <IconButton label="New task" onClick={() => (talkTo(repo, null), box.current?.focus())}>
+        <IconButton label="New task" onClick={() => (talkTo(repo, null), go({ kind: "start", repo }))}>
           <Plus />
         </IconButton>
         <IconButton label="Hide the task" keys={"⌥⌘\\"} onClick={closeAgent}>
@@ -365,6 +359,8 @@ export function AgentPanel({ repo, wide = false }: {
             since={task.started}
             reading={reading}
             findFile={findFile}
+            agent={task.agent}
+            onAnswer={onAnswer}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
             tail={

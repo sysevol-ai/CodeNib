@@ -463,7 +463,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const infos = await backend.api<RepoInfo[]>(path, "GET", "/api/repos");
         const info = infos[0];
-        if (!info) throw new Error("CodeNib found no repository in this folder");
+        if (!info) throw new Error("CodeNib found no project in this folder");
         const base = `/api/repos/${encodeURIComponent(info.id)}`;
         void backend
           .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
@@ -911,7 +911,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await Promise.all(there.map((r) => restart(r.path).catch(() => undefined)));
       toast.success(`CodeNib on ${alias} is up to date`, {
         description: there.length
-          ? `${there.length === 1 ? "Its repository" : `Its ${there.length} repositories`} started again on it.`
+          ? `${there.length === 1 ? "Its project" : `Its ${there.length} projects`} started again on it.`
           : undefined,
       });
       return null;

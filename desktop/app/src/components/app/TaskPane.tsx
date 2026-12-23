@@ -86,6 +86,8 @@ import { Impact, type Reached } from "./Impact";
 import { SessionBar } from "./SessionBar";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { modelLabel } from "@/lib/taskModel";
+import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
+import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
@@ -107,6 +109,8 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   you: <UserRound />,
   wait: <WifiOff />,
   out: <TerminalSquare />,
+  ask: <MessageSquare />,
+  asked: <MessageSquare />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -120,6 +124,8 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   you: "You",
   wait: "Waiting",
   out: "Printed",
+  ask: "Asked",
+  asked: "Answered",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
@@ -341,7 +347,7 @@ function groupSteps(events: TaskEvent[]): StepItem[] {
   const items: StepItem[] = [];
   for (const e of events) {
     const last = items[items.length - 1];
-    if (e.kind === "out") continue; // shown with the step it belongs to
+    if (e.kind === "out" || e.kind === "asked") continue; // shown with the step it belongs to
     if (TOOL_KINDS.has(e.kind)) {
       if (last && "tools" in last) last.tools.push(e);
       else items.push({ tools: [e] });
@@ -682,6 +688,8 @@ export function StepList({
   onForkAt,
   tail,
   taskId = "",
+  agent,
+  onAnswer,
 }: {
   events: TaskEvent[];
   /** What the agent is in the middle of saying. */
@@ -709,6 +717,9 @@ export function StepList({
   tail?: React.ReactNode;
   /** The task shown, for a page opened at one of its steps. */
   taskId?: string;
+  agent?: string;
+  /** Tells a waiting agent whether it may. */
+  onAnswer?: Answer;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
@@ -818,6 +829,8 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
+  const answers = useMemo(() => answersOf(events), [events]);
+  const asks = running && events.some((e) => e.kind === "ask" && !answers.has(e.call ?? ""));
   const lastStep = events[events.length - 1];
   const busyStep = !!lastStep?.call && lastStep.kind !== "out";
   // What was sent along with the request is not yet a step of the agent's.
@@ -852,6 +865,22 @@ export function StepList({
             live={running && i === items.length - 1}
             onPage={onPage}
           />
+        ) : item.one.kind === "ask" ? (
+          <AskCard
+            key={item.one.seq}
+            e={item.one}
+            agent={agent}
+            answer={running ? onAnswer : undefined}
+            said={answers.get(item.one.call ?? "")}
+          >
+            {item.one.diff ? (
+              hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
+            ) : item.one.command ? (
+              <pre className="tp-output tp-ask-cmd">
+                <Command text={item.one.command} />
+              </pre>
+            ) : null}
+          </AskCard>
         ) : item.one.kind === "wait" ? (
           <StepWait
             key={item.one.seq}
@@ -890,7 +919,7 @@ export function StepList({
           )}
         </li>
       )}
-      {running && started && !saying && !busyStep && events[events.length - 1].kind !== "wait" && (
+      {running && started && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
         <li className="tp-thinking">Working</li>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
@@ -1076,12 +1105,14 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
       <StatusMark status={need} />
       <span className="tl-title">{taskTitle(task, annotations)}</span>
       <span className="tl-sub">
-        {running
+        {running && need !== "needs"
           ? task.progress || `${agentName(task.agent)} is working`
           : need === "needs"
             ? isAnswer(task, annotations)
               ? `New answer from ${agentName(task.agent)}`
-              : "Waiting for your review"
+              : running
+                ? `${agentName(task.agent)} asks for your OK`
+                : "Waiting for your review"
             : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
         {running && (
           <>
@@ -1262,6 +1293,9 @@ export function TaskView({
     return () => window.removeEventListener("codenib:focus-box", focus);
   }, []);
 
+  const onAnswer = useAnswer(repo, task);
+  const settings = useTaskSettings(repo, task, useNextSettings((task?.agent ?? "claude-code") as WriterId));
+
   // An older CodeNib left tests unrun for want of an environment it now makes
   // itself: they run once, instead of saying so still.
   const unrun =
@@ -1282,7 +1316,7 @@ export function TaskView({
   const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
   const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
   const pageTitle =
-    place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The repository";
+    place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The project";
   const placeLabel =
     place.kind === "file"
       ? `${place.file}${place.line ? `:${place.line}` : ""}${place.at ? ` in ${placeName(place.at)}` : ""}`
@@ -1521,7 +1555,9 @@ export function TaskView({
       <header className="tv-head">
         <StatusMark status={need} />
         <span className="tp-sub">
-          {running
+          {task.asking?.length && running
+            ? `${agentName(task.agent)} asks for your OK`
+            : running
             ? workingOn(task)
             : task.error === STOPPED
               ? "Stopped"
@@ -1562,8 +1598,8 @@ export function TaskView({
           </span>
         )}
         <span className="tv-by">
-          {agentName(task.agent)}
-          {modelLabel(task.model, task.effort) ? ` · ${modelLabel(task.model, task.effort)}` : ""}
+          <span className="tv-by-agent">{agentName(task.agent)}</span>
+          <SettingPicks repo={repo} settings={settings} plain />
         </span>
         {where && (
           <span className="tv-where-runs">
@@ -1621,6 +1657,8 @@ export function TaskView({
             waiting={`${agentName(task.agent)} is reading the request`}
             reading={reading}
             findFile={findFile}
+            agent={task.agent}
+            onAnswer={onAnswer}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             turns={task.turns}
             onForkAt={
@@ -1667,6 +1705,7 @@ export function TaskView({
                 <Composer
                   className="tv-box"
                   repo={repo}
+                  settings={settings}
                   agent={(task.agent as WriterId | undefined) ?? "claude-code"}
                   text={text}
                   setText={setText}

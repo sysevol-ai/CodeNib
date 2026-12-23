@@ -17,7 +17,7 @@ type Call = <T>(repo: string, method: string, path: string, body?: unknown) => P
 export async function followUp(call: Call, d: RepoData | undefined, repo: string, task: Task, text: string): Promise<string> {
   const annotations = d?.notes?.annotations ?? [];
   const messages = repoPath(d, `/tasks/${task.id}/messages`);
-  if (!messages) throw new Error("This repository is not open yet");
+  if (!messages) throw new Error("This project is not open yet");
   if (takesMessages(task, annotations)) {
     await call(repo, "POST", messages, { text });
     return task.id;

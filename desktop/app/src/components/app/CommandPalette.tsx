@@ -265,7 +265,7 @@ export function CommandPalette() {
     },
     {
       id: "add",
-      title: "Add a repository…",
+      title: "Add a project…",
       words: "folder open github clone host ssh",
       icon: <Plus />,
       keys: ["⌘", "O"],
@@ -284,7 +284,7 @@ export function CommandPalette() {
       .map((r) => ({
         id: `repo:${r.path}`,
         title: `Open ${r.name}`,
-        words: `repository ${r.path}`,
+        words: `project ${r.path}`,
         icon: <FolderGit2 />,
         run: () => {
           open(r.path);

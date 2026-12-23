@@ -4,6 +4,7 @@ import type { WriterId } from "@/lib/backend";
 import type { Waiting } from "@/lib/followUp";
 import { cn } from "@/lib/utils";
 import { useComposerMenu } from "./ComposerMenu";
+import type { Settings } from "./ModelPick";
 import { PATH_TYPE } from "./RepoFiles";
 
 const TALLEST = 220;
@@ -35,6 +36,7 @@ export function Composer({
   options,
   foot,
   width,
+  settings,
   className,
 }: {
   repo: string;
@@ -66,11 +68,13 @@ export function Composer({
   /** Settings unfolded between the words and the last row. */
   options?: ReactNode;
   foot?: ReactNode;
+  /** What `/model`, `/effort` and `/mode` change. */
+  settings?: Settings;
   /** The box's width when that can change, to fit its height again. */
   width?: number;
   className?: string;
 }) {
-  const menu = useComposerMenu({ repo, agent, text, setText, box });
+  const menu = useComposerMenu({ repo, agent, text, setText, box, settings });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;

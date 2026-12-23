@@ -783,15 +783,6 @@ body {
   letter-spacing: 0.12em;
 }
 
-.acct-radio {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
 .acct-foot {
   display: flex;
   justify-content: flex-end;
@@ -3608,8 +3599,8 @@ code.md-file:hover {
 }
 
 .tv-log > :not(.tv-events, .tv-quote-offer) {
-  width: min(760px, 100% - 48px);
-  margin-inline: auto;
+  width: min(836px, 100% - 48px);
+  margin-inline: 24px auto;
 }
 
 .tv-log > .tv-box {
@@ -3932,49 +3923,6 @@ code.md-file:hover {
   min-height: 120px;
   font-size: 14px;
   line-height: 21px;
-}
-
-.nt-mentions {
-  margin: 4px 0 0;
-  max-height: 232px;
-  overflow: auto;
-  padding: 4px;
-  list-style: none;
-  background: var(--popover);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.nt-mention {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink);
-  text-align: left;
-  background: transparent;
-  cursor: pointer;
-}
-
-.nt-mention.is-on {
-  background: var(--nib-soft);
-}
-
-.nt-mention-name {
-  font-family: var(--font-mono);
-}
-
-.nt-mention-dir {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted-ink);
-  font-size: 13px;
 }
 
 .btn-keys {
@@ -5073,23 +5021,6 @@ mark.match {
   align-items: center;
 }
 
-.model-pick {
-  height: 24px;
-  margin-left: 6px;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: 13px;
-}
-
-.model-pick:hover {
-  color: var(--ink);
-  border-color: var(--muted-ink);
-}
-
 /* A diff line's number that comments on the line: a quiet button that shows
    itself on hover. */
 .diff-n-pick {
@@ -5143,11 +5074,6 @@ mark.match {
 }
 
 /* A command's argument hint, after its name in the / list. */
-.nt-command-hint {
-  color: var(--muted-ink);
-  font-weight: 400;
-}
-
 /* Commands run with ! in a task's reply box. */
 .tv-runs {
   display: grid;
