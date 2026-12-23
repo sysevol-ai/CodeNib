@@ -52,8 +52,14 @@ thread. Files are cloned instead (APFS, XFS, Btrfs), one copy until one changes.
 | Each new thread of CodeNib itself | 164 MB | 18.5 MB |
 | Three threads that each install the same packages | 1286 MB | 630 MB |
 
-ext4 has no clones, so nothing is saved there. A finished change gives its
-worktree back; one that waits for review keeps it.
+| Each thread idle for a week | 18.5 MB | 0.15 MB |
+
+ext4 has no clones, so only the last row helps there. A finished change gives
+its worktree back. One that waits for review keeps it while it is in use; after
+seven idle days the folder is put away and made again when the thread is opened
+or goes on (1.9 s for CodeNib itself). A folder with an edit, or an ignored file
+found nowhere else, stays. What was installed or built only there is not kept,
+and the agent is told.
 
 ## Not done
 
@@ -61,4 +67,4 @@ worktree back; one that waits for review keeps it.
   scripted model behind it. A run with its own model is still to do.
 - The two-machine run used two services on one computer, with real Claude Code.
   Opening a clone on an SSH host from the fork box has not been clicked through.
-- Disk use on APFS is not measured. Worktrees left alone for long are not parked.
+- Disk use on APFS is not measured.

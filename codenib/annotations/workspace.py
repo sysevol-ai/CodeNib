@@ -130,14 +130,20 @@ def snapshot_in(repo: Path, tip: str, not_in: str) -> str:
     return found.strip()
 
 
-def show_edits(checkout: Path, worktree: Path, base: str) -> None:
-    """Leave the edits recorded in the snapshot ``base`` uncommitted in the
-    worktree, staged where they are staged in the checkout."""
+def start_at(worktree: Path, base: str) -> None:
+    """Note in the worktree which snapshot its change starts from."""
 
     from ..work.git import START
 
     folder = Path(_git(worktree, "rev-parse", "--absolute-git-dir").strip())
     (folder / START).write_text(base, encoding="utf-8")
+
+
+def show_edits(checkout: Path, worktree: Path, base: str) -> None:
+    """Leave the edits recorded in the snapshot ``base`` uncommitted in the
+    worktree, staged where they are staged in the checkout."""
+
+    start_at(worktree, base)
     _git(worktree, "read-tree", "-u", "--reset", base)
     try:
         staged = _git(checkout, "write-tree").strip()

@@ -200,6 +200,10 @@ Finish a change from its task or its review:
   tree, as before.
 - **Discard** removes the worktree.
 
+A worktree left alone for seven days is put away to free its disk space and made
+again when you open the task. One with an edit, or an ignored file that is
+nowhere else, stays. Packages installed only there have to be installed again.
+
 Questions still run read-only in the Wiki source; they need no worktree.
 
 ## Several agents on one goal

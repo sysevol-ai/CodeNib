@@ -1380,7 +1380,18 @@ export function TaskView({
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   // Its worktree is made after it starts: the list of checkouts learns of it
   // here, so its files open to edit from the first one it names.
-  const unlisted = !checkout && !!task?.worktree;
+  const parked = !!task?.parked && !!task.worktree;
+  useEffect(() => {
+    // Put away while it was idle: opening it makes its folder again.
+    if (!parked || !base) return;
+    void call<Task>(repo, "POST", `${base}/wake`)
+      .then(async () => {
+        await refreshNotes(repo);
+        await refreshCheckouts(repo);
+      })
+      .catch((e) => toast.error(`Could not make this thread's worktree again: ${message(e)}`));
+  }, [parked, base, repo, call, refreshNotes, refreshCheckouts]);
+  const unlisted = !checkout && !!task?.worktree && !parked;
   useEffect(() => {
     if (unlisted) void refreshCheckouts(repo);
   }, [unlisted, refreshCheckouts, repo]);

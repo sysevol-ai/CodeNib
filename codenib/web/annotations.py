@@ -67,6 +67,7 @@ from ..annotations.edits import (
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
 from ..annotations.model import HUMAN_KINDS
+from ..annotations.parking import park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.reach import reach
 from ..annotations.runner import (
@@ -800,6 +801,10 @@ def _after_turn(space: Space, task_id: str) -> None:
         share_space(repo, task_id)
     except Exception:  # noqa: BLE001 - it only takes more room
         log.exception("could not share the files of task %s", task_id)
+    try:
+        park_idle(repo)
+    except Exception:  # noqa: BLE001 - as above
+        log.exception("could not put idle threads away")
 
 
 def _start(
@@ -1793,6 +1798,19 @@ async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"stopped": stopped}
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/wake")
+async def wake_task(repo_id: str, task_id: str, request: Request) -> dict:
+    """Make the worktree of a thread that was idle for long again."""
+
+    space = await _space(request, repo_id)
+    try:
+        task = await asyncio.to_thread(wake, space.repo, task_id, space.state)
+    except AnnotationError as exc:
+        status = 404 if str(exc).startswith("no task") else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    return task.to_json()
 
 
 @router.delete("/api/repos/{repo_id}/tasks/{task_id}/worktree")

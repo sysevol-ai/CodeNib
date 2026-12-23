@@ -185,6 +185,8 @@ export interface Task {
   };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
+  /** Set while that worktree is put away because the thread was idle. */
+  parked?: string;
   branch?: string;
   base?: string;
   /** The agent session the task continues in. */

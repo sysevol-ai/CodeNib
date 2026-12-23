@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
+from codenib.annotations import AnnotationError, AnnotationStore, TaskStore, parking
 from codenib.annotations.agents import ClaudeCode, Codex
 from codenib.annotations.events import (
     EVENTS_FILE,
@@ -1105,3 +1105,96 @@ def test_a_command_leaves_out_going_to_where_it_is(tmp_path):
     assert said('cd "%s" && ls %s/src' % (work, work)) == "ls src"
     assert said(f"cd {other}; git log") == f"cd {other}; git log"
     assert said(f"cd {work}") == f"cd {work}"
+
+
+# --- Idle threads ------------------------------------------------------------
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def _ignoring(repo: Path) -> None:
+    (repo / ".gitignore").write_text(".codenib/\n.env\nnode_modules/\nbuild/\n*.bin\n")
+    git(repo, "add", ".gitignore")
+    git(repo, "commit", "-qm", "ignore")
+    (repo / ".env").write_text("KEY=1\n")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "left.js").write_text("1\n")
+
+
+def test_an_idle_thread_gives_its_folder_back_and_goes_on(
+    git_repo: Path, claude
+) -> None:
+    _ignoring(git_repo)
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    (worktree / "build").mkdir()
+    (worktree / "build" / "out.o").write_text("made")
+    tip = git(worktree, "rev-parse", "HEAD")
+    patch = task_patch(git_repo, done.id)
+
+    assert parking.park_idle(git_repo) == []  # it was just at work
+    TaskStore(git_repo).update(done.id, finished="2026-01-01T00:00:00Z")
+    assert parking.park_idle(git_repo) == [done.id]
+    parked = TaskStore(git_repo).get(done.id)
+    assert parked.parked and parked.status == "needs_review"
+    assert not worktree.exists() and not list(worktree.parent.glob(".parked-*"))
+    assert task_patch(git_repo, done.id) == patch
+
+    start_follow_up(git_repo, done.id, "Also note that it was checked.")
+    again = follow_up(git_repo, done.id, "Also note.", agent=claude)
+
+    assert again.status == "needs_review", again.error
+    assert again.worktree == str(worktree) and not again.parked
+    call = claude.calls()[-1]
+    assert call["cwd"] == str(worktree) and "`build`" in call["prompt"]
+    assert "node_modules" not in call["prompt"].split("\n\n")[0]
+    assert (worktree / ".env").read_text() == "KEY=1\n"
+    assert (worktree / "node_modules" / "left.js").is_file()
+    after = task_patch(git_repo, done.id)
+    assert "+    return a + b" in after and "+# checked" in after
+    # Still one commit on the base, as if the folder had never gone.
+    assert git(worktree, "rev-parse", "HEAD~1") == done.base != tip
+    assert parking.park_idle(git_repo) == []
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("calc.py", "edited by hand"),
+        ("new.txt", "not added"),
+        ("data.bin", "ignored, and nowhere else"),
+        (".env", "KEY=another"),
+    ],
+)
+def test_a_folder_with_something_of_its_own_stays(
+    git_repo: Path, claude, name: str, text: str
+) -> None:
+    _ignoring(git_repo)
+    done, _ = _change(git_repo, claude)
+    (Path(done.worktree) / name).write_text(text)
+
+    assert not parking.park(git_repo, done.id)
+    assert (Path(done.worktree) / name).read_text() == text
+
+
+def test_a_running_thread_is_not_put_away(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    TaskStore(git_repo).update(done.id, status="running")
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_parked_change_on_open_edits_keeps_its_start(git_repo: Path, claude) -> None:
+    (git_repo / "notes.txt").write_text("not committed\n")
+    done, _ = _change(git_repo, claude)
+    assert parking.park(git_repo, done.id)
+
+    woken = parking.wake(git_repo, done.id)
+
+    assert woken.base == done.base and (Path(done.worktree) / "notes.txt").is_file()
+    assert git(Path(done.worktree), "status", "--porcelain") == ""
+    assert parking.wake(git_repo, done.id) == woken

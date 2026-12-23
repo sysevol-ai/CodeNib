@@ -577,6 +577,14 @@ def own_worktree(repo: Path, task: Task) -> Optional[Path]:
     return None
 
 
+def _awake(repo: Path, task: Task, state: Optional[Path]) -> Task:
+    """The task with its worktree on disk again, if it was parked."""
+
+    from . import parking
+
+    return parking.wake(repo, task.id, state) if task.parked else task
+
+
 def _branch_exists(repo: Path, branch: str) -> bool:
     found = _git_run(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")
     return found.returncode == 0
@@ -1253,6 +1261,15 @@ def _follow(checkout: Path, worktree: Path) -> None:
         _git(worktree, "branch", "-q", f"--set-upstream-to={upstream}", check=False)
 
 
+def _checked_out(worktree: Path) -> None:
+    """Run the hook a project may set up its worktrees in. Git runs it for a
+    new one, but not with ``--no-checkout``."""
+
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    told = ("post-checkout", "--", "0" * len(head), head, "1")
+    _git_run(worktree, "hook", "run", "--ignore-missing", *told)
+
+
 def _make_workspace(
     repo: Path,
     worktree: Path,
@@ -1297,11 +1314,7 @@ def _make_workspace(
         )
         if clones:
             sharing.lay_out([*near, edits_of or repo], worktree)
-            # A project may set up its worktrees in this hook, which git runs
-            # for a new one, but not with ``--no-checkout``.
-            head = _git(worktree, "rev-parse", "HEAD").strip()
-            told = ("post-checkout", "--", "0" * len(head), head, "1")
-            _git_run(worktree, "hook", "run", "--ignore-missing", *told)
+            _checked_out(worktree)
         _follow(edits_of or repo, worktree)
     if parent and edits_of:
         workspace.show_edits(edits_of, worktree, base)
@@ -2115,6 +2128,7 @@ def start_follow_up(
             raise AnnotationError("only a change task takes follow-up messages")
         if task.status in ("queued", "running"):
             raise AnnotationError("the agent is still working on this task")
+        task = _awake(repo, task, state)
         worktree = own_worktree(repo, task)
         if worktree is None and _reopens(store, task):
             task = _reopen(repo, store, tasks, task)
@@ -2245,7 +2259,7 @@ def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
     was fixed; the result replaces the one on the task."""
 
     tasks = TaskStore(repo, state)
-    task = tasks.get(task_id)
+    task = _awake(repo, tasks.get(task_id), state)
     worktree = own_worktree(repo, task)
     if worktree is None or not worktree.is_dir():
         raise AnnotationError("this change no longer has a worktree")
@@ -2331,6 +2345,8 @@ def follow_up(
     carries the plan out, in the same session; without it, no message is.
     """
 
+    from . import parking
+
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     task = tasks.get(task_id)
     run_dir = tasks.run_dir(task.id)
@@ -2373,7 +2389,7 @@ def follow_up(
         news = letters.prompt_of(mail)
         more = f"\n\n{given.text}" if given.text else ""
         hint = test_hint(worktree, repo, run_dir)
-        intro = lead_note(repo, task)
+        intro = parking.lost_note(worktree, run_dir) + lead_note(repo, task)
         bare = bool(getattr(agent, "trusted", False))
 
         session = task.session
@@ -3115,6 +3131,8 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         into = own_worktree(repo, parent)
         if parent.status in ("queued", "running"):
             raise FinishConflict("The change it was forked from is still running")
+        if parent.status == "needs_review":
+            parent = _awake(repo, parent, state)
         if parent.status != "needs_review" or into is None or not into.is_dir():
             raise FinishConflict(
                 "The change it was forked from is finished or its worktree is "

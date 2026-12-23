@@ -68,6 +68,11 @@ class Task:
     progress: str = ""
     #: A local change's own worktree (absolute path); "" when it has none.
     worktree: str = ""
+    #: When its idle worktree was taken away, to be made again at the same path
+    #: (see ``parking``); "" while the folder is there.
+    parked: str = ""
+    #: When it was last made again.
+    opened: str = ""
     #: The worktree's branch, ``codenib/task-<id>``; "" once deleted.
     branch: str = ""
     #: The commit the change started from.
