@@ -16,6 +16,7 @@ import {
   GitFork,
   GitMerge,
   GitPullRequest,
+  Image as ImageIcon,
   MessageSquare,
   Paperclip,
   PencilLine,
@@ -83,7 +84,10 @@ import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
 import { Impact, type Reached } from "./Impact";
-import { SessionBar } from "./SessionBar";
+import { GoalPart } from "./GoalPart";
+import { Picture, SentPictures, TalkPlace } from "./Pictures";
+import { SessionBar, useSession } from "./SessionBar";
+import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { modelLabel } from "@/lib/taskModel";
 import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
@@ -111,6 +115,7 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   out: <TerminalSquare />,
   ask: <MessageSquare />,
   asked: <MessageSquare />,
+  image: <ImageIcon />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -126,6 +131,7 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   out: "Printed",
   ask: "Asked",
   asked: "Answered",
+  image: "Looked at",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
@@ -245,7 +251,8 @@ function workingOn(task: Task): string {
 }
 
 /** The person's words; what they quote is told apart from what they say. */
-function Said({ text }: { text: string }) {
+function Said({ text: all }: { text: string }) {
+  const { words: text, paths } = splitPictures(all);
   const parts: { quoted: boolean; lines: string[] }[] = [];
   for (const line of text.split("\n")) {
     const quoted = /^> ?/.test(line);
@@ -264,6 +271,7 @@ function Said({ text }: { text: string }) {
           </p>
         );
       })}
+      <SentPictures paths={paths} />
     </>
   );
 }
@@ -339,7 +347,7 @@ export function clickedFile(e: React.MouseEvent, find: FindFile): FileRef | null
 
 const TOOL_KINDS = new Set<TaskEvent["kind"]>(["read", "edit", "run"]);
 
-type StepItem = { tools: TaskEvent[] } | { one: TaskEvent };
+type StepItem = { tools: TaskEvent[] } | { one: TaskEvent } | { looked: TaskEvent[] };
 
 /** Consecutive reads, edits and runs stand together, a line each; what the
  *  agent or the person says stands on its own, as in Claude Code. */
@@ -348,7 +356,10 @@ function groupSteps(events: TaskEvent[]): StepItem[] {
   for (const e of events) {
     const last = items[items.length - 1];
     if (e.kind === "out" || e.kind === "asked") continue; // shown with the step it belongs to
-    if (TOOL_KINDS.has(e.kind)) {
+    if (e.kind === "image") {
+      if (last && "looked" in last) last.looked.push(e);
+      else items.push({ looked: [e] });
+    } else if (TOOL_KINDS.has(e.kind)) {
       if (last && "tools" in last) last.tools.push(e);
       else items.push({ tools: [e] });
     } else if (e.kind === "wait" && last && "one" in last && last.one.kind === "wait") {
@@ -391,6 +402,21 @@ function StepWait({ e, live, ended }: { e: TaskEvent; live: boolean; ended: bool
     <li className="tp-wait" data-live={live ? "yes" : "no"} role={live ? "status" : undefined}>
       {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
       <span>{live || ended ? e.text : "The connection dropped for a moment; it carried on by itself"}</span>
+    </li>
+  );
+}
+
+/** Pictures the agent looked at: the person sees what it saw. */
+function StepLooked({ events }: { events: TaskEvent[] }) {
+  const place = useContext(TalkPlace);
+  if (!place) return null;
+  return (
+    <li className="tp-looked">
+      <span className="pics">
+        {events.map((e) => (
+          <Picture key={e.seq} repo={place.repo} task={place.task} name={e.picture ?? ""} label={e.path} />
+        ))}
+      </span>
     </li>
   );
 }
@@ -865,6 +891,8 @@ export function StepList({
             live={running && i === items.length - 1}
             onPage={onPage}
           />
+        ) : "looked" in item ? (
+          <StepLooked key={item.looked[0].seq} events={item.looked} />
         ) : item.one.kind === "ask" ? (
           <AskCard
             key={item.one.seq}
@@ -1167,6 +1195,9 @@ export function TaskView({
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
   const { task, events, missing, running, reading, saying } = useTaskEvents(repo, taskId);
+  const session = useSession(repo, task, events.length);
+  const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
+  const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
   const first = task ? taskInput(task, annotations) : undefined;
   const waiting = useWaiting(repo, taskId);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -1632,7 +1663,7 @@ export function TaskView({
             <TaskWhere place={{ ...where, host: null }} />
           </span>
         )}
-        <SessionBar repo={repo} task={task} where={where} events={events} />
+        <SessionBar repo={repo} task={task} where={where} events={events} session={session} />
         {switcher}
       </header>
       <div className={cn("tv-body", shown && (aside.current ? "has-file from-side" : "has-file"), !context && "no-side")}>
@@ -1674,6 +1705,7 @@ export function TaskView({
               <Quote /> Quote in reply
             </button>
           )}
+          <TalkPlace.Provider value={talkPlace}>
           <StepList
             className="tv-events ag-steps"
             taskId={taskId}
@@ -1792,6 +1824,7 @@ export function TaskView({
               </>
             }
           />
+          </TalkPlace.Provider>
         </div>
         {shown && (
           <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
@@ -2043,6 +2076,23 @@ export function TaskView({
           )}
         {context && <PaneEdge pane="side" />}
         {context && <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          {session?.goal && (
+            <GoalPart
+              goal={session.goal}
+              running={running}
+              busy={busy}
+              onEdit={() => {
+                const { paths } = splitPictures(text);
+                setText(joinPictures(`/goal ${session.goal!.text}`, paths));
+                box.current?.focus();
+              }}
+              onClear={() => {
+                if (!running) return void say("/goal clear");
+                sendLater(repo, task.id, "/goal clear");
+                void act(() => sendNow(call, d, repo, task.id));
+              }}
+            />
+          )}
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>

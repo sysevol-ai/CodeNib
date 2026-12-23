@@ -467,11 +467,11 @@ print(json.dumps([
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
     # Where it runs and how full its context is are always in view; all it
     # works with is a click away.
-    # The plus beside a file starts a new task, whose page says so throughout.
+    # The plus beside a file starts a new thread, whose page says so throughout.
     {"name": "14l0-file", "press": "Meta+p", "wait": "[cmdk-input]", "settle": 500},
     {"name": "14l0a-open", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
-    {"name": "14l0b-beside", "press": "Enter", "wait": ".agent-panel [aria-label='New task']", "settle": 400},
-    {"name": "14l0c-plus", "click": ".agent-panel [aria-label='New task']", "wait": ".start textarea", "settle": 400,
+    {"name": "14l0b-beside", "press": "Enter", "wait": ".agent-panel [aria-label='New thread']", "settle": 400},
+    {"name": "14l0c-plus", "click": ".agent-panel [aria-label='New thread']", "wait": ".start textarea", "settle": 400,
      "expect": "!document.querySelector('.agent-panel, .tv-reach')"},
     {"name": "14l0d-back", "press": "Meta+[", "settle": 300},
     {"name": "14l0e-task", "click": ".sb-task", "wait": ".task-view .tp-say", "settle": 400},
@@ -494,6 +494,20 @@ print(json.dumps([
     {"name": "14n2-related", "click": ".palette input", "type": "a total after a code", "wait": ".palette >> text=Related code", "settle": 300,
      "expect": "/discount/.test([...document.querySelectorAll('[cmdk-group]')].find((g) => /Related code/.test(g.textContent)).textContent)"},
     {"name": "14n3-close", "press": "Escape", "settle": 200},
+    # The plus of a project adds a thread under it, at once and in view; it
+    # keeps the words typed in it, and a second one stands beside it.
+    {"name": "14n1-plus", "run": "window.__rows = document.querySelectorAll('.sb-unsent').length; document.querySelector('.sb-new').click()",
+     "wait": ".sb-unsent .sb-task[data-current=yes]", "settle": 300,
+     "expect": "document.querySelectorAll('.sb-unsent').length === window.__rows + 1 && document.querySelectorAll('.sb-task[data-current=yes]').length === 1"
+               " && document.querySelector('.sb-unsent .sb-task-name').textContent === 'New thread' && document.activeElement.matches('.start textarea')"},
+    {"name": "14n2-words", "type": "Look at the totals later", "settle": 200,
+     "expect": "document.querySelector('.sb-unsent .sb-task-name').textContent === 'Look at the totals later'"},
+    {"name": "14n3-second", "run": "document.querySelector('.sb-new').click()", "settle": 400,
+     "expect": "document.querySelector('.start textarea').value === '' && document.querySelectorAll('.sb-unsent').length === window.__rows + 2"},
+    {"name": "14n4-back", "click": ".sb-unsent >> text=Look at the totals later", "settle": 400,
+     "expect": "document.querySelector('.start textarea').value === 'Look at the totals later' && document.querySelectorAll('.sb-unsent').length === window.__rows + 1"},
+    {"name": "14n5-drop", "run": "document.querySelector('.sb-unsent-x').click()", "settle": 300,
+     "expect": "document.querySelectorAll('.sb-unsent').length === window.__rows + 1 && document.querySelector('.sb-unsent .sb-task-name').textContent === 'New thread'"},
     {"name": "14o-new", "press": "Meta+n", "wait": ".start textarea", "settle": 400,
      "expect": "document.activeElement.matches('.start textarea')"},
     # Option-Command-Return stops the agent to be heard at once.
@@ -542,6 +556,33 @@ print(json.dumps([
     {"name": "14t8h-task", "press": "Meta+Shift+r", "wait": '.tp-say[data-kind="you"]:has-text("Is this ten percent?")', "timeout": 60000, "settle": 300,
      "expect": "/shop.pricing.py:\\d+/.test([...document.querySelectorAll('.tp-say[data-kind=you]')].pop().textContent)"},
     {"name": "14t8i-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
+    # A pasted picture stands above the words, goes with them, and shows in
+    # the conversation, as does what the agent looked at.
+    {"name": "14t8i1-paste", "click": ".tv-box textarea", "run": """(async () => {
+        const c = Object.assign(document.createElement('canvas'), { width: 640, height: 400 }), g = c.getContext('2d');
+        g.fillStyle = '#20314a'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#fff'; g.font = '48px sans-serif'; g.fillText('Total 90.00', 60, 200);
+        const file = new File([await new Promise((ok) => c.toBlob(ok))], 'till.png', { type: 'image/png' });
+        const data = new DataTransfer(); data.items.add(file);
+        document.querySelector('.tv-box textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".pics.is-draft .pic-open img", "timeout": 20000, "settle": 200,
+     "expect": "document.querySelector('.tv-box textarea').value === ''"},
+    {"name": "14t8i2-words", "click": ".tv-box textarea", "type": "Does the till agree?", "settle": 100},
+    {"name": "14t8i3-sent", "press": "Enter", "wait": '.tp-say[data-kind="you"]:has-text("Does the till agree?") .pic-open img', "timeout": 60000, "settle": 200,
+     "expect": "!document.querySelector('.pics.is-draft') && !/pictures.[0-9a-f]{16}/.test(document.querySelector('.tv-events').textContent)"},
+    {"name": "14t8i4-looked", "wait": ".tp-looked .pic-open img", "timeout": 60000, "settle": 200},
+    {"name": "14t8i5-saw", "wait": "text=I see 1 picture", "timeout": 60000, "settle": 1200},
+    {"name": "14t8i6-whole", "click": ".tp-looked .pic-open", "wait": ".pic-whole img", "settle": 300},
+    {"name": "14t8i7-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.pic-whole') && !!document.querySelector('.task-view')"},
+    # A goal stands in the panel beside the task, with what its last check said.
+    {"name": "14t8i8-goal", "click": ".tv-box textarea", "type": "/goal every test passes and the totals are rounded to cents", "settle": 100},
+    {"name": "14t8i9-set", "press": "Enter", "wait": ".tv-goal >> text=One test still fails", "timeout": 60000, "settle": 300,
+     "expect": "/every test passes/.test(document.querySelector('.tv-goal-text').textContent) && /1 check/.test(document.querySelector('.tv-goal-said').textContent)"},
+    {"name": "14t8ia-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 600},
+    {"name": "14t8ib-edit", "click": ".tv-goal [aria-label='Edit the goal']", "settle": 200,
+     "expect": "document.querySelector('.tv-box textarea').value.startsWith('/goal every test')"},
+    {"name": "14t8ic-emptied", "run": "document.querySelector('.tv-box textarea').select()", "press": "Backspace", "settle": 200},
+    {"name": "14t8id-clear", "click": ".tv-goal [aria-label='Clear the goal']", "settle": 3000, "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000,
+     "expect": "!document.querySelector('.tv-goal')"},
     # ⌘↩ sends the words to a new task that goes on from this one.
     # A reply can be forked: what is written then goes to a task that starts there.
     {"name": "14t8a-offer", "hover": ".tp-say:has(> .tp-fork)", "settle": 200,

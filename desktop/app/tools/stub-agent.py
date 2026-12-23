@@ -123,6 +123,23 @@ PARTS = {
 }
 
 
+def pursue(session, condition, emit):
+    """Set or clear a goal, in the records Claude Code keeps of one."""
+
+    home = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "stub"
+    home.mkdir(parents=True, exist_ok=True)
+    if condition == "clear":
+        emit({"type": "active_goal", "value": None})
+        return
+    emit({"type": "active_goal", "value": {"condition": condition}})
+    status = {"type": "goal_status", "met": False, "condition": condition}
+    said = "One test still fails: the total after TENOFF is not rounded."
+    with (home / f"{session}.jsonl").open("a") as log:
+        for each in ({"sentinel": True}, {"reason": said}):
+            record = {"type": "attachment", "attachment": {**status, **each}}
+            log.write(json.dumps(record) + "\n")
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:2] == ["auth", "status"]:
@@ -133,6 +150,7 @@ def main() -> int:
         return 0
     inbox = []
     allowed = []
+    pictures = []
     if "--input-format" in argv:
         # A turn that listens: one record a line, until the service hangs up.
         first = json.loads(sys.stdin.readline())
@@ -141,6 +159,9 @@ def main() -> int:
             print(json.dumps({"type": "control_response", "response": said}))
             return 0
         prompt = first["message"]["content"][0]["text"]
+        pictures = [
+            b["source"] for b in first["message"]["content"] if b["type"] == "image"
+        ]
 
         def listen():
             for line in sys.stdin:
@@ -284,6 +305,13 @@ def main() -> int:
         tool("Read", file_path=str(Path("shop/checkout.py").resolve())),
         tool("Grep", pattern="discount"),
     )
+    if pictures:
+        # Sent along with the words; it looks at one again, as it reads a file.
+        say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
+        came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
+    goal = re.search(r"\A/goal (.+)", prompt)
+    if goal:
+        pursue(session, goal.group(1), emit)
     code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
     if "dropped" in prompt:
         # The connection to the model drops, and Claude Code tries again.
@@ -335,6 +363,8 @@ def main() -> int:
             "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
             "passes any code through."
         )
+    elif pictures:
+        answer = f"I see {len(pictures)} picture, and it matches the till."
     else:
         answer = EXPLAINED
     time.sleep(pause)

@@ -12,7 +12,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "P"], what: "Go to a file" },
       { keys: ["⌘", "J"], what: "Go to a symbol in the file shown" },
       { keys: ["⌘", "L"], what: "Write to the agent (Esc goes back to reading); beside a file, again hides the task" },
-      { keys: ["⌘", "N"], what: "New task" },
+      { keys: ["⌘", "N"], what: "New thread" },
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },
       { keys: ["⌘", "I"], what: "Inbox" },

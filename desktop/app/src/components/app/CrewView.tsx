@@ -5,7 +5,7 @@
 
 import { useAnswer } from "./AskCard";
 import { ArrowRight, GitMerge, Play, RotateCw, Square, UserRound, X } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { message, type WriterId } from "@/lib/backend";
@@ -16,6 +16,7 @@ import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Composer } from "./Composer";
 import { StatusMark } from "./StatusMark";
+import { TalkPlace } from "./Pictures";
 import { Checks, StepList, TaskView, useTaskEvents } from "./TaskPane";
 
 /** The step the board has for the whole: planning before, joining after. */
@@ -444,6 +445,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
   const box = useRef<HTMLTextAreaElement>(null);
   const waiting = useWaiting(repo, id);
   const onAnswer = useAnswer(repo, task);
+  const talkPlace = useMemo(() => ({ repo, task: id || undefined, worktree: task?.worktree }), [repo, id, task?.worktree]);
   const live = part ? running : !!lead.stage && lead.stage !== "ready" && running;
   return (
     <section className="cw-steps" aria-label={part ? `Steps of ${part.title}` : "Steps of the whole"}>
@@ -456,6 +458,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
             : SAID[part.state]}
         </p>
       ) : (
+        <TalkPlace.Provider value={talkPlace}>
         <StepList
           className="ag-steps cw-log"
           events={events} saying={saying}
@@ -468,6 +471,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
           onAnswer={onAnswer}
           onPage={(page) => go({ kind: "page", repo, page })}
         />
+        </TalkPlace.Provider>
       )}
       {task && part && !running && (
         <button type="button" className="cb-chip cw-open" onClick={() => go({ kind: "task", repo, task: task.id })}>

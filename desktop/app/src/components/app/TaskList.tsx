@@ -136,7 +136,7 @@ export function TaskSwitch({
       <DropdownMenuTrigger asChild>
         <button type="button" className="ag-title" title={at?.title} disabled={rows.length === 0}>
           {at && at.need !== "done" && <StatusMark status={at.need} />}
-          <span>{at?.title ?? "New task"}</span>
+          <span>{at?.title ?? "New thread"}</span>
           {rows.length > 0 && <ChevronsUpDown />}
         </button>
       </DropdownMenuTrigger>

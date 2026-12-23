@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import sys
@@ -788,3 +789,18 @@ def test_a_plan_carried_out_before_go_aheads_were_kept_is_not_one_again() -> Non
 
     assert Task.from_json(old).planning
     assert not Task.from_json({**old, "diff": {"files": [{"path": "a"}]}}).planning
+
+
+def test_a_pasted_picture_is_kept_and_read_back(client: TestClient) -> None:
+    data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 9).decode()
+    kept = client.post("/api/repos/calc/pictures", json={"data": data})
+    assert kept.status_code == 200, kept.text
+    name = Path(kept.json()["path"]).name
+    read = client.get(f"/api/repos/calc/pictures/{name}")
+    assert read.json() == {"type": "image/png", "data": data}
+    # Not a picture, and none that a task's agent looked at.
+    bad = client.post("/api/repos/calc/pictures", json={"data": "aGVsbG8="})
+    assert bad.status_code == 400
+    task = "0" * 26
+    gone = client.get(f"/api/repos/calc/pictures/{name}", params={"task": task})
+    assert gone.status_code == 404

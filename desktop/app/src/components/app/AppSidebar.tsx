@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, Pin, Plus, RotateCw, Search, UserRound } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, PenLine, Pin, Plus, RotateCw, Search, UserRound, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -42,6 +42,7 @@ import {
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
 import { agentName, ago, holdPlace, placeOf, recentThreads, type HeldPlace, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
+import { dropThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
@@ -153,13 +154,15 @@ const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
  *  the latest; each opens its steps, changes and worktree. Before the service
  *  is up, the threads seen last time show, dimmed, so nothing waits on it. */
 function RepoThreads({ repo }: { repo: RepoView }) {
-  const { data, view, go, startTask } = useStore();
+  const { data, view, go } = useStore();
   const d = data[repo.path];
+  const threads = useNewThreads(repo.path);
   const [every, setEvery] = useState(false);
   const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
   const listed = live ?? d?.recent ?? [];
   const agent = useAgent();
   const inRepo = "repo" in view && view.repo === repo.path;
+  const writing = inRepo && view.kind === "start";
   // The thread in view: on its own screen or in review, or beside a file
   // opened from it.
   const current = !inRepo
@@ -233,15 +236,31 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   }, []);
   return (
     <>
-      {live && all.length === 0 && (
-        // Laid out as a task's row, which takes its place once there is one.
-        <SidebarMenuSubItem>
-          <SidebarMenuSubButton className="sb-quiet" onClick={() => startTask(repo.path)}>
-            <Plus />
-            <span>New task</span>
-          </SidebarMenuSubButton>
-        </SidebarMenuSubItem>
-      )}
+      {threads.list
+        // One nothing was typed in is there while it is open.
+        .filter((t) => t.text.trim() || (writing && t.id === threads.on))
+        .map((t) => (
+          <SidebarMenuSubItem key={t.id} className="sb-unsent">
+            <SidebarMenuSubButton
+              isActive={writing && t.id === threads.on}
+              data-current={writing && t.id === threads.on ? "yes" : undefined}
+              className="sb-task"
+              onClick={() => {
+                showThread(repo.path, t.id);
+                go({ kind: "start", repo: repo.path });
+              }}
+              title={t.text.trim() ? "Not sent yet" : "New thread"}
+            >
+              <PenLine />
+              <span className="sb-task-name">{threadTitle(t)}</span>
+            </SidebarMenuSubButton>
+            {t.text.trim() && (
+              <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => dropThread(repo.path, t.id)}>
+                <X />
+              </button>
+            )}
+          </SidebarMenuSubItem>
+        ))}
       {rows.map(({ t, depth }) => {
         const isPinned = marks.pinned.includes(t.id);
         return (
@@ -374,7 +393,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
     <Collapsible open={expanded} onOpenChange={toggle} asChild>
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton className="sb-repo" isActive={isHere && (!expanded || view.kind === "start")}>
+          <SidebarMenuButton className="sb-repo" isActive={isHere && !expanded}>
             <ChevronRight
               className="sb-chev"
               data-open={expanded ? "yes" : "no"}
@@ -393,9 +412,12 @@ function RepoTree({ repo }: { repo: RepoView }) {
         <SidebarMenuAction
           showOnHover
           className="sb-new"
-          title="New task (⌘N)"
-          aria-label={`New task in ${repo.name}`}
-          onClick={() => startTask(repo.path)}
+          title="New thread (⌘N)"
+          aria-label={`New thread in ${repo.name}`}
+          onClick={() => {
+            setExpanded(true);
+            startTask(repo.path);
+          }}
         >
           <Plus />
         </SidebarMenuAction>

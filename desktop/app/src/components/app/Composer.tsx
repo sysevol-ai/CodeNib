@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { useComposerMenu } from "./ComposerMenu";
 import type { Settings } from "./ModelPick";
 import { PATH_TYPE } from "./RepoFiles";
+import { usePastedPictures } from "./Pictures";
+import { wordsOnly } from "@/lib/pictures";
 
 const TALLEST = 220;
 
@@ -42,7 +44,7 @@ export function Composer({
   repo: string;
   agent: WriterId;
   text: string;
-  setText: (text: string) => void;
+  setText: (text: string | ((was: string) => string)) => void;
   box: RefObject<HTMLTextAreaElement | null>;
   placeholder: string;
   /** Not to type in yet, as while the repository opens. */
@@ -74,19 +76,21 @@ export function Composer({
   width?: number;
   className?: string;
 }) {
-  const menu = useComposerMenu({ repo, agent, text, setText, box, settings });
+  const pics = usePastedPictures({ repo, text, setText });
+  const { words, setWords } = pics;
+  const menu = useComposerMenu({ repo, agent, text: words, setText: setWords, box, settings });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
-  }, [box, text, width]);
+  }, [box, words, width]);
   const dropPath = (path: string) => {
     const el = box.current;
-    const at = el?.selectionStart ?? text.length;
-    const before = text.slice(0, at);
+    const at = el?.selectionStart ?? words.length;
+    const before = words.slice(0, at);
     const mention = `${before && !/\s$/.test(before) ? " " : ""}@${path} `;
-    setText(before + mention + text.slice(at));
+    setWords(before + mention + words.slice(at));
     window.requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + mention.length, at + mention.length);
@@ -96,25 +100,25 @@ export function Composer({
     <form
       className={cn("ag-box", className)}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes(PATH_TYPE)) return;
+        if (!e.dataTransfer.types.includes(PATH_TYPE)) return pics.onDragOver(e);
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
       }}
       onDrop={(e) => {
         const path = e.dataTransfer.getData(PATH_TYPE);
-        if (!path) return;
+        if (!path) return pics.onDrop(e);
         e.preventDefault();
         dropPath(path);
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim() && canSend) onSend();
+        if (text.trim() && canSend && !pics.busy) onSend();
       }}
     >
       {waiting && (
         <div className="ag-waiting" data-failed={waiting.failed ? "yes" : undefined}>
-          <span title={waiting.text}>
-            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : waiting.sent ? "Read at the next step" : "Next"}: {waiting.text}
+          <span title={wordsOnly(waiting.text)}>
+            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : waiting.sent ? "Read at the next step" : "Next"}: {wordsOnly(waiting.text) || "a picture"}
           </span>
           {running && onSendNow && !waiting.now && !waiting.failed && (
             <button type="button" className="ag-now" title="Stop the agent and send this now (⌥⌘↩)" onClick={onSendNow}>
@@ -128,15 +132,17 @@ export function Composer({
       )}
       {menu.menu}
       {chips}
+      {pics.row}
       <textarea
         ref={box}
         rows={1}
-        value={text}
+        value={words}
+        onPaste={pics.onPaste}
         disabled={disabled}
         aria-label="Message to the agent"
         placeholder={placeholder}
         onChange={(e) => {
-          setText(e.target.value);
+          setWords(e.target.value);
           menu.track(e);
         }}
         onSelect={menu.track}
@@ -148,7 +154,7 @@ export function Composer({
             e.preventDefault();
             if ((e.metaKey || e.ctrlKey) && e.altKey && running && onSendNow) {
               if (text.trim() || waiting) onSendNow();
-            } else if (text.trim() && canSend) {
+            } else if (text.trim() && canSend && !pics.busy) {
               if ((e.metaKey || e.ctrlKey) && !e.altKey && onFork) onFork();
               else onSend();
             }
@@ -171,7 +177,7 @@ export function Composer({
             className={cn("ag-send", text.trim() && "is-on")}
             aria-label={sendLabel}
             title={running ? `${hears ? "Send, to read at its next step" : "Send when it is done"} (↩)${onSendNow ? ", or stop it and send now (⌥⌘↩)" : ""}` : `${sendLabel} (↩)${onFork ? ", or to a new fork (⌘↩)" : ""}`}
-            disabled={!text.trim() || !canSend || disabled}
+            disabled={!text.trim() || !canSend || disabled || pics.busy}
           >
             <ArrowUp />
           </button>

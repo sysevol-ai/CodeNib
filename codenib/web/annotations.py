@@ -47,7 +47,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from ..annotations import AnnotationError, AnnotationStore, TaskStore
+from ..annotations import AnnotationError, AnnotationStore, TaskStore, pictures
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
@@ -88,6 +88,7 @@ from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..annotations.session import session_view
 from ..annotations.tasks import Task
+from ..paths import repo_state_dir
 from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
 from .tokens import TOKEN_ENV
@@ -1159,6 +1160,52 @@ async def check_task_again(repo_id: str, task_id: str, request: Request) -> dict
     return {"checks": task.checks}
 
 
+class PictureIn(BaseModel):
+    # Base64, as the window reads a pasted or dropped file.
+    data: str = Field(min_length=1, max_length=pictures.MAX_BYTES * 4 // 3 + 4)
+
+
+def _pasted(space: Space) -> Path:
+    """Where the pictures a person puts in their messages are kept."""
+
+    return repo_state_dir(space.repo) / pictures.FOLDER
+
+
+@router.post("/api/repos/{repo_id}/pictures")
+async def keep_picture(repo_id: str, body: PictureIn, request: Request) -> dict:
+    """Keep a picture for a message; ``path`` is what the message names."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    path = await asyncio.to_thread(pictures.save, _pasted(space), body.data)
+    if path is None:
+        raise HTTPException(
+            status_code=400, detail="Only PNG, JPEG, GIF and WebP pictures up to 5 MB"
+        )
+    return {"path": str(path)}
+
+
+@router.get("/api/repos/{repo_id}/pictures/{name}")
+async def get_picture(
+    repo_id: str, name: str, request: Request, task: str = ""
+) -> dict:
+    """A picture of a message or, with ``task``, one its agent looked at."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    folder = _pasted(space)
+    if task:
+        try:
+            run_dir = TaskStore(space.repo, space.state).run_dir(task)
+        except AnnotationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        folder = run_dir / pictures.FOLDER
+    found = await asyncio.to_thread(pictures.read, folder, name)
+    if found is None:
+        raise HTTPException(status_code=404, detail="That picture is gone")
+    return found
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/session")
 async def get_task_session(repo_id: str, task_id: str, request: Request) -> dict:
     """What the task's agent works with: its model, how full its context is,
@@ -1174,7 +1221,8 @@ async def get_task_session(repo_id: str, task_id: str, request: Request) -> dict
         tasks = TaskStore(space.repo, space.state)
         task = tasks.get(task_id)
         folder = own_worktree(space.repo, task) or space.repo
-        return session_view(tasks.run_dir(task.id), task.agent, folder)
+        run_dir = tasks.run_dir(task.id)
+        return session_view(run_dir, task.agent, folder, task.session or "")
 
     try:
         return await asyncio.to_thread(read)

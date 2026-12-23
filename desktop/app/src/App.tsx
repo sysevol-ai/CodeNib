@@ -488,6 +488,8 @@ function Shell() {
       <SidebarProvider
         className="window-body"
         data-sidebar-shown={sidebarShown ? "yes" : "no"}
+        data-context={hasContext && context ? "yes" : undefined}
+        data-over={over ? "yes" : undefined}
         style={{ "--sidebar-width": `${sidebar.width}px`, "--left": sidebarShown ? `${sidebar.width}px` : "0px" } as React.CSSProperties}
       >
         {sidebarShown && (

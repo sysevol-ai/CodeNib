@@ -13,6 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "dragDropEnabled": false,
         "label": "main",
         "title": "CodeNib",
         "width": 1320,

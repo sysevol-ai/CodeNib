@@ -13,6 +13,8 @@ import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings } from "./ModelPick";
 import { AgentPick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
+import { usePastedPictures } from "./Pictures";
+import { dropThread, moveThread, useNewThreads, writeThread } from "@/lib/newThreads";
 
 /** A command the repository keeps in .claude/commands. */
 interface RepoCommand {
@@ -38,17 +40,24 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
   return (used || !args ? body : `${body}\n\n${args}`).trim();
 }
 
-/** Words typed and not sent, by repository: they wait while the person reads
- *  something else. */
-const unsent = new Map<string, string>();
-
 /** The box a task starts from, not tied to a page or to lines of a file: a
  *  change runs in a worktree of its own, a question just answers. Typing @
  *  offers the repository's files to point the agent at. With *fork*, the task
- *  starts from that change instead of the repository. */
-export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork?: string; onCancel?: () => void }) {
+ *  starts from that change instead of the repository; else its words are those
+ *  of the unsent *thread*, which keeps them while the person reads elsewhere. */
+export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo: string; fork?: string; thread?: string; onCancel?: () => void }) {
   const { repos, data, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
-  const [text, setText] = useState(() => (fork ? "" : (unsent.get(here) ?? "")));
+  const threads = useNewThreads(here);
+  const [forkText, setForkText] = useState("");
+  const text = fork ? forkText : (threads.list.find((t) => t.id === thread)?.text ?? "");
+  // Several changes in one go (a picture that comes in) each see the last.
+  const now = useRef(text);
+  now.current = text;
+  const setText = (next: string | ((was: string) => string)) => {
+    now.current = typeof next === "string" ? next : next(now.current);
+    if (fork) setForkText(now.current);
+    else writeThread(here, thread, now.current);
+  };
   const [busy, setBusy] = useState(false);
   /** Several agents: the goal is split first, and starts on a go. */
   const [crew, setCrew] = useState(false);
@@ -60,11 +69,6 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
   // A fork: a new change that starts on this change's branch.
   const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
 
-  useEffect(() => {
-    if (fork) return;
-    if (text) unsent.set(here, text);
-    else unsent.delete(here);
-  }, [fork, here, text]);
   // ⌘N and ⌘L on this screen bring the cursor back to the box.
   useEffect(() => {
     const focus = () => box.current?.focus();
@@ -92,10 +96,12 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
   const settings = useNextSettings(taskAgent, !crew);
-  const menu = useComposerMenu({ repo: here, agent: taskAgent, text, setText, box, settings, extra: commands });
+  const pics = usePastedPictures({ repo: here, text, setText });
+  const { words, setWords } = pics;
+  const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || pics.busy) return;
     if (!ready) return setHeld(true);
     const problem = agentProblem(agents, taskAgent);
     if (problem) {
@@ -122,12 +128,11 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
             separate: true,
             ...(parent ? { parent: parent.id } : {}),
           });
-      unsent.delete(here);
-      setText("");
       // The task's own screen reads it from the notes: have them first.
       await refreshNotes(here);
       onCancel?.();
       go({ kind: "task", repo: here, task: task.id });
+      if (!fork) dropThread(here, thread);
     } catch (error) {
       toast.error(message(error));
     } finally {
@@ -144,12 +149,14 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
 
   return (
     <div className="nt-form">
-      <div className="nt-box">
+      {pics.row}
+      <div className="nt-box" onDragOver={pics.onDragOver} onDrop={pics.onDrop}>
         <Textarea
           ref={box}
           autoFocus
           rows={fork ? 5 : 4}
-          value={text}
+          value={words}
+          onPaste={pics.onPaste}
           placeholder={
             parent
               ? "What should the fork do next? Type @ to point at a file."
@@ -158,7 +165,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
                 : `Ask, or say what to change. Type @ to point at a file, / for commands.`
           }
           onChange={(e) => {
-            setText(e.target.value);
+            setWords(e.target.value);
             menu.track(e);
             setHeld(false);
           }}
@@ -184,8 +191,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
             repo={here}
             onRepo={(path) => {
               // The words go along to the repository they turn out to be about.
-              if (text) unsent.set(path, text);
-              unsent.delete(here);
+              moveThread(here, path, thread);
               go({ kind: "start", repo: path });
             }}
           />
@@ -225,7 +231,7 @@ export function NewTaskForm({ repo: here, fork, onCancel }: { repo: string; fork
           aria-label={fork ? "Fork" : "Send"}
           title={`${fork ? "Fork" : "Send"} (↩)`}
           onClick={() => void send()}
-          disabled={busy || held || !text.trim()}
+          disabled={busy || held || pics.busy || !text.trim()}
         >
           <ArrowUp />
         </button>

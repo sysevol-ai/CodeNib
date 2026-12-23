@@ -1,5 +1,6 @@
 import { LoaderCircle } from "lucide-react";
 import { useEffect } from "react";
+import { someThread, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { NewTaskForm } from "./NewTask";
 import { Opening, Welcome } from "./Screens";
@@ -13,6 +14,8 @@ export function StartScreen({ repo }: { repo: string }) {
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   const needsStart = entry?.status === "stopped";
+  const { on } = useNewThreads(repo);
+  useEffect(() => someThread(repo), [repo, on]);
   useEffect(() => {
     if (needsStart) open(repo);
   }, [needsStart, open, repo]);
@@ -39,8 +42,8 @@ export function StartScreen({ repo }: { repo: string }) {
             if (e.target === e.currentTarget) window.dispatchEvent(new Event("codenib:focus-box"));
           }}
         >
-          <h1 className="sr-only">New task in {entry.name}</h1>
-          <NewTaskForm key={repo} repo={repo} />
+          <h1 className="sr-only">New thread in {entry.name}</h1>
+          {on && <NewTaskForm key={on} repo={repo} thread={on} />}
           {firstTime && (
             <div className="start-opening late-in" role="status">
               <p>

@@ -25,6 +25,7 @@ import { isDocPage, recentThreads, type DocUpdates, type NotesState, type Recent
 import { showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
+import { newThread } from "./newThreads";
 
 /** `checkout`: another checkout of the repository (a key) or a branch
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
@@ -805,6 +806,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         (repos.find((r) => r.status === "ready") ?? repos[0])?.path;
       if (!path) return openAdd();
       open(path);
+      newThread(path);
       if (now?.kind === "start" && now.repo === path) window.dispatchEvent(new Event("codenib:focus-box"));
       else go({ kind: "start", repo: path });
     },

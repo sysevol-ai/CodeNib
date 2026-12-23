@@ -159,11 +159,11 @@
 
 /* How a task stands and where it works: the bar along the bottom. A crew
    keeps its own at the top, with the switch between its two views. */
-.task-view:not(:has(.tv-head [role="radiogroup"], .tv-head .seg)) {
+.window-body .window-main .task-view {
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
-.task-view:not(:has(.tv-head [role="radiogroup"], .tv-head .seg)) > .tv-head {
+.window-body .window-main .task-view > .tv-head {
   order: 1;
   height: 34px;
   border-top: 1px solid var(--line-soft);
@@ -1115,8 +1115,8 @@ input:is([type="radio"], [type="checkbox"]) {
   bottom: 34px;
 }
 
-.window-body:has(> .context-pane) > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
-.window-body:has(> .context-pane) .start > .start-in {
+.window-body[data-context="yes"] > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
+.window-body[data-context="yes"] .start > .start-in {
   margin-right: var(--side-w, 300px) !important;
 }
 
@@ -1343,12 +1343,12 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 /* The docs and files stand beside the file, not on it. */
-.window-body:has(> .context-pane) > .window-main[data-over="yes"] {
+.window-body[data-context="yes"] > .window-main[data-over="yes"] {
   width: calc(var(--file-w, clamp(480px, 30vw, 760px)) + var(--side-w, 300px));
   max-width: max(380px + var(--side-w, 300px), 100vw - var(--left, 0px) - 320px);
 }
 
-.window-body:has(> .window-main[data-over="yes"]) > .context-pane {
+.window-body[data-over="yes"] > .context-pane.tv-side {
   z-index: 11;
 }
 
@@ -1418,7 +1418,7 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-right: min(var(--file), max(380px, 100% - 320px));
 }
 
-.window-body:has(> .context-pane) .agent-panel[data-wide] .ag-log {
+.window-body[data-context="yes"] .agent-panel[data-wide] .ag-log {
   margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 320px));
 }
 
@@ -1713,7 +1713,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* Where two would be too narrow to read, one stands under the other. */
 @container (max-width: 700px) {
-  .file-sides > .file-pane:has(+ .file-beside) {
+  .file-sides > .file-pane:not(:last-child) {
     position: absolute;
     inset: 0 0 50% 0;
   }
@@ -2141,3 +2141,207 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-quiet-for {
   opacity: 0.75;
 }
+
+/* With the sidebar away the window's own buttons stand over the first head,
+   whichever that is; what is beside it starts where it always does. */
+.window-body[data-sidebar-shown="no"] .agent-panel[data-wide] .ag-head {
+  padding-left: 90px;
+}
+
+.window-body[data-sidebar-shown="no"] .agent-panel[data-wide="side"] ~ .window-main .toolbar {
+  padding-left: 16px;
+}
+
+/* A switch and what it does. */
+.acct-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  color: var(--ink);
+}
+
+/* ---------- pictures in a conversation ---------- */
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tp-say-text + .pics,
+.tp-say .pics {
+  margin-top: 8px;
+}
+
+.tp-looked {
+  list-style: none;
+  padding: 4px 0 6px 24px;
+}
+
+.pic {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.pic-open,
+.pic.is-coming {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  height: 96px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted-ink);
+  cursor: zoom-in;
+}
+
+.pic-open:disabled {
+  cursor: default;
+}
+
+.pic-open:hover {
+  border-color: var(--muted-ink);
+}
+
+.pic-open img {
+  display: block;
+  height: 100%;
+  max-width: 240px;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.pic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pics.is-draft {
+  grid-column: 1 / -1;
+  padding: 2px 0 8px 24px;
+}
+
+.pics.is-draft .pic-open,
+.pics.is-draft .pic.is-coming {
+  min-width: 56px;
+  height: 56px;
+}
+
+.pic-drop {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+}
+
+.pic-drop svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pic-whole {
+  width: auto;
+  max-width: min(94vw, 1400px);
+  padding: 12px;
+}
+
+.pic-whole img {
+  display: block;
+  max-width: 100%;
+  max-height: 82vh;
+  object-fit: contain;
+}
+
+.pic-title {
+  padding-right: 32px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+/* ---------- the goal beside a task ---------- */
+.tv-goal h3 {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  margin-bottom: 4px;
+}
+
+.tv-goal-tools {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tv-goal p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.tv-goal[data-whole="no"] p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tv-goal-said {
+  color: var(--muted-ink);
+}
+
+.tv-goal .sb-link {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+/* A thread not sent yet can be dropped from its row. */
+.sb-unsent {
+  position: relative;
+}
+
+.sb-unsent-x {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted-ink);
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.sb-unsent-x svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sb-unsent:hover .sb-unsent-x,
+.sb-unsent-x:focus-visible {
+  opacity: 1;
+}
+
+.sb-unsent-x:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+/* No :has() on what holds an editor or a conversation: the browser asks such
+   a rule again each time a line comes into view, which made up half the work
+   of scrolling a large file. A data attribute says the same for nothing. */

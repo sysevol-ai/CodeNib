@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Dict, List, Optional, Set
 
+from .pictures import user_line
+
 log = logging.getLogger(__name__)
 
 #: How long the agent may take to say whether a message could be taken back.
@@ -41,16 +43,6 @@ class _Message:
 
 def _line(record: Dict[str, Any]) -> str:
     return json.dumps(record, ensure_ascii=False) + "\n"
-
-
-def _user(text: str, ident: str = "") -> str:
-    record: Dict[str, Any] = {
-        "type": "user",
-        "message": {"role": "user", "content": [{"type": "text", "text": text}]},
-    }
-    if ident:
-        record["uuid"] = ident
-    return _line(record)
 
 
 def ask_event(ident: str, request: Dict[str, Any]) -> Dict[str, Any]:
@@ -106,9 +98,9 @@ class Talk:
 
         with self._changed:
             self._stdin, self._idle = stdin, False
-            self._write(_user(prompt))
+            self._write(user_line(prompt))
             for ident, message in self._unheard.items():
-                self._write(_user(message.prompt, ident))
+                self._write(user_line(message.prompt, ident))
 
     def close(self) -> None:
         """No more input: the agent ends once it has answered."""
@@ -139,7 +131,7 @@ class Talk:
             if ident in self._heard or ident in self._unheard:
                 return True
             message = _Message(text, prompt or text, given)
-            if not self._write(_user(message.prompt, ident)):
+            if not self._write(user_line(message.prompt, ident)):
                 return False
             self._unheard[ident] = message
             return True

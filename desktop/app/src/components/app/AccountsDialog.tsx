@@ -156,13 +156,22 @@ function GitHubRow() {
           <Button
             variant={github.device_sign_in ? "outline" : "default"}
             size="sm"
-            onClick={() => setPasting(true)}
+            onClick={() => {
+              setPasting(true);
+              if (!github.device_sign_in) void backend.openExternal(TOKEN_URL);
+            }}
             disabled={busy}
           >
             <KeyRound />
             Use a token
           </Button>
         </div>
+      )}
+      {github && !github.signed_in && !github.device_sign_in && !device && !pasting && (
+        <p className="add-sub">
+          This build has no browser sign-in yet. A token takes a minute: github.com opens with the right scope already
+          chosen. If you use the GitHub CLI, its sign-in is found by itself.
+        </p>
       )}
       {pasting && (
         <div className="acct-token">
@@ -171,7 +180,8 @@ function GitHubRow() {
             <button type="button" className="sb-link" onClick={() => void backend.openExternal(TOKEN_URL)}>
               on github.com <ExternalLink />
             </button>
-            , then paste it here. It is saved in your macOS keychain, never in a file.
+            , then paste it here. For an organization with single sign-on, press “Configure SSO” beside the new token and
+            authorize it. It is saved in your macOS keychain, never in a file.
           </span>
           <div className="field-row">
             <Input
@@ -263,7 +273,7 @@ function UsageRow({ open }: { open: boolean }) {
       state={status.enabled ? `On since ${status.since ?? "today"} · ${days} recorded` : "Off"}
       ok={null}
     >
-      <label className="acct-radio">
+      <label className="acct-switch">
         <Switch checked={status.enabled} onCheckedChange={(on) => void apply(backend.usageSet(on, today()))} />
         Keep a usage log on this Mac
       </label>

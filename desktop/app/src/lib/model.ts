@@ -1,3 +1,4 @@
+import { wordsOnly } from "./pictures";
 // What CodeNib's local service returns, as far as the window reads it.
 
 export interface PageRef {
@@ -263,7 +264,9 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image";
+  /** A picture the agent looked at, by its name in the task's folder. */
+  picture?: string;
   path?: string;
   command?: string;
   text?: string;
@@ -527,7 +530,9 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
   const asked = first?.text ?? (task.kind === "change" ? "A change" : "A question");
   // A crew's part starts with its title, on a line of its own.
-  const text = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
+  const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
+  // A goal is named by what it asks for, a picture by the words with it.
+  const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || "A picture";
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 

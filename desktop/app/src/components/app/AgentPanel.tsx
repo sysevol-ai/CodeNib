@@ -1,5 +1,5 @@
 import { FileText, Plus, SlidersHorizontal, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { aboutLines, anchorOf, closeAgent, pick, screenKey, screenLabel, talkTo, useAgent } from "@/lib/agent";
 import { message, type WriterId } from "@/lib/backend";
@@ -23,7 +23,8 @@ import { AgentPick } from "./WhereBar";
 import { ModelPick, useNextSettings, useTaskSettings } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
 import { SidebarToggle } from "./Toolbar";
-import { SessionBar } from "./SessionBar";
+import { TalkPlace } from "./Pictures";
+import { SessionBar, useSession } from "./SessionBar";
 import { TaskSwitch, taskEnv } from "./TaskList";
 import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
 import { Composer } from "./Composer";
@@ -77,7 +78,7 @@ export function AgentPanel({ repo, wide = false }: {
   /** As the task's own page, under the file opened from it. */
   wide?: boolean;
 }) {
-  const { data, repos, call, go, refreshNotes, refreshCheckouts, taskAgent, checkouts } = useStore();
+  const { startTask, data, repos, call, go, refreshNotes, refreshCheckouts, taskAgent, checkouts } = useStore();
   const { screen: shown, picked: chosen, seed, talks } = useAgent();
   const [width, setWidth] = useWidth();
   const d = data[repo];
@@ -92,6 +93,9 @@ export function AgentPanel({ repo, wide = false }: {
 
   const talk = talks[repo] ?? null;
   const { task, events, missing, running, reading, saying } = useTaskEvents(repo, talk ?? undefined);
+  const session = useSession(repo, task, events.length);
+  const talkAt = checkouts[repo]?.find((c) => c.task === talk)?.key;
+  const talkPlace = useMemo(() => ({ repo, task: talk ?? undefined, worktree: task?.worktree, at: talkAt }), [repo, talk, task?.worktree, talkAt]);
   const waiting = useWaiting(repo, task?.id);
   const findFile = useFindFile(repo, changedPaths(task));
   useReadAnswer(repo, task);
@@ -339,7 +343,7 @@ export function AgentPanel({ repo, wide = false }: {
       <header className="ag-head" data-tauri-drag-region>
         <SidebarToggle />
         <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
-        <IconButton label="New task" onClick={() => (talkTo(repo, null), go({ kind: "start", repo }))}>
+        <IconButton label="New thread" keys="⌘N" onClick={() => (talkTo(repo, null), startTask(repo))}>
           <Plus />
         </IconButton>
         <IconButton label="Hide the task" keys={"⌥⌘\\"} onClick={closeAgent}>
@@ -349,6 +353,7 @@ export function AgentPanel({ repo, wide = false }: {
 
       {task ? (
         <div className="ag-log" onClick={onPage}>
+          <TalkPlace.Provider value={talkPlace}>
           <StepList
             className={wide ? "tv-events ag-steps" : "ag-steps"}
             taskId={task.id}
@@ -370,6 +375,7 @@ export function AgentPanel({ repo, wide = false }: {
               </>
             }
           />
+          </TalkPlace.Provider>
         </div>
       ) : (
         <div className="ag-log ag-start" onClick={onPage}>
@@ -412,7 +418,7 @@ export function AgentPanel({ repo, wide = false }: {
         <footer className="ag-bar">
           <StatusMark status={taskNeed(task, annotations)} />
           <span>{running ? `${agentName(task.agent)} is working` : task.status === "needs_review" ? "For your review" : "Resting"}</span>
-          <SessionBar repo={repo} task={task} where={where} events={events} />
+          <SessionBar repo={repo} task={task} where={where} events={events} session={session} />
         </footer>
       )}
     </aside>

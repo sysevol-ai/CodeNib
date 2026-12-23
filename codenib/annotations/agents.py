@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
+from . import pictures
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
 from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
@@ -876,6 +877,10 @@ class _ProcessAgent:
                     if on_event is not None:
                         on_event(event)
 
+        if talk is None and self.session_flags and pictures.named(prompt):
+            # Only this form of its input carries pictures.
+            argv += ["--input-format", "stream-json"]
+            prompt = pictures.user_line(prompt)
         code, stdout, stderr, failure = _stream(
             argv,
             prompt=prompt,
@@ -1240,6 +1245,7 @@ class Codex:
                 argv += ["--model", self.model]
             if self.effort:
                 argv += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
+            argv += [f"--image={path}" for path in pictures.named(prompt)]
             if session:
                 argv.append(session)
             argv.append("-")

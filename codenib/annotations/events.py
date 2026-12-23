@@ -29,6 +29,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   ``command``, or the ``path`` and the ``diff``; ``call`` names the request;
 - ``asked``: how the ``ask`` with the same ``call`` ended (``text``:
   ``allowed``, ``always``, ``denied`` or ``withdrawn``);
+- ``image``: the agent looked at a picture: ``picture`` names it in the task's
+  ``pictures`` folder, ``path`` the file it was read from, if any;
 - ``given``: what CodeNib sent the agent along with the request (``text``).
 
 Paths are relative to the repository. Events are appended while the agent
@@ -64,6 +66,7 @@ EVENT_KINDS = (
     "result",
     "error",
     "you",
+    "image",
     "given",
     "wait",
     "out",
@@ -156,6 +159,7 @@ class EventLog:
         output: Optional[str] = None,
         diff: Optional[str] = None,
         exit: Optional[int] = None,
+        picture: Optional[str] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -177,6 +181,8 @@ class EventLog:
                 record["diff"] = _clip(diff, MAX_OUTPUT)
             if exit is not None:
                 record["exit"] = exit
+            if picture:
+                record["picture"] = picture
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -451,6 +457,17 @@ def _result_text(content: Any) -> str:
     return _ANSI.sub("", str(content or ""))
 
 
+def _pictures(content: Any) -> List[str]:
+    """The pictures, in base64, a tool gave the agent."""
+
+    found = []
+    for part in content if isinstance(content, list) else []:
+        source = part.get("source") if isinstance(part, dict) else None
+        if isinstance(source, dict) and source.get("type") == "base64":
+            found.append(str(source.get("data") or ""))
+    return found
+
+
 #: What each task's agent is in the middle of saying. Only the person watching
 #: has a use for half a sentence, so it is kept here and never in the log.
 _SAYING: Dict[str, str] = {}
@@ -479,6 +496,8 @@ class ClaudeStream:
         self.outputs = outputs
         #: Calls shown whose result has not come yet: id -> kind.
         self._open: Dict[str, str] = {}
+        #: Files being read: id -> path, to say where a picture is from.
+        self._reads: Dict[str, str] = {}
         #: The words of the block being written, as they come.
         self._words: List[str] = []
 
@@ -506,6 +525,11 @@ class ClaudeStream:
             if not isinstance(block, dict) or block.get("type") != "tool_result":
                 continue
             call = str(block.get("tool_use_id") or "")
+            source = self._reads.pop(call, "")
+            events += [
+                {"kind": "image", "path": source, "image": data}
+                for data in _pictures(block.get("content"))
+            ]
             kind = self._open.pop(call, "")
             if not kind:
                 continue
@@ -543,7 +567,7 @@ class ClaudeStream:
             # Claude Code asks the model to go on from where the reply broke.
             text = "Connection lost mid-reply; picking up where it stopped"
             return [{"kind": "wait", "text": text}]
-        if record.get("type") == "user" and self.outputs:
+        if record.get("type") == "user":
             return self._results(record)
         if record.get("type") != "assistant" or is_api_error(record):
             # A failed request ends the run with the same words, as its error;
@@ -569,6 +593,8 @@ class ClaudeStream:
                 event = _claude_tool(name, data)
                 if event:
                     call = str(block.get("id") or "")
+                    if call and event["kind"] == "read":
+                        self._reads[call] = str(event.get("path") or "")
                     if self.outputs and call and event["kind"] in ("run", "edit"):
                         event["call"] = call
                         self._open[call] = event["kind"]

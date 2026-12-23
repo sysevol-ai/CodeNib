@@ -1,4 +1,4 @@
-import { Children, isValidElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Children, isValidElement, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
@@ -8,6 +8,7 @@ import { isDocPage, type Page } from "@/lib/model";
 import { withPlace } from "@/lib/places";
 import type { FindFile } from "@/lib/fileRefs";
 import { SourceMark } from "./SourceMark";
+import { TalkPlace } from "./Pictures";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
 const Mermaid = lazy(() => import("./Mermaid"));
@@ -227,6 +228,19 @@ function RepoImage({ repo, src, alt, at }: { repo: string; src: string; alt: str
   return <img className="md-img" src={url} alt={alt} width={width} height={height} />;
 }
 
+/** The file a picture in an agent's words names, in the task's checkout. */
+function ownPicture(src: string, worktree = ""): string {
+  let path = src;
+  try {
+    path = decodeURIComponent(src);
+  } catch {
+    // As it is written.
+  }
+  if (worktree && path.startsWith(`${worktree}/`)) path = path.slice(worktree.length + 1);
+  path = path.replace(/^\.\//, "");
+  return /^(?![a-z][\w+.-]*:|[/?#])/i.test(path) && /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(path) ? path : "";
+}
+
 export function Markdown({
   text,
   onPage,
@@ -246,6 +260,7 @@ export function Markdown({
   /** With this, files the words name look like the links they are. */
   findFile?: FindFile;
 }) {
+  const place = useContext(TalkPlace);
   // One map for the life of these props: a new map each render would make
   // react-markdown remount every link, closing a citation's open code.
   const components: Components = useMemo(() => ({
@@ -333,12 +348,12 @@ export function Markdown({
     },
     // A picture of the repository shows; a remote one would leave the
     // machine, so the Wiki shows its words.
-    img: ({ src, alt }) =>
-      repo && src?.startsWith("?img=") ? (
-        <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />
-      ) : alt ? (
-        <span className="md-img-alt">{alt}</span>
-      ) : null,
+    img: ({ src, alt }) => {
+      if (repo && src?.startsWith("?img=")) return <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />;
+      const own = place && src ? ownPicture(src, place.worktree) : "";
+      if (own) return <RepoImage repo={place!.repo} src={`?img=${encodeURIComponent(own)}`} alt={alt ?? ""} at={place!.at ?? ""} />;
+      return alt ? <span className="md-img-alt">{alt}</span> : null;
+    },
     pre: ({ children }) => {
       const code = Children.toArray(children).find(isValidElement);
       const lang = fenceLanguage(code);

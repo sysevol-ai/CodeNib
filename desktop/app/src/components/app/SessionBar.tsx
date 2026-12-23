@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { agentName, type Task, type TaskEvent } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import type { Goal } from "./GoalPart";
 import type { TaskEnv } from "./TaskList";
 
 /** What a task's agent works with, as its own runs said. */
@@ -21,6 +22,7 @@ interface Session {
   tools: Record<string, number>;
   instructions: { name: string; path: string; of: string }[];
   memory: { path: string; notes: string[] }[];
+  goal?: Goal | null;
 }
 
 interface IndexStatus {
@@ -34,7 +36,7 @@ const short = (n: number) => (n >= 999_500 ? `${+(n / 1e6).toFixed(1)}M` : n >= 
 const times = (n: number) => `${n} ${n === 1 ? "call" : "calls"}`;
 
 /** The session, read again as the agent works. */
-function useSession(repo: string, task: Task | undefined, steps: number): Session | null {
+export function useSession(repo: string, task: Task | undefined, steps: number): Session | null {
   const { data, call } = useStore();
   const [session, setSession] = useState<Session | null>(null);
   const path = task ? repoPath(data[repo], `/tasks/${task.id}/session`) : null;
@@ -213,9 +215,8 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
 
 /** Where a task runs and how full its agent's context is, at the foot of its
  *  conversation; it opens all the session works with. */
-export function SessionBar({ repo, task, where, events }: { repo: string; task: Task; where: TaskEnv | null; events: TaskEvent[] }) {
+export function SessionBar({ repo, task, where, events, session }: { repo: string; task: Task; where: TaskEnv | null; events: TaskEvent[]; session: Session | null }) {
   const { repos } = useStore();
-  const session = useSession(repo, task, events.length);
   const alias = where?.host ?? repos.find((r) => r.path === repo)?.alias ?? null;
   const part = session?.context && session.window ? session.context / session.window : null;
   const percent = part === null ? "" : part < 0.01 ? "<1%" : `${Math.round(part * 100)}%`;

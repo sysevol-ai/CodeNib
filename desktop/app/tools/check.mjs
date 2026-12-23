@@ -63,6 +63,13 @@ async function audit(page, label) {
         const [, b] = placed[j];
         if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) issues.push(`map boxes ${placed[i][0]} and ${placed[j][0]} overlap`);
       }
+    // macOS draws its close, minimize and zoom buttons over this corner.
+    if (!document.querySelector("[role=dialog]"))
+      for (const el of document.querySelectorAll("button, a, input, h1, h2, h3, .ag-head span, .toolbar span")) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height && r.left < 78 && r.right > 8 && r.top < 26 && r.bottom > 8 && el.checkVisibility?.({ visibilityProperty: true }) !== false)
+          issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
+      }
     return issues;
   });
   return report.map((r) => `${label}: ${r}`);

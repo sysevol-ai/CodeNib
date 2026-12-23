@@ -178,7 +178,7 @@ export function CommandPalette() {
   const commands: Command[] = [
     {
       id: "new-task",
-      title: "New task",
+      title: "New thread",
       words: "agent change ask start",
       icon: <SquarePen />,
       keys: ["⌘", "N"],

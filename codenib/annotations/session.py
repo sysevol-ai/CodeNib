@@ -15,9 +15,10 @@ costs a token.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 _MCP_TOOL = re.compile(r"\Amcp__(.+?)__(.+)\Z")
 _KEPT = re.compile(r"\Asession-(\d+)\.json\Z")
@@ -27,6 +28,60 @@ _INSTRUCTIONS = {
     "claude-code": ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"),
     "codex": ("AGENTS.md",),
 }
+
+
+_SESSION = re.compile(r"\A[0-9a-f-]{36}\Z")
+#: Goals read from a conversation, until it grows: path -> (state, goal).
+_GOALS: Dict[str, Tuple[Tuple[int, int], Optional[Dict[str, Any]]]] = {}
+
+
+def _goal_in(conversation: Path) -> Optional[Dict[str, Any]]:
+    """The last ``/goal`` set in a saved conversation, how often Claude Code
+    checked it, and what the last check said."""
+
+    found = conversation.stat()
+    state = (found.st_mtime_ns, found.st_size)
+    known = _GOALS.get(str(conversation))
+    if known and known[0] == state:
+        return known[1]
+    goal: Optional[Dict[str, Any]] = None
+    with conversation.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            if '"goal_status"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            status = record.get("attachment") if isinstance(record, dict) else None
+            if not isinstance(status, dict) or status.get("type") != "goal_status":
+                continue
+            condition = str(status.get("condition") or "")
+            if status.get("sentinel") or goal is None or goal["text"] != condition:
+                goal = {"text": condition, "met": False, "checks": 0, "said": ""}
+            if not status.get("sentinel"):
+                goal["met"] = bool(status.get("met"))
+                goal["checks"] += 1
+                goal["said"] = str(status.get("reason") or "")
+    _GOALS[str(conversation)] = (state, goal)
+    return goal
+
+
+def _goal(session: str, on: Optional[bool]) -> Optional[Dict[str, Any]]:
+    """The goal a task's conversation works towards, or reached; None without
+    one, or once it was cleared (``on`` is what Claude Code last said)."""
+
+    if not _SESSION.match(session):
+        return None
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    for found in (home / "projects").glob(f"*/{session}.jsonl"):
+        try:
+            goal = _goal_in(found)
+        except OSError:
+            continue
+        if goal and (goal["met"] or on is not False):
+            return goal
+    return None
 
 
 def _count(calls: Dict[str, int], name: str) -> None:
@@ -51,6 +106,9 @@ class SessionInfo:
                 data["window"] = window
                 return True
             return False
+        if kind == "active_goal":
+            data["goal_on"] = bool(record.get("value"))
+            return True
         if kind == "system" and record.get("subtype") == "init":
             return self._start(record)
         if kind == "system" and record.get("subtype") == "compact_boundary":
@@ -193,7 +251,9 @@ def _instructions(agent: str, folder: Optional[Path]) -> List[Dict[str, str]]:
     return found
 
 
-def session_view(run_dir: Path, agent: str, folder: Optional[Path]) -> Dict[str, Any]:
+def session_view(
+    run_dir: Path, agent: str, folder: Optional[Path], session: str = ""
+) -> Dict[str, Any]:
     """The task's session for the person: what the latest run started with and
     how full it is, and what all its runs used."""
 
@@ -244,5 +304,6 @@ def session_view(run_dir: Path, agent: str, folder: Optional[Path]) -> Dict[str,
         "tools": dict(sorted(tools.items(), key=lambda t: -t[1])),
         "instructions": _instructions(agent, folder),
         "memory": remembered,
+        "goal": _goal(session, view.get("goal_on")),
         "known": bool(runs),
     }

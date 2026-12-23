@@ -48,7 +48,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from . import context, workspace
+from . import context, pictures, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -1136,7 +1136,8 @@ def task_title(texts: Sequence[str], task_id: str) -> str:
     """A commit subject from the first request: its first line, shortened."""
 
     for text in texts:
-        line = next((ln.strip() for ln in str(text).splitlines() if ln.strip()), "")
+        text = pictures.without(str(text))
+        line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
         line = " ".join(line.split())
         if line:
             return line if len(line) <= 72 else line[:71].rstrip() + "…"
@@ -1269,6 +1270,15 @@ class _Emitter:
         set_saying(self.task_id, "")
 
     def _append(self, event: Dict[str, Any]) -> None:
+        kept = None
+        if event.get("kind") == "image":
+            if self.tasks.state is not None:  # a visitor's: nothing shows it
+                return
+            folder = self.events.path.parent / pictures.FOLDER
+            kept = pictures.save(folder, str(event.get("image") or ""))
+            # One the person sent already stands in their message.
+            if kept is None or Path(str(event.get("path") or "")).name == kept.name:
+                return
         self.events.append(
             str(event.get("kind")),
             path=event.get("path"),
@@ -1278,6 +1288,7 @@ class _Emitter:
             output=event.get("output"),
             diff=event.get("diff"),
             exit=event.get("exit"),
+            picture=kept.name if kept else None,
         )
         if event.get("kind") == "you" and event.get("call"):
             heard = self.tasks.get(self.task_id).heard
