@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The environment CodeNib makes for a project's tests, where it has none."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,3 +97,25 @@ def test_a_failure_is_told_plainly_and_not_tried_at_every_run(
     assert len(made) == 1
     said = checks._summary("pytest", "No module named pytest", 1, "/usr/bin/python3")
     assert said.startswith("not run: this repository has no Python environment")
+
+
+def test_a_file_the_build_wrote_reaches_the_task_not_the_checkout(tmp_path):
+    copy, worktree, repo = (tmp_path / n for n in ("copy", "wt", "repo"))
+    for folder in (copy, worktree, repo):
+        (folder / "src" / "x").mkdir(parents=True)
+        (folder / ".gitignore").write_text("_version.py\n")
+        subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
+    for name in ("src/x/_version.py", "src/x/tracked.py"):
+        (copy / name).write_text("version = '1'\n")
+    (copy / "build").mkdir()
+    (copy / "build" / "_version.py").write_text("")
+    kept = tmp_path / "kept"
+
+    own_env._keep_generated(copy, worktree, kept)
+    own_env._place_generated(kept, worktree, repo)
+    own_env._place_generated(kept, repo, repo)
+
+    assert (worktree / "src/x/_version.py").is_file()
+    assert not (worktree / "src/x/tracked.py").exists()
+    assert not (worktree / "build").exists()
+    assert not (repo / "src/x/_version.py").exists()

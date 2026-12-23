@@ -181,6 +181,43 @@ def _run(
         return None
 
 
+def _keep_generated(copy: Path, worktree: Path, kept: Path) -> None:
+    """Keep the files the build wrote among the project's own, such as a
+    ``_version.py``: the tests import the project from the worktree."""
+
+    shutil.rmtree(kept, ignore_errors=True)
+    skip = {"build", "dist", "__pycache__"}
+    for path in copy.rglob("*"):
+        relative = path.relative_to(copy)
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or skip.intersection(relative.parts)
+            or any(part.endswith(".egg-info") for part in relative.parts)
+            or (worktree / relative).exists()
+        ):
+            continue
+        (kept / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, kept / relative)
+
+
+def _place_generated(kept: Path, worktree: Path, repo: Path) -> None:
+    """Put them in a task's worktree, where git ignores them and they are
+    missing; never in the person's own checkout."""
+
+    if not kept.is_dir() or worktree.resolve() == repo.resolve():
+        return
+    for path in kept.rglob("*"):
+        relative = path.relative_to(kept)
+        target = worktree / relative
+        if not path.is_file() or target.exists():
+            continue
+        ignored = _run(["git", "check-ignore", "-q", str(relative)], worktree, 30)
+        if ignored is not None and ignored.returncode == 0:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+
+
 def _make(folder: Path, worktree: Path, installable: bool, plain: List[str]) -> str:
     """Make the environment; "" once it is there, or why it is not."""
 
@@ -212,6 +249,8 @@ def _make(folder: Path, worktree: Path, installable: bool, plain: List[str]) -> 
                 )
                 specs.append(str(copy))
             done = _run([*pip, *specs], worktree, STEP_SECONDS)
+            if installable:
+                _keep_generated(copy, worktree, folder / "generated")
         if done is not None and done.returncode == 0:
             return ""
         said = (done.stdout if done else "it took too long").strip()[-600:]
@@ -232,6 +271,7 @@ def ensure(
         lock = _locks.setdefault(str(folder), threading.Lock())
     with lock:
         if ready.is_file() and os.access(python, os.X_OK):
+            _place_generated(folder / "generated", worktree, repo)
             return str(python)
         if failed_lately(worktree, repo):
             return None
@@ -245,6 +285,7 @@ def ensure(
             return None
         failed.unlink(missing_ok=True)
         ready.touch()
+        _place_generated(folder / "generated", worktree, repo)
         return str(python)
 
 
