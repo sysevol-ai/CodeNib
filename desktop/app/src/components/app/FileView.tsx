@@ -261,6 +261,8 @@ interface FileProps {
   banner?: ReactNode;
   /** What the worktree or branch says of itself, behind an icon. */
   about?: ReactNode;
+  /** It stands beside the file the window is about. */
+  aside?: boolean;
 }
 
 /** How long the file before stays on screen while the next one is read. */
@@ -308,7 +310,7 @@ export function FileScreen(props: FileProps) {
 
 /** A file: an editor that fills the window, with its tools as small icons on
  *  the path bar. Markdown opens as it reads, a picture as itself. */
-function FileView({ repo, file, line, checkout, tools, trail, banner, about }: FileProps) {
+function FileView({ repo, file, line, checkout, tools, trail, banner, about, aside }: FileProps) {
   const { data, loadFiles, setPalette, refreshNotes } = useStore();
   const d = data[repo];
   const shown = useShown(repo, checkout);
@@ -343,9 +345,10 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
   useEffect(() => place(here.current), [place]);
 
   useEffect(() => {
+    if (aside) return;
     showOnScreen({ repo, at, file });
     return () => showOnScreen(null);
-  }, [repo, at, file]);
+  }, [repo, at, file, aside]);
   useEffect(() => {
     if (!d?.files) void loadFiles(repo);
   }, [d?.files, loadFiles, repo]);

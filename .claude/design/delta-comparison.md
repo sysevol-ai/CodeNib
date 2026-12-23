@@ -327,8 +327,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   in the middle of. A fork starts after a turn's last reply, not after any step.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own.
-- One file beside the task at a time (as tabs); Delta splits that area, and
-  opens web pages in it.
+- Files open as tabs, and two stand side by side; Delta splits that area
+  further, and opens web pages in it.
 - The sidebar groups by repository only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.

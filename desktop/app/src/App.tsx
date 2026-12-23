@@ -22,6 +22,7 @@ import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
+import { BesideFile, FileTabs } from "./components/app/FileTabs";
 import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
@@ -157,16 +158,22 @@ function PageScreen({
         trail={setTrail}
       />
       {shown ? (
-        <FileScreen
-          repo={repo}
-          file={shown}
-          line={line}
-          checkout={checkout}
-          tools={tools}
-          trail={trail}
-          banner={working}
-          about={about}
-        />
+        <>
+          {mode === "files" && <FileTabs repo={repo} file={shown} checkout={checkout} />}
+          <div className="file-sides">
+            <FileScreen
+              repo={repo}
+              file={shown}
+              line={line}
+              checkout={checkout}
+              tools={tools}
+              trail={trail}
+              banner={working}
+              about={about}
+            />
+            {mode === "files" && <BesideFile repo={repo} file={shown} checkout={checkout} />}
+          </div>
+        </>
       ) : (
       <PageScroll at={`${mode}:${pageId}`}>
         {about}

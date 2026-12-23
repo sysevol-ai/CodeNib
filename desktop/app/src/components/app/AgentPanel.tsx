@@ -21,7 +21,8 @@ import { IconButton } from "./IconButton";
 import { ModelPick } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
 import { SidebarToggle } from "./Toolbar";
-import { TaskSwitch } from "./TaskList";
+import { SessionBar } from "./SessionBar";
+import { TaskSwitch, taskEnv } from "./TaskList";
 import { Checks, FirstWords, StepList, clickedFile, useFindFile, useReadAnswer, useTaskEvents } from "./TaskPane";
 import { Composer } from "./Composer";
 import { agentProblem, NoteThread, threadsOf, useAnnotate } from "./WikiView";
@@ -72,7 +73,7 @@ export function AgentPanel({ repo, wide = false }: {
   /** As the task's own page, under the file opened from it. */
   wide?: boolean;
 }) {
-  const { data, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
+  const { data, repos, call, go, refreshNotes, refreshCheckouts, taskAgent, setTaskAgent, agents, checkouts } = useStore();
   const { screen: shown, picked: chosen, seed, talks } = useAgent();
   const [width, setWidth] = useWidth();
   const d = data[repo];
@@ -236,6 +237,7 @@ export function AgentPanel({ repo, wide = false }: {
     ? threadsOf(fileThreadRoots(annotations, screen.file, screen.at), annotations, notes?.tasks ?? [])
     : [];
   const ready = !!notes;
+  const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
   const problem = agentProblem(agents, taskAgent);
 
   // The conversation is a page: what comes next is written on its last line.
@@ -413,7 +415,8 @@ export function AgentPanel({ repo, wide = false }: {
       {wide && task && (
         <footer className="ag-bar">
           <StatusMark status={taskNeed(task, annotations)} />
-          <span>{running ? `${agentName(task.agent)} is working` : task.status === "needs_review" ? "Waiting for your review" : "Resting"}</span>
+          <span>{running ? `${agentName(task.agent)} is working` : task.status === "needs_review" ? "For your review" : "Resting"}</span>
+          <SessionBar repo={repo} task={task} where={where} events={events} />
         </footer>
       )}
     </aside>

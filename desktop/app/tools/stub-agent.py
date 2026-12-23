@@ -132,7 +132,9 @@ def main() -> int:
     def say(*blocks):
         time.sleep(pause)
         hear()
-        emit({"type": "assistant", "message": {"content": list(blocks)}})
+        usage = {"input_tokens": 2, "cache_read_input_tokens": 48_000}
+        message = {"content": list(blocks), "usage": usage}
+        emit({"type": "assistant", "message": message})
 
     def write(words):
         """Say it a few words at a time, as the model writes."""
@@ -160,7 +162,17 @@ def main() -> int:
         return {"type": "tool_use", "id": name, "name": name, "input": data}
 
     pricing = Path("shop/pricing.py").resolve()
-    emit({"type": "system", "subtype": "init", "cwd": os.getcwd()})
+    emit({"type": "autocompact_state", "value": {"effective_window": 200_000}})
+    emit(
+        {
+            "type": "system",
+            "subtype": "init",
+            "cwd": os.getcwd(),
+            "model": "claude-stub-1",
+            "mcp_servers": [{"name": "issues", "status": "connected"}],
+            "skills": ["review", "release-notes"],
+        }
+    )
     spent = {
         "usage": {"input_tokens": 8200, "output_tokens": 640},
         "total_cost_usd": 0.03,

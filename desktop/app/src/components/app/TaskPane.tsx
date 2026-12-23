@@ -82,6 +82,7 @@ import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
+import { SessionBar } from "./SessionBar";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { modelLabel } from "@/lib/taskModel";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
@@ -910,6 +911,14 @@ function Elapsed({ since }: { since?: string }) {
 }
 
 /** The repository's tests as CodeNib ran them after the agent. */
+/** Tasks whose tests were run again since the window opened. */
+const rerun = new Set<string>();
+
+/** Whether tests did not run for want of an environment, as an older CodeNib
+ *  put it. */
+const isUnrun = (checks: Task["checks"]) =>
+  checks?.status === "error" && /pytest is not installed for this Python/.test(checks.summary ?? "");
+
 export function Checks({ checks, onAgain }: { checks: NonNullable<Task["checks"]>; onAgain?: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [again, setAgain] = useState(false);
@@ -1260,6 +1269,18 @@ export function TaskView({
     return () => window.removeEventListener("codenib:focus-box", focus);
   }, []);
 
+  // An older CodeNib left tests unrun for want of an environment it now makes
+  // itself: they run once, instead of saying so still.
+  const unrun =
+    !!base && !!task?.worktree && !running && task.status === "needs_review" && isUnrun(task.checks);
+  useEffect(() => {
+    if (!unrun || !base || rerun.has(taskId)) return;
+    rerun.add(taskId);
+    void call(repo, "POST", `${base}/checks`)
+      .then(() => refreshNotes(repo))
+      .catch(() => undefined);
+  }, [unrun, base, taskId, call, repo, refreshNotes]);
+
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
@@ -1553,9 +1574,10 @@ export function TaskView({
         </span>
         {where && (
           <span className="tv-where-runs">
-            <TaskWhere place={where} />
+            <TaskWhere place={{ ...where, host: null }} />
           </span>
         )}
+        <SessionBar repo={repo} task={task} where={where} events={events} />
         {switcher}
       </header>
       <div className={cn("tv-body", shown && (aside.current ? "has-file from-side" : "has-file"), !context && "no-side")}>

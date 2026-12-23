@@ -383,6 +383,8 @@ print(json.dumps([
     {"name": "14g1e-kept", "press": "Enter", "wait": ".tv-file-pane .rv-send", "settle": 300,
      "expect": "document.querySelector('.tv-file-pane .rv-notes').previousElementSibling.matches('.diff-row.is-add')"
                " && !document.querySelector('.tv-quote')"
+               # Its edge is grabbed on the line and on both sides of it.
+               " && [-3, 0, 3].every((x) => document.elementFromPoint(document.querySelector('.tv-file-pane').getBoundingClientRect().left + x, 400).matches('.file-edge'))"
                " && document.querySelector('.tv-file-pane').scrollWidth <= document.querySelector('.tv-file-pane').clientWidth"
                # Writing it did not push the code aside, and it stands in view.
                " && ((d, n) => !d.scrollLeft && n.width <= d.clientWidth + 1 && n.left >= d.getBoundingClientRect().left)"
@@ -403,6 +405,8 @@ print(json.dumps([
      "expect": f"{code}.includes('Paying for a cart') && document.querySelector('.agent-panel .tp-say').textContent.includes('SPRING')"
                # The file lies on the right; the conversation has not moved.
                f" && {still('read', '.agent-panel .tv-events .tp-say-text')}"
+               # Its edge is grabbed on the line and on both sides of it.
+               " && [-3, 0, 3].every((x) => document.elementFromPoint(document.querySelector('.window-main').getBoundingClientRect().left + x, 400).matches('.file-edge'))"
                # The line to write on ends the conversation; nothing is fixed below it.
                " && !!document.querySelector('.agent-panel .ag-steps .ag-box')"},
     # With no room for the docs and files beside the code, the sidebar makes
@@ -417,9 +421,32 @@ print(json.dumps([
      "expect": f"{apart} && window.__from === [document.querySelector('.window-main').getBoundingClientRect().left, document.querySelector('.agent-panel .tp-events').getBoundingClientRect().width].join() && Math.abs(document.querySelector('.context-pane').offsetWidth - 240) < 2 && localStorage['codenib.side-width'] === '240'"},
     {"name": "14k1b-usual", "run": "document.querySelector('.side-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200,
      "expect": "document.querySelector('.context-pane').offsetWidth === 300 && !localStorage['codenib.side-width']"},
+    # Both files stay open, a tab each; one can stand beside the other, and
+    # each keeps its own code in view.
+    {"name": "14k1b1-other", "click": ".context-pane .rt-row >> text=pricing.py", "wait": ".file-tab.is-on >> text=pricing.py", "settle": 500},
+    {"name": "14k1b2-again", "click": ".context-pane .rt-row >> text=checkout.py", "wait": ".file-tab.is-on >> text=checkout.py", "settle": 500},
+    {"name": "14k1c-tabs", "wait": ".file-tab >> nth=1", "settle": 100,
+     "expect": "document.querySelector('.file-tab.is-on').textContent === 'checkout.py' && document.querySelectorAll('.file-tab').length === 2"
+               # Where the task runs shows here too, beside the file.
+               " && ((s) => s.width > 60 && s.right <= document.querySelector('.window-main').getBoundingClientRect().left)(document.querySelector('.ag-bar .ss-open').getBoundingClientRect())"},
+    {"name": "14k1d-two", "click": "[aria-label='Two files side by side']", "wait": ".file-beside .cm-line", "settle": 600,
+     "expect": "((a, b) => a.height > 150 && b.height > 150 && a.width > 200 && b.width > 200 && (b.left >= a.right - 1 || b.top >= a.bottom - 1))"
+               "(document.querySelector('.file-sides > .file-pane').getBoundingClientRect(), document.querySelector('.file-beside').getBoundingClientRect())"
+               " && !document.querySelector('.file-beside').textContent.includes('def checkout')"},
+    {"name": "14k1e-next", "press": "Control+Tab", "wait": ".file-tab.is-on >> text=pricing.py", "settle": 500,
+     "expect": "!document.querySelector('.file-beside')"},
+    {"name": "14k1f-back", "press": "Control+Tab", "wait": ".file-beside", "settle": 400},
+    {"name": "14k1g-one", "click": "[aria-label='Close this side']", "settle": 200, "expect": "!document.querySelector('.file-beside') && document.querySelectorAll('.file-tab').length === 2"},
     {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200,
      "expect": "!document.querySelector('.context-pane') && !!document.querySelector('.app-sidebar')"},
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
+    # Where it runs and how full its context is are always in view; all it
+    # works with is a click away.
+    {"name": "14l1-session", "click": ".tv-head .ss-open", "wait": ".ss-pop .ss-bar", "settle": 500,
+     "expect": "document.querySelector('.tv-head .ss-open').textContent === 'This Mac24%'"
+               " && ['48k of 200k', 'issues', '2 available', 'Symbol graph'].every((x) => document.querySelector('.ss-pop').textContent.includes(x))"
+               " && document.querySelector('.ss-pop').scrollWidth <= document.querySelector('.ss-pop').clientWidth"},
+    {"name": "14l2-closed", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.ss-pop') && !!document.querySelector('.task-view')"},
     {"name": "14m-tasks", "press": "Meta+t", "wait": ".palette-task", "settle": 300,
      "expect": "[...document.querySelectorAll('[cmdk-group-heading]')].map((x) => x.textContent).join() === 'Tasks'"},
     {"name": "14n-close", "press": "Escape", "settle": 200},
