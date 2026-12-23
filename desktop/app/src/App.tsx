@@ -5,7 +5,7 @@ import { AccountsDialog } from "@/components/app/AccountsDialog";
 import { AddRepoDialog } from "@/components/app/AddRepoDialog";
 import { AgentPanel, agentWidth } from "@/components/app/AgentPanel";
 import { ContextPane } from "@/components/app/ContextPane";
-import { FileEdge } from "@/components/app/FileEdge";
+import { PaneEdge, fileWidth, sideWidth } from "@/components/app/PaneEdge";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
@@ -32,7 +32,7 @@ import { useSidebarWidth, useWindowWidth } from "@/hooks/use-sidebar-width";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { closeAgent, showAgent, toggleAgent, useAgent } from "@/lib/agent";
-import { contextFits, toggleContext, toggleFocus, toggleSidebar, useContextPane, useSidebarShown } from "@/lib/panes";
+import { contextFits, sidebarAsked, toggleContext, toggleFocus, toggleSidebar, useChangesOpen, useContextPane, useSidebarShown } from "@/lib/panes";
 import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
@@ -448,11 +448,32 @@ function Shell() {
   if (view.kind === "task") cameFrom.current = view.task;
   else if (view.kind === "start" || view.kind === "home" || view.kind === "inbox") cameFrom.current = "";
   const over = besideTask && "repo" in view && !!cameFrom.current && talks[view.repo] === cameFrom.current;
+  // Esc puts away what was opened over a conversation, as it does its changes;
+  // in the code, Esc is the editor's.
+  const under = over && "repo" in view ? view.repo : "";
+  useEffect(() => {
+    if (!under) return;
+    const back = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if ((e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]")) return;
+      if (document.querySelector("[role=dialog], [role=menu]")) return;
+      e.preventDefault();
+      go({ kind: "task", repo: under, task: cameFrom.current });
+    };
+    window.addEventListener("keydown", back);
+    return () => window.removeEventListener("keydown", back);
+  }, [under, go]);
   // The docs and files stand on the right while there is room left to read in.
   const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files";
-  const room = useWindowWidth() - (sidebarShown ? sidebar.width : 0) - (besideTask ? agentWidth() : 0) - 300;
-  const fits = view.kind === "task" || (!over && room >= (view.kind === "files" ? 420 : 600));
-  contextFits(fits);
+  // Where there is not, asking for them puts the sidebar away meanwhile: the
+  // window's panes stand side by side and none covers another.
+  const changesOpen = useChangesOpen();
+  const across = useWindowWidth() - sideWidth();
+  const enough = view.kind === "files" ? 420 : 600;
+  const task = view.kind === "task" ? 340 + fileWidth() - enough : !besideTask ? 0 : over ? 340 + fileWidth() - enough : agentWidth();
+  // A file, or its changes, beside a conversation: that needs its column too.
+  const fits = (view.kind === "task" && !changesOpen) || across - (sidebarAsked() ? sidebar.width : 0) - task >= enough;
+  contextFits(fits, besideTask && !over && across - task < enough);
   const context = useContextPane(fits);
 
   return (
@@ -460,7 +481,7 @@ function Shell() {
       <SidebarProvider
         className="window-body"
         data-sidebar-shown={sidebarShown ? "yes" : "no"}
-        style={{ "--sidebar-width": `${sidebar.width}px` } as React.CSSProperties}
+        style={{ "--sidebar-width": `${sidebar.width}px`, "--left": sidebarShown ? `${sidebar.width}px` : "0px" } as React.CSSProperties}
       >
         {sidebarShown && (
           <>
@@ -474,7 +495,7 @@ function Shell() {
           <AgentPanel key={view.repo} repo={view.repo} wide={over} />
         )}
         <main className="window-main" ref={mainRef} data-over={over ? "yes" : undefined}>
-          {over && <FileEdge />}
+          {over && <PaneEdge pane="file" />}
           <FindBar root={findRoot} />
           {view.kind === "start" && <StartScreen repo={view.repo} />}
           {(view.kind === "page" || view.kind === "files") && (
@@ -521,7 +542,7 @@ function Shell() {
             </>
           )}
         </main>
-        {hasContext && context && <ContextPane repo={view.repo} over={context === "over"} />}
+        {hasContext && context && <ContextPane repo={view.repo} task={over ? talks[view.repo] ?? undefined : undefined} />}
       </SidebarProvider>
     </div>
   );

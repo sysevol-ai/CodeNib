@@ -68,8 +68,13 @@
   const changes = window.__MOCK_CHANGES__ || {};
   const hosts = window.__MOCK_HOSTS__ || [];
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
+  const taskTrees = {};
   const commands = {
-    checkouts: ({ repo }) => checkouts[repo] || [sourceOf(repo)],
+    // With the worktrees of its tasks, as `git worktree list` would have them.
+    checkouts: ({ repo }) => [
+      ...(checkouts[repo] || [sourceOf(repo)]),
+      ...Object.values(taskTrees[repo] || {}).map((t) => ({ ...sourceOf(repo), key: t.worktree, path: t.worktree, branch: t.branch, kind: "task", task: t.id })),
+    ],
     checkout_changes: ({ checkout }) =>
       changes[checkout] || { need_fetch: false, merge_base: "", patch: "", truncated: false, files: [], moved: [] },
     fetch_checkout: () => null,
@@ -207,7 +212,10 @@
         } catch {}
         throw `HTTP ${response.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`;
       }
-      return text ? JSON.parse(text) : null;
+      const answer = text ? JSON.parse(text) : null;
+      if (Array.isArray(answer?.tasks))
+        taskTrees[repo] = Object.fromEntries(answer.tasks.filter((t) => t.worktree && t.branch).map((t) => [t.id, t]));
+      return answer;
     },
   };
   window.__TAURI__ = {

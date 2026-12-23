@@ -29,7 +29,7 @@ const REMOTE_START: Duration = Duration::from_secs(45 * 60);
 /// host whose `codenib --api-level` prints less, or nothing (CodeNib from
 /// before the flag), lacks endpoints the window calls: the Hosts list says so
 /// and offers to update it. Raise both together.
-pub const CODENIB_API: u32 = 1;
+pub const CODENIB_API: u32 = 2;
 
 /// A host the person added, as it is saved between launches.
 #[derive(Clone, Serialize, Deserialize)]

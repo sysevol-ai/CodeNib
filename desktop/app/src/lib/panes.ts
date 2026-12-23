@@ -13,7 +13,8 @@ const BEFORE_FOCUS = "codenib.before-focus";
 
 let sidebarShown = localStorage.getItem(LEFT) !== "yes";
 let contextShown = localStorage.getItem(RIGHT) !== "yes";
-/** Shown over the page in a window with no room for it, until it is left. */
+/** Asked for in a window with no room for it: the sidebar gives it its own
+ *  until it is put away. Nothing in the window lies over it or under it. */
 let contextOver = false;
 const heard = new Set<() => void>();
 
@@ -34,7 +35,15 @@ export function setSidebarShown(shown: boolean) {
 }
 
 export function toggleSidebar() {
+  if (sidebarLent()) return setContextOver(false);
   setSidebarShown(!sidebarShown);
+}
+
+const sidebarLent = () => contextOver && !roomy;
+
+function setContextOver(over: boolean) {
+  contextOver = over;
+  heard.forEach((f) => f());
 }
 
 export function useSidebarShown(): boolean {
@@ -43,9 +52,12 @@ export function useSidebarShown(): boolean {
       heard.add(f);
       return () => heard.delete(f);
     },
-    () => sidebarShown,
+    () => sidebarShown && !sidebarLent(),
   );
 }
+
+/** Whether the person has it open, whatever the window has room for. */
+export const sidebarAsked = () => sidebarShown;
 
 function setContextShown(shown: boolean) {
   contextShown = shown;
@@ -54,9 +66,8 @@ function setContextShown(shown: boolean) {
   heard.forEach((f) => f());
 }
 
-/** Whether the docs and files show on the right: beside the page where there
- *  is room, over it when asked for where there is not. */
-export function useContextPane(fits: boolean): "beside" | "over" | null {
+/** Whether the docs and files show on the right. */
+export function useContextPane(fits: boolean): boolean {
   const how = useSyncExternalStore(
     (f) => {
       heard.add(f);
@@ -65,32 +76,47 @@ export function useContextPane(fits: boolean): "beside" | "over" | null {
     () => `${contextShown}:${contextOver}`,
   );
   const [shown, over] = how.split(":").map((x) => x === "true");
-  if (fits) return shown ? "beside" : null;
-  return over ? "over" : null;
+  return fits ? shown : over;
 }
 
 /** Whether it shows in the window as it is. */
 export function useContextShown(): boolean {
-  return !!useContextPane(roomy);
+  return useContextPane(roomy);
 }
 
-/** Whether there is room for it now; the window's shell says so. */
+/** Whether there is room for it now; the window's shell says so, and whether
+ *  a task's own pane has to go too when it is asked for. */
 let roomy = true;
-export function contextFits(fits: boolean) {
+let taskInTheWay = false;
+export function contextFits(fits: boolean, taskToo: boolean) {
+  taskInTheWay = taskToo;
+  if (fits === roomy) return;
   roomy = fits;
+  queueMicrotask(() => heard.forEach((f) => f()));
 }
 
 export function toggleContext() {
   if (roomy) return setContextShown(!contextShown);
-  contextOver = !contextOver;
-  heard.forEach((f) => f());
+  if (!contextOver && taskInTheWay) closeAgent();
+  setContextOver(!contextOver);
 }
 
-/** Something was opened from it: over a page, it steps aside. */
-export function leaveContext() {
-  if (!contextOver) return;
-  contextOver = false;
+/** Whether a task shows a file's changes beside its conversation: they need
+ *  the room a file does. The task says so; the window's shell lays it out. */
+let changesOpen = false;
+export function setChangesOpen(open: boolean) {
+  if (open === changesOpen) return;
+  changesOpen = open;
   heard.forEach((f) => f());
+}
+export function useChangesOpen(): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      heard.add(f);
+      return () => heard.delete(f);
+    },
+    () => changesOpen,
+  );
 }
 
 /** Whether every pane is closed. */

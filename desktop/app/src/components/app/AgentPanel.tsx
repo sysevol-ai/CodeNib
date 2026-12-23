@@ -13,6 +13,7 @@ import {
   taskInput,
   taskNeed,
   threadRoot,
+  changedPaths,
 } from "@/lib/model";
 import { useContextPane } from "@/lib/panes";
 import { repoPath, useStore } from "@/lib/store";
@@ -87,7 +88,7 @@ export function AgentPanel({ repo, wide = false }: {
   const talk = talks[repo] ?? null;
   const { task, events, missing, running, reading, saying } = useTaskEvents(repo, talk ?? undefined);
   const waiting = useWaiting(repo, task?.id);
-  const findFile = useFindFile(repo, task?.diff?.files);
+  const findFile = useFindFile(repo, changedPaths(task));
   useReadAnswer(repo, task);
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const first = task ? taskInput(task, annotations) : undefined;
@@ -227,7 +228,10 @@ export function AgentPanel({ repo, wide = false }: {
       ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: "", kind: "you" as const, text: pending }]
       : events;
   const files = task?.diff?.files?.length ?? 0;
-  const side = !!useContextPane(true);
+  // Its column begins where it did on the task's own screen, and stays there
+  // when the docs and files are shown or put away.
+  const asked = useContextPane(true);
+  const [side] = useState(asked);
   const onFile = screen?.file
     ? threadsOf(fileThreadRoots(annotations, screen.file, screen.at), annotations, notes?.tasks ?? [])
     : [];

@@ -1119,29 +1119,39 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* ---------- the right of the window: what the work is about ---------- */
 /* Its docs and files on their own beside a file, a page or a new task; under
-   what changed beside a task. In a small window it lies over the page. */
+   what changed beside a task. */
 .context-pane {
   position: fixed;
   z-index: 5;
   /* Under the title bar, where a task's own begins, and as wide. */
   inset: 36px 0 0 auto;
-  width: 300px;
+  width: var(--side-w, 300px);
 }
 
 .context-pane[data-view="start"] {
   bottom: 34px;
 }
 
-.context-pane[data-over="yes"] {
-  z-index: 25;
-  border-top: 1px solid var(--line);
-  background: var(--sheet);
+.window-body:has(> .context-pane) > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
+.window-body:has(> .context-pane) .start > .start-in {
+  --beside: var(--side-w, 300px);
+  margin-right: var(--side-w, 300px) !important;
 }
 
-.window-body:has(> .context-pane:not([data-over])) > .window-main > :not(.toolbar, .find-bar, .start),
-.window-body:has(> .context-pane:not([data-over])) .start > .start-in {
-  --beside: 300px;
-  margin-right: 300px !important;
+/* As wide as it is dragged. */
+.side-edge {
+  position: absolute;
+  inset: 0 calc(var(--side-w, 300px) - 4px) 0 auto;
+  z-index: 6;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.window-body > .side-edge {
+  position: fixed;
+  z-index: 26;
+  top: 36px;
 }
 
 .tv-tree:first-child {
@@ -1339,7 +1349,8 @@ input:is([type="radio"], [type="checkbox"]) {
   z-index: 10;
   inset: 0 0 0 auto;
   width: var(--file-w, clamp(480px, 30vw, 760px));
-  max-width: 75vw;
+  /* It gives way before the conversation is too narrow to read. */
+  max-width: max(380px, calc(100vw - var(--left, 0px) - 340px));
   border-left: 1px solid var(--line);
   background: var(--sheet);
 }
@@ -1347,6 +1358,21 @@ input:is([type="radio"], [type="checkbox"]) {
 .window-main[data-over="yes"] {
   position: fixed;
   min-width: 0;
+}
+
+/* The docs and files stand beside the file, not on it. */
+.window-body:has(> .context-pane) > .window-main[data-over="yes"] {
+  width: calc(var(--file-w, clamp(480px, 30vw, 760px)) + var(--side-w, 300px));
+  max-width: max(380px + var(--side-w, 300px), 100vw - var(--left, 0px) - 340px);
+}
+
+.window-body:has(> .window-main[data-over="yes"]) > .context-pane {
+  z-index: 11;
+}
+
+.tv-body:not(.no-side) > .tv-file-pane {
+  right: var(--side-w, 300px);
+  max-width: max(380px, calc(100vw - var(--left, 0px) - var(--side-w, 300px) - 340px));
 }
 
 .file-edge {
@@ -1386,8 +1412,41 @@ input:is([type="radio"], [type="checkbox"]) {
   padding: 0;
 }
 
-.agent-panel[data-wide="side"] .ag-log {
-  margin-right: 300px;
+/* With a file open the conversation keeps its left edge, and its lines end
+   where the file begins: no word is cut. */
+.agent-panel[data-wide] {
+  --file: var(--file-w, clamp(480px, 30vw, 760px));
+}
+
+.agent-panel[data-wide="side"] {
+  --aside: var(--side-w, 300px);
+}
+
+.agent-panel[data-wide] .ag-log {
+  margin-right: min(var(--file), max(380px, 100% - 340px));
+}
+
+.window-body:has(> .context-pane) .agent-panel[data-wide] .ag-log {
+  margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 340px));
+}
+
+.tv-body.has-file {
+  --file: var(--file-w, clamp(480px, 30vw, 760px));
+}
+
+.tv-body.from-side {
+  --aside: var(--side-w, 300px);
+}
+
+.tv-body.has-file > .tv-log {
+  margin-right: min(var(--file), max(380px, 100% - 340px));
+}
+
+.agent-panel[data-wide] .tp-events.tv-events,
+.tv-body.has-file .tp-events.tv-events {
+  /* Where it was, unless that would leave its lines too short. */
+  padding-left: max(24px, min((100vw - var(--left, 0px) - var(--aside, 0px) - 760px) / 2, 100% - 504px));
+  padding-right: 24px;
 }
 
 /* What goes along is named under the words, which so stay on their line. */

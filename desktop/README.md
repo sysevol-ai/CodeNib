@@ -131,10 +131,15 @@ window: your words, what the agent read, edited and ran, and its answer. The
 sidebar lists the repository's tasks, those that work or wait for you first.
 
 What you open from a conversation appears on its right. A path the agent names
-(`shop/pricing.py:17`) opens there at that line, a changed file with its diff,
-and **Open the file** to edit it in the task's own worktree. The file lies over
-the right side of the window: the conversation keeps its width and its place,
-and you can drag the file's edge.
+(`shop/pricing.py:17`) opens there at that line, ready to edit in the task's own
+worktree, with go to definition and references. For a file the task changed,
+**Changes** and **File** switch between its diff and the file. The conversation,
+the file and the docs and files stand side by side, and you can drag the edges
+between them. Where a small window has no room for all, the sidebar steps aside
+until you close one.
+
+To find code without knowing its name, press ⌘K and describe it in two words or
+more: **Related code** lists the functions that match best.
 
 Beside a conversation, CodeNib shows what its change touches: the files it
 changed, the code elsewhere that uses the functions it edited, the docs about
@@ -287,8 +292,12 @@ at the bottom of the sidebar, shows what it found.
   token git already keeps for github.com. The token reaches git only for that
   clone, as a header, and is not written to disk.
 
-GitHub's device sign-in, which needs no token pasted, appears only in a build
-made with `CODENIB_GITHUB_CLIENT_ID` set to a GitHub OAuth app's client ID.
+**Sign in with GitHub** opens github.com in your browser, where you enter a
+short code. If your organization uses single sign-on, you approve it on the
+same page. When a repository still needs that approval, the app says so and
+links to the page that gives it. The button appears only in a build made with
+`CODENIB_GITHUB_CLIENT_ID` set to the client ID of a GitHub OAuth app that has
+device flow turned on; other builds take a token.
 
 ### Usage log
 

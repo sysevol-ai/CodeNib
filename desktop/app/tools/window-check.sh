@@ -201,8 +201,14 @@ def place(name, at):
 def still(name, at):
     return f"((now) => {{ window.__now = now; return now.every((x, i) => Math.abs(x - window.__{name}[i]) < 1); }})({words % at})"
 # A page in a small window has the docs and files put away; its button brings
-# them back over the page.
+# them back, in the sidebar's place.
+# The docs and files stand beside the code: neither covers the other.
+apart = "((side, main) => side.left >= main.right - 1 && main.width > 300)(document.querySelector('.context-pane').getBoundingClientRect(), document.querySelector('.file-editor').getBoundingClientRect())"
+row = ("((r) => r('.tp-events').right <= r('.tv-file-pane').left + 1 && r('.tv-file-pane').right <= r('.tv-side').left + 1)"
+       "((q) => document.querySelector(q).getBoundingClientRect())")
 around = "document.querySelector('.context-pane') || document.querySelector('[aria-label=\"Show the docs and files\"]').click()"
+# And the sidebar comes back when they are put away.
+aside = "document.querySelector('.app-sidebar') || document.querySelector('[aria-label=\"Hide the docs and files\"]').click()"
 print(json.dumps([
     {"name": "1-source", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": ".file-editor .cm-line", "timeout": 90000, "settle": 1500,
@@ -266,6 +272,7 @@ print(json.dumps([
     {"name": "5-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "5-new-worktree", "click": '[aria-label="New worktree"]', "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
     {"name": "6-close", "press": "Escape", "settle": 300},
+    {"name": "6a-sidebar", "run": aside, "wait": ".sb-service", "settle": 200},
     {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800},
     {"name": "7b-usage-on", "click": 'section[aria-label="Usage log"] [data-slot="switch"]',
      "wait": 'section[aria-label="Usage log"] [data-state="checked"]', "settle": 400,
@@ -273,7 +280,7 @@ print(json.dumps([
     {"name": "8-close", "press": "Escape", "settle": 300},
     {"name": "8b-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "8b-navigate", "click": ".rt-file >> text=README.md", "settle": 800,
-     "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.')))"
+     "run": aside, "expect": "Object.values(window.__USAGE__.days).some((d) => Object.keys(d).some((k) => k.startsWith('view.')))"
                # The quiet rows are rows: their words shown, on one line.
                " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
                " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
@@ -353,13 +360,26 @@ print(json.dumps([
     {"name": "14f1k-clean", "click": ".rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note')"},
     {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
      "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
-    # A path the agent names opens beside the conversation.
-    {"name": "14g-diff", "wait": ".tv-file-pane", "settle": 500,
+    # A path the agent names opens in the editor, on its line, beside the
+    # conversation: its names lead on from there with no step between.
+    {"name": "14g-file", "wait": ".file-editor .cm-line", "settle": 900,
      "run": place("read", ".tv-events .tp-say-text")
             + "; [...document.querySelectorAll('.tv-events code')].find((x) => x.textContent === 'shop/pricing.py:17').click()",
-     "expect": f"{still('read', '.tv-events .tp-say-text')} && "
-               "document.querySelector('.tv-file-pane').textContent.includes('SPRING') && !!document.querySelector('.tv-events .tp-say')"},
-    {"name": "14h-close", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.tv-file-pane')"},
+     "expect": f"{still('read', '.agent-panel .tv-events .tp-say-text')} && {code}.includes('SPRING')"
+               " && !!document.querySelector('.cm-content[contenteditable=true]')"
+               # Its lines end where the file begins: no word is cut.
+               " && document.querySelector('.agent-panel .tp-events').getBoundingClientRect().right <= document.querySelector('.window-main').getBoundingClientRect().left + 1"},
+    # What the change did to it is one click away, and so is the way back.
+    {"name": "14g1-changes", "click": ".toolbar .tv-file-mode >> text=Changes", "wait": ".tv-file-pane .diff-row.is-add", "settle": 300},
+    # Showing the docs and files moves everything once: they stand beside the
+    # changes, which stand beside the conversation, and it goes back.
+    {"name": "14g1a-docs", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 300,
+     "expect": f"{row} && !document.querySelector('.app-sidebar')"},
+    {"name": "14g1b-back", "press": "Meta+Alt+b", "settle": 300,
+     "expect": "!document.querySelector('.tv-side') && !!document.querySelector('.app-sidebar') && !!document.querySelector('.tv-file-pane')"},
+    {"name": "14g2-file", "click": ".tv-file-pane .tv-file-mode >> text=File", "wait": ".file-editor .cm-line", "settle": 500},
+    {"name": "14h-close", "run": "document.activeElement.blur()", "press": "Escape", "wait": ".task-view .tp-say", "settle": 300,
+     "expect": "!document.querySelector('.tv-file-pane')"},
     {"name": "14i-find", "press": "Meta+p", "run": place("read", ".tv-events .tp-say-text"), "wait": "[cmdk-input]", "type": "", "settle": 500},
     {"name": "14j-file", "run": "document.querySelector('[cmdk-input]').focus()", "type": "checkout.py", "settle": 600},
     {"name": "14k-beside", "press": "Enter", "wait": ".file-editor .cm-line", "settle": 800,
@@ -368,13 +388,26 @@ print(json.dumps([
                f" && {still('read', '.agent-panel .tv-events .tp-say-text')}"
                # The line to write on ends the conversation; nothing is fixed below it.
                " && !!document.querySelector('.agent-panel .ag-steps .ag-box')"},
-    # With no room for the docs and files beside the code, they lie over it.
-    {"name": "14k1-over", "press": "Meta+Alt+b", "wait": ".context-pane[data-over=yes] .rt-row", "settle": 200},
-    {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.context-pane')"},
+    # With no room for the docs and files beside the code, the sidebar makes
+    # it: nothing covers the file.
+    {"name": "14k1-room", "press": "Meta+Alt+b", "wait": ".context-pane .rt-row", "settle": 300,
+     "expect": f"{apart} && !document.querySelector('.app-sidebar')"},
+    # Their edge drags, and both keep out of each other's way.
+    {"name": "14k1a-drag", "drag": [".side-edge", 60], "settle": 200,
+     "expect": f"{apart} && Math.abs(document.querySelector('.context-pane').offsetWidth - 240) < 2 && localStorage['codenib.side-width'] === '240'"},
+    {"name": "14k1b-usual", "run": "document.querySelector('.side-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200,
+     "expect": "document.querySelector('.context-pane').offsetWidth === 300 && !localStorage['codenib.side-width']"},
+    {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200,
+     "expect": "!document.querySelector('.context-pane') && !!document.querySelector('.app-sidebar')"},
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
     {"name": "14m-tasks", "press": "Meta+t", "wait": ".palette-task", "settle": 300,
      "expect": "[...document.querySelectorAll('[cmdk-group-heading]')].map((x) => x.textContent).join() === 'Tasks'"},
     {"name": "14n-close", "press": "Escape", "settle": 200},
+    # A question in words finds the function it is about.
+    {"name": "14n1-search", "press": "Meta+k", "wait": ".palette input", "settle": 200},
+    {"name": "14n2-related", "click": ".palette input", "type": "a total after a code", "wait": ".palette >> text=Related code", "settle": 300,
+     "expect": "/discount/.test([...document.querySelectorAll('[cmdk-group]')].find((g) => /Related code/.test(g.textContent)).textContent)"},
+    {"name": "14n3-close", "press": "Escape", "settle": 200},
     {"name": "14o-new", "press": "Meta+n", "wait": ".start textarea", "settle": 400,
      "expect": "document.activeElement.matches('.start textarea')"},
     # Option-Command-Return stops the agent to be heard at once.

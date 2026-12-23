@@ -51,9 +51,10 @@ import {
   type TaskEvent,
 } from "@/lib/model";
 import { splitAbout } from "@/lib/agent";
-import { useContextShown } from "@/lib/panes";
+import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
 /** A command run in the change's worktree from the reply box. */
@@ -75,12 +76,11 @@ import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
-import { FileEdge } from "./FileEdge";
+import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
 import { TaskWhere, taskEnv } from "./TaskList";
-import { FileBeside, addedLines } from "./TaskFile";
 import { modelLabel } from "@/lib/taskModel";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
@@ -659,7 +659,7 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
 
 /** How far down each conversation was read: opening a file from it, or
  *  coming back, shows the same lines in the same place. */
-const readTo = new Map<string, { top: number; end: boolean }>();
+const readTo = new Map<string, { top: number; end: boolean; width: number; step: number; off: number }>();
 
 export function StepList({
   events,
@@ -712,8 +712,25 @@ export function StepList({
   useLayoutEffect(() => {
     if (!back.current || !listRef.current) return;
     listRef.current.scrollTop = back.current.top;
-    stick.current = back.current.end;
+    // One that fit whole, and is at rest, stays at its top.
+    stick.current = back.current.end && (running || back.current.top > 0);
   }, []);
+  // Where a file beside it changes its width, its lines break elsewhere; the
+  // step that was at the top stays there.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || !taskId) return;
+    const watch = new ResizeObserver(() => {
+      const was = readTo.get(taskId);
+      if (!was || was.width === el.clientWidth) return;
+      was.width = el.clientWidth;
+      const step = el.children[was.step] as HTMLElement | undefined;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [taskId]);
   // Opened from a part of the change: show the step that wrote it.
   useEffect(() => {
     const asked = soughtIn(taskId);
@@ -780,7 +797,14 @@ export function StepList({
       onScroll={(ev) => {
         const el = ev.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-        if (taskId) readTo.set(taskId, { top: el.scrollTop, end: stick.current });
+        if (!taskId) return;
+        // A scroll the browser made for a new width is not the person's.
+        const width = readTo.get(taskId)?.width ?? el.clientWidth;
+        if (width !== el.clientWidth) return;
+        const edge = el.getBoundingClientRect().top;
+        const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
+        const off = (el.children[step]?.getBoundingClientRect().top ?? edge) - edge;
+        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, step, off });
       }}
     >
       {lead}
@@ -990,21 +1014,6 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   );
 }
 
-/** A file read beside a task: one the agent named, or the one asked about. */
-interface Beside {
-  file: string;
-  line?: number;
-  asked?: boolean;
-}
-
-/** The files left open beside a task, for coming back to it. */
-interface Files {
-  tabs: string[];
-  shown: string | null;
-  beside: Beside | null;
-}
-const leftOpen = new Map<string, Files>();
-
 /** A task as its own screen, as an agent IDE shows a session: the steps the
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
@@ -1045,6 +1054,12 @@ export function TaskView({
     return () => clearTimeout(t);
   }, [armed]);
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
+  // Its worktree is made after it starts: the list of checkouts learns of it
+  // here, so its files open to edit from the first one it names.
+  const unlisted = !checkout && !!task?.worktree;
+  useEffect(() => {
+    if (unlisted) void refreshCheckouts(repo);
+  }, [unlisted, refreshCheckouts, repo]);
   // Like a changes panel: everything the task changed, or only its last turn.
   const hasTurn = !running && !!task?.diff?.turn;
   const [lastTurn, setLastTurn] = useState(false);
@@ -1064,10 +1079,10 @@ export function TaskView({
     events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
   );
   const context = useContextShown();
-  // A changed file opens beside the steps, so the work stays in view.
-  const [shown, setShown] = useState<string | null>(() => leftOpen.get(taskId)?.shown ?? null);
+  // What changed in a file shows beside the steps, so the work stays in view.
+  const [shown, setShown] = useState<string | null>(() => openChanges(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
-  const [tabs, setTabs] = useState<string[]>(() => leftOpen.get(taskId)?.tabs ?? []);
+  const [tabs, setTabs] = useState<string[]>(() => openChanges(taskId)?.tabs ?? []);
   const openFile = (path: string) => {
     setTabs((open) => (open.includes(path) ? open : [...open, path]));
     setShown(path);
@@ -1082,14 +1097,7 @@ export function TaskView({
     setTabs([]);
     setShown(null);
   };
-  // The pane shows what changed, or the whole file as the change left it.
-  const [whole, setWhole] = useState(false);
-  // A file the agent names, or the one a question is about, opens beside it.
-  const [beside, setBeside] = useState<Beside | null>(() => leftOpen.get(taskId)?.beside ?? null);
-  useEffect(() => {
-    if (tabs.length || beside) leftOpen.set(taskId, { tabs, shown, beside });
-    else leftOpen.delete(taskId);
-  }, [taskId, tabs, shown, beside]);
+  useEffect(() => keepChanges(taskId, { tabs, shown }), [taskId, tabs, shown]);
   // Words selected in the steps can go with the next message, quoted, so a
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
@@ -1113,7 +1121,16 @@ export function TaskView({
   }, [offer]);
   // Esc closes the file pane wherever the focus is: WebKit leaves it on the
   // page, not on the button that opened the pane.
-  const paneOpen = !!(shown || beside);
+  const paneOpen = !!shown;
+  useLayoutEffect(() => {
+    setChangesOpen(paneOpen);
+    return () => setChangesOpen(false);
+  }, [paneOpen]);
+  // Its column stays where it was when they opened, whatever is shown or put
+  // away on the right meanwhile.
+  const sideAsked = useContextPane(true);
+  const aside = useRef(sideAsked);
+  if (!paneOpen) aside.current = sideAsked;
   useEffect(() => {
     if (!paneOpen) return;
     const close = (e: KeyboardEvent) => {
@@ -1122,7 +1139,6 @@ export function TaskView({
       e.preventDefault();
       setShown(null);
       setTabs([]);
-      setBeside(null);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -1177,11 +1193,15 @@ export function TaskView({
       go({ kind: "files", repo, page: "", file: place.file, line: place.line, checkout: checkoutOf(repo, place.at) });
     else if (place.kind === "page") go({ kind: "page", repo, page: place.page });
   };
-  const openBeside = () => {
-    if (!beside) return;
-    if (beside.asked) return openPlace();
-    go({ kind: "files", repo, page: "", file: beside.file, line: beside.line, checkout: task.worktree ? checkout : undefined });
+  /** A file in the editor, with this conversation still on its left. */
+  const readFile = (file: string, line?: number) => {
+    toFile(task.id);
+    go({ kind: "files", repo, page: "", file, line, checkout: task.worktree ? checkout : undefined });
   };
+  /** A changed file, as such files were last looked at. A line named is a
+   *  line of the file. */
+  const openAny = (file: string, line?: number) =>
+    changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -1229,17 +1249,6 @@ export function TaskView({
         }),
       `${agentName(task.agent)} is updating the docs`,
     );
-  // The lines a question was asked about, marked when its file is shown.
-  const askedOn = taskInput(task, annotations)?.on;
-  const askedLines = new Set<number>();
-  if (askedOn?.start_line)
-    for (let n = askedOn.start_line; n <= Math.min(askedOn.end_line ?? askedOn.start_line, askedOn.start_line + 500); n++)
-      askedLines.add(n);
-  // A file asked about opens beside the answer; a page opens in its place.
-  const showPlace = () =>
-    place.kind === "file"
-      ? setBeside(beside?.asked ? null : { file: place.file, line: place.line, asked: true })
-      : openPlace();
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
@@ -1351,18 +1360,11 @@ export function TaskView({
     void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
     if (waiting) void takeWaiting();
   };
-  // A path in the conversation opens beside it: what the change did to that
-  // file, or the file itself at the line named.
+  // A path in the conversation opens beside it, at the line named.
   const openNamed = (e: React.MouseEvent) => {
     const named = clickedFile(e, findFile);
     if (!named) return;
-    if (changedPaths.has(named.file)) {
-      setBeside(null);
-      openFile(named.file);
-    } else {
-      setShown(null);
-      setBeside(named);
-    }
+    openAny(named.file, named.line);
   };
   const shownEvents =
     pending && !events.some((e) => e.kind === "you" && e.text === pending)
@@ -1388,10 +1390,9 @@ export function TaskView({
           return;
         }
         // Esc stops the agent, as in a terminal.
-        if (e.key === "Escape" && (shown || beside)) {
+        if (e.key === "Escape" && shown) {
           e.preventDefault();
           closeFiles();
-          setBeside(null);
           return;
         }
         if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
@@ -1460,7 +1461,7 @@ export function TaskView({
         )}
         {switcher}
       </header>
-      <div className={cn("tv-body", (shown || beside) && "has-file", !context && "no-side")}>
+      <div className={cn("tv-body", shown && (aside.current ? "has-file from-side" : "has-file"), !context && "no-side")}>
         <div
           className="tv-log"
           onClick={(ev) => {
@@ -1603,7 +1604,7 @@ export function TaskView({
         </div>
         {shown && (
           <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
-            <FileEdge />
+            <PaneEdge pane="file" />
             {tabs.length > 1 && (
               <div className="tv-tabs" role="tablist" aria-label="Open files">
                 {tabs.map((path) => (
@@ -1659,35 +1660,22 @@ export function TaskView({
               <span className="mono tv-file-path" title={shown}>
                 {shown}
               </span>
-              {task.worktree && (
-                <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
-                  {[
-                    { on: false, label: "Changes", title: "Only what the change did to this file" },
-                    { on: true, label: "File", title: "The whole file as the change left it" },
-                  ].map((o) => (
-                    <button
-                      key={o.label}
-                      type="button"
-                      role="radio"
-                      aria-checked={whole === o.on}
-                      className={cn("seg-option", whole === o.on && "is-on")}
-                      onClick={() => setWhole(o.on)}
-                      title={o.title}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              )}
               {checkout && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => go({ kind: "files", repo, page: "", file: shown, checkout })}
-                  title="Edit it in the task's worktree, with this task beside it"
-                >
-                  Open the file
-                </Button>
+                <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
+                  <button type="button" role="radio" aria-checked className="seg-option is-on" title="What the change did to this file">
+                    Changes
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    className="seg-option"
+                    onClick={() => readFile(shown)}
+                    title="The whole file, to read and edit"
+                  >
+                    File
+                  </button>
+                </div>
               )}
               <Button
                 size="sm"
@@ -1700,50 +1688,10 @@ export function TaskView({
               </Button>
             </header>
             <div className="tv-file-body">
-              {whole && task.worktree ? (
-                <FileBeside
-                  key={shown}
-                  repo={repo}
-                  task={base!}
-                  path={shown}
-                  marked={addedLines(hunks.filter((h) => h.path === shown))}
-                  stamp={hunks.filter((h) => h.path === shown).map((h) => h.id).join(",")}
-                />
-              ) : (
-                <>
                   {hunks.filter((h) => h.path === shown).map((h) => (
                     <HunkDiff key={h.id} hunk={h} onLine={canComment ? commentOn : undefined} />
                   ))}
                   {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
-                </>
-              )}
-            </div>
-          </section>
-        )}
-        {!shown && beside && (
-          <section className="tv-file-pane tv-beside" aria-label={`The file ${beside.file}`}>
-            <FileEdge />
-            <header className="tv-file-head">
-              <span className="mono tv-file-path" title={beside.file}>
-                {beside.file}
-              </span>
-              <Button size="sm" variant="ghost" onClick={openBeside} title="Edit it, with this task beside it">
-                Open the file
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setBeside(null)} aria-label="Close" title="Close (Esc)">
-                <X />
-              </Button>
-            </header>
-            <div className="tv-file-body">
-              <FileBeside
-                key={`${beside.file}:${beside.line ?? ""}`}
-                repo={repo}
-                task={!beside.asked && task.worktree ? base! : undefined}
-                path={beside.file}
-                at={beside.asked && place.kind === "file" ? place.at : undefined}
-                marked={beside.asked ? askedLines : new Set(beside.line ? [beside.line] : [])}
-                mark="is-asked"
-              />
             </div>
           </section>
         )}
@@ -1779,9 +1727,9 @@ export function TaskView({
                 </Button>
               )}
               {answer && place.kind !== "none" && (
-                <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}>
+                <Button size="sm" variant="outline" onClick={openPlace}>
                   {place.kind === "file" ? <FileText /> : <BookOpen />}
-                  {place.kind === "file" ? (beside?.asked ? "Hide the file" : "Show the file") : "Open the page"}
+                  {place.kind === "file" ? "Open the file" : "Open the page"}
                 </Button>
               )}
               {task.status === "needs_review" && (
@@ -1912,6 +1860,7 @@ export function TaskView({
             </div>,
             tools,
           )}
+        {context && <PaneEdge pane="side" />}
         {context && <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
@@ -1922,8 +1871,7 @@ export function TaskView({
                   {place.kind === "none" ? placeLabel : <button
                     type="button"
                     className="sb-link tv-where"
-                    onClick={showPlace}
-                    aria-pressed={place.kind === "file" ? !!beside?.asked : undefined}
+                    onClick={openPlace}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
                     {/* A long path breaks after a slash. */}
@@ -1994,8 +1942,8 @@ export function TaskView({
                         className={cn("tv-file", shown === f.path && "is-on")}
                         aria-pressed={shown === f.path}
                         data-open={tabs.includes(f.path) || undefined}
-                        onClick={() => (shown === f.path ? closeTab(f.path) : openFile(f.path))}
-                        title={`Show what changed in ${f.path}`}
+                        onClick={() => (shown === f.path ? closeTab(f.path) : openAny(f.path))}
+                        title={`Open ${f.path}`}
                       >
                         <span className="mono tv-path">{f.path}</span>
                         <span className="tv-count">
@@ -2029,10 +1977,7 @@ export function TaskView({
                     <button
                       type="button"
                       className="tv-file"
-                      onClick={() => {
-                        setShown(null);
-                        setBeside({ file: p.path, line: p.line });
-                      }}
+                      onClick={() => readFile(p.path, p.line)}
                       title={`${p.path}:${p.line} uses ${p.uses.join(", ")}, which this change edits`}
                     >
                       <span className="mono tv-path">{p.in || p.path.split("/").pop()}</span>
@@ -2075,10 +2020,7 @@ export function TaskView({
                     <button
                       type="button"
                       className="tv-file"
-                      onClick={() => {
-                        setShown(null);
-                        setBeside({ file: a.on.path!, line: a.on.start_line ?? undefined });
-                      }}
+                      onClick={() => readFile(a.on.path!, a.on.start_line ?? undefined)}
                       title={a.text}
                     >
                       <span className="tv-note">{a.text}</span>
@@ -2095,11 +2037,7 @@ export function TaskView({
                 repo={entry}
                 trail={trail}
                 checkouts={false}
-                onOpenFile={(path) => {
-                  if (changedPaths.has(path)) return openFile(path);
-                  setShown(null);
-                  setBeside({ file: path });
-                }}
+                onOpenFile={(path) => openAny(path)}
               />
             </section>
           )}

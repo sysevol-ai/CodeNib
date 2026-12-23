@@ -92,15 +92,33 @@ for (const name of engines) {
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
+      // drag: an edge, pulled sideways by so many pixels.
+      if (step.drag) {
+        const box = await page.locator(step.drag[0]).first().boundingBox();
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + step.drag[1], y, { steps: 6 });
+        await page.mouse.up();
+      }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
       // run: a script to run in the page first, e.g. to select some text.
       if (step.run) await page.evaluate(step.run);
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
-      if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
+      if (step.wait) {
+        try {
+          await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
+        } catch (e) {
+          // What was there instead says more than the wait does.
+          await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}-stuck.png` });
+          console.log(`${label}: stuck`, errors.join("\n"));
+          throw e;
+        }
+      }
       await page.waitForTimeout(step.settle ?? 500);
       // expect: a script that must be true in the page, e.g. about the mock's state.
-      if (step.expect && !(await page.evaluate(step.expect))) problems.push(`${label}: expected ${step.expect}`);
+      if (step.expect && !(await page.evaluate(step.expect))) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
     }

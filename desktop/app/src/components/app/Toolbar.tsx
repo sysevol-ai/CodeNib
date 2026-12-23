@@ -2,7 +2,9 @@ import { Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "l
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
 import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
+import { changedPaths } from "@/lib/model";
 import { useStore } from "@/lib/store";
+import { toChanges } from "@/lib/taskFiles";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 
@@ -71,7 +73,7 @@ export function Toolbar({
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
 }) {
-  const { view, go } = useStore();
+  const { view, go, data } = useStore();
   const { open, talks } = useAgent();
   const sidebar = useSidebarShown();
   // A task's own screen, and the one that starts a task, are the conversation.
@@ -81,6 +83,9 @@ export function Toolbar({
   // The review has no task beside it.
   const pane = agent && open && view.kind !== "review";
   const beside = agent && open ? talks[repo] : undefined;
+  // A file the task changed can be seen as its changes instead.
+  const changed =
+    beside && view.kind === "files" && changedPaths(data[repo]?.notes?.tasks?.find((t) => t.id === beside)).includes(view.file ?? "");
   const hasContext = ["start", "page", "files", "task"].includes(view.kind);
   const context = useContextShown();
   const focused = !sidebar && (!agent || !open) && !(hasContext && context);
@@ -96,7 +101,8 @@ export function Toolbar({
       <div className="toolbar-path">
         {path ? (
           <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
-            <span>{path}</span>
+            {/* Beside a conversation there is room for its name. */}
+            <span>{beside ? path.split("/").pop() : path}</span>
             <span ref={trail} className="crumb-trail" />
           </button>
         ) : (
@@ -104,6 +110,26 @@ export function Toolbar({
         )}
       </div>
       <div className="toolbar-tools">
+        {changed && beside && view.kind === "files" && (
+          <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={false}
+              className="seg-option"
+              onClick={() => {
+                toChanges(beside, view.file!);
+                go({ kind: "task", repo, task: beside });
+              }}
+              title="What the change did to this file"
+            >
+              Changes
+            </button>
+            <button type="button" role="radio" aria-checked className="seg-option is-on" title="The whole file, to read and edit">
+              File
+            </button>
+          </div>
+        )}
         {tools && <span ref={tools} className="toolbar-own" />}
         <IconButton
           label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}

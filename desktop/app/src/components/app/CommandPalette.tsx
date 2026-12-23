@@ -369,6 +369,24 @@ export function CommandPalette() {
       window.clearTimeout(timer);
     };
   }, [q, only, textPath, here, call]);
+  // More than one word is often a question about the code: the definitions it
+  // is most likely about, from the ranked index the repository already has.
+  const [relatedHits, setRelatedHits] = useState<SymbolHit[]>([]);
+  const relatedPath = here ? repoPath(d, withPlace("/related-code", at)) : null;
+  useEffect(() => {
+    setRelatedHits([]);
+    if (only || !/\S\s+\S/.test(q) || !relatedPath || !here) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      call<{ hits: SymbolHit[] }>(here, "GET", `${relatedPath}${at ? "&" : "?"}q=${encodeURIComponent(q)}`)
+        .then((r) => live && setRelatedHits(r.hits ?? []))
+        .catch(() => undefined);
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [q, only, relatedPath, here, call]);
   const shownTasks = new Set(taskHits.map((t) => t.id));
   const steps = stepHits.filter((h) => !shownTasks.has(h.task) && tasks.some((t) => t.id === h.task)).slice(0, 6);
 
@@ -515,6 +533,23 @@ export function CommandPalette() {
                 </span>
                 <span className="palette-dir">
                   {h.file.split("/").pop()}:{h.line}
+                </span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {relatedHits.length > 0 && here && (
+          <CommandGroup heading="Related code">
+            {relatedHits.map((s) => (
+              <CommandItem
+                key={`${s.file}:${s.line}:${s.name}`}
+                value={`related ${s.file}:${s.line}:${s.name}`}
+                onSelect={run(() => go({ kind: "files", repo: here, page: "", file: s.file, line: s.line, checkout }))}
+              >
+                {s.kind === "file" ? <FileCode2 /> : <Braces />}
+                <span className="palette-file">{s.name}</span>
+                <span className="palette-dir">
+                  {s.file}:{s.line}
                 </span>
               </CommandItem>
             ))}

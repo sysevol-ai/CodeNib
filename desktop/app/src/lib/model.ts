@@ -171,7 +171,7 @@ export interface Task {
   results: string[];
   progress: string;
   diff?: {
-    files?: string[];
+    files?: ChangedFile[];
     stat?: string;
     /** Commits the agent made itself, because it was asked to; oldest first. */
     commits?: { commit: string; subject: string }[];
@@ -720,3 +720,24 @@ export interface MemoryAnswer {
 export type MemoryRecord =
   | ({ kind: "session"; conversation: { role: "user" | "assistant"; text: string }[] } & MemorySession)
   | ({ kind: "commit"; files: string[] } & MemoryCommit);
+
+/** A file a task changed, with how many lines. */
+export interface ChangedFile {
+  path: string;
+  added: number;
+  deleted: number;
+}
+
+const NONE: string[] = [];
+const paths = new WeakMap<ChangedFile[], string[]>();
+
+/** The paths a task changed; the same list for the same task as read. */
+export function changedPaths(task: Task | null | undefined): string[] {
+  const files = task?.diff?.files;
+  if (!files) return NONE;
+  const known = paths.get(files);
+  if (known) return known;
+  const found = files.map((f) => f.path);
+  paths.set(files, found);
+  return found;
+}
