@@ -3,11 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import subprocess
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
 import codenib.web.app as web_app
-from codenib.web.code_search import MAX_LINE, PER_FILE, search_text
+from codenib.code_chunking.base import CodeChunk
+from codenib.index.sparse_idx.bm25_index import BM25CodeIndexer
+from codenib.web.code_search import MAX_LINE, PER_FILE, related_code, search_text
 
 
 def _git(root, *args):
@@ -132,3 +136,72 @@ def test_the_route_searches_the_checkout(monkeypatch, tmp_path):
     body = TestClient(web_app.app).get("/api/repos/r/search-text?q=merge_all").json()
 
     assert [(h["file"], h["line"]) for h in body["hits"]] == [("pkg/sessions.py", 3)]
+
+
+def _chunk(file, name, line, about):
+    return CodeChunk(
+        content=f'def {name}():\n    """{about}"""\n',
+        start_line=line,
+        end_line=line + 1,
+        chunk_type="function",
+        name=name,
+        file=file,
+        node_id=f"{file}:{name}",
+    )
+
+
+def _ranked():
+    index = BM25CodeIndexer()
+    index.build_index_from_chunks(
+        [
+            _chunk("pkg/runner.py", "stop_task", 4, "Stop a task that ran too long."),
+            _chunk("pkg/runner.py", "start_task", 9, "Start it in a new worktree."),
+            _chunk("test/test_runner.py", "test_stop", 2, "A task ran too long."),
+            _chunk("pkg/prices.py", "discount", 0, "Half off the total."),
+        ]
+    )
+    return index
+
+
+def test_a_phrase_finds_the_function_it_is_about_before_its_tests():
+    hits = related_code(_ranked(), "where is a task stopped that ran too long")
+
+    assert hits[0] == {
+        "name": "stop_task",
+        "kind": "function",
+        "file": "pkg/runner.py",
+        "line": 5,
+    }
+    files = [h["file"] for h in hits]
+    assert files.index("test/test_runner.py") == len(files) - 1
+
+
+def test_one_word_or_no_index_ranks_nothing():
+    assert related_code(_ranked(), "task") == []
+    assert related_code(None, "where is a task stopped") == []
+
+
+def test_the_route_gives_the_line_the_code_has_now(monkeypatch, tmp_path):
+    root = _repo(tmp_path)
+    (root / "pkg" / "runner.py").write_text(
+        "# moved down since\n" * 20 + "def stop_task():\n    pass\n", encoding="utf-8"
+    )
+
+    class Registry:
+        @contextmanager
+        def pin(self, repo_id):
+            yield SimpleNamespace(bm25=_ranked())
+
+    monkeypatch.setattr(web_app.app.state, "registry", Registry(), raising=False)
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(root))
+
+    body = (
+        TestClient(web_app.app)
+        .get("/api/repos/r/related-code", params={"q": "stop a task ran too long"})
+        .json()
+    )
+
+    # What the checkout no longer has is left out.
+    assert ("stop_task", 21) in {(h["name"], h["line"]) for h in body["hits"]}
+    assert {h["file"] for h in body["hits"]} == {"pkg/runner.py"}

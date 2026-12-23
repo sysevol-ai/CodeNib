@@ -2752,6 +2752,24 @@ async def search_checkout_text(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/repos/{repo_id}/related-code")
+async def search_related_code(
+    repo_id: str, request: Request, q: str = "", limit: int = 6, at: str = ""
+) -> dict:
+    """Definitions a phrase is most likely about, from the ranked code index
+    the Wiki keeps, each on the line it has now in the place being read."""
+
+    from .code_search import related_code
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    with _pinned_bundle(repo_id) as bundle:
+        hits = await _run_pinned_thread(
+            related_code, getattr(bundle, "bm25", None), q[:400], limit
+        )
+    return {"hits": await asyncio.to_thread(_symbols_at, place, hits)}
+
+
 @app.get("/api/repos/{repo_id}/symbols")
 async def search_symbols(
     repo_id: str,
@@ -2863,7 +2881,9 @@ def _symbols_at(place, found: list[dict]) -> list[dict]:
 
     there = []
     for item in found:
-        line = line_of(place, item["file"], str(item["name"]), int(item["line"] or 1))
+        # A file as a whole has no line of its own to look for.
+        name = "\0" if item.get("kind") == "file" else str(item["name"])
+        line = line_of(place, item["file"], name, int(item["line"] or 1))
         if line is not None:
             there.append({**item, "line": line})
     return there
