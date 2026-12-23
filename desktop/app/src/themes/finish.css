@@ -1532,3 +1532,32 @@ input:is([type="radio"], [type="checkbox"]) {
 .rv-note-follow:hover {
   color: var(--ink);
 }
+
+/* A reply is a page: its headings lead, its numbers keep inside the text's
+   left edge, and its code starts where its words do. */
+.note-md :is(h2, h3, h4, h5) {
+  margin: 20px 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.note-md h2 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.note-md > :is(h2, h3, h4, h5):first-child {
+  margin-top: 0;
+}
+.note-md ol {
+  padding-left: 26px;
+}
+.note-md ul {
+  padding-left: 18px;
+}
+.note-md .md-code .code-row {
+  padding-left: 0;
+}
+.note-md .md-table {
+  margin: 8px 0 16px;
+}

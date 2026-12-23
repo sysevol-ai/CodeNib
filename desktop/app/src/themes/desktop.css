@@ -274,10 +274,9 @@ body {
 }
 
 .note-md .md-code {
-  margin: 6px 0 10px;
-  padding: 2px 0 2px 14px;
+  margin: 6px 0 12px;
+  padding: 0;
   border: 0;
-  border-left: 1px solid var(--line);
   border-radius: 0;
   background: none;
 }
