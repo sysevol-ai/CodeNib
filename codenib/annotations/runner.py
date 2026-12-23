@@ -2537,7 +2537,6 @@ def steer_task(
         return "sent"
     if (
         task.kind != "change"
-        or task.agent != "claude-code"
         or task.planning
         or task.status not in ("queued", "running")
         or not text.strip()

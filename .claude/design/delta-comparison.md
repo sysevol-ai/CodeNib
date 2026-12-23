@@ -16,7 +16,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Area | Delta | CodeNib today | Gap |
 |---|---|---|---|
 | Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
-| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code: heard at its next step, can be taken back until then; ⌥⌘↩ interrupts and sends. ⌘↩ sends to a new fork. Codex waits for the whole turn | Closed for Claude Code; Codex open, see below |
+| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code and Codex: heard at the next step; Claude Code gives a message back until then, Codex does not; ⌥⌘↩ interrupts and sends. ⌘↩ sends to a new fork | Closed |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
 | Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | Crew: a goal split into parts, the split checked against the code, each part in a worktree of its own, merged into one change; one track per agent on a shared clock | Different: CodeNib orders by who uses whose code and settles conflicts |
 | Threads that talk | A subagent reports to its parent | Any two threads write to each other, also across machines; a resting one is woken, up to a limit | CodeNib does more |
@@ -25,7 +25,7 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
 | Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
 | What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
-| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; Claude Code's words show as they are written, Codex's reply arrives whole | Close for Claude Code |
+| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; the words show as they are written | Close |
 | Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
@@ -325,7 +325,6 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 
 ## Still to do
 
-- Steering Codex, which needs a live session with it instead of `codex exec`.
 - While the agent works, ⌘↩ forks from its last whole turn, without what it is
   in the middle of. A fork starts after a turn's last reply, not after any step.
 - Subagents are one step each in the task; in Delta each is a subthread that
@@ -337,7 +336,6 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   window.
 - Dropping a task into the box does not link it; in Delta it does.
 - Steps are asked for (every 0.5 s, 0.2 s while the agent talks), not pushed.
-  Codex's replies still arrive whole.
 
 - Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
   (3,300 files) before notes, tasks and search answer; the window says what it

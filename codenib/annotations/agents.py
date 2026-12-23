@@ -30,8 +30,8 @@ The agent gets the project's own Python and the person's proxy settings (see
 ``person_env``). When the connection to the model stays down past the agent's
 own retries, its session is resumed after a pause (``RECONNECT_DELAYS``).
 
-A message can reach Claude Code while it works on a change (see
-``live_input``); a slash command, a question and Codex are given one prompt.
+A message can reach an agent while it works on a change (see ``live_input``,
+and ``codex_live`` for Codex); a slash command and a question are one prompt.
 
 A running agent can be stopped (``stop_agent``); what it changed so far stays
 in its worktree, and a follow-up message continues its session.
@@ -60,6 +60,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 from . import pictures
+from .codex_live import PIECES, CodexTalk, exec_record
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
 from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
@@ -584,7 +585,7 @@ def _stream(
     try:
         assert process.stdout is not None
         for line in process.stdout:
-            if not line.startswith('{"type":"stream_event"'):
+            if not line.startswith(('{"type":"stream_event"', *PIECES)):
                 lines.append(line)  # half sentences are not worth keeping
             try:
                 on_line(line)
@@ -1128,6 +1129,10 @@ class CommandAgent(_ProcessAgent):
         return env
 
 
+#: How long Codex may take to answer that it speaks the live protocol.
+CODEX_HELLO_SECONDS = 10.0
+
+
 class Codex:
     """``codex exec --json`` on the person's own Codex sign-in.
 
@@ -1170,7 +1175,6 @@ class Codex:
         from ..llm.codex_cli import (
             _failure,
             _usage,
-            drop_nulls,
             executable,
             strict_schema,
         )
@@ -1190,6 +1194,20 @@ class Codex:
         env["CODENIB_TASK_EDIT"] = "1" if edit else "0"
         if edit:
             _change_env(env)
+        if edit and session is not None:
+            live = self._run_live(
+                command,
+                prompt if session else f"{system}\n\n{prompt}",
+                cwd=cwd,
+                env=env,
+                schema=strict_schema(schema) if schema else None,
+                log_dir=log_dir,
+                attempt=attempt,
+                session=session,
+                on_event=on_event,
+            )
+            if live is not None:
+                return live
         stream = CodexStream(outputs=session is not None)
 
         def on_line(line: str) -> None:
@@ -1274,16 +1292,7 @@ class Codex:
                 error=f"Codex did not answer within {int(timeout)} s",
                 session=kept,
             )
-        structured = None
-        if schema and text:
-            try:
-                parsed = json.loads(text)
-            except ValueError:
-                parsed = None
-            if isinstance(parsed, dict):
-                structured = drop_nulls(parsed)
-        if structured is None and schema:
-            structured = _last_json_object(text)
+        structured = _structured(text) if schema else None
         error = ""
         if code != 0:
             error = _failure(stdout, stderr) or f"Codex exited with status {code}"
@@ -1300,6 +1309,110 @@ class Codex:
             },
             session=kept,
         )
+
+    def _run_live(
+        self,
+        command: str,
+        prompt: str,
+        *,
+        cwd: Path,
+        env: Dict[str, str],
+        schema: Optional[Dict[str, Any]],
+        log_dir: Path,
+        attempt: int,
+        session: str,
+        on_event: Optional[OnEvent],
+    ) -> Optional[AgentRun]:
+        """A turn that hears messages while it works (``codex_live``). None
+        when this Codex has no such mode, and nothing was begun."""
+
+        thread = {
+            "cwd": str(cwd),
+            "sandbox": "workspace-write",
+            "approvalPolicy": "never",
+            **({"model": self.model} if self.model else {}),
+        }
+        turn = {
+            **({"outputSchema": schema} if schema else {}),
+            **({"model": self.model} if self.model else {}),
+            **({"effort": self.effort} if self.effort else {}),
+        }
+        talk = CodexTalk(thread, turn, session)
+        stream = CodexStream(outputs=True)
+
+        def on_line(line: str) -> None:
+            for record in parse_lines([line]):
+                events = talk.follow(record)
+                method = str(record.get("method") or "")
+                if method in ("item/started", "item/completed"):
+                    item = (record.get("params") or {}).get("item") or {}
+                    if item.get("type") != "fileChange":
+                        kind = method.replace("/", ".")
+                        events += stream(exec_record(kind, item))
+                for event in events:
+                    if on_event is not None:
+                        on_event(event)
+
+        # One that never answers the first line is of another kind.
+        silent = threading.Timer(
+            CODEX_HELLO_SECONDS, lambda: None if talk.met else talk.close()
+        )
+        silent.daemon = True
+        start_talk(cwd, talk)
+        silent.start()
+        try:
+            code, stdout, stderr, failure = _stream(
+                [command, "app-server"],
+                prompt=prompt,
+                cwd=cwd,
+                env=env,
+                timeout=self.change_timeout,
+                on_line=on_line,
+                talk=talk,
+            )
+        finally:
+            silent.cancel()
+            end_talk(cwd, talk)
+        if failure == "missing" or (not failure and not talk.began):
+            if stdout or stderr:
+                log.warning("codex app-server did not start a turn: %s", talk.error)
+            return None
+        (log_dir / f"codex-events-{attempt}.jsonl").write_text(stdout, encoding="utf-8")
+        if stderr:
+            (log_dir / f"stderr-{attempt}.txt").write_text(stderr, encoding="utf-8")
+        run = AgentRun(None, usage=talk.usage, session=talk.session)
+        if failure == "stopped":
+            run.error = STOPPED
+            return run
+        if failure == "timeout":
+            run.error = f"Codex did not answer within {int(self.change_timeout)} s"
+            return run
+        *before, run.text = talk.answers or [""]
+        if schema:
+            run.structured = _structured(run.text)
+            run.earlier = [found for found in map(_structured, before) if found]
+        else:
+            run.earlier_text = before
+        run.error = talk.error
+        if not run.error and not run.text:
+            run.error = "Codex returned no answer"
+        return run
+
+
+def _structured(text: str) -> Optional[Dict[str, Any]]:
+    """The structured result in Codex's last message."""
+
+    from ..llm.codex_cli import drop_nulls
+
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        return drop_nulls(parsed)
+    return _last_json_object(text)
 
 
 _SIGN_IN_CACHE_SECONDS = 60.0

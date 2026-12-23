@@ -187,7 +187,7 @@ export async function takeBack(call: Call, d: RepoData | undefined, repo: string
 
 /** Whether a task's agent hears messages while it works. */
 export const hearsAtOnce = (task: Task | undefined): boolean =>
-  task?.kind === "change" && (task.agent ?? "claude-code") === "claude-code" && !(task.mode === "plan" && !task.approved);
+  task?.kind === "change" && !(task.mode === "plan" && !task.approved);
 
 /** What the box says while a task's agent works. */
 export const workingHint = (task: Task | undefined, agent: string): string =>

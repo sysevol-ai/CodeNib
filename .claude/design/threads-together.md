@@ -12,8 +12,7 @@ write a file can send. CodeNib takes it away and delivers it:
 
 | The other thread | When it hears |
 |---|---|
-| Claude Code, working | At its next step |
-| Codex, working | When its turn ends |
+| Working | At its next step; an older Codex, when its turn ends |
 | At rest | Now: it is given a turn |
 | Its plan waits, or the person stopped it | Not until the person goes on |
 
@@ -57,8 +56,8 @@ worktree back; one that waits for review keeps it.
 
 ## Not done
 
-- Codex as either side of a hand-over or a message has only been tried with a
-  stand-in, not the real one.
+- The real Codex program has sent, heard, taken over and merged, but with a
+  scripted model behind it. A run with its own model is still to do.
 - The two-machine run used two services on one computer, with real Claude Code.
   Opening a clone on an SSH host from the fork box has not been clicked through.
 - Disk use on APFS is not measured. Worktrees left alone for long are not parked.

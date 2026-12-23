@@ -264,7 +264,6 @@ def test_a_follow_up_turn_listens_too(git_repo, claude, gate):
     "changes, text",
     [
         ({}, "/context"),
-        ({"agent": "codex"}, "Hello"),
         ({"mode": "plan"}, "Go ahead"),
         ({"kind": "question"}, "Hello"),
     ],

@@ -8,7 +8,7 @@ own worktree. That works for every agent and inside every sandbox: Codex may
 write nowhere else, and needs no tool for it. CodeNib takes the file away and
 
 - gives it to an agent that works and can be talked to at its next step;
-- keeps it for one that works and cannot (Codex) until its turn ends;
+- keeps it for one that works and cannot (an older Codex) until its turn ends;
 - carries on one that rests, with the message as its turn.
 
 The answer comes back the same way, so nobody waits in a loop: an agent that

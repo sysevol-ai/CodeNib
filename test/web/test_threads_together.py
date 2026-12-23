@@ -30,6 +30,8 @@ AGENT = textwrap.dedent(
     """
     import json, os, re, subprocess, sys, uuid
     argv = sys.argv[1:]
+    if argv[0] == "app-server":
+        sys.exit("unrecognized subcommand")  # as an older Codex does
     codex = argv[0] == "exec"
     def emit(**record):
         print(json.dumps(record), flush=True)

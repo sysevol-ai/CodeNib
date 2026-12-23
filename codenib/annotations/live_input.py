@@ -320,8 +320,8 @@ def talk_in(cwd: Path | str) -> Optional[Talk]:
         return _TALKS.get(_key(cwd))
 
 
-def start_talk(cwd: Path | str) -> Talk:
-    talk = Talk()
+def start_talk(cwd: Path | str, talk: Optional[Talk] = None) -> Talk:
+    talk = talk or Talk()
     with _TALKS_LOCK:
         _TALKS[_key(cwd)] = talk
     return talk

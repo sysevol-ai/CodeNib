@@ -104,6 +104,8 @@ FAKE_CODEX = textwrap.dedent(
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
+    if argv[0] == "app-server":
+        sys.exit("unrecognized subcommand")  # as an older Codex does
     prompt = sys.stdin.read()
     log = Path(os.environ["FAKE_CODEX_LOG"])
     calls = json.loads(log.read_text()) if log.exists() else []

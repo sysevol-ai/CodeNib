@@ -146,10 +146,10 @@ changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
 
-Write again at any time. Claude Code reads a message sent while it works at its
-next step, and until then you can take it back; Codex, a slash command and an
-agent still planning get it when the turn is done, even if you are reading
-something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/`
+Write again at any time. The agent reads a message sent while it works at its
+next step; until then you can take it back from Claude Code, not from Codex. A
+slash command and an agent still planning get it when the turn is done, even if
+you are reading something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/`
 runs one of the agent's commands and, in a change, `!` runs a shell command in
 its worktree.
 
