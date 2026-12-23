@@ -140,7 +140,7 @@ def test_the_route_searches_the_checkout(monkeypatch, tmp_path):
 
 def _chunk(file, name, line, about):
     return CodeChunk(
-        content=f'def {name}():\n    """{about}"""\n',
+        content=f"def {name}():\n    # {about}\n    pass\n",
         start_line=line,
         end_line=line + 1,
         chunk_type="function",

@@ -20,7 +20,10 @@ def _set(**overrides):
     walk = {
         "id": "run",
         "tab": "Running a task",
-        "stops": [["", "w.run()", None, None, True], ["Widget", ".run()", "w.py:1–3", ""]],
+        "stops": [
+            ["", "w.run()", None, None, True],
+            ["Widget", ".run()", "w.py:1–3", ""],
+        ],
         "steps": [{"title": "t", "lead": "l", "body": [], "at": 1, "runs": [0]}],
     }
     data = {
@@ -48,7 +51,11 @@ def client(monkeypatch, tmp_path):
             yield bundle if repo_id == REPO_ID else None
 
     monkeypatch.setattr(web_app.app.state, "registry", Registry(), raising=False)
-    monkeypatch.setattr(web_app, "load_config", lambda: SimpleNamespace(data_dir=str(tmp_path), cors_origins=[]))
+    monkeypatch.setattr(
+        web_app,
+        "load_config",
+        lambda: SimpleNamespace(data_dir=str(tmp_path), cors_origins=[]),
+    )
     return TestClient(web_app.app)
 
 
@@ -72,7 +79,10 @@ def test_walkthroughs_are_served_without_the_build_log(client, tmp_path):
 
 
 def test_a_short_commit_matches_the_indexed_one(client, tmp_path):
-    _write(tmp_path, _set(repo={"id": REPO_ID, "slug": "acme/widget", "commit": COMMIT[:12]}))
+    _write(
+        tmp_path,
+        _set(repo={"id": REPO_ID, "slug": "acme/widget", "commit": COMMIT[:12]}),
+    )
     assert client.get(f"/api/repos/{REPO_ID}/walkthroughs").status_code == 200
 
 
@@ -88,7 +98,9 @@ def test_a_short_commit_matches_the_indexed_one(client, tmp_path):
         _set(source=[]),
     ],
 )
-def test_missing_foreign_stale_or_malformed_walkthroughs_answer_404(client, tmp_path, data):
+def test_missing_foreign_stale_or_malformed_walkthroughs_answer_404(
+    client, tmp_path, data
+):
     if data is not None:
         _write(tmp_path, data)
     assert client.get(f"/api/repos/{REPO_ID}/walkthroughs").status_code == 404
