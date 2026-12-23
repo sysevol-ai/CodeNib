@@ -1172,6 +1172,26 @@ def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
         _git(repo, "worktree", "prune", check=False)
 
 
+def _follow(checkout: Path, worktree: Path) -> None:
+    """Let a plain ``git pull`` in the task's worktree bring what it brings in
+    the checkout. A push still refuses to go to that branch, whose name is
+    another: with settings that would let it, nothing is followed."""
+
+    how = _git(checkout, "config", "push.default", check=False).strip()
+    if how in ("upstream", "tracking"):
+        return
+    upstream = _git(
+        checkout,
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+        check=False,
+    ).strip()
+    if upstream:
+        _git(worktree, "branch", "-q", f"--set-upstream-to={upstream}", check=False)
+
+
 def _make_workspace(
     repo: Path,
     worktree: Path,
@@ -1210,6 +1230,7 @@ def _make_workspace(
             str(worktree),
             parent or base,
         )
+        _follow(edits_of or repo, worktree)
     if parent and edits_of:
         workspace.show_edits(edits_of, worktree, base)
 

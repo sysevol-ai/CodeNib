@@ -336,7 +336,9 @@ def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
         "\n\nThe repository's tests run in this worktree with the command below; "
         "CodeNib runs it when you finish and shows the result beside your change; "
         "if it fails, you get its output to fix. "
-        "Run it (or a narrower selection of it) to check your work:\n\n"
+        "To check your work, run only the tests that cover it, by adding their "
+        "files to the command; run everything only for a change that reaches "
+        "everywhere:\n\n"
         f"    {env + ' ' if env else ''}{line}\n"
         + (
             "\nIts environment is being made right now: if that Python is not "

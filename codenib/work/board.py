@@ -33,8 +33,10 @@ from .git import (
     best_base,
     common_dir,
     content_merged,
+    given_edits,
     is_ancestor,
     merge_heads,
+    same_as_in,
     start_of,
     toplevel,
     trunk_refs,
@@ -307,9 +309,14 @@ class Board:
         """``other``'s change to ``file`` is all committed and merged into ``of``.
 
         Then the two share that change rather than meet in it, as when one
-        checkout merges another's branch to put the work together.
+        checkout merges another's branch to put the work together. So do they
+        when ``of`` was made with ``other``'s edits and they stand unchanged.
         """
 
+        if not other.remote:
+            given = given_edits(of.path)
+            if given and same_as_in(other.path, given, file):
+                return True
         return self.has_work_of(of, other) and file not in other.uncommitted()
 
     def others(self) -> list[Checkout]:

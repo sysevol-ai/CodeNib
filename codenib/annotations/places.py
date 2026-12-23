@@ -126,6 +126,8 @@ def branch_worktree(repo: Path | str, name: str) -> Optional[Path]:
         "refs/heads",
     )
     rows = [line.split("\0") for line in listed.splitlines()]
+    # A task's branch follows what its checkout follows, and is not one's own.
+    rows = [row for row in rows if not row[0].startswith("refs/heads/codenib/task-")]
     local, remote = f"refs/heads/{name}", f"refs/remotes/{name}"
     if any(ref == local for ref, _, _ in rows):
         found = [tree for ref, _, tree in rows if ref == local]

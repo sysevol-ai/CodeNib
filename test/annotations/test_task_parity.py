@@ -302,6 +302,23 @@ def test_edits_a_task_was_given_are_not_its_work(home: Path) -> None:
     assert changed[Path(second.worktree).name] == ["c.txt"]
 
 
+def test_editing_on_from_the_edits_it_was_given_warns_of_nothing(home: Path) -> None:
+    """The checkout holds the very edits the task began with: no other work.
+    Once they are changed there, it is."""
+
+    from codenib.work.board import load_board
+
+    code = "def f():\n    return 1\n"
+    repo = _repo(home / "repo", "printf '" + code + "' > a.py", "sed -i s/1/2/ a.py")
+    task = _task(repo, home, "sed -i s/2/3/ a.py")
+    tree = Path(task.worktree)
+    assert load_board(tree).check_edit("a.py", [(1, 2)]) == []
+    (repo / "a.py").write_text("def f():\n    return 9\n")
+    assert [h.kind for h in load_board(tree).check_edit("a.py", [(1, 2)])] == [
+        "in_progress"
+    ]
+
+
 def _then(repo: Path, scratch: Path, task, script: str):
     """Another message to the task, whose agent runs ``script``."""
 
@@ -388,6 +405,15 @@ def test_what_was_pulled_is_not_the_agents_work(home: Path) -> None:
     assert task.checks["status"] == "none"
     accept(repo, task.id, mode="merge")
     assert (repo / "n").read_text() == "n\n"
+
+
+def test_a_plain_pull_works_and_a_plain_push_stays_out(home: Path) -> None:
+    origin, repo = _upstream(home)
+    task = _task(repo, home, "git pull -q; echo mine > m; git add m; git commit -qm m")
+    assert (Path(task.worktree) / "n").is_file()
+    pushed = _sh(Path(task.worktree), "git push")
+    assert pushed.returncode != 0 and "does not match" in pushed.stderr
+    assert "mine" not in _sh(origin, "git log --format=%s main").stdout
 
 
 def test_own_edits_after_a_pull_stay_the_agents(home: Path) -> None:
