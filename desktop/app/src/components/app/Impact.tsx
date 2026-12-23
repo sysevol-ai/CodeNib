@@ -12,12 +12,14 @@ export interface Reached {
   text?: string;
 }
 
-/** A document the change may have left behind. `says`: what it still names
- *  that is gone; without it, it only links to code that changed. */
+/** A document the change may have left behind. `says`: what it still shows
+ *  that no longer holds, and `why`; without it, it only links to code that
+ *  changed. */
 export interface StaleDoc {
   path: string;
   line?: number;
   says?: string;
+  why?: string;
   sections?: string[];
 }
 
@@ -94,7 +96,9 @@ export function Impact({
               <FileText aria-hidden="true" />
               <span className="tp-impact-doc">
                 <span className="mono">{d.path}</span>{" "}
-                {d.says ? (
+                {d.why ? (
+                  d.why
+                ) : d.says ? (
                   <>
                     still says <code>{d.says}</code>, which is gone
                   </>

@@ -3198,22 +3198,44 @@ async def commands(repo_id: str, request: Request) -> dict:
 async def uncommitted_docs(
     repo_id: str, request: Request, against: str = "head"
 ) -> dict:
-    """The repository's docs whose sections link to lines the person changed
-    and has not committed (or, ``against=branch``, the branch changed): each
-    may now say something wrong."""
+    """The repository's docs that the person's uncommitted edits (or,
+    ``against=branch``, the branch's) made wrong, each with ``broken`` saying
+    where and why, then those whose sections link to the changed lines."""
 
     from ..annotations.runner import changed_ranges
-    from .uncommitted import changed_patch
+    from ..wiki.left_behind import left_behind
+    from .uncommitted import UncommittedError, before_edits, changed_patch
 
     _require_local_session(request)
     repo_dir = _checkout_dir(repo_id)
 
+    def wrong_docs() -> list:
+        try:
+            with before_edits(repo_dir, against) as (before, hunks):
+                if before is None:
+                    return []
+                return left_behind(
+                    before.folder, Path(repo_dir), hunks, before.complete
+                )
+        except (UncommittedError, OSError):
+            logger.exception("could not check the docs of %s", repo_id)
+            return []
+
     def find() -> list:
         ranges = changed_ranges(changed_patch(repo_dir, against))
-        if not ranges:
-            return []
-        reached = wiki_annotations._pages_citing(repo_id)(ranges)
-        return [page for page in reached if page.get("doc")]
+        reached = wiki_annotations._pages_citing(repo_id)(ranges) if ranges else []
+        docs = {page["id"]: page for page in reached if page.get("doc")}
+        wrong = {
+            doc["id"]: {
+                "files": [],
+                "sections": [],
+                **docs.pop(doc["id"], {}),
+                **doc,
+                "doc": True,
+            }
+            for doc in wrong_docs()
+        }
+        return [*wrong.values(), *docs.values()]
 
     return {"docs": await asyncio.to_thread(find)}
 

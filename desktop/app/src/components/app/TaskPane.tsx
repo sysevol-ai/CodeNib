@@ -1031,11 +1031,11 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
   return { files, hunks };
 }
 
-/** A document that names what this change took away, and where. */
+/** A document that shows something this change took away, and where. */
 interface LeftBehind {
   path: string;
   title: string;
-  broken: { text: string; line: number }[];
+  broken: { text: string; line: number; reason?: string }[];
 }
 
 /** The documents the change made wrong, checked once the agent rests. */
@@ -1385,7 +1385,7 @@ export function TaskView({
               .map((p) => {
                 const names = wrong.get(p.path)?.broken;
                 if (names)
-                  return `${p.path} (it still names ${names.map((b) => `\`${b.text}\` on line ${b.line}`).join(", ")}, which your change took away)`;
+                  return `${p.path} (${names.map((b) => `line ${b.line} ${b.reason ?? `still names \`${b.text}\`, which your change took away`}`).join("; ")})`;
                 return p.sections?.length
                   ? `${p.path} (its ${p.sections.map((s) => `"${s}"`).join(", ")} ${p.sections.length === 1 ? "section links" : "sections link"} to ${(p.files ?? []).join(", ")})`
                   : `${p.path} (it links to ${(p.files ?? []).join(", ")})`;
@@ -1684,6 +1684,7 @@ export function TaskView({
                       path: p.path,
                       line: wrong.get(p.path)?.broken[0]?.line,
                       says: wrong.get(p.path)?.broken[0]?.text,
+                      why: wrong.get(p.path)?.broken[0]?.reason,
                       sections: p.sections,
                     }))}
                     onOpen={readFile}
@@ -2160,7 +2161,7 @@ export function TaskView({
                       data-wrong={wrong.has(p.path) ? "yes" : undefined}
                       // One that is wrong opens where it is, to put right.
                       onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
-                      title={wrong.has(p.path) ? `${p.path} still names ${wrong.get(p.path)!.broken.map((b) => b.text).join(", ")}, which this change took away` : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
+                      title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
                       <span className="mono tv-path">{p.path}</span>
                       {p.tag && <span className="tv-count">{p.tag}</span>}

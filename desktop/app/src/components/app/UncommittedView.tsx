@@ -44,12 +44,15 @@ const KIND_WORD: Record<ChangedFile["kind"], string> = {
 /** What the person changed in their own checkout, read-only: what is not
  *  committed yet (`git diff HEAD` with untracked files as new), or the whole
  *  branch against the default branch, as an agent editor's changes panel. */
-/** A doc that links to lines changed here, as the service finds it. */
+/** A doc that links to lines changed here, or that they made wrong (`broken`
+ *  says where and why), as the service finds it. */
 interface ReachedDoc {
   id: string;
   title?: string;
   files?: string[];
   sections?: string[];
+  path?: string;
+  broken?: { text: string; line: number; reason?: string }[];
 }
 
 export function UncommittedView({ repo }: { repo: string }) {
@@ -216,22 +219,29 @@ export function UncommittedView({ repo }: { repo: string }) {
           <h3>Docs that may now be out of date</h3>
           <ul className="unc-files">
             {reached.map((p) => {
-              const path = docPaths.get(p.id) ?? p.title ?? p.id;
+              const path = p.path ?? docPaths.get(p.id) ?? p.title ?? p.id;
               const edited = files.some((f) => f.path === path);
+              const wrong = p.broken?.[0];
+              const links = `${p.sections?.length ? `${p.sections.join(", ")} · ` : ""}links to ${(p.files ?? []).join(", ")}`;
               return (
                 <li key={p.id}>
                   <button
                     type="button"
                     className="unc-file"
-                    onClick={() => go({ kind: "page", repo, page: p.id })}
-                    title={`${path} links to ${(p.files ?? []).join(", ")}, which ${onBranch ? "this branch" : "you"} changed`}
+                    // One that is wrong opens where it is, to put right.
+                    onClick={() => go(wrong ? { kind: "files", repo, page: "", file: path, line: wrong.line } : { kind: "page", repo, page: p.id })}
+                    title={
+                      wrong
+                        ? p.broken!.map((b) => `${path}:${b.line} ${b.reason ?? `still says ${b.text}`}`).join("\n")
+                        : `${path} links to ${(p.files ?? []).join(", ")}, which ${onBranch ? "this branch" : "you"} changed`
+                    }
                   >
                     <span className={`rt-git ${edited ? "is-modified" : "is-stale"}`} aria-label={edited ? "edited too" : "not edited"}>
                       {edited ? "M" : "?"}
                     </span>
                     <span className="mono">{path}</span>
                     <span className="unc-doc-why">
-                      {p.sections?.length ? `${p.sections.join(", ")} · ` : ""}links to {(p.files ?? []).join(", ")}
+                      {wrong ? `line ${wrong.line} ${wrong.reason ?? `still says ${wrong.text}`}${p.broken!.length > 1 ? `, and ${p.broken!.length - 1} more` : ""}` : links}
                     </span>
                   </button>
                 </li>
