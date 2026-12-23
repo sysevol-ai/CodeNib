@@ -1957,6 +1957,20 @@ def _check_and_fix(
     }
 
 
+def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
+    """Run a finished change's tests once more, such as after its environment
+    was fixed; the result replaces the one on the task."""
+
+    tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
+    worktree = own_worktree(repo, task)
+    if worktree is None or not worktree.is_dir():
+        raise AnnotationError("this change no longer has a worktree")
+    before = task.progress
+    found = run_checks(worktree, repo, tasks.run_dir(task_id), base=task.base or "")
+    return tasks.update(task_id, checks=found, progress=before)
+
+
 def _checks(
     tasks: TaskStore,
     task_id: str,

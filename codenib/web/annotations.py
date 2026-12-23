@@ -65,6 +65,7 @@ from ..annotations.reach import reach
 from ..annotations.runner import (
     accept,
     attach_change,
+    check_again,
     detach_change,
     dispatch,
     drop_worktree,
@@ -1120,6 +1121,27 @@ async def run_in_task(
             status_code=409, detail="The agent is working in this worktree"
         )
     return await asyncio.to_thread(_run_in_worktree, Path(task.worktree), body.command)
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/checks")
+async def check_task_again(repo_id: str, task_id: str, request: Request) -> dict:
+    """Run the change's tests again, on this machine only."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Tests run only in the app on your machine"
+        )
+    try:
+        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+        if task.status in ("queued", "running"):
+            raise HTTPException(
+                status_code=409, detail="The agent is working in this worktree"
+            )
+        task = await asyncio.to_thread(check_again, space.repo, task_id, space.state)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"checks": task.checks}
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/patch")
