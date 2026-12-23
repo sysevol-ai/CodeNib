@@ -436,11 +436,16 @@ def test_lifespan_injects_local_native_authority_resolver(monkeypatch):
     async def run_lifespan():
         async with web_app.lifespan(application):
             assert application.state.registry is not None
+            assert "pages" not in captured
 
+    monkeypatch.setattr(
+        web_app.previews, "stop_all", lambda: captured.update(pages="ended")
+    )
     asyncio.run(run_lifespan())
 
     assert captured == {
         "config": config,
+        "pages": "ended",
         "native_index_authorization_resolver": resolver,
         "allow_missing_native_index_authorization": True,
         "loaded": True,

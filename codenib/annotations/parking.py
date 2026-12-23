@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from . import runner, sharing, workspace
+from . import previews, runner, sharing, workspace
 from .model import AnnotationError, utc_now
 from .tasks import Task, TaskStore
 
@@ -197,6 +197,8 @@ def park(
         return False
     if not runner.in_worktrees_root(worktree):
         return False  # found by git's list of worktrees, which will forget it
+    if previews.serves(worktree):
+        return False  # its page is being looked at
     run_dir = tasks.run_dir(task.id)
     checkout = runner._checkout_of(repo, task, state)
     if not _nothing_to_lose(repo, checkout, worktree, task, run_dir):

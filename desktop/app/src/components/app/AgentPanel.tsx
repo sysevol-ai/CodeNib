@@ -271,6 +271,7 @@ export function AgentPanel({ repo, wide = false }: {
       <Composer
         className="tv-box"
         repo={repo}
+        thread={task?.id}
         settings={settings}
         agent={(task?.agent as WriterId | undefined) ?? taskAgent}
         text={text}

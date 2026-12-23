@@ -107,7 +107,7 @@ window.addEventListener("drop", (e) => {
 
 /** Pictures in a box the person writes in: they are part of its text, kept
  *  out of the words shown, and stand in a row above them. */
-export function usePastedPictures({ repo, text, setText }: { repo: string; text: string; setText: (text: string | ((was: string) => string)) => void }) {
+export function usePastedPictures({ repo, thread, text, setText }: { repo: string; thread?: string; text: string; setText: (text: string | ((was: string) => string)) => void }) {
   const { data, call } = useStore();
   const [coming, setComing] = useState(0);
   const { words, paths } = splitPictures(text);
@@ -124,6 +124,8 @@ export function usePastedPictures({ repo, text, setText }: { repo: string; text:
           return now.paths.includes(path) ? was : joinPictures(now.words, [...now.paths, path]);
         });
       } catch (e) {
+        // Words about a picture that did not come stay in the box.
+        setHeld(null);
         toast.error(message(e));
       } finally {
         setComing((n) => n - 1);
@@ -137,6 +139,8 @@ export function usePastedPictures({ repo, text, setText }: { repo: string; text:
     takers.push(take);
     return () => void takers.splice(takers.indexOf(take), 1);
   }, []);
+  // Another thread's box holds another message: that one was not sent.
+  useEffect(() => setHeld(null), [thread]);
   useEffect(() => {
     if (!held || coming > 0) return;
     setHeld(null);

@@ -48,7 +48,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
-from . import context, letters, pictures, sharing, travel, workspace
+from . import context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -1230,6 +1230,7 @@ _WORKTREES = threading.RLock()
 
 
 def _remove_worktree(repo: Path, worktree: Path, shared: bool = False) -> None:
+    previews.stop(worktree)
     with _WORKTREES:
         if shared:
             # A private clone: the shared checkout knows nothing about it.

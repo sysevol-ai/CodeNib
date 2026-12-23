@@ -4,8 +4,10 @@
 """Serving a project's web page, and taking a picture of one."""
 
 import json
+import os
 import socket
 import sys
+import threading
 import time
 import urllib.request
 
@@ -92,6 +94,72 @@ def test_what_the_project_names_is_offered(site):
         {"name": "book", "command": "python3 build.py serve", "port": 3000},
         {"name": "dev", "command": "pnpm run dev", "port": None},
     ]
+
+
+CHATTY = """
+import http.server, threading, time
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *said): pass
+served = http.server.HTTPServer(("127.0.0.1", 0), Quiet)
+print("Proxy created: /api -> http://localhost:{other}", flush=True)
+print(f"Local: http://localhost:{{served.server_port}}/", flush=True)
+threading.Thread(target=served.serve_forever).start()
+time.sleep(1.5)
+print("built again\\n" * 30000, flush=True)
+"""
+
+
+def test_the_address_is_the_pages_own_and_stays_known(site, tmp_path):
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        (tmp_path / "chatty.py").write_text(CHATTY.format(other=port))
+        previews.start(site, site, f"{sys.executable} {tmp_path / 'chatty.py'}")
+        url = _answered(site)["url"]
+        assert url and str(port) not in url
+        for _ in range(100):
+            if "built again" in previews.status(site, site)["log"]:
+                break
+            time.sleep(0.1)
+        assert previews.status(site, site)["url"] == url
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def test_no_server_is_left_running(site, monkeypatch):
+    made = []
+
+    class Kept(previews._Server):
+        def __init__(self, *args):
+            super().__init__(*args)
+            made.append(self.process.pid)
+
+    monkeypatch.setattr(previews, "_Server", Kept)
+    # Two windows start one at the same moment.
+    begin = [
+        threading.Thread(target=previews.start, args=(site, site, f"sleep 6{n}"))
+        for n in range(3)
+    ]
+    for each in begin:
+        each.start()
+    for each in begin:
+        each.join()
+    assert len(made) == 3 and sum(map(_alive, made)) == 1
+    # Ones that do not listen are ended together, soon enough for the app.
+    for n in range(3):
+        other = site / str(n)
+        other.mkdir()
+        previews.start(other, other, "trap '' TERM; sleep 60; sleep 60")
+    began = time.monotonic()
+    previews.stop_all()
+    assert not any(map(_alive, made)) and time.monotonic() - began < 6
 
 
 def test_a_port_in_use_is_not_taken_for_the_project(site):

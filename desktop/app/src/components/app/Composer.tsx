@@ -17,6 +17,7 @@ const TALLEST = 220;
  *  works, what is sent waits its turn; ⌥⌘↩ stops the agent to hear it now. */
 export function Composer({
   repo,
+  thread,
   agent,
   text,
   setText,
@@ -42,6 +43,8 @@ export function Composer({
   className,
 }: {
   repo: string;
+  /** Whose box it is, where one box goes from thread to thread. */
+  thread?: string;
   agent: WriterId;
   text: string;
   setText: (text: string | ((was: string) => string)) => void;
@@ -76,7 +79,7 @@ export function Composer({
   width?: number;
   className?: string;
 }) {
-  const pics = usePastedPictures({ repo, text, setText });
+  const pics = usePastedPictures({ repo, thread, text, setText });
   const { words, setWords } = pics;
   const menu = useComposerMenu({ repo, agent, text: words, setText: setWords, box, settings });
   useLayoutEffect(() => {

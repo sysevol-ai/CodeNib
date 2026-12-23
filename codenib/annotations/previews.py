@@ -5,7 +5,7 @@
 
 The person picks a command or types one; CodeNib runs it in the checkout, reads
 the address it prints, and the window shows that address in a tab. One server
-runs per checkout. All end with CodeNib.
+runs per checkout, and ends with it. All end with CodeNib.
 
 What is offered comes from ``.claude/launch.json`` (as Claude Code's own app
 reads it), the ``dev``-like scripts of ``package.json``, and the command used
@@ -27,7 +27,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 from urllib.parse import urlsplit
 
 from ..paths import repo_state_dir
@@ -58,6 +58,7 @@ class _Server:
 
         self.command = command
         self.port = port
+        self.found = ""
         self.log = tempfile.TemporaryFile()  # noqa: SIM115 - closed in stop()
         argv: Any = ["/bin/sh", "-c", command]
         if command == FILES:
@@ -86,25 +87,29 @@ class _Server:
     def url(self) -> str:
         """Where it answers; "" until it does."""
 
-        if self.port:
-            url = f"http://localhost:{self.port}/"
-        else:
-            found = _URL.search(self.said())
-            url = found[0].rstrip(".,;:") if found else ""
-            url = re.sub(r"//(0\.0\.0\.0|\[::\])", "//localhost", url)
-        return url if url and _answers(url) else ""
+        # Kept: what it prints later pushes the line with its address out.
+        if not self.found or not _answers(self.found):
+            own = f"http://localhost:{self.port}/" if self.port else ""
+            named = [own] if own else _addresses(self.said())
+            self.found = next((url for url in named if _answers(url)), "")
+        return self.found
 
     def running(self) -> bool:
         return self.process.poll() is None
 
-    def stop(self) -> None:
-        for sign in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(self.process.pid, sign)
-            except OSError:
+    def tell(self, sign: int) -> bool:
+        try:
+            os.killpg(self.process.pid, sign)
+        except OSError:
+            return False
+        return True
+
+    def stop(self, patience: float = 3.0) -> None:
+        for sign, wait in ((signal.SIGTERM, patience), (signal.SIGKILL, 3.0)):
+            if not self.tell(sign):
                 break
             try:
-                self.process.wait(3)
+                self.process.wait(wait)
             except subprocess.TimeoutExpired:
                 continue
         self.log.close()
@@ -112,6 +117,20 @@ class _Server:
 
 _servers: Dict[str, _Server] = {}
 _lock = threading.Lock()
+
+
+def _addresses(said: str) -> Iterator[str]:
+    """The addresses a server printed, without those it passes requests on to."""
+
+    for line in said.splitlines():
+        if not re.search("prox(y|ied)", line, re.IGNORECASE):
+            for found in _URL.finditer(line):
+                url = found[0].rstrip(".,;:")
+                yield re.sub(r"//(0\.0\.0\.0|\[::\])", "//localhost", url)
+
+
+def _key(folder: Path) -> str:
+    return os.path.realpath(folder)
 
 
 def _answers(url: str) -> bool:
@@ -175,7 +194,7 @@ def status(repo: Path, folder: Path) -> Dict[str, Any]:
     """The server of a checkout: where it answers, or what it last said."""
 
     with _lock:
-        server = _servers.get(str(folder))
+        server = _servers.get(_key(folder))
     shown: Dict[str, Any] = {
         "commands": commands(repo, folder),
         "running": False,
@@ -208,7 +227,10 @@ def start(
             "what is there, or stop it first"
         )
     with _lock:
-        _servers[str(folder)] = _Server(folder, command, port)
+        other = _servers.pop(_key(folder), None)  # started at the same moment
+        _servers[_key(folder)] = _Server(folder, command, port)
+    if other is not None:
+        other.stop()
     if command != FILES:
         kept = _kept(repo)
         kept.parent.mkdir(parents=True, exist_ok=True)
@@ -223,16 +245,32 @@ def start(
     return status(repo, folder)
 
 
+def serves(folder: Path) -> bool:
+    """Whether a page is served from the checkout now."""
+
+    with _lock:
+        server = _servers.get(_key(folder))
+    return server is not None and server.running()
+
+
 def stop(folder: Path) -> None:
     with _lock:
-        server = _servers.pop(str(folder), None)
+        server = _servers.pop(_key(folder), None)
     if server is not None:
         server.stop()
 
 
 def stop_all() -> None:
-    for folder in list(_servers):
-        stop(Path(folder))
+    """All at once: the app gives CodeNib a few seconds to end."""
+
+    with _lock:
+        ending = list(_servers.values())
+        _servers.clear()
+    for server in ending:
+        server.tell(signal.SIGTERM)
+    until = time.monotonic() + 3.0
+    for server in ending:
+        server.stop(max(0.0, until - time.monotonic()))
 
 
 atexit.register(stop_all)

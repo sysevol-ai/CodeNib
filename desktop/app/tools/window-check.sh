@@ -607,6 +607,18 @@ print(json.dumps([
     {"name": "14t8h-task", "press": "Meta+Shift+r", "wait": '.tp-say[data-kind="you"]:has-text("Is this ten percent?")', "timeout": 60000, "settle": 300,
      "expect": "/shop.pricing.py:\\d+/.test([...document.querySelectorAll('.tp-say[data-kind=you]')].pop().textContent)"},
     {"name": "14t8i-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
+    # Words sent with a picture that turns out not to be one stay in the box.
+    {"name": "14t8i0-words", "click": ".tv-box textarea", "type": "Does the till agree?", "settle": 100},
+    {"name": "14t8i0a-broken", "run": """(async () => {
+        const box = document.querySelector('.tv-box textarea'), read = window.createImageBitmap;
+        window.createImageBitmap = () => new Promise((_, no) => setTimeout(() => no(new Error('no picture')), 400));
+        const data = new DataTransfer(); data.items.add(new File(['words'], 'till.png', { type: 'image/png' }));
+        box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+        await new Promise((ok) => setTimeout(ok, 100));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        window.createImageBitmap = read;
+      })()""", "wait": "text=till.png is not a picture", "timeout": 20000, "settle": 600,
+     "expect": "document.querySelector('.tv-box textarea').value === 'Does the till agree?' && ![...document.querySelectorAll('.tp-say')].some((x) => /Does the till/.test(x.textContent))"},
     # A pasted picture stands above the words, goes with them, and shows in
     # the conversation, as does what the agent looked at.
     {"name": "14t8i1-paste", "click": ".tv-box textarea", "run": """(async () => {
@@ -616,8 +628,7 @@ print(json.dumps([
         const data = new DataTransfer(); data.items.add(file);
         document.querySelector('.tv-box textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
       })()""", "wait": ".pics.is-draft .pic-open img", "timeout": 20000, "settle": 200,
-     "expect": "document.querySelector('.tv-box textarea').value === ''"},
-    {"name": "14t8i2-words", "click": ".tv-box textarea", "type": "Does the till agree?", "settle": 100},
+     "expect": "document.querySelector('.tv-box textarea').value === 'Does the till agree?'"},
     {"name": "14t8i3-sent", "press": "Enter", "wait": '.tp-say[data-kind="you"]:has-text("Does the till agree?") .pic-open img', "timeout": 60000, "settle": 200,
      "expect": "!document.querySelector('.pics.is-draft') && !/pictures.[0-9a-f]{16}/.test(document.querySelector('.tv-events').textContent)"},
     {"name": "14t8i4-looked", "wait": ".tp-looked .pic-open img", "timeout": 60000, "settle": 200},

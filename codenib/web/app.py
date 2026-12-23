@@ -43,6 +43,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.types import ASGIApp
 
+from ..annotations import previews
 from ..annotations.edits import apply_edit
 from ..log_utils import get_logger
 from ..repository_filters import repository_path_is_visible
@@ -318,6 +319,7 @@ async def lifespan(app: FastAPI):
         app.state.worktree = _start_worktree_follower(config, registry)
         yield
     finally:
+        previews.stop_all()
         follower = getattr(app.state, "worktree", None)
         if follower is not None:
             follower.stop()
@@ -3173,8 +3175,6 @@ def _preview_folder(repo_id: str, at: str) -> tuple[Path, Path]:
 async def read_preview(repo_id: str, request: Request, at: str = "") -> dict:
     """The server of a checkout's web page, and what could serve it."""
 
-    from ..annotations import previews
-
     _require_local_session(request)
     where = await asyncio.to_thread(_preview_folder, repo_id, at)
     return await asyncio.to_thread(previews.status, *where)
@@ -3186,8 +3186,6 @@ async def start_preview(
 ) -> dict:
     """Serve the page with a command the person chose."""
 
-    from ..annotations import previews
-
     _require_local_session(request)
     where = await asyncio.to_thread(_preview_folder, repo_id, at)
     try:
@@ -3198,8 +3196,6 @@ async def start_preview(
 
 @app.delete("/api/repos/{repo_id}/preview")
 async def stop_preview(repo_id: str, request: Request, at: str = "") -> dict:
-    from ..annotations import previews
-
     _require_local_session(request)
     where = await asyncio.to_thread(_preview_folder, repo_id, at)
     await asyncio.to_thread(previews.stop, where[1])

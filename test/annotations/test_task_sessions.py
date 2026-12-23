@@ -19,6 +19,7 @@ from codenib.annotations import (
     AnnotationStore,
     TaskStore,
     parking,
+    previews,
     runner,
 )
 from codenib.annotations.agents import ClaudeCode, Codex
@@ -1202,6 +1203,21 @@ def test_a_worktree_the_person_locked_stays(git_repo: Path, claude) -> None:
     git(git_repo, "worktree", "lock", done.worktree)
 
     assert not parking.park(git_repo, done.id)
+
+
+def test_a_page_is_served_as_long_as_its_worktree_is_there(
+    git_repo: Path, claude
+) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    previews.start(git_repo, worktree, "sleep 60")
+    try:
+        assert not parking.park(git_repo, done.id)  # it is being looked at
+        assert previews.serves(worktree)
+        runner.reject(git_repo, done.id)
+        assert not worktree.exists() and not previews.serves(worktree)
+    finally:
+        previews.stop_all()
 
 
 def test_a_large_file_that_was_brought_along_is_not_read(
