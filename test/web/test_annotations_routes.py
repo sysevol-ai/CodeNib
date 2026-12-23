@@ -428,3 +428,26 @@ def test_a_person_sees_and_chooses_where_tasks_run(
         422,
     )
     assert client.post(path, json={"python": ""}).json()["chosen"] == ""
+
+
+def test_an_agents_steps_do_not_wait_for_the_documents(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from codenib.web import annotations as local
+
+    let_go = threading.Event()
+    page = {"id": "p", "title": "P", "citations": [{"file": "a.py"}]}
+
+    def slow(_repo_id):
+        let_go.wait(10)
+        return [page]
+
+    monkeypatch.setattr(local, "_access", SimpleNamespace(pages=slow))
+    monkeypatch.setattr(local, "FILE_PAGES_WAIT", 0.01)
+    assert local._file_pages_soon("slow-repo") == {}
+
+    finding = local._pages_finding["slow-repo"]
+    let_go.set()
+    finding.join(10)
+    assert local._file_pages_soon("slow-repo") == {"a.py": [{"id": "p", "title": "P"}]}

@@ -245,6 +245,9 @@ class Code:
                         line, _, text = rest.partition("\0")
                         if line.isdigit() and self.spans(path) and _is_code(text):
                             known.append((path, int(line)))
+                    home = node_file(node)
+                    met = {p: p == home or self._brings_in(p, name) for p, _ in known}
+                    known = [(p, n) for p, n in known if met[p]]
                     if self._homes(name, {p for p, _ in known}) > 1:
                         known = []
         home = node_file(node)
@@ -266,6 +269,26 @@ class Code:
             if line > len(lines[path]) or name not in lines[path][line - 1]:
                 return False
         return True
+
+    def _brings_in(self, path: str, name: str) -> bool:
+        """Whether a file can mean another file's ``name`` by that word. In
+        Python and JavaScript it imports the name or reaches it with a dot; a
+        file that does neither has a word, or a variable, of its own."""
+
+        if not path.endswith(_IMPORTS):
+            return True
+        try:
+            text = (self.root / path).read_text("utf-8", errors="replace")
+        except OSError:
+            return False
+        word = rf"\b{re.escape(name)}\b"
+        return bool(
+            re.search(
+                rf"\bimport\b[^\n({{;]*{word}|\bimport\s*(?:\w+\s*,\s*)?"
+                rf"(?:type\s*)?[({{][^)}}]*{word}|\.{word}|\bimport \*",
+                text,
+            )
+        )
 
     def _homes(self, name: str, paths: Iterable[str]) -> int:
         from ..memory.symbols import bare
@@ -292,6 +315,10 @@ class Code:
             return False
         (a0, a1), (b0, b1) = self.span(a), self.span(b)
         return bool(a0 and b0) and a0 <= b1 and b0 <= a1
+
+
+#: Languages whose files say which names they take from another.
+_IMPORTS = (".py", ".pyi", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
 
 
 def _is_code(line: str) -> bool:

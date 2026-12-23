@@ -276,6 +276,10 @@ def relativize(event: Dict[str, Any], roots: Sequence[Path]) -> Dict[str, Any]:
         event["path"] = relative_path(event["path"], roots)
     if event.get("command"):
         command = str(event["command"])
+        # Going to the folder it is already in says nothing.
+        for prefix in _prefixes(roots[0]) if roots else ():
+            here = rf"\s*cd\s+(['\"]?){re.escape(prefix)}/?\1[ \t]*(?:&&|;|\n)\s*"
+            command = re.sub(rf"\A{here}(?=\S)", "", command)
         for root in roots:
             for prefix in _prefixes(root):
                 command = command.replace(prefix + "/", "")

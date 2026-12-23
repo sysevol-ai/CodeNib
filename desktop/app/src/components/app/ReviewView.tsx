@@ -254,7 +254,8 @@ export function ReviewView({
         </div>
         <h2 className="review-title">{task ? taskTitle(task, annotations) : "A change"}</h2>
         <p className="review-sub">
-          {agentName(task?.agent)} changed {files.length} {files.length === 1 ? "file" : "files"} in a separate worktree. Your working
+          {agentName(task?.agent)} changed{" "}
+          {hunks ? `${files.length} ${files.length === 1 ? "file" : "files"}` : "files"} in a separate worktree. Your working
           tree stays as it is until you apply.
           {isDocPage(asked?.on.page) && (
             <>

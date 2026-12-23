@@ -147,6 +147,10 @@ def _snapshot_tree(repo: Path, leave: Sequence[str] = ()) -> str:
                 raise AnnotationError(done.stderr.strip() or f"git {args[0]} failed")
             return done.stdout
 
+        # From an empty index, "add" would skip the files git tracks although an
+        # ignore rule matches them, and they would read as taken out.
+        if not _unborn(repo):
+            run("read-tree", "HEAD")
         run("add", "-A", "--", ".", *_EXCLUDE, *workspace.excluded(leave))
         return run("write-tree").strip()
 
@@ -2344,10 +2348,10 @@ def task_patch(
     name = TURN_PATCH if turn else "diff.patch"
     path = TaskStore(repo, state).run_dir(task_id) / name
     try:
-        text = read_patch(path)
+        with path.open("rb") as handle:
+            return _text(handle.read(_MAX_PATCH_BYTES))
     except FileNotFoundError:
         return ""
-    return text[:_MAX_PATCH_BYTES]
 
 
 def _live_patch(repo: Path, task: Task) -> Optional[str]:

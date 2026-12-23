@@ -92,3 +92,20 @@ def test_lines_taken_out_count_where_they_were():
 
 def test_nothing_changed_reaches_nothing(shop):
     assert reach(shop, []) == []
+
+
+def test_a_word_of_the_same_spelling_is_not_a_use(shop):
+    (shop / "shop" / "banner.tsx").write_text(
+        'export function Banner() {\n  return <b>{"a discount today"}</b>;\n}\n'
+    )
+    (shop / "tests" / "test_other.py").write_text(
+        "def test_other():\n    discount, rest = 1, 2\n    assert discount < rest\n"
+    )
+    subprocess.run(["git", "add", "."], cwd=shop, check=True)
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "commit", "-qm", "more"], cwd=shop, check=True)
+    _edit(shop, "shop/pricing.py", "total / 2", "total / 4")
+
+    paths = [p["path"] for p in reach(shop, _hunks(shop))]
+
+    assert paths == ["shop/checkout.py", "tests/test_pricing.py"]

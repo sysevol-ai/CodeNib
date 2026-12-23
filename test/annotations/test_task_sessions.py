@@ -1053,3 +1053,17 @@ def test_an_edit_an_agent_only_names_shows_what_it_did(git_repo: Path) -> None:
     assert [line for line in first if line[0] in "+-"] == ["+# one"]
     assert [line for line in second if line[0] in "+-"] == ["+# two"]
     assert first[0].startswith("@@ ") and last[-1] == "-# two"
+
+
+def test_a_command_leaves_out_going_to_where_it_is(tmp_path):
+    from codenib.annotations.events import relativize
+
+    work, other = tmp_path / "work", tmp_path / "other"
+
+    def said(command):
+        return relativize({"command": command}, (work, other))["command"]
+
+    assert said(f"cd {work}; pytest -q") == "pytest -q"
+    assert said(f'cd "{work}" && ls {work}/src') == "ls src"
+    assert said(f"cd {other}; git log") == f"cd {other}; git log"
+    assert said(f"cd {work}") == f"cd {work}"

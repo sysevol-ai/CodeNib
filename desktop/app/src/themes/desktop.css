@@ -3688,13 +3688,13 @@ code.md-file:hover {
 }
 
 .tv-commit {
-  padding: 2px 6px;
+  padding: 2px 0;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .tv-sha {
-  margin-right: 6px;
+  flex: none;
   color: var(--muted-ink);
 }
 

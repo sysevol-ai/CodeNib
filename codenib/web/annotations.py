@@ -1213,6 +1213,51 @@ EVENTS_PAGE = 500
 EVENTS_BYTES = 1_000_000
 
 
+#: Seconds a repository's ``_file_pages`` serve before they are found again.
+FILE_PAGES_TTL = 30.0
+#: Seconds a reader of an agent's steps waits for them.
+FILE_PAGES_WAIT = 0.5
+
+_pages_lock = threading.Lock()
+_pages_known: Dict[str, tuple] = {}
+_pages_finding: Dict[str, threading.Thread] = {}
+
+
+def _file_pages_soon(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
+    """``_file_pages`` as last found. Reading every document of a large
+    repository takes many seconds, and an agent's steps never wait for it."""
+
+    def find() -> None:
+        try:
+            found = _file_pages(repo_id)
+            with _pages_lock:
+                _pages_known[repo_id] = (time.monotonic(), access, found)
+        except Exception:  # noqa: BLE001 - the steps matter more
+            log.exception("could not list the pages of %s", repo_id)
+        finally:
+            with _pages_lock:
+                _pages_finding.pop(repo_id, None)
+
+    access = _access
+    with _pages_lock:
+        known = _pages_known.get(repo_id)
+        if known and known[1] is not access:
+            known = None
+        if known and time.monotonic() - known[0] < FILE_PAGES_TTL:
+            return known[2]
+        finding = _pages_finding.get(repo_id)
+        if finding is None:
+            finding = threading.Thread(target=find, daemon=True)
+            _pages_finding[repo_id] = finding
+            finding.start()
+    if known:
+        return known[2]
+    finding.join(FILE_PAGES_WAIT)
+    with _pages_lock:
+        known = _pages_known.get(repo_id)
+    return known[2] if known and known[1] is access else {}
+
+
 def _file_pages(repo_id: str) -> Dict[str, List[Dict[str, Any]]]:
     """Each cited file -> the Wiki pages citing it: ``[{"id", "title"}]``."""
 
@@ -1277,11 +1322,7 @@ async def get_task_events(
             events.append(event)
         more = len(events) < len(raw) or len(raw) >= EVENTS_PAGE
         if any(e.get("path") and e["kind"] in ("read", "edit") for e in events):
-            try:
-                pages = _file_pages(space.repo_id)
-            except Exception:  # noqa: BLE001 - the events matter more
-                log.exception("could not list the pages of %s", space.repo_id)
-                pages = {}
+            pages = _file_pages_soon(space.repo_id)
             for event in events:
                 if event["kind"] in ("read", "edit") and event.get("path"):
                     event["pages"] = pages.get(event["path"], [])

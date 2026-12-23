@@ -384,3 +384,25 @@ def test_merge_into_no_commits_refuses_files_changed_since(
     applied = accept(unborn_repo, done.id)
     assert applied.status == "done"
     assert "a + b" in (unborn_repo / "calc.py").read_text()
+
+
+def test_a_snapshot_keeps_tracked_files_an_ignore_rule_matches(git_repo):
+    from codenib.annotations.runner import _snapshot_tree
+
+    (git_repo / "data.log").write_text("kept on purpose\n")
+    (git_repo / ".gitignore").write_text("*.log\n")
+    git = ["git", "-C", str(git_repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-f", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "logs"], check=True)
+    (git_repo / "other.log").write_text("ignored\n")
+    (git_repo / "calc.py").unlink()
+
+    tree = _snapshot_tree(git_repo)
+
+    listed = subprocess.run(
+        [*git, "ls-tree", "-r", "--name-only", tree],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert listed == [".gitignore", "README.md", "data.log"]
