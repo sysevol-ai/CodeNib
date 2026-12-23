@@ -79,10 +79,17 @@ def ask_event(ident: str, request: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class Talk:
-    """The stdin of a running agent, open for more messages."""
+    """The stdin of a running agent, open for more messages.
+
+    A picture is longer than a pipe holds, and the agent may read the rest of
+    it only once what it prints is read. So nothing is written, or closed,
+    while holding ``_changed``, which reading what it prints needs.
+    """
 
     def __init__(self) -> None:
         self._changed = threading.Condition()
+        #: Held for a whole line; taken before ``_changed``, never after.
+        self._writing = threading.Lock()
         self._stdin: Optional[IO[str]] = None
         self._unheard: Dict[str, _Message] = {}
         self._heard: Set[str] = set()
@@ -96,60 +103,83 @@ class Talk:
     def open(self, stdin: IO[str], prompt: str) -> None:
         """Start a run with ``prompt``, and what an earlier one left unheard."""
 
-        with self._changed:
-            self._stdin, self._idle = stdin, False
-            self._write(user_line(prompt))
-            for ident, message in self._unheard.items():
-                self._write(user_line(message.prompt, ident))
+        with self._writing:
+            with self._changed:
+                self._stdin, self._idle = stdin, False
+                unheard = list(self._unheard.items())
+            self._put(stdin, user_line(prompt))
+            for ident, message in unheard:
+                self._put(stdin, user_line(message.prompt, ident))
 
     def close(self) -> None:
         """No more input: the agent ends once it has answered."""
 
         with self._changed:
-            stdin, self._stdin = self._stdin, None
-            if stdin is not None:
-                try:
-                    stdin.close()
-                except (OSError, ValueError):
-                    pass
-            self._changed.notify_all()
+            stdin = self._let_go()
+        self._shut(stdin)
 
-    def _write(self, line: str) -> bool:
-        if self._stdin is None:
-            return False
+    def _let_go(self) -> Optional[IO[str]]:
+        """Take no more messages; ``_changed`` is held, so the caller closes
+        what this returns afterwards."""
+
+        stdin, self._stdin = self._stdin, None
+        self._changed.notify_all()
+        return stdin
+
+    def _shut(self, stdin: Optional[IO[str]]) -> None:
+        if stdin is None:
+            return
+        with self._writing:
+            try:
+                stdin.close()
+            except (OSError, ValueError):
+                pass
+
+    @staticmethod
+    def _put(stdin: IO[str], line: str) -> bool:
         try:
-            self._stdin.write(line)
-            self._stdin.flush()
+            stdin.write(line)
+            stdin.flush()
         except (OSError, ValueError):  # it ended meanwhile
             return False
         return True
 
+    def _write(self, stdin: Optional[IO[str]], line: str) -> bool:
+        if stdin is None:
+            return False
+        with self._writing:
+            return self._put(stdin, line)
+
     def say(self, ident: str, text: str, prompt: str = "", given: str = "") -> bool:
         """Send a message; False when nobody reads any more. Safe to repeat."""
 
+        message = _Message(text, prompt or text, given)
         with self._changed:
             if ident in self._heard or ident in self._unheard:
                 return True
-            message = _Message(text, prompt or text, given)
-            if not self._write(user_line(message.prompt, ident)):
+            stdin = self._stdin
+            if stdin is None:
                 return False
+            # Before it is written: a run that ends meanwhile stays for it.
             self._unheard[ident] = message
+        if self._write(stdin, user_line(message.prompt, ident)):
             return True
+        with self._changed:
+            if self._stdin is not None and self._stdin is not stdin:
+                return True  # the next run was given it as it started
+            self._unheard.pop(ident, None)
+            return ident in self._heard
 
     def control(self, **request: Any) -> bool:
         """Change a setting of the running agent, such as its model."""
 
         ident = f"set-{uuid.uuid4()}"
         with self._changed:
-            return self._write(
-                _line(
-                    {
-                        "type": "control_request",
-                        "request_id": ident,
-                        "request": request,
-                    }
-                )
-            )
+            stdin = self._stdin
+        return self._write(
+            stdin,
+            _line({"type": "control_request", "request_id": ident, "request": request}),
+        )
 
     def answer(self, ident: str, allow: bool, always: bool = False) -> bool:
         """Answer a permission the agent asked for; False when it is not
@@ -157,26 +187,27 @@ class Talk:
 
         with self._changed:
             asked = self._asks.pop(ident, None)
-            if asked is None:
-                return False
-            said: Dict[str, Any] = {
-                "behavior": "deny",
-                "message": "The person said no to this. Do it another way, or "
-                "stop and ask them what they want.",
-            }
-            if allow:
-                said = {"behavior": "allow", "updatedInput": asked.get("input") or {}}
-                rules = [
-                    {**each, "destination": "session"}
-                    for each in asked.get("permission_suggestions") or []
-                    if isinstance(each, dict)
-                ]
-                if always and rules:
-                    said["updatedPermissions"] = rules
-            response = {"subtype": "success", "request_id": ident, "response": said}
-            return self._write(
-                _line({"type": "control_response", "response": response})
-            )
+            stdin = self._stdin
+        if asked is None:
+            return False
+        said: Dict[str, Any] = {
+            "behavior": "deny",
+            "message": "The person said no to this. Do it another way, or "
+            "stop and ask them what they want.",
+        }
+        if allow:
+            said = {"behavior": "allow", "updatedInput": asked.get("input") or {}}
+            rules = [
+                {**each, "destination": "session"}
+                for each in asked.get("permission_suggestions") or []
+                if isinstance(each, dict)
+            ]
+            if always and rules:
+                said["updatedPermissions"] = rules
+        response = {"subtype": "success", "request_id": ident, "response": said}
+        return self._write(
+            stdin, _line({"type": "control_response", "response": response})
+        )
 
     def take_back(self, ident: str) -> bool:
         """Whether the agent will not hear this message after all."""
@@ -184,18 +215,13 @@ class Talk:
         with self._changed:
             if ident not in self._unheard:
                 return ident not in self._heard
-            asked = self._write(
-                _line(
-                    {
-                        "type": "control_request",
-                        "request_id": ident,
-                        "request": {
-                            "subtype": "cancel_async_message",
-                            "message_uuid": ident,
-                        },
-                    }
-                )
-            )
+            stdin = self._stdin
+        cancel = {"subtype": "cancel_async_message", "message_uuid": ident}
+        asked = self._write(
+            stdin,
+            _line({"type": "control_request", "request_id": ident, "request": cancel}),
+        )
+        with self._changed:
             if asked:
                 self._changed.wait_for(
                     lambda: ident not in self._unheard
@@ -215,53 +241,57 @@ class Talk:
         unless a message is still unheard, which the agent then takes up.
         """
 
-        kind = record.get("type")
+        over = None
         with self._changed:
-            if kind == "control_request":
-                request = record.get("request")
-                ident = str(record.get("request_id") or "")
-                if not isinstance(request, dict) or not ident:
-                    return []
-                if request.get("subtype") != "can_use_tool":
-                    return []
-                self._asks[ident] = request
-                return [ask_event(ident, request)]
-            if kind == "control_cancel_request":
-                ident = str(record.get("request_id") or "")
-                if self._asks.pop(ident, None) is None:
-                    return []
-                return [{"kind": "asked", "call": ident, "text": "withdrawn"}]
-            if kind == "user" and record.get("isReplay"):
-                self._idle = False
-                ident = str(record.get("uuid") or "")
-                message = self._unheard.pop(ident, None)
-                if message is None:
-                    return []
-                self._heard.add(ident)
-                self._changed.notify_all()
-                events = [{"kind": "you", "text": message.text, "call": ident}]
-                if message.given:
-                    events.append({"kind": "given", "text": message.given})
-                return events
-            if kind == "control_response":
-                response = record.get("response")
-                response = response if isinstance(response, dict) else {}
-                ident = str(response.get("request_id") or "")
-                said = response.get("response")
-                if isinstance(said, dict) and said.get("cancelled"):
-                    self._unheard.pop(ident, None)
-                    if self._idle and not self._unheard:
-                        self.close()
-                else:
-                    self._kept.add(ident)
-                self._changed.notify_all()
+            events = self._take(record, answer)
+            if self._idle and not self._unheard:
+                over = self._let_go()
+        self._shut(over)
+        return events
+
+    def _take(self, record: Dict[str, Any], answer: str) -> List[Dict[str, Any]]:
+        kind = record.get("type")
+        if kind == "control_request":
+            request = record.get("request")
+            ident = str(record.get("request_id") or "")
+            if not isinstance(request, dict) or not ident:
                 return []
-            if kind == "result":
-                self._idle = True
-                if not self._unheard:
-                    self.close()
-                elif answer:
-                    return [{"kind": "result", "text": answer}]
+            if request.get("subtype") != "can_use_tool":
+                return []
+            self._asks[ident] = request
+            return [ask_event(ident, request)]
+        if kind == "control_cancel_request":
+            ident = str(record.get("request_id") or "")
+            if self._asks.pop(ident, None) is None:
+                return []
+            return [{"kind": "asked", "call": ident, "text": "withdrawn"}]
+        if kind == "user" and record.get("isReplay"):
+            self._idle = False
+            ident = str(record.get("uuid") or "")
+            message = self._unheard.pop(ident, None)
+            if message is None:
+                return []
+            self._heard.add(ident)
+            self._changed.notify_all()
+            events = [{"kind": "you", "text": message.text, "call": ident}]
+            if message.given:
+                events.append({"kind": "given", "text": message.given})
+            return events
+        if kind == "control_response":
+            response = record.get("response")
+            response = response if isinstance(response, dict) else {}
+            ident = str(response.get("request_id") or "")
+            said = response.get("response")
+            if isinstance(said, dict) and said.get("cancelled"):
+                self._unheard.pop(ident, None)
+            else:
+                self._kept.add(ident)
+            self._changed.notify_all()
+            return []
+        if kind == "result":
+            self._idle = True
+            if self._unheard and answer:
+                return [{"kind": "result", "text": answer}]
         return []
 
 

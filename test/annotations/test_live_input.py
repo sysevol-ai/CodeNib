@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import textwrap
 import threading
@@ -299,6 +300,46 @@ def test_a_lost_connection_keeps_what_was_not_heard(tmp_path):
     talk.open(second, "go on")
 
     assert len(second) == 2 and ONE in second[1] and "Hello" in second[1]
+
+
+def test_a_long_message_does_not_keep_the_agents_output_waiting():
+    # A picture is longer than a pipe holds, and an agent that is printing
+    # reads the rest only once what it prints was read.
+    read, write = os.pipe()
+    talk = live_input.Talk()
+    talk.open(os.fdopen(write, "w", encoding="utf-8"), "the request")
+    said, seen = [], []
+    picture = "x" * 1_000_000
+    sender = threading.Thread(
+        target=lambda: said.append(talk.say(ONE, picture)), daemon=True
+    )
+    sender.start()
+    got = b""
+    while b"xxxx" not in got:  # it is being written
+        got += os.read(read, 1000)
+
+    reader = threading.Thread(
+        target=lambda: seen.append(talk.follow({"type": "result"}, "Done")),
+        daemon=True,
+    )
+    reader.start()
+    reader.join(5)
+
+    # The answer is there, and the input stays open for the message.
+    assert seen == [[{"kind": "result", "text": "Done"}]]
+    while got.count(b"\n") < 2:
+        got += os.read(read, 100_000)
+    sender.join(5)
+    assert said == [True]
+    message = json.loads(got.splitlines()[1])
+    assert message["message"]["content"][0]["text"] == picture
+    (event,) = talk.follow({"type": "user", "isReplay": True, "uuid": ONE})
+    assert event["kind"] == "you"
+
+    # One that reaches nobody is its sender's again.
+    os.close(read)
+    assert not talk.say(TWO, "Anyone?")
+    assert talk.take_back(TWO)
 
 
 def test_a_permission_waits_for_the_person() -> None:
