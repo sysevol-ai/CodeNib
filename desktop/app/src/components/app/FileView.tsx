@@ -1,4 +1,4 @@
-import { Code2, FileText, GitBranch, History, ListTree, MessageSquarePlus, MoreHorizontal, Save, X } from "lucide-react";
+import { Code2, FileText, Fingerprint, ListTree, MessageSquarePlus, MoreHorizontal, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -13,7 +13,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { CODE_VIEW, flipCodeView, useCodeView } from "@/lib/codeView";
 import { seekStep } from "@/lib/wrote";
 import type { LineNote } from "./blame";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { FileEditor, type EditorHandle, type LineComment } from "./FileEditor";
 import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
@@ -329,18 +329,28 @@ export function FileScreen(props: FileProps) {
   );
 }
 
-/** How code is shown: numbers, wrapping, and who wrote what. */
-function ViewMenu() {
+/** What is asked of a file now and then: its history, and how code is shown. */
+function FileMenu({ code, history, onHistory, place, placeOpen, onPlace }: {
+  code: boolean;
+  history: boolean;
+  onHistory: () => void;
+  place?: string;
+  placeOpen: boolean;
+  onPlace: () => void;
+}) {
   const shows = useCodeView();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="icon-tool" aria-label="How the code is shown" title="How the code is shown">
+        <button type="button" className="icon-tool" aria-label="More for this file" title="More for this file">
           <MoreHorizontal />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
-        {CODE_VIEW.map((x) => (
+        <DropdownMenuItem onSelect={onHistory}>{history ? "Hide history" : "History"}</DropdownMenuItem>
+        {place && <DropdownMenuItem onSelect={onPlace}>{placeOpen ? `Hide this ${place}` : `About this ${place}`}</DropdownMenuItem>}
+        {code && <DropdownMenuSeparator />}
+        {code && CODE_VIEW.map((x) => (
           <DropdownMenuItem key={x.what} onSelect={() => flipCodeView(x.what)}>
             {shows[x.what] ? x.on : x.off}
             {x.keys && <DropdownMenuShortcut>{x.keys}</DropdownMenuShortcut>}
@@ -371,6 +381,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
   const here = useRef(1);
   const [inside, setInside] = useState<OutlineItem[]>([]);
   const [history, setHistory] = useState(false);
+  const shows = useCodeView();
   // A clone that cannot be read from here says so at once.
   const [aboutOpen, setAboutOpen] = useState(shown.unread);
   const coding = !picture && !rendered && disk !== null;
@@ -443,27 +454,28 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
             )}
             {!picture && !rendered && (
               <>
-                <IconButton label="Symbols" keys="⌘J" onClick={() => setPalette({ open: true, mode: "outline" })}>
+                <IconButton label="Find in this file" keys="⌘F" onClick={() => editor.current?.find()}>
+                  <Search />
+                </IconButton>
+                <IconButton label="Symbols" keys="⌘J" className="is-symbols" onClick={() => setPalette({ open: true, mode: "outline" })}>
                   <ListTree />
+                </IconButton>
+                <IconButton label="Who wrote each line" keys="⇧⌘B" on={shows.blame} onClick={() => flipCodeView("blame")}>
+                  <Fingerprint />
                 </IconButton>
                 <IconButton label="Comment on lines" onClick={() => editor.current?.toggleComments()}>
                   <MessageSquarePlus />
                 </IconButton>
               </>
             )}
-            {about && (
-              <IconButton
-                label={shown.branch !== null ? "This branch" : "This worktree"}
-                on={aboutOpen}
-                onClick={() => setAboutOpen((x) => !x)}
-              >
-                <GitBranch />
-              </IconButton>
-            )}
-            <IconButton label="History" on={history} onClick={() => setHistory((x) => !x)}>
-              <History />
-            </IconButton>
-            {!picture && !rendered && <ViewMenu />}
+            <FileMenu
+              code={!picture && !rendered}
+              history={history}
+              onHistory={() => setHistory((x) => !x)}
+              place={about ? (shown.branch !== null ? "branch" : "worktree") : undefined}
+              placeOpen={aboutOpen}
+              onPlace={() => setAboutOpen((x) => !x)}
+            />
           </>,
           tools,
         )}

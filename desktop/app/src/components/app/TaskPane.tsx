@@ -99,7 +99,8 @@ import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
-import { Folding, FoldMark, TalkContents } from "./TalkContents";
+import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
+import { RunningHead } from "./RunningHead";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
@@ -401,6 +402,10 @@ const isError = (item: StepItem | undefined) => !!item && "one" in item && item.
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** A command from where it does something: past what it exports and `cd`s. */
+const pastSetup = (command: string) =>
+  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
   const html = useMemo(() => highlightCommand(text), [text]);
@@ -590,7 +595,7 @@ function QuietSteps({
     <div className="tp-group" data-open={open ? "yes" : "no"}>
       <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="tp-group-what">{saidOf(steps, results)}</span>
-        {live && !open && <span className="tp-group-live mono">{current.command ?? current.path ?? current.text}</span>}
+        {live && !open && <span className="tp-group-live mono">{current.command ? pastSetup(current.command) : (current.path ?? current.text)}</span>}
         <ChevronRight className="tp-group-chev" aria-hidden="true" />
       </button>
       {open && <div className="tp-group-steps">{steps.map(one)}</div>}
@@ -728,6 +733,7 @@ export function StepList({
   waiting,
   since,
   lead,
+  first,
   reading = false,
   findFile,
   onGoOn,
@@ -751,6 +757,8 @@ export function StepList({
   since?: string;
   /** What stands before the first step. */
   lead?: React.ReactNode;
+  /** The words the task began with. */
+  first?: string;
   /** The steps are being asked for: there may well be some. */
   reading?: boolean;
   /** Finds the files its words name, so they show as links. */
@@ -851,6 +859,7 @@ export function StepList({
     readingAt(taskId, turn);
     to.animate?.([{ backgroundColor: "color-mix(in oklab, var(--nib) 16%, transparent)" }, { backgroundColor: "transparent" }], 700);
   };
+  const tellHead = useRef(() => {});
   /** Which message is being read, once its steps have moved. */
   const mark = () => {
     const el = listRef.current;
@@ -969,6 +978,17 @@ export function StepList({
         : null,
     [away, plan, running, said, taskId],
   );
+  // Each message in a line, with what came of it, for the head and its list.
+  const heads = useMemo(() => {
+      const stops = new Set(events.filter((e) => e.kind === "error" && e.text === STOPPED).map((e) => said.filter((s) => s <= e.seq).pop()));
+      return said.map((turn) => {
+        const words = turn ? (events.find((e) => e.seq === turn)?.text ?? "") : (first ?? "");
+        const steps = plan.hidden.get(turn) ?? [];
+        return { turn, text: firstLine(words), did: running && turn === said[said.length - 1] ? "Working on it" : steps.length ? foldedSays(steps, results) : stops.has(turn) ? "Stopped" : "Answered" };
+      });
+    },
+    [said, events, first, plan, results, running],
+  );
   const rest = (turn: number) =>
     away.has(turn) && folding?.can(turn) ? (
       <li key={`rest-${turn}`} className="tp-rest">
@@ -1010,6 +1030,7 @@ export function StepList({
   let within = 0;
   return (
     <Folding.Provider value={folding}>
+    {taskId && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
     <ol
       className={cn("tp-events", className)}
       data-live={running ? "yes" : "no"}
@@ -1021,6 +1042,7 @@ export function StepList({
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         if (!taskId) return;
         mark();
+        tellHead.current();
         // A scroll the browser made for a new width is not the person's.
         const width = readTo.get(taskId)?.width ?? el.clientWidth;
         if (width !== el.clientWidth) return;
@@ -2100,6 +2122,7 @@ export function TaskView({
                   }
                 : undefined
             }
+            first={first?.text}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
@@ -2172,7 +2195,7 @@ export function TaskView({
                     <>
                     {forkAt && (
                       <div className="tv-quote tv-fork">
-                        <GitFork />
+                        <GitFork aria-hidden="true" />
                         <span className="tv-quote-text">
                           {forkAt === endOfLast ? "To a new fork of this task" : "To a new fork that starts from the earlier reply"}
                         </span>
@@ -2183,6 +2206,7 @@ export function TaskView({
                     )}
                     {quote && (
                       <div className="tv-quote">
+                        <Quote aria-hidden="true" />
                         <span className="tv-quote-text" title={quote}>
                           {quote}
                         </span>

@@ -329,8 +329,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   in the middle of. A fork starts after a turn's last reply, not after any step.
 - Subagents are one step each in the task; in Delta each is a subthread that
   can be opened, and a review runs in a subthread of its own.
-- Files open as tabs, and two stand side by side; Delta splits that area
-  further, and opens web pages in it.
+- Files and the web page open as tabs, one at a time; Delta can split that
+  area.
 - The sidebar groups by repository only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
@@ -357,3 +357,14 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   drawn as it comes near the view.
 - A dropped SSH connection opens again by itself on the same local port; the
   service on the host runs on meanwhile.
+
+### Web pages, pictures and the running head (2026-12-23)
+
+- Two files side by side is gone: the person who tried it had no use for it.
+- The project's web page opens as a tab beside its thread, served from that
+  thread's worktree by a command the person starts. An agent can take a picture
+  of a page with the installed browser and look at it; the thread shows it.
+- Delta marks each message on a rail at the right, with a card on hover. Here
+  the question stays in one line over its answer while that is read, as a book
+  repeats its chapter, and opens the list of all with what came of each.
+- Not done: pages served on an SSH machine; the web page tab on a real Mac.

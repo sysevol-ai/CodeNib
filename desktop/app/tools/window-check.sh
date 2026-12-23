@@ -244,13 +244,20 @@ print(json.dumps([
     # Who wrote each line, in a column when asked for; and how code is shown.
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
-    {"name": "1c2-menu", "click": "[aria-label='How the code is shown']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 4"},
+    {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 5"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c6-wrap", "press": "Alt+z", "settle": 200, "expect": "!!document.querySelector('.cm-lineWrapping')"},
     {"name": "1c7-long", "press": "Alt+z", "settle": 200, "expect": "!document.querySelector('.cm-lineWrapping')"},
+    # The same from the file's own tools: find, and who wrote each line.
+    {"name": "1c8-find", "click": "[aria-label='Find in this file']", "wait": ".cm-search", "settle": 200,
+     "expect": "document.activeElement.closest('.cm-search') !== null"},
+    {"name": "1c9-found", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.cm-search')"},
+    {"name": "1c10-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "settle": 200,
+     "expect": "document.querySelector(\"[aria-label='Who wrote each line']\").getAttribute('aria-pressed') === 'true'"},
+    {"name": "1c11-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
     # Asking opens the agent beside the code, never the search.
     {"name": "1d-ask", "press": "Meta+l", "wait": ".agent-panel textarea", "settle": 500,
      "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
@@ -271,9 +278,10 @@ print(json.dumps([
      "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,
      "wait": '.co-row[data-kind="worktree"]', "settle": 500},
-    {"name": "2a-worktree-code", "click": '.co-row[data-kind="worktree"]', "wait": '[aria-label="This worktree"]', "settle": 1500,
+    {"name": "2a-worktree-code", "click": '.co-row[data-kind="worktree"]', "wait": '[aria-label="More for this file"]', "settle": 1500,
      "expect": f"{code}.includes('TENOFF')"},
-    {"name": "2a-worktree-about", "click": '[aria-label="This worktree"]', "wait": ".checkout-banner .cb-chip", "settle": 400},
+    {"name": "2a-worktree-more", "click": '[aria-label="More for this file"]', "wait": "[role=menuitem]", "settle": 200},
+    {"name": "2a-worktree-about", "click": "[role=menuitem] >> text=About this worktree", "wait": ".checkout-banner .cb-chip", "settle": 400},
     {"name": "2b-worktree-sessions", "wait": ".cb-sessions summary", "timeout": 60000, "settle": 200},
     {"name": "2c-sessions-open", "click": ".cb-sessions summary", "wait": ".cb-session", "settle": 500},
     {"name": "2d-session", "click": ".cb-session", "wait": ".hist-conv .hist-turn", "settle": 600},
@@ -292,7 +300,11 @@ print(json.dumps([
     {"name": "5-new-worktree", "click": '[aria-label="New worktree"]', "wait": "#wt-branch", "type": "feat/receipts", "settle": 500},
     {"name": "6-close", "press": "Escape", "settle": 300},
     {"name": "6a-sidebar", "run": aside, "wait": ".sb-service", "settle": 200},
-    {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800},
+    {"name": "7-hosts", "click": ".sb-service", "wait": ".hosts-section", "settle": 800,
+     # Every action ends at one edge, in line with its name.
+     "expect": "(() => { const at = [...document.querySelectorAll('.acct-action > :last-child, .host-actions > :last-child')]"
+               ".map((e) => e.getBoundingClientRect().right - (e.dataset.size === 'icon-sm' ? 8 : 0));"
+               " return at.length > 1 && Math.max(...at) - Math.min(...at) < 1; })()"},
     {"name": "7b-usage-on", "click": 'section[aria-label="Usage log"] [data-slot="switch"]',
      "wait": 'section[aria-label="Usage log"] [data-state="checked"]', "settle": 400,
      "expect": "window.__USAGE__.enabled === true"},
@@ -313,7 +325,8 @@ print(json.dumps([
     {"name": "11-close", "press": "Escape", "settle": 300},
     {"name": "12-file-history", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"},
      "reload": True, "wait": ".file-editor .cm-line", "timeout": 60000, "settle": 800},
-    {"name": "12b-history-open", "click": '[aria-label="History"]', "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 600},
+    {"name": "12b-more", "click": "[aria-label='More for this file']", "wait": "[role=menuitem]", "settle": 200},
+    {"name": "12b-history-open", "click": "[role=menuitem] >> text=History", "wait": ".hist-list .hist-sum", "timeout": 60000, "settle": 600},
     {"name": "13-file-session", "click": ".hist-list .hist-sum", "wait": ".hist-body .hist-turn", "settle": 600},
     # The window is about the task: a repository opens on a box to start one,
     # its conversation fills the middle, and files come and go beside it.
@@ -472,14 +485,14 @@ print(json.dumps([
      "expect": "document.querySelector('.file-tab.is-on').textContent === 'checkout.py' && document.querySelectorAll('.file-tab').length === 4"
                # Where the task runs shows here too, beside the file.
                " && ((s) => s.width > 60 && s.right <= document.querySelector('.window-main').getBoundingClientRect().left)(document.querySelector('.ag-bar .ss-open').getBoundingClientRect())"},
-    {"name": "14k1d-two", "click": "[aria-label='Two files side by side']", "wait": ".file-beside .cm-line", "settle": 600,
-     "expect": "((a, b) => a.height > 150 && b.height > 150 && a.width > 200 && b.width > 200 && (b.left >= a.right - 1 || b.top >= a.bottom - 1))"
-               "(document.querySelector('.file-sides > .file-pane').getBoundingClientRect(), document.querySelector('.file-beside').getBoundingClientRect())"
-               " && !document.querySelector('.file-beside').textContent.includes('def checkout')"},
-    {"name": "14k1e-next", "press": "Control+Tab", "wait": ".file-tab.is-on >> text=pricing.py", "settle": 500,
-     "expect": "!document.querySelector('.file-beside')"},
-    {"name": "14k1f-back", "press": "Control+Tab", "wait": ".file-beside", "settle": 400},
-    {"name": "14k1g-one", "click": "[aria-label='Close this side']", "settle": 200, "expect": "!document.querySelector('.file-beside') && document.querySelectorAll('.file-tab').length === 4"},
+    # The project's web page is a tab like the files, served from its folder.
+    {"name": "14k1d-web", "click": ".file-tabs [aria-label=\"The project's web page\"]", "wait": ".web-start >> text=The files as they are", "timeout": 20000, "settle": 200,
+     "expect": "document.querySelector('.file-tab.is-on').textContent === 'Web page' && !document.querySelector('[aria-label=\"Two files side by side\"]')"},
+    {"name": "14k1e-serve", "click": ".web-offer:has-text('The files as they are') >> text=Start", "wait": ".web-frame", "timeout": 20000, "settle": 900,
+     "expect": "/^http:..(localhost|127.0.0.1):\\d+/.test(document.querySelector('.web-address').value) && ((f) => f.width > 200 && f.height > 200)(document.querySelector('.web-frame').getBoundingClientRect())"},
+    {"name": "14k1f-stop", "click": "[aria-label^='Stop the server']", "wait": ".web-start", "timeout": 20000, "settle": 200},
+    {"name": "14k1g-back", "press": "Control+w", "run": "document.querySelector('.file-tab.is-on .file-tab-x').click()", "settle": 500,
+     "expect": "document.querySelectorAll('.file-tab').length === 4 && !document.querySelector('.web-page')"},
     {"name": "14k2-off", "press": "Meta+Alt+b", "settle": 200,
      "expect": "!document.querySelector('.context-pane') && !!document.querySelector('.app-sidebar')"},
     {"name": "14l-back", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
@@ -497,7 +510,7 @@ print(json.dumps([
     {"name": "14k8-diff", "click": ".tv-files:not(.tv-contents) .tv-file", "wait": ".tv-file-pane .diff-row.is-add", "settle": 200},
     {"name": "14k9-changes", "click": ".tv-file-mode [aria-checked=false]", "wait": ".file-editor .cm-line", "timeout": 20000, "settle": 300,
      # A narrow title keeps the path, and the arrow after it, on one line.
-     "expect": "document.querySelector('.path-whole').getBoundingClientRect().height < 30"},
+     "expect": "document.querySelector('.path-whole').getBoundingClientRect().height < 30 && ((x) => x.width > 10 && x.right <= innerWidth - 4)(document.querySelector('[aria-label=\"Close this, back to the task\"]').getBoundingClientRect())"},
     {"name": "14k9a-middle", "drag": [".file-edge", -80], "settle": 200, "expect": "window.__drag.every((d) => d.start === window.__drag[0].start) && window.__drag[0].start - document.querySelector('.window-main').getBoundingClientRect().left < 30 && window.__drag.at(-1).end < window.__drag[0].end"},
     {"name": "14k9b-usual", "run": "document.querySelector('.file-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200},
     {"name": "14k9c-close", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
@@ -551,6 +564,17 @@ print(json.dumps([
     {"name": "14t3-works", "press": "Enter", "wait": ".tv-box .ag-send[aria-label=Stop]", "timeout": 60000, "settle": 500,
      "expect": "/reads what you send at its next step/.test(document.querySelector('.tv-box textarea').placeholder)"},
     {"name": "14t4-aside", "click": ".tv-box textarea", "type": "Mention the tests too", "settle": 100},
+    # A picture goes along while it works, though nobody is in the box.
+    {"name": "14t4b-picture", "run": """(async () => {
+        document.activeElement.blur();
+        const c = Object.assign(document.createElement('canvas'), { width: 320, height: 200 }), g = c.getContext('2d');
+        g.fillStyle = '#20314a'; g.fillRect(0, 0, 320, 200);
+        const file = new File([await new Promise((ok) => c.toBlob(ok))], 'till.png', { type: 'image/png' });
+        const data = new DataTransfer(); data.items.add(file);
+        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".tv-box .pics.is-draft .pic-open img", "timeout": 20000, "settle": 100,
+     "expect": "!!document.querySelector('.tv-box [aria-label=\"Add a picture\"]')"},
+    {"name": "14t4c-box", "click": ".tv-box textarea", "settle": 50},
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
@@ -647,6 +671,14 @@ print(json.dumps([
     {"name": "14t8j2-first", "run": "document.querySelector('.tv-contents .tv-file').click()", "settle": 400,
      "expect": "((e, l) => e.top >= l.top - 1 && e.top < l.top + 40)(document.querySelector('.tp-events > [data-turn]').getBoundingClientRect(), document.querySelector('.tp-events').getBoundingClientRect())"
                " && document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
+    # While an answer runs past the top, its question stays there in a line,
+    # and opens all of them with what came of each.
+    {"name": "14t8j2a-head", "run": "((l) => { const m = l.querySelectorAll(':scope > [data-turn]')[1]; l.scrollTop += m.getBoundingClientRect().bottom - l.getBoundingClientRect().top + 4; })(document.querySelector('.tp-events'))",
+     "wait": ".tp-head-words", "settle": 200,
+     "expect": "/^2 of/.test(document.querySelector('.tp-head-all').textContent) && Math.abs(document.querySelector('.tp-head').getBoundingClientRect().top - document.querySelector('.tp-events').getBoundingClientRect().top) < 1"},
+    {"name": "14t8j2b-all", "click": ".tp-head-all", "wait": ".tp-head-menu", "settle": 200,
+     "expect": "document.querySelectorAll('.tp-head-row').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
+    {"name": "14t8j2c-first", "click": ".tp-head-row", "settle": 400, "expect": "!document.querySelector('.tp-head') && !document.querySelector('.tp-head-menu')"},
     {"name": "14t8j3-fold", "run": "window.__tall = document.querySelector('.tp-events').scrollHeight; document.querySelector('.tv-contents h3 button').click()",
      "wait": ".tp-rest", "settle": 300,
      "expect": "document.querySelector('.tp-events').scrollHeight < window.__tall && document.querySelectorAll('.tp-events > [data-turn]').length === document.querySelectorAll('.tv-contents li').length"},

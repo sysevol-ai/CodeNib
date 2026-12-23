@@ -138,6 +138,13 @@ the file and the docs and files stand side by side, and you can drag the edges
 between them. Where a small window has no room for all, the sidebar steps aside
 until you close one.
 
+To see a project's web page, press the globe above the conversation. Start the
+command that serves it, or type an address such as `localhost:3000`; the page
+opens in a tab. It is served from the task's own worktree, so you see the change
+before you merge it. When the look of a page matters, the agent can also take a
+picture of it, which shows in the conversation. This needs Chrome, Edge, Brave
+or Chromium, and a project on this Mac.
+
 To find code without knowing its name, press ⌘K and describe it in two words or
 more: **Related code** lists the functions that match best.
 

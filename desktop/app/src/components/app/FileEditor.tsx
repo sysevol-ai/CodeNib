@@ -383,6 +383,8 @@ export interface EditorHandle {
   goTo: (line: number) => void;
   toggleComments: () => void;
   focus: () => void;
+  /** Opens the search of this file. */
+  find: () => void;
   text: () => string;
 }
 
@@ -569,6 +571,7 @@ export function FileEditor({
     },
     toggleComments: () => act.current.setMode(!act.current.commenting),
     focus: () => view.current?.focus(),
+    find: () => view.current && void openSearchPanel(view.current),
     text,
   }));
 

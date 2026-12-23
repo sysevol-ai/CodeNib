@@ -469,7 +469,12 @@
 }
 
 .ag-box:not(.tv-box) > textarea {
-  grid-column: 2 / 4;
+  grid-column: 2;
+}
+
+.ag-foot svg {
+  width: 14px;
+  height: 14px;
 }
 
 .ag-box > .ag-row:not(:last-child) {

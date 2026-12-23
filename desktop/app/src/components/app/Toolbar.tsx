@@ -1,10 +1,12 @@
-import { ChevronDown, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, Globe, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
 import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
 import { changedPaths } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { toChanges } from "@/lib/taskFiles";
+import { WEB } from "@/lib/openFiles";
+import { checkoutOf } from "@/lib/places";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 
@@ -88,6 +90,9 @@ export function Toolbar({
     beside && view.kind === "files" && changedPaths(data[repo]?.notes?.tasks?.find((t) => t.id === beside)).includes(view.file ?? "");
   const hasContext = ["start", "page", "files", "task", "review"].includes(view.kind);
   const context = useContextShown();
+  // A task's page is served from its own worktree.
+  const its = view.kind === "task" ? data[repo]?.notes?.tasks?.find((t) => t.id === view.task)?.worktree : undefined;
+  const webFrom = its ? checkoutOf(repo, its) : undefined;
   const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
     <header className="toolbar" data-tauri-drag-region>
@@ -135,12 +140,21 @@ export function Toolbar({
         <IconButton
           label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}
           keys={"⇧⌘\\"}
-          className="pane-toggle"
+          className="pane-toggle is-focus"
           on={focused}
           onClick={toggleFocus}
         >
           {focused ? <Minimize2 /> : <Maximize2 />}
         </IconButton>
+        {hasContext && view.kind === "task" && (
+          <IconButton
+            label="The project's web page"
+            className="pane-toggle"
+            onClick={() => go({ kind: "files", repo, page: "", file: WEB, checkout: webFrom })}
+          >
+            <Globe />
+          </IconButton>
+        )}
         {hasContext && (
           <IconButton
             label={context ? "Hide the docs and files" : "Show the docs and files"}

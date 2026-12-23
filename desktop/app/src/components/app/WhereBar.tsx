@@ -27,6 +27,8 @@ interface Environment {
   /** The one the person chose; "" when CodeNib found it. */
   chosen: string;
   pythons: Python[];
+  /** Whether the project has Python in it; absent from an older CodeNib. */
+  uses_python?: boolean;
   /** Where the proxy comes from; "" without one. */
   proxy: string;
 }
@@ -146,14 +148,14 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
           ))}
         </Pick>
       )}
-      {env && env.pythons.length > 0 && (
+      {env && env.uses_python !== false && env.pythons.length > 0 && (
         <Pick
           icon={<SquareTerminal />}
           label={using ? pythonName(using) : "Environment"}
           title={`The Python the agent's commands and tests run on${env.proxy ? `. Proxy from ${env.proxy}` : ""}`}
         >
-          <DropdownMenuLabel>Python for this project</DropdownMenuLabel>
-          <Choice on={!env.chosen} label="Automatic" detail="the project's own, if it has one" onPick={() => choose("")} />
+          <DropdownMenuLabel>Python for commands and tests</DropdownMenuLabel>
+          <Choice on={!env.chosen} label="Automatic" detail={env.pythons.some((p) => /^\.?venv$/.test(p.name)) ? "the project's own" : "no .venv in the project yet"} onPick={() => choose("")} />
           {env.pythons.map((p) => (
             <Choice key={p.id} on={env.chosen === p.id} label={p.name} detail={p.version} onPick={() => choose(p.id)} />
           ))}

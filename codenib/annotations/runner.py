@@ -87,6 +87,7 @@ from .prompt import (
     build_prompt,
     checks_failed_prompt,
     follow_up_prompt,
+    page_tool,
     planning_prompt,
     says_go,
 )
@@ -1400,7 +1401,9 @@ def _run_agent(
 def own_system(agent: Agent) -> str:
     """The instructions of a turn that ends in words, not in a result."""
 
-    return OWN_SYSTEM_PROMPT if getattr(agent, "trusted", False) else SYSTEM_PROMPT
+    if not getattr(agent, "trusted", False):
+        return SYSTEM_PROMPT
+    return OWN_SYSTEM_PROMPT + page_tool()
 
 
 def _checkout_of(repo: Path, task: Task, state: Optional[Path]) -> Path:
@@ -1821,7 +1824,7 @@ def run_task(
                 session=session,
                 on_event=emit,
                 cwd=cwd,
-                system=OWN_SYSTEM_PROMPT if plain else SYSTEM_PROMPT,
+                system=OWN_SYSTEM_PROMPT + page_tool() if plain else SYSTEM_PROMPT,
                 schema=None if plain else RESULT_SCHEMA,
                 edit=edit,
                 log_dir=run_dir,

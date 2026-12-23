@@ -12,6 +12,9 @@ result per annotation, checked against ``RESULT_SCHEMA``.
 from __future__ import annotations
 
 import re
+import shlex
+import sys
+from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from .model import Annotation, AnnotationStore
@@ -115,6 +118,26 @@ or check. Name code as path:line.
 
 Standing notes come from the people who maintain this code: follow them, and \
 if the request conflicts with one, say so."""
+
+_PAGE_TOOL = """
+
+To see a web page you changed, serve it on a free port and run
+{command} URL OUT.png [WIDTHxHEIGHT]
+with OUT.png in a temporary folder, then open the picture with your Read tool: \
+the person sees it in the conversation. Do this when what a page looks like is \
+part of the change, and give them the page's http://localhost address."""
+
+
+def page_tool() -> str:
+    """How the agent takes a picture of a page; "" with no browser to do it."""
+
+    from . import page_shot
+
+    if page_shot.browser() is None:
+        return ""
+    command = shlex.join([sys.executable, "-I", str(Path(page_shot.__file__))])
+    return _PAGE_TOOL.format(command=command)
+
 
 _FOLLOW_UP = """\
 The person you are working for sent you another message. You are in the same \

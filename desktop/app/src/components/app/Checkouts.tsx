@@ -2,7 +2,7 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import { BookOpen, Bot, ChevronDown, GitBranch, Info, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
+import { BookOpen, Bot, ChevronDown, GitBranch, Info, LoaderCircle, Plus, RefreshCw, RotateCw, Server, TerminalSquare, X } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ import { backend, message, type CheckoutView, type HostView, type RepoView } fro
 import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
 import { ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore, viewCheckout } from "@/lib/store";
+import { Row } from "./AccountRow";
 import { CheckoutSessions } from "./History";
 import { Picker } from "./Picker";
 import { StatusMark } from "./StatusMark";
@@ -682,10 +683,10 @@ export function NewWorktreeDialog() {
 }
 
 function hostState(h: HostView): { text: string; ok: boolean | null } {
-  if (!h.probed) return { text: h.added ? "Not checked yet" : "In ~/.ssh/config", ok: null };
+  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added", ok: null };
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
   if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
-  if (h.outdated) return { text: `${h.version} · older than this app, update it`, ok: false };
+  if (h.outdated) return { text: `${h.version} · needs an update`, ok: false };
   const name = (id: string) => (id === "codex" ? "Codex" : "Claude Code");
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => name(a.id));
   const stale = h.agents.filter((a) => a.problem).map((a) => `${name(a.id)} needs an update`);
@@ -722,19 +723,13 @@ export function HostsSection() {
     setChecking(null);
   };
   return (
-    <section className="acct-row hosts-section" aria-label="Hosts">
-      <div className="acct-head">
-        <span className="acct-icon">
-          <Server />
-        </span>
-        <div className="acct-title">
-          <strong>Hosts</strong>
-          <span className="acct-state" data-ok="unknown">
-            Machines you reach with ssh, from ~/.ssh/config. CodeNib never asks for a password.
-          </span>
-        </div>
-      </div>
-      <div className="acct-body">
+    <Row
+      icon={<Server />}
+      name="Hosts"
+      className="hosts-section"
+      state="Machines in ~/.ssh/config. CodeNib never asks for a password."
+      ok={null}
+    >
         {hosts.length === 0 && <p className="add-sub">No hosts in ~/.ssh/config.</p>}
         <ul className="host-list">
           {shownHosts.map((h) => {
@@ -742,9 +737,9 @@ export function HostsSection() {
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
                 <span className="sb-dot" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"} />
-                <span className="host-name mono">{h.alias}</span>
-                <span className="host-state" title={state.text}>
-                  {state.text}
+                <span className="host-what">
+                  <span className="host-name">{h.alias}</span>
+                  <span className="host-state">{state.text}</span>
                 </span>
                 <span className="host-actions">
                   {!h.added && (
@@ -760,11 +755,6 @@ export function HostsSection() {
                       }
                     >
                       Add
-                    </Button>
-                  )}
-                  {h.added && (
-                    <Button size="sm" variant="ghost" disabled={checking === h.alias} onClick={() => void check(h.alias)}>
-                      {checking === h.alias ? "Checking…" : "Check"}
                     </Button>
                   )}
                   {h.added && h.probed && h.reachable && (!h.version || h.outdated) && (
@@ -797,8 +787,22 @@ export function HostsSection() {
                   )}
                   {h.added && (
                     <Button
-                      size="sm"
+                      size="icon-sm"
                       variant="ghost"
+                      title={`Check ${h.alias} again`}
+                      aria-label={`Check ${h.alias} again`}
+                      disabled={checking === h.alias}
+                      onClick={() => void check(h.alias)}
+                    >
+                      <RotateCw className={checking === h.alias ? "status-spin" : undefined} />
+                    </Button>
+                  )}
+                  {h.added && (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title={`Remove ${h.alias}`}
+                      aria-label={`Remove ${h.alias}`}
                       onClick={() =>
                         void backend
                           .removeHost(h.alias)
@@ -806,7 +810,7 @@ export function HostsSection() {
                           .catch((e) => toast.error(message(e)))
                       }
                     >
-                      Remove
+                      <X />
                     </Button>
                   )}
                 </span>
@@ -845,8 +849,7 @@ export function HostsSection() {
             Show fewer
           </Button>
         )}
-      </div>
-    </section>
+    </Row>
   );
 }
 

@@ -1253,7 +1253,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel .tv-box > textarea {
-  grid-column: 2 / 4;
+  grid-column: 2;
 }
 
 .agent-panel .ag-diff {
@@ -1292,7 +1292,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-top: 0;
 }
 
-.tv-events > :is(.tp-empty, .tp-thinking) {
+.tv-events > .tp-empty {
   padding-left: 24px;
 }
 
@@ -1684,46 +1684,6 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-}
-
-.file-beside {
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--line-soft);
-}
-
-.file-beside-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 30px;
-  padding: 0 10px 0 16px;
-  border-bottom: 1px solid var(--line-soft);
-  color: var(--ink-2);
-  font-size: 13px;
-}
-
-.file-beside-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Where two would be too narrow to read, one stands under the other. */
-@container (max-width: 700px) {
-  .file-sides > :first-child:not(:last-child) {
-    position: absolute;
-    inset: 0 0 50% 0;
-  }
-
-  .file-sides > .file-beside {
-    position: absolute;
-    inset: 50% 0 0 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
 }
 
 .file-sides {
@@ -2152,15 +2112,6 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-left: 16px;
 }
 
-/* A switch and what it does. */
-.acct-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: fit-content;
-  color: var(--ink);
-}
-
 /* ---------- pictures in a conversation ---------- */
 .pics {
   display: flex;
@@ -2569,4 +2520,220 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .tv-head > :not(.tv-state) {
   flex-shrink: 0;
+}
+
+/* ---------- the project's web page, in a tab ---------- */
+.file-tab-name svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.web-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.web-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.web-address {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 13px;
+  outline: none;
+}
+
+.web-address:focus {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Until a page paints its own ground, it has the browser's white. */
+.web-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.is-resizing .web-frame {
+  pointer-events: none;
+}
+
+.web-start {
+  width: 100%;
+  max-width: 560px;
+  padding: 32px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  overflow-y: auto;
+}
+
+.web-start p {
+  margin: 0 0 12px;
+  color: var(--muted-ink);
+}
+
+.web-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.web-offer > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-offer small {
+  margin-left: 10px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.web-own {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.web-log {
+  margin: 12px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+/* ---------- adding a picture to a message ---------- */
+.pic-add {
+  flex: none;
+}
+
+.ag-waiting .pics {
+  margin: 0;
+}
+
+/* ---------- the question an answer belongs to, over the page ---------- */
+.tp-head {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  padding: 0 24px 0 48px;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.ag-log > .tp-head {
+  padding: 0 0 0 24px;
+}
+
+.tp-head-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.tp-head-words:hover,
+.tp-head-all:hover,
+.tp-head-all[data-state="open"] {
+  color: var(--ink);
+}
+
+.tp-head-all {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-head-all svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tp-head-menu {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.tp-head-row {
+  display: grid;
+  gap: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tp-head-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-head-row small {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.tp-head-row.is-on {
+  background: var(--hover);
+}
+
+.ag-log {
+  position: relative;
+}
+
+/* Beside a conversation in a small window, the way back is never pushed out. */
+.toolbar {
+  container: bar / inline-size;
+}
+
+@container bar (max-width: 520px) {
+  .toolbar-tools > .is-focus {
+    display: none;
+  }
+}
+
+@container bar (max-width: 430px) {
+  .toolbar-tools .is-symbols {
+    display: none;
+  }
 }

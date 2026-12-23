@@ -22,7 +22,9 @@ import { InboxView } from "@/components/app/InboxView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
-import { BesideFile, FileTabs, tabOf } from "./components/app/FileTabs";
+import { FileTabs, tabOf } from "./components/app/FileTabs";
+import { WebPage } from "./components/app/WebPage";
+import { placeOf, WEB } from "./lib/openFiles";
 import { FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
@@ -126,6 +128,14 @@ function PageScreen({
       ? [entry.name, branchOf(checkout) ?? (other ? checkoutLabel(other, d.notes) : "Checkout")]
       : [entry.name];
   const parts = pageId ? [...head, title] : head;
+  if (file === WEB && mode === "files")
+    return (
+      <>
+        <Toolbar parts={[...head, "Web page"]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />
+        <FileTabs repo={repo} file={WEB} checkout={checkout} />
+        <WebPage key={placeOf(repo, checkout)} repo={repo} checkout={checkout} />
+      </>
+    );
   const pickCrumb = (i: number) => {
     if (i === 0) return go({ kind: "start", repo });
     if (i >= head.length) setPalette({ open: true });
@@ -172,7 +182,6 @@ function PageScreen({
               banner={working}
               about={about}
             />
-            <BesideFile repo={repo} file={shown} checkout={checkout} />
           </div>
       ) : (
       <div className="file-sides">
@@ -197,7 +206,6 @@ function PageScreen({
         )}
         </Fragment>
       </PageScroll>
-        {tab && <BesideFile repo={repo} file={tab} checkout={checkout} />}
       </div>
       )}
     </>

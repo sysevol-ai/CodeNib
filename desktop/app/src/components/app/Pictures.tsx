@@ -1,10 +1,11 @@
-import { ImageOff, LoaderCircle, X } from "lucide-react";
-import { createContext, useContext, useEffect, useState, type ClipboardEvent, type DragEvent } from "react";
+import { ImageOff, ImagePlus, LoaderCircle, X } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { message } from "@/lib/backend";
 import { joinPictures, keepPicture, splitPictures } from "@/lib/pictures";
 import { repoPath, useStore } from "@/lib/store";
+import { IconButton } from "./IconButton";
 
 /** Whose conversation is on screen: where its pictures are read from. */
 export const TalkPlace = createContext<{ repo: string; task?: string; worktree?: string; at?: string } | null>(null);
@@ -76,7 +77,33 @@ export function SentPictures({ paths }: { paths: string[] }) {
   );
 }
 
+
 const isFiles = (types: readonly string[]) => types.includes("Files");
+
+/** The boxes on screen that take pictures, the last one shown first: what is
+ *  pasted or dropped outside any box goes to it. */
+const takers: ((files: File[]) => void)[] = [];
+const picturesIn = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith("image/"));
+const writing = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches("textarea, input"));
+
+window.addEventListener("paste", (e) => {
+  const files = picturesIn(e.clipboardData?.files);
+  if (e.defaultPrevented || !files.length || !takers.length || writing(e.target)) return;
+  e.preventDefault();
+  takers[takers.length - 1](files);
+});
+window.addEventListener("dragover", (e) => {
+  if (e.defaultPrevented || !takers.length || !isFiles(e.dataTransfer?.types ?? [])) return;
+  e.preventDefault();
+});
+window.addEventListener("drop", (e) => {
+  if (e.defaultPrevented || !isFiles(e.dataTransfer?.types ?? [])) return;
+  // Never let the window open the file in place of the app.
+  e.preventDefault();
+  const files = picturesIn(e.dataTransfer?.files);
+  if (files.length && takers.length) takers[takers.length - 1](files);
+});
 
 /** Pictures in a box the person writes in: they are part of its text, kept
  *  out of the words shown, and stand in a row above them. */
@@ -84,6 +111,9 @@ export function usePastedPictures({ repo, text, setText }: { repo: string; text:
   const { data, call } = useStore();
   const [coming, setComing] = useState(0);
   const { words, paths } = splitPictures(text);
+  // Asked to send while a picture is still on its way: it goes once it is here.
+  const [held, setHeld] = useState<(() => void) | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const add = async (files: File[]) => {
     setComing((n) => n + files.length);
     for (const file of files) {
@@ -100,13 +130,45 @@ export function usePastedPictures({ repo, text, setText }: { repo: string; text:
       }
     }
   };
-  const pictures = (list: FileList | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith("image/"));
+  const adds = useRef(add);
+  adds.current = add;
+  useEffect(() => {
+    const take = (files: File[]) => void adds.current(files);
+    takers.push(take);
+    return () => void takers.splice(takers.indexOf(take), 1);
+  }, []);
+  useEffect(() => {
+    if (!held || coming > 0) return;
+    setHeld(null);
+    held();
+  }, [held, coming]);
   return {
     words,
     busy: coming > 0,
+    /** Sends now, or as soon as the pictures being added are here. */
+    whenHere: (send: () => void) => (coming > 0 ? setHeld(() => send) : send()),
+    button: (
+      <>
+        <IconButton label="Add a picture" className="pic-add" onClick={() => picker.current?.click()}>
+          <ImagePlus />
+        </IconButton>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          aria-label="Pictures to add"
+          onChange={(e) => {
+            void add(picturesIn(e.target.files));
+            e.target.value = "";
+          }}
+        />
+      </>
+    ),
     setWords: (next: string) => setText(joinPictures(next, paths)),
     onPaste: (e: ClipboardEvent) => {
-      const files = pictures(e.clipboardData?.files);
+      const files = picturesIn(e.clipboardData?.files);
       if (!files.length) return;
       e.preventDefault();
       void add(files);
@@ -119,7 +181,7 @@ export function usePastedPictures({ repo, text, setText }: { repo: string; text:
     onDrop: (e: DragEvent) => {
       if (!isFiles(e.dataTransfer.types)) return;
       e.preventDefault();
-      const files = pictures(e.dataTransfer.files);
+      const files = picturesIn(e.dataTransfer.files);
       if (files.length) void add(files);
       else toast.info("Only pictures can be dropped here; type @ to point at a file");
     },

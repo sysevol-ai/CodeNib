@@ -678,67 +678,94 @@ body {
   color: var(--muted-ink);
 }
 
-/* ---------- accounts ---------- */
+/* ---------- accounts ----------
+   Every line has three columns: icon, words, action. Actions end at one edge. */
 .accounts-dialog {
-  gap: 12px;
+  gap: 0;
+}
+
+.acct-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .acct-row {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 14px;
+  padding: 14px 0;
   border-top: 1px solid var(--line-soft);
 }
 
+[data-slot="dialog-header"] + .acct-row {
+  margin-top: 16px;
+}
+
+.acct-row:last-of-type {
+  padding-bottom: 0;
+}
+
 .acct-head {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+
+.acct-icon {
+  align-self: start;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  height: 20px;
 }
 
 .acct-icon svg {
   width: 16px;
   height: 16px;
-  margin-top: 2px;
   color: var(--ink-2);
 }
 
 .acct-title {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
   font-size: 13px;
+  line-height: 20px;
 }
 
 .acct-title strong {
-  font-size: 14px;
   font-weight: 600;
 }
 
 .acct-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
   color: var(--muted-ink);
-}
-
-.acct-state[data-ok="yes"] {
-  color: var(--add-fg);
 }
 
 .acct-state svg {
   width: 14px;
   height: 14px;
+  margin-top: 3px;
   flex: none;
+  color: var(--ok);
+}
+
+.acct-action,
+.host-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .acct-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-left: 30px;
+  padding-left: 28px;
+  font-size: 13px;
 }
 
 .acct-body p {
@@ -781,11 +808,6 @@ body {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: 0.12em;
-}
-
-.acct-foot {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .sb-link svg {
@@ -1766,7 +1788,7 @@ button.sb-service:hover {
 
 .host-list {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1774,32 +1796,35 @@ button.sb-service:hover {
 
 .host-row {
   display: grid;
-  grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 10px;
   row-gap: 6px;
+  min-height: 32px;
   font-size: 13px;
+  line-height: 20px;
 }
 
-.host-row[data-added="no"] {
-  color: var(--muted-ink);
+.host-what {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  min-width: 0;
 }
 
 .host-name {
-  font-size: 13px;
+  color: var(--ink);
 }
 
 .host-state {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--muted-ink);
 }
 
-.host-actions {
-  display: inline-flex;
-  gap: 4px;
+/* An icon's own space, so that it ends where the buttons do. */
+.host-actions > :last-child[data-size="icon-sm"] {
+  margin-right: -8px;
 }
 
 .host-command {
@@ -3598,7 +3623,7 @@ code.md-file:hover {
   gap: 8px;
 }
 
-.tv-log > :not(.tv-events, .tv-quote-offer) {
+.tv-log > :not(.tv-events, .tv-quote-offer, .tp-head) {
   width: min(836px, 100% - 48px);
   margin-inline: 24px auto;
 }
@@ -4117,47 +4142,50 @@ code.md-file:hover {
   height: 14px;
 }
 
+/* What a message answers or where it goes, above its words and on their lines:
+   the icon under the prompt mark, the words at the text edge, no box. */
 .tv-quote {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 0 6px;
-  padding: 6px 8px 6px 10px;
-  border-left: 2px solid var(--nib);
-  border-radius: 6px;
-  background: var(--well);
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) 20px;
+  align-items: start;
+  gap: 0 8px;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 20px;
   color: var(--muted-ink);
+}
+
+.tv-quote > svg {
+  width: 14px;
+  height: 14px;
+  margin: 3px 1px;
 }
 
 .tv-quote-text {
-  min-width: 0;
-  flex: 1;
   display: -webkit-box;
-  /* Room for a few lines picked from the diff. */
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  white-space: pre-wrap;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 .tv-quote-x {
-  flex: none;
-  padding: 2px;
-  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
   color: var(--muted-ink);
-  background: transparent;
-  cursor: pointer;
 }
 
 .tv-quote-x:hover {
   background: var(--hover);
+  color: var(--ink);
 }
 
 .tv-quote-x svg {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
 }
 
 /* Opened on the Wiki saved last time while the service starts. */

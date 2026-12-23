@@ -5,7 +5,9 @@ import { backend } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
 import { isDocPage, type Page } from "@/lib/model";
-import { withPlace } from "@/lib/places";
+import { checkoutOf, withPlace } from "@/lib/places";
+import { placeOf, WEB } from "@/lib/openFiles";
+import { ownAddress, showAddress } from "@/lib/webPage";
 import type { FindFile } from "@/lib/fileRefs";
 import { SourceMark } from "./SourceMark";
 import { TalkPlace } from "./Pictures";
@@ -241,6 +243,30 @@ function ownPicture(src: string, worktree = ""): string {
   return /^(?![a-z][\w+.-]*:|[/?#])/i.test(path) && /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(path) ? path : "";
 }
 
+/** An address on this Mac, as an agent gives it: it opens in a tab beside the
+ *  conversation; with ⌘, in the browser. */
+function OwnPage({ url, children }: { url: string; children: ReactNode }) {
+  const place = useContext(TalkPlace);
+  const { go, repos } = useStore();
+  const here = place && !repos.find((r) => r.path === place.repo)?.alias;
+  return (
+    <a
+      href={url}
+      className="md-link"
+      title={here ? "Open beside the conversation; ⌘-click for your browser" : undefined}
+      onClick={(e) => {
+        e.preventDefault();
+        if (!here || e.metaKey) return void backend.openExternal(url);
+        const checkout = checkoutOf(place.repo, place.worktree);
+        showAddress(placeOf(place.repo, checkout), url);
+        go({ kind: "files", repo: place.repo, page: "", file: WEB, checkout });
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 export function Markdown({
   text,
   onPage,
@@ -313,6 +339,8 @@ export function Markdown({
         );
       }
       if (/^https?:\/\//.test(target)) {
+        const own = place && ownAddress(target);
+        if (own) return <OwnPage url={own}>{children}</OwnPage>;
         return (
           <a
             href={target}
@@ -338,6 +366,8 @@ export function Markdown({
     code: ({ className, children }) => {
       const words = textOf(children);
       const named = className || words.includes("\n") ? null : findFile?.(words);
+      const own = place && !className && /^https?:\/\/\S+$/.test(words) ? ownAddress(words) : "";
+      if (own) return <OwnPage url={own}>{children}</OwnPage>;
       return named ? (
         <code className="md-file" title={named.file}>
           {children}

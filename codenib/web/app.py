@@ -40,6 +40,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 from starlette.types import ASGIApp
 
 from ..annotations.edits import apply_edit
@@ -3152,6 +3153,57 @@ async def read_image_file(
         return await asyncio.to_thread(read_picture, place, path)
     except (LineEditError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class PreviewIn(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+def _preview_folder(repo_id: str, at: str) -> tuple[Path, Path]:
+    place = _place(repo_id, at)
+    if place.folder is None:
+        raise HTTPException(
+            status_code=409, detail="This branch has no folder to serve a page from"
+        )
+    return Path(_checkout_dir(repo_id)), Path(place.folder)
+
+
+@app.get("/api/repos/{repo_id}/preview")
+async def read_preview(repo_id: str, request: Request, at: str = "") -> dict:
+    """The server of a checkout's web page, and what could serve it."""
+
+    from ..annotations import previews
+
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    return await asyncio.to_thread(previews.status, *where)
+
+
+@app.post("/api/repos/{repo_id}/preview")
+async def start_preview(
+    repo_id: str, body: PreviewIn, request: Request, at: str = ""
+) -> dict:
+    """Serve the page with a command the person chose."""
+
+    from ..annotations import previews
+
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    try:
+        return await asyncio.to_thread(previews.start, *where, body.command, body.port)
+    except (previews.PreviewError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/repos/{repo_id}/preview")
+async def stop_preview(repo_id: str, request: Request, at: str = "") -> dict:
+    from ..annotations import previews
+
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    await asyncio.to_thread(previews.stop, where[1])
+    return await asyncio.to_thread(previews.status, *where)
 
 
 @app.get("/api/repos/{repo_id}/uncommitted")

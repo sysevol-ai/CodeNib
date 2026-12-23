@@ -227,6 +227,24 @@ def pythons(cwd: Path) -> List[Dict[str, str]]:
     return found
 
 
+def uses_python(cwd: Path) -> bool:
+    """Whether the project has Python in it, by its files git knows."""
+
+    if project_venv(cwd) is not None:
+        return True
+    try:
+        listed = subprocess.run(
+            ["git", "ls-files", "-co", "--exclude-standard", "--", "*.py"]
+            + ["pyproject.toml", "*requirements*.txt", "Pipfile", "environment.yml"],
+            cwd=str(cwd),
+            capture_output=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return listed.returncode != 0 or bool(listed.stdout.strip())
+
+
 def describe(cwd: Path) -> Dict[str, Any]:
     """What a task started here would run in, to show before it starts."""
 
@@ -244,6 +262,7 @@ def describe(cwd: Path) -> Dict[str, Any]:
         "python": using if any(c["id"] == using for c in choices) else "",
         "chosen": chosen_python(cwd),
         "pythons": choices,
+        "uses_python": uses_python(cwd),
         "proxy": proxy,
     }
 

@@ -133,7 +133,9 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
-    if (!text.trim() || busy || pics.busy) return;
+    if (busy) return;
+    if (pics.busy) return pics.whenHere(() => void sendHeld.current());
+    if (!text.trim()) return;
     if (!ready) return setHeld(true);
     const problem = (parent ? takers : [taskAgent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
@@ -268,6 +270,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           />
         )}
         <span className="composer-hint">
+          {pics.button}
           {fork ? (
             <>
             {machines.length > 1 && (

@@ -208,6 +208,17 @@ def test_a_worktree_uses_the_projects_python_not_the_apps(tmp_path, monkeypatch)
     assert agents.agent_env(tree)["VIRTUAL_ENV"] == str(own.resolve())
 
 
+def test_a_project_without_python_is_not_offered_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    _git(repo, "init", "-q")
+    (repo / "package.json").write_text("{}")
+    assert person_env.describe(repo)["uses_python"] is False
+    (repo / "src" / "tool.py").write_text("")
+    assert person_env.describe(repo)["uses_python"] is True
+
+
 def test_the_person_chooses_the_python_a_task_runs_on(tmp_path, monkeypatch):
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("HOME", str(tmp_path))

@@ -1,13 +1,13 @@
 import { ArrowUp, Square, X } from "lucide-react";
-import { useLayoutEffect, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { WriterId } from "@/lib/backend";
 import type { Waiting } from "@/lib/followUp";
 import { cn } from "@/lib/utils";
 import { useComposerMenu } from "./ComposerMenu";
 import type { Settings } from "./ModelPick";
 import { PATH_TYPE } from "./RepoFiles";
-import { usePastedPictures } from "./Pictures";
-import { wordsOnly } from "@/lib/pictures";
+import { Picture, usePastedPictures } from "./Pictures";
+import { splitPictures, wordsOnly } from "@/lib/pictures";
 
 const TALLEST = 220;
 
@@ -85,6 +85,16 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, TALLEST)}px`;
   }, [box, words, width]);
+  // What is sent is what the box holds then, with the pictures that came.
+  const latest = useRef({ text, canSend, onSend, onFork });
+  latest.current = { text, canSend, onSend, onFork };
+  const send = (fork = false) =>
+    pics.whenHere(() => {
+      const now = latest.current;
+      if (!now.text.trim() || !now.canSend) return;
+      if (fork && now.onFork) now.onFork();
+      else now.onSend();
+    });
   const dropPath = (path: string) => {
     const el = box.current;
     const at = el?.selectionStart ?? words.length;
@@ -96,6 +106,7 @@ export function Composer({
       el?.setSelectionRange(at + mention.length, at + mention.length);
     });
   };
+  const waits = waiting ? splitPictures(waiting.text).paths : [];
   return (
     <form
       className={cn("ag-box", className)}
@@ -112,14 +123,21 @@ export function Composer({
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim() && canSend && !pics.busy) onSend();
+        send();
       }}
     >
       {waiting && (
         <div className="ag-waiting" data-failed={waiting.failed ? "yes" : undefined}>
           <span title={wordsOnly(waiting.text)}>
-            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : waiting.sent ? "Read at the next step" : "Next"}: {wordsOnly(waiting.text) || "a picture"}
+            {waiting.failed ? "Not sent" : waiting.now ? "Sending" : waiting.sent ? "Read at the next step" : "Next"}: {wordsOnly(waiting.text)}
           </span>
+          {waits.length > 0 && (
+            <span className="pics">
+              {waits.map((p) => (
+                <Picture key={p} repo={repo} name={p.split("/").pop() ?? ""} />
+              ))}
+            </span>
+          )}
           {running && onSendNow && !waiting.now && !waiting.failed && (
             <button type="button" className="ag-now" title="Stop the agent and send this now (⌥⌘↩)" onClick={onSendNow}>
               Send now
@@ -154,10 +172,7 @@ export function Composer({
             e.preventDefault();
             if ((e.metaKey || e.ctrlKey) && e.altKey && running && onSendNow) {
               if (text.trim() || waiting) onSendNow();
-            } else if (text.trim() && canSend && !pics.busy) {
-              if ((e.metaKey || e.ctrlKey) && !e.altKey && onFork) onFork();
-              else onSend();
-            }
+            } else send((e.metaKey || e.ctrlKey) && !e.altKey && !!onFork);
           } else if (e.key === "Escape" && onEscape) {
             e.preventDefault();
             onEscape();
@@ -167,7 +182,8 @@ export function Composer({
       {options}
       <div className="ag-row">
         {foot && <span className="ag-foot">{foot}</span>}
-        {running && onStop && !text.trim() ? (
+        {pics.button}
+        {running && onStop && !text.trim() && !pics.busy ? (
           <button type="button" className="ag-send" aria-label="Stop" title="Stop (Esc)" onClick={onStop}>
             <Square />
           </button>
@@ -177,7 +193,7 @@ export function Composer({
             className={cn("ag-send", text.trim() && "is-on")}
             aria-label={sendLabel}
             title={running ? `${hears ? "Send, to read at its next step" : "Send when it is done"} (↩)${onSendNow ? ", or stop it and send now (⌥⌘↩)" : ""}` : `${sendLabel} (↩)${onFork ? ", or to a new fork (⌘↩)" : ""}`}
-            disabled={!text.trim() || !canSend || disabled || pics.busy}
+            disabled={(!text.trim() && !pics.busy) || !canSend || disabled}
           >
             <ArrowUp />
           </button>

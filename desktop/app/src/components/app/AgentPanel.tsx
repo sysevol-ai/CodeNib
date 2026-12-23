@@ -366,6 +366,7 @@ export function AgentPanel({ repo, wide = false }: {
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            first={first?.text}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}
             tail={

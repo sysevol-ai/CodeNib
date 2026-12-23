@@ -22,7 +22,7 @@ export function FoldMark({ turn }: { turn: number }) {
   );
 }
 
-const firstLine = (text: string) => {
+export const firstLine = (text: string) => {
   const { about, words } = splitAbout(text.trim());
   const lines = wordsOnly(words).split("\n").filter((l) => l.trim());
   return lines.find((l) => !l.startsWith(">")) ?? lines[0]?.replace(/^>\s*/, "") ?? (about || "A picture");
