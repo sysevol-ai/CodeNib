@@ -492,6 +492,23 @@ def test_a_conflict_is_settled_where_the_thread_comes_home(
     assert (into / "list.txt").read_text() == "one\nboth\nthree\nfour\n"
 
 
+def test_much_work_goes_along_too(shop: Shop, box: Shop) -> None:
+    """More than another request may hold."""
+
+    line = "head -c 9000000 /dev/urandom > big.bin"
+    first = shop.start(f"Start. RUN: {line}")
+    shop.rest(first)
+    there = _carry(shop, box, first)
+
+    took = Path(box.task(there["id"]).worktree) / "big.bin"
+    made = Path(shop.task(first).worktree) / "big.bin"
+    assert took.read_bytes() == made.read_bytes()
+    from codenib.web import annotations
+
+    asks = {"method": "POST", "path": "/api/repos/box/arrivals", "headers": []}
+    assert annotations.parcel_limit(asks) is None
+
+
 def test_a_parcel_without_its_commits_makes_nothing(shop: Shop, box: Shop) -> None:
     first = shop.start("Start. RUN: echo four >> list.txt")
     shop.rest(first)

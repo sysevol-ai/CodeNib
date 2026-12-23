@@ -236,6 +236,19 @@ async def _local_space(request: Request, repo_id: str) -> Space:
     return space
 
 
+def parcel_limit(scope: Any) -> Optional[int]:
+    """A thread from another machine brings its commits along, which is more
+    than a request may hold otherwise; only the person's own app sends one."""
+
+    if scope.get("method") != "POST" or not scope["path"].endswith("/arrivals"):
+        return None
+    token = os.environ.get(TOKEN_ENV, "").strip().encode()
+    supplied = dict(scope.get("headers", ())).get(HEADER.encode(), b"")
+    if not token or not hmac.compare_digest(supplied, token):
+        return None
+    return travel.MAX_BUNDLE * 4 // 3 + 8 * 1024 * 1024
+
+
 def _authorize(request: Request) -> None:
     token = os.environ.get(TOKEN_ENV, "").strip()
     if not token or _access is None:

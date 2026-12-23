@@ -39,6 +39,8 @@ const READY: &str = "CodeNib Wiki is ready: ";
 /// pages written before it: 87 s of model calls took over 15 minutes behind
 /// the background writer, so five minutes reported a failure that was not one.
 const API_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// The longest answer read from a service, in bytes.
+const MAX_ANSWER: u64 = 96 * 1024 * 1024;
 /// The last lines of a starting service, kept to explain a failure.
 const TAIL: usize = 12;
 
@@ -1231,7 +1233,14 @@ async fn api(
         };
         match response {
             Ok(response) => {
-                let text = response.into_string().map_err(|e| e.to_string())?;
+                // `into_string` stops at 10 MB, which a thread on its way to
+                // another machine can exceed.
+                let mut text = String::new();
+                response
+                    .into_reader()
+                    .take(MAX_ANSWER)
+                    .read_to_string(&mut text)
+                    .map_err(|e| e.to_string())?;
                 if text.trim().is_empty() {
                     return Ok(Value::Null);
                 }
