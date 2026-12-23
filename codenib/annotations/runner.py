@@ -994,7 +994,8 @@ def _settle(
 #: one it was moved to by a pull, a merge or a rebase.
 _MADE_HERE = re.compile(
     r"commit\b|cherry-pick\b|revert\b|am\b|.*Merge made|"
-    r"rebase\b.*\((pick|reword|edit|squash|fixup|continue)\)"
+    # Its own commits again, on top of what a rebase or a pull brought.
+    r"(rebase|pull)\b.*\((pick|reword|edit|squash|fixup|continue)\)"
 )
 
 

@@ -430,6 +430,25 @@ def test_own_edits_after_a_pull_stay_the_agents(home: Path) -> None:
     assert len(pulled["commits"]) == 1
 
 
+@pytest.mark.parametrize("pull", ["pull --rebase", "-c pull.rebase=true pull"])
+def test_a_rebasing_pull_and_a_push_leave_the_agents_work_its_own(
+    home: Path, pull: str
+) -> None:
+    """Its commit is made again on top of theirs, and is on a branch of the
+    remote's once pushed; it is still the agent's."""
+
+    _origin, repo = _upstream(home)
+    script = (
+        f"echo mine > m; git add m; git commit -qm mine; git {pull} -q; "
+        "git push -q origin HEAD:refs/heads/feature"
+    )
+    task = _task(repo, home, script)
+    assert _sh(repo, "git rev-parse -q --verify origin/feature").returncode == 0
+    own, rest, pulled = _own_and_pulled(repo, task)
+    assert (own, rest) == (["m"], ["a", "n"])
+    assert len(pulled["commits"]) == 1
+
+
 def test_a_change_without_a_pull_has_nothing_pulled(home: Path) -> None:
     repo = _repo(home / "repo", "echo a > a", "true")
     task = _task(repo, home, "echo b > b; git add b; git commit -qm mine")
