@@ -1927,3 +1927,82 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   overflow: visible;
 }
+
+/* ---------- what a change reaches, at the end of its conversation ---------- */
+.tp-impact {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Its words line up with the conversation's, their marks beside them. */
+.tp-impact h3,
+.tp-impact > .tp-checks-again {
+  margin-left: 24px;
+}
+
+.tp-impact h3 {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tp-impact ul {
+  margin: 2px 0 4px;
+}
+
+.tp-impact-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.tp-impact-row > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.tp-impact-code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.tp-impact-at {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-ink);
+}
+
+.tp-impact-doc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-impact-doc > .mono {
+  color: var(--ink);
+}
+
+.tp-impact-row:hover .tp-impact-at,
+.tp-impact-row:hover .tp-impact-doc > .mono {
+  color: var(--nib);
+}
+
+.tp-impact > .tp-checks-again {
+  color: var(--nib);
+}
+
+.tp-impact > .tp-checks-again:hover {
+  color: var(--ink);
+}

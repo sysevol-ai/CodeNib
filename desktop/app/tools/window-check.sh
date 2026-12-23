@@ -335,6 +335,12 @@ print(json.dumps([
      "timeout": 20000, "settle": 500,
      "expect": "/checkout.py:\\d+/.test(document.querySelector('.tv-reach').textContent)"
                " && !document.querySelector('.app-sidebar .rt-file')"},
+    # What the change reaches ends its conversation: the very line that uses it,
+    # a click away.
+    {"name": "14f0-impact", "wait": ".tp-impact .tp-impact-row", "timeout": 20000, "settle": 300, "run": "document.querySelector('.tp-impact').scrollIntoView({block: 'center'})",
+     "expect": "document.querySelector('.tp-impact').textContent.includes('discount(total, code)')"
+               " && /checkout.py:\\d+/.test(document.querySelector('.tp-impact-at').textContent)"
+               " && document.querySelector('.tp-impact').scrollWidth <= document.querySelector('.tp-impact').clientWidth"},
     {"name": "14f0a-hide", "press": "Meta+Alt+b", "settle": 200, "expect": "!document.querySelector('.tv-side')"},
     {"name": "14f0b-show", "press": "Meta+Alt+b", "wait": ".tv-side .rt-row", "settle": 200},
     # The conversation follows the edge at every move, not once it is let go.

@@ -73,6 +73,7 @@ def test_the_places_that_use_an_edited_function(shop):
         ("shop/checkout.py", 6, "checkout", ["discount"]),
         ("tests/test_pricing.py", 5, "test_half", ["discount"]),
     ]
+    assert found[0]["text"] == "return discount(total, code)"
 
 
 def test_a_caller_changed_too_is_not_listed(shop):

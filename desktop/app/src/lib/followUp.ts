@@ -47,7 +47,19 @@ export interface Draft {
 
 /** Drafts by task: the box in a task's own screen and the one beside a file
  *  are the same box, and leaving a task keeps what was typed. */
-const drafts = new Map<string, Draft>();
+const UNSENT = "codenib.unsent";
+/** As many as are kept for the next time the app opens. */
+const KEPT = 50;
+const drafts = new Map<string, Draft>(savedDrafts());
+
+function savedDrafts(): [string, Draft][] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(UNSENT) ?? "[]");
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+}
 
 export function draftOf(task: string | null | undefined): Draft {
   return (task ? drafts.get(task) : undefined) ?? { text: "", quote: "" };
@@ -55,8 +67,14 @@ export function draftOf(task: string | null | undefined): Draft {
 
 export function keepDraft(task: string, draft: Partial<Draft>) {
   const next = { ...draftOf(task), ...draft };
+  const had = drafts.delete(task);
   if (next.text || next.quote) drafts.set(task, next);
-  else drafts.delete(task);
+  else if (!had) return;
+  try {
+    localStorage.setItem(UNSENT, JSON.stringify([...drafts].slice(-KEPT)));
+  } catch {
+    // They stay for as long as the window is open.
+  }
 }
 
 /** One message written while the agent worked. The service tells when the agent

@@ -21,6 +21,8 @@ from .crew_plan import Code, Uses, _short
 MAX_CHANGED = 12
 #: Places listed for one change.
 MAX_PLACES = 24
+#: Characters of a line quoted for one place.
+MAX_TEXT = 200
 
 
 def changed_lines(hunk: Mapping[str, Any]) -> List[int]:
@@ -44,8 +46,9 @@ def changed_lines(hunk: Mapping[str, Any]) -> List[int]:
 def reach(
     root: Path, hunks: Iterable[Mapping[str, Any]], uses: Optional[Uses] = None
 ) -> List[Dict[str, Any]]:
-    """``{"path", "line", "in", "uses"}`` of each place outside the change that
-    uses a function it edited; ``uses`` names those functions."""
+    """``{"path", "line", "in", "uses", "text"}`` of each place outside the
+    change that uses a function it edited; ``uses`` names those functions and
+    ``text`` is the line that does."""
 
     lines: Dict[str, List[int]] = {}
     for hunk in hunks:
@@ -78,7 +81,23 @@ def reach(
     found = sorted(
         places.values(), key=lambda p: (_is_test(p["path"]), p["path"], p["line"])
     )
-    return found[:MAX_PLACES]
+    found = found[:MAX_PLACES]
+    read: Dict[str, List[str]] = {}
+    for place in found:
+        path = place["path"]
+        if path not in read:
+            read[path] = _lines(root, path)
+        at = place["line"] - 1
+        text = read[path][at] if 0 <= at < len(read[path]) else ""
+        place["text"] = text.strip()[:MAX_TEXT]
+    return found
+
+
+def _lines(root: Path, path: str) -> List[str]:
+    try:
+        return (root / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
 
 
 def _is_test(path: str) -> bool:

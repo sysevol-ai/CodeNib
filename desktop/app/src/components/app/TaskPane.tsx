@@ -82,6 +82,7 @@ import { PaneEdge } from "./PaneEdge";
 import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
+import { Impact, type Reached } from "./Impact";
 import { SessionBar } from "./SessionBar";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { modelLabel } from "@/lib/taskModel";
@@ -1001,14 +1002,6 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
   return { files, hunks };
 }
 
-/** A place outside a change that uses a function it edited. */
-interface Reached {
-  path: string;
-  line: number;
-  in: string;
-  uses: string[];
-}
-
 /** A document that names what this change took away, and where. */
 interface LeftBehind {
   path: string;
@@ -1643,6 +1636,19 @@ export function TaskView({
             tail={
               <>
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} />}
+                {!running && task.status === "needs_review" && (
+                  <Impact
+                    places={reach}
+                    docs={staleDocs.map((p) => ({
+                      path: p.path,
+                      line: wrong.get(p.path)?.broken[0]?.line,
+                      says: wrong.get(p.path)?.broken[0]?.text,
+                      sections: p.sections,
+                    }))}
+                    onOpen={readFile}
+                    onUpdateDocs={busy ? undefined : () => void updateDocs()}
+                  />
+                )}
                 {runs.length > 0 && (
                   <div className="tv-runs" aria-label="Commands you ran">
                     {runs.map((r, i) => (
@@ -1819,18 +1825,6 @@ export function TaskView({
         {tools &&
           createPortal(
             <div className="tv-actions">
-              {task.status === "needs_review" && !running && staleDocs.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void updateDocs()}
-                  title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
-                >
-                  <FileText />
-                  Update the docs too
-                </Button>
-              )}
               {planWaits(task) && !running && (
                 <Button
                   size="sm"
