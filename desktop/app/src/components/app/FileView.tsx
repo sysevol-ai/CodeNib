@@ -1,4 +1,4 @@
-import { Code2, FileText, GitBranch, History, ListTree, MessageSquarePlus, Save, X } from "lucide-react";
+import { Code2, FileText, GitBranch, History, ListTree, MessageSquarePlus, MoreHorizontal, Save, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -7,9 +7,14 @@ import { pick, showOnScreen } from "@/lib/agent";
 import { explain, message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readPages, readText, rememberText } from "@/lib/fileCache";
 import type { OutlineItem } from "@/lib/outline";
+import { ago } from "@/lib/model";
 import { useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
-import { FileEditor, type EditorHandle, type LineNote, type LineComment } from "./FileEditor";
+import { CODE_VIEW, flipCodeView, useCodeView } from "@/lib/codeView";
+import { seekStep } from "@/lib/wrote";
+import type { LineNote } from "./blame";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FileEditor, type EditorHandle, type LineComment } from "./FileEditor";
 import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
 import { Markdown } from "./markdown";
@@ -21,6 +26,10 @@ interface BlameCommit {
   date: string;
   subject: string;
   uncommitted: boolean;
+  /** The agent that wrote it, and the thread it did so in. */
+  agent?: string;
+  task?: string;
+  title?: string;
 }
 
 interface Blame {
@@ -73,6 +82,7 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
     if (!blame || blame.status !== "ready") return { blame };
     const shaOf = new Map<number, string>();
     for (const run of blame.runs) for (let n = run.start; n <= run.end; n++) shaOf.set(n, run.sha);
+    const made = new Map<string, LineNote>();
     const at = (line: number) => blame.commits[shaOf.get(line) ?? ""];
     return {
       blame,
@@ -80,11 +90,22 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
       note: (line: number): LineNote | null => {
         const c = at(line);
         if (!c) return null;
-        if (c.uncommitted) return { text: "You, not committed" };
-        return {
-          text: `${c.author}, ${longAgo(c.date)}`,
-          title: `${c.subject}\n${shortDay(c.date)} · ${c.sha.slice(0, 10)}`,
+        const known = made.get(c.sha);
+        if (known) return known;
+        const who = c.agent || (c.uncommitted ? "You" : c.author);
+        const in_ = c.title ? `\nIn the thread “${c.title}”` : "";
+        const note: LineNote = {
+          sha: c.sha,
+          agent: c.agent,
+          task: c.task,
+          who,
+          when: c.uncommitted ? "now" : ago(c.date),
+          ...(c.uncommitted
+            ? { text: `${who}, not committed`, title: `Not committed yet${in_}` }
+            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${shortDay(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
         };
+        made.set(c.sha, note);
+        return note;
       },
     };
   }, [blame]);
@@ -308,10 +329,32 @@ export function FileScreen(props: FileProps) {
   );
 }
 
+/** How code is shown: numbers, wrapping, and who wrote what. */
+function ViewMenu() {
+  const shows = useCodeView();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="icon-tool" aria-label="How the code is shown" title="How the code is shown">
+          <MoreHorizontal />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        {CODE_VIEW.map((x) => (
+          <DropdownMenuItem key={x.what} onSelect={() => flipCodeView(x.what)}>
+            {shows[x.what] ? x.on : x.off}
+            {x.keys && <DropdownMenuShortcut>{x.keys}</DropdownMenuShortcut>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** A file: an editor that fills the window, with its tools as small icons on
  *  the path bar. Markdown opens as it reads, a picture as itself. */
 function FileView({ repo, file, line, checkout, tools, trail, banner, about, aside }: FileProps) {
-  const { data, loadFiles, setPalette, refreshNotes } = useStore();
+  const { data, loadFiles, setPalette, refreshNotes, go } = useStore();
   const d = data[repo];
   const shown = useShown(repo, checkout);
   const { at } = shown;
@@ -420,6 +463,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
             <IconButton label="History" on={history} onClick={() => setHistory((x) => !x)}>
               <History />
             </IconButton>
+            {coding && <ViewMenu />}
           </>,
           tools,
         )}
@@ -487,6 +531,12 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
             onPick={pick}
             onComments={sendComments}
             blame={note}
+            onBlame={(n, l) => {
+              if (!n.task) return setHistory(true);
+              // The thread that wrote it, at the step that did.
+              seekStep(n.task, { path: file, lines: [`+${(editor.current?.text() ?? "").split("\n")[l - 1] ?? ""}`] });
+              go({ kind: "task", repo, task: n.task });
+            }}
           />
         </>
       ) : (

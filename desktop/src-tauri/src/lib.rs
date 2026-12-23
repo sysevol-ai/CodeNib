@@ -1072,9 +1072,7 @@ async fn set_wiki_source(
     .await
     .unwrap_or(false);
     if !known {
-        return Err(
-            "That checkout is not part of this project, or its host is offline".to_owned(),
-        );
+        return Err("That checkout is not part of this project, or its host is offline".to_owned());
     }
     // The notes, tasks and page edits go with the Wiki when both checkouts
     // are on one machine; across machines they stay where they are.

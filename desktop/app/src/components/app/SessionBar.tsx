@@ -1,4 +1,4 @@
-import { Laptop, Server } from "lucide-react";
+import { Laptop, Plug, Server } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { agentName, type Task, type TaskEvent } from "@/lib/model";
@@ -31,6 +31,11 @@ interface IndexStatus {
 
 const INDEX = { symbol_graph: "Symbol graph", bm25: "Search by words", vector: "Search by meaning" };
 const STATE = { built: "ready", missing: "not built", stale: "behind the code", failed: "failed" };
+
+/** What is wrong with a server, where something is. Claude Code lists them as
+ *  a run starts, when most are still connecting ("pending"): that says nothing. */
+const SERVER: Record<string, string> = { "needs-auth": "needs a sign-in", failed: "did not start", disabled: "turned off" };
+const fromAccount = (m: { name: string }) => m.name.startsWith("claude.ai ");
 
 const short = (n: number) => (n >= 999_500 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
 const times = (n: number) => `${n} ${n === 1 ? "call" : "calls"}`;
@@ -97,6 +102,9 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
   const alias = where?.host ?? repos.find((r) => r.path === repo)?.alias ?? null;
   const [index, setIndex] = useState<IndexStatus | null>(null);
   const [allSkills, setAllSkills] = useState(false);
+  const [allServers, setAllServers] = useState(false);
+  const servers = session?.mcp ?? [];
+  const accounts = servers.filter((m) => fromAccount(m) && !m.calls);
   const status = repoPath(data[repo], "/index-status");
   useEffect(() => {
     if (!status) return;
@@ -177,14 +185,35 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
         ))}
         {!s?.instructions.length && !s?.memory.length && <p className="ss-none">No instruction file or saved memory.</p>}
       </Part>
-      <Part title="MCP servers">
-        {s?.mcp.map((m) => (
-          <Row key={m.name} name={m.name} off={m.status === "failed" || m.status === "disabled"}>
-            {[m.status === "connected" ? "" : m.status.replace(/[-_]/g, " "), m.calls ? times(m.calls) : m.status === "connected" ? "not used" : ""]
-              .filter(Boolean)
-              .join(" · ")}
+      <Part title="Connected tools (MCP)">
+        {servers.filter((m) => !fromAccount(m) || m.calls > 0 || allServers).map((m) => (
+          <Row
+            key={m.name}
+            name={
+              <>
+                <Plug aria-hidden="true" />
+                {m.name.replace(/^claude\.ai /, "")}
+              </>
+            }
+            title={fromAccount(m) ? "A connector of your claude.ai account" : "Set up in Claude Code on this machine or in the project"}
+            off={m.status === "failed" || m.status === "disabled"}
+          >
+            {[SERVER[m.status] ?? "", m.calls ? times(m.calls) : SERVER[m.status] ? "" : "not used"].filter(Boolean).join(" · ")}
           </Row>
         ))}
+        {!allServers && accounts.length > 0 && (
+          <button
+            type="button"
+            className="ss-row ss-link"
+            onClick={() => setAllServers(true)}
+            title="Tools you connected on claude.ai. The agent can call them; none of these was."
+          >
+            <span className="ss-name">
+              {accounts.length} {accounts.length === 1 ? "connector" : "connectors"} from your claude.ai account
+            </span>
+            <span className="ss-what">not used</span>
+          </button>
+        )}
         {!s?.mcp.length && <p className="ss-none">None.</p>}
       </Part>
       <Part title="Skills" note={s?.skills.length ? `${s.skills.length} available` : undefined}>
@@ -218,6 +247,8 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
 export function SessionBar({ repo, task, where, events, session }: { repo: string; task: Task; where: TaskEnv | null; events: TaskEvent[]; session: Session | null }) {
   const { repos } = useStore();
   const alias = where?.host ?? repos.find((r) => r.path === repo)?.alias ?? null;
+  // The forward to its service dropped, and the app is opening it again.
+  const lost = repos.some((r) => r.path === repo && r.alias === alias && r.status === "ready" && !!r.error);
   const part = session?.context && session.window ? session.context / session.window : null;
   const percent = part === null ? "" : part < 0.01 ? "<1%" : `${Math.round(part * 100)}%`;
   return (
@@ -225,7 +256,7 @@ export function SessionBar({ repo, task, where, events, session }: { repo: strin
       <PopoverTrigger asChild>
         <button type="button" className="ss-open" title="Where it runs, its context, memory, MCP servers and skills">
           {alias ? <Server aria-hidden="true" /> : <Laptop aria-hidden="true" />}
-          <span className="ss-machine">{alias ? `${alias} (SSH)` : "This Mac"}</span>
+          <span className="ss-machine">{alias ? (lost ? `${alias} · reconnecting…` : `${alias} (SSH)`) : "This Mac"}</span>
           {part !== null && (
             <span className="ss-context" aria-label={`${percent} of its context used`}>
               <Ring part={part} />

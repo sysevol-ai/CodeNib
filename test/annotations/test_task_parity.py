@@ -24,7 +24,8 @@ from codenib.annotations.agents import (
     work_for,
 )
 from codenib.annotations.model import AnnotationStore
-from codenib.annotations.runner import accept, dispatch, follow_up, review, run_task
+from codenib.annotations.runner import review  # noqa
+from codenib.annotations.runner import accept, dispatch, follow_up, run_task
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
 
@@ -355,3 +356,55 @@ def test_a_forked_change_keeps_its_commits(home: Path) -> None:
     _then(repo, home, task, "echo c >> a")
     kept = f"git merge-base --is-ancestor {before} {task.branch}"
     assert _sh(repo, kept).returncode == 0
+
+
+def _upstream(home: Path) -> tuple:
+    """A clone, and where someone else has pushed two files since."""
+
+    origin = _repo(home / "origin", "echo a > a; echo t > test_t.py", "true")
+    repo = home / "repo"
+    _sh(home, f"git clone -q {origin} {repo}")
+    _sh(repo, "git config user.email a@b.c; git config user.name a")
+    _sh(origin, "echo theirs >> a; echo n > n; git add -A; git commit -qm theirs")
+    return origin, repo
+
+
+def _own_and_pulled(repo: Path, task) -> tuple:
+    found = review(repo, task.id)
+    own = sorted({h["path"] for h in found["hunks"] if not h.get("pulled")})
+    rest = sorted({h["path"] for h in found["hunks"] if h.get("pulled")})
+    return own, rest, found.get("pulled", {})
+
+
+def test_what_was_pulled_is_not_the_agents_work(home: Path) -> None:
+    """Asked to pull, a change is other people's: it is told apart, runs no
+    tests, and still brings the commits along when merged."""
+
+    _origin, repo = _upstream(home)
+    task = _task(repo, home, "git fetch -q origin; git merge -q --ff-only origin/main")
+    own, rest, pulled = _own_and_pulled(repo, task)
+    assert (own, rest) == ([], ["a", "n"])
+    assert len(pulled["commits"]) == 1 and pulled["files"] == 2
+    assert task.checks["status"] == "none"
+    accept(repo, task.id, mode="merge")
+    assert (repo / "n").read_text() == "n\n"
+
+
+def test_own_edits_after_a_pull_stay_the_agents(home: Path) -> None:
+    _origin, repo = _upstream(home)
+    _sh(repo, "echo local > l; git add l; git commit -qm local")
+    script = (
+        "git -c user.name=a -c user.email=a@b.c pull -q --no-rebase --no-edit "
+        "origin main; echo mine > m; git add m; "
+        "git -c user.name=a -c user.email=a@b.c commit -qm mine; echo more >> a"
+    )
+    task = _task(repo, home, script)
+    own, rest, pulled = _own_and_pulled(repo, task)
+    assert (own, rest) == (["a", "m"], ["n"])
+    assert len(pulled["commits"]) == 1
+
+
+def test_a_change_without_a_pull_has_nothing_pulled(home: Path) -> None:
+    repo = _repo(home / "repo", "echo a > a", "true")
+    task = _task(repo, home, "echo b > b; git add b; git commit -qm mine")
+    assert _own_and_pulled(repo, task) == (["b"], [], {})

@@ -982,7 +982,8 @@ def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
     task = TaskStore(space.repo, space.state).get(task_id)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
         return []
-    hunks = review(space.repo, task_id, space.state)["hunks"]
+    found = review(space.repo, task_id, space.state)["hunks"]
+    hunks = [hunk for hunk in found if not hunk.get("pulled")]
     if not hunks:
         return []
     uses = None
@@ -1009,7 +1010,8 @@ def _left_behind(space: Space, task_id: str) -> List[Dict[str, Any]]:
     task = TaskStore(space.repo, space.state).get(task_id)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
         return []
-    hunks = review(space.repo, task_id, space.state)["hunks"]
+    found = review(space.repo, task_id, space.state)["hunks"]
+    hunks = [hunk for hunk in found if not hunk.get("pulled")]
     return left_behind(Path(space.repo), Path(task.worktree), hunks) if hunks else []
 
 

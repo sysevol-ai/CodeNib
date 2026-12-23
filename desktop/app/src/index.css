@@ -145,6 +145,7 @@
   html,
   body {
     height: 100%;
+    background: var(--desk);
   }
   body {
     background: var(--desk);

@@ -2,6 +2,7 @@ import { Columns2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { closeFile, closeOthers, fileOpened, placeOf, showBeside, useOpenFiles } from "@/lib/openFiles";
+import { useAgent } from "@/lib/agent";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { FileScreen } from "./FileView";
@@ -9,10 +10,13 @@ import { IconButton } from "./IconButton";
 
 const nameOf = (file: string) => file.split("/").pop() ?? file;
 
-/** A tab for each open file, once there is more than one, and the file that
- *  stands beside the one in view. ⌃Tab goes to the next. */
+/** A tab for each open file, and the file that stands beside the one in view.
+ *  ⌃Tab goes to the next. Closing the last leads back to the task the files
+ *  were read beside, or to the project. */
 export function FileTabs({ repo, file, checkout }: { repo: string; file: string; checkout?: string }) {
   const { go } = useStore();
+  const agent = useAgent();
+  const talk = agent.open ? agent.talks[repo] : undefined;
   const place = placeOf(repo, checkout);
   const { tabs, beside } = useOpenFiles(place);
   /** The file in view before this one, in this place. */
@@ -28,7 +32,8 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
   const show = (t: string) => go({ kind: "files", repo, page: "", file: t, checkout });
   const close = (t: string) => {
     const next = closeFile(place, t);
-    if (t === file && next) show(next);
+    if (next) return t === file ? show(next) : undefined;
+    go(talk ? { kind: "task", repo, task: talk } : { kind: "start", repo });
   };
   useEffect(() => {
     if (tabs.length < 2) return;
@@ -42,7 +47,7 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs, place, file]);
-  if (tabs.length < 2) return null;
+  if (!tabs.length) return null;
   // Two files of one name say which folder each is in.
   const label = (t: string) => {
     const name = nameOf(t);
@@ -79,6 +84,7 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
                 {!on && <ContextMenuItem onSelect={() => showBeside(place, t)}>Show beside</ContextMenuItem>}
                 <ContextMenuItem onSelect={() => close(t)}>Close</ContextMenuItem>
                 <ContextMenuItem
+                  disabled={tabs.length < 2}
                   onSelect={() => {
                     closeOthers(place, t);
                     if (!on) show(t);
@@ -91,13 +97,13 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
           );
         })}
       </div>
-      <IconButton
+      {tabs.length > 1 && <IconButton
         label={beside ? "One file at a time" : "Two files side by side"}
         on={!!beside}
         onClick={() => showBeside(place, beside ? null : (other ?? null))}
       >
         <Columns2 />
-      </IconButton>
+      </IconButton>}
     </div>
   );
 }

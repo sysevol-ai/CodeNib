@@ -77,6 +77,7 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
+import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
 import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
 import { PaneEdge } from "./PaneEdge";
@@ -94,6 +95,8 @@ import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
+import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
+import { Folding, FoldMark, TalkContents } from "./TalkContents";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
@@ -283,7 +286,8 @@ export function FirstWords({ first }: { first: Annotation | undefined }) {
   const { path, start_line: from, end_line: to } = first.on;
   const where = path ? `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}` : about;
   return (
-    <li className="tp-say" data-kind="you">
+    <li className="tp-say" data-kind="you" data-turn="0">
+      <FoldMark turn={0} />
       {where && <span className="ag-about mono">{where}</span>}
       <Said text={words} />
     </li>
@@ -543,6 +547,15 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   return said[0].toUpperCase() + said.slice(1);
 }
 
+/** "Edited 2 files, read 4 files, ran 3 commands", for a turn folded away. */
+function foldedSays(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
+  const files = new Set(steps.filter((e) => e.kind === "edit").map((e) => e.path)).size;
+  const quiet = steps.filter((e) => e.kind !== "edit");
+  const rest = quiet.length ? saidOf(quiet, results) : "";
+  if (!files) return rest || "What it said on the way";
+  return `Edited ${plural(files, "file", "files")}${rest ? `, ${rest[0].toLowerCase()}${rest.slice(1)}` : ""}`;
+}
+
 /** Reads, searches and commands in a row: one line, opened for each of them. */
 function QuietSteps({
   steps,
@@ -625,7 +638,8 @@ function StepSay({ e, findFile, onGoOn, onFork }: { e: TaskEvent; findFile?: Fin
       </li>
     );
   return (
-    <li className="tp-say" data-kind={e.kind}>
+    <li className="tp-say" data-kind={e.kind} data-turn={e.kind === "you" ? e.seq : undefined}>
+      {e.kind === "you" && <FoldMark turn={e.seq} />}
       {e.kind === "you" && <span className="tp-say-who">You</span>}
       {about && <span className="ag-about mono">{about}</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
@@ -803,13 +817,89 @@ export function StepList({
       window.removeEventListener("pointercancel", wake);
     };
   }, [taskId]);
+  const { folded } = useTalkPlan(taskId);
+  const said = useMemo(() => [0, ...events.filter((e) => e.kind === "you").map((e) => e.seq)], [events]);
+  const turnOf = (seq: number) => said.filter((s) => s <= seq).pop() ?? 0;
+  /** The turns folded away. One still going on shows its steps. */
+  const away = useMemo(() => new Set([...folded].filter((t) => taskId && !(running && t === said[said.length - 1]))), [folded, running, said, taskId]);
+  const mine = (turn: number) => listRef.current?.querySelector<HTMLElement>(`:scope > [data-turn="${turn}"]`);
+  // The message at the pointer stays there while what followed it goes.
+  const anchor = useRef<{ turn: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = anchor.current;
+    const el = listRef.current;
+    anchor.current = null;
+    if (!was || !el) return;
+    el.scrollTop += (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top;
+  }, [away]);
+  /** Until when a scroll is a jump's own, whose message is known. */
+  const jumped = useRef(0);
+  const jump = (turn: number) => {
+    const el = listRef.current;
+    const to = mine(turn);
+    if (!el || !to) return;
+    stick.current = false;
+    jumped.current = performance.now() + 200;
+    el.scrollTop += to.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    readingAt(taskId, turn);
+    to.animate?.([{ backgroundColor: "color-mix(in oklab, var(--nib) 16%, transparent)" }, { backgroundColor: "transparent" }], 700);
+  };
+  /** Which message is being read, once its steps have moved. */
+  const mark = () => {
+    const el = listRef.current;
+    if (!el || !taskId || performance.now() < jumped.current) return;
+    const { top, height } = el.getBoundingClientRect();
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 4 && el.scrollTop > 0) return readingAt(taskId, said[said.length - 1]);
+    let at = 0;
+    for (const step of el.querySelectorAll<HTMLElement>(":scope > [data-turn]")) {
+      if (step.getBoundingClientRect().top > top + height * 0.3) break;
+      at = Number(step.dataset.turn);
+    }
+    readingAt(taskId, at);
+  };
+  const keys = useRef({ jump, mark, said });
+  keys.current = { jump, mark, said };
+  useEffect(() => keys.current.mark(), [events, away, taskId]);
+  useEffect(() => {
+    if (!taskId) return;
+    const go = (e: Event) => {
+      const { task, turn } = (e as CustomEvent<{ task: string; turn: number }>).detail;
+      if (task === taskId) keys.current.jump(turn);
+    };
+    const unfold = () => foldTurns(taskId, []);
+    // ⇧⌘↑ and ⇧⌘↓: the message before and after. In a line with words the
+    // same keys choose text.
+    const press = (e: KeyboardEvent) => {
+      if (!e.metaKey || !e.shiftKey || e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      const box = e.target as HTMLInputElement;
+      if ((box.matches?.("input, textarea") && box.value) || box.closest?.(".cm-editor, [role=dialog]")) return;
+      const el = listRef.current;
+      if (!el) return;
+      e.preventDefault();
+      const edge = el.getBoundingClientRect().top + 16;
+      const tops = keys.current.said.map((t) => ({ t, top: el.querySelector(`:scope > [data-turn="${t}"]`)?.getBoundingClientRect().top ?? NaN }));
+      const to = e.key === "ArrowUp" ? tops.filter((x) => x.top < edge - 4).pop() : tops.find((x) => x.top > edge + 4);
+      if (to) keys.current.jump(to.t);
+    };
+    window.addEventListener("codenib:go-turn", go);
+    window.addEventListener("codenib:unfold", unfold);
+    window.addEventListener("keydown", press);
+    return () => {
+      window.removeEventListener("codenib:go-turn", go);
+      window.removeEventListener("codenib:unfold", unfold);
+      window.removeEventListener("keydown", press);
+    };
+  }, [taskId]);
   // Opened from a part of the change: show the step that wrote it.
   useEffect(() => {
     const asked = soughtIn(taskId);
     if (!asked || reading || !events.length) return;
-    soughtDone();
     const seq = stepThatWrote(events, asked);
+    // Folded away: unfold it, and look again once it is there.
+    const turn = seq === null ? 0 : turnOf(seq);
+    if (seq !== null && away.has(turn)) return foldTurn(taskId, turn, false);
     const step = seq === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    soughtDone();
     if (!step) {
       toast("No single edit wrote this", { description: "A command may have, or later edits replaced it." });
       return;
@@ -817,7 +907,8 @@ export function StepList({
     stick.current = false;
     step.scrollIntoView({ block: "center" });
     step.dataset.sought = "yes";
-  }, [taskId, events, reading]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId, events, reading, away]);
   useEffect(() => {
     // The steps it came back to are where they were; only later ones move it.
     if (back.current && events.length) return void (back.current = undefined);
@@ -830,6 +921,55 @@ export function StepList({
   }, []);
   const items = useMemo(() => groupSteps(events), [events]);
   const results = useMemo(() => resultsOf(events), [events]);
+  const answers = useMemo(() => answersOf(events), [events]);
+  // What a folded turn keeps in sight: its answer, and what went wrong or
+  // still waits. The rest is counted.
+  const plan = useMemo(() => {
+    const kept = new Set<StepItem>();
+    const hidden = new Map<number, TaskEvent[]>();
+    let turn = 0;
+    let answer: StepItem | null = null;
+    const steps = new Map<number, number>();
+    for (const item of items) {
+      const one = "one" in item ? item.one : null;
+      if (one?.kind === "you") {
+        if (answer) kept.add(answer);
+        [turn, answer] = [one.seq, null];
+        kept.add(item);
+        continue;
+      }
+      if (one && (one.kind === "text" || one.kind === "result")) answer = item;
+      if (one && (one.kind === "error" || (one.kind === "ask" && !answers.has(one.call ?? "")))) kept.add(item);
+      const tools = "tools" in item ? item.tools : [];
+      hidden.set(turn, [...(hidden.get(turn) ?? []), ...tools]);
+      steps.set(turn, (steps.get(turn) ?? 0) + 1);
+    }
+    if (answer) kept.add(answer);
+    return { kept, hidden, steps };
+  }, [items, answers]);
+  const folding = useMemo(
+    () =>
+      taskId
+        ? {
+            folded: away,
+            can: (t: number) => (plan.steps.get(t) ?? 0) > 1 && !(running && t === said[said.length - 1]),
+            fold: (t: number, m: Element) => {
+              anchor.current = { turn: t, top: m.closest("[data-turn]")!.getBoundingClientRect().top };
+              stick.current = false;
+              foldTurn(taskId, t, !away.has(t));
+            },
+          }
+        : null,
+    [away, plan, running, said, taskId],
+  );
+  const rest = (turn: number) =>
+    away.has(turn) && folding?.can(turn) ? (
+      <li key={`rest-${turn}`} className="tp-rest">
+        <button type="button" onClick={(e) => folding.fold(turn, mine(turn) ?? e.currentTarget)}>
+          {foldedSays(plan.hidden.get(turn) ?? [], results)}
+        </button>
+      </li>
+    ) : null;
   // The last thing said in each turn -> the message to fork after.
   const ends = useMemo(() => {
     const found = new Map<number, string>();
@@ -855,13 +995,14 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
-  const answers = useMemo(() => answersOf(events), [events]);
   const asks = running && events.some((e) => e.kind === "ask" && !answers.has(e.call ?? ""));
   const lastStep = events[events.length - 1];
   const busyStep = !!lastStep?.call && lastStep.kind !== "out";
   // What was sent along with the request is not yet a step of the agent's.
   const started = !!saying || events.some((e) => e.kind !== "given");
+  let within = 0;
   return (
+    <Folding.Provider value={folding}>
     <ol
       className={cn("tp-events", className)}
       data-live={running ? "yes" : "no"}
@@ -872,6 +1013,7 @@ export function StepList({
         const el = ev.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         if (!taskId) return;
+        mark();
         // A scroll the browser made for a new width is not the person's.
         const width = readTo.get(taskId)?.width ?? el.clientWidth;
         if (width !== el.clientWidth) return;
@@ -882,8 +1024,11 @@ export function StepList({
       }}
     >
       {lead}
-      {items.map((item, i) =>
-        "tools" in item ? (
+      {rest(0)}
+      {items.map((item, i) => {
+        if ("one" in item && item.one.kind === "you") within = item.one.seq;
+        if (away.has(within) && folding?.can(within) && !plan.kept.has(item)) return null;
+        const row = "tools" in item ? (
           <ToolSteps
             key={item.tools[0].seq}
             tools={item.tools}
@@ -926,8 +1071,9 @@ export function StepList({
           />
         ) : (
           <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
-        ),
-      )}
+        );
+        return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
+      })}
       {saying && <StepSaying text={saying} findFile={findFile} onGrow={follow} />}
       {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
       {!started && !reading && (
@@ -955,6 +1101,7 @@ export function StepList({
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
+    </Folding.Provider>
   );
 }
 
@@ -1048,7 +1195,8 @@ type DiffHunk = Hunk;
  *  after each edit, and now and then for what its commands changed. */
 function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false, edits = 0) {
   const { call } = useStore();
-  const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
+  const [files, setFiles] = useState<Changed[] | null>(null);
+  const [pulled, setPulled] = useState<Pulled | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
   useEffect(() => {
     if (!base) return;
@@ -1056,18 +1204,19 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
     // An empty list from before is asked for again, not shown as the answer.
     setFiles((was) => (was?.length ? was : null));
     const load = () =>
-      call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
+      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
         .then((r) => {
           if (!alive) return;
-          const by = new Map<string, { path: string; added: number; deleted: number }>();
+          const by = new Map<string, Changed>();
           for (const h of r.hunks ?? []) {
-            const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0 };
+            const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0, pulled: h.pulled };
             f.added += h.added;
             f.deleted += h.deleted;
             by.set(h.path, f);
           }
           setFiles([...by.values()]);
           setHunks(r.hunks ?? []);
+          setPulled(r.pulled ?? null);
         })
         .catch(() => alive && setFiles((was) => was ?? []));
     void load();
@@ -1079,7 +1228,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
     };
     // An edit just made shows at once, not at the next look.
   }, [repo, base, running, turn, edits, call]);
-  return { files, hunks };
+  return { files, hunks, pulled };
 }
 
 /** A document that shows something this change took away, and where. */
@@ -1229,7 +1378,7 @@ export function TaskView({
   // Like a changes panel: everything the task changed, or only its last turn.
   const hasTurn = !running && !!task?.diff?.turn;
   const [lastTurn, setLastTurn] = useState(false);
-  const { files, hunks } = useChangedFiles(
+  const { files, hunks, pulled } = useChangedFiles(
     repo,
     task?.kind === "change" ? base : null,
     running,
@@ -1239,7 +1388,7 @@ export function TaskView({
   );
   const notes = useLineNotes({ repo, task, hunks, steps: events });
   const findFile = useFindFile(repo, files?.map((f) => f.path));
-  const trail = useMemo(() => trailOf(events, files, running), [events, files, running]);
+  const trail = useMemo(() => trailOf(events, files?.filter((f) => !f.pulled) ?? null, running), [events, files, running]);
   const reach = useReach(
     repo,
     task?.kind === "change" && task.worktree && files?.length ? base : null,
@@ -1393,6 +1542,9 @@ export function TaskView({
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
   const commits = task.diff?.commits ?? [];
+  const theirs = new Set(pulled?.commits);
+  const ownCommits = commits.filter((c) => !theirs.has(c.commit));
+  const ownFiles = (files ?? []).filter((f) => !f.pulled);
   // Their own edits, committed as asked: there is nothing new to review.
   const onlyCommits = commits.length > 0 && !task.diff?.files?.length;
   const reached = (task.diff?.pages ?? [])
@@ -1648,10 +1800,10 @@ export function TaskView({
             </>
           )}
         </span>
-        {files && files.length > 0 && (
-          <span className="tv-sum" title={`${plural(files.length, "file", "files")} changed`}>
-            <span className="is-add">+{files.reduce((n, f) => n + f.added, 0)}</span>{" "}
-            <span className="is-del">−{files.reduce((n, f) => n + f.deleted, 0)}</span>
+        {ownFiles.length > 0 && (
+          <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
+            <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
+            <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>
           </span>
         )}
         <span className="tv-by">
@@ -1827,9 +1979,9 @@ export function TaskView({
           </TalkPlace.Provider>
         </div>
         {shown && (
-          <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
+          <section className={cn("tv-file-pane", tabs.length > 0 && "has-tabs")} aria-label={`What changed in ${shown}`}>
             <PaneEdge pane="file" />
-            {tabs.length > 1 && (
+            {tabs.length > 0 && (
               <div className="tv-tabs" role="tablist" aria-label="Open files">
                 {tabs.map((path) => (
                   <div key={path} className={cn("tv-tab", path === shown && "is-on")}>
@@ -2093,6 +2245,7 @@ export function TaskView({
               }}
             />
           )}
+          <TalkContents task={taskId} first={first} events={shownEvents} />
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>
@@ -2160,38 +2313,36 @@ export function TaskView({
               )}
               {files === null ? (
                 <p className="tv-quiet">Reading the worktree…</p>
+              ) : ownFiles.length === 0 && pulled ? (
+                <p className="tv-quiet">Nothing of its own: only what it pulled in.</p>
               ) : files.length === 0 && commits.length ? (
                 <p className="tv-quiet">Nothing beyond your own edits, now committed.</p>
               ) : files.length === 0 ? (
                 <p className="tv-quiet">No files changed yet.</p>
               ) : (
-                <ul>
-                  {files.map((f) => (
-                    <li key={f.path}>
-                      <button
-                        type="button"
-                        className={cn("tv-file", shown === f.path && "is-on")}
-                        aria-pressed={shown === f.path}
-                        data-open={tabs.includes(f.path) || undefined}
-                        onClick={() => (shown === f.path ? closeTab(f.path) : openAny(f.path))}
-                        title={`Open ${f.path}`}
-                      >
-                        <span className="mono tv-path">{f.path}</span>
-                        <span className="tv-count">
-                          <span className="is-add">+{f.added}</span> <span className="is-del">−{f.deleted}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <FileRows
+                  files={ownFiles}
+                  shown={shown}
+                  open={tabs}
+                  onPick={(path) => (shown === path ? closeTab(path) : openFile(path))}
+                />
               )}
             </section>
           )}
-          {commits.length > 0 && (
+          {pulled && !!files && files.length > ownFiles.length && (
+            <PulledFiles
+              pulled={pulled}
+              files={files.filter((f) => f.pulled)}
+              shown={shown}
+              open={tabs}
+              onPick={(path) => (shown === path ? closeTab(path) : openFile(path))}
+            />
+          )}
+          {ownCommits.length > 0 && (
             <section className="tv-files tv-commits">
-              <h3>{commits.length === 1 ? "Its commit" : "Its commits"}</h3>
+              <h3>{ownCommits.length === 1 ? "Its commit" : "Its commits"}</h3>
               <ul>
-                {commits.map((c) => (
+                {ownCommits.map((c) => (
                   <li key={c.commit} className="tv-commit">
                     <span className="mono tv-sha">{c.commit.slice(0, 7)}</span> {c.subject}
                   </li>

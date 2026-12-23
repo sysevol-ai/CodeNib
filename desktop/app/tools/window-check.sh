@@ -239,7 +239,17 @@ print(json.dumps([
     {"name": "1b-undo", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
      "settle": 200},
     {"name": "1c-blame", "wait": ".cm-blame", "timeout": 20000, "settle": 300,
-     "expect": "document.querySelectorAll('.cm-gutter').length === 2"},
+     "expect": "document.querySelectorAll('.cm-gutter:not(.cm-agents)').length === 2"},
+    # Who wrote each line, in a column when asked for; and how code is shown.
+    {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
+     "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
+    {"name": "1c2-menu", "click": "[aria-label='How the code is shown']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 4"},
+    {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
+    {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
+    {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
+    {"name": "1c6-wrap", "press": "Alt+z", "settle": 200, "expect": "!!document.querySelector('.cm-lineWrapping')"},
+    {"name": "1c7-long", "press": "Alt+z", "settle": 200, "expect": "!document.querySelector('.cm-lineWrapping')"},
     # Asking opens the agent beside the code, never the search.
     {"name": "1d-ask", "press": "Meta+l", "wait": ".agent-panel textarea", "settle": 500,
      "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
@@ -334,7 +344,7 @@ print(json.dumps([
     {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
      "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
                # The file it edited is listed, whether or not it is still at work.
-               " && document.querySelector('.tv-files').textContent.includes('shop/pricing.py')"
+               " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('shop/pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
@@ -475,12 +485,21 @@ print(json.dumps([
      "expect": "!document.querySelector('.agent-panel, .tv-reach')"},
     {"name": "14l0d-back", "press": "Meta+[", "settle": 300},
     {"name": "14l0e-task", "click": ".sb-task", "wait": ".task-view .tp-say", "settle": 400},
-    {"name": "14k9-changes", "click": ".tv-files .tv-file", "wait": ".file-editor .cm-line", "timeout": 20000, "settle": 300,
+    # A changed file opens as what changed in it; the whole file is one click on.
+    {"name": "14k8-diff", "click": ".tv-files:not(.tv-contents) .tv-file", "wait": ".tv-file-pane .diff-row.is-add", "settle": 200},
+    {"name": "14k9-changes", "click": ".tv-file-mode [aria-checked=false]", "wait": ".file-editor .cm-line", "timeout": 20000, "settle": 300,
      # A narrow title keeps the path, and the arrow after it, on one line.
      "expect": "document.querySelector('.path-whole').getBoundingClientRect().height < 30"},
     {"name": "14k9a-middle", "drag": [".file-edge", -80], "settle": 200, "expect": "window.__drag.every((d) => d.start === window.__drag[0].start) && window.__drag[0].start - document.querySelector('.window-main').getBoundingClientRect().left < 30 && window.__drag.at(-1).end < window.__drag[0].end"},
     {"name": "14k9b-usual", "run": "document.querySelector('.file-edge').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))", "settle": 200},
     {"name": "14k9c-close", "click": '[aria-label="Close this, back to the task"]', "wait": ".task-view .tp-say", "settle": 300},
+    # The last file closes from its tab, back to the task.
+    {"name": "14k9d-again", "click": ".tv-files:not(.tv-contents) .tv-file", "wait": ".tv-file-pane .tv-tab", "settle": 200},
+    {"name": "14k9e-whole", "click": ".tv-file-mode [aria-checked=false]", "wait": ".file-tab.is-on", "timeout": 20000, "settle": 200},
+    {"name": "14k9f-others", "run": "document.querySelector('.file-tab.is-on').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: 700, clientY: 60}))", "wait": "[role=menuitem] >> text=Close the others", "settle": 200},
+    {"name": "14k9g-alone", "run": "[...document.querySelectorAll('[role=menuitem]')].find((x) => x.textContent === 'Close the others').dataset.disabled === undefined ? [...document.querySelectorAll('[role=menuitem]')].find((x) => x.textContent === 'Close the others').click() : document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))", "settle": 300,
+     "expect": "document.querySelectorAll('.file-tab').length === 1"},
+    {"name": "14k9h-last", "click": ".file-tab-x", "wait": ".task-view .tp-say", "settle": 300, "expect": "!document.querySelector('.file-tab, .tv-file-pane')"},
     {"name": "14l1-session", "click": ".tv-head .ss-open", "wait": ".ss-pop .ss-bar", "settle": 500,
      "expect": "document.querySelector('.tv-head .ss-open').textContent === 'This Mac24%'"
                " && ['48k of 200k', 'issues', '2 available', 'Symbol graph'].every((x) => document.querySelector('.ss-pop').textContent.includes(x))"
@@ -613,6 +632,22 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-ask')"},
     {"name": "14t8p-modes", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
     {"name": "14t8q-auto", "click": ".mp-menu >> text=risky steps", "wait": ".tv-by >> text=Auto", "timeout": 20000, "settle": 200},
+    # A long conversation has its own contents: a click goes to a message, and
+    # what followed each folds to its answer.
+    {"name": "14t8j1-contents", "wait": ".tv-contents .tv-file[aria-current]", "settle": 200,
+     "expect": "document.querySelectorAll('.tv-contents li').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
+    {"name": "14t8j2-first", "run": "document.querySelector('.tv-contents .tv-file').click()", "settle": 400,
+     "expect": "((e, l) => e.top >= l.top - 1 && e.top < l.top + 40)(document.querySelector('.tp-events > [data-turn]').getBoundingClientRect(), document.querySelector('.tp-events').getBoundingClientRect())"
+               " && document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
+    {"name": "14t8j3-fold", "run": "window.__tall = document.querySelector('.tp-events').scrollHeight; document.querySelector('.tv-contents h3 button').click()",
+     "wait": ".tp-rest", "settle": 300,
+     "expect": "document.querySelector('.tp-events').scrollHeight < window.__tall && document.querySelectorAll('.tp-events > [data-turn]').length === document.querySelectorAll('.tv-contents li').length"},
+    {"name": "14t8j4-one", "run": "window.__at = document.querySelector('.tp-rest').previousElementSibling.getBoundingClientRect().top; window.__was = document.querySelectorAll('.tp-rest').length; document.querySelector('.tp-rest button').click()",
+     "settle": 300, "expect": "document.querySelectorAll('.tp-rest').length === window.__was - 1"},
+    {"name": "14t8j5-whole", "run": "document.querySelector('.tv-contents h3 button').click()", "settle": 300,
+     "expect": "!document.querySelector('.tp-rest') && document.querySelector('.tp-events').scrollHeight === window.__tall"},
+    {"name": "14t8j6-next", "run": "document.activeElement.blur()", "press": "Meta+Shift+ArrowDown", "settle": 300,
+     "expect": "!document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
     {"name": "14t9-type", "click": ".tv-box textarea", "type": "Please add SUMMER too", "settle": 100},
     {"name": "14t10-fork", "press": "Meta+Enter", "wait": "text=forked from", "timeout": 60000, "settle": 300,
      "expect": "document.querySelector('.tp-say').textContent.includes('SUMMER')"},

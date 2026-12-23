@@ -387,6 +387,61 @@ def test_blame_says_which_commit_last_changed_each_line(
     assert len(body["runs"]) < len(lines)
 
 
+def test_blame_names_the_thread_that_wrote_a_line(
+    client: TestClient, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.annotations.tasks import TaskStore
+
+    repo, tree = shop["repo"], shop["tree"]
+    pricing = "shop/pricing.py"
+    monkeypatch.delenv("CODENIB_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(shop["repo"].parent))
+    tasks = TaskStore(repo)
+
+    def blame(path: Path, **params) -> tuple[dict, list]:
+        body = client.get(
+            "/api/repos/shop/blame", params={"path": pricing, **params}
+        ).json()
+        assert body["status"] == "ready", body
+        last = body["runs"][-1]["sha"]
+        return body["commits"][last], body["runs"]
+
+    # In the thread's own worktree a line not committed yet is the thread's.
+    base = git(tree, "rev-parse", "HEAD").strip()
+    task = tasks.create([], "change", agent="claude-code")
+    tasks.update(task.id, worktree=str(tree), base=base, branch="trial")
+    file = tree / pricing
+    file.write_text(file.read_text() + "\nTAX = 0\n")
+    line, _ = blame(file, at=str(tree))
+    assert line["uncommitted"] and line["agent"] == "Claude Code"
+    assert line["task"] == task.id and line["title"]
+
+    # Merged, the same line in the checkout still leads to its thread.
+    git(tree, "commit", "-qam", "tax")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "trial")
+    merged = git(repo, "rev-parse", "HEAD").strip()
+    tasks.update(task.id, worktree="", diff={"merged": merged})
+    line, runs = blame(repo / pricing)
+    assert line["subject"] == "tax" and line["task"] == task.id
+    # What was there before is nobody's thread.
+    body = client.get("/api/repos/shop/blame", params={"path": pricing}).json()
+    assert "task" not in body["commits"][runs[0]["sha"]]
+
+    # A commit an agent signed is that agent's, with no thread to open.
+    file = repo / pricing
+    file.write_text(file.read_text() + "FEE = 1\n")
+    git(
+        repo,
+        "commit",
+        "-qam",
+        "fee",
+        "-m",
+        "Co-Authored-By: Claude <noreply@anthropic.com>",
+    )
+    line, _ = blame(file)
+    assert line["agent"] == "Claude Code" and "task" not in line
+
+
 def test_blame_refuses_paths_outside_the_repository(client: TestClient) -> None:
     assert (
         client.get("/api/repos/shop/blame", params={"path": "../x"}).status_code == 400

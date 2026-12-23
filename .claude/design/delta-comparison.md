@@ -345,3 +345,16 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
   agent plans) rather than Delta's cloud.
+
+## A long scroll, a pull, a large review (2026-12-23)
+
+- Colour while scrolling: the editor now reads the whole file's grammar in
+  small slices after opening it. In a fast scroll of 9k to 40k line files, 56
+  to 82 of 90 frames had no colour before, none after (Chromium on Linux; not
+  yet measured in the Mac window).
+- A task that pulls: commits the agent brought in are listed apart from its own
+  work, choose no tests, and still come along on merge.
+- A review of 78 files (12k lines) opened in 4.9 s and now in 0.2 s: a file is
+  drawn as it comes near the view.
+- A dropped SSH connection opens again by itself on the same local port; the
+  service on the host runs on meanwhile.

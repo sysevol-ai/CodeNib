@@ -32,6 +32,9 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
       { keys: ["Hover"], what: "What a name is, and where it is used" },
+      { keys: ["⇧", "⌘", "B"], what: "Show or hide who last changed each line" },
+      { keys: ["⌘", ";"], what: "Show or hide line numbers" },
+      { keys: ["⌥", "Z"], what: "Wrap long lines, or not" },
     ],
   },
   {
@@ -48,6 +51,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["↩"], what: "Send (⇧↩ starts a line); it waits while the agent works" },
       { keys: ["⌥", "⌘", "↩"], what: "Stop the agent and send it now" },
       { keys: ["@"], what: "Name a file; / runs one of the agent's commands" },
+      { keys: ["⇧", "⌘", "↑"], what: "Go to your message before (⇧⌘↓ after)" },
       { keys: ["Esc"], what: "Close the file, or stop the agent" },
       { keys: ["⌃", "Tab"], what: "Next file beside the task (⌃⇧Tab previous)" },
     ],

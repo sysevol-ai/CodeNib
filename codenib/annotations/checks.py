@@ -523,6 +523,7 @@ def run_checks(
     timeout: float = TIMEOUT_SECONDS,
     events: Sequence[Mapping[str, Any]] = (),
     by: str = "the agent",
+    others: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Run the checkout's tests in the worktree; ``{}`` when it has none.
 
@@ -531,7 +532,11 @@ def run_checks(
     change to one file rarely needs all of it.
 
     ``events`` are the steps of the agent (``by``) that made the change: tests
-    it ran last, and that passed, are not run again."""
+    it ran last, and that passed, are not run again.
+
+    ``others`` are the files as commits the agent pulled in left them: other
+    people's work, so they choose no tests. A change that only pulled runs
+    none, and its agent is not sent to fix what those commits broke."""
 
     found = detect(worktree, repo, run_dir)
     if found is None:
@@ -539,6 +544,16 @@ def run_checks(
     argv, extra, label = found
     scope = ""
     changed = changed_files(worktree, base) if base else None
+    if changed and others:
+        changed = [path for path in changed if path not in set(others)]
+        if not changed:
+            return {
+                "command": label,
+                "status": "none",
+                "summary": "only pulled commits, nothing of its own to test",
+                "output": "",
+                "seconds": 0.0,
+            }
     near: Optional[List[str]] = None
     if label == "pytest" and base:
         near = tests_near(worktree, changed) if changed is not None else None

@@ -176,6 +176,8 @@ export interface Task {
     stat?: string;
     /** Commits the agent made itself, because it was asked to; oldest first. */
     commits?: { commit: string; subject: string }[];
+    /** Commits the agent pulled in, and the files that are as they left them. */
+    pulled?: { commits: string[]; paths: string[] };
     /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
     pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
     /** The last follow-up changed something of its own, shown apart. */

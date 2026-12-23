@@ -846,6 +846,9 @@ def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, A
 
     workspace.unnest(worktree, run_dir)
     found = _diff(worktree, base)
+    pulled = _brought_in(worktree, base) if found else {}
+    if pulled:
+        found["pulled"] = pulled
     try:
         outside = workspace.outside_patch(repo, worktree, run_dir)
     except Exception:  # noqa: BLE001 - the change itself is still there
@@ -985,6 +988,95 @@ def _settle(
     if not _is_ancestor(worktree, base, head):
         _git(worktree, "reset", "-q", "--soft", base)
     return made
+
+
+#: What a worktree's log of HEAD says of a commit made in it, as opposed to
+#: one it was moved to by a pull, a merge or a rebase.
+_MADE_HERE = re.compile(
+    r"commit\b|cherry-pick\b|revert\b|am\b|.*Merge made|"
+    r"rebase\b.*\((pick|reword|edit|squash|fixup|continue)\)"
+)
+
+
+def brought_in(
+    worktree: Path, base: str, env: Optional[Dict[str, str]] = None
+) -> Dict[str, Any]:
+    """What the agent pulled or merged in rather than wrote: other people's
+    ``commits``, and the ``paths`` that are just as those commits left them.
+    ``{}`` when it brought in none.
+
+    The change still holds these files, so merging it brings them along; but
+    they are not the agent's work to review or to test. ``env`` names an index
+    that has the worktree's files; else what is staged is read.
+    """
+
+    head = _git(worktree, "rev-parse", "HEAD").strip()
+    start = _snapshot_parent(worktree, base) or base
+    if head in (start, base) or not _is_ancestor(worktree, start, head):
+        return {}
+    log_of_head = _git(
+        worktree, "reflog", "show", "--format=%H %gs", "HEAD", check=False
+    ).splitlines()
+    if not log_of_head:
+        return {}
+    made = {
+        line.split(" ", 1)[0]
+        for line in log_of_head
+        if _MADE_HERE.match(line.partition(" ")[2])
+    }
+    # A fork's worktree begins with its parent's commits, and one merged back
+    # brings its own: a task's work, on no branch but the tasks'.
+    begun = log_of_head[-1].split(" ", 1)[0]
+    listed = ("rev-list", "--topo-order", head, f"^{start}", f"^{begun}")
+    since = _git(worktree, *listed).split()
+    tasks_only = set(
+        _git(
+            worktree,
+            *listed,
+            "--not",
+            "--remotes",
+            f"--exclude={branch_name('*')}",
+            "--branches",
+        ).split()
+    )
+    commits = [c for c in since if c not in made and c not in tasks_only]
+    if not commits:
+        return {}
+    # What a merge of them alone would have given: a file that is still so
+    # has nothing of the agent's in it.
+    merged = _git_run(worktree, "merge-tree", "--write-tree", base, commits[0])
+    tree = (
+        merged.stdout.split("\n", 1)[0].strip() if merged.returncode in (0, 1) else ""
+    )
+    tree = tree if _SHA.match(tree) else commits[0]
+    only = ("--", ".", *_EXCLUDE)
+
+    def names(against: str) -> set:
+        done = subprocess.run(
+            _git_argv(
+                worktree,
+                ("diff", "--cached", "--no-renames", "--name-only", "-z", against)
+                + only,
+            ),
+            capture_output=True,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            env=env or {**os.environ, **_QUIET},
+            timeout=30,
+        )
+        return {shown(p) for p in _text(done.stdout).split("\0") if p}
+
+    return {"commits": commits[:500], "paths": sorted(names(base) - names(tree))}
+
+
+def _brought_in(
+    worktree: Path, base: str, env: Optional[Dict[str, str]] = None
+) -> Dict[str, Any]:
+    try:
+        return brought_in(worktree, base, env)
+    except Exception:  # noqa: BLE001 - the change then shows whole
+        log.exception("could not tell pulled commits apart in %s", worktree)
+        return {}
 
 
 def _is_ancestor(repo: Path, old: str, new: str) -> bool:
@@ -1993,8 +2085,35 @@ def check_again(repo: Path, task_id: str, state: Optional[Path] = None) -> Task:
     if worktree is None or not worktree.is_dir():
         raise AnnotationError("this change no longer has a worktree")
     before = task.progress
-    found = run_checks(worktree, repo, tasks.run_dir(task_id), base=task.base or "")
+    found = run_checks(
+        worktree,
+        repo,
+        tasks.run_dir(task_id),
+        base=task.base or "",
+        others=_others(worktree, task.base),
+    )
     return tasks.update(task_id, checks=found, progress=before)
+
+
+def _others(worktree: Path, base: Optional[str]) -> List[str]:
+    """The files that are as commits the agent pulled in left them."""
+
+    if not base or not _SHA.match(base):
+        return []
+    index = _git(worktree, "rev-parse", "--git-path", "index", check=False).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "index"
+        env = {**os.environ, **_QUIET, "GIT_INDEX_FILE": str(copy)}
+        if index and (worktree / index).is_file():
+            shutil.copy2(worktree / index, copy)
+        subprocess.run(
+            _git_argv(worktree, ("add", "-A", "--", ".", *_EXCLUDE)),
+            capture_output=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env=env,
+        )
+        return list(_brought_in(worktree, base, env).get("paths") or [])
 
 
 def _checks(
@@ -2012,7 +2131,15 @@ def _checks(
     try:
         run_dir = tasks.run_dir(task_id)
         steps = EventLog(run_dir / EVENTS_FILE).read(limit=100_000)
-        found = run_checks(worktree, repo, run_dir, base=base, events=steps, by=by)
+        found = run_checks(
+            worktree,
+            repo,
+            run_dir,
+            base=base,
+            events=steps,
+            by=by,
+            others=_others(worktree, base),
+        )
     except Exception as exc:  # noqa: BLE001 - tests are a bonus on the review
         log.exception("could not run the tests of task %s", task_id)
         found = {"command": "", "status": "error", "summary": str(exc)}
@@ -2365,9 +2492,10 @@ def task_patch(
         return ""
 
 
-def _live_patch(repo: Path, task: Task) -> Optional[str]:
+def _live_patch(repo: Path, task: Task) -> Optional[Tuple[str, Dict[str, Any]]]:
     """The change so far of a task still at work, whose patch is written when
-    its turn ends; None when that cannot be read. The agent may be using git
+    its turn ends, and what of it was pulled; None when that cannot be read.
+    The agent may be using git
     at this moment, so its index is copied and never written."""
 
     worktree = own_worktree(repo, task)
@@ -2398,7 +2526,8 @@ def _live_patch(repo: Path, task: Task) -> Optional[str]:
                     return None
         except (OSError, subprocess.TimeoutExpired):
             return None
-    return _text(done.stdout)[:_MAX_PATCH_BYTES]
+        pulled = _brought_in(worktree, task.base, env)
+    return _text(done.stdout)[:_MAX_PATCH_BYTES], pulled
 
 
 def _mark(repo: Path, task: Task, status: str, state: Optional[Path] = None) -> None:
@@ -2456,8 +2585,18 @@ def review(
     if turn and not task.diff.get("turn"):
         return {"patch": "", "hunks": []}
     patch = None
+    pulled = task.diff.get("pulled")
     if task.status == "running" and task.kind == "change" and not turn:
-        patch = _live_patch(repo, task)
+        live = _live_patch(repo, task)
+        if live is not None:
+            patch, pulled = live
+    elif pulled is None and task.diff.get("commits"):
+        # Finished before CodeNib told the two apart.
+        worktree = own_worktree(repo, task)
+        if worktree is not None and worktree.is_dir() and _SHA.match(task.base or ""):
+            pulled = _brought_in(worktree, task.base)
+    pulled = pulled or {}
+    others = set(pulled.get("paths") or [])
     if patch is None:
         patch = task_patch(repo, task_id, state, turn=turn)
     accepted = set(task.diff.get("accepted") or [])
@@ -2470,8 +2609,14 @@ def review(
             else "rejected" if hunk.id in rejected else "open"
         )
         lines = [shown(line) for line in hunk.lines[:2000]]
-        hunks.append({**hunk.to_json(), "state": state, "lines": lines})
-    return {"patch": shown(patch), "hunks": hunks}
+        entry = {**hunk.to_json(), "state": state, "lines": lines}
+        if entry["path"] in others:
+            entry["pulled"] = True
+        hunks.append(entry)
+    found = {"patch": shown(patch), "hunks": hunks}
+    if pulled:
+        found["pulled"] = {"commits": pulled["commits"], "files": len(others)}
+    return found
 
 
 def _decide(

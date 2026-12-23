@@ -1724,6 +1724,23 @@ mod tests {
             }
             let _ = tunnel.kill();
             let _ = tunnel.wait();
+            // Every connection to the host cut: the service is still there,
+            // and the same local port reaches it again.
+            if let Ok(cut) = std::env::var("CODENIB_TEST_CUT_SSH") {
+                let _ = Command::new("sh").args(["-c", &cut]).status();
+                thread::sleep(Duration::from_secs(2));
+                let remote = service.api_port.unwrap();
+                let mut again = crate::checkouts::open_tunnel(&exec, &alias, local, remote)
+                    .expect("the forward opens again");
+                let ran = finish(
+                    exec.remote_script(&alias, &status_script(&path)),
+                    Duration::from_secs(30),
+                )
+                .unwrap();
+                assert!(parse_status(&ran.out, "CodeNib Wiki is ready: ").running);
+                let _ = again.kill();
+                let _ = again.wait();
+            }
             finish(
                 exec.remote_script(&alias, &stop_script(&path)),
                 Duration::from_secs(30),

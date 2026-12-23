@@ -20,12 +20,16 @@ import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { seekStep } from "@/lib/wrote";
+import { Near } from "./Near";
+import { pulledWords, type Pulled } from "./ChangedFiles";
 import { CodeLine } from "./CodeLines";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
 
 export interface Hunk {
+  /** As a commit the agent pulled in left it. */
+  pulled?: boolean;
   id: string;
   path: string;
   header: string;
@@ -43,6 +47,10 @@ export interface DiffLine {
   text: string;
 }
 
+/** A long hunk is drawn this many lines at a time, each a row this high. */
+const CHUNK = 100;
+const ROW = 20;
+
 /** One hunk as a diff, numbered on the new side. With onLine, a line's
  *  number is a button that comments on that line. */
 export function HunkDiff({
@@ -58,6 +66,12 @@ export function HunkDiff({
   /** Its header is shown elsewhere. */
   bare?: boolean;
 }) {
+  const chunks = useMemo(() => {
+    const rows = numbered(hunk.header, hunk.lines);
+    const parts: (typeof rows)[] = [];
+    for (let i = 0; i < rows.length; i += CHUNK) parts.push(rows.slice(i, i + CHUNK));
+    return parts;
+  }, [hunk.header, hunk.lines]);
   return (
     <pre className="diff">
       <code>
@@ -68,7 +82,10 @@ export function HunkDiff({
             <span className="diff-t">{hunk.header}</span>
           </span>
         )}
-        {numbered(hunk.header, hunk.lines).map((l, i) => (
+        {chunks.map((rows, c) => (
+        <Near key={c} now={c === 0} height={rows.length * ROW}>{() => rows.map((l, at) => {
+          const i = c * CHUNK + at;
+          return (
           <Fragment key={i}>
           <span className={cn("diff-row", l.sign === "+" && "is-add", l.sign === "-" && "is-del")}>
             {onLine ? (
@@ -95,6 +112,8 @@ export function HunkDiff({
           </span>
           {under?.(i)}
           </Fragment>
+          );
+        })}</Near>
         ))}
       </code>
     </pre>
@@ -117,6 +136,8 @@ export function ReviewView({
   const { data, call, refreshNotes, go, repos, checkouts, refreshCheckouts, restart } = useStore();
   const d = data[repo];
   const [hunks, setHunks] = useState<Hunk[] | null>(null);
+  const [pulled, setPulled] = useState<Pulled | null>(null);
+  const [withPulled, setWithPulled] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const annotations = d?.notes?.annotations ?? [];
@@ -130,8 +151,9 @@ export function ReviewView({
   const load = useCallback(async () => {
     if (!base) return;
     try {
-      const review = await call<{ hunks: Hunk[] }>(repo, "GET", `${base}/diff`);
+      const review = await call<{ hunks: Hunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff`);
       setHunks(review.hunks);
+      setPulled(review.pulled ?? null);
     } catch (e) {
       setError(message(e));
     }
@@ -201,9 +223,9 @@ export function ReviewView({
   // One card per file. A file marked as seen folds to its name.
   const files = useMemo(() => {
     const by = new Map<string, Hunk[]>();
-    for (const h of hunks ?? []) by.set(h.path, [...(by.get(h.path) ?? []), h]);
+    for (const h of hunks ?? []) if (withPulled || !h.pulled) by.set(h.path, [...(by.get(h.path) ?? []), h]);
     return [...by].map(([path, own]) => ({ path, own, lines: own.flatMap((h) => h.lines) }));
-  }, [hunks]);
+  }, [hunks, withPulled]);
   const [seen, setSeen] = useState(() => seenFiles(taskId));
   useEffect(() => setSeen(seenFiles(taskId)), [taskId]);
   const see = useCallback(
@@ -335,6 +357,14 @@ export function ReviewView({
 
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
       {hunks?.length === 0 && <p className="empty-wait">This task changed no code.</p>}
+      {pulled && (
+        <p className="rv-count">
+          Also pulled in: {pulledWords(pulled)}, which come along when you merge.{" "}
+          <button type="button" className="sb-link" aria-pressed={withPulled} onClick={() => setWithPulled(!withPulled)}>
+            {withPulled ? "Hide them" : "Show them"}
+          </button>
+        </p>
+      )}
       {files.length > 1 && (
         <p className="rv-count">
           {files.length - unseen.length} of {files.length} files seen
@@ -345,7 +375,7 @@ export function ReviewView({
           )}
         </p>
       )}
-      {files.map((file) => {
+      {files.map((file, at) => {
         const done = isSeen(seen, file.path, file.lines);
         return (
           <section key={file.path} className={cn("hunk rv-file", done && "is-seen")} aria-label={file.path}>
@@ -369,8 +399,9 @@ export function ReviewView({
                 Seen
               </label>
             </div>
-            {!done &&
-              file.own.map((hunk, index) => (
+            {!done && (
+              <Near now={at < 2} height={file.own.reduce((n, h) => n + 36 + h.lines.length * ROW, 0)}>
+              {() => file.own.map((hunk, index) => (
               <ContextMenu key={hunk.id}>
                 <ContextMenuTrigger asChild>
                   <div
@@ -452,6 +483,8 @@ export function ReviewView({
                 </ContextMenuContent>
               </ContextMenu>
               ))}
+              </Near>
+            )}
             {!done && notes.loose(file.path)}
           </section>
         );

@@ -2345,3 +2345,171 @@ input:is([type="radio"], [type="checkbox"]) {
 /* No :has() on what holds an editor or a conversation: the browser asks such
    a rule again each time a line comes into view, which made up half the work
    of scrolling a large file. A data attribute says the same for nothing. */
+
+/* A conversation's own contents: the person's messages, the one being read
+   marked, and what followed each folded behind the mark before it. */
+.tv-contents h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 20px;
+}
+
+.tv-contents ul {
+  position: relative;
+  max-height: 212px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tv-turn-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-fold {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--muted-ink);
+  opacity: 0;
+}
+
+.tp-fold svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tp-say:hover > .tp-fold,
+.tp-fold:focus-visible,
+.tp-fold[data-folded] {
+  opacity: 1;
+}
+
+.tp-fold:hover {
+  color: var(--ink);
+}
+
+.tp-rest button {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+  text-align: left;
+}
+
+.tp-rest button:hover {
+  color: var(--ink);
+}
+
+/* Who wrote each line: a column when asked for, and a thin line beside what
+   an agent wrote, brighter where its thread can be opened. */
+.cm-editor .cm-who {
+  width: 176px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  cursor: default;
+}
+
+.cm-who-row {
+  display: flex;
+  gap: 8px;
+  height: 100%;
+  padding: 0 4px 0 14px;
+  color: var(--muted-ink);
+}
+
+.cm-who-row[data-task] {
+  cursor: pointer;
+}
+
+.cm-who-row[data-task]:hover,
+.cm-who-row[data-task] > :first-child {
+  color: var(--nib);
+}
+
+.cm-who-row > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-agents {
+  width: 5px;
+}
+
+.cm-agent-line {
+  background: linear-gradient(var(--line), var(--line)) 1px 0 / 2px 100% no-repeat;
+}
+
+.cm-agent-line.is-thread {
+  background-image: linear-gradient(var(--nib), var(--nib));
+  opacity: 0.75;
+}
+
+.cm-agent-line > span {
+  display: block;
+  height: 100%;
+}
+
+/* ---------- changed files under their folders ---------- */
+.tv-folder {
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+}
+
+.tv-folder > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: rotate 0.12s;
+}
+
+.tv-folder[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+
+/* A folder's files stand under it, not beside it. */
+.tv-files li.tv-in {
+  display: block;
+}
+
+.tv-pulled ul {
+  margin-top: 2px;
+}
+
+.tv-files li.tv-in > button,
+.tv-pulled > .tv-folder {
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+}
+
+.tv-files li.tv-in > ul {
+  margin-top: 4px;
+}
+
+.near-room {
+  display: block;
+}
+
+/* ---------- the servers an agent's session can call ---------- */
+.ss-name > svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  color: var(--muted-ink);
+}

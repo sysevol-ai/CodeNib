@@ -1,7 +1,8 @@
 import type { RepoView } from "@/lib/backend";
 import { useStore } from "@/lib/store";
 import { onTreeKey } from "@/lib/treeKeys";
-import { cn } from "@/lib/utils";
+import { toChanges } from "@/lib/taskFiles";
+import { FileRows } from "./ChangedFiles";
 import { CheckoutList } from "./Checkouts";
 import { PaneEdge } from "./PaneEdge";
 import { RepoFiles, type Trail } from "./RepoFiles";
@@ -33,8 +34,10 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
   const entry = repos.find((r) => r.path === repo);
   if (!entry) return null;
   // Beside a file opened from a task, what the task changed stays at hand.
-  const changed = data[repo]?.notes?.tasks?.find((t) => t.id === task)?.diff?.files ?? [];
-  const checkout = "checkout" in view ? view.checkout : undefined;
+  const diff = data[repo]?.notes?.tasks?.find((t) => t.id === task)?.diff;
+  const changed = diff?.files ?? [];
+  const others = new Set(diff?.pulled?.paths);
+  const own = changed.filter((f) => !others.has(f.path));
   const file = view.kind === "files" ? view.file : undefined;
   return (
     <>
@@ -44,30 +47,20 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
       aria-label="Docs and files"
       data-view={view.kind}
     >
-      {changed.length > 0 && (
+      {own.length > 0 && (
         <section className="tv-files">
           <h3>Changed</h3>
-          <ul>
-            {changed.map(({ path, added, deleted }) => (
-              <li key={path}>
-                <button
-                  type="button"
-                  className={cn("tv-file", file === path && "is-on")}
-                  onClick={() =>
-                    view.kind === "review"
-                      ? document.querySelector(`.rv-file[aria-label="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" })
-                      : go({ kind: "files", repo, page: "", file: path, checkout })
-                  }
-                  title={view.kind === "review" ? `Show ${path}` : `Open ${path}`}
-                >
-                  <span className="mono tv-path">{path}</span>
-                  <span className="tv-count">
-                    <span className="is-add">+{added}</span> <span className="is-del">−{deleted}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <FileRows
+            files={own}
+            shown={file}
+            onPick={(path) => {
+              if (view.kind === "review")
+                return document.querySelector(`.rv-file[aria-label="${CSS.escape(path)}"]`)?.scrollIntoView({ block: "start" });
+              // What changed in it, beside the conversation.
+              toChanges(task!, path);
+              go({ kind: "task", repo, task: task! });
+            }}
+          />
         </section>
       )}
       <section className="tv-files tv-tree">
