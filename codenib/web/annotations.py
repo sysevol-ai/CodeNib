@@ -67,7 +67,7 @@ from ..annotations.edits import (
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
 from ..annotations.model import HUMAN_KINDS
-from ..annotations.parking import park_idle, wake
+from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.reach import reach
 from ..annotations.runner import (
@@ -1103,7 +1103,7 @@ async def get_task_diff(
 
 
 def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
-    task = TaskStore(space.repo, space.state).get(task_id)
+    task = look(space.repo, task_id, space.state)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
         return []
     found = review(space.repo, task_id, space.state)["hunks"]
@@ -1131,7 +1131,7 @@ async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
 
 
 def _left_behind(space: Space, task_id: str) -> List[Dict[str, Any]]:
-    task = TaskStore(space.repo, space.state).get(task_id)
+    task = look(space.repo, task_id, space.state)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
         return []
     found = review(space.repo, task_id, space.state)["hunks"]
@@ -1180,7 +1180,7 @@ async def get_task_file(
 
     space = await _space(request, repo_id)
     try:
-        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+        task = await asyncio.to_thread(look, space.repo, task_id, space.state)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if not task.worktree or not Path(task.worktree).is_dir():
@@ -1251,7 +1251,7 @@ async def run_in_task(
             status_code=403, detail="Commands run only in the app on your machine"
         )
     try:
-        task = await asyncio.to_thread(TaskStore(space.repo, space.state).get, task_id)
+        task = await asyncio.to_thread(look, space.repo, task_id, space.state)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     if not task.worktree or not Path(task.worktree).is_dir():

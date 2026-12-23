@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from codenib.annotations import TaskStore, letters, runner, sharing
+from codenib.annotations import TaskStore, letters, parking, runner, sharing
 from codenib.annotations.agents import STOPPED
 from codenib.annotations.events import EVENTS_FILE, EventLog
 from codenib.web import annotations as routes
@@ -331,7 +331,7 @@ def test_another_kind_of_agent_takes_over_with_the_conversation(shop: Shop) -> N
     assert shop.turns(first)[2]["prompt"].count("merged into your worktree") == 3
 
 
-def _conflict(shop: Shop, settle: str) -> tuple:
+def _conflict(shop: Shop, settle: str, parked: bool = False) -> tuple:
     first = shop.start("Start. RUN: echo four >> list.txt")
     shop.rest(first)
     fork = shop.start("Mine. RUN: sed -i.b s/two/fork/ list.txt; rm *.b", parent=first)
@@ -346,19 +346,47 @@ def _conflict(shop: Shop, settle: str) -> tuple:
         f"if 'forked from, “' in prompt:\n    lines = [{settle!r}]\nif lines:",
     )
     script.write_text(source)
+    if parked:
+        assert parking.park(shop.repo, fork) and parking.park(shop.repo, first)
     shop.post(f"/tasks/{fork}/accept", {"mode": "parent"})
     shop.rest(fork, first)
     return first, fork
 
 
-def test_a_forks_agent_settles_a_conflict_and_it_is_merged(shop: Shop) -> None:
-    first, fork = _conflict(shop, "printf 'one\\nboth\\nthree\\nfour\\n' > list.txt")
+@pytest.mark.parametrize("parked", [False, True])
+def test_a_forks_agent_settles_a_conflict_and_it_is_merged(
+    shop: Shop, parked: bool
+) -> None:
+    settle = "printf 'one\\nboth\\nthree\\nfour\\n' > list.txt"
+    first, fork = _conflict(shop, settle, parked)
 
     assert shop.task(fork).status == "done" and shop.task(fork).joining == ""
     into = Path(shop.task(first).worktree)
     assert (into / "list.txt").read_text() == "one\nboth\nthree\nfour\n"
     assert _bash(into, "git status --porcelain") == ""
     assert not runner.task_worktree(shop.repo, fork).exists()
+
+
+def test_a_thread_that_was_put_away_is_shown_whole(shop: Shop) -> None:
+    (shop.repo / "README.md").write_text("# Shop\n\nSee [old](old.txt).\n")
+    (shop.repo / "old.txt").write_text("x\n")
+    _bash(shop.repo, "git add .; git -c user.name=t -c user.email=t@t commit -qm m")
+    first = shop.start("Do. RUN: rm old.txt")
+    shop.rest(first)
+
+    def shown() -> list:
+        of = f"/api/repos/{shop.name}/tasks/{first}"
+        asked = (f"{of}/docs", f"{of}/reach", f"{of}/file?path=list.txt")
+        return [shop.http.get(path).json() for path in asked]
+
+    before = shown()
+    assert before[0]["docs"]
+    assert parking.park(shop.repo, first)
+    assert shown() == before
+    # And who looks at it keeps it.
+    TaskStore(shop.repo).update(first, finished="2026-01-01T00:00:00Z", opened="")
+    shown()
+    assert parking.park_idle(shop.repo) == []
 
 
 def _both_went_on(parent: Shop, first: str, side: Shop, fork: str) -> None:

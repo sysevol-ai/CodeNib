@@ -556,6 +556,11 @@ def _same(a: Path, b: Path) -> bool:
     return os.path.realpath(a) == os.path.realpath(b)
 
 
+def in_worktrees_root(path: Path) -> bool:
+    root = Path(os.path.realpath(worktrees_root()))
+    return Path(os.path.realpath(path)).is_relative_to(root)
+
+
 def own_worktree(repo: Path, task: Task) -> Optional[Path]:
     """The task's worktree, only if the recorded folder is one made for it.
 
@@ -574,15 +579,19 @@ def own_worktree(repo: Path, task: Task) -> Optional[Path]:
         return path
     if any(_same(path, known) for known in _registered_worktrees(repo)):
         return path
+    if task.parked and in_worktrees_root(path):
+        # Git forgot it, and the project may have got another name since.
+        return path
     return None
 
 
 def _awake(repo: Path, task: Task, state: Optional[Path]) -> Task:
-    """The task with its worktree on disk again, if it was parked."""
+    """The task with its worktree on disk again, if it was parked. Call it
+    before taking ``tasks.lock``: it can take a while."""
 
     from . import parking
 
-    return parking.wake(repo, task.id, state) if task.parked else task
+    return parking.look(repo, task.id, state)
 
 
 def _branch_exists(repo: Path, branch: str) -> bool:
@@ -745,7 +754,7 @@ def route_change(
         if not task.session or task.pull_request or (task.diff or {}).get("accepted"):
             continue
         worktree = own_worktree(repo, task)
-        if worktree is None or not worktree.is_dir():
+        if worktree is None or not (task.parked or worktree.is_dir()):
             continue
         inputs = []
         for input_id in task.inputs:
@@ -2122,13 +2131,13 @@ def start_follow_up(
     if not text and not by_letter:
         raise AnnotationError("write a message for the agent")
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
+    _awake(repo, tasks.get(task_id), state)
     with tasks.lock:
         task = tasks.get(task_id)
         if task.kind != "change":
             raise AnnotationError("only a change task takes follow-up messages")
         if task.status in ("queued", "running"):
             raise AnnotationError("the agent is still working on this task")
-        task = _awake(repo, task, state)
         worktree = own_worktree(repo, task)
         if worktree is None and _reopens(store, task):
             task = _reopen(repo, store, tasks, task)
@@ -2763,7 +2772,7 @@ def _close_change(
         path = own_worktree(repo, task)
         if path is not None:
             _remove_worktree(repo, path)
-        changes["worktree"] = ""
+        changes.update(worktree="", parked="")
     else:
         # A hosted clone, or a task from before worktrees were kept.
         legacy = TaskStore(repo, state).run_dir(task.id) / "worktree"
@@ -3122,6 +3131,9 @@ def _take_commits(repo: Path, task_id: str, state: Optional[Path]) -> Task:
 
 def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
     tasks = TaskStore(repo, state)
+    task = tasks.get(task_id)
+    if task.parent and tasks.get(task.parent).status == "needs_review":
+        _awake(repo, tasks.get(task.parent), state)
     with tasks.lock:
         task = tasks.get(task_id)
         if not task.parent:
@@ -3131,8 +3143,6 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         into = own_worktree(repo, parent)
         if parent.status in ("queued", "running"):
             raise FinishConflict("The change it was forked from is still running")
-        if parent.status == "needs_review":
-            parent = _awake(repo, parent, state)
         if parent.status != "needs_review" or into is None or not into.is_dir():
             raise FinishConflict(
                 "The change it was forked from is finished or its worktree is "
@@ -3219,6 +3229,7 @@ def settle_with_parent(repo: Path, task_id: str) -> str:
         _merge_into_parent(repo, task_id, None)
         return ""
     except MergeConflict as exc:
+        task = _awake(repo, task, None)
         mine = own_worktree(repo, task)
         goes_on = task.session or task.away
         if mine is None or not mine.is_dir() or not goes_on or not exc.files:
@@ -3557,7 +3568,7 @@ def drop_worktree(
         path = own_worktree(repo, task)
         if path is not None:
             _remove_worktree(repo, path)
-        changes: Dict[str, Any] = {"worktree": ""}
+        changes: Dict[str, Any] = {"worktree": "", "parked": ""}
         if delete_branch:
             _drop_branch(repo, task.id, shared)
             changes["branch"] = ""

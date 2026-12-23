@@ -14,7 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import AnnotationError, AnnotationStore, TaskStore, parking
+from codenib.annotations import (
+    AnnotationError,
+    AnnotationStore,
+    TaskStore,
+    parking,
+    runner,
+)
 from codenib.annotations.agents import ClaudeCode, Codex
 from codenib.annotations.events import (
     EVENTS_FILE,
@@ -1180,6 +1186,110 @@ def test_a_folder_with_something_of_its_own_stays(
 
     assert not parking.park(git_repo, done.id)
     assert (Path(done.worktree) / name).read_text() == text
+
+
+def test_an_edit_git_was_told_to_overlook_stays(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    git(worktree, "update-index", "--skip-worktree", "README.md")
+    (worktree / "README.md").write_text("mine only\n")
+
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_worktree_the_person_locked_stays(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    git(git_repo, "worktree", "lock", done.worktree)
+
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_large_file_that_was_brought_along_is_not_read(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ignoring(git_repo)
+    (git_repo / "data.bin").write_bytes(b"0" * 100_000)
+    done, _ = _change(git_repo, claude)
+
+    def read(*args, **kwargs):
+        raise AssertionError("read a file that nobody wrote to")
+
+    monkeypatch.setattr(parking.filecmp, "cmp", read)
+    monkeypatch.setattr(parking.workspace, "_hash", read)
+    assert not parking._own_files(
+        Path(done.worktree), git_repo, TaskStore(git_repo).run_dir(done.id)
+    )
+
+
+@pytest.mark.parametrize("when", ["before", "while"])
+def test_a_project_that_was_renamed_wakes_its_threads(
+    git_repo: Path, claude, when: str
+) -> None:
+    """The folder of new worktrees is named after the origin, which a project
+    often gets later."""
+
+    done, _ = _change(git_repo, claude)
+    origin = ("remote", "add", "origin", "https://github.com/me/calc.git")
+    if when == "before":
+        git(git_repo, *origin)
+    assert parking.park(git_repo, done.id)
+    if when == "while":
+        git(git_repo, *origin)
+
+    woken = parking.wake(git_repo, done.id)
+    assert woken.worktree == done.worktree and not woken.parked
+    assert (Path(done.worktree) / "calc.py").is_file()
+
+
+def test_a_folder_that_was_half_made_is_made_whole(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else its next turn would commit that every missing file was deleted."""
+
+    done, _ = _change(git_repo, claude)
+    calc = Path(done.worktree) / "calc.py"
+    text = calc.read_text()
+    assert parking.park(git_repo, done.id)
+
+    def full(checkout, worktree, run_dir):
+        calc.unlink()
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(parking.workspace, "carry", full)
+        with pytest.raises(AnnotationError, match="No space left"):
+            parking.wake(git_repo, done.id)
+
+    assert TaskStore(git_repo).get(done.id).parked
+    assert not parking.wake(git_repo, done.id).parked
+    assert calc.read_text() == text
+
+
+def test_a_request_joins_a_change_that_is_put_away(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    assert parking.park(git_repo, done.id)
+    more = AnnotationStore(git_repo).create(
+        kind="change", text="This too.", on={"page": "math"}
+    )
+
+    joined = runner.route_change(git_repo, more.id)
+    assert joined is not None and joined.id == done.id
+
+
+def test_a_thread_somebody_uses_is_not_put_away(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    TaskStore(git_repo).update(done.id, finished="2026-01-01T00:00:00Z")
+    seen = []
+
+    def checks(worktree, *args, **kwargs):
+        seen.append((parking.park_idle(git_repo), Path(worktree).is_dir()))
+        return {"status": "passed"}
+
+    monkeypatch.setattr(runner, "run_checks", checks)
+    runner.check_again(git_repo, done.id)
+    assert seen == [([], True)]
 
 
 def test_a_running_thread_is_not_put_away(git_repo: Path, claude) -> None:

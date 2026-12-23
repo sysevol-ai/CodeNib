@@ -55,11 +55,13 @@ thread. Files are cloned instead (APFS, XFS, Btrfs), one copy until one changes.
 | Each thread idle for a week | 18.5 MB | 0.15 MB |
 
 ext4 has no clones, so only the last row helps there. A finished change gives
-its worktree back. One that waits for review keeps it while it is in use; after
-seven idle days the folder is put away and made again when the thread is opened
-or goes on (1.9 s for CodeNib itself). A folder with an edit, or an ignored file
-found nowhere else, stays. What was installed or built only there is not kept,
-and the agent is told.
+its worktree back. One that waits for review keeps it while it is in use; once
+nobody has opened the thread for seven days the folder is put away, and made
+again when it is opened or goes on (1.9 s for CodeNib itself). A folder with an
+edit, or an ignored file found nowhere else, stays, and so does one the person
+locked. What was installed or built only there is not kept, and the agent is
+told. A folder that was only half made, as when the disk was full, is made anew:
+the next turn would commit what is missing as deleted.
 
 ## Not done
 

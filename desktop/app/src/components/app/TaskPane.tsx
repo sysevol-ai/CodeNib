@@ -1382,7 +1382,8 @@ export function TaskView({
   // here, so its files open to edit from the first one it names.
   const parked = !!task?.parked && !!task.worktree;
   useEffect(() => {
-    // Put away while it was idle: opening it makes its folder again.
+    // Put away while it was idle: opening it makes its folder again. The
+    // service does so for whatever asks first; the list of checkouts is here.
     if (!parked || !base) return;
     void call<Task>(repo, "POST", `${base}/wake`)
       .then(async () => {
