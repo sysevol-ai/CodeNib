@@ -257,6 +257,12 @@ fn get(path: &str, token: Option<&str>) -> Result<Value, (u16, String)> {
             .into_json::<Value>()
             .map_err(|e| (0, e.to_string())),
         Err(ureq::Error::Status(code, response)) => {
+            if let Some(url) = response.header("X-GitHub-SSO").and_then(sso_url) {
+                return Err((
+                    code,
+                    format!("This organization uses single sign-on. Authorize your GitHub sign-in for it at {url}"),
+                ));
+            }
             let text = response.into_string().unwrap_or_default();
             let detail = serde_json::from_str::<Value>(&text)
                 .ok()
@@ -266,6 +272,16 @@ fn get(path: &str, token: Option<&str>) -> Result<Value, (u16, String)> {
         }
         Err(error) => Err((0, format!("GitHub did not answer: {error}"))),
     }
+}
+
+/// Where to let a sign-in into an organization that requires single sign-on,
+/// from GitHub's `X-GitHub-SSO: required; url=...` header.
+fn sso_url(header: &str) -> Option<&str> {
+    header
+        .strip_prefix("required;")?
+        .trim()
+        .strip_prefix("url=")
+        .filter(|url| url.starts_with("https://github.com/"))
 }
 
 /// Who the token belongs to.
@@ -356,6 +372,7 @@ pub fn lookup(slug: &str, token: Option<&str>) -> Result<Repository, String> {
         403 if detail.contains("rate limit") => {
             "GitHub's limit for signed-out requests was reached; sign in to GitHub".to_owned()
         }
+        403 if detail.contains("single sign-on") => detail,
         0 => detail,
         _ => format!("GitHub answered {code}: {detail}"),
     })?;
@@ -647,6 +664,15 @@ mod tests {
         ] {
             assert_eq!(parse_slug(input), None, "{input}");
         }
+    }
+
+    #[test]
+    fn finds_where_an_organization_lets_a_sign_in_through() {
+        let url = "https://github.com/orgs/acme/sso?authorization_request=abc";
+        assert_eq!(sso_url(&format!("required; url={url}")), Some(url));
+        // Some results left out, or an address that is not GitHub's.
+        assert_eq!(sso_url("partial-results; organizations=1,2"), None);
+        assert_eq!(sso_url("required; url=https://example.com/sso"), None);
     }
 
     #[test]

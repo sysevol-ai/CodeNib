@@ -125,6 +125,10 @@ jobs:
       # packages' code, and Tauri would try to notarize even with empty values.
       - name: Build the app and disk image
         working-directory: desktop
+        env:
+          # The OAuth app behind "Sign in with GitHub". Its ID is public;
+          # without one the app offers a token instead.
+          CODENIB_GITHUB_CLIENT_ID: ${{ vars.CODENIB_GITHUB_CLIENT_ID }}
         run: |
           npm ci
           npm --prefix app ci

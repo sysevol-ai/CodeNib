@@ -115,6 +115,8 @@ function GitHubSide({
     };
   }, [input, looksLikeRepo, setPicked]);
 
+  // An organization with single sign-on says where to let the sign-in through.
+  const sso = /https:\/\/github\.com\/orgs\/\S+\/sso\S*/.exec(lookError)?.[0];
   const needle = input.trim().toLowerCase();
   const shown = useMemo(
     () => (mine ?? []).filter((r) => !needle || r.full_name.toLowerCase().includes(needle)).slice(0, 8),
@@ -140,7 +142,12 @@ function GitHubSide({
       </div>
       {lookError && (
         <p className="add-warn" role="alert">
-          {lookError}
+          {sso ? lookError.replace(` at ${sso}`, ".") : lookError}{" "}
+          {sso && (
+            <button type="button" className="sb-link" onClick={() => void backend.openExternal(sso)}>
+              Authorize on github.com
+            </button>
+          )}
         </p>
       )}
       {picked && (
