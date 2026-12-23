@@ -1785,6 +1785,10 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
         if _repo_docs_enabled():
             docs = await _run_pinned_thread(_doc_list, repo_id, bundle)
             tree["docs"] = [doc.to_json() for doc in docs]
+            # Placing reads every document against the code, which takes a large
+            # repository tens of seconds: "cached only" is what shows at once.
+            if cached_only:
+                return tree
             try:
                 placement = await _run_pinned_thread(
                     _doc_placement, repo_id, bundle, docs, pages

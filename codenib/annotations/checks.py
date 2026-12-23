@@ -42,7 +42,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import own_env
 from .agent_tests import passing_run, plain
-from .person_env import SYSTEM, chosen_python, person_path
+from .person_env import SYSTEM, chosen_python, own_environ, person_path
 
 log = logging.getLogger(__name__)
 
@@ -576,7 +576,7 @@ def run_checks(
             scope = f" ({len(near)} of {every} test files, near the change)"
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    env = {**os.environ, **extra}
+    env = {**own_environ(), **extra}
     try:
         done = subprocess.run(
             argv,

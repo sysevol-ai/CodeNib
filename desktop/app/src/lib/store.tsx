@@ -480,13 +480,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           patchData(path, { info, tree: cached, treePartial: true, treeAt: Date.now(), error: undefined });
         }
         const early = cached && (cached.pages.length || cached.docs?.length) ? cached : shown;
+        // Its tasks come at once too; placing its documents can take a while.
+        const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
+        void askNotes.then((notes) => {
+          if (notes && !dataRef.current[path]?.notes) patchData(path, { info, notes });
+        });
         const [listed, notes, map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`).then(
             (full) => ({ full, partial: false }),
             // Still preparing: show what is cached, or keep it opening.
             (error: unknown) => (early ? { full: early, partial: true } : { error }),
           ),
-          backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
+          askNotes,
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
             .catch(() => ({ available: false, areas: [] })),

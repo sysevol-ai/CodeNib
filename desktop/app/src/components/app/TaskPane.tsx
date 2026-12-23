@@ -1534,6 +1534,9 @@ export function TaskView({
           box.current?.focus();
           return;
         }
+        // A menu opened from this page bubbles its keys here though it is drawn
+        // elsewhere: the Esc that closes it is not one that stops the agent.
+        if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && shown) {
           e.preventDefault();

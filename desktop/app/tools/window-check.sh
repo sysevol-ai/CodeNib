@@ -559,6 +559,10 @@ print(json.dumps([
     {"name": "14t8n-asks", "type": "Please add EASTER too", "press": "Enter", "wait": ".tp-ask", "timeout": 60000, "settle": 500,
      "expect": "/wants to change pricing.py/.test(document.querySelector('.tp-ask').textContent) && !!document.querySelector('.tp-ask .diff-row.is-add')"
                " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"},
+    # The Esc that closes a menu does not also stop the agent.
+    {"name": "14t8n1-menu", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
+    {"name": "14t8n2-esc", "press": "Escape", "settle": 1500,
+     "expect": "!document.querySelector('.mp-menu') && !!document.querySelector('.tp-ask')"},
     {"name": "14t8o-allowed", "click": ".tp-ask button >> text=Allow", "wait": "text=Added EASTER", "timeout": 60000, "settle": 1500,
      "expect": "!document.querySelector('.tp-ask')"},
     {"name": "14t8p-modes", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},

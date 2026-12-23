@@ -38,6 +38,26 @@ NETWORK_VARS = (
 )
 
 
+#: What the service is started with, for itself. A project that reads the same
+#: names, CodeNib's own checkout for one, would test itself against them.
+SERVICE_VARS = (
+    "CODENIB_API_BASE",
+    "CODENIB_LOCAL_SESSION_TOKEN",
+    "CODENIB_LOCAL_WIKI",
+    "CODENIB_EMBEDDING_API_KEY",
+)
+
+
+def own_environ() -> Dict[str, str]:
+    """This process's environment without what is only the service's."""
+
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in SERVICE_VARS and not name.startswith("CODENIB_DEMO_")
+    }
+
+
 def bundled_bin() -> Optional[Path]:
     """The bin folder of the Python inside CodeNib.app, when this runs there.
 
@@ -249,7 +269,7 @@ def _claude_network() -> Dict[str, str]:
 def person_env(cwd: Optional[Path] = None) -> Dict[str, str]:
     """This process's environment as the person's terminal in ``cwd`` has it."""
 
-    env = dict(os.environ)
+    env = own_environ()
     if bundled_bin():
         env["PATH"] = person_path()
         # Set by the app for its own runtime; the person's Python may well
