@@ -513,6 +513,11 @@ print(json.dumps([
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
+    # A wait without a step says how long it has been, a minute on.
+    {"name": "14t6b-quiet", "timeout": 20000, "settle": 100,
+     "wait": "css=.tp-thinking", "expect": "(() => { const real = Date.now; Date.now = () => real() + 60000;"
+             " return new Promise((ok) => setTimeout(() => { Date.now = real;"
+             " ok(/no new step for 1:\\d\\d/.test(document.querySelector('.tp-thinking')?.textContent ?? '')); }, 1300)); })()"},
     # Its words show as they are written, before the answer is whole.
     {"name": "14t6a-saying", "wait": ".tp-say.is-saying", "timeout": 60000, "settle": 700,
      "expect": "((t) => t.length > 10 && !t.includes('Also heard'))(document.querySelector('.is-saying').textContent)"

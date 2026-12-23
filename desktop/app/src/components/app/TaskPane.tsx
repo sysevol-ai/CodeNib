@@ -920,10 +920,33 @@ export function StepList({
         </li>
       )}
       {running && started && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
-        <li className="tp-thinking">Working</li>
+        <li className="tp-thinking">
+          Working
+          <Quiet since={events[events.length - 1].at} />
+        </li>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
+  );
+}
+
+/** Seconds without a step after which the wait is counted. */
+const QUIET_AFTER = 20;
+
+/** How long the agent has said nothing: thinking can take minutes, and a still
+ *  line reads as a stuck one. */
+function Quiet({ since }: { since?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const s = since ? Math.floor((now - Date.parse(since)) / 1000) : 0;
+  if (!(s >= QUIET_AFTER)) return null;
+  return (
+    <span className="tp-quiet-for">
+      no new step for <Elapsed since={since} />
+    </span>
   );
 }
 

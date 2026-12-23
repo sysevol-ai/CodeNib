@@ -2137,3 +2137,7 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: 0 0 auto;
   max-width: 100%;
 }
+
+.tp-quiet-for {
+  opacity: 0.75;
+}
