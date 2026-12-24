@@ -12,6 +12,7 @@ import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings } from "./ModelPick";
 import { bring, siblings } from "@/lib/machines";
+import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
 import { usePastedPictures } from "./Pictures";
@@ -169,8 +170,10 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             made.push(await forkTo(id));
             continue;
           }
+          // First what is with the words: a thread is not brought for a message that cannot go.
+          const said = await sendAlong(call, data, here, there, text);
           const task = await bring(data, here, parent, there, { agent: id });
-          await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(text, commands) });
+          await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(said, commands) });
           made.push(task);
         }
         await refreshNotes(there);

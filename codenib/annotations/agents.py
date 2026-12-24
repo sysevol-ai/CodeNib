@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
+from ..paths import repo_state_dir
 from . import pictures
 from .codex_live import PIECES, CodexTalk, exec_record
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
@@ -964,6 +965,9 @@ class ClaudeCode(_ProcessAgent):
         self.project = False
         #: Its ``CLAUDE.md``, for a repository they have not trusted there.
         self.notes = ""
+        #: Folders outside its worktree it may read without asking: what the
+        #: person added to their messages.
+        self.given: Tuple[Path, ...] = ()
 
     def _tools(self, edit: bool) -> str:
         if edit:
@@ -1023,6 +1027,9 @@ class ClaudeCode(_ProcessAgent):
                 argv += ["--settings", settings]
         elif self.trusted:
             argv += ["--permission-mode", "default", *_READ_HISTORY]
+        for folder in self.given:
+            # A rule and not --add-dir, which would let it change them too.
+            argv += ["--allowedTools", f"Read(/{folder}/**)"]
         if self.model:
             argv += ["--model", self.model]
         if self.effort:
@@ -1069,12 +1076,21 @@ def _project_notes(folder: Path) -> str:
     return "\n\n".join(parts)
 
 
-def work_for(agent: Any, checkout: Path) -> None:
+def work_for(agent: Any, checkout: Path, repo: Optional[Path] = None) -> None:
     """Let an agent run as it does in the terminal of the person whose
-    ``checkout`` this is. Never for a hosted Wiki's tasks."""
+    ``checkout`` this is. Never for a hosted Wiki's tasks. ``repo`` is the
+    repository its messages are kept with, where ``checkout`` is another
+    worktree of it."""
 
     if isinstance(agent, ClaudeCode):
         agent.trusted = True
+        kept = repo_state_dir(repo or checkout)
+        # It asks for a path as written and for where its links lead.
+        agent.given = tuple(
+            at / name
+            for at in dict.fromkeys((kept, Path(os.path.realpath(kept))))
+            for name in (pictures.FILES, pictures.FOLDER)
+        )
         agent.project = trusted_folder(checkout)
         agent.notes = "" if agent.project else _project_notes(checkout)
 

@@ -383,7 +383,7 @@ app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 app.include_router(doc_updates.router)
 
-app.add_middleware(RequestBodyLimitMiddleware, limit_for=wiki_annotations.parcel_limit)
+app.add_middleware(RequestBodyLimitMiddleware, limit_for=wiki_annotations.request_limit)
 
 
 class _ConfiguredCORS(CORSMiddleware):

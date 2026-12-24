@@ -830,3 +830,26 @@ def test_a_pasted_picture_is_kept_and_read_back(client: TestClient) -> None:
     task = "0" * 26
     gone = client.get(f"/api/repos/calc/pictures/{name}", params={"task": task})
     assert gone.status_code == 404
+
+
+def test_a_file_of_a_message_may_be_as_large_as_it_says(client: TestClient) -> None:
+    """A request held 8 MB, so one of 7 MB was refused where 20 were named."""
+
+    from codenib.annotations import pictures
+
+    whole = b"\x07" * pictures.MAX_FILE
+    data = base64.b64encode(whole).decode()
+    path = "/api/repos/calc/attachments"
+    kept = client.post(path, json={"name": "log.bin", "data": data})
+    assert kept.status_code == 200, kept.text
+    at = Path(kept.json()["path"])
+    assert at.name == "log.bin" and at.read_bytes() == whole
+    # It goes along to another machine as it is, and nothing else does.
+    key = at.parent.name
+    assert client.get(f"{path}/{key}").json()["data"] == data
+    for gone in ("0" * 16, "%2e%2e", "0"):
+        assert client.get(f"{path}/{gone}").status_code == 404
+    # Only the person's own app may send that much.
+    other = {routes.HEADER: "someone else"}
+    big = client.post(path, json={"name": "x", "data": data}, headers=other)
+    assert big.status_code == 413

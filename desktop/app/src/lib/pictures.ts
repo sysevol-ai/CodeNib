@@ -17,6 +17,25 @@ export function splitPictures(text: string): { words: string; paths: string[] } 
 export const joinPictures = (words: string, paths: string[]): string =>
   words + paths.map((p) => (isPicture(p) ? `\n\n![picture](${p})` : `\n\n[${p.split("/").pop()}](${p})`)).join("");
 
+/** A message for another machine: what is with it is kept there too, and it
+ *  names it where it is there. */
+export async function sendAlong(call: Call, data: Record<string, RepoData | undefined>, from: string, to: string, text: string): Promise<string> {
+  const { words, paths } = splitPictures(text);
+  const kept: string[] = [];
+  for (const p of paths) {
+    const picture = isPicture(p);
+    const [key, name] = p.split("/").slice(-2);
+    const kind = picture ? "/pictures" : "/attachments";
+    const its = repoPath(data[from], `${kind}/${picture ? name : key}`);
+    const there = repoPath(data[to], kind);
+    if (!its || !there) throw new Error("The project is not open on that machine yet");
+    const found = await call<{ data: string }>(from, "GET", its);
+    const body = picture ? { data: found.data } : { name, data: found.data };
+    kept.push((await call<{ path: string }>(to, "POST", there, body)).path);
+  }
+  return joinPictures(words, kept);
+}
+
 /** The words of a message, for a title or a line. */
 export const wordsOnly = (text: string): string => splitPictures(text).words.trim();
 

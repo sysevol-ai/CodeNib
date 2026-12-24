@@ -1697,7 +1697,7 @@ def run_task(
         theirs = place.folder or repo
         left: List[str] = []
         if not shared:
-            work_for(agent, theirs)
+            work_for(agent, theirs, repo)
         if edit:
             base = (
                 _fork_base(repo, task)
@@ -2379,7 +2379,7 @@ def follow_up(
         if not _SHA.match(base):
             raise AnnotationError("this task does not record the commit it started on")
         theirs = _checkout_of(repo, task, state)
-        work_for(agent, theirs)
+        work_for(agent, theirs, repo)
         # The files as this turn finds them, so its own change can be shown
         # apart from the turns before it.
         own = _resume(repo, tasks, task, worktree, run_dir)
@@ -2450,7 +2450,7 @@ def follow_up(
                 task.id, approved=True, progress=f"{label} is carrying out the plan"
             )
             agent = worker(task)
-            work_for(agent, theirs)
+            work_for(agent, theirs, repo)
             run = turn(
                 agent,
                 follow_up_prompt(text, go=True, plain=bare) + more + hint,

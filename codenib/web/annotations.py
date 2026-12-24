@@ -237,17 +237,25 @@ async def _local_space(request: Request, repo_id: str) -> Space:
     return space
 
 
-def parcel_limit(scope: Any) -> Optional[int]:
-    """A thread from another machine brings its commits along, which is more
-    than a request may hold otherwise; only the person's own app sends one."""
+def request_limit(scope: Any) -> Optional[int]:
+    """What brings more than a request may hold otherwise: a thread from
+    another machine, with its commits, and a file for a message. Only the
+    person's own app sends them."""
 
-    if scope.get("method") != "POST" or not scope["path"].endswith("/arrivals"):
+    path = scope["path"]
+    if scope.get("method") != "POST":
+        return None
+    if path.endswith("/arrivals"):
+        most = travel.MAX_BUNDLE
+    elif path.endswith("/attachments"):
+        most = pictures.MAX_FILE
+    else:
         return None
     token = os.environ.get(TOKEN_ENV, "").strip().encode()
     supplied = dict(scope.get("headers", ())).get(HEADER.encode(), b"")
     if not token or not hmac.compare_digest(supplied, token):
         return None
-    return travel.MAX_BUNDLE * 4 // 3 + 8 * 1024 * 1024
+    return most * 4 // 3 + 8 * 1024 * 1024
 
 
 def _authorize(request: Request) -> None:
@@ -1328,6 +1336,18 @@ async def keep_file(repo_id: str, body: FileIn, request: Request) -> dict:
     if path is None:
         raise HTTPException(status_code=400, detail="Only files up to 20 MB")
     return {"path": str(path)}
+
+
+@router.get("/api/repos/{repo_id}/attachments/{key}")
+async def get_file(repo_id: str, key: str, request: Request) -> dict:
+    """A file kept for a message, to send along to another machine."""
+
+    space = await _local_space(request, repo_id)
+    folder = repo_state_dir(space.repo) / pictures.FILES
+    data = await asyncio.to_thread(pictures.read_file, folder, key)
+    if data is None:
+        raise HTTPException(status_code=404, detail="That file is gone")
+    return {"data": data}
 
 
 @router.get("/api/repos/{repo_id}/pictures/{name}")

@@ -287,6 +287,39 @@ def test_repository_settings_count_only_where_the_person_trusts_it(
     )
 
 
+def test_what_the_person_added_can_be_read_in_every_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asking, planning or with edits accepted, Claude Code denies what lies
+    outside its worktree: a file in a message was named and could not be read."""
+
+    from codenib.paths import repo_state_dir
+
+    real = tmp_path / "real home"
+    real.mkdir()
+    (tmp_path / "home").symlink_to(real)
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
+    repo, worktree = tmp_path / "repo", tmp_path / "elsewhere"
+    agent = ClaudeCode("claude")
+    for folder in (repo, worktree):
+        folder.mkdir()
+        # A thread made from another worktree has the repository's files too.
+        work_for(agent, folder, repo)
+        for edit in (True, False):
+            argv = agent._argv(system="s", schema=None, edit=edit)
+            rules = [argv[i + 1] for i, a in enumerate(argv) if a == "--allowedTools"]
+            kept = repo_state_dir(repo)
+            for at in (kept, kept.resolve()):  # Claude Code asks for both
+                assert f"Read(/{at}/files/**)" in rules
+                assert f"Read(/{at}/pictures/**)" in rules
+            assert "--add-dir" not in argv  # which would let it write there
+    assert not any("/files/" in a for a in _hosted(repo))
+
+
+def _hosted(repo: Path) -> list:
+    return ClaudeCode("claude")._argv(system="s", schema=None, edit=False)
+
+
 def test_edits_a_task_was_given_are_not_its_work(home: Path) -> None:
     """Two tasks from one checkout with edits: agents are told of each other's
     changes, and the edits both were given are neither's."""

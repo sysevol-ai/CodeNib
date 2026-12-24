@@ -96,6 +96,20 @@ def save_file(folder: Path, name: str, encoded: str) -> Optional[Path]:
     return path
 
 
+def read_file(folder: Path, key: str) -> Optional[str]:
+    """A file kept in ``folder``, as base64. Its key says what is in it, so
+    two names under one key are the same file."""
+
+    if not re.fullmatch(r"[0-9a-f]{16}", key):
+        return None
+    try:
+        for path in (folder / key).iterdir():
+            return base64.b64encode(path.read_bytes()).decode("ascii")
+    except OSError:
+        pass
+    return None
+
+
 def read(folder: Path, name: str) -> Optional[Dict[str, str]]:
     """``{"type", "data"}`` of a picture kept in ``folder``."""
 

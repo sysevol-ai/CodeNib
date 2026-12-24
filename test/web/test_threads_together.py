@@ -602,7 +602,7 @@ def test_much_work_goes_along_too(shop: Shop, box: Shop) -> None:
     from codenib.web import annotations
 
     asks = {"method": "POST", "path": "/api/repos/box/arrivals", "headers": []}
-    assert annotations.parcel_limit(asks) is None
+    assert annotations.request_limit(asks) is None
 
 
 def test_a_parcel_without_its_commits_makes_nothing(shop: Shop, box: Shop) -> None:
