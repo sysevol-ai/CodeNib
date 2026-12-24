@@ -44,6 +44,8 @@ SEND = Path(".codenib") / "send"
 MAX_LETTER = 12_000
 MAX_HOPS = 8
 MAX_SEEN = 100
+#: How the answer begins for a message that only the person can let through.
+HELD = "waits for you"
 #: Threads named to an agent, its own family first.
 MAX_NAMED = 10
 OPEN = ("queued", "running", "needs_review")
@@ -132,6 +134,7 @@ def _read(tasks: TaskStore, task_id: str) -> Dict[str, Any]:
         "hops": int(data.get("hops") or 0),
         "waiting": data.get("waiting") or [],
         "seen": data.get("seen") or [],
+        "told": str(data.get("told") or ""),
     }
 
 
@@ -376,7 +379,7 @@ def post(repo: Path, sender_id: str, name: str, text: str) -> Dict[str, Any]:
         hops=_read(tasks, sender.id)["hops"] + 1,
     )
     said = deliver(repo, to.id, letter)
-    if said:
+    if said and not (said.startswith(HELD) and _is_told(repo, to.id, letter.id)):
         event["output"] = said
     return event
 
@@ -399,7 +402,10 @@ def arrived(repo: Path, data: Dict[str, Any]) -> str:
         text=str(data.get("text") or "")[:MAX_LETTER],
         hops=max(1, int(data.get("hops") or 1)),
     )
-    return deliver(repo, to.id, letter)
+    said = deliver(repo, to.id, letter)
+    if said.startswith(HELD):
+        _tell_held(repo, to.id, said)  # nobody reads the answer over there
+    return said
 
 
 def tell(repo: Path, task_id: str, about: Task, text: str) -> None:
@@ -426,14 +432,36 @@ def turn_over(repo: Path, task_id: str) -> None:
     """Hand over what came as a turn ended. The sender's log could not say
     that a message is held for the person, so this thread's does."""
 
+    why = hand_over(repo, task_id)
+    if why.startswith(HELD):
+        _tell_held(repo, task_id, why)
+
+
+def _is_told(repo: Path, task_id: str, letter_id: str) -> bool:
+    """Whether a log says already that this message is held; from now on one
+    does. A message can be sent just as its reader's turn ends, and then both
+    of them find it held."""
+
+    tasks = TaskStore(repo)
+    with tasks.lock:
+        data = _read(tasks, task_id)
+        if data["told"] == letter_id:
+            return True
+        data["told"] = letter_id
+        _write(tasks, task_id, data)
+        return False
+
+
+def _tell_held(repo: Path, task_id: str, why: str) -> None:
+    """Say in a thread's own log that the last message to it is held."""
+
     from .events import EVENTS_FILE, EventLog
 
-    why = hand_over(repo, task_id)
-    if not why.startswith("waits for you"):
+    held = [each for each in waiting(repo, task_id) if each.wakes]
+    if not held or _is_told(repo, task_id, held[-1].id):
         return
-    log_ = EventLog(TaskStore(repo).run_dir(task_id) / EVENTS_FILE)
-    last = [each for each in waiting(repo, task_id) if each.wakes][-1]
-    log_.append(
+    last = held[-1]
+    EventLog(TaskStore(repo).run_dir(task_id) / EVENTS_FILE).append(
         "letter", text=last.text, thread=last.sender, name=last.title, output=why
     )
 
@@ -489,7 +517,7 @@ def hand_over(repo: Path, task_id: str) -> str:
         return ""  # its crew carries it on
     if min(hops) > MAX_HOPS:
         return (
-            f"waits for you: the two threads wrote to each other {MAX_HOPS} times "
+            f"{HELD}: the two threads wrote to each other {MAX_HOPS} times "
             "without a word from you"
         )
     if _wake is None or not _wake(repo, task_id):

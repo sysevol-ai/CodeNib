@@ -143,6 +143,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Where threads have written to each other so often that the last message waits
+  for you, one of the two conversations says so. It could stand in both, and for a
+  message from another machine it stood in neither.
 - A message sent to a task from a second window, just after the first window had
   set it going, no longer starts a second agent in the same worktree. The message
   was refused, but CodeNib then took the task for one that a restart had cut off,

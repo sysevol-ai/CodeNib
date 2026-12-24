@@ -15,6 +15,7 @@ import sys
 import textwrap
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -254,6 +255,51 @@ def test_two_threads_do_not_write_to_each_other_for_ever(shop: Shop) -> None:
         e["output"] for t in (a, b) for e in shop.events(t, "sent") if e.get("output")
     ]
     assert len(held) == 1 and "waits for you" in held[0]
+
+
+@pytest.mark.parametrize("reader_first", [True, False])
+def test_a_held_message_is_told_of_once(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, reader_first: bool
+) -> None:
+    """It can be sent just as its reader's turn ends: both find it held."""
+
+    a = shop.start("Add a. RUN: echo a >> list.txt")
+    b = shop.start("Add b. RUN: echo b >> list.txt")
+    shop.rest(a, b)
+    letters._write(TaskStore(shop.repo), a, {"hops": letters.MAX_HOPS, "waiting": []})
+    if reader_first:
+        deliver = letters.deliver
+
+        def as_its_turn_ends(repo: Path, task: str, letter: letters.Letter) -> str:
+            said = deliver(repo, task, letter)
+            letters.turn_over(repo, task)
+            return said
+
+        monkeypatch.setattr(letters, "deliver", as_its_turn_ends)
+    sent = letters.post(shop.repo, a, letters.short(b), "Hi")
+    letters.turn_over(shop.repo, b)
+
+    told = [e["output"] for e in [sent, *shop.events(b, "letter")] if e.get("output")]
+    assert len(told) == 1 and told[0].startswith(letters.HELD)
+    assert ("output" in sent) is not reader_first
+
+
+def test_a_message_held_from_another_machine_is_told_of_here(shop: Shop) -> None:
+    task = shop.start("Add a. RUN: echo a >> list.txt")
+    shop.rest(task)
+    letter = {
+        "id": str(uuid.uuid4()),
+        "to": task,
+        "sender": "box--abcdef",
+        "title": "“Theirs” on box",
+        "text": "Hi",
+        "hops": letters.MAX_HOPS + 1,
+    }
+    for _ in range(2):  # brought twice, as after a lost connection
+        assert shop.post("/letters", letter)["held"].startswith(letters.HELD)
+
+    (told,) = shop.events(task, "letter")
+    assert told["text"] == "Hi" and told["output"].startswith(letters.HELD)
 
 
 @pytest.mark.parametrize("to_the_one_that_waits", [True, False])
