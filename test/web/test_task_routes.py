@@ -529,6 +529,28 @@ def test_a_change_cut_off_by_a_restart_resumes_its_session_once(
     assert final["status"] == "failed" and "interrupted" in final["error"]
 
 
+def test_a_message_refused_while_the_agent_works_starts_no_second_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done = _run(client)
+    url = f"/api/repos/calc/tasks/{done['id']}"
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "2")
+    first = client.post(f"{url}/messages", json={"text": "Name it."})
+    assert first.status_code == 200, first.text
+
+    # From a second window, which does not know yet that it works again.
+    second = client.post(f"{url}/messages", json={"text": "Test it."})
+    assert second.status_code == 409 and "still working" in second.text
+    client.get("/api/repos/calc/annotations")  # looks for what a restart cut off
+
+    again = _wait(client, done["id"])
+    assert again["status"] == "needs_review", again["error"]
+    events = client.get(f"{url}/events").json()["events"]
+    said = [e.get("text") for e in events if e["kind"] == "you"]
+    assert said[-1] == "Name it." and routes.RESUME_MESSAGE not in said
+    assert (Path(again["worktree"]) / "calc.py").read_text().count("# ") == 1
+
+
 def test_a_running_change_can_be_stopped(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

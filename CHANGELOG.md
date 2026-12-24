@@ -143,6 +143,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A message sent to a task from a second window, just after the first window had
+  set it going, no longer starts a second agent in the same worktree. The message
+  was refused, but CodeNib then took the task for one that a restart had cut off,
+  and the two agents ran over each other until the task failed.
 - A project reached through a linked folder, such as `~/code` that is a link to
   another disk, opens in the Mac app, on this Mac or a host. CodeNib refused to
   index behind the link and stopped, saying that the repository had changed.

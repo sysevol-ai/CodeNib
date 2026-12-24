@@ -726,6 +726,23 @@ def _launch(space: Space, task_id: str, agent: Any) -> bool:
     return True
 
 
+def _not_started(repo: Path, task_id: str, state: Optional[Path] = None) -> None:
+    """Take back the mark of a run that was refused.
+
+    Not where the task runs all the same, which may be why it was refused:
+    that run ends by dropping the mark. Without it, ``_recover`` would take the
+    task for one a restart cut off, and start a second agent in its worktree.
+    """
+
+    try:
+        if TaskStore(repo, state).get(task_id).status in ("queued", "running"):
+            return
+    except AnnotationError:
+        pass
+    with _running_lock:
+        _running.discard(task_id)
+
+
 #: The person's own repositories by path, for a thread that a message wakes.
 _spaces: Dict[str, Space] = {}
 
@@ -746,8 +763,7 @@ def _carry_on(repo: Path, task_id: str) -> bool:
         try:
             start_follow_up(repo, task_id, "", by_letter=True)
         except AnnotationError:
-            with _running_lock:
-                _running.discard(task_id)
+            _not_started(repo, task_id)
             raise
     except AnnotationError:
         log.info("a message cannot carry on task %s", task_id, exc_info=True)
@@ -774,8 +790,7 @@ def _join(space: Space, task_id: str) -> Task:
     try:
         task = start_follow_up(repo, task_id, words)
     except AnnotationError:
-        with _running_lock:
-            _running.discard(task_id)
+        _not_started(repo, task_id)
         raise
     _start(space, task_id, agent, message=words)
     return task
@@ -1031,8 +1046,7 @@ def _route(space: Space, body: TaskIn) -> Optional[dict]:
     except AnnotationError:
         # It could not continue after all: the request gets a task of its own.
         detach_change(space.repo, target.id, body.annotations[0], state=space.state)
-        with _running_lock:
-            _running.discard(target.id)
+        _not_started(space.repo, target.id, space.state)
         return None
     _start(space, task.id, agent, message=message)
     return {**task.to_json(), "routed": True}
@@ -1710,8 +1724,7 @@ async def send_task_message(
                 space.repo, task_id, body.text, state=space.state, go=body.go
             )
         except AnnotationError as exc:
-            with _running_lock:
-                _running.discard(task_id)
+            _not_started(space.repo, task_id, space.state)
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         _start(space, task.id, agent, message=body.text)
         return task.to_json()
