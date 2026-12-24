@@ -387,6 +387,8 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 
 - One line opens a project from this Mac, GitHub or another machine; what is
   chosen opens at once. It is the first page too, not a page with a button.
+  Return opens a pasted address before GitHub has answered; a path may start
+  with `~/`.
 - Nothing about indexes is asked. A first open no longer waits for search: our
   own repository (2,000 files) opened in 47 s and now in 12 s; search follows,
   then the symbol graph, both in the background.

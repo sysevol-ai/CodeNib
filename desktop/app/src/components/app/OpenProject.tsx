@@ -58,7 +58,6 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   const [mine, setMine] = useState<GitHubRepository[] | null>(() => keptList(github?.login));
   const [listError, setListError] = useState("");
   const [found, setFound] = useState<GitHubLookup | null>(null);
-  const [looking, setLooking] = useState(false);
   const [lookError, setLookError] = useState("");
   const here = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState("");
@@ -98,21 +97,19 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   }, []);
 
   const typed = input.trim();
-  const folder = typed.startsWith("/") ? typed.replace(/(.)\/+$/, "$1") : "";
+  const folder = /^~?\//.test(typed) ? typed.replace(/(.)\/+$/, "$1") : "";
   const address = !folder && ADDRESS.test(typed);
   // A pasted address or owner/repo is looked up as the person types.
   useEffect(() => {
     setLookError("");
     setFound(null);
-    setLooking(address);
     if (!address) return;
     let live = true;
     const timer = window.setTimeout(() => {
       backend
         .githubLookup(typed)
         .then((it) => live && setFound(it))
-        .catch((error) => live && setLookError(message(error)))
-        .finally(() => live && setLooking(false));
+        .catch((error) => live && setLookError(message(error)));
     }, 350);
     return () => {
       live = false;
@@ -133,11 +130,13 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   // An organization with single sign-on says where to let the sign-in through.
   const sso = /https:\/\/github\.com\/orgs\/\S+\/sso\S*/.exec(lookError)?.[0];
 
+  // An address is what Return opens from the moment it is typed: before GitHub
+  // has answered it was the Finder's panel, or a longer name that starts alike.
   const first = folder
     ? "path"
     : known.length
       ? `repo ${known[0].path}`
-      : found
+      : address && !lookError
         ? "found"
         : theirs.length
           ? `gh ${theirs[0].full_name}`
@@ -215,19 +214,14 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
                   <span className="op-name">Open {home(folder)}</span>
                 </CommandItem>
               )}
-              {found && (
-                <CommandItem value="found" onSelect={() => clone(found.repository.full_name)}>
-                  {found.repository.private ? <Lock aria-label="Private" /> : <Github />}
-                  <span className="op-name">{found.repository.full_name}</span>
+              {address && !lookError && (
+                <CommandItem value="found" onSelect={() => clone(found?.repository.full_name ?? typed)}>
+                  {!found ? <LoaderCircle className="status-spin" /> : found.repository.private ? <Lock aria-label="Private" /> : <Github />}
+                  <span className="op-name">{found?.repository.full_name ?? typed}</span>
                   <span className="op-what">
-                    {found.present ? "already at" : "clones to"} {home(found.destination)}
+                    {found ? `${found.present ? "already at" : "clones to"} ${home(found.destination)}` : "looking on GitHub…"}
                   </span>
                 </CommandItem>
-              )}
-              {looking && !found && (
-                <p className="op-note">
-                  <LoaderCircle className="status-spin" /> Looking on GitHub…
-                </p>
               )}
               {lookError && (
                 <p className="op-note" role="alert">

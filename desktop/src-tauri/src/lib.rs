@@ -951,6 +951,7 @@ async fn add_repository(
     path: String,
     writer: Option<String>,
 ) -> Result<RepoView, String> {
+    let path = workbench::typed_path(&path, &std::env::var("HOME").unwrap_or_default());
     let at = checkouts::location(&path)?;
     if at.host == workbench::Host::Local && !Path::new(&at.path).is_dir() {
         return Err(format!("{path} is not a folder"));

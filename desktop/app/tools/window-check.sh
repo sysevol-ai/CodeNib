@@ -770,6 +770,11 @@ print(json.dumps([
     {"name": "15b1-clear", "run": "(() => { const b = document.querySelector('.add-dialog [cmdk-input]'); b.focus(); b.select(); })()", "press": "Backspace", "settle": 200},
     {"name": "15c-added", "click": ".add-dialog >> text=Choose a folder…", "wait": ".start textarea", "settle": 600,
      "expect": "document.activeElement.matches('.start textarea')"},
+    # Return opens what was typed though GitHub has not answered yet: not the
+    # Finder's panel, and not one of the person's own with a longer name.
+    {"name": "15d-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
+    {"name": "15e-at-once", "run": "window.__MOCK_PICK__ = '/Volumes/work/not-this'", "type": "octocat/hello", "press": "Enter", "wait": '.app-sidebar >> text="hello"', "settle": 600,
+     "expect": "!document.querySelector('.add-dialog') && !/not-this|Hello-World/.test(document.querySelector('.app-sidebar').textContent)"},
 ]))
 PY
 STEPS="$(cat "$WORK/steps.json")"

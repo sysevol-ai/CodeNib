@@ -108,8 +108,8 @@ Codex is installed and signed in there. **Install CodeNib** opens Terminal on
 the install command for that host. If CodeNib runs there by another command,
 such as a virtual environment's, enter it instead.
 
-To add a repository on a host, choose **Add a repository**, then **On a
-host**, pick the host, then the checkout's folder: the field starts at your
+To open a repository on a host, choose **Open a project**, then **Another
+machine**, pick the host, then the checkout's folder: the field starts at your
 home folder on the host and lists the folders that complete what you type,
 with git checkouts marked; arrow keys and Return pick one. The app uses
 your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
@@ -297,8 +297,8 @@ at the bottom of the sidebar, shows what it found.
   and Sign in open Terminal on the agent's own command, for you to run. The
   composer for each question or change has a switch between the two, and the
   last pick becomes the default.
-- **GitHub.** Open from GitHub takes a URL, an SSH address or `owner/repo`,
-  lists your repositories when you are signed in, and clones into
+- **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
+  finds your repositories by name when you are signed in, and clones into
   `~/CodeNib/<owner>/<repo>`. A public repository needs no sign-in. For a
   private one the app uses, in order: a token you pasted (kept in the macOS
   keychain), the GitHub CLI's sign-in, `GITHUB_TOKEN` or `GH_TOKEN`, and the

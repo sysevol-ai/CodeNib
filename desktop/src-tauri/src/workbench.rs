@@ -87,6 +87,14 @@ pub fn parse_key(key: &str) -> Option<Location> {
     })
 }
 
+/// A folder as a person types it: `~/code/x` is in their home.
+pub fn typed_path(path: &str, home: &str) -> String {
+    match path.strip_prefix("~/") {
+        Some(rest) => format!("{}/{rest}", home.trim_end_matches('/')),
+        None => path.to_owned(),
+    }
+}
+
 /// Whether two keys name the same checkout. On this Mac the paths are
 /// compared resolved: git lists `/private/var/...` for a folder saved as
 /// `/var/...`, since `/var` is a link there.
@@ -1339,6 +1347,13 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_path_may_start_at_the_home_folder() {
+        assert_eq!(typed_path("~/code/x", "/Users/me"), "/Users/me/code/x");
+        assert_eq!(typed_path("/srv/~/x", "/Users/me"), "/srv/~/x");
+        assert_eq!(typed_path("box:/home/me/x", "/Users/me"), "box:/home/me/x");
+    }
+
+    #[test]
     fn keys_name_this_mac_or_a_host() {
         assert_eq!(parse_key("/Users/me/x").unwrap().host, Host::Local);
         let remote = parse_key("gpu-box:/home/me/x").unwrap();
@@ -1589,7 +1604,9 @@ mod tests {
         );
         assert!(script.contains(r"'/home/me/it'\''s'"));
         assert!(script.contains("--api-port 0 '--preset' 'graph'"));
-        assert!(script.contains("nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 codenib wiki"));
+        assert!(script.contains(
+            "nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 codenib wiki"
+        ));
         assert!(service_dir("/a").starts_with("$HOME/.codenib/app/"));
         assert_ne!(service_dir("/a"), service_dir("/b"));
         let status = parse_status(
