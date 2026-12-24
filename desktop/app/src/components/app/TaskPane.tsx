@@ -58,7 +58,7 @@ import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
-import { isSubagent, ownSteps, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
+import { isSubagent, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -609,9 +609,9 @@ function QuietSteps({
   );
 }
 
-/** What a line that stands for a subagent needs: every step of the log, and
- *  the way into the subagent's own. */
-const Subagents = createContext<{ all: TaskEvent[]; running: boolean; open: (call: string) => void } | null>(null);
+/** What a line that stands for a subagent needs: every step of the log, where
+ *  the run under way began, and the way into the subagent's own. */
+const Subagents = createContext<{ all: TaskEvent[]; running: boolean; began: number; open: (call: string) => void } | null>(null);
 
 /** How a subagent stands: at work, done, failed, or cut off with its agent. */
 function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | undefined, running: boolean) {
@@ -633,7 +633,7 @@ function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | unde
 function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   const at = useContext(Subagents);
   const steps = useMemo(() => stepsWithin(at?.all ?? [], e.call), [at?.all, e.call]);
-  const says = subagentSays(e, steps, result, at?.running ?? false);
+  const says = subagentSays(e, steps, result, !!at?.running && e.seq > at.began);
   const there = steps.length > 0 || !!result?.output || !!e.text;
   return (
     <button
@@ -1146,7 +1146,8 @@ export function StepList({
     }),
     [],
   );
-  const handedOut = useMemo(() => ({ all, running, open: setInside }), [all, running]);
+  const began = useMemo(() => runBegan(events), [events]);
+  const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
   const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
@@ -1217,7 +1218,7 @@ export function StepList({
   // A command still running says so on its own line.
   const asks = running && events.some((e) => e.kind === "ask" && !answers.has(e.call ?? ""));
   const lastStep = events[events.length - 1];
-  const atWork = events.some((e) => isSubagent(e) && !results.has(e.seq));
+  const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
   const sub = inside ? events.find((e) => e.call === inside && isSubagent(e)) : undefined;
   // What was sent along with the request is not yet a step of the agent's.
@@ -1232,7 +1233,7 @@ export function StepList({
         e={sub}
         all={all}
         result={results.get(sub.seq)}
-        running={running}
+        running={running && sub.seq > began}
         waits={asks}
         className={className}
         findFile={findFile}

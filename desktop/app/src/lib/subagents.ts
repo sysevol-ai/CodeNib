@@ -13,6 +13,12 @@ export const subagentName = (e: TaskEvent) => e.command?.slice(MARK.length).trim
 /** The agent's own steps, without its subagents'. */
 export const ownSteps = (events: TaskEvent[]) => (events.some((e) => e.within) ? events.filter((e) => !e.within) : events);
 
+/** Where the run under way began in the agent's own steps: at the person's last
+ *  message, unless the agent heard it while it worked. A subagent handed its
+ *  work before that and without an answer was cut off with its run. */
+export const runBegan = (own: TaskEvent[]) =>
+  own.reduce((at, e) => (e.kind === "you" && !e.call && e.seq < Number.MAX_SAFE_INTEGER ? e.seq : at), 0);
+
 /** What one subagent did, as a log of its own; those it started keep their mark. */
 export function stepsWithin(events: TaskEvent[], call: string | undefined): TaskEvent[] {
   if (!call) return [];

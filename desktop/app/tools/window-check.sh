@@ -798,6 +798,15 @@ print(json.dumps([
      "expect": "!document.querySelector('.sub-view') && document.activeElement.matches('.tp-handed')"},
     {"name": "14w8-rests", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-events')].pop().querySelectorAll('.tp-handed').length === 2 && !/Stopped/.test([...document.querySelectorAll('.tp-say')].pop().textContent)"},
+    # One cut off with its run stays so: the next turn does not bring it back.
+    {"name": "14w9-again", "click": ".tv-box textarea", "type": "Have subagents slowly look once more", "settle": 100},
+    {"name": "14w9a-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},
+    {"name": "14w9b-stopped", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
+     "expect": "[...document.querySelectorAll('.tp-handed')].slice(-2).every((x) => x.dataset.live === 'no' && /did not finish/.test(x.textContent))"},
+    {"name": "14w9c-next", "click": ".tv-box textarea", "type": "Now slowly add AUTUMN", "settle": 100},
+    {"name": "14w9d-working", "press": "Enter", "wait": ".tp-events[data-live=yes] .tp-thinking", "timeout": 30000, "settle": 300,
+     "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-handed')].slice(-2).every((x) => /did not finish/.test(x.textContent))"},
+    {"name": "14w9e-stops", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},
