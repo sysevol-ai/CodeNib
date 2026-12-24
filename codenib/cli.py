@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from ._api import API_LEVEL
+from ._module_command import module_command
 from ._version import package_version
 from .parser_errors import ParserUnavailableError
 from .provider_routes import (
@@ -2037,7 +2038,7 @@ def _reindex_argv(
 ) -> list[str]:
     """The `codenib index` run that brings the Wiki's views up to date."""
 
-    argv = [sys.executable, "-m", "codenib", "index", str(repo_path)]
+    argv = module_command("codenib", "index", str(repo_path))
     for view in views:
         argv += ["--view", view]
     for language in languages:

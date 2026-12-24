@@ -14,7 +14,6 @@ import secrets
 import shutil
 import signal
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -25,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
+from .._module_command import module_command
 from .local import LocalWiki
 from .ports import validate_local_wiki_ports
 from .tokens import TOKEN_ENV as ANNOTATION_TOKEN_ENV
@@ -103,7 +103,7 @@ def start_standby() -> subprocess.Popen | None:
 
     try:
         return subprocess.Popen(
-            [sys.executable, "-m", "codenib.web.standby"],
+            module_command("codenib.web.standby"),
             stdin=subprocess.PIPE,
             text=True,
         )
@@ -348,10 +348,10 @@ def launch_local_wiki(
         else:
             backend = subprocess.Popen(
                 [
-                    sys.executable,
-                    "-m",
-                    "uvicorn",
-                    "codenib.web.app:app",
+                    *module_command("uvicorn", "codenib.web.app:app"),
+                    # Its default is the current folder, put first of all.
+                    "--app-dir",
+                    str(Path(__file__).resolve().parents[2]),
                     "--host",
                     api_host,
                     "--port",
@@ -364,9 +364,7 @@ def launch_local_wiki(
         if prebuilt_frontend:
             frontend_process = subprocess.Popen(
                 [
-                    sys.executable,
-                    "-m",
-                    "codenib.web.static_server",
+                    *module_command("codenib.web.static_server"),
                     "--directory",
                     str(frontend),
                     "--api-base",

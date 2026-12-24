@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib._module_command import module_command
 from codenib.web import launcher
 from codenib.web.local import LocalWiki
 
@@ -74,7 +75,7 @@ def _standby(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str):
     real = launcher.subprocess.Popen
 
     def popen(argv: list[str], **kwargs: object):
-        assert argv[1:] == ["-m", "codenib.web.standby"]
+        assert argv == module_command("codenib.web.standby")
         return real([argv[0], str(package)], **kwargs)
 
     monkeypatch.setattr(launcher.subprocess, "Popen", popen)

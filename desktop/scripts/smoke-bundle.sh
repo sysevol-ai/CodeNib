@@ -48,6 +48,11 @@ def remember(key, value):
     store.put(key, value)
     return store
 PY
+# A project may have files named like Python's own modules. The app starts
+# CodeNib in the project, so without -P these ran in their place.
+for name in random json; do
+  echo 'raise SystemExit("CodeNib ran the project'"'"'s own code")' > "$REPO/$name.py"
+done
 printf '# tiny\n\nA bundle smoke repository.\n' > "$REPO/README.md"
 git -C "$REPO" init --quiet
 git -C "$REPO" add .
@@ -66,7 +71,7 @@ done
   exec env -i HOME="$WORK/home" PATH="$APP/Contents/Resources/python/bin:/usr/bin:/bin" \
     PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
     HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
-    "$PY" -m codenib wiki "$REPO" --preset graph --no-open --port "$PORT" --api-port "$API"
+    "$PY" -P -m codenib wiki "$REPO" --preset graph --no-open --port "$PORT" --api-port "$API"
 ) > "$LOG" 2>&1 &
 PID=$!
 

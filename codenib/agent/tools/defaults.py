@@ -72,6 +72,7 @@ import time
 from pathlib import Path
 from typing import BinaryIO, Dict, List, Optional, Tuple
 
+from ..._module_command import module_command
 from .spec import ToolInputSpec, ToolRegistry, ToolSpec
 
 # Canonical tool IDs for the always-on defaults.
@@ -595,7 +596,7 @@ def _grep_python_isolated(
             "head_limit": head_limit,
         }
     ).encode("utf-8")
-    command = [sys.executable, "-m", "codenib.agent.tools.grep_worker"]
+    command = module_command("codenib.agent.tools.grep_worker")
     with (
         tempfile.TemporaryFile() as stdout_file,
         tempfile.TemporaryFile() as stderr_file,

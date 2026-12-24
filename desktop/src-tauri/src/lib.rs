@@ -225,7 +225,9 @@ fn runner(app: &AppHandle, search: &str) -> Option<Runner> {
         let bin = python.parent().map(Path::to_path_buf);
         return Some(Runner {
             program: python,
-            prefix: &["-m", "codenib"],
+            // -P: it is started in the project, whose own random.py or
+            // codenib/ must not stand in for Python's or the app's.
+            prefix: &["-P", "-m", "codenib"],
             bin,
             bundled: true,
         });
