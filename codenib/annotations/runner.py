@@ -263,13 +263,16 @@ def _fork_note(
     until: str = "",
 ) -> str:
     """What a forked change's agent is told about the change it builds on;
-    with ``here``, it has that change's conversation and now works there."""
+    with ``here``, it has that change's conversation and now works there. It
+    is told that it is a thread of its own: it took itself for its parent."""
 
     if here is not None:
         there = TaskStore(repo, state).get(parent).worktree
         return (
-            "This conversation was copied to start a new change from here. The "
-            "work above is committed in a new worktree, "
+            "This conversation was copied to start a new change from here, in a "
+            f"new thread. You are no longer the thread `{letters.short(parent)}`: "
+            "that one goes on by itself, and what the person said above holds for "
+            "you too. The work above is committed in a new worktree, "
             f"{here}, where you are now. Paths under {there or 'the old worktree'} "
             "belong to the original change: do not touch them, and read a file "
             "here before you edit it. Keep the earlier work; do only what is "

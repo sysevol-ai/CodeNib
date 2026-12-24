@@ -25,7 +25,7 @@ import { DocUpdateView } from "@/components/app/DocUpdateView";
 import { FileTabs, tabOf } from "./components/app/FileTabs";
 import { WebPage } from "./components/app/WebPage";
 import { placeOf, WEB } from "./lib/openFiles";
-import { FileScreen } from "@/components/app/FileView";
+import { DocTools, FileScreen } from "@/components/app/FileView";
 import { Opening, Welcome } from "@/components/app/Screens";
 import { Toolbar, type Mode } from "@/components/app/Toolbar";
 import { WikiView } from "@/components/app/WikiView";
@@ -166,10 +166,13 @@ function PageScreen({
         onCrumb={pickCrumb}
         path={shown && [...head.slice(1), shown].join(" › ")}
         onPath={pickPath}
-        tools={setTools}
         trail={setTrail}
       />
-      {tab && <FileTabs repo={repo} file={tab} checkout={checkout} />}
+      {tab && (
+        <FileTabs repo={repo} file={tab} checkout={checkout} tools={shown ? setTools : undefined}>
+          {!shown && doc && doc.source !== "github_wiki" && <DocTools repo={repo} file={doc.path} checkout={checkout} />}
+        </FileTabs>
+      )}
       {shown ? (
           <div className="file-sides">
             <FileScreen

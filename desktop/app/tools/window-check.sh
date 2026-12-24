@@ -245,7 +245,7 @@ print(json.dumps([
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
     {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 5"},
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 6 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
@@ -290,6 +290,14 @@ print(json.dumps([
      "wait": ".doc-health", "settle": 1000,
      # Its words keep a column wide enough to read.
      "expect": "document.querySelector('.dh-what').getBoundingClientRect().width > 180"},
+    # A document has the tools a code file has; those about lines show them.
+    {"name": "3-0-tools", "wait": ".file-tabs [aria-label='Who wrote each line']", "settle": 100,
+     "expect": "['Edit the source', 'Find in this file', 'Comment on lines', 'More for this file'].every((x) => document.querySelector(`.file-tabs [aria-label='${x}']`)) && !document.querySelector('.toolbar [aria-label=\\'Find in this file\\']')"},
+    {"name": "3-0-find", "click": "[aria-label='Find in this file']", "wait": ".find-bar input", "settle": 100},
+    {"name": "3-0-found", "press": "Escape", "settle": 100, "expect": "!document.querySelector('.find-bar')"},
+    {"name": "3-0-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "timeout": 20000, "settle": 200},
+    {"name": "3-0-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
+    {"name": "3-0-read", "click": "[aria-label='Read it rendered']", "wait": ".article", "settle": 600, "expect": "!document.querySelector('.file-editor')"},
     {"name": "4-pane", "run": around, "wait": ".context-pane .co-row", "settle": 200},
     {"name": "4-host-clone", "click": '.co-row[data-kind="clone"]', "wait": ".checkout-banner >> text=not this clone", "settle": 800,
      # One line, against the title bar and as wide as the page.
@@ -336,6 +344,15 @@ print(json.dumps([
     {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 20000, "settle": 200,
      "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
     # "/" lists all the agent has, in groups, with what each takes and does.
+    # A file goes along from the first message: beside the words, not in the bar.
+    {"name": "14a0b-file", "run": """(() => {
+        const data = new DataTransfer(); data.items.add(new File(['day,sum\\nmon,17\\n'], 'till.csv', { type: 'text/csv' }));
+        document.querySelector('.nt-box textarea').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".pics.is-draft .added-file >> text=till.csv", "timeout": 20000, "settle": 200,
+     "expect": "((a, t) => a.left >= t.right - 1 && Math.abs(a.top - t.top) < 12)(document.querySelector('.nt-box .pic-add').getBoundingClientRect(), document.querySelector('.nt-box textarea').getBoundingClientRect()) && !document.querySelector('.nt-box textarea').value"},
+    {"name": "14a0b1-named", "settle": 200, "expect": "document.querySelector('.app-sidebar').textContent.includes('till.csv')"},
+    {"name": "14a0c-gone", "click": "[aria-label='Remove the file']", "settle": 100, "expect": "!document.querySelector('.added-file')"},
+    {"name": "14a0d-box", "click": ".nt-box textarea", "settle": 50},
     {"name": "14a1-slash", "type": "/", "wait": ".ag-menu-item >> text=/release-notes", "timeout": 20000, "settle": 300,
      "expect": "[...document.querySelectorAll('.ag-menu-group')].map((x) => x.textContent).join() === 'This project,Commands'"
                " && ['/goal', '/model', '/effort', '/mode', '/compact'].every((x) => document.querySelector('.ag-menu').textContent.includes(x))"
@@ -365,7 +382,7 @@ print(json.dumps([
     {"name": "14f-tools", "click": ".tp-tool[data-kind=run] .tp-tool-more", "wait": ".tp-output", "settle": 300,
      "expect": "document.querySelector('.tp-output').textContent.includes('1 failed, 3 passed')"
                # The file it edited is listed, whether or not it is still at work.
-               " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('shop/pricing.py')"
+               " && document.querySelector('.tv-files:not(.tv-contents)').textContent.includes('pricing.py')"
                " && document.querySelector('.tp-tool-exit').textContent === 'exit 1'"
                " && !!document.querySelector('.tp-tool[data-kind=edit] .diff-row.is-add .hljs-keyword')"
                " && !!document.querySelector('.tp-tool-command [class^=hljs-]')"},
@@ -486,7 +503,9 @@ print(json.dumps([
                # Where the task runs shows here too, beside the file.
                " && ((s) => s.width > 60 && s.right <= document.querySelector('.window-main').getBoundingClientRect().left)(document.querySelector('.ag-bar .ss-open').getBoundingClientRect())"},
     # The project's web page is a tab like the files, served from its folder.
-    {"name": "14k1d-web", "click": ".file-tabs [aria-label=\"The project's web page\"]", "wait": ".web-start >> text=The files as they are", "timeout": 20000, "settle": 200,
+    {"name": "14k1c1-find-web", "press": "Meta+k", "type": "web page", "wait": "[cmdk-item] >> text=The project's web page", "settle": 200,
+     "expect": "!document.querySelector('.file-tabs [aria-label=\"The project\\'s web page\"]')"},
+    {"name": "14k1d-web", "click": "[cmdk-item] >> text=The project's web page", "wait": ".web-start >> text=The files as they are", "timeout": 20000, "settle": 200,
      "expect": "document.querySelector('.file-tab.is-on').textContent === 'Web page' && !document.querySelector('[aria-label=\"Two files side by side\"]')"},
     {"name": "14k1e-serve", "click": ".web-offer:has-text('The files as they are') >> text=Start", "wait": ".web-frame", "timeout": 20000, "settle": 900,
      "expect": "/^http:..(localhost|127.0.0.1):\\d+/.test(document.querySelector('.web-address').value) && ((f) => f.width > 200 && f.height > 200)(document.querySelector('.web-frame').getBoundingClientRect())"},
@@ -573,7 +592,7 @@ print(json.dumps([
         const data = new DataTransfer(); data.items.add(file);
         document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
       })()""", "wait": ".tv-box .pics.is-draft .pic-open img", "timeout": 20000, "settle": 100,
-     "expect": "!!document.querySelector('.tv-box [aria-label=\"Add a picture\"]')"},
+     "expect": "!!document.querySelector('.tv-box [aria-label=\"Add files or pictures\"]')"},
     {"name": "14t4c-box", "click": ".tv-box textarea", "settle": 50},
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
@@ -739,7 +758,7 @@ print(json.dumps([
     {"name": "14x8-whole", "wait": '.cw-main[data-state=in]', "timeout": 90000, "settle": 800,
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": "text=Look at the change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
-     "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-path')].map((x) => x.textContent).join() === 'shop/checkout.py,shop/pricing.py,shop/receipt.py'"},
+     "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-name')].map((x) => x.textContent).join() === 'checkout.py,pricing.py,receipt.py'"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
     {"name": "15-add", "click": "text=Add a project", "wait": ".add-dialog", "settle": 300},

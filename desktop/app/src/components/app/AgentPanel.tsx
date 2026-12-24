@@ -341,7 +341,7 @@ export function AgentPanel({ repo, wide = false }: {
       style={wide ? undefined : { width }}
     >
       {!wide && <Edge width={width} setWidth={setWidth} />}
-      <header className="ag-head" data-tauri-drag-region>
+      <header className="ag-head" data-tauri-drag-region="deep">
         <SidebarToggle />
         <TaskSwitch repo={repo} current={talk} onPick={(id) => talkTo(repo, id)} />
         <IconButton label="New thread" keys="⌘N" onClick={() => (talkTo(repo, null), startTask(repo))}>

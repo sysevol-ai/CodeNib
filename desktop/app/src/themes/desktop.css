@@ -3547,7 +3547,7 @@ code.md-file:hover {
 }
 
 /* A changed file that is open in a tab, though not the one shown. */
-.tv-file[data-open]:not(.is-on) .tv-path {
+.tv-file[data-open]:not(.is-on) .tv-name {
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-underline-offset: 3px;

@@ -978,13 +978,13 @@
 
 .nt-form .nt-box {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: 0 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
 
-.nt-form .nt-box > :not(textarea) {
+.nt-form .nt-box > :not(textarea, .pic-add) {
   grid-column: 1 / -1;
 }
 

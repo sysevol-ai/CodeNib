@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useComposerMenu } from "./ComposerMenu";
 import type { Settings } from "./ModelPick";
 import { PATH_TYPE } from "./RepoFiles";
-import { Picture, usePastedPictures } from "./Pictures";
+import { Added, usePastedPictures } from "./Pictures";
 import { splitPictures, wordsOnly } from "@/lib/pictures";
 
 const TALLEST = 220;
@@ -137,7 +137,7 @@ export function Composer({
           {waits.length > 0 && (
             <span className="pics">
               {waits.map((p) => (
-                <Picture key={p} repo={repo} name={p.split("/").pop() ?? ""} />
+                <Added key={p} repo={repo} path={p} />
               ))}
             </span>
           )}

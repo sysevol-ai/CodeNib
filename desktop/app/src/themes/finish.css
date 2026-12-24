@@ -1617,6 +1617,14 @@ input:is([type="radio"], [type="checkbox"]) {
   scrollbar-width: none;
 }
 
+/* What acts on the file in view, at the end of its own row. */
+.file-tools {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .file-tab {
   flex: none;
   display: flex;
@@ -2732,8 +2740,92 @@ input:is([type="radio"], [type="checkbox"]) {
   }
 }
 
-@container bar (max-width: 430px) {
-  .toolbar-tools .is-symbols {
-    display: none;
-  }
+/* ---------- a file added to a message ---------- */
+.added-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.added-file > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.added-file svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.added-file button {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.added-file button:hover svg {
+  color: var(--ink);
+}
+
+.pics {
+  align-items: center;
+}
+
+/* Beside the words from the first message on, as in every later one. */
+.nt-box > .pic-add {
+  align-self: start;
+  margin-top: -3px;
+}
+
+/* ---------- the files a thread changed ---------- */
+.tv-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre;
+  color: var(--ink);
+}
+
+.tv-name > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-name > :last-child {
+  flex: none;
+}
+
+/* The folder gives way long before the name does. */
+.tv-dir {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+.tv-files:not(.tv-contents) li > .tv-file {
+  width: calc(100% + 12px);
+}
+
+.tv-file.is-inside {
+  padding-left: 24px;
+}
+
+.tv-file .tv-count {
+  display: inline-flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
 }

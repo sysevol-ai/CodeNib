@@ -368,3 +368,17 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   the question stays in one line over its answer while that is read, as a book
   repeats its chapter, and opens the list of all with what came of each.
 - Not done: pages served on an SSH machine; the web page tab on a real Mac.
+
+### One set of file tools, files in a message, changed files (2026-12-24)
+
+- Search, who wrote each line, comments and the menu sit in the file's own tab
+  row, for documents as for code. A document has one more: read it, or its source.
+- Who wrote each line has its own mark, a person beside lines, not Delta's
+  fingerprint.
+- One paperclip takes pictures and any other file, in the same place on a new
+  thread and in a later message; paste and drop work as before.
+- The web page is no browser in the title bar: ⌘K or a local address in the
+  conversation opens it.
+- Delta's public pictures show no list of changed files: diffs stand in the
+  conversation, totals in the footer. Ours keeps the list, one row per folder
+  however deep, names cut in the middle only when nothing else can give way.

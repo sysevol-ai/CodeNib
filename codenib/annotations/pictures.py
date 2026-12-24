@@ -1,13 +1,16 @@
 # SPDX-FileCopyrightText: 2026 CodeNib Contributors
 #
 # SPDX-License-Identifier: Apache-2.0
-"""Pictures in a conversation: what the person pastes and the agent looks at.
+"""Pictures and files in a conversation: what the person adds and the agent sees.
 
 A pasted picture is kept beside the repository's tasks, and the message names
 it as ``![picture](/…/pictures/<name>)``. Claude Code is sent the picture
 itself, as its own terminal does, Codex gets it as ``--image``, and any other
 agent can open the file. What an agent reads as a picture is kept in the
 task's own folder, for the conversation to show.
+
+Any other file is kept whole under its own name and named as a link,
+``[data.csv](/…/files/<key>/data.csv)``: the agent opens it there.
 """
 
 from __future__ import annotations
@@ -33,6 +36,13 @@ TYPES = {
 }
 _NAME = r"[0-9a-f]{16}\.(?:png|jpg|gif|webp)"
 _MARK = re.compile(rf"!\[[^\]\n]*\]\((/[^()\n]*/{FOLDER}/{_NAME})\)")
+
+FILES = "files"
+#: The largest file taken.
+MAX_FILE = 20_000_000
+_FILE_MARK = re.compile(
+    rf"\n*(?<!!)\[[^\]\n]*\]\(/[^()\n]*/{FILES}/[0-9a-f]{{16}}/[^()\n/]+\)"
+)
 
 
 def _suffix(data: bytes) -> str:
@@ -68,6 +78,24 @@ def save(folder: Path, encoded: str) -> Optional[Path]:
     return path
 
 
+def save_file(folder: Path, name: str, encoded: str) -> Optional[Path]:
+    """Keep a base64 file in ``folder`` under its own name, less what would
+    break the link to it; None when it is too large or not base64."""
+
+    if len(encoded) > MAX_FILE * 4 // 3 + 4:
+        return None
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        return None
+    name = re.sub(r"[\x00-\x1f/\\()\[\]]+", "_", name).strip(" .")[-120:] or "file"
+    path = folder / hashlib.sha256(data).hexdigest()[:16] / name
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return path
+
+
 def read(folder: Path, name: str) -> Optional[Dict[str, str]]:
     """``{"type", "data"}`` of a picture kept in ``folder``."""
 
@@ -93,7 +121,7 @@ def named(text: str) -> List[Path]:
 def without(text: str) -> str:
     """The message's words alone."""
 
-    return re.sub(r"\n{3,}", "\n\n", _MARK.sub("", text)).strip()
+    return re.sub(r"\n{3,}", "\n\n", _FILE_MARK.sub("", _MARK.sub("", text))).strip()
 
 
 def blocks(text: str) -> List[Dict[str, Any]]:

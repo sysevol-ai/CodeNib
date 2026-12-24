@@ -494,7 +494,7 @@ export function AppSidebar() {
   return (
     <Sidebar collapsible="none" className="app-sidebar" onKeyDown={onTreeKey}>
       <SidebarHeader className="sb-head">
-        <div className="titlebar-room" data-tauri-drag-region />
+        <div className="titlebar-room" data-tauri-drag-region="deep" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className="sb-brand">

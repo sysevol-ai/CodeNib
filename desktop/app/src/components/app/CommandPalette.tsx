@@ -7,6 +7,7 @@ import {
   FileCode2,
   FileText,
   FolderGit2,
+  Globe,
   Inbox,
   Keyboard,
   ListTree,
@@ -33,7 +34,8 @@ import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar } from "@/lib/panes";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
-import { usePlaceFiles, useShown, withPlace } from "@/lib/places";
+import { WEB } from "@/lib/openFiles";
+import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
@@ -249,6 +251,21 @@ export function CommandPalette() {
       keys: ["⇧", "⌘", "\\"],
       run: () => toggleFocus(),
     },
+    ...(here
+      ? [
+          {
+            id: "web",
+            title: "The project's web page",
+            words: "browser preview localhost server site",
+            icon: <Globe />,
+            // A thread's page is served from its own worktree.
+            run: () => {
+              const its = view.kind === "task" ? tasks.find((t) => t.id === view.task)?.worktree : undefined;
+              go({ kind: "files", repo: here, page: "", file: WEB, checkout: its ? checkoutOf(here, its) : checkout });
+            },
+          },
+        ]
+      : []),
     {
       id: "typewriter",
       title: "Typewriter scrolling in the editor",

@@ -1,4 +1,4 @@
-import { wordsOnly } from "./pictures";
+import { addedName, wordsOnly } from "./pictures";
 // What CodeNib's local service returns, as far as the window reads it.
 
 export interface PageRef {
@@ -544,7 +544,7 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
   // A crew's part starts with its title, on a line of its own.
   const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
   // A goal is named by what it asks for, a picture by the words with it.
-  const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || "A picture";
+  const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || addedName(said);
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 

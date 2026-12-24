@@ -1,11 +1,11 @@
 import { Globe, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { closeFile, closeOthers, fileOpened, placeOf, useOpenFiles, WEB } from "@/lib/openFiles";
 import { useAgent } from "@/lib/agent";
+import { showsSource } from "@/lib/docSource";
 import type { DocRef } from "@/lib/model";
 import { useStore, type View } from "@/lib/store";
-import { IconButton } from "./IconButton";
 import { cn } from "@/lib/utils";
 
 /** A document that is no file of the project (a GitHub Wiki page) has a tab
@@ -16,7 +16,7 @@ const docOfTab = (tab: string, docs: DocRef[]) => (tab.startsWith(PAGE) ? docs.f
 /** What a tab opens: a document as it reads, any other file in the editor. */
 function viewOf(repo: string, tab: string, docs: DocRef[], checkout?: string): View {
   const doc = docs.find((d) => tabOf(d) === tab);
-  return doc ? { kind: "page", repo, page: doc.id, checkout } : { kind: "files", repo, page: "", file: tab, checkout };
+  return doc && !showsSource(placeOf(repo, checkout), tab) ? { kind: "page", repo, page: doc.id, checkout } : { kind: "files", repo, page: "", file: tab, checkout };
 }
 
 const nameOf = (file: string) => file.split("/").pop() ?? file;
@@ -24,7 +24,15 @@ const nameOf = (file: string) => file.split("/").pop() ?? file;
 /** A tab for each open file.
  *  ⌃Tab goes to the next. Closing the last leads back to the task the files
  *  were read beside, or to the project. */
-export function FileTabs({ repo, file, checkout }: { repo: string; file: string; checkout?: string }) {
+export function FileTabs({ repo, file, checkout, tools, children }: {
+  repo: string;
+  file: string;
+  checkout?: string;
+  /** Where the file in view puts its own small tools: in the editor they act
+   *  on, not in the window's title bar. */
+  tools?: Ref<HTMLSpanElement>;
+  children?: ReactNode;
+}) {
   const { go, data } = useStore();
   const agent = useAgent();
   const talk = agent.open ? agent.talks[repo] : undefined;
@@ -109,11 +117,8 @@ export function FileTabs({ repo, file, checkout }: { repo: string; file: string;
           );
         })}
       </div>
-      {!tabs.includes(WEB) && (
-        <IconButton label="The project's web page" onClick={() => show(WEB)}>
-          <Globe />
-        </IconButton>
-      )}
+      {tools && <span ref={tools} className="file-tools" />}
+      {children}
     </div>
   );
 }

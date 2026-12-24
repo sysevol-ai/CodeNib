@@ -36,6 +36,17 @@ def test_a_message_carries_the_pictures_it_names(tmp_path):
     assert task_title([text], "T") == "Why is it blue?"
 
 
+def test_a_message_names_any_other_file(tmp_path):
+    data = base64.b64encode(b"a,b\n1,2\n").decode()
+    path = pictures.save_file(tmp_path / "files", "../till (1).csv", data)
+    assert path is not None and path.read_bytes() == b"a,b\n1,2\n"
+    assert path.is_relative_to(tmp_path / "files") and "(" not in path.name
+    text = f"Sum this.\n\n[{path.name}]({path})"
+    assert pictures.without(text) == "Sum this." and pictures.named(text) == []
+    assert pictures.without("See [this](https://a.b/files/x)") != "See"
+    assert pictures.save_file(tmp_path, "x", "not base64!") is None
+
+
 def test_only_kept_pictures_are_read(tmp_path):
     other = tmp_path / "private.png"
     other.write_bytes(PNG)

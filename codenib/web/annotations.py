@@ -1311,6 +1311,25 @@ async def keep_picture(repo_id: str, body: PictureIn, request: Request) -> dict:
     return {"path": str(path)}
 
 
+class FileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=1000)
+    # Base64; an empty file is one too.
+    data: str = Field(max_length=pictures.MAX_FILE * 4 // 3 + 4)
+
+
+@router.post("/api/repos/{repo_id}/attachments")
+async def keep_file(repo_id: str, body: FileIn, request: Request) -> dict:
+    """Keep any file for a message; ``path`` is where its agent opens it."""
+
+    space = await _space(request, repo_id)
+    _local_only(space)
+    folder = repo_state_dir(space.repo) / pictures.FILES
+    path = await asyncio.to_thread(pictures.save_file, folder, body.name, body.data)
+    if path is None:
+        raise HTTPException(status_code=400, detail="Only files up to 20 MB")
+    return {"path": str(path)}
+
+
 @router.get("/api/repos/{repo_id}/pictures/{name}")
 async def get_picture(
     repo_id: str, name: str, request: Request, task: str = ""

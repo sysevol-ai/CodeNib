@@ -189,6 +189,19 @@ def test_a_message_carries_on_a_resting_thread(shop: Shop, agent: str) -> None:
     assert letters.waiting(shop.repo, other) == []
 
 
+def test_a_fork_is_told_which_thread_it_is(shop: Shop) -> None:
+    """With its parent's conversation, it took itself for its parent."""
+
+    parent = shop.start("Add four. RUN: echo four >> list.txt")
+    shop.rest(parent)
+    fork = shop.start("Add five. RUN: echo five >> list.txt", parent=parent)
+    shop.rest(fork)
+    told = shop.turns(fork)[0]["prompt"]
+    assert f"You are the thread `{letters.short(fork)}`" in told
+    note = runner._fork_note(shop.repo, parent, None, shop.repo)
+    assert f"no longer the thread `{letters.short(parent)}`" in note
+
+
 def test_an_answer_reopens_a_thread_that_changed_nothing(shop: Shop) -> None:
     other = shop.start("Add four. RUN: echo four >> list.txt")
     shop.rest(other)

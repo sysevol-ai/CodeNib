@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucid
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { splitAbout } from "@/lib/agent";
 import type { Annotation, TaskEvent } from "@/lib/model";
-import { wordsOnly } from "@/lib/pictures";
+import { addedName, wordsOnly } from "@/lib/pictures";
 import { foldTurns, goToTurn, useTalkPlan } from "@/lib/talkPlan";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
@@ -25,7 +25,7 @@ export function FoldMark({ turn }: { turn: number }) {
 export const firstLine = (text: string) => {
   const { about, words } = splitAbout(text.trim());
   const lines = wordsOnly(words).split("\n").filter((l) => l.trim());
-  return lines.find((l) => !l.startsWith(">")) ?? lines[0]?.replace(/^>\s*/, "") ?? (about || "A picture");
+  return lines.find((l) => !l.startsWith(">")) ?? lines[0]?.replace(/^>\s*/, "") ?? (about || addedName(text));
 };
 
 /** The person's messages, as the contents of a long conversation: a click

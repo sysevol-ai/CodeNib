@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { wordsOnly } from "./pictures";
+import { addedName, wordsOnly } from "./pictures";
 
 // Threads not sent yet. Each stands in the sidebar under its project from the
 // moment it is made, as the ones that ran do, and keeps the words typed in it
@@ -85,4 +85,4 @@ export function moveThread(from: string, to: string, id: string) {
   put(to, { list: [moved, ...of(to).list.filter(filled)], on: id });
 }
 
-export const threadTitle = (t: NewThread) => (filled(t) ? wordsOnly(t.text).split("\n")[0] || "A picture" : "New thread");
+export const threadTitle = (t: NewThread) => (filled(t) ? wordsOnly(t.text).split("\n")[0] || addedName(t.text) : "New thread");

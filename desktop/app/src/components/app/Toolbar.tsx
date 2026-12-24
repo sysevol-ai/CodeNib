@@ -5,7 +5,8 @@ import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarS
 import { changedPaths } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { toChanges } from "@/lib/taskFiles";
-import { WEB } from "@/lib/openFiles";
+import { placeOf, WEB } from "@/lib/openFiles";
+import { useWebAddress } from "@/lib/webPage";
 import { checkoutOf } from "@/lib/places";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
@@ -93,9 +94,11 @@ export function Toolbar({
   // A task's page is served from its own worktree.
   const its = view.kind === "task" ? data[repo]?.notes?.tasks?.find((t) => t.id === view.task)?.worktree : undefined;
   const webFrom = its ? checkoutOf(repo, its) : undefined;
+  // Its page is a tool of the title bar only once one is open; ⌘K opens it.
+  const web = useWebAddress(placeOf(repo, webFrom));
   const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
-    <header className="toolbar" data-tauri-drag-region>
+    <header className="toolbar" data-tauri-drag-region="deep">
       {/* With the task beside this, its head comes first and holds both. */}
       {!pane && <SidebarToggle />}
       {agent && !open && view.kind !== "review" && (
@@ -146,7 +149,7 @@ export function Toolbar({
         >
           {focused ? <Minimize2 /> : <Maximize2 />}
         </IconButton>
-        {hasContext && view.kind === "task" && (
+        {web && view.kind === "task" && (
           <IconButton
             label="The project's web page"
             className="pane-toggle"

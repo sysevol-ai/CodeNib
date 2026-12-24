@@ -239,6 +239,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             }
           }}
         />
+        {pics.button}
         {menu.menu}
       </div>
       {parent && there !== here && (
@@ -270,7 +271,6 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           />
         )}
         <span className="composer-hint">
-          {pics.button}
           {fork ? (
             <>
             {machines.length > 1 && (
