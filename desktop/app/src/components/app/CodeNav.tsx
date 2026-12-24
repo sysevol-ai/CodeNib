@@ -33,7 +33,7 @@ interface Use {
   definition: boolean;
 }
 
-interface Found {
+export interface Found {
   name: string;
   word: string;
   kind: string;
@@ -80,7 +80,7 @@ export interface Surface {
 let shownUses: { repo: string; at: string; found: Found } | null = null;
 const listeners = new Set<() => void>();
 
-function showUses(next: typeof shownUses) {
+export function showUses(next: typeof shownUses) {
   shownUses = next;
   for (const l of listeners) l();
 }

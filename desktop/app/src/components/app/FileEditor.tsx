@@ -36,7 +36,6 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { Sparkles } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { Kbd } from "@/components/ui/kbd";
@@ -51,6 +50,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { useCodeView } from "@/lib/codeView";
 import { blameRoom, blameView, type LineNote } from "./blame";
 import { CodeNav, editorSurface, type Surface } from "./CodeNav";
+import { Origin, type Asking } from "./Origin";
 
 /** The line a third of the way down what is in sight: the one being read. */
 function lineSeen(v: EditorView): number {
@@ -408,6 +408,7 @@ export function FileEditor({
   onComments,
   blame,
   onBlame,
+  onOrigin,
 }: {
   ref?: Ref<EditorHandle>;
   repo: string;
@@ -435,11 +436,14 @@ export function FileEditor({
   blame?: (line: number) => LineNote | null;
   /** A line of the blame column was clicked. */
   onBlame?: (note: LineNote, line: number) => void;
+  /** The thread that wrote some lines, or without one the file's history. */
+  onOrigin?: (task: string | undefined, lines: string[]) => void;
 }) {
   const { data, call } = useStore();
   const key = draftKey(repo, file, at);
   const [stale, setStale] = useState(false);
   const [chosen, setChosen] = useState<{ left: number; top: number } | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const agentOpen = useAgent().open;
   const host = useRef<HTMLDivElement>(null);
   const [centred, setCentred] = useState(() => localStorage.getItem(TYPEWRITER) === "on");
@@ -558,9 +562,36 @@ export function FileEditor({
     });
   };
 
+  /** Why the lines selected are there, or without any the cursor's. */
+  const askWhy = () => {
+    const v = view.current;
+    if (!v) return;
+    const { from, to } = v.state.selection.main;
+    const last = to > from && v.state.doc.lineAt(to).from === to ? to - 1 : to;
+    const first = v.state.doc.lineAt(from);
+    const top = v.coordsAtPos(first.from + (first.text.length - first.text.trimStart().length));
+    const foot = v.coordsAtPos(last);
+    const box = v.scrollDOM.getBoundingClientRect();
+    // What is known is known of the file as saved.
+    const saved = Text.of(base.current.split("\n"));
+    const back = editsBetween(base.current, v.state.doc.toString()).invertedDesc;
+    const start = saved.lineAt(back.mapPos(v.state.doc.lineAt(from).from, 1)).number;
+    const end = Math.max(start, saved.lineAt(back.mapPos(last, -1)).number);
+    setAsking({
+      start,
+      end,
+      lines: Array.from({ length: end - start + 1 }, (_, i) => saved.line(start + i).text),
+      box: {
+        left: Math.max(top?.left ?? 0, v.contentDOM.getBoundingClientRect().left),
+        top: Math.max(top?.top ?? box.top, box.top),
+        bottom: Math.min(foot?.bottom ?? box.bottom, box.bottom),
+      },
+    });
+  };
+
   // The latest handlers, for keys and listeners bound once with the editor.
-  const act = useRef({ save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame });
-  act.current = { save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame };
+  const act = useRef({ askWhy, save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame });
+  act.current = { askWhy, save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame };
 
   useImperativeHandle(ref, () => ({
     save: () => void act.current.save(),
@@ -638,6 +669,7 @@ export function FileEditor({
           field,
           note.of([]),
           keymap.of([
+            { key: "Meta-y", preventDefault: true, run: () => (act.current.askWhy(), true) },
             { key: "Mod-s", preventDefault: true, run: () => (void act.current.save(), true) },
             {
               key: "Escape",
@@ -889,19 +921,33 @@ export function FileEditor({
         </div>
       )}
       <div className="fe-body" ref={host}>
-        {chosen && !agentOpen && !commenting && (
-          <button
-            type="button"
-            className="fe-ask"
-            style={chosen}
-            aria-label="Ask about the selected lines"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => askAgent()}
-          >
-            <Sparkles /> <span>⌘L</span>
-          </button>
+        {chosen && !asking && !commenting && (
+          <div className="fe-ask" style={chosen} onMouseDown={(e) => e.preventDefault()}>
+            <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
+              Why <Kbd>⌘Y</Kbd>
+            </button>
+            {!agentOpen && (
+              <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
+                Ask <Kbd>⌘L</Kbd>
+              </button>
+            )}
+          </div>
         )}
       </div>
+      {asking && (
+        <Origin
+          repo={repo}
+          file={file}
+          at={at}
+          checkout={checkout}
+          asking={asking}
+          onOpen={(task, lines) => onOrigin?.(task, lines)}
+          onClose={(back) => {
+            setAsking(null);
+            if (back) view.current?.focus();
+          }}
+        />
+      )}
       {surface && (
         <CodeNav repo={repo} file={file} at={at} checkout={checkout} line={line} surface={surface} text={disk} />
       )}

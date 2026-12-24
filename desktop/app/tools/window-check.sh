@@ -258,6 +258,21 @@ print(json.dumps([
     {"name": "1c10-who", "click": "[aria-label='Who wrote each line']", "wait": ".cm-who-row > span", "settle": 200,
      "expect": "document.querySelector(\"[aria-label='Who wrote each line']\").getAttribute('aria-pressed') === 'true'"},
     {"name": "1c11-off", "click": "[aria-label='Who wrote each line']", "settle": 200, "expect": "!document.querySelector('.cm-who')"},
+    # Why some lines are there: what they were written for, what uses them and
+    # which docs describe them, from the keyboard or beside a selection.
+    {"name": "1c12-why", "run": "((l) => { const r = l.getBoundingClientRect(); window.__line = r.top; })([...document.querySelectorAll('.cm-line')].find((x) => x.textContent.includes('def discount')))",
+     "click": ".cm-line >> text=def discount", "settle": 100},
+    {"name": "1c13-open", "press": "Meta+y", "wait": ".origin section", "settle": 300,
+     "expect": "((o) => /init/.test(o.textContent) && /Used in 1 place/.test(o.textContent) && /total = discount/.test(o.textContent)"
+               " && /pricing.md › Pricing/.test(o.textContent) && o.getBoundingClientRect().top > window.__line && o.scrollWidth <= o.clientWidth)(document.querySelector('.origin'))"},
+    {"name": "1c13a-talked", "wait": ".origin >> text=Talked about in", "timeout": 20000, "settle": 200,
+     "expect": "/fifty percent off/.test(document.querySelector('.origin section:last-child').textContent)"},
+    {"name": "1c14-close", "press": "Escape", "settle": 200,
+     "expect": "!document.querySelector('.origin') && document.activeElement.matches('.cm-content')"},
+    {"name": "1c15-select", "press": "Shift+ArrowDown", "wait": ".fe-ask >> text=Why", "settle": 200},
+    {"name": "1c16-why", "click": ".fe-ask >> text=Why", "wait": ".origin .origin-row code", "settle": 200, "expect": "!document.querySelector('.fe-ask')"},
+    {"name": "1c17-use", "click": ".origin-row code", "wait": ".cm-line >> text=def checkout", "settle": 400, "expect": "!document.querySelector('.origin')"},
+    {"name": "1c18-back", "press": "Meta+[", "wait": ".cm-line >> text=def discount", "settle": 400},
     # Asking opens the agent beside the code, never the search.
     {"name": "1d-ask", "press": "Meta+l", "wait": ".agent-panel textarea", "settle": 500,
      "expect": "document.activeElement.closest('.agent-panel') && !document.querySelector('[cmdk-input]')"
@@ -470,6 +485,11 @@ print(json.dumps([
     {"name": "14g1b-back", "press": "Meta+Alt+b", "settle": 300,
      "expect": "!document.querySelector('.tv-side') && !!document.querySelector('.app-sidebar') && !!document.querySelector('.tv-file-pane')"},
     {"name": "14g2-file", "click": ".tv-file-pane .tv-file-mode >> text=File", "wait": ".file-editor .cm-line", "settle": 500},
+    # In a thread's own worktree the origin is what the person asked there.
+    {"name": "14g2a-line", "click": ".file-editor .cm-line:has-text('SPRING')", "settle": 100},
+    {"name": "14g2b-why", "press": "Meta+y", "wait": ".origin [data-said]", "settle": 300,
+     "expect": "document.querySelector('.origin [data-said]').textContent.includes('SPRING for the spring sale') && document.querySelector('.origin').getBoundingClientRect().right <= innerWidth"},
+    {"name": "14g2c-shut", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.origin') && !!document.querySelector('.file-editor')"},
     {"name": "14h-close", "run": "document.activeElement.blur()", "press": "Escape", "wait": ".task-view .tp-say", "settle": 300,
      "expect": "!document.querySelector('.tv-file-pane')"},
     {"name": "14i-find", "press": "Meta+p", "run": place("read", ".tv-events .tp-say-text"), "wait": "[cmdk-input]", "type": "", "settle": 500},

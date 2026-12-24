@@ -32,6 +32,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
       { keys: ["Hover"], what: "What a name is, and where it is used" },
+      { keys: ["⌘", "Y"], what: "Why the selected lines are there: who asked for them, what uses them, which docs describe them" },
       { keys: ["⇧", "⌘", "B"], what: "Show or hide who last changed each line" },
       { keys: ["⌘", ";"], what: "Show or hide line numbers" },
       { keys: ["⌥", "Z"], what: "Wrap long lines, or not" },

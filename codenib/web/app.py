@@ -28,6 +28,7 @@ import threading
 import weakref
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, contextmanager, nullcontext
+from dataclasses import asdict
 from functools import partial
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -2882,6 +2883,69 @@ async def name_at(
 
     with _pinned_bundle(repo_id) as bundle:
         return await _run_pinned_thread(read, bundle)
+
+
+@app.get("/api/repos/{repo_id}/origin")
+async def origin_of_lines(
+    repo_id: str, path: str, start: int, end: int, request: Request, at: str = ""
+) -> dict:
+    """What was asked for when lines ``start`` to ``end`` of a file were
+    written, what uses the definition they are in, and which documents
+    describe it (see ``code_origin``)."""
+
+    from . import code_nav, code_origin
+    from .file_outline import file_outline
+    from .line_edit import LineEditError
+    from .place_files import read_text
+    from .repo_memory import file_blame
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+
+    def read(file: str) -> str:
+        return str(read_text(place, file)["content"])
+
+    def tell(bundle) -> dict:
+        lines = read(path).split("\n")
+        first = min(max(1, start), len(lines))
+        last = min(max(first, end), len(lines))
+        items = file_outline(path, "\n".join(lines)) or []
+        symbol = code_origin.symbol_of(items, first, last)
+        folder = Path(place.folder or place.repo)
+        blame = file_blame(folder, path, place.commit)
+        answer = {
+            "symbol": asdict(symbol) if symbol else None,
+            "origins": code_origin.origins(place, path, lines, first, last, blame),
+            "uses": None,
+            "sessions": [],
+            "reading": False,
+        }
+        alone = True
+        if symbol:
+            leaf = symbol.leaf
+            text = lines[symbol.line - 1]
+            spot = re.search(rf"(?<![\w$]){re.escape(leaf)}(?![\w$])", text)
+            column = len(text[: spot.start()].encode("utf-16-le")) // 2 if spot else 0
+            view, _ = _nav_view(repo_id, bundle, place)
+            by_name = code_nav.by_name(place, path, leaf)
+            found = view.lookup(path, symbol.line, column) if view and spot else None
+            alone = by_name is None or len(by_name["definitions"]) < 2
+            answer["uses"] = code_origin.uses(found or by_name, path, symbol)
+            answer["uses"]["column"] = column
+            answer["sessions"], answer["reading"] = code_origin.sessions(
+                Path(place.repo), path, symbol.name
+            )
+        span = (symbol.line, symbol.end_line) if symbol else (first, last)
+        answer["docs"] = code_origin.documents(
+            place, path, symbol, alone, code_origin.newest(blame, *span), read
+        )
+        return answer
+
+    try:
+        with _pinned_bundle(repo_id) as bundle:
+            return await _run_pinned_thread(tell, bundle)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _symbols_at(place, found: list[dict]) -> list[dict]:

@@ -644,6 +644,11 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about, asi
               seekStep(n.task, { path: file, lines: [`+${(editor.current?.text() ?? "").split("\n")[l - 1] ?? ""}`] });
               go({ kind: "task", repo, task: n.task });
             }}
+            onOrigin={(task, lines) => {
+              if (!task) return setHistory(true);
+              seekStep(task, { path: file, lines: lines.map((l) => `+${l}`) });
+              go({ kind: "task", repo, task });
+            }}
           />
         </>
       ) : (

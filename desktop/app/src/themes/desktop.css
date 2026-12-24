@@ -4133,11 +4133,6 @@ code.md-file:hover {
   background: var(--hover);
 }
 
-.fe-ask svg {
-  width: 14px;
-  height: 14px;
-}
-
 /* ---------- go to definition ---------- */
 .code-row.is-target {
   background: color-mix(in oklab, var(--nib) 22%, transparent);

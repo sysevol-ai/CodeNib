@@ -2991,3 +2991,131 @@ input:is([type="radio"], [type="checkbox"]) {
 .op-go {
   justify-self: end;
 }
+
+/* ---------- why some lines are there ---------- */
+.fe-ask button {
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.origin {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--popover, var(--paper));
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.origin section {
+  display: grid;
+  min-width: 0;
+}
+
+.origin h3 {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.origin h3 span {
+  font-weight: 400;
+}
+
+.origin h3 span::before {
+  content: "· ";
+}
+
+.origin-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.origin-row:hover,
+.origin-row:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.origin-row code,
+.origin-doc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.origin-row code {
+  font-size: 13px;
+}
+
+.origin-doc span,
+.origin-at,
+.origin-who,
+.origin-none,
+.origin-row.is-more {
+  color: var(--muted-ink);
+}
+
+.origin-at {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.origin-by + .origin-by {
+  margin-top: 6px;
+}
+
+.origin-by .origin-row {
+  width: 100%;
+}
+
+/* A long request gives its first lines; the thread has the rest. */
+.origin-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.origin-who,
+.origin-none {
+  margin: 0;
+  padding: 0 8px;
+}
+
+.origin-ref {
+  margin-left: 8px;
+  color: var(--nib);
+  cursor: pointer;
+}
+
+.origin-ref:hover {
+  text-decoration: underline;
+}

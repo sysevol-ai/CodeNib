@@ -392,3 +392,12 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Nothing about indexes is asked. A first open no longer waits for search: our
   own repository (2,000 files) opened in 47 s and now in 12 s; search follows,
   then the symbol graph, both in the background.
+
+### Why this code (2026-12-24)
+
+- Delta's blame opens the message behind a line. Ours answers the question a
+  person has before changing it, in one card on the selected lines (⌘Y): what
+  was asked for when they were written, in the person's words; what uses the
+  definition; which documents describe it, and which are older than the code.
+- What it cannot tell it says: uses found by name are marked so, and with
+  several definitions of one name none is listed until the index is built.

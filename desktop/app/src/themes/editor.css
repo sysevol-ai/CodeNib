@@ -209,20 +209,6 @@
   border: 0;
 }
 
-.fe-ask {
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-.fe-ask:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-
 /* ---------- the task beside a file: left of it, next to the sidebar ---------- */
 .agent-panel {
   position: relative;
