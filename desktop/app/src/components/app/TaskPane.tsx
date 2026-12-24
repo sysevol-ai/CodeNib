@@ -75,6 +75,7 @@ const RUN_QUOTE_LINES = 40;
 /** What "Go on from here" sends after a run that failed. */
 const GO_ON = "Go on from where you stopped.";
 import { cn } from "@/lib/utils";
+import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
 import { useLineNotes } from "./LineNotes";
@@ -409,7 +410,7 @@ const pastSetup = (command: string) =>
 /** A command the agent ran, coloured as in an editor. */
 function Command({ text }: { text: string }) {
   const html = useMemo(() => highlightCommand(text), [text]);
-  return <span className="mono hljs tp-command" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
 /** The connection dropped: said while it lasts, and in passing afterwards. */
@@ -785,6 +786,41 @@ export function StepList({
     // One that fit whole, and is at rest, stays at its top.
     stick.current = back.current.end && (running || back.current.top > 0);
   }, []);
+  /** How high the steps stood when they were last looked at. */
+  const high = useRef(0);
+  const toEnd = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    el.scrollTop = high.current = el.scrollHeight;
+  }, []);
+  const bare = missing && events.length === 0;
+  // At the end it stays at the end, whatever there folds, grows or comes late:
+  // the box the person writes in does not slip out of the window.
+  useLayoutEffect(() => {
+    if (stick.current) toEnd();
+  });
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const sizes = new ResizeObserver(() => {
+      if (stick.current) return toEnd();
+      high.current = el.scrollHeight;
+      stick.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    });
+    const steps = new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
+        for (const come of change.addedNodes) if (come instanceof Element) sizes.observe(come);
+      }
+    });
+    sizes.observe(el);
+    for (const step of el.children) sizes.observe(step);
+    steps.observe(el, { childList: true });
+    return () => {
+      sizes.disconnect();
+      steps.disconnect();
+    };
+  }, [bare, toEnd]);
   // Where a file beside it changes its width, its lines break elsewhere; the
   // step that was at the top stays there.
   useLayoutEffect(() => {
@@ -933,11 +969,11 @@ export function StepList({
     if (back.current && events.length) return void (back.current = undefined);
     // Follow new steps unless the person scrolled up to read.
     if (events[events.length - 1]?.kind === "you") stick.current = true;
-    if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [events]);
+    if (stick.current) toEnd();
+  }, [events, toEnd]);
   const follow = useCallback(() => {
-    if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, []);
+    if (stick.current) toEnd();
+  }, [toEnd]);
   const items = useMemo(() => groupSteps(events), [events]);
   const results = useMemo(() => resultsOf(events), [events]);
   const answers = useMemo(() => answersOf(events), [events]);
@@ -1014,7 +1050,7 @@ export function StepList({
     }
     return found;
   }, [items, turns]);
-  if (missing && events.length === 0) {
+  if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
     return (
@@ -1040,9 +1076,19 @@ export function StepList({
       ref={listRef}
       // Focused by Esc in the box, so the arrows and Page Up read on.
       tabIndex={-1}
+      // What the person unfolds is read from its first line.
+      onClickCapture={(ev) => {
+        const at = ev.target as Element;
+        if (ev.currentTarget.contains(at) && at.closest("[aria-expanded], summary") && !at.closest(".tv-box")) stick.current = false;
+      }}
       onScroll={(ev) => {
         const el = ev.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        // Steps that fold pull the list up before what follows them has grown:
+        // that scroll is not the person's.
+        if (!end && stick.current && el.scrollHeight !== high.current) return toEnd();
+        high.current = el.scrollHeight;
+        stick.current = end;
         if (!taskId) return;
         mark();
         tellHead.current();

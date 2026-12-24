@@ -5,6 +5,7 @@ import { highlightLines } from "@/lib/highlight";
 import { ago } from "@/lib/model";
 import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { Coloured } from "./CodeLines";
 import { showUses, type Found } from "./CodeNav";
 
 // Why some lines are there: what was asked for when they were written, what
@@ -251,7 +252,7 @@ export function Origin({
               </h3>
               {uses.places.map((p) => (
                 <button key={`${p.path}:${p.line}`} type="button" className="origin-row" title={`${p.path}:${p.line}`} onClick={() => jump(p.path, p.line)}>
-                  <code dangerouslySetInnerHTML={{ __html: highlightLines(p.text, p.path)[0] ?? "" }} />
+                  <Coloured as="code" html={highlightLines(p.text, p.path)[0] ?? ""} />
                   <span className="origin-at">
                     {tail(p.path)}:{p.line}
                   </span>

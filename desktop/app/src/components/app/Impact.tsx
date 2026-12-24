@@ -1,6 +1,7 @@
 import { ChevronRight, CornerDownRight, FileText } from "lucide-react";
 import { useState } from "react";
 import { highlightLines, languageFor } from "@/lib/highlight";
+import { Coloured } from "./CodeLines";
 
 /** Code a change left as it was that uses what the change edits. */
 export interface Reached {
@@ -71,7 +72,7 @@ export function Impact({
               >
                 <CornerDownRight aria-hidden="true" />
                 {html ? (
-                  <code className="tp-impact-code" dangerouslySetInnerHTML={{ __html: html }} />
+                  <Coloured as="code" className="tp-impact-code" html={html} />
                 ) : (
                   <code className="tp-impact-code">{p.in || p.path}</code>
                 )}

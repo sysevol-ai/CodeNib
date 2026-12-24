@@ -682,8 +682,26 @@ print(json.dumps([
     {"name": "14t8ib-edit", "click": ".tv-goal [aria-label='Edit the goal']", "settle": 200,
      "expect": "document.querySelector('.tv-box textarea').value.startsWith('/goal every test')"},
     {"name": "14t8ic-emptied", "run": "document.querySelector('.tv-box textarea').select()", "press": "Backspace", "settle": 200},
-    {"name": "14t8id-clear", "click": ".tv-goal [aria-label='Clear the goal']", "settle": 3000, "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000,
-     "expect": "!document.querySelector('.tv-goal')"},
+    # Another turn leaves the code already shown as it was: what is selected
+    # there stays selected.
+    {"name": "14t8id-clear", "run": "window.__code = document.querySelector('.tv-events .md-code .code-t').firstChild",
+     "click": ".tv-goal [aria-label='Clear the goal']", "settle": 3000, "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000,
+     "expect": "!document.querySelector('.tv-goal') && window.__code.isConnected"},
+    # The end stays in sight, with the box, whatever comes there late.
+    {"name": "14t8ie-grew", "wait": ".tp-events[data-live=no]", "timeout": 60000,
+     "run": "window.__off = () => { const l = document.querySelector('.tv-events'); return l.scrollHeight - l.scrollTop - l.clientHeight; };"
+            " document.querySelector('.tv-tail').style.paddingBottom = '140px'", "settle": 200,
+     "expect": "window.__off() < 24"},
+    # Someone reading further up is left there.
+    {"name": "14t8if-up", "run": "document.querySelector('.tv-events').scrollTop -= 300", "settle": 200, "expect": "window.__off() > 200"},
+    {"name": "14t8ig-stays", "run": "window.__top = document.querySelector('.tv-events').scrollTop; document.querySelector('.tv-tail').style.paddingBottom = '280px'", "settle": 200,
+     "expect": "Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
+    {"name": "14t8ih-end", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-tail').style.paddingBottom = ''; l.scrollTop = l.scrollHeight; })()", "settle": 200,
+     "expect": "window.__off() < 24"},
+    # What is unfolded at the end opens under the line that was clicked.
+    {"name": "14t8ii-line", "run": "window.__head = [...document.querySelectorAll('.tv-events .tp-group-head')].pop(); window.__at = window.__head.getBoundingClientRect().top; window.__head.click()", "settle": 300,
+     "expect": "window.__head.getAttribute('aria-expanded') === 'true' && window.__off() > 24 && Math.abs(window.__head.getBoundingClientRect().top - window.__at) < 1"},
+    {"name": "14t8ij-folded", "run": "window.__head.click()", "settle": 300, "expect": "window.__head.getAttribute('aria-expanded') === 'false'"},
     # ⌘↩ sends the words to a new task that goes on from this one.
     # A reply can be forked: what is written then goes to a task that starts there.
     {"name": "14t8a-offer", "hover": ".tp-say:has(> .tp-fork)", "settle": 200,

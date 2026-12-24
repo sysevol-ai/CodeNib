@@ -143,6 +143,12 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A conversation in the Mac app stays at its end when a turn finishes. The
+  results that come under the last answer used to push the box, and what was
+  being written in it, out of the window until the person scrolled down.
+- Code and links already shown in a conversation are left as they are while the
+  agent works. They were built again with each update, which dropped what was
+  selected in them and slowed a long conversation down.
 - Where threads have written to each other so often that the last message waits
   for you, one of the two conversations says so. It could stand in both, and for a
   message from another machine it stood in neither.

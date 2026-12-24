@@ -1,4 +1,4 @@
-import { Children, isValidElement, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Children, isValidElement, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
@@ -9,6 +9,7 @@ import { checkoutOf, withPlace } from "@/lib/places";
 import { placeOf, WEB } from "@/lib/openFiles";
 import { ownAddress, showAddress } from "@/lib/webPage";
 import type { FindFile } from "@/lib/fileRefs";
+import { Coloured } from "./CodeLines";
 import { SourceMark } from "./SourceMark";
 import { TalkPlace } from "./Pictures";
 
@@ -87,7 +88,7 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
         <code>
           {lines.map((line, i) => (
             <span key={i} className="code-row">
-              <span className="code-t" dangerouslySetInnerHTML={{ __html: line }} />
+              <Coloured className="code-t" html={line} />
             </span>
           ))}
         </code>
@@ -287,11 +288,15 @@ export function Markdown({
   findFile?: FindFile;
 }) {
   const place = useContext(TalkPlace);
-  // One map for the life of these props: a new map each render would make
-  // react-markdown remount every link, closing a citation's open code.
+  // One map for the life of the page shown: a new one would make react-markdown
+  // build every link, picture and block of code again, closing a citation's
+  // open code. What changes more often is read as each of them is drawn.
+  const now = useRef({ findFile, onPage, place });
+  now.current = { findFile, onPage, place };
   const components: Components = useMemo(() => ({
     h1: ({ children }) => <h2>{children}</h2>,
     a: ({ href, children }) => {
+      const { findFile, onPage, place } = now.current;
       const target = href ?? "";
       const more = /^#evidence-more-([ER\d,]+)$/.exec(target)?.[1];
       if (more) {
@@ -364,6 +369,7 @@ export function Markdown({
       return <span className="md-link-dead">{children}</span>;
     },
     code: ({ className, children }) => {
+      const { findFile, place } = now.current;
       const words = textOf(children);
       const named = className || words.includes("\n") ? null : findFile?.(words);
       const own = place && !className && /^https?:\/\/\S+$/.test(words) ? ownAddress(words) : "";
@@ -379,6 +385,7 @@ export function Markdown({
     // A picture of the repository shows; a remote one would leave the
     // machine, so the Wiki shows its words.
     img: ({ src, alt }) => {
+      const { place } = now.current;
       if (repo && src?.startsWith("?img=")) return <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />;
       const own = place && src ? ownPicture(src, place.worktree) : "";
       if (own) return <RepoImage repo={place!.repo} src={`?img=${encodeURIComponent(own)}`} alt={alt ?? ""} at={place!.at ?? ""} />;
@@ -403,7 +410,7 @@ export function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [onPage, repo, evidence, at, findFile]);
+  }), [repo, evidence, at]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
       {compactCitations(text)}
