@@ -716,8 +716,10 @@ print(json.dumps([
     {"name": "14t8q-auto", "click": ".mp-menu >> text=risky steps", "wait": ".tv-by >> text=Auto", "timeout": 20000, "settle": 200},
     # A long conversation has its own contents: a click goes to a message, and
     # what followed each folds to its answer.
-    {"name": "14t8j1-contents", "wait": ".tv-contents .tv-file[aria-current]", "settle": 200,
-     "expect": "document.querySelectorAll('.tv-contents li').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
+    # The agent's last words come before its turn is over, which changes what
+    # stands below them and what can be folded.
+    {"name": "14t8j1-contents", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 200,
+     "expect": "!!document.querySelector('.tv-contents .tv-file[aria-current]') && document.querySelectorAll('.tv-contents li').length === document.querySelectorAll('.tp-events > [data-turn]').length"},
     {"name": "14t8j2-first", "run": "document.querySelector('.tv-contents .tv-file').click()", "settle": 400,
      "expect": "((e, l) => e.top >= l.top - 1 && e.top < l.top + 40)(document.querySelector('.tp-events > [data-turn]').getBoundingClientRect(), document.querySelector('.tp-events').getBoundingClientRect())"
                " && document.querySelector('.tv-contents li .tv-file').hasAttribute('aria-current')"},
