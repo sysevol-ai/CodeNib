@@ -1,4 +1,4 @@
-import { Children, isValidElement, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Children, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
@@ -268,7 +268,9 @@ function OwnPage({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 
-export function Markdown({
+/** Words as Markdown: read again only when they, or what they are shown with,
+ *  change. */
+export const Markdown = memo(function Markdown({
   text,
   onPage,
   repo,
@@ -416,4 +418,4 @@ export function Markdown({
       {compactCitations(text)}
     </ReactMarkdown>
   );
-}
+});

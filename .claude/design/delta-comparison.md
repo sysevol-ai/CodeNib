@@ -401,3 +401,16 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   definition; which documents describe it, and which are older than the code.
 - What it cannot tell it says: uses found by name are marked so, and with
   several definitions of one name none is listed until the index is built.
+
+### A long conversation (2026-12-24)
+
+- Delta draws its threads natively, so a key costs the same however long the
+  thread is. Ours drew every step again at each key. In a conversation of 80
+  questions and 890 steps, on the Linux machine the checks run on, a key took
+  263 ms in WebKitGTK and takes 19; in Chromium 152 and 8.
+- A step that comes while the agent works kept the page busy for 320 ms and now
+  for 65; opening that conversation from the sidebar took about 850 ms and now
+  400 (Chromium). Not measured on a Mac, nor in Delta itself.
+- The end stays in sight when a turn finishes. WebKit, unlike Chromium, does not
+  hold the page in place, so the box used to slip out of the Mac window.
+- Next: open a long conversation at its end first, and the rest as it is read.

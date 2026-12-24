@@ -28,7 +28,7 @@ import {
   X,
   Quote,
 } from "lucide-react";
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -608,8 +608,9 @@ function QuietSteps({
 export const TaskTools = createContext<HTMLElement | null>(null);
 
 /** What the agent did between two things it said. Its edits show, since they
- *  are the work; what it read and ran to get there is a line in passing. */
-function ToolSteps({
+ *  are the work; what it read and ran to get there is a line in passing. The
+ *  steps come in a new list with each one added: the same ones stay as drawn. */
+const ToolSteps = memo(function ToolSteps({
   tools,
   results,
   live,
@@ -637,11 +638,28 @@ function ToolSteps({
       )}
     </li>
   );
-}
+}, (was, now) =>
+  was.live === now.live &&
+  was.onPage === now.onPage &&
+  was.tools.length === now.tools.length &&
+  was.tools.every((e, i) => e === now.tools[i] && was.results.get(e.seq) === now.results.get(e.seq)));
 
 /** What the agent said, in full: a log is read top to bottom, as in a
  *  terminal session, so nothing is folded behind "Show all". */
-function StepSay({ e, findFile, onGoOn, onFork }: { e: TaskEvent; findFile?: FindFile; onGoOn?: () => void; onFork?: () => void }) {
+const StepSay = memo(function StepSay({
+  e,
+  findFile,
+  onGoOn,
+  forkAt,
+  onFork,
+}: {
+  e: TaskEvent;
+  findFile?: FindFile;
+  onGoOn?: () => void;
+  /** The message a fork from here starts after; without one there is none. */
+  forkAt?: string;
+  onFork: (message: string) => void;
+}) {
   const { about, words: text } = splitAbout((e.text ?? "").trim());
   // The person's own doing, so not told as a fault.
   if (e.kind === "error" && text === STOPPED)
@@ -671,14 +689,14 @@ function StepSay({ e, findFile, onGoOn, onFork }: { e: TaskEvent; findFile?: Fin
           Go on from here
         </button>
       )}
-      {onFork && (
-        <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={onFork}>
+      {forkAt && (
+        <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={() => onFork(forkAt)}>
           <GitFork />
         </button>
       )}
     </li>
   );
-}
+});
 
 /** Unfinished Markdown with its last inline code or bold ended, so half of
  *  one does not show its marks and then change shape. */
@@ -1050,6 +1068,76 @@ export function StepList({
     }
     return found;
   }, [items, turns]);
+  // The steps are drawn again when one of them changes, not at each key in the
+  // box under them: what they call is the same for the life of the list.
+  const calls = useRef({ onPage, onGoOn, onForkAt, onAnswer });
+  calls.current = { onPage, onGoOn, onForkAt, onAnswer };
+  const told = useMemo(
+    () => ({
+      onPage: (page: string) => calls.current.onPage(page),
+      onGoOn: () => calls.current.onGoOn?.(),
+      onForkAt: (message: string) => calls.current.onForkAt?.(message),
+      onAnswer: (async (...said) => calls.current.onAnswer?.(...said)) as Answer,
+    }),
+    [],
+  );
+  const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
+  const rows = useMemo(() => {
+    let within = 0;
+    return items.map((item, i) => {
+      if ("one" in item && item.one.kind === "you") within = item.one.seq;
+      if (away.has(within) && folding?.can(within) && !plan.kept.has(item)) return null;
+      const row = "tools" in item ? (
+        <ToolSteps
+          key={item.tools[0].seq}
+          tools={item.tools}
+          results={results}
+          live={running && i === items.length - 1}
+          onPage={told.onPage}
+        />
+      ) : "looked" in item ? (
+        <StepLooked key={item.looked[0].seq} events={item.looked} />
+      ) : item.one.kind === "ask" ? (
+        <AskCard
+          key={item.one.seq}
+          e={item.one}
+          agent={agent}
+          answer={running && asked ? told.onAnswer : undefined}
+          said={answers.get(item.one.call ?? "")}
+        >
+          {item.one.diff ? (
+            hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
+          ) : item.one.command ? (
+            <pre className="tp-output tp-ask-cmd">
+              <Command text={item.one.command} />
+            </pre>
+          ) : null}
+        </AskCard>
+      ) : item.one.kind === "wait" ? (
+        <StepWait
+          key={item.one.seq}
+          e={item.one}
+          live={running && i === items.length - 1}
+          ended={i === items.length - 1 || isError(items[i + 1])}
+        />
+      ) : item.one.kind === "letter" || item.one.kind === "sent" ? (
+        <StepLetter key={item.one.seq} e={item.one} findFile={findFile} />
+      ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
+        <StepSay
+          key={item.one.seq}
+          e={item.one}
+          findFile={findFile}
+          forkAt={forks ? ends.get(item.one.seq) : undefined}
+          onFork={told.onForkAt}
+          onGoOn={goesOn && !running && i === items.length - 1 && item.one.kind === "error" && item.one.text !== STOPPED ? told.onGoOn : undefined}
+        />
+      ) : (
+        <StepRow key={item.one.seq} e={item.one} onPage={told.onPage} />
+      );
+      return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, results, answers, away, folding, plan, ends, running, findFile, agent, told, goesOn, forks, asked]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1066,7 +1154,6 @@ export function StepList({
   const busyStep = !!lastStep?.call && lastStep.kind !== "out";
   // What was sent along with the request is not yet a step of the agent's.
   const started = !!saying || events.some((e) => e.kind !== "given");
-  let within = 0;
   return (
     <Folding.Provider value={folding}>
     {taskId && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
@@ -1103,57 +1190,7 @@ export function StepList({
     >
       {lead}
       {rest(0)}
-      {items.map((item, i) => {
-        if ("one" in item && item.one.kind === "you") within = item.one.seq;
-        if (away.has(within) && folding?.can(within) && !plan.kept.has(item)) return null;
-        const row = "tools" in item ? (
-          <ToolSteps
-            key={item.tools[0].seq}
-            tools={item.tools}
-            results={results}
-            live={running && i === items.length - 1}
-            onPage={onPage}
-          />
-        ) : "looked" in item ? (
-          <StepLooked key={item.looked[0].seq} events={item.looked} />
-        ) : item.one.kind === "ask" ? (
-          <AskCard
-            key={item.one.seq}
-            e={item.one}
-            agent={agent}
-            answer={running ? onAnswer : undefined}
-            said={answers.get(item.one.call ?? "")}
-          >
-            {item.one.diff ? (
-              hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
-            ) : item.one.command ? (
-              <pre className="tp-output tp-ask-cmd">
-                <Command text={item.one.command} />
-              </pre>
-            ) : null}
-          </AskCard>
-        ) : item.one.kind === "wait" ? (
-          <StepWait
-            key={item.one.seq}
-            e={item.one}
-            live={running && i === items.length - 1}
-            ended={i === items.length - 1 || isError(items[i + 1])}
-          />
-        ) : item.one.kind === "letter" || item.one.kind === "sent" ? (
-          <StepLetter key={item.one.seq} e={item.one} findFile={findFile} />
-        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
-          <StepSay
-            key={item.one.seq}
-            e={item.one}
-            findFile={findFile}
-            onFork={onForkAt && ends.has(item.one.seq) ? () => onForkAt(ends.get(item.one.seq)!) : undefined}
-            onGoOn={!running && i === items.length - 1 && item.one.kind === "error" && item.one.text !== STOPPED ? onGoOn : undefined}
-          />
-        ) : (
-          <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
-        );
-        return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
-      })}
+      {rows}
       {saying && <StepSaying text={saying} findFile={findFile} onGrow={follow} />}
       {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
       {!started && !reading && (
@@ -1437,6 +1474,13 @@ export function TaskView({
   const [busy, setBusy] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
+  const shownEvents = useMemo(
+    () =>
+      pending && !events.some((e) => e.kind === "you" && e.text === pending)
+        ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
+        : events,
+    [pending, events],
+  );
   // Merging changes the person's own checkout: the button asks once more,
   // in place, instead of a dialog.
   const [armed, setArmed] = useState(false);
@@ -1817,10 +1861,6 @@ export function TaskView({
     if (!named) return;
     openAny(named.file, named.line);
   };
-  const shownEvents =
-    pending && !events.some((e) => e.kind === "you" && e.text === pending)
-      ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
-      : events;
 
   const goalPart = session?.goal && (
             <GoalPart
