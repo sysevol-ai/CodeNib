@@ -150,6 +150,7 @@ def prepare_local_wiki(
     prewarm: bool = False,
     reindex_argv: Sequence[str] = (),
     reindex_now: bool = False,
+    reindex_first_argv: Sequence[str] = (),
     reindex_fallback_argv: Sequence[str] = (),
     check_source: bool = True,
 ) -> LocalWiki:
@@ -216,6 +217,7 @@ def prepare_local_wiki(
         "wiki_doc_outline": doc_outline,
         "reindex_argv": list(reindex_argv),
         "reindex_now": bool(reindex_now and reindex_argv),
+        "reindex_first_argv": list(reindex_first_argv),
         "reindex_fallback_argv": list(reindex_fallback_argv),
         "cors_origins": [
             f"http://localhost:{frontend_port}",

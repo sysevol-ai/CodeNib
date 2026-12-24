@@ -28,8 +28,8 @@ export function StartScreen({ repo }: { repo: string }) {
       </>
     );
   const opening = entry.status !== "ready" || !d?.notes;
-  // Nothing of it was ever read: the first index takes a while and says so; a
-  // later open takes seconds, and the mark in the sidebar is enough.
+  // Nothing of it was ever read: what is sent waits for its first open, a few
+  // seconds; a later open is quicker, and the mark in the sidebar is enough.
   const firstTime = opening && !d?.tree;
   return (
     <>
@@ -48,8 +48,7 @@ export function StartScreen({ repo }: { repo: string }) {
             <div className="start-opening late-in" role="status">
               <p>
                 <LoaderCircle className="status-spin" />
-                Reading the project for the first time, which can take a few minutes. A task sent now starts once it is
-                done.
+                Opening it for the first time. What you send now starts in a moment.
               </p>
             </div>
           )}

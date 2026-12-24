@@ -125,7 +125,7 @@
     add_repository: ({ path }) => {
       const known = repos.find((r) => r.path === path);
       if (known) return view(known);
-      const added = { path, name: path.split("/").pop(), analysis: true, generate: false, status: "starting", error: "", line: "Auto preset: graph" };
+      const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);

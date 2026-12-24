@@ -382,3 +382,11 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Delta's public pictures show no list of changed files: diffs stand in the
   conversation, totals in the footer. Ours keeps the list, one row per folder
   however deep, names cut in the middle only when nothing else can give way.
+
+### Opening a project (2026-12-24)
+
+- One line opens a project from this Mac, GitHub or another machine; what is
+  chosen opens at once. It is the first page too, not a page with a button.
+- Nothing about indexes is asked. A first open no longer waits for search: our
+  own repository (2,000 files) opened in 47 s and now in 12 s; search follows,
+  then the symbol graph, both in the background.

@@ -268,6 +268,7 @@ def _start_worktree_follower(config, registry):
         log_path=data_dir / "reindex.log",
         # The first open skipped the slow views: build them now.
         stale=bool(getattr(config, "reindex_now", False)),
+        first_argv=list(getattr(config, "reindex_first_argv", None) or []),
         fallback_argv=list(getattr(config, "reindex_fallback_argv", None) or []),
     )
     wiki_annotations.set_worktree(follower)

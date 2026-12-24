@@ -270,6 +270,8 @@ class QAConfig:
     reindex_argv: List[str] = field(default_factory=list)
     # Run it once right after start: the first open built only the fast views.
     reindex_now: bool = False
+    # Run before it, once, at that start: the view that is wanted soonest.
+    reindex_first_argv: List[str] = field(default_factory=list)
     # Run instead when reindex_argv fails (an optional view cannot be built).
     reindex_fallback_argv: List[str] = field(default_factory=list)
     # Show short LLM-written dependency phrases on graph edges (hover/click).
@@ -485,6 +487,9 @@ def load_config(
         github_wiki_path=data.get("github_wiki_path", defaults.github_wiki_path),
         reindex_argv=[str(part) for part in (data.get("reindex_argv") or [])],
         reindex_now=bool(data.get("reindex_now", False)),
+        reindex_first_argv=[
+            str(part) for part in (data.get("reindex_first_argv") or [])
+        ],
         reindex_fallback_argv=[
             str(part) for part in (data.get("reindex_fallback_argv") or [])
         ],

@@ -59,9 +59,6 @@ struct RepoConfig {
     /// Other clones of the same repository (keys), here or on hosts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clones: Vec<String>,
-    /// Build the symbol graph and map (`--preset graph`).
-    #[serde(default = "yes")]
-    analysis: bool,
     /// Have Claude Code write the pages. Kept for repositories saved before
     /// `writer`; it means `writer: "claude-code"`.
     #[serde(default, skip_serializing)]
@@ -83,10 +80,6 @@ impl RepoConfig {
             None => None,
         }
     }
-}
-
-fn yes() -> bool {
-    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -148,7 +141,6 @@ struct RepoView {
     host: String,
     alias: Option<String>,
     clones: Vec<String>,
-    analysis: bool,
     generate: bool,
     writer: Option<String>,
     remote: Option<String>,
@@ -481,7 +473,6 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
         host: host.label(),
         alias: host.alias().map(str::to_owned),
         clones: config.clones.clone(),
-        analysis: config.analysis,
         generate: writer.is_some(),
         writer,
         remote: config.remote.clone(),
@@ -582,9 +573,11 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         .arg(&repo)
         .args(["--no-open", "--port", &port.to_string()])
         .args(["--api-port", &api_port.to_string()]);
-    if config.analysis {
-        command.args(["--preset", "graph"]);
-    }
+    // Every project gets search and the symbol graph; both are built once the
+    // window is open, so there is nothing to choose or wait for.
+    command
+        .env("CODENIB_WIKI_OPEN_FIRST", "1")
+        .args(["--preset", "graph"]);
     if let Some(writer) = config.writer() {
         command.args(["--writer", writer]);
     }
@@ -941,7 +934,7 @@ fn repositories(app: AppHandle) -> Vec<RepoView> {
 async fn pick_folder(app: AppHandle) -> Option<String> {
     app.dialog()
         .file()
-        .set_title("Add a project")
+        .set_title("Open a project")
         .blocking_pick_folder()
         .and_then(|picked| picked.into_path().ok())
         .map(|path| path.display().to_string())
@@ -954,7 +947,6 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 async fn add_repository(
     app: AppHandle,
     path: String,
-    analysis: bool,
     writer: Option<String>,
 ) -> Result<RepoView, String> {
     let at = checkouts::location(&path)?;
@@ -1027,7 +1019,6 @@ async fn add_repository(
         path: key.clone(),
         id: Some(id),
         clones: Vec::new(),
-        analysis,
         generate: false,
         writer,
         remote,
@@ -1067,7 +1058,6 @@ async fn open_clone(app: AppHandle, repo: String, clone: String) -> Result<RepoV
         path: clone,
         id: main.id.clone(),
         clones: Vec::new(),
-        analysis: main.analysis,
         generate: false,
         writer: None,
         remote: main.remote.clone(),
@@ -1965,10 +1955,10 @@ mod tests {
     }
 
     #[test]
-    fn saved_repositories_default_to_building_analysis_tools() {
+    fn a_choice_saved_by_an_earlier_version_is_left_behind() {
         let repos: Vec<RepoConfig> =
-            serde_json::from_str(r#"[{"path": "/Users/me/code/x"}]"#).unwrap();
-        assert!(repos[0].analysis);
+            serde_json::from_str(r#"[{"path": "/Users/me/code/x", "analysis": false}]"#).unwrap();
+        assert_eq!(repos[0].path, "/Users/me/code/x");
         assert!(!repos[0].generate);
     }
 }

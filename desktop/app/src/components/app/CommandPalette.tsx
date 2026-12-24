@@ -282,7 +282,7 @@ export function CommandPalette() {
     },
     {
       id: "add",
-      title: "Add a project…",
+      title: "Open a project…",
       words: "folder open github clone host ssh",
       icon: <Plus />,
       keys: ["⌘", "O"],
@@ -458,6 +458,9 @@ export function CommandPalette() {
         onValueChange={(v) => (v === "@" && onFile ? (setQuery(""), setPalette({ open: true, mode: "outline" })) : setQuery(v))}
       />
       <CommandList>
+        {q.length > 1 && !only && here && data[here]?.notes?.worktree?.state === "updating" && !data[here]?.notes?.worktree?.updated_at && (
+          <p className="op-note">Still reading the project; more will show here soon.</p>
+        )}
         <CommandEmpty>
           {askOn ? `Nothing matches. Ask ${agentName(taskAgent)} instead.` : "Nothing matches."}
         </CommandEmpty>

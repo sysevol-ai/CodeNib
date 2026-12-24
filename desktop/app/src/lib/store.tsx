@@ -200,12 +200,11 @@ interface Store {
   adding: Adding | null;
   setAdding: (adding: Adding | null) => void;
   /** Pick a folder, then show the dialog for it. */
-  chooseFolder: () => Promise<void>;
   /** Show the dialog on its GitHub side, with a name or address filled in. */
   openFromGitHub: (input?: string) => void;
   /** Add a repository: the one dialog, on the tab used last. */
   openAdd: () => void;
-  addRepository: (path: string, analysis: boolean, writer: WriterId | null) => Promise<void>;
+  addRepository: (path: string) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
   github: GitHubStatus | null;
@@ -242,13 +241,8 @@ export interface Palette {
   query?: string;
 }
 
-export const ADD_TAB_KEY = "codenib.add-tab";
 
-export type Adding =
-  | { tab: "folder"; folder: string | null }
-  | { tab: "github"; input: string }
-  /** A checkout on an SSH host: `host` is its alias. */
-  | { tab: "host"; host: string; path: string };
+export type Adding = { tab: "find"; input: string };
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -785,20 +779,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [repos, patchData, refreshNotes, reload, refreshCheckouts]);
 
-  const chooseFolder = useCallback(async () => {
-    const folder = await backend.pickFolder();
-    if (folder) setAdding({ tab: "folder", folder });
-  }, []);
+  const openFromGitHub = useCallback((input = "") => setAdding({ tab: "find", input }), []);
 
-  const openFromGitHub = useCallback((input = "") => setAdding({ tab: "github", input }), []);
-
-  // One way in: the dialog opens on the tab used last (GitHub at first).
-  const openAdd = useCallback(() => {
-    const last = window.localStorage.getItem(ADD_TAB_KEY);
-    if (last === "host") setAdding({ tab: "host", host: "", path: "" });
-    else if (last === "folder") setAdding({ tab: "folder", folder: null });
-    else setAdding({ tab: "github", input: "" });
-  }, []);
+  const openAdd = useCallback(() => setAdding({ tab: "find", input: "" }), []);
 
   const startTask = useCallback(
     (repo?: string) => {
@@ -868,8 +851,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refreshAccounts]);
 
   const addRepository = useCallback(
-    async (path: string, analysis: boolean, writer: WriterId | null) => {
-      const added = await backend.add(path, analysis, writer);
+    async (path: string) => {
+      const added = await backend.add(path);
       if (added.path !== path) {
         // Another checkout of a repository already here: one Wiki, so it
         // joins that repository and opens on its changes.
@@ -994,7 +977,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       call,
       adding,
       setAdding,
-      chooseFolder,
       openFromGitHub,
       openAdd,
       addRepository,
@@ -1042,7 +1024,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loadFiles,
       call,
       adding,
-      chooseFolder,
       openFromGitHub,
       openAdd,
       addRepository,

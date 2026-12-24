@@ -1,29 +1,21 @@
-import { LoaderCircle, Plus, RotateCw } from "lucide-react";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import type { RepoView } from "@/lib/backend";
 import { useStore } from "@/lib/store";
 import { NibMark } from "./NibMark";
+import { OpenProject } from "./OpenProject";
 
-/** No repository yet: one thing to do. */
+/** Nothing open yet: the line that opens a project is the page. */
 export function Welcome() {
-  const { openAdd, repos, github } = useStore();
+  const { adding } = useStore();
   return (
     <div className="welcome">
-      <NibMark size={28} />
-      <h1>{repos.length ? "Open a project" : "Add a project"}</h1>
-      <p className="lead">
-        Read its docs and code, ask about them and change them with your own Claude Code or Codex. Notes and tasks stay in the
-        project, on this Mac.
-      </p>
-      <div className="welcome-actions">
-        <Button onClick={() => openAdd()}>
-          <Plus />
-          Add a project…
-          <Kbd>⌘O</Kbd>
-        </Button>
-      </div>
-      {github?.signed_in && <p className="add-sub">Signed in to GitHub as {github.login}.</p>}
+      <h1>
+        <NibMark size={22} />
+        Open a project
+      </h1>
+      {/* While the same line is open over this page, it stands there alone. */}
+      {!adding && <OpenProject />}
     </div>
   );
 }

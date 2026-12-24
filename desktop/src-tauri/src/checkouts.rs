@@ -599,7 +599,7 @@ pub fn install_on_host(alias: String) -> Result<(), String> {
         return Err(format!("{alias} is not a host name"));
     }
     // With the graph extra, as this app bundles it: a repository added with
-    // analysis on starts `codenib wiki --preset graph`, which needs igraph.
+    // A project starts `codenib wiki --preset graph`, which needs igraph.
     let install =
         "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
@@ -945,10 +945,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
             return;
         };
         let exec = exec();
-        let mut extra = Vec::new();
-        if config.analysis {
-            extra.extend(["--preset".to_owned(), "graph".to_owned()]);
-        }
+        let mut extra = vec!["--preset".to_owned(), "graph".to_owned()];
         if let Some(writer) = config.writer() {
             extra.extend(["--writer".to_owned(), writer.to_owned()]);
         }

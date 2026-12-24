@@ -22,7 +22,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌥", "⌘", "B"], what: "Show or hide the docs and files" },
       { keys: ["⇧", "⌘", "\\"], what: "Focus mode: hide the panes, or bring them back" },
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
-      { keys: ["⌘", "O"], what: "Add a project" },
+      { keys: ["⌘", "O"], what: "Open a project" },
       { keys: ["⌘", ","], what: "Accounts" },
       { keys: ["⌘", "="], what: "Larger text (⌘- smaller, ⌘0 actual size)" },
     ],

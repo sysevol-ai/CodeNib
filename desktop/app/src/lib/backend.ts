@@ -39,7 +39,6 @@ export interface RepoView {
   alias: string | null;
   /** Other clones of the repository, here or on hosts. */
   clones: string[];
-  analysis: boolean;
   generate: boolean;
   /** The agent that writes the pages, if one does. */
   writer: WriterId | null;
@@ -257,8 +256,8 @@ export const backend = {
   showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
-  add: (path: string, analysis: boolean, writer: WriterId | null) =>
-    invoke<RepoView>("add_repository", { path, analysis, writer }),
+  add: (path: string) =>
+    invoke<RepoView>("add_repository", { path, writer: null }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),

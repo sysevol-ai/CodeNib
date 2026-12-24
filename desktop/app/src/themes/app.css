@@ -1284,9 +1284,9 @@ mark.anchor.is-focus {
 
 /* ---------- dialogs ---------- */
 .add-dialog {
-  max-width: 540px !important;
-  padding: 24px;
-  gap: 16px;
+  max-width: 640px !important;
+  padding: 0;
+  gap: 0;
 }
 
 .add-dialog [data-slot="dialog-title"],

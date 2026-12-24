@@ -504,7 +504,7 @@ export function AppSidebar() {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem onSelect={() => openAdd()}>Add a project…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openAdd()}>Open a project…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setAccountsOpen(true)}>Accounts…</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled>{setup?.version ?? "CodeNib"}</DropdownMenuItem>
@@ -546,7 +546,7 @@ export function AppSidebar() {
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => openAdd()} className="sb-quiet">
                 <Plus />
-                <span>Add a project</span>
+                <span>Open a project</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

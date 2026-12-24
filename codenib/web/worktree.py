@@ -60,10 +60,13 @@ class WorktreeFollower:
         log_path: Optional[Path] = None,
         timeout: float = 3600.0,
         stale: bool = False,
+        first_argv: Sequence[str] = (),
         fallback_argv: Sequence[str] = (),
     ):
         self.repo = Path(repo)
         self.argv = list(argv)
+        #: Run and published once before ``argv``, for what is wanted soonest.
+        self.first_argv = list(first_argv)
         #: Run once instead when ``argv`` fails, and from then on.
         self.fallback_argv = list(fallback_argv)
         self.on_updated = on_updated
@@ -205,6 +208,10 @@ class WorktreeFollower:
         try:
             if self.before_update is not None:
                 self.before_update()
+            if self.first_argv:
+                first, self.first_argv = self.first_argv, []
+                if self._run(first).returncode == 0:
+                    self.on_updated(changed)
             completed = self._run(self.argv)
             if completed.returncode != 0 and self.fallback_argv:
                 # An optional view (the symbol graph) could not be built

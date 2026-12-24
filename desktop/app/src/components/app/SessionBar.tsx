@@ -155,7 +155,7 @@ function Panel({ repo, task, where, session, events }: { repo: string; task: Tas
         ))}
         {index?.indexes.map((x) => (
           <Row key={x.index_type} name={INDEX[x.index_type]} off={x.state === "missing"}>
-            {STATE[x.state]}
+            {x.state === "missing" && x.index_type !== "vector" && data[repo]?.notes?.worktree?.state === "updating" ? "being built" : STATE[x.state]}
           </Row>
         ))}
         {!given.length && !index && <p className="ss-none">Nothing was sent along.</p>}

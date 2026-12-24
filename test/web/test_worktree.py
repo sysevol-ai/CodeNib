@@ -215,6 +215,34 @@ def test_a_failed_optional_view_falls_back_and_keeps_following(
     assert "exit(0)" in follower.argv[-1]
 
 
+def test_what_is_wanted_soonest_is_built_and_shown_first(
+    repo: Path, tmp_path: Path
+) -> None:
+    order = tmp_path / "order"
+
+    def argv(word: str) -> list[str]:
+        script = f"open({str(order)!r}, 'a').write({word!r})"
+        return [sys.executable, "-c", script]
+
+    seen = []
+    follower = WorktreeFollower(
+        repo,
+        argv("all "),
+        on_updated=lambda changed: seen.append(order.read_text()),
+        stale=True,
+        first_argv=argv("search "),
+    )
+
+    follower.step()
+    assert follower.step() is True
+    assert seen == ["search ", "search all "]
+    (repo / "new.py").write_text("x = 1\n")
+    follower.step()
+    follower.step()
+    # Only the first time: later updates bring everything along at once.
+    assert seen[2:] == ["search all all "]
+
+
 def test_stopping_ends_an_update_under_way(repo: Path, tmp_path: Path) -> None:
     ended = tmp_path / "ended"
     ready = tmp_path / "ready"

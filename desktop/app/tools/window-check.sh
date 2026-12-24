@@ -323,8 +323,8 @@ print(json.dumps([
                # The quiet rows are rows: their words shown, on one line.
                " && [...document.querySelectorAll('.app-sidebar .sb-quiet')].every((x) =>"
                " x.getBoundingClientRect().height < 32 && x.lastElementChild.getBoundingClientRect().width > 40)"},
-    {"name": "9-add-on-host", "click": "text=Add a project", "wait": ".add-dialog", "settle": 400},
-    {"name": "10-host-tab", "click": ".segment >> text=On a host", "wait": "#host-alias", "settle": 600},
+    {"name": "9-add-on-host", "click": "text=Open a project", "wait": ".add-dialog [cmdk-input]", "settle": 400},
+    {"name": "10-host-tab", "click": ".add-dialog >> text=Another machine…", "wait": "#host-alias", "settle": 600},
     {"name": "10b-host-chosen", "click": "#host-alias", "wait": ".picker-menu", "settle": 200},
     {"name": "10c-host-home", "click": ".picker-menu >> text=build-box", "wait": "#host-path", "settle": 400},
     {"name": "10d-folders", "click": "#host-path", "wait": ".add-suggest >> text=code", "settle": 300},
@@ -761,12 +761,14 @@ print(json.dumps([
      "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-name')].map((x) => x.textContent).join() === 'checkout.py,pricing.py,receipt.py'"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
-    {"name": "15-add", "click": "text=Add a project", "wait": ".add-dialog", "settle": 300},
-    {"name": "15a-folder", "click": ".segment >> text=Folder on this Mac", "settle": 200,
-     "run": "window.__MOCK_PICK__ = '/Volumes/work/' + 'a-long-folder-name/'.repeat(8) + 'shop'"},
-    {"name": "15b-chosen", "click": ".add-folder button", "settle": 300,
+    {"name": "15-add", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300,
+     # Nothing about indexes to decide, and nothing to press but what to open.
+     "expect": "!/index|analysis/i.test(document.querySelector('.add-dialog').textContent) && !document.querySelector('.add-dialog [role=switch]') && document.activeElement.matches('.add-dialog [cmdk-input]')"},
+    {"name": "15a-path", "run": "window.__MOCK_PICK__ = '/Volumes/work/' + 'a-long-folder-name/'.repeat(8) + 'shop'", "type": "/Volumes/work/shop", "wait": "[cmdk-item] >> text=Open /Volumes/work/shop", "settle": 200},
+    {"name": "15b-github", "run": "(() => { const b = document.querySelector('.add-dialog [cmdk-input]'); b.focus(); b.select(); })()", "type": "octocat/hello", "wait": "[cmdk-item] >> text=clones to", "settle": 300,
      "expect": "(() => { const d = document.querySelector('.add-dialog'); return d.scrollWidth <= d.clientWidth + 1; })()"},
-    {"name": "15c-added", "click": ".add-dialog button >> text=Add project", "wait": ".start textarea", "settle": 600,
+    {"name": "15b1-clear", "run": "(() => { const b = document.querySelector('.add-dialog [cmdk-input]'); b.focus(); b.select(); })()", "press": "Backspace", "settle": 200},
+    {"name": "15c-added", "click": ".add-dialog >> text=Choose a folder…", "wait": ".start textarea", "settle": 600,
      "expect": "document.activeElement.matches('.start textarea')"},
 ]))
 PY

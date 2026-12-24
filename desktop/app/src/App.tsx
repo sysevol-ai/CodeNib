@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@/lib/backend";
 import { AccountsDialog } from "@/components/app/AccountsDialog";
-import { AddRepoDialog } from "@/components/app/AddRepoDialog";
+import { OpenProjectDialog } from "@/components/app/OpenProject";
 import { AgentPanel, agentWidth } from "@/components/app/AgentPanel";
 import { ContextPane } from "@/components/app/ContextPane";
 import { PaneEdge, fileWidth, sideWidth } from "@/components/app/PaneEdge";
@@ -581,7 +581,7 @@ export default function App() {
         <WaitingMessages />
         <ForkDialog />
         <ShortcutsDialog />
-        <AddRepoDialog />
+        <OpenProjectDialog />
         <NewWorktreeDialog />
         <AccountsDialog />
         <Toaster position="bottom-right" />

@@ -1085,7 +1085,7 @@ pub fn start_script(program: &str, path: &str, extra: &[String]) -> String {
 if [ -f \"$d/pid\" ] && kill -0 \"$(cat \"$d/pid\")\" 2>/dev/null; then echo running; exit 0; fi; \
 cd {q} || exit 4; \
 if command -v setsid >/dev/null 2>&1; then s=setsid; else s=; fi; \
-nohup $s env CODENIB_WIKI_PREWARM=0 {program} wiki {q} --no-open --port 0 --api-port 0{args} >\"$d/log\" 2>&1 </dev/null & \
+nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 {program} wiki {q} --no-open --port 0 --api-port 0{args} >\"$d/log\" 2>&1 </dev/null & \
 echo $! >\"$d/pid\"; echo started",
         q = quote(path),
         program = program,
@@ -1589,7 +1589,7 @@ mod tests {
         );
         assert!(script.contains(r"'/home/me/it'\''s'"));
         assert!(script.contains("--api-port 0 '--preset' 'graph'"));
-        assert!(script.contains("nohup $s env CODENIB_WIKI_PREWARM=0 codenib wiki"));
+        assert!(script.contains("nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 codenib wiki"));
         assert!(service_dir("/a").starts_with("$HOME/.codenib/app/"));
         assert_ne!(service_dir("/a"), service_dir("/b"));
         let status = parse_status(

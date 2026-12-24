@@ -128,11 +128,6 @@ body {
   color: var(--ink-2);
 }
 
-.welcome [data-slot="button"] kbd,
-.welcome [data-slot="kbd"] {
-  margin-left: 8px;
-}
-
 .opening-lines {
   list-style: none;
   margin: 8px 0 0;
@@ -392,43 +387,6 @@ body {
   color: var(--ink-2);
 }
 
-.add-folder {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 6px 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--well);
-}
-
-.add-folder .mono {
-  flex: 1;
-  /* The end of a path names the folder: a long one is cut at its start. */
-  direction: rtl;
-  text-align: left;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-}
-
-.add-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  font-size: 13px;
-  line-height: 20px;
-  cursor: pointer;
-}
-
-.add-option strong {
-  display: block;
-  font-weight: 600;
-}
-
 .add-sub {
   display: block;
   color: var(--muted-ink);
@@ -558,122 +516,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  color: var(--muted-ink);
-}
-
-/* ---------- GitHub side of the add dialog ---------- */
-.gh-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.gh-search-icon {
-  position: absolute;
-  left: 10px;
-  width: 14px;
-  height: 14px;
-  color: var(--muted-ink);
-  pointer-events: none;
-}
-
-.gh-search input {
-  padding-left: 30px;
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 13px;
-}
-
-.gh-search-busy {
-  position: absolute;
-  right: 10px;
-  width: 14px;
-  height: 14px;
-  color: var(--muted-ink);
-}
-
-.gh-picked {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  border: 1px solid var(--nib-line);
-  border-radius: 6px;
-  background: var(--nib-soft);
-  font-size: 13px;
-}
-
-.gh-picked p {
-  margin: 0;
-}
-
-.gh-picked-name,
-.gh-row-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.gh-picked-name svg,
-.gh-row-name svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  color: var(--muted-ink);
-}
-
-.gh-list {
-  display: flex;
-  flex-direction: column;
-  max-height: 232px;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 4px;
-}
-
-/* Waiting for the first list: its room is kept, so the dialog does not jump
-   when the rows arrive. */
-.gh-list[data-waiting="yes"] {
-  min-height: 232px;
-}
-
-.gh-list > li.add-sub,
-.gh-list > li.add-warn {
-  padding: 6px 8px;
-}
-
-.gh-row {
-  display: flex;
-  width: 100%;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.gh-row:hover,
-.gh-row:focus-visible {
-  background: var(--hover);
-}
-
-.gh-row-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono, ui-monospace, monospace);
-}
-
-.gh-row-meta {
-  flex: none;
   font-size: 13px;
   color: var(--muted-ink);
 }
@@ -845,12 +687,6 @@ button.sb-service:hover {
 
 .sb-service-sub.is-failed {
   color: var(--danger);
-}
-
-.welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 /* ---------- pages an agent has not written yet ---------- */

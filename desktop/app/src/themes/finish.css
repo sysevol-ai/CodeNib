@@ -2829,3 +2829,165 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 4px;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- opening a project ---------- */
+/* One line and what it finds, the same over a page (⌘O) and as the first page. */
+.welcome {
+  width: min(640px, 100%);
+  max-width: none;
+  margin: 0 auto;
+  padding: clamp(32px, 16vh, 160px) 24px 48px;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.welcome h1 {
+  gap: 10px;
+  font-size: 18px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+
+.open-project {
+  position: relative;
+  min-width: 0;
+}
+
+.open-project [cmdk-root] {
+  height: auto;
+  background: transparent;
+}
+
+.welcome .open-project {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.open-project [data-slot="command-input-wrapper"] {
+  height: 46px;
+  padding: 0 16px;
+  border-color: var(--line-soft);
+}
+
+.open-project [cmdk-input] {
+  height: 46px;
+  font-size: 14px;
+  outline: none;
+  box-shadow: none;
+}
+
+.open-project [cmdk-list] {
+  max-height: min(440px, calc(100vh - 200px));
+  padding: 6px 8px 8px;
+}
+
+.open-project [cmdk-group] {
+  padding: 0;
+}
+
+.open-project [cmdk-group] + [cmdk-group] {
+  margin-top: 6px;
+}
+
+.open-project [cmdk-group-heading] {
+  padding: 8px 8px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.open-project [cmdk-item] {
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.open-project [cmdk-item][data-selected="true"] {
+  background: #222427;
+}
+
+.open-project [cmdk-item] svg {
+  width: 14px;
+  height: 14px;
+}
+
+.op-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where it is gives way before its name does. */
+.op-what {
+  flex: 0 1000 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--muted-ink);
+}
+
+/* The end of a path names the folder: a long one is cut at its start. */
+.op-what:has(bdi) {
+  direction: rtl;
+}
+
+.op-note,
+.op-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.op-note svg,
+.op-busy svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.op-busy {
+  padding: 8px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.op-busy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-project[data-busy] [cmdk-list] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.op-host {
+  display: grid;
+  gap: 16px;
+  padding: 8px 16px 16px;
+}
+
+.op-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.op-go {
+  justify-self: end;
+}
