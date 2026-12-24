@@ -162,6 +162,18 @@ def test_no_server_is_left_running(site, monkeypatch):
     assert not any(map(_alive, made)) and time.monotonic() - began < 6
 
 
+def test_a_server_stopped_while_it_is_asked_about_says_nothing(site):
+    previews.start(site, site, "echo hello; sleep 60")
+    server = previews._servers[previews._key(site)]
+    assert "hello" in server.said()
+    server.stop()  # by another request, after this one had found it
+
+    shown = previews.status(site, site)
+
+    assert (shown["running"], shown["url"], shown["log"]) == (False, "", "")
+    previews.stop(site)
+
+
 def test_a_port_in_use_is_not_taken_for_the_project(site):
     with socket.socket() as other:
         other.bind(("127.0.0.1", 0))

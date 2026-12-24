@@ -13,6 +13,7 @@ import shlex
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -152,6 +153,9 @@ class Shop:
             busy = any(self.task(i).status in ("queued", "running") for i in ids)
             with routes._running_lock:
                 busy = busy or any(i in routes._running for i in ids)
+            # What follows a turn, such as a merge, is done by its own thread.
+            at_work = {thread.name for thread in threading.enumerate()}
+            busy = busy or any(f"codenib-task-{i}" in at_work for i in ids)
             still = 0 if busy else still + 1
             time.sleep(0.05)
 

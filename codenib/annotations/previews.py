@@ -79,9 +79,13 @@ class _Server:
         )
 
     def said(self) -> str:
-        size = os.fstat(self.log.fileno()).st_size
+        try:
+            log = self.log.fileno()
+        except ValueError:  # stopped by another request a moment ago
+            return ""
+        size = os.fstat(log).st_size
         start = max(0, size - 200_000)
-        text = os.pread(self.log.fileno(), size - start, start)
+        text = os.pread(log, size - start, start)
         return _ANSI.sub("", text.decode("utf-8", "replace"))
 
     def url(self) -> str:
