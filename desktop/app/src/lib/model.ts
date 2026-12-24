@@ -286,6 +286,8 @@ export interface TaskEvent {
   /** Of a message between threads: the other one's id, and what it is called. */
   thread?: string;
   name?: string;
+  /** Of a subagent's step: the `call` that started the subagent. */
+  within?: string;
   /** Wiki pages citing the file read or edited. */
   pages?: { id: string; title: string }[];
 }

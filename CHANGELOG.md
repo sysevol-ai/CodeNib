@@ -40,6 +40,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   rewrote; a worktree's banner lists the agent sessions that ran in it, with
   the changed files each named. The records come from repository memory on the
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
+- Work a Claude Code or Codex agent hands to a subagent is one line in its
+  conversation in the Mac app. It opens on the request the subagent was given,
+  each step it took and its answer.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's

@@ -16,7 +16,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   a command's ``output`` and ``exit`` status, or the ``diff`` an edit made
   (only for a change on the person's own machine);
 - ``run``: it ran a command (``command``), or handed work to a subagent
-  (``command`` is ``subagent: <what for>``);
+  (``command`` is ``subagent: <what for>``, ``text`` all it was asked, and
+  its ``out`` holds the answer);
 - ``text``: it said something on the way (``text``), or wrote or updated its
   to-do list (``text`` is the whole list as a Markdown checklist);
 - ``result``: a run ended with this answer (``text``);
@@ -33,6 +34,8 @@ Each line of ``<run dir>/events.jsonl`` is one event::
   ``pictures`` folder, ``path`` the file it was read from, if any;
 - ``given``: what CodeNib sent the agent along with the request (``text``).
 
+A step a subagent took has ``within``: the ``call`` that started the subagent.
+
 Paths are relative to the repository. Events are appended while the agent
 streams, so a running task can be followed live by asking for the events
 after the last ``seq`` seen.
@@ -45,6 +48,7 @@ session id they report; neither writes anything.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -79,6 +83,8 @@ MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
 #: Of a command's output or an edit's diff: its start and its end are kept.
 MAX_OUTPUT = 12_000
+#: A larger file is not read again to show an edit's lines.
+MAX_EDITED_FILE = 1_000_000
 
 #: Receives one normalised event (no ``seq`` or ``at`` yet).
 OnEvent = Callable[[Dict[str, Any]], None]
@@ -164,6 +170,7 @@ class EventLog:
         picture: Optional[str] = None,
         thread: Optional[str] = None,
         name: Optional[str] = None,
+        within: Optional[str] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -191,6 +198,8 @@ class EventLog:
                 record["thread"] = _clip(thread, 200)
             if name:
                 record["name"] = _clip(name, 200)
+            if within:
+                record["within"] = _clip(within, 200)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -298,12 +307,15 @@ def relativize(event: Dict[str, Any], roots: Sequence[Path]) -> Dict[str, Any]:
             for prefix in _prefixes(root):
                 command = command.replace(prefix + "/", "")
         event["command"] = command
-    if event.get("output"):
-        output = str(event["output"])
-        for root in roots:
-            for prefix in _prefixes(root):
-                output = output.replace(prefix + "/", "")
-        event["output"] = output
+    # What a subagent says is also its answer, which the agent gets as output.
+    said = event.get("text") and (event.get("within") or event["kind"] == "run")
+    for name in ("output", "text") if said else ("output",):
+        if event.get(name):
+            words = str(event[name])
+            for root in roots:
+                for prefix in _prefixes(root):
+                    words = words.replace(prefix + "/", "")
+            event[name] = words
     return event
 
 
@@ -316,6 +328,21 @@ _CLAUDE_EDIT = {
     "Write": "file_path",
     "NotebookEdit": "notebook_path",
 }
+
+
+def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
+    """The step that hands work to a subagent."""
+
+    line = (what.strip().splitlines() or [""])[0][:200]
+    return {"kind": "run", "command": f"subagent: {line}", "text": prompt.strip()}
+
+
+def _report(result: Any, said: str) -> str:
+    """What a subagent answered, without what Claude Code tells its model
+    around it."""
+
+    content = result.get("content") if isinstance(result, dict) else None
+    return _result_text(content) if content else said
 
 
 def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -337,7 +364,7 @@ def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {"kind": "run", "command": str(data["command"])}
     if name in ("Agent", "Task") and (data.get("description") or data.get("prompt")):
         what = str(data.get("description") or data.get("prompt") or "").strip()
-        return {"kind": "run", "command": f"subagent: {what.splitlines()[0][:200]}"}
+        return subagent_event(what, str(data.get("prompt") or ""))
     # StructuredOutput carries the final result, which the runner records;
     # the to-do tools are turned into a checklist by ``ClaudeStream``.
     return None
@@ -455,6 +482,29 @@ def _patch_text(result: Any) -> str:
     return "\n".join(lines)
 
 
+def _edit_lines(data: Dict[str, Any], said: str) -> str:
+    """The diff of an edit just made, from what was asked for and the file as
+    it is now: a subagent's edits come without one."""
+
+    path = Path(str(data.get("file_path") or ""))
+    if isinstance(data.get("content"), str):
+        new = "created" in said[:200]
+        return _patch_text({"type": "create", **data}) if new else ""
+    try:
+        if path.stat().st_size > MAX_EDITED_FILE:
+            return ""
+        now = before = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    for edit in reversed(data.get("edits") or [data]):
+        old, new = str(edit.get("old_string") or ""), str(edit.get("new_string") or "")
+        if not new or new not in before:
+            return ""  # what was there cannot be told
+        before = before.replace(new, old, -1 if edit.get("replace_all") else 1)
+    lines = difflib.unified_diff(before.splitlines(), now.splitlines(), lineterm="")
+    return "\n".join(list(lines)[2:])
+
+
 def _result_text(content: Any) -> str:
     if isinstance(content, list):
         content = "\n".join(
@@ -504,6 +554,13 @@ class ClaudeStream:
         self.outputs = outputs
         #: Calls shown whose result has not come yet: id -> kind.
         self._open: Dict[str, str] = {}
+        #: Each subagent's to-do list, and the calls made by subagents.
+        self._plans: Dict[str, _Plan] = {}
+        self._inside: Dict[str, str] = {}
+        #: What a subagent handed back as its answer, by the call it is for.
+        self._reports: Dict[str, str] = {}
+        #: What each edit under way was asked to do.
+        self._edits: Dict[str, Dict[str, Any]] = {}
         #: Files being read: id -> path, to say where a picture is from.
         self._reads: Dict[str, str] = {}
         #: The words of the block being written, as they come.
@@ -539,13 +596,23 @@ class ClaudeStream:
                 for data in _pictures(block.get("content"))
             ]
             kind = self._open.pop(call, "")
+            asked = self._edits.pop(call, {})
             if not kind:
                 continue
             event: Dict[str, Any] = {"kind": "out", "call": call}
             said = _result_text(block.get("content"))
             failed = bool(block.get("is_error"))
+            if kind == "subagent":
+                told = record.get("tool_use_result")
+                if isinstance(told, dict) and told.get("status") == "async_launched":
+                    # It works beside the agent; a notice tells its end.
+                    self._open[call] = "beside"
+                    continue
+                said = self._reports.pop(call, "") or _report(told, said)
             if kind == "edit" and not failed:
                 event["diff"] = _patch_text(record.get("tool_use_result"))
+                if not event["diff"] and record.get("parent_tool_use_id"):
+                    event["diff"] = _edit_lines(asked, said)
             else:
                 code = _EXIT.match(said)
                 event["exit"] = int(code.group(1)) if code else int(failed)
@@ -559,10 +626,20 @@ class ClaudeStream:
         session = record.get("session_id")
         if isinstance(session, str) and session:
             self.session = session
-        # A subagent's own steps come with the id of the call that started
-        # it; they are its business, the call itself is shown.
-        if record.get("parent_tool_use_id"):
-            return []
+        # A subagent's own steps come with the id of the call that started it.
+        within = record.get("parent_tool_use_id")
+        if within:
+            return self._subagent(record, str(within)) if self.outputs else []
+        if (
+            record.get("subtype") == "task_notification"
+            and self._open.get(str(record.get("tool_use_id"))) == "beside"
+        ):
+            call = str(record["tool_use_id"])
+            del self._open[call]
+            ended = {"kind": "out", "call": call, "within": self._inside.get(call)}
+            told = str(record.get("summary") or "")
+            ended["output"] = self._reports.pop(call, "") or told
+            return [{**ended, "exit": int(record.get("status") != "completed")}]
         if record.get("type") == "stream_event":
             return self._partial(record.get("event"))
         if record.get("type") == "system" and record.get("subtype") == "api_retry":
@@ -582,6 +659,23 @@ class ClaudeStream:
             # one after the answer was given changes nothing.
             return []
         self.message = str(record.get("uuid") or "")
+        return self._steps(record, self.plan)
+
+    def _subagent(self, record: Dict[str, Any], within: str) -> List[Dict[str, Any]]:
+        """What a subagent did or was told, marked as its own."""
+
+        if record.get("type") == "user":
+            events = self._results(record)
+        elif record.get("type") == "assistant" and not is_api_error(record):
+            events = self._steps(record, self._plans.setdefault(within, _Plan()))
+        else:
+            return []
+        for event in events:
+            if event.get("call"):  # one may start another
+                self._inside[event["call"]] = within
+        return [{**event, "within": within} for event in events]
+
+    def _steps(self, record: Dict[str, Any], plan: _Plan) -> List[Dict[str, Any]]:
         message = record.get("message") or {}
         content = message.get("content") if isinstance(message, dict) else None
         events: List[Dict[str, Any]] = []
@@ -595,7 +689,13 @@ class ClaudeStream:
                 name = str(block.get("name") or "")
                 data = block.get("input")
                 data = data if isinstance(data, dict) else {}
-                if self.plan.take(name, data):
+                if name == "SubagentHandback" and data.get("message"):
+                    # Its answer, given by a call where it is not its last words.
+                    report = str(data["message"]).strip()
+                    self._reports[str(record.get("parent_tool_use_id"))] = report
+                    events.append({"kind": "text", "text": report})
+                    continue
+                if plan.take(name, data):
                     planned = True
                     continue
                 event = _claude_tool(name, data)
@@ -605,11 +705,14 @@ class ClaudeStream:
                         self._reads[call] = str(event.get("path") or "")
                     if self.outputs and call and event["kind"] in ("run", "edit"):
                         event["call"] = call
-                        self._open[call] = event["kind"]
+                        if event["kind"] == "edit":
+                            self._edits[call] = data
+                        handed = name in ("Agent", "Task")
+                        self._open[call] = "subagent" if handed else event["kind"]
                     events.append(event)
-        if planned and self.plan.checklist():
+        if planned and plan.checklist():
             # One list for all the to-do calls of a message.
-            events.append({"kind": "text", "text": self.plan.checklist()})
+            events.append({"kind": "text", "text": plan.checklist()})
         return events
 
 

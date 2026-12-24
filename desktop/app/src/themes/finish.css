@@ -2526,7 +2526,7 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
-.tv-head > :not(.tv-state) {
+.tv-head > :not(.tv-state, .tp-sub) {
   flex-shrink: 0;
 }
 
@@ -3118,4 +3118,166 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .origin-ref:hover {
   text-decoration: underline;
+}
+
+/* ---------- work handed to a subagent ---------- */
+.tp-handed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--muted-ink);
+}
+
+.tp-handed-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: var(--muted-ink);
+}
+
+.tp-handed[data-live="yes"] .tp-handed-mark {
+  color: var(--nib);
+}
+
+.tp-handed-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.tp-handed-did {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.tp-handed:not(:disabled):hover .tp-handed-name,
+.tp-handed:not(:disabled):hover .tp-group-chev {
+  color: var(--nib);
+}
+
+.sub-view,
+.tv-log > .sub-view {
+  margin: 0;
+}
+
+.sub-view {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--sheet);
+  outline: none;
+}
+
+.sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-width: 0;
+  padding: 0 24px 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.sub-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+
+.sub-back:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.sub-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sub-name,
+.sub-about {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.sub-about {
+  flex: 1 1 0;
+  text-align: right;
+  color: var(--muted-ink);
+}
+
+.sub-about em {
+  font-style: normal;
+  color: var(--danger);
+}
+
+/* Placed as the conversation under it is. */
+.sub-steps {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.sub-asked {
+  padding-left: 24px;
+  color: var(--ink-2);
+}
+
+.sub-asked p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sub-asked p.is-cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.sub-asked button {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.sub-asked button:hover {
+  color: var(--ink);
+}
+
+.sub-waits {
+  padding: 10px 24px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  text-align: left;
+  color: var(--nib);
 }

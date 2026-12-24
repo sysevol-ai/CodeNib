@@ -1562,7 +1562,7 @@ async def get_task_events(
         if any(
             str(e.get("text") or "").startswith(words)
             for e in events
-            if e["kind"] in ("text", "result")
+            if e["kind"] in ("text", "result") and not e.get("within")
         ):
             words = ""
         return {

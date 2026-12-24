@@ -884,9 +884,9 @@ def test_the_plan_and_subagents_show_in_the_log() -> None:
         )
     ) == [{"kind": "text", "text": "To do:\n- [x] Write tests\n- [ ] Run them"}]
     assert say(tool("Agent", description="Find the CLI tests", prompt="...")) == [
-        {"kind": "run", "command": "subagent: Find the CLI tests"}
+        {"kind": "run", "command": "subagent: Find the CLI tests", "text": "..."}
     ]
-    # What the subagent does inside is its own; the call above stands for it.
+    # What the subagent does inside is told only with what commands print.
     assert say(tool("Read", file_path="/x/a.py"), parent="Agent") == []
     assert stream.session == "s"
 

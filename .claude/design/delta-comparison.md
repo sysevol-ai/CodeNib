@@ -414,3 +414,18 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - The end stays in sight when a turn finishes. WebKit, unlike Chromium, does not
   hold the page in place, so the box used to slip out of the Mac window.
 - Next: open a long conversation at its end first, and the rest as it is read.
+
+### What a subagent did (2026-12-24)
+
+- Work handed to a subagent is one line in the conversation: its name, what it
+  is doing or did, how long it took. It opens over the conversation with the
+  request it was given, each step with its output and diff, and its answer; a
+  subagent's own subagents open the same way. Esc goes back to the same place
+  and does not stop the agent.
+- Its steps are kept in the thread's own log, so they are there afterwards.
+  Threads run before this have the line but no steps.
+- Codex's subagents used to print into the conversation as if the agent itself
+  spoke; their steps now stay with them.
+- Not done: writing to a subagent; the thread's agent passes words on.
+- The checks now fail when a pane was scrolled sideways by the browser. The
+  status bar was too wide for its row, and typing pushed the whole page left.

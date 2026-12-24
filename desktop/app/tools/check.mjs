@@ -33,6 +33,13 @@ async function audit(page, label) {
       if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
         issues.push(`clipped: ${el.textContent.trim().slice(0, 30)}`);
     }
+    // A pane that only cuts off what is too wide can still be scrolled by the
+    // browser, to show what has the focus: then its left side is gone.
+    for (const el of document.querySelectorAll("body *")) {
+      const room = el.scrollWidth - el.clientWidth;
+      if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
+      if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
+    }
     // Margin notes must not overlap each other.
     const notes = [...document.querySelectorAll(".note")].map((n) => n.getBoundingClientRect()).filter((r) => r.height);
     for (let i = 0; i < notes.length; i++)

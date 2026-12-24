@@ -27,6 +27,8 @@ body {
 .window-main {
   height: 100vh;
   overflow: hidden;
+  /* Cut off and never scrolled, not even to show what has the focus. */
+  overflow: clip;
 }
 
 /* The native traffic lights sit over the sidebar's top corner. */
@@ -3295,6 +3297,8 @@ code.md-file:hover {
 
 .tv-head .tp-sub {
   margin-left: 0;
+  /* Gives way first: the rest of the row is short and stays whole. */
+  flex: 0 1 auto;
   font-size: 13px;
   min-width: 0;
   overflow: hidden;

@@ -1427,6 +1427,8 @@ def _describe(event: Dict[str, Any], label: str) -> str:
         return f"{label} is searching the code"
     if kind == "edit":
         return f"{label} is editing {event.get('path')}"
+    if kind == "run" and str(event.get("command") or "").startswith("subagent: "):
+        return f"{label} started a {str(event['command'])[:80]}"
     if kind == "run":
         return f"{label} ran {str(event.get('command') or '')[:80]}"
     if kind == "wait":
@@ -1535,6 +1537,7 @@ class _Emitter:
             picture=kept.name if kept else None,
             thread=event.get("thread"),
             name=event.get("name"),
+            within=event.get("within"),
         )
         if event.get("kind") == "letter" and event.get("call"):
             letters.given(self.tasks.repo, self.task_id, [str(event["call"])])
@@ -1601,6 +1604,11 @@ class _Emitter:
             self.flush()
             set_saying(self.task_id, str(event.get("text") or ""))
             return
+        if event.get("within"):
+            # A subagent's step does not end what the agent itself is saying.
+            self._append(event)
+            self._tell(event)
+            return
         if event.get("kind") == "result" and self.held is not None:
             if (
                 str(self.held.get("text") or "").strip()
@@ -1616,6 +1624,9 @@ class _Emitter:
             self.held = event
         else:
             self._write(event)
+        self._tell(event)
+
+    def _tell(self, event: Dict[str, Any]) -> None:
         now = time.monotonic()
         progress = _describe(event, self.label)
         if progress and (event.get("kind") == "wait" or now - self.last >= 0.25):

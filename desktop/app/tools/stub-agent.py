@@ -140,6 +140,47 @@ def pursue(session, condition, emit):
             log.write(json.dumps(record) + "\n")
 
 
+def hand_out(emit, pause, pricing):
+    """Two subagents at work side by side; one starts a third."""
+
+    def call(ident, name, within=None, **data):
+        block = {"type": "tool_use", "id": ident, "name": name, "input": data}
+        message = {"content": [block]}
+        emit({"type": "assistant", "message": message, "parent_tool_use_id": within})
+        time.sleep(pause)
+
+    def came(ident, content, within=None, **result):
+        block = {"type": "tool_result", "tool_use_id": ident, "content": content}
+        record = {"type": "user", "message": {"content": [block]}, **result}
+        emit({**record, "parent_tool_use_id": within})
+        time.sleep(pause)
+
+    def says(words, within):
+        message = {"content": [{"type": "text", "text": words}]}
+        emit({"type": "assistant", "message": message, "parent_tool_use_id": within})
+        time.sleep(pause)
+
+    asked = "Read every place a price is worked out.\nSay which of them round."
+    call("sub-1", "Agent", description="Find where prices round", prompt=asked)
+    call("sub-2", "Agent", description="Check the notes on discounts", prompt="Look.")
+    says("I'll start with the prices.", "sub-1")
+    call("r-1", "Read", "sub-1", file_path=str(pricing))
+    call("r-2", "Read", "sub-2", file_path=str(Path("docs/pricing.md").resolve()))
+    call("b-1", "Bash", "sub-1", command="grep -rn 'round(' shop")
+    came("b-1", "shop/pricing.py: no match", "sub-1")
+    call("sub-3", "Agent", "sub-1", description="Read the tests", prompt="Read them.")
+    call("b-2", "Bash", "sub-3", command="ls test")
+    came("b-2", "test_pricing.py", "sub-3")
+    came("sub-3", "The tests never round.", "sub-1")
+    time.sleep(pause * 4)
+    says("Nothing rounds: `price_of` returns whole numbers.", "sub-1")
+    told = [
+        {"type": "text", "text": "Nothing rounds: `price_of` returns whole numbers."}
+    ]
+    came("sub-1", told, tool_use_result={"status": "completed", "content": told})
+    came("sub-2", "The notes agree with the code.")
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if argv[:2] == ["auth", "status"]:
@@ -311,6 +352,8 @@ def main() -> int:
         # Sent along with the words; it looks at one again, as it reads a file.
         say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
         came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
+    if "subagents" in prompt:
+        hand_out(emit, pause, pricing)
     if parent and "ask your parent" in prompt:
         Path(".codenib/send").mkdir(parents=True, exist_ok=True)
         Path(f".codenib/send/{parent.group(1)}.md").write_text(

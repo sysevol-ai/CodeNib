@@ -853,6 +853,9 @@ class _ProcessAgent:
                 resume=resumes,
             )
         )
+        # Its subagents' words too, not only what they do. A variable and not
+        # the flag: an older Claude Code would refuse to start with that.
+        env["CLAUDE_CODE_FORWARD_SUBAGENT_TEXT"] = "1"
         # A saved session is a change on the person's own machine.
         stream = ClaudeStream(outputs=session is not None)
         if resumes:
@@ -1361,10 +1364,13 @@ class Codex:
                 events = talk.follow(record)
                 method = str(record.get("method") or "")
                 if method in ("item/started", "item/completed"):
-                    item = (record.get("params") or {}).get("item") or {}
-                    if item.get("type") != "fileChange":
+                    params = record.get("params") or {}
+                    item, within = params.get("item") or {}, talk.within(params)
+                    if item.get("type") != "fileChange" and within is not None:
                         kind = method.replace("/", ".")
-                        events += stream(exec_record(kind, item))
+                        steps = stream(exec_record(kind, item))
+                        mark = {"within": within} if within else {}
+                        events += [{**step, **mark} for step in steps]
                 for event in events:
                     if on_event is not None:
                         on_event(event)

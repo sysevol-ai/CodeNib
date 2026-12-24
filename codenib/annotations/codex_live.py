@@ -21,6 +21,7 @@ import re
 from typing import IO, Any, Dict, List, Optional, Set
 
 from . import pictures
+from .events import subagent_event
 from .live_input import Talk
 
 #: Its output lines that repeat what a later one has whole.
@@ -68,6 +69,16 @@ def _patch(change: Dict[str, Any]) -> str:
     return re.sub(r"(?m)^\\ No newline.*\n?", "", text).rstrip("\n")
 
 
+def _edits(item: Dict[str, Any]) -> List[Dict[str, Any]]:
+    events = []
+    for change in item.get("changes") or []:
+        event = {"kind": "edit", "path": str(change.get("path") or "")}
+        lines = _patch(change)
+        if event["path"] and item.get("status") == "completed":
+            events.append({**event, "diff": lines} if lines else event)
+    return events
+
+
 class CodexTalk(Talk):
     """One run of ``codex app-server`` for one thread."""
 
@@ -96,6 +107,9 @@ class CodexTalk(Talk):
         #: The last message of each turn that ended well, oldest first.
         self.answers: List[str] = []
         self._last = ""
+        #: Subagents' threads: id -> the call that started it, the call that
+        #: one was made within, and the last thing it said.
+        self._subs: Dict[str, List[str]] = {}
         self._before: Optional[Dict[str, int]] = None
         self.usage: Dict[str, int] = {}
 
@@ -202,8 +216,12 @@ class CodexTalk(Talk):
             refusal = {"code": -32601, "message": "not supported"}
             out.append(json.dumps({"id": record["id"], "error": refusal}) + "\n")
             return [], False
+        if method in ("item/started", "item/completed"):
+            begun = self._handed_out(method, params)
+            if begun:
+                return begun, False
         if params.get("threadId", self.session) != self.session:
-            return [], False  # a subagent's
+            return self._subagent(method, params), False
         if method == "turn/started":
             self.began, self._starting = True, False
             self._active = str((params.get("turn") or {}).get("id") or "")
@@ -223,6 +241,58 @@ class CodexTalk(Talk):
         elif method == "turn/completed":
             return self._ended(params.get("turn") or {}, out)
         return [], False
+
+    # --- Subagents: threads of their own beside this one ---------------------------
+
+    def within(self, params: Dict[str, Any]) -> Optional[str]:
+        """The call that started the subagent a notice is about; "" for the
+        agent's own, None for a thread it knows nothing of."""
+
+        thread = str(params.get("threadId") or self.session)
+        if thread == self.session:
+            return ""
+        return self._subs[thread][0] if thread in self._subs else None
+
+    def _handed_out(self, method: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """The step that starts a subagent, in either of Codex's two ways."""
+
+        item, prompt = params.get("item") or {}, ""
+        kind, within = item.get("type"), self.within(params)
+        if within is None or method != "item/completed":
+            return []
+        if kind == "collabAgentToolCall" and item.get("tool") == "spawnAgent":
+            threads = item.get("receiverThreadIds") or []
+            what = prompt = str(item.get("prompt") or "")
+        elif kind == "subAgentActivity" and item.get("kind") == "started":
+            threads = [item.get("agentThreadId")]
+            what = str(item.get("agentPath") or "").rsplit("/", 1)[-1]
+            what = what.replace("_", " ").capitalize()
+        else:
+            return []
+        if not threads or not threads[0] or str(threads[0]) in self._subs:
+            return []
+        call = str(item.get("id") or threads[0])
+        self._subs[str(threads[0])] = [call, within, ""]
+        step = {**subagent_event(what or "Part of the work", prompt), "call": call}
+        return [{**step, "within": within} if within else step]
+
+    def _subagent(self, method: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+        sub = self._subs.get(str(params.get("threadId")))
+        if sub is None:
+            return []
+        call, within, last = sub
+        item = params.get("item") or {}
+        if method == "item/completed" and item.get("type") == "agentMessage":
+            sub[2] = str(item.get("text") or "")
+        elif method == "item/completed" and item.get("type") == "fileChange":
+            return [{**edit, "within": call} for edit in _edits(item)]
+        elif method == "turn/completed":
+            turn = params.get("turn") or {}
+            well = turn.get("status") == "completed"
+            said = last if well else str((turn.get("error") or {}).get("message") or "")
+            ended = {"kind": "out", "call": call, "output": said, "exit": int(not well)}
+            return [{**ended, "within": within} if within else ended]
+        return []
 
     def _answered(self, record: Dict[str, Any], out: List[str]) -> Any:
         ident, failed = str(record.get("id") or ""), record.get("error")
@@ -267,13 +337,7 @@ class CodexTalk(Talk):
         if method == "item/completed" and kind == "agentMessage":
             self._words, self._last = "", str(item.get("text") or "")
         if method == "item/completed" and kind == "fileChange":
-            events = []
-            for change in item.get("changes") or []:
-                event = {"kind": "edit", "path": str(change.get("path") or "")}
-                lines = _patch(change)
-                if event["path"] and item.get("status") == "completed":
-                    events.append({**event, "diff": lines} if lines else event)
-            return events
+            return _edits(item)
         return []
 
     def _count(self, told: Dict[str, Any]) -> None:

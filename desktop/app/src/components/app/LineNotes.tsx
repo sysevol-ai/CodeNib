@@ -1,6 +1,7 @@
 // Comments on the lines of a change, wherever its diff is shown: written under
 // the line, sent together, and answered where they stand.
 
+import { ownSteps } from "@/lib/subagents";
 import { X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -156,7 +157,7 @@ export function useLineNotes({
     })().catch(() => undefined); // the conversation still has them
     return () => void (alive = false);
   }, [beside, awaited, base, call, repo, status]);
-  const answers = useMemo(() => answersOf(events, comments, status === "running"), [events, comments, status]);
+  const answers = useMemo(() => answersOf(ownSteps(events), comments, status === "running"), [events, comments, status]);
   const follow = () => go({ kind: "task", repo, task: taskId });
   const sendComments = async (list: LineComment[]) => {
     if (!task || busy || !list.length) return;

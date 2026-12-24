@@ -781,6 +781,23 @@ print(json.dumps([
     {"name": "14w-went-on", "wait": ".tp-wait[data-live=no]", "timeout": 60000, "settle": 2500,
      "expect": "/carried on by itself/.test(document.querySelector('.tp-wait').textContent)"
                " && document.querySelectorAll('.tp-wait').length === 1 && !document.querySelector('.tp-say[data-kind=error]')"},
+    # Work handed to subagents: a line each, which opens all that one did.
+    {"name": "14w1-subagents", "click": ".tv-box textarea", "type": "Have subagents look at where prices round", "settle": 100},
+    {"name": "14w2-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},
+    {"name": "14w3-inside", "click": ".tp-handed >> text=Find where prices round", "wait": ".sub-view .tp-handed", "timeout": 60000, "settle": 300,
+     "expect": "/Working/.test(document.querySelector('.sub-about').textContent) && /Say which of them round/.test(document.querySelector('.sub-asked').textContent)"
+               " && /I'll start with the prices/.test(document.querySelector('.sub-view').textContent)"
+               " && !/notes agree/.test(document.querySelector('.sub-view').textContent)"
+               " && (() => { const v = document.querySelector('.sub-view').getBoundingClientRect(), l = document.querySelector('.tv-log > .tp-events').getBoundingClientRect(); return Math.abs(v.top - l.top) < 1 && v.right <= document.querySelector('.tv-side').getBoundingClientRect().left + 1 && Math.abs(v.height - l.height) < 1; })()"},
+    {"name": "14w4-deeper", "click": ".sub-view .tp-handed", "wait": ".sub-view .sub-view >> text=ls test", "timeout": 60000, "settle": 300},
+    {"name": "14w5-up", "press": "Escape", "settle": 300,
+     "expect": "document.querySelectorAll('.sub-view').length === 1"},
+    {"name": "14w6-answered", "wait": ".sub-view >> text=Nothing rounds", "timeout": 60000, "settle": 1200,
+     "expect": "!/Working/.test(document.querySelector('.sub-about').textContent) && (document.querySelector('.sub-view').textContent.match(/Nothing rounds/g) || []).length === 1"},
+    {"name": "14w7-back", "press": "Escape", "settle": 300,
+     "expect": "!document.querySelector('.sub-view') && document.activeElement.matches('.tp-handed')"},
+    {"name": "14w8-rests", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
+     "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-events')].pop().querySelectorAll('.tp-handed').length === 2 && !/Stopped/.test([...document.querySelectorAll('.tp-say')].pop().textContent)"},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},

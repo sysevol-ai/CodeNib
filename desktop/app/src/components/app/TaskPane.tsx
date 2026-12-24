@@ -21,6 +21,7 @@ import {
   Paperclip,
   PencilLine,
   TerminalSquare,
+  Split,
   Trash2,
   UserRound,
   WifiOff,
@@ -57,6 +58,7 @@ import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
+import { isSubagent, ownSteps, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -102,6 +104,7 @@ import { highlightCommand } from "@/lib/highlight";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
+import { SubagentAsked, SubagentView } from "./SubagentView";
 import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
@@ -548,12 +551,14 @@ function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
   const reads = steps.filter((e) => e.kind === "read");
   const files = new Set(reads.filter((e) => !e.text).map((e) => e.path)).size;
   const searches = reads.filter((e) => e.text).length;
-  const runs = steps.filter((e) => e.kind === "run");
+  const handed = steps.filter(isSubagent).length;
+  const runs = steps.filter((e) => e.kind === "run" && !isSubagent(e));
   const failed = runs.filter((e) => results.get(e.seq)?.exit).length;
   const said = [
     files && `read ${plural(files, "file", "files")}`,
     searches && `searched ${plural(searches, "time", "times")}`,
     runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
+    handed && `used ${plural(handed, "subagent", "subagents")}`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -604,6 +609,51 @@ function QuietSteps({
   );
 }
 
+/** What a line that stands for a subagent needs: every step of the log, and
+ *  the way into the subagent's own. */
+const Subagents = createContext<{ all: TaskEvent[]; running: boolean; open: (call: string) => void } | null>(null);
+
+/** How a subagent stands: at work, done, failed, or cut off with its agent. */
+function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | undefined, running: boolean) {
+  const own = ownSteps(steps);
+  const tools = own.filter((s) => TOOL_KINDS.has(s.kind));
+  const last = tools[tools.length - 1];
+  const did = tools.length ? foldedSays(tools, resultsOf(own)) : "";
+  const live = running && !result;
+  return {
+    live,
+    now: live && last ? (isSubagent(last) ? subagentName(last) : last.command ? pastSetup(last.command) : (last.path ?? last.text ?? "")) : "",
+    did: live ? did || "Reading the request" : did || (result ? "Answered" : ""),
+    took: result ? lasted(e.at, result.at) : "",
+    bad: result?.exit ? "failed" : !result && !running ? "did not finish" : "",
+  };
+}
+
+/** Work handed to a subagent: one line that opens all it did. */
+function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
+  const at = useContext(Subagents);
+  const steps = useMemo(() => stepsWithin(at?.all ?? [], e.call), [at?.all, e.call]);
+  const says = subagentSays(e, steps, result, at?.running ?? false);
+  const there = steps.length > 0 || !!result?.output || !!e.text;
+  return (
+    <button
+      type="button"
+      className="tp-handed"
+      data-seq={e.seq}
+      data-live={says.live ? "yes" : "no"}
+      disabled={!there || !at || !e.call}
+      onClick={() => at?.open(e.call!)}
+    >
+      <Split className="tp-handed-mark" aria-label="Subagent" />
+      <span className="tp-handed-name">{subagentName(e)}</span>
+      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{says.did}</span>}
+      {says.took && <span className="tp-tool-took">{says.took}</span>}
+      {says.bad && <span className="tp-tool-exit">{says.bad}</span>}
+      {there && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
+    </button>
+  );
+}
+
 /** Where a task's page puts its actions: the title bar above it. */
 export const TaskTools = createContext<HTMLElement | null>(null);
 
@@ -624,13 +674,16 @@ const ToolSteps = memo(function ToolSteps({
   const rows: TaskEvent[][] = [];
   for (const e of tools) {
     const last = rows[rows.length - 1];
-    if (e.kind !== "edit" && last && last[0].kind !== "edit") last.push(e);
+    const alone = (s: TaskEvent) => s.kind === "edit" || isSubagent(s);
+    if (last && !alone(e) && !alone(last[0])) last.push(e);
     else rows.push([e]);
   }
   return (
     <li className="tp-tools">
       {rows.map((row, i) =>
-        row[0].kind === "edit" ? (
+        isSubagent(row[0]) ? (
+          <SubagentStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} />
+        ) : row[0].kind === "edit" ? (
           <ToolStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} live={live} />
         ) : (
           <QuietSteps key={row[0].seq} steps={row} results={results} live={live && i === rows.length - 1} onPage={onPage} />
@@ -743,7 +796,7 @@ function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindF
 const readTo = new Map<string, { top: number; end: boolean; width: number; step: number; off: number }>();
 
 export function StepList({
-  events,
+  events: all,
   saying = "",
   missing,
   running,
@@ -762,7 +815,9 @@ export function StepList({
   taskId = "",
   agent,
   onAnswer,
+  seekIn = taskId,
 }: {
+  /** Its subagents' steps among them: each opens as a list of its own. */
   events: TaskEvent[];
   /** What the agent is in the middle of saying. */
   saying?: string;
@@ -794,7 +849,12 @@ export function StepList({
   agent?: string;
   /** Tells a waiting agent whether it may. */
   onAnswer?: Answer;
+  /** The task whose steps these are, for a subagent's list. */
+  seekIn?: string;
 }) {
+  const events = useMemo(() => ownSteps(all), [all]);
+  const [inside, setInside] = useState<string | null>(null);
+  useEffect(() => setInside(null), [taskId, seekIn]);
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
   const back = useRef(readTo.get(taskId));
@@ -965,9 +1025,14 @@ export function StepList({
   }, [taskId]);
   // Opened from a part of the change: show the step that wrote it.
   useEffect(() => {
-    const asked = soughtIn(taskId);
+    const asked = seekIn ? soughtIn(seekIn) : null;
     if (!asked || reading || !events.length) return;
-    const seq = stepThatWrote(events, asked);
+    const seq = stepThatWrote(all, asked);
+    // One of a subagent's: its own list goes on looking.
+    const wrote = all.find((e) => e.seq === seq);
+    const sub = wrote?.within ? startedBy(all, wrote) : null;
+    if (sub) return setInside(sub);
+    setInside(null);
     // Folded away: unfold it, and look again once it is there.
     const turn = seq === null ? 0 : turnOf(seq);
     if (seq !== null && away.has(turn)) return foldTurn(taskId, turn, false);
@@ -981,7 +1046,7 @@ export function StepList({
     step.scrollIntoView({ block: "center" });
     step.dataset.sought = "yes";
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskId, events, reading, away]);
+  }, [taskId, seekIn, all, events, reading, away]);
   useEffect(() => {
     // The steps it came back to are where they were; only later ones move it.
     if (back.current && events.length) return void (back.current = undefined);
@@ -1081,6 +1146,7 @@ export function StepList({
     }),
     [],
   );
+  const handedOut = useMemo(() => ({ all, running, open: setInside }), [all, running]);
   const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
@@ -1151,16 +1217,39 @@ export function StepList({
   // A command still running says so on its own line.
   const asks = running && events.some((e) => e.kind === "ask" && !answers.has(e.call ?? ""));
   const lastStep = events[events.length - 1];
-  const busyStep = !!lastStep?.call && lastStep.kind !== "out";
+  const atWork = events.some((e) => isSubagent(e) && !results.has(e.seq));
+  const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
+  const sub = inside ? events.find((e) => e.call === inside && isSubagent(e)) : undefined;
   // What was sent along with the request is not yet a step of the agent's.
   const started = !!saying || events.some((e) => e.kind !== "given");
   return (
+    <Subagents.Provider value={handedOut}>
     <Folding.Provider value={folding}>
-    {taskId && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
+    {sub && (
+      <SubagentWork
+        key={sub.call}
+        over={listRef}
+        e={sub}
+        all={all}
+        result={results.get(sub.seq)}
+        running={running}
+        waits={asks}
+        className={className}
+        findFile={findFile}
+        seekIn={seekIn}
+        onPage={onPage}
+        onBack={() => {
+          setInside(null);
+          window.setTimeout(() => listRef.current?.querySelector<HTMLElement>(`.tp-handed[data-seq="${sub.seq}"]`)?.focus({ preventScroll: true }));
+        }}
+      />
+    )}
+    {taskId && !sub && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
     <ol
       className={cn("tp-events", className)}
       data-live={running ? "yes" : "no"}
       ref={listRef}
+      inert={!!sub}
       // Focused by Esc in the box, so the arrows and Page Up read on.
       tabIndex={-1}
       // What the person unfolds is read from its first line.
@@ -1219,6 +1308,71 @@ export function StepList({
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
     </Folding.Provider>
+    </Subagents.Provider>
+  );
+}
+
+/** All a subagent did: what it was asked, its steps, and its answer. */
+function SubagentWork({
+  over,
+  e,
+  all,
+  result,
+  running,
+  waits,
+  className,
+  findFile,
+  seekIn,
+  onPage,
+  onBack,
+}: {
+  over: React.RefObject<HTMLOListElement | null>;
+  e: TaskEvent;
+  all: TaskEvent[];
+  result?: TaskEvent;
+  running: boolean;
+  waits: boolean;
+  className?: string;
+  findFile?: FindFile;
+  seekIn: string;
+  onPage: (page: string) => void;
+  onBack: () => void;
+}) {
+  const steps = useMemo(() => {
+    const own = stepsWithin(all, e.call);
+    const answer = result?.output?.trim();
+    // Its last words are its answer, where the agent passes them on.
+    const said = own.filter((s) => s.kind === "text" && !s.within).pop()?.text?.trim();
+    return answer && answer !== said ? [...own, { ...result!, kind: result!.exit ? ("error" as const) : ("result" as const), text: answer, call: undefined, within: undefined }] : own;
+  }, [all, e.call, result]);
+  const says = subagentSays(e, steps, result, running);
+  return (
+    <SubagentView
+      over={over}
+      name={subagentName(e)}
+      waits={waits}
+      onBack={onBack}
+      about={
+        <>
+          {says.live ? "Working" : says.did}
+          {says.took && ` · ${says.took}`}
+          {says.bad && <em> · {says.bad}</em>}
+        </>
+      }
+    >
+      <StepList
+        className={className}
+        events={steps}
+        missing={false}
+        running={says.live}
+        waiting="The subagent is reading the request"
+        since={e.at}
+        lead={e.text ? <SubagentAsked text={e.text} /> : undefined}
+        findFile={findFile}
+        seekIn={seekIn}
+        onPage={onPage}
+      />
+    </SubagentView>
   );
 }
 
