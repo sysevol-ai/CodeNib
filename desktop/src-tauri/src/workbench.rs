@@ -95,6 +95,13 @@ pub fn typed_path(path: &str, home: &str) -> String {
     }
 }
 
+/// Where a folder of this Mac really is. CodeNib refuses to index behind a
+/// link a person can replace, so a project in `~/code`, a link to another
+/// disk, did not open; the service is started on the folder itself.
+pub fn real_folder(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Whether two keys name the same checkout. On this Mac the paths are
 /// compared resolved: git lists `/private/var/...` for a folder saved as
 /// `/var/...`, since `/var` is a link there.
@@ -1079,6 +1086,10 @@ pub fn service_dir(path: &str) -> String {
 /// Start `codenib wiki` on a host, detached from the SSH session so it keeps
 /// running when this Mac sleeps, unless it already runs. Prints `running` or
 /// `started`.
+///
+/// `pwd -P` names the folder without the links on the way to it, which
+/// CodeNib refuses to index behind.
+///
 /// Pages are written when the person asks (`CODENIB_WIKI_PREWARM=0`); the
 /// Wiki's "write all pages" switch writes the rest (see `page_writer`).
 pub fn start_script(program: &str, path: &str, extra: &[String]) -> String {
@@ -1093,7 +1104,7 @@ pub fn start_script(program: &str, path: &str, extra: &[String]) -> String {
 if [ -f \"$d/pid\" ] && kill -0 \"$(cat \"$d/pid\")\" 2>/dev/null; then echo running; exit 0; fi; \
 cd {q} || exit 4; \
 if command -v setsid >/dev/null 2>&1; then s=setsid; else s=; fi; \
-nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 {program} wiki {q} --no-open --port 0 --api-port 0{args} >\"$d/log\" 2>&1 </dev/null & \
+nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 {program} wiki \"$(pwd -P)\" --no-open --port 0 --api-port 0{args} >\"$d/log\" 2>&1 </dev/null & \
 echo $! >\"$d/pid\"; echo started",
         q = quote(path),
         program = program,
@@ -1378,6 +1389,8 @@ mod tests {
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let (r, l) = (real.display().to_string(), link.display().to_string());
         assert!(same_checkout(&l, &r));
+        assert_eq!(real_folder(&link), std::fs::canonicalize(&real).unwrap());
+        assert_eq!(real_folder(Path::new("/no/such")), Path::new("/no/such"));
         assert!(same_checkout(&format!("{r}/"), &r));
         assert!(!same_checkout(&r, "/elsewhere"));
         assert!(same_checkout("box:/srv/x/", "box:/srv/x"));
@@ -1607,6 +1620,8 @@ mod tests {
         assert!(script.contains(
             "nohup $s env CODENIB_WIKI_PREWARM=0 CODENIB_WIKI_OPEN_FIRST=1 codenib wiki"
         ));
+        // A link on the way to the folder stays out of what is indexed.
+        assert!(script.contains(" wiki \"$(pwd -P)\" "));
         assert!(service_dir("/a").starts_with("$HOME/.codenib/app/"));
         assert_ne!(service_dir("/a"), service_dir("/b"));
         let status = parse_status(

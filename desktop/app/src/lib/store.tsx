@@ -852,25 +852,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const addRepository = useCallback(
     async (path: string) => {
-      const added = await backend.add(path);
-      if (added.path !== path) {
+      // Saved under a path of its own: `~/x` is typed, /Users/me/x is saved.
+      const { joined, ...added } = await backend.add(path);
+      if (joined) {
         // Another checkout of a repository already here: one Wiki, so it
         // joins that repository and opens on its changes.
         setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
         void refreshCheckouts(added.path);
         toast(`${added.name} is already in CodeNib. This checkout joins it and shows how it differs from its Wiki.`);
-        go({ kind: "page", repo: added.path, page: "", checkout: path });
+        go({ kind: "page", repo: added.path, page: "", checkout: joined });
         return;
       }
-      setRepos((all) => [...all.filter((r) => r.path !== path), added]);
-      track("repo.add");
-      setLines((all) => ({ ...all, [path]: [] }));
-      setData((all) => {
-        const next = { ...all };
-        delete next[path];
-        return next;
-      });
-      go({ kind: "start", repo: path });
+      if (reposRef.current.some((r) => r.path === added.path)) {
+        setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
+      } else {
+        setRepos((all) => [...all, added]);
+        track("repo.add");
+        setLines((all) => ({ ...all, [added.path]: [] }));
+        setData((all) => {
+          const next = { ...all };
+          delete next[added.path];
+          return next;
+        });
+      }
+      go({ kind: "start", repo: added.path });
     },
     [go, refreshCheckouts],
   );

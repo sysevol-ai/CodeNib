@@ -47,7 +47,10 @@ git_ -C "$REPO" add .
 git_ -C "$REPO" commit -qm init
 git_ -C "$REPO" worktree add -q -b feat/receipts "$WORK/launch-check-shop-receipts"
 
-# The repository the app remembers, as Add a folder would have saved it.
+# The repository the app remembers, as Open a project would have saved it: by
+# a path through a link, as where ~/code is a link to another disk.
+ln -s "$WORK" "$WORK/code"
+REPO="$WORK/code/launch-check-shop"
 mkdir -p "$CONFIG" "$LOGS"
 printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
 

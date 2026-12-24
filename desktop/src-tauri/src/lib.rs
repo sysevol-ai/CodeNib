@@ -150,6 +150,24 @@ struct RepoView {
     line: String,
 }
 
+/// The project a chosen folder belongs to, by the path it is saved under.
+#[derive(Clone, Serialize)]
+struct Added {
+    #[serde(flatten)]
+    project: RepoView,
+    /// The folder, when it is another checkout of a project already here.
+    joined: Option<String>,
+}
+
+impl Added {
+    fn project(project: RepoView) -> Self {
+        Self {
+            project,
+            joined: None,
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct Progress {
     repo: String,
@@ -554,7 +572,7 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         checkouts::start_remote(app, config, generation);
         return Ok(());
     }
-    let repo = PathBuf::from(&config.path);
+    let repo = workbench::real_folder(Path::new(&config.path));
     if !repo.is_dir() {
         return fail(format!("{} is not a folder any more", config.path));
     }
@@ -950,7 +968,7 @@ async fn add_repository(
     app: AppHandle,
     path: String,
     writer: Option<String>,
-) -> Result<RepoView, String> {
+) -> Result<Added, String> {
     let path = workbench::typed_path(&path, &std::env::var("HOME").unwrap_or_default());
     let at = checkouts::location(&path)?;
     if at.host == workbench::Host::Local && !Path::new(&at.path).is_dir() {
@@ -966,6 +984,20 @@ async fn add_repository(
         ),
     };
     let key = at.key();
+    // Already here, perhaps by another path to the same folder: nothing to
+    // add, and its threads go on. It is started when it was not running.
+    let saved = {
+        let state = app.state::<State>();
+        let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        repos
+            .iter()
+            .find(|repo| workbench::same_checkout(&repo.path, &key))
+            .cloned()
+    };
+    if let (Some(saved), None) = (saved, writer.as_ref()) {
+        start_backend(&app, &saved)?;
+        return Ok(Added::project(view(&app.state::<State>(), &saved)));
+    }
     let probe = at.clone();
     let id = tauri::async_runtime::spawn_blocking(move || {
         let exec = checkouts::exec();
@@ -1007,7 +1039,7 @@ async fn add_repository(
             .unwrap_or(false)
         };
         if !listed && !existing.clones.contains(&key) {
-            existing.clones.push(key);
+            existing.clones.push(key.clone());
             let state = app.state::<State>();
             let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
             if let Some(saved) = repos.iter_mut().find(|r| r.path == existing.path) {
@@ -1016,7 +1048,10 @@ async fn add_repository(
             save_repos(&app, &repos);
         }
         let _ = app.emit("codenib://checkouts", &existing.path);
-        return Ok(view(&app.state::<State>(), &existing));
+        return Ok(Added {
+            project: view(&app.state::<State>(), &existing),
+            joined: Some(key),
+        });
     }
     let config = RepoConfig {
         path: key.clone(),
@@ -1042,7 +1077,7 @@ async fn add_repository(
                 .await;
     }
     start_backend(&app, &config)?;
-    Ok(view(&app.state::<State>(), &config))
+    Ok(Added::project(view(&app.state::<State>(), &config)))
 }
 
 /// Run threads in another clone of a project, such as one on a host: it gets

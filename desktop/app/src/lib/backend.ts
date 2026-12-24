@@ -257,7 +257,7 @@ export const backend = {
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
   add: (path: string) =>
-    invoke<RepoView>("add_repository", { path, writer: null }),
+    invoke<RepoView & { joined: string | null }>("add_repository", { path, writer: null }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),

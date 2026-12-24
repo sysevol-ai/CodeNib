@@ -795,6 +795,14 @@ print(json.dumps([
     {"name": "15d-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
     {"name": "15e-at-once", "run": "window.__MOCK_PICK__ = '/Volumes/work/not-this'", "type": "octocat/hello", "press": "Enter", "wait": '.app-sidebar >> text="hello"', "settle": 600,
      "expect": "!document.querySelector('.add-dialog') && !/not-this|Hello-World/.test(document.querySelector('.app-sidebar').textContent)"},
+    # A path in the home folder is a new project, saved by its whole path;
+    # opened a second time it is the same one.
+    {"name": "15f-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
+    {"name": "15g-home", "type": "~/code/tools", "press": "Enter", "wait": '.app-sidebar >> text="tools"', "settle": 600,
+     "expect": "!document.querySelector('.add-dialog') && !/already in CodeNib/.test(document.body.textContent) && document.activeElement.matches('.start textarea')"},
+    {"name": "15h-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
+    {"name": "15i-same", "type": "/Users/me/code/tools", "press": "Enter", "wait": ".start textarea", "settle": 600,
+     "expect": "!document.querySelector('.add-dialog') && document.querySelector('.app-sidebar').textContent.split('tools').length === 2"},
 ]))
 PY
 STEPS="$(cat "$WORK/steps.json")"

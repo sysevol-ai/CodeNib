@@ -143,6 +143,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A project reached through a linked folder, such as `~/code` that is a link to
+  another disk, opens in the Mac app, on this Mac or a host. CodeNib refused to
+  index behind the link and stopped, saying that the repository had changed.
+  The app now starts it on the folder itself; the `codenib` command still
+  refuses such a path.
 - A project with files named like Python's own modules, such as `random.py` or
   `json.py`, opens in the Mac app. CodeNib is started in the project, and
   Python took those files for its own: the project's code ran and CodeNib

@@ -122,14 +122,15 @@
     pick_folder: () => window.__MOCK_PICK__ || null,
     start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
-    add_repository: ({ path }) => {
+    add_repository: ({ path: typed }) => {
+      const path = typed.replace(/^~(?=\/)/, "/Users/me");
       const known = repos.find((r) => r.path === path);
-      if (known) return view(known);
+      if (known) return { ...view(known), joined: null };
       const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
-      return view(added);
+      return { ...view(added), joined: null };
     },
     remove_repository: ({ path }) => {
       const i = repos.findIndex((r) => r.path === path);
