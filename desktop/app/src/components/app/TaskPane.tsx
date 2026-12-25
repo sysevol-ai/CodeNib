@@ -866,10 +866,24 @@ export function StepList({
   }, []);
   /** How high the steps stood when they were last looked at. */
   const high = useRef(0);
+  /** Where it was last put, and when the person last moved it themselves: by
+   *  wheel, touch, key or its scrollbar. Their scroll is told a frame late, and
+   *  what is drawn before that must not take them back. */
+  const put = useRef(0);
+  const moved = useRef(-Infinity);
+  const byHand = () => {
+    moved.current = performance.now();
+  };
+  const justMoved = () => performance.now() - moved.current < 400;
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
+    if (justMoved() && el.scrollTop < put.current - 1 && el.scrollHeight >= high.current) {
+      stick.current = false;
+      return;
+    }
     el.scrollTop = high.current = el.scrollHeight;
+    put.current = el.scrollTop;
   }, []);
   const bare = missing && events.length === 0;
   // At the end it stays at the end, whatever there folds, grows or comes late:
@@ -1051,7 +1065,10 @@ export function StepList({
     // The steps it came back to are where they were; only later ones move it.
     if (back.current && events.length) return void (back.current = undefined);
     // Follow new steps unless the person scrolled up to read.
-    if (events[events.length - 1]?.kind === "you") stick.current = true;
+    if (events[events.length - 1]?.kind === "you") {
+      stick.current = true;
+      moved.current = -Infinity;
+    }
     if (stick.current) toEnd();
   }, [events, toEnd]);
   const follow = useCallback(() => {
@@ -1258,12 +1275,23 @@ export function StepList({
         const at = ev.target as Element;
         if (ev.currentTarget.contains(at) && at.closest("[aria-expanded], summary") && !at.closest(".tv-box")) stick.current = false;
       }}
+      onWheel={byHand}
+      onTouchMove={byHand}
+      onKeyDown={(ev) => {
+        if (["ArrowUp", "PageUp", "Home"].includes(ev.key) && !(ev.target as Element).matches("textarea, input")) byHand();
+      }}
+      onPointerDown={(ev) => {
+        if (ev.target === ev.currentTarget) byHand();
+      }}
+      onPointerMove={(ev) => {
+        if (ev.buttons && ev.target === ev.currentTarget) byHand();
+      }}
       onScroll={(ev) => {
         const el = ev.currentTarget;
         const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         // Steps that fold pull the list up before what follows them has grown:
-        // that scroll is not the person's.
-        if (!end && stick.current && el.scrollHeight !== high.current) return toEnd();
+        // that scroll is not the person's. Theirs counts even as steps grow.
+        if (!end && stick.current && el.scrollHeight !== high.current && !justMoved()) return toEnd();
         high.current = el.scrollHeight;
         stick.current = end;
         if (!taskId) return;

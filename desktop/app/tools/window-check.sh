@@ -692,8 +692,12 @@ print(json.dumps([
      "run": "window.__off = () => { const l = document.querySelector('.tv-events'); return l.scrollHeight - l.scrollTop - l.clientHeight; };"
             " document.querySelector('.tv-tail').style.paddingBottom = '140px'", "settle": 200,
      "expect": "window.__off() < 24"},
-    # Someone reading further up is left there.
-    {"name": "14t8if-up", "run": "document.querySelector('.tv-events').scrollTop -= 300", "settle": 200, "expect": "window.__off() > 200"},
+    # Someone reading further up is left there, also when the page is drawn
+    # again before their scroll is told: a key in the box draws it.
+    {"name": "14t8if-up", "run": "(() => { const l = document.querySelector('.tv-events'), b = document.querySelector('.tv-box textarea');"
+            " const put = (v) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(b, v); b.dispatchEvent(new Event('input', { bubbles: true })); };"
+            " l.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, bubbles: true })); l.scrollTop -= 300; put('a'); put(''); })()", "settle": 200,
+     "expect": "window.__off() > 200"},
     {"name": "14t8ig-stays", "run": "window.__top = document.querySelector('.tv-events').scrollTop; document.querySelector('.tv-tail').style.paddingBottom = '280px'", "settle": 200,
      "expect": "Math.abs(document.querySelector('.tv-events').scrollTop - window.__top) < 1"},
     {"name": "14t8ih-end", "run": "(() => { const l = document.querySelector('.tv-events'); document.querySelector('.tv-tail').style.paddingBottom = ''; l.scrollTop = l.scrollHeight; })()", "settle": 200,
