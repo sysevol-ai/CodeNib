@@ -222,6 +222,13 @@ All notable user-facing changes are recorded here. CodeNib follows
   Overview looked empty. It now counts two Chinese or Japanese characters as
   a word, as README summaries do, and ends a sentence at a full-width stop.
 
+### Security
+
+- The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
+  and serde_json versions without known vulnerabilities, and the dependency
+  lock uses fixed releases of filelock and Pillow on Python 3.11 and later.
+  Neither project has a fixed release for Python 3.10.
+
 ## [0.2.7] - 2026-11-25
 
 ### Added
