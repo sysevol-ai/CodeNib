@@ -61,7 +61,7 @@ second for a small project to a few minutes for one the size of Django.
 ## Add it to your agent
 
 Install CodeNib from PyPI, then add the guard in your repository. It needs
-Python 3.10 or newer and Git:
+Python 3.11 or newer and Git:
 
 ```bash
 python -m pip install "codenib[graph]"

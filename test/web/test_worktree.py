@@ -248,8 +248,8 @@ def test_stopping_ends_an_update_under_way(repo: Path, tmp_path: Path) -> None:
     ready = tmp_path / "ready"
     script = (
         "import pathlib, time\n"
-        f"pathlib.Path({str(ready)!r}).touch()\n"
-        "try:\n    time.sleep(60)\n"
+        f"try:\n    pathlib.Path({str(ready)!r}).touch()\n"
+        "    time.sleep(60)\n"
         f"finally:\n    pathlib.Path({str(ended)!r}).touch()\n"
     )
     follower = WorktreeFollower(

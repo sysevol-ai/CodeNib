@@ -2542,7 +2542,7 @@ def _doctor_rows(
         node_runtime_status,
     )
 
-    py_ok = sys.version_info >= (3, 10)
+    py_ok = sys.version_info >= (3, 11)
     frontend = find_frontend_dir()
     node_ok, node_detail = node_runtime_status()
     frontend_prebuilt = frontend is not None and is_prebuilt_frontend(frontend)
@@ -2602,7 +2602,7 @@ def _doctor_rows(
         ]
     rows = {
         "core": [
-            ("Python >= 3.10", py_ok, sys.version.split()[0]),
+            ("Python >= 3.11", py_ok, sys.version.split()[0]),
             ("git", shutil.which("git") is not None, shutil.which("git") or "missing"),
             (
                 "tree-sitter",

@@ -312,10 +312,7 @@ def test_config_checks_every_source_with_src_layout_and_pyright_scope(tmp_path):
     (root / "pyproject.toml").write_text(
         '[tool.pyright]\ninclude = ["src", "tests"]\nexclude = ["tests/data"]\n'
     )
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # pragma: no cover - Python 3.10
-        import tomli as tomllib
+    import tomllib
 
     config = tomllib.loads(
         write_pyrefly_config(
@@ -333,10 +330,7 @@ def test_config_checks_every_source_with_src_layout_and_pyright_scope(tmp_path):
 
 
 def _toml(path: Path) -> dict:
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # pragma: no cover - Python 3.10
-        import tomli as tomllib
+    import tomllib
 
     return tomllib.loads(path.read_text(encoding="utf-8"))
 

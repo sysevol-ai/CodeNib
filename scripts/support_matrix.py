@@ -28,17 +28,13 @@ import argparse
 import posixpath
 import re
 import sys
+import tomllib
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.10
-    import tomli as tomllib
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _DATA_PATH = _PROJECT_ROOT / "scripts" / "support_matrix.yaml"

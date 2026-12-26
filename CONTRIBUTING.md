@@ -63,7 +63,7 @@ should be reported separately from a code regression.
 
 ## Code And Documentation
 
-- Python targets 3.10+ and is formatted with Black at line length 88.
+- Python targets 3.11+ and is formatted with Black at line length 88.
 - Use the language registry and centralized graph types instead of adding
   isolated dispatch maps or string literals.
 - Persisted graph schema changes require a schema-version bump and C++ decoder

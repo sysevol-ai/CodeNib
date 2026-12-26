@@ -42,7 +42,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
 - Work a Claude Code or Codex agent hands to a subagent is one line in its
   conversation in the Mac app. It opens on the request the subagent was given,
-  each step it took and its answer.
+  each step it took and its answer. A subagent that needs the person's OK is named
+  in the request, which can be answered in the conversation or on its page.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's
@@ -92,6 +93,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- CodeNib needs Python 3.11 or later. Python 3.10 no longer gets fixes, and
+  neither do the packages with known vulnerabilities that support it. The Mac
+  app brings its own Python and is not affected.
 - A change whose tests fail is sent back to its agent once: CodeNib resumes
   the agent's session with the failing command and the end of its output,
   then runs the tests again, and the review shows what the agent did about
@@ -226,8 +230,7 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
   and serde_json versions without known vulnerabilities, and the dependency
-  lock uses fixed releases of filelock and Pillow on Python 3.11 and later.
-  Neither project has a fixed release for Python 3.10.
+  lock uses fixed releases of filelock and Pillow.
 
 ## [0.2.7] - 2026-11-25
 

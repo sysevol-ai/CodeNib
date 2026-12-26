@@ -12,7 +12,7 @@ uses BM25 plus static symbol relationships and needs no model or API key.
 
 ## Install
 
-- Python 3.10 or newer
+- Python 3.11 or newer
 - Git
 
 Install the exact release with its graph and MCP dependencies from PyPI:

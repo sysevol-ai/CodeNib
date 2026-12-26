@@ -613,13 +613,13 @@ else python3 -m pip install --user --upgrade 'codenib[graph]'; fi";
 
 /// The command that installs CodeNib for the person on a host: uv, else
 /// pipx, else pip for the user, with the graph extra the app's presets need.
-/// Refuses a Python older than 3.10 in plain words.
+/// Refuses a Python older than 3.11 in plain words.
 const INSTALL_SCRIPT: &str = "set -e; \
 if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
 else \
-  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
-    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
+    || { echo 'CodeNib needs Python 3.11 or newer, or uv, on this host' >&2; exit 3; }; \
   python3 -m pip install --user --upgrade 'codenib[graph]'; \
 fi; \
 echo '#cn:installed'; codenib --version";
@@ -682,11 +682,11 @@ cat > \"$f.part\"; mv \"$f.part\" \"$f\"; echo '#cn:received'"
 fn install_source_script(at: &str, program: &str) -> String {
     let at = workbench::quote(at);
     let install = if program == "codenib" {
-        "if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.10' \"$spec\"; \
+        "if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.11' \"$spec\"; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force \"$spec\"; \
 else \
-  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
-    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
+    || { echo 'CodeNib needs Python 3.11 or newer, or uv, on this host' >&2; exit 3; }; \
   python3 -m pip install --user --force-reinstall --no-deps \"$f\"; \
   python3 -m pip install --user \"$spec\"; \
 fi; "
@@ -1400,7 +1400,7 @@ mod tests {
         // A command the person set, in a virtual environment of their own
         // that runs an older CodeNib (here a stand-in that knows no flags).
         let venv = run(
-            "uv venv --seed --python '>=3.10' \"$HOME/venv\" && printf '#!/bin/sh\\nexit 2\\n' > \"$HOME/venv/bin/codenib\" && chmod +x \"$HOME/venv/bin/codenib\"".to_owned(),
+            "uv venv --seed --python '>=3.11' \"$HOME/venv\" && printf '#!/bin/sh\\nexit 2\\n' > \"$HOME/venv/bin/codenib\" && chmod +x \"$HOME/venv/bin/codenib\"".to_owned(),
             Stdio::null(),
         );
         assert!(venv.ok, "{}", venv.err);

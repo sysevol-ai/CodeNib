@@ -42,10 +42,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "pyrefly_glean_small"
 _FAKE = """
 import hashlib, json, os, subprocess, sys, time
 from pathlib import Path
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
+import tomllib
 
 arguments = sys.argv[1:]
 if arguments == ["--version"]:

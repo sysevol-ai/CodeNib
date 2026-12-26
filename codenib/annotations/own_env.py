@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -58,10 +59,6 @@ _locks_guard = threading.Lock()
 def read_pyproject(worktree: Path) -> Dict[str, Any]:
     """The checkout's ``pyproject.toml``, or ``{}``."""
 
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:  # pragma: no cover - Python 3.10
-        return {}
     try:
         return tomllib.loads((worktree / "pyproject.toml").read_text("utf-8"))
     except (OSError, ValueError):

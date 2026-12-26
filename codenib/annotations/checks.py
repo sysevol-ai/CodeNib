@@ -37,6 +37,7 @@ import shutil
 import subprocess
 import threading
 import time
+import tomllib
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -155,10 +156,6 @@ def _project(worktree: Path) -> Tuple[bool, List[str]]:
     if not pyproject.is_file():
         return False, []
     try:
-        import tomllib  # Python 3.11+
-    except ImportError:  # pragma: no cover - Python 3.10
-        return False, []
-    try:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return False, []
@@ -191,16 +188,11 @@ def _declared_markers(worktree: Path) -> List[str]:
     pyproject = worktree / "pyproject.toml"
     if pyproject.is_file():
         try:
-            import tomllib  # Python 3.11+
-        except ImportError:  # pragma: no cover - Python 3.10
-            tomllib = None  # type: ignore[assignment]
-        if tomllib is not None:
-            try:
-                data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-                options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
-                lines += [str(m) for m in options.get("markers", []) or []]
-            except (OSError, ValueError):
-                pass
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
+            lines += [str(m) for m in options.get("markers", []) or []]
+        except (OSError, ValueError):
+            pass
     for name, section in (
         ("pytest.ini", "pytest"),
         ("tox.ini", "pytest"),

@@ -34,13 +34,9 @@ from __future__ import annotations
 
 import json
 import os
+import tomllib
 from pathlib import PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional, Set
-
-try:  # Python 3.11+
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - 3.10 path
-    import tomli as tomllib  # type: ignore[no-redef]
 
 from ..utils import is_non_source_file, is_source_file
 

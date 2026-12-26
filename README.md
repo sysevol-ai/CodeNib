@@ -144,7 +144,7 @@ cd /path/to/your/repo
 codenib guard install --agent claude    # or --agent codex
 ```
 
-Requires Python 3.10+, Git, and Claude Code or Codex. The guard is a preview,
+Requires Python 3.11+, Git, and Claude Code or Codex. The guard is a preview,
 measured on Python: on 68 agent patches that broke other tests, it listed a
 broken test for 42.
 [How it works, and how well](https://docs.codenib.ai/guard/)

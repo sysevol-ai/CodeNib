@@ -11,17 +11,12 @@ import argparse
 import json
 import sys
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Sequence
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
-
 
 SERVER_NAME = "ai.codenib/codenib"
 PACKAGE_NAME = "codenib"

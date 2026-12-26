@@ -6,12 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
 
 import codenib.agent as agent_api
 from codenib.compiler.index_compiler import IndexCompilerConfig
