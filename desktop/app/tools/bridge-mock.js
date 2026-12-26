@@ -33,6 +33,8 @@
         r.status = "ready";
         emit("codenib://status", view(r));
       }, r.startDelayMs);
+  // What the menu bar sends.
+  window.__MENU__ = (id) => emit("codenib://menu", id);
   const view = (r) => ({
     path: r.path,
     name: r.remote || r.name,
@@ -138,6 +140,9 @@
       return null;
     },
     open_external: () => null,
+    update_check: () => window.__UPDATE__ || null,
+    update_prepare: () => new Promise((done) => setTimeout(() => done(null), 400)),
+    update_restart: () => (window.__RESTARTED__ = true) && null,
     agents_status: () => accounts.agents,
     agent_sign_in: () => null,
     agent_install: () => null,

@@ -252,6 +252,14 @@ jobs:
           spctl --assess --type open --context context:primary-signature \
             --verbose=2 "$DMG"
 
+      # The app replaces itself only with one that passes this check.
+      - name: Check how an update tells a real app from another
+        if: env.DEVELOPER_ID == 'true'
+        run: |
+          export CODENIB_SIGNED_APP="$PWD/desktop/src-tauri/target/release/bundle/macos/CodeNib.app"
+          cargo test --locked --lib --manifest-path desktop/src-tauri/Cargo.toml \
+            takes_only_an_app -- --ignored
+
       - name: Upload the disk image
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:

@@ -48,6 +48,7 @@ import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
 import { NibMark } from "./NibMark";
+import { UpdateRow } from "./UpdateRow";
 import { StatusMark } from "./StatusMark";
 
 function RepoActions({ repo }: { repo: RepoView }) {
@@ -553,6 +554,7 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
 
+      <UpdateRow working={Object.values(data).reduce((n, d) => n + (d?.notes?.tasks.filter((t) => t.status === "running").length ?? 0), 0)} />
       <SidebarFooter className="sb-foot">
         <button
           type="button"

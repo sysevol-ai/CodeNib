@@ -44,6 +44,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   conversation in the Mac app. It opens on the request the subagent was given,
   each step it took and its answer. A subagent that needs the person's OK is named
   in the request, which can be answered in the conversation or on its page.
+- The Mac app tells when a newer version is out, downloads it on a click and
+  restarts into it. It takes only a version signed by the same developer and
+  notarized by Apple; a copy built from source opens the release page instead.
+  *Check for Updates…* in the app's menu looks at once.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's
@@ -93,6 +97,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- A long conversation in the Mac app opens about three times faster, and
+  follows a change of the window's width without a pause: only the steps near
+  the window are laid out.
 - CodeNib needs Python 3.11 or later. Python 3.10 no longer gets fixes, and
   neither do the packages with known vulnerabilities that support it. The Mac
   app brings its own Python and is not affected.

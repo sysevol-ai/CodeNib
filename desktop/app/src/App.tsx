@@ -40,6 +40,7 @@ import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
+import { lookForUpdate, watchForUpdates } from "@/lib/update";
 import { stepZoom } from "@/lib/zoom";
 import { branchOf, useShown } from "@/lib/places";
 import { StoreProvider, repoPath, useStore } from "@/lib/store";
@@ -404,13 +405,16 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [palette.open, setPalette, openAdd, openFromGitHub, setAccountsOpen, startTask, setShortcutsOpen, go, goBack, goForward, view, agentOpen, toggleTaskPane]);
 
+  useEffect(watchForUpdates, []);
+
   // File ▸ Add a Repository… and Open from GitHub… in the menu bar.
   useEffect(() => {
     let stop: (() => void) | undefined;
     let gone = false;
     void listen<string>("codenib://menu", (id) => {
       if (Date.now() - keyAt.current < 400) return;
-      if (id === "add-repository") openAdd();
+      if (id === "check-updates") void lookForUpdate(true);
+      else if (id === "add-repository") openAdd();
       else if (id === "open-from-github") openFromGitHub();
       else if (id === "new-task") startTask();
       else if (id === "search") setPalette({ open: true });

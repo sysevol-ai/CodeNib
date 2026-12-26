@@ -116,6 +116,34 @@
 }
 
 /* The foot of the sidebar and the bar under a task are one line. */
+.sb-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 16px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--nib);
+}
+
+.sb-update:hover:not(:disabled) {
+  background: var(--well);
+}
+
+.sb-update:disabled {
+  color: var(--muted-ink);
+}
+
+.sb-update svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sb-update .is-turning {
+  animation: spin 1s linear infinite;
+}
+
 .sb-foot {
   height: 34px;
   padding: 0 16px;
@@ -1368,6 +1396,31 @@ input:is([type="radio"], [type="checkbox"]) {
   --side-w: initial;
   --file-w: initial;
   --file: initial;
+}
+
+/* In a long conversation only the steps near the window are laid out. The
+   ones being written or acted on always are. */
+.tp-events[data-long] > li:not(.tv-tail) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+  /* Such a step shows nothing outside its own box: room for a focus ring. */
+  overflow-clip-margin: 4px;
+}
+
+/* And for the fold and fork buttons beside what was said. */
+.tp-events[data-long] > .tp-say {
+  position: relative;
+  margin-inline: -24px;
+  padding-inline: 48px 24px;
+}
+.tp-events[data-long] > .tp-say > .tp-fork {
+  right: 0;
+}
+.tp-events[data-long] > .tp-say > .tp-fold {
+  left: 20px;
+}
+.tp-events[data-long] > .tp-say::before {
+  left: 24px;
 }
 
 .file-edge {

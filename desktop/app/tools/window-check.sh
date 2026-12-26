@@ -828,6 +828,19 @@ print(json.dumps([
      "expect": "!document.querySelector('.sub-view') && document.querySelectorAll('.tp-ask').length === 1"},
     {"name": "14wa7-no", "click": ".tp-ask button >> text=Don", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.tp-ask') && /You said no to: touch notes.txt/.test(document.querySelector('.tv-log').textContent)"},
+    # A long conversation lays out only what is near the window. It looks the
+    # same, jumps land on their message, and nothing is cut off beside a step.
+    {"name": "14wb-long", "run": "localStorage.setItem('codenib.long', '3'); location.reload()", "wait": ".tp-events[data-long] .tp-fork", "timeout": 30000, "settle": 1500,
+     "expect": "((q) => q.scrollWidth <= q.clientWidth && [...q.querySelectorAll(':scope > .tp-say > :is(.tp-fork, .tp-fold)')].every((b) => { const a = b.getBoundingClientRect(), c = b.parentElement.getBoundingClientRect(); return a.left >= c.left && a.right <= c.right; }))(document.querySelector('.tp-events'))"},
+    {"name": "14wb1-jump", "run": "document.querySelectorAll('.tv-contents .tv-file')[1].click()", "settle": 500,
+     "expect": "((e, l) => Math.abs(e.top - l.top - 16) < 2)(document.querySelectorAll('.tp-events > [data-turn]')[1].getBoundingClientRect(), document.querySelector('.tp-events').getBoundingClientRect())"},
+    {"name": "14wb2-usual", "run": "localStorage.removeItem('codenib.long'); location.reload()", "wait": ".tp-events:not([data-long]) .tp-fork", "timeout": 30000, "settle": 800},
+    # A new version is one line in the sidebar: downloaded on a click, and the
+    # app restarts on the next.
+    {"name": "14wc-none", "run": "window.__MENU__('check-updates')", "wait": "text=CodeNib is up to date", "settle": 200, "expect": "!document.querySelector('.sb-update')"},
+    {"name": "14wc1-found", "run": "window.__UPDATE__ = { version: '0.9.0', page: 'https://github.com', installs: true }; window.__MENU__('check-updates')", "wait": ".sb-update >> text=Update to 0.9.0", "settle": 300},
+    {"name": "14wc2-ready", "click": ".sb-update", "wait": ".sb-update >> text=Restart to update", "settle": 200, "expect": "!window.__RESTARTED__"},
+    {"name": "14wc3-restart", "click": ".sb-update", "settle": 200, "expect": "window.__RESTARTED__ === true"},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},

@@ -12,6 +12,7 @@ mod accounts;
 mod checkouts;
 mod github;
 mod terminal_env;
+mod update;
 mod usage;
 mod workbench;
 
@@ -1511,6 +1512,56 @@ async fn clone_repository(app: AppHandle, input: String) -> Result<String, Strin
     Ok(destination.display().to_string())
 }
 
+/// A newer version of the app, and whether this copy can take it by itself.
+#[derive(Serialize)]
+struct NewVersion {
+    #[serde(flatten)]
+    found: update::Found,
+    installs: bool,
+}
+
+/// This copy and its developer, where it is one that can be replaced.
+fn replaceable() -> Option<(PathBuf, String)> {
+    let app = update::running_app()?;
+    let team = update::team_of(&app)?;
+    Some((app, team))
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<NewVersion>, String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(update::check(&current)?.map(|found| NewVersion {
+            found,
+            installs: replaceable().is_some(),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Download the new version and leave it beside the app, checked.
+#[tauri::command]
+async fn update_prepare(app: AppHandle) -> Result<(), String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (place, team) = replaceable().ok_or("this copy cannot update itself")?;
+        let found = update::check(&current)?.ok_or("CodeNib is up to date")?;
+        update::prepare(&found, &place, &team)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Quit, and open the version that waits.
+#[tauri::command]
+fn update_restart(app: AppHandle) -> Result<(), String> {
+    let place = update::running_app().ok_or("this copy cannot update itself")?;
+    update::take_over(&place)?;
+    app.exit(0);
+    Ok(())
+}
+
 /// Open a web address in the person's browser, never inside the app.
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
@@ -1574,7 +1625,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 25] = [
+const MENU_ACTIONS: [&str; 26] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1600,6 +1651,7 @@ const MENU_ACTIONS: [&str; 25] = [
     "find-previous",
     "find-selection",
     "shortcuts",
+    "check-updates",
 ];
 
 /// The default menu with the ways to add a repository at the top of File,
@@ -1723,6 +1775,17 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             edit.append(find)?;
         }
     }
+    // The app's own menu comes first; there a Mac app keeps this.
+    if let Some(own) = submenus.first() {
+        let updates = MenuItem::with_id(
+            app,
+            "check-updates",
+            "Check for Updates…",
+            true,
+            None::<&str>,
+        )?;
+        own.insert(&updates, 1)?;
+    }
     let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
     match named("Help") {
         Some(help) => help.prepend(&shortcuts)?,
@@ -1771,6 +1834,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            update_check,
+            update_prepare,
+            update_restart,
             set_zoom,
             setup_status,
             launch_repository,
