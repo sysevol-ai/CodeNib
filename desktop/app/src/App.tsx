@@ -6,6 +6,7 @@ import { OpenProjectDialog } from "@/components/app/OpenProject";
 import { AgentPanel, agentWidth } from "@/components/app/AgentPanel";
 import { ContextPane } from "@/components/app/ContextPane";
 import { PaneEdge, fileWidth, sideWidth } from "@/components/app/PaneEdge";
+import { Guard, ReportDialog } from "@/components/app/Report";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
@@ -40,6 +41,7 @@ import { toggleTypewriter } from "@/lib/look";
 import { FindBar } from "@/components/app/FindBar";
 import { warmPages } from "@/lib/pageCache";
 import { showingView } from "@/lib/scrollMemory";
+import { openReport } from "@/lib/report";
 import { lookForUpdate, watchForUpdates } from "@/lib/update";
 import { stepZoom } from "@/lib/zoom";
 import { branchOf, useShown } from "@/lib/places";
@@ -438,6 +440,7 @@ function Shell() {
           new KeyboardEvent("keydown", { key: id === "next-task" ? "ArrowDown" : "ArrowUp", metaKey: true, altKey: true }),
         );
       else if (id === "shortcuts") setShortcutsOpen(true);
+      else if (id === "report-problem") openReport("");
     })
       .then((unlisten) => (gone ? unlisten() : (stop = unlisten)))
       .catch(() => undefined);
@@ -512,64 +515,74 @@ function Shell() {
       >
         {sidebarShown && (
           <>
-            <AppSidebar />
+            <Guard at="sidebar">
+              <AppSidebar />
+            </Guard>
             <SidebarResizer {...sidebar} />
           </>
         )}
         {/* The task keeps its place beside the sidebar; what is opened from it
             comes and goes on its right. */}
         {besideTask && (
-          <AgentPanel key={view.repo} repo={view.repo} wide={over} />
+          <Guard at={`${view.repo} ${talks[view.repo] ?? ""}`}>
+            <AgentPanel key={view.repo} repo={view.repo} wide={over} />
+          </Guard>
         )}
         <main className="window-main" ref={mainRef} data-over={over ? "yes" : undefined}>
           {over && <PaneEdge pane="file" />}
           <FindBar root={findRoot} />
-          {view.kind === "start" && <StartScreen repo={view.repo} />}
-          {(view.kind === "page" || view.kind === "files") && (
-            <PageScreen
-              repo={view.repo}
-              page={view.page}
-              mode={view.kind}
-              file={view.kind === "files" ? view.file : undefined}
-              line={view.kind === "files" ? view.line : undefined}
-              checkout={view.checkout}
-            />
-          )}
-          {view.kind === "inbox" && (
-            <>
-              <Toolbar parts={["Inbox"]} />
-              <ScrollArea className="main-scroll">
-                <InboxView />
-              </ScrollArea>
-            </>
-          )}
-          {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
-          {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
-          {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
-          {view.kind === "revision" && (
-            <>
-              <Toolbar parts={["Inbox", "Improve this passage"]} />
-              <ScrollArea className="main-scroll">
-                <RevisionView key={view.id} repo={view.repo} id={view.id} />
-              </ScrollArea>
-            </>
-          )}
-          {view.kind === "docupdate" && (
-            <>
-              <Toolbar parts={["Inbox", "Doc updates"]} />
-              <ScrollArea className="main-scroll">
-                <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
-              </ScrollArea>
-            </>
-          )}
-          {view.kind === "home" && (
-            <>
-              <Toolbar parts={["CodeNib"]} />
-              <Welcome />
-            </>
-          )}
+          <Guard at={JSON.stringify(view)}>
+            {view.kind === "start" && <StartScreen repo={view.repo} />}
+            {(view.kind === "page" || view.kind === "files") && (
+              <PageScreen
+                repo={view.repo}
+                page={view.page}
+                mode={view.kind}
+                file={view.kind === "files" ? view.file : undefined}
+                line={view.kind === "files" ? view.line : undefined}
+                checkout={view.checkout}
+              />
+            )}
+            {view.kind === "inbox" && (
+              <>
+                <Toolbar parts={["Inbox"]} />
+                <ScrollArea className="main-scroll">
+                  <InboxView />
+                </ScrollArea>
+              </>
+            )}
+            {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
+            {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
+            {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
+            {view.kind === "revision" && (
+              <>
+                <Toolbar parts={["Inbox", "Improve this passage"]} />
+                <ScrollArea className="main-scroll">
+                  <RevisionView key={view.id} repo={view.repo} id={view.id} />
+                </ScrollArea>
+              </>
+            )}
+            {view.kind === "docupdate" && (
+              <>
+                <Toolbar parts={["Inbox", "Doc updates"]} />
+                <ScrollArea className="main-scroll">
+                  <DocUpdateView key={view.id} repo={view.repo} id={view.id} />
+                </ScrollArea>
+              </>
+            )}
+            {view.kind === "home" && (
+              <>
+                <Toolbar parts={["CodeNib"]} />
+                <Welcome />
+              </>
+            )}
+          </Guard>
         </main>
-        {hasContext && context && <ContextPane repo={view.repo} task={view.kind === "review" ? view.task : over ? talks[view.repo] ?? undefined : undefined} />}
+        {hasContext && context && (
+          <Guard at={view.repo}>
+            <ContextPane repo={view.repo} task={view.kind === "review" ? view.task : over ? talks[view.repo] ?? undefined : undefined} />
+          </Guard>
+        )}
       </SidebarProvider>
     </div>
   );
@@ -577,19 +590,22 @@ function Shell() {
 
 export default function App() {
   return (
-    <StoreProvider>
-      <TooltipProvider delayDuration={400}>
-        <Shell />
-        <CommandPalette />
-        <OutlinePalette />
-        <WaitingMessages />
-        <ForkDialog />
-        <ShortcutsDialog />
-        <OpenProjectDialog />
-        <NewWorktreeDialog />
-        <AccountsDialog />
-        <Toaster position="bottom-right" />
-      </TooltipProvider>
-    </StoreProvider>
+    <Guard at="app">
+      <StoreProvider>
+        <TooltipProvider delayDuration={400}>
+          <Shell />
+          <CommandPalette />
+          <OutlinePalette />
+          <WaitingMessages />
+          <ForkDialog />
+          <ShortcutsDialog />
+          <OpenProjectDialog />
+          <NewWorktreeDialog />
+          <AccountsDialog />
+          <ReportDialog />
+          <Toaster position="bottom-right" />
+        </TooltipProvider>
+      </StoreProvider>
+    </Guard>
   );
 }

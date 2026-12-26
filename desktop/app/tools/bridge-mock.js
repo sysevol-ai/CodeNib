@@ -139,7 +139,8 @@
       if (i >= 0) repos.splice(i, 1);
       return null;
     },
-    open_external: () => null,
+    open_external: ({ url }) => (window.__OPENED__ = url) && null,
+    about_app: () => ({ version: "0.1.0", system: "15.1", last_error: window.__LAST_ERROR__ || null }),
     update_check: () => window.__UPDATE__ || null,
     update_prepare: () => new Promise((done) => setTimeout(() => done(null), 400)),
     update_restart: () => (window.__RESTARTED__ = true) && null,

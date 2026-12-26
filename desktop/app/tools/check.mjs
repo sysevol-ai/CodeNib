@@ -162,6 +162,8 @@ for (const name of engines) {
         }
         if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
       }
+      // allowErrors: this step breaks something on purpose.
+      if (step.allowErrors) errors.length = 0;
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
     }

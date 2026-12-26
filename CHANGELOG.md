@@ -48,6 +48,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   restarts into it. It takes only a version signed by the same developer and
   notarized by Apple; a copy built from source opens the release page instead.
   *Check for Updates…* in the app's menu looks at once.
+- *Report a Problem…* in the Mac app's Help menu opens a filled-in form on
+  GitHub, and shows first what it holds. It is public once you submit it.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's
@@ -157,6 +159,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- An error in one part of the Mac app no longer empties the whole window: that
+  part says so and can be tried again or reported.
 - A conversation in the Mac app stays at its end when a turn finishes. The
   results that come under the last answer used to push the box, and what was
   being written in it, out of the window until the person scrolled down.

@@ -3343,3 +3343,46 @@ input:is([type="radio"], [type="checkbox"]) {
   text-align: left;
   color: var(--nib);
 }
+
+/* A report of a problem: what it holds is shown as it will be sent. */
+.report-text {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--well);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-dialog .report-acts {
+  justify-content: flex-end;
+}
+
+.report-page {
+  padding: 48px 24px;
+  overflow: auto;
+}
+
+.report-page h1 {
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
+
+.report-page .lead {
+  font-size: 14px;
+  line-height: 22px;
+}

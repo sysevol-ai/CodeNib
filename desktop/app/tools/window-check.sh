@@ -841,6 +841,17 @@ print(json.dumps([
     {"name": "14wc1-found", "run": "window.__UPDATE__ = { version: '0.9.0', page: 'https://github.com', installs: true }; window.__MENU__('check-updates')", "wait": ".sb-update >> text=Update to 0.9.0", "settle": 300},
     {"name": "14wc2-ready", "click": ".sb-update", "wait": ".sb-update >> text=Restart to update", "settle": 200, "expect": "!window.__RESTARTED__"},
     {"name": "14wc3-restart", "click": ".sb-update", "settle": 200, "expect": "window.__RESTARTED__ === true"},
+    # An error in one page leaves the rest of the window standing. The report
+    # is shown in full, without the home folder's name, before GitHub opens.
+    {"name": "14wd-broken", "run": "window.__flat = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0] && this[0].alias !== undefined) throw new Error('no rows in /Users/me/code'); return window.__flat.apply(this, a); }; window.__MENU__('inbox')",
+     "wait": ".window-main .report-page", "settle": 300, "allowErrors": True,
+     "expect": "!!document.querySelector('.app-sidebar') && /no rows in ~.code/.test(document.querySelector('.report-text').textContent) && !/Users/.test(document.querySelector('.report-text').textContent)"},
+    {"name": "14wd1-github", "click": "text=Continue on GitHub", "settle": 200,
+     "expect": "((u) => u.host === 'github.com' && u.searchParams.get('template') === 'bug_report.yml' && /no rows/.test(u.searchParams.get('error')) && /0.1.0, macOS 15.1/.test(u.searchParams.get('environment')))(new URL(window.__OPENED__))"},
+    {"name": "14wd2-again", "run": "Array.prototype.flatMap = window.__flat; [...document.querySelectorAll('.report-page button')].find((b) => /Try again/.test(b.textContent)).click()", "settle": 400,
+     "expect": "!document.querySelector('.report-page') && /Needs you/.test(document.querySelector('.window-main').textContent)"},
+    {"name": "14wd3-report", "run": "window.__MENU__('report-problem')", "wait": ".report-dialog", "settle": 300, "expect": "/macOS 15.1/.test(document.querySelector('.report-dialog .report-text').textContent)"},
+    {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},

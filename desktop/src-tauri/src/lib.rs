@@ -1512,6 +1512,52 @@ async fn clone_repository(app: AppHandle, input: String) -> Result<String, Strin
     Ok(destination.display().to_string())
 }
 
+/// What a report of a problem says about this copy of the app.
+#[derive(Serialize)]
+struct About {
+    version: String,
+    system: String,
+    last_error: Option<String>,
+}
+
+/// Where an error of the app process is written down, for the next start.
+fn error_file() -> Option<PathBuf> {
+    Some(log_file("")?.with_file_name("last-error.txt"))
+}
+
+/// Keep what an error in the app process says, as the window may go with it.
+fn keep_errors(file: PathBuf) {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(&file, loggable(&panic.to_string()));
+        usual(panic);
+    }));
+}
+
+/// The error kept, told once.
+fn take_error(file: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(file).ok()?;
+    let _ = std::fs::remove_file(file);
+    Some(said.trim().to_owned()).filter(|said| !said.is_empty())
+}
+
+#[tauri::command]
+fn about_app(app: AppHandle) -> About {
+    let system = Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned())
+        .unwrap_or_default();
+    About {
+        version: app.package_info().version.to_string(),
+        system,
+        last_error: error_file().and_then(|file| take_error(&file)),
+    }
+}
+
 /// A newer version of the app, and whether this copy can take it by itself.
 #[derive(Serialize)]
 struct NewVersion {
@@ -1625,7 +1671,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 26] = [
+const MENU_ACTIONS: [&str; 27] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1652,6 +1698,7 @@ const MENU_ACTIONS: [&str; 26] = [
     "find-selection",
     "shortcuts",
     "check-updates",
+    "report-problem",
 ];
 
 /// The default menu with the ways to add a repository at the top of File,
@@ -1787,9 +1834,21 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         own.insert(&updates, 1)?;
     }
     let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
+    let report = MenuItem::with_id(
+        app,
+        "report-problem",
+        "Report a Problem…",
+        true,
+        None::<&str>,
+    )?;
     match named("Help") {
-        Some(help) => help.prepend(&shortcuts)?,
-        None => menu.append(&Submenu::with_items(app, "Help", true, &[&shortcuts])?)?,
+        Some(help) => help.prepend_items(&[&shortcuts, &report])?,
+        None => menu.append(&Submenu::with_items(
+            app,
+            "Help",
+            true,
+            &[&shortcuts, &report],
+        )?)?,
     }
     app.set_menu(menu)?;
     Ok(())
@@ -1798,6 +1857,9 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     launched("the app started");
+    if let Some(file) = error_file() {
+        keep_errors(file);
+    }
     // The terminal's PATH can take seconds to answer (version managers in
     // .zshrc): ask while the window loads, not once it wants the repository.
     std::thread::spawn(|| {
@@ -1834,6 +1896,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            about_app,
             update_check,
             update_prepare,
             update_restart,
@@ -1989,6 +2052,23 @@ mod tests {
         assert_eq!(first(None, Some("/gone")), None);
         assert!(is_remote("box:/srv/c"));
         assert_eq!(first(None, Some("box:/srv/c")), None);
+    }
+
+    #[test]
+    fn an_error_of_the_app_is_told_once_at_the_next_start() {
+        let folder = std::env::temp_dir().join(format!("codenib-error-{}", std::process::id()));
+        let file = folder.join("last-error.txt");
+        assert_eq!(take_error(&file), None);
+        keep_errors(file.clone());
+        let failed = thread::spawn(|| panic!("no window at ?session=abc")).join();
+        let _ = std::panic::take_hook();
+
+        assert!(failed.is_err());
+        let said = take_error(&file).unwrap();
+        assert!(said.contains("no window at"), "{said}");
+        assert!(!said.contains("abc"), "{said}");
+        assert_eq!(take_error(&file), None);
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
