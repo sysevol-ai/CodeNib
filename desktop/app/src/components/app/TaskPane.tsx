@@ -76,6 +76,7 @@ interface Run {
 const RUN_QUOTE_LINES = 40;
 /** What "Go on from here" sends after a run that failed. */
 const GO_ON = "Go on from where you stopped.";
+import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
 import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
@@ -202,6 +203,15 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     if (!base || polling.current) return;
     polling.current = true;
     const mine = generation.current;
+    // Drawing a long task takes longer than reading it: what is read back to
+    // back shows at once, unless the connection is slow.
+    let drawn = performance.now();
+    const draw = () => {
+      drawn = performance.now();
+      setEvents(shown.current);
+      keepSteps(key, shown.current);
+      setReading(false);
+    };
     try {
       for (let page = 0; page < CATCH_UP; page++) {
         const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}`);
@@ -212,15 +222,14 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
         if (fresh.length) {
           const from = shown.current[shown.current.length - 1]?.seq ?? 0;
           shown.current = [...shown.current, ...fresh.filter((e) => e.seq > from)];
-          setEvents(shown.current);
           if (taskId) wereHeard(repo, taskId, fresh.flatMap((e) => (e.kind === "you" && e.call ? [e.call] : [])));
         }
         setSaying(r.saying ?? "");
-        keepSteps(key, shown.current);
-        setReading(false);
         setMissing(false);
         // An older CodeNib sends no `more`; a full page meant there was.
-        if (!(r.more ?? r.events.length >= 500)) break;
+        const more = r.more ?? r.events.length >= 500;
+        if (!more || page === CATCH_UP - 1 || performance.now() - drawn > 1000) draw();
+        if (!more) break;
       }
     } catch (e) {
       // An older CodeNib keeps no events; anything else is a lost
@@ -228,7 +237,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
       if (generation.current === mine && /HTTP 404/.test(message(e))) {
         setMissing(true);
         setReading(false);
-      }
+      } else if (generation.current === mine && shown.current.length) draw();
     } finally {
       if (generation.current === mine) polling.current = false;
     }
@@ -877,7 +886,7 @@ export function StepList({
   const byHand = () => {
     moved.current = performance.now();
   };
-  const justMoved = () => performance.now() - moved.current < 400;
+  const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
@@ -889,6 +898,7 @@ export function StepList({
     put.current = el.scrollTop;
   }, []);
   const bare = missing && events.length === 0;
+  const settle = useLongList(listRef, justMoved, bare);
   // At the end it stays at the end, whatever there folds, grows or comes late:
   // the box the person writes in does not slip out of the window.
   useLayoutEffect(() => {
@@ -930,6 +940,7 @@ export function StepList({
     // anew; the others keep their height until it is let go.
     let resting: HTMLElement[] = [];
     const rest = () => {
+      if (el.dataset.long) return; // those are left out as it is
       const view = el.getBoundingClientRect();
       const far = ([...el.children] as HTMLElement[])
         .map((step) => ({ step, at: step.getBoundingClientRect() }))
@@ -986,7 +997,10 @@ export function StepList({
     const to = mine(turn);
     if (!el || !to) return;
     stick.current = false;
-    el.scrollTop += to.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+    const there = () => void (el.scrollTop += to.getBoundingClientRect().top - el.getBoundingClientRect().top - 16);
+    there();
+    settle();
+    there();
     jumped.current = el.scrollTop;
     readingAt(taskId, turn);
     to.animate?.([{ backgroundColor: "color-mix(in oklab, var(--nib) 16%, transparent)" }, { backgroundColor: "transparent" }], 700);
@@ -1060,6 +1074,8 @@ export function StepList({
       return;
     }
     stick.current = false;
+    step.scrollIntoView({ block: "center" });
+    settle();
     step.scrollIntoView({ block: "center" });
     step.dataset.sought = "yes";
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1273,6 +1289,7 @@ export function StepList({
     <ol
       className={cn("tp-events", className)}
       data-live={running ? "yes" : "no"}
+      data-long={items.length >= LONG ? "yes" : undefined}
       ref={listRef}
       inert={!!sub}
       // Focused by Esc in the box, so the arrows and Page Up read on.

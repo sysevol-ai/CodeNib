@@ -429,3 +429,22 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Not done: writing to a subagent; the thread's agent passes words on.
 - The checks now fail when a pane was scrolled sideways by the browser. The
   status bar was too wide for its row, and typing pushed the whole page left.
+
+### Long conversations, again (2026-12-26)
+
+- From 150 steps on, only the steps near the window are laid out. In a thread
+  of 150 questions and 4,500 steps (Chromium, no GPU), opening took 3.1 s and
+  takes 1.1; a change of the window's width 1,013 ms and now about 170. A
+  key costs what it did, 20 to 30 ms.
+- The heights of the steps out of sight are measured before they come near,
+  since WebKit does not hold the page in place when one turns out taller.
+- Not measured on a Mac, nor in Delta.
+- Left: the first drawing of all steps, about 0.6 s of that opening.
+
+### Updates (2026-12-26)
+
+- The app takes new versions by itself, as Delta does: one line in the sidebar,
+  a click to download, a click to restart. It says first how many tasks a
+  restart would stop.
+- Tried so far on Linux with a stand-in, and by unit tests. The check of the
+  signature runs in the signed macOS build; a whole update needs a release.
