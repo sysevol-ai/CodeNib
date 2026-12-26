@@ -58,7 +58,7 @@ import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
-import { isSubagent, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
+import { isSubagent, openAsks, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -255,7 +255,10 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     return () => window.clearInterval(timer);
   }, [poll, running, talking]);
 
-  return { task, events, missing, running, reading: reading && !!task, saying: running ? saying : "" };
+  // The steps tell of a question sooner than the list of tasks does.
+  const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
+  const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
+  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "" };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
@@ -1164,6 +1167,7 @@ export function StepList({
     [],
   );
   const began = useMemo(() => runBegan(events), [events]);
+  const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
   const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
   const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
@@ -1186,7 +1190,8 @@ export function StepList({
           key={item.one.seq}
           e={item.one}
           agent={agent}
-          answer={running && asked ? told.onAnswer : undefined}
+          from={item.one.within ? nameOf.get(item.one.within) : taskId ? undefined : ""}
+          answer={running && asked && item.one.seq > began ? told.onAnswer : undefined}
           said={answers.get(item.one.call ?? "")}
         >
           {item.one.diff ? (
@@ -1221,7 +1226,7 @@ export function StepList({
       return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, results, answers, away, folding, plan, ends, running, findFile, agent, told, goesOn, forks, asked]);
+  }, [items, results, answers, away, folding, plan, ends, running, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1233,7 +1238,7 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
-  const asks = running && events.some((e) => e.kind === "ask" && !answers.has(e.call ?? ""));
+  const asks = running && events.some((e) => e.kind === "ask" && e.seq > began && !answers.has(e.call ?? ""));
   const lastStep = events[events.length - 1];
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
@@ -1252,6 +1257,8 @@ export function StepList({
         result={results.get(sub.seq)}
         running={running && sub.seq > began}
         waits={asks}
+        agent={agent}
+        onAnswer={onAnswer}
         className={className}
         findFile={findFile}
         seekIn={seekIn}
@@ -1349,6 +1356,8 @@ function SubagentWork({
   result,
   running,
   waits,
+  agent,
+  onAnswer,
   className,
   findFile,
   seekIn,
@@ -1361,6 +1370,8 @@ function SubagentWork({
   result?: TaskEvent;
   running: boolean;
   waits: boolean;
+  agent?: string;
+  onAnswer?: Answer;
   className?: string;
   findFile?: FindFile;
   seekIn: string;
@@ -1375,15 +1386,17 @@ function SubagentWork({
     return answer && answer !== said ? [...own, { ...result!, kind: result!.exit ? ("error" as const) : ("result" as const), text: answer, call: undefined, within: undefined }] : own;
   }, [all, e.call, result]);
   const says = subagentSays(e, steps, result, running);
+  const heard = useMemo(() => answersOf(steps), [steps]);
+  const here = steps.some((s) => s.kind === "ask" && !heard.has(s.call ?? ""));
   return (
     <SubagentView
       over={over}
       name={subagentName(e)}
-      waits={waits}
+      waits={waits && !here}
       onBack={onBack}
       about={
         <>
-          {says.live ? "Working" : says.did}
+          {says.live ? (here ? "Waits for your OK" : "Working") : says.did}
           {says.took && ` · ${says.took}`}
           {says.bad && <em> · {says.bad}</em>}
         </>
@@ -1400,6 +1413,8 @@ function SubagentWork({
         findFile={findFile}
         seekIn={seekIn}
         onPage={onPage}
+        agent={agent}
+        onAnswer={onAnswer}
       />
     </SubagentView>
   );

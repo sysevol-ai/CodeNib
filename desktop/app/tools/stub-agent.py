@@ -140,24 +140,33 @@ def pursue(session, condition, emit):
             log.write(json.dumps(record) + "\n")
 
 
-def hand_out(emit, pause, pricing):
+def hand_out(emit, pause, pricing, allowed):
     """Two subagents at work side by side; one starts a third."""
 
+    run = uuid.uuid4().hex[:6]  # no two runs share a call's id
+
+    def own(ident):
+        return f"{ident}-{run}" if ident else None
+
     def call(ident, name, within=None, **data):
-        block = {"type": "tool_use", "id": ident, "name": name, "input": data}
+        block = {"type": "tool_use", "id": own(ident), "name": name, "input": data}
         message = {"content": [block]}
-        emit({"type": "assistant", "message": message, "parent_tool_use_id": within})
+        emit(
+            {"type": "assistant", "message": message, "parent_tool_use_id": own(within)}
+        )
         time.sleep(pause)
 
     def came(ident, content, within=None, **result):
-        block = {"type": "tool_result", "tool_use_id": ident, "content": content}
+        block = {"type": "tool_result", "tool_use_id": own(ident), "content": content}
         record = {"type": "user", "message": {"content": [block]}, **result}
-        emit({**record, "parent_tool_use_id": within})
+        emit({**record, "parent_tool_use_id": own(within)})
         time.sleep(pause)
 
     def says(words, within):
         message = {"content": [{"type": "text", "text": words}]}
-        emit({"type": "assistant", "message": message, "parent_tool_use_id": within})
+        emit(
+            {"type": "assistant", "message": message, "parent_tool_use_id": own(within)}
+        )
         time.sleep(pause)
 
     asked = "Read every place a price is worked out.\nSay which of them round."
@@ -167,6 +176,25 @@ def hand_out(emit, pause, pricing):
     call("r-1", "Read", "sub-1", file_path=str(pricing))
     call("r-2", "Read", "sub-2", file_path=str(Path("docs/pricing.md").resolve()))
     call("b-1", "Bash", "sub-1", command="grep -rn 'round(' shop")
+    if allowed is not None:
+        # In a mode that asks, both wait for the person at once.
+        call("b-3", "Bash", "sub-2", command="touch notes.txt")
+        for step, command in (
+            ("b-1", "grep -rn 'round(' shop"),
+            ("b-3", "touch notes.txt"),
+        ):
+            request = {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": {"command": command},
+                "permission_suggestions": [],
+                "tool_use_id": own(step),
+            }
+            record = {"type": "control_request", "request_id": own(f"ask-{step}")}
+            emit({**record, "request": request})
+        while len(allowed) < 2:
+            time.sleep(0.05)
+        came("b-3", "done" if allowed[1] else "The person said no.", "sub-2")
     came("b-1", "shop/pricing.py: no match", "sub-1")
     call("sub-3", "Agent", "sub-1", description="Read the tests", prompt="Read them.")
     call("b-2", "Bash", "sub-3", command="ls test")
@@ -353,7 +381,8 @@ def main() -> int:
         say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
         came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
     if "subagents" in prompt:
-        hand_out(emit, pause, pricing)
+        asks = allowed if "--permission-prompt-tool" in argv else None
+        hand_out(emit, pause, pricing, asks)
     if parent and "ask your parent" in prompt:
         Path(".codenib/send").mkdir(parents=True, exist_ok=True)
         Path(f".codenib/send/{parent.group(1)}.md").write_text(

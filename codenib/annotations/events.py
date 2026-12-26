@@ -661,6 +661,11 @@ class ClaudeStream:
         self.message = str(record.get("uuid") or "")
         return self._steps(record, self.plan)
 
+    def inside(self, call: str) -> Optional[str]:
+        """The call that started the subagent which made this one, if one did."""
+
+        return self._inside.get(call)
+
     def _subagent(self, record: Dict[str, Any], within: str) -> List[Dict[str, Any]]:
         """What a subagent did or was told, marked as its own."""
 

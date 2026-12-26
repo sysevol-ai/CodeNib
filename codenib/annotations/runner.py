@@ -1479,8 +1479,17 @@ class _Emitter:
         self._seen: Dict[str, str] = {}
         #: Tool calls that wrote a message to another thread: shown as that.
         self._writing: Set[str] = set()
-        if tasks.get(task_id).asking:  # of a run that ended while it waited
-            tasks.update(task_id, asking=[])
+        self.drop_asks()  # of a run cut off with the service
+
+    def drop_asks(self) -> None:
+        """Nobody waits any more for what a run that is over asked."""
+
+        with self.tasks.lock:
+            asking = self.tasks.get(self.task_id).asking
+            if asking:
+                self.tasks.update(self.task_id, asking=[])
+        for ident in asking:
+            self.events.append("asked", call=ident, text="withdrawn")
 
     def _write(self, event: Dict[str, Any]) -> None:
         if self._is_letter(event):
@@ -1597,6 +1606,7 @@ class _Emitter:
         self.flush()
         set_saying(self.task_id, "")
         self._send()
+        self.drop_asks()
 
     def __call__(self, event: Dict[str, Any]) -> None:
         event = relativize(event, self.roots)

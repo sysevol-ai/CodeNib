@@ -1292,7 +1292,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding-top: 0;
 }
 
-.tv-events > .tp-empty {
+.tv-events > :is(.tp-empty, .tp-asked) {
   padding-left: 24px;
 }
 
@@ -2018,6 +2018,11 @@ input:is([type="radio"], [type="checkbox"]) {
   gap: 8px;
   margin: 0;
   font-weight: 500;
+}
+
+.tp-ask-head em {
+  font-style: normal;
+  color: var(--nib);
 }
 
 .tp-ask-head svg {
@@ -3172,6 +3177,10 @@ input:is([type="radio"], [type="checkbox"]) {
 .sub-view,
 .tv-log > .sub-view {
   margin: 0;
+}
+
+.sub-view:focus-visible {
+  outline: none !important;
 }
 
 .sub-view {

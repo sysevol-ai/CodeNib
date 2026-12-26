@@ -10,8 +10,10 @@ export const isSubagent = (e: TaskEvent) => e.kind === "run" && !!e.command?.sta
 
 export const subagentName = (e: TaskEvent) => e.command?.slice(MARK.length).trim() || "Part of the work";
 
-/** The agent's own steps, without its subagents'. */
-export const ownSteps = (events: TaskEvent[]) => (events.some((e) => e.within) ? events.filter((e) => !e.within) : events);
+/** The agent's own steps, without its subagents'. What one of them asks the
+ *  person stays: nothing goes on until it is answered. */
+export const ownSteps = (events: TaskEvent[]) =>
+  events.some((e) => e.within) ? events.filter((e) => !e.within || e.kind === "ask") : events;
 
 /** Where the run under way began in the agent's own steps: at the person's last
  *  message, unless the agent heard it while it worked. A subagent handed its
@@ -19,14 +21,24 @@ export const ownSteps = (events: TaskEvent[]) => (events.some((e) => e.within) ?
 export const runBegan = (own: TaskEvent[]) =>
   own.reduce((at, e) => (e.kind === "you" && !e.call && e.seq < Number.MAX_SAFE_INTEGER ? e.seq : at), 0);
 
+/** What the run under way waits for the person's word on. */
+export function openAsks(events: TaskEvent[]): string[] {
+  const began = runBegan(events);
+  const heard = new Set(events.filter((e) => e.kind === "asked").map((e) => e.call));
+  return events.filter((e) => e.kind === "ask" && e.call && e.seq > began && !heard.has(e.call)).map((e) => e.call!);
+}
+
 /** What one subagent did, as a log of its own; those it started keep their mark. */
 export function stepsWithin(events: TaskEvent[], call: string | undefined): TaskEvent[] {
   if (!call) return [];
   const calls = new Set([call]);
+  const asks = new Set<string>();
   const steps: TaskEvent[] = [];
   for (const e of events) {
+    if (e.kind === "asked" && e.call && asks.has(e.call)) steps.push(e);
     if (!e.within || !calls.has(e.within)) continue;
     if (e.call && isSubagent(e)) calls.add(e.call);
+    if (e.call && e.kind === "ask") asks.add(e.call);
     steps.push(e.within === call ? { ...e, within: undefined } : e);
   }
   return steps;

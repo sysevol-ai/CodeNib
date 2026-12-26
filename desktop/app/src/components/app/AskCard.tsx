@@ -34,12 +34,15 @@ export function answersOf(events: TaskEvent[]): Map<string, string> {
 export function AskCard({
   e,
   agent,
+  from,
   answer,
   said,
   children,
 }: {
   e: TaskEvent;
   agent?: string;
+  /** What the subagent that asks was started for; "" on its own page. */
+  from?: string;
   /** Absent once the run is over: nobody listens any more. */
   answer?: Answer;
   said?: string;
@@ -67,7 +70,18 @@ export function AskCard({
     <li className="tp-ask" role="group" aria-label="Permission">
       <p className="tp-ask-head">
         <ShieldQuestion aria-hidden="true" />
-        {agentName(agent)} wants to {what}
+        <span>
+          {from === "" ? (
+            "This subagent"
+          ) : from ? (
+            <>
+              The subagent <em>{from}</em>
+            </>
+          ) : (
+            agentName(agent)
+          )}{" "}
+          wants to {what}
+        </span>
       </p>
       {children}
       <div className="tp-ask-row">

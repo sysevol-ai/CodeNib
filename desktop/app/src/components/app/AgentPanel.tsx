@@ -419,7 +419,7 @@ export function AgentPanel({ repo, wide = false }: {
       {wide && task && (
         <footer className="ag-bar">
           <StatusMark status={taskNeed(task, annotations)} />
-          <span>{running ? `${agentName(task.agent)} is working` : task.status === "needs_review" ? "For your review" : "Resting"}</span>
+          <span>{running ? `${agentName(task.agent)} ${task.asking?.length ? "asks for your OK" : "is working"}` : task.status === "needs_review" ? "For your review" : "Resting"}</span>
           <SessionBar repo={repo} task={task} where={where} events={events} session={session} />
         </footer>
       )}

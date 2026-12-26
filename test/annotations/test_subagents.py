@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from codenib.annotations import runner
 from codenib.annotations.codex_live import CodexTalk
 from codenib.annotations.events import ClaudeStream, EventLog
+from codenib.annotations.live_input import ask_event
 from codenib.annotations.tasks import TaskStore
 
 
@@ -96,6 +97,37 @@ def test_a_subagent_may_start_another() -> None:
 
     marks = [(e["kind"], e.get("within")) for e in events]
     assert marks == [("run", None), ("run", "s"), ("read", "t"), ("out", "s")]
+
+
+def test_what_a_subagent_asks_is_tied_to_it() -> None:
+    """Claude Code names only the step it waits with, not whose it is."""
+
+    stream = ClaudeStream(outputs=True)
+    stream(_call("s", "Agent", description="Explain", prompt="p"))
+    stream(_call("b", "Bash", "s", command="touch made.txt"))
+    request = {"tool_name": "Bash", "input": {"command": "touch made.txt"}}
+
+    asked = ask_event("r", {**request, "tool_use_id": "b"})
+    assert stream.inside(asked["step"]) == "s"
+    # The agent's own, or an older Claude Code's, which names no step.
+    assert stream.inside("s") is None
+    assert stream.inside(ask_event("r", request)["step"]) is None
+
+
+def test_a_question_ends_with_the_run_that_asked_it(git_repo: Path) -> None:
+    tasks = TaskStore(git_repo)
+    task = tasks.create([], "change", agent="claude-code")
+    log = EventLog(tasks.run_dir(task.id) / runner.EVENTS_FILE)
+    emit = runner._Emitter(tasks, task.id, log, [git_repo], "Claude Code")
+    emit({"kind": "ask", "call": "r", "command": "touch a", "within": "s"})
+    assert tasks.get(task.id).asking == ["r"]
+
+    emit.end()
+
+    ask, asked = log.read()
+    assert ask["within"] == "s"
+    assert (asked["kind"], asked["call"], asked["text"]) == ("asked", "r", "withdrawn")
+    assert tasks.get(task.id).asking == []
 
 
 def test_a_subagents_edit_shows_its_lines(tmp_path: Path) -> None:

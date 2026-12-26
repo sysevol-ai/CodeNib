@@ -811,6 +811,23 @@ print(json.dumps([
     {"name": "14w9d-working", "press": "Enter", "wait": ".tp-events[data-live=yes] .tp-thinking", "timeout": 30000, "settle": 300,
      "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-handed')].slice(-2).every((x) => /did not finish/.test(x.textContent))"},
     {"name": "14w9e-stops", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500},
+    # Subagents that ask: each says which it is, and is answered in the thread
+    # or on its own page. A question cut off with its run is not asked again.
+    {"name": "14wa-manual", "click": ".tv-box textarea", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
+    {"name": "14wa1-ask", "type": "Have subagents check the prices again", "press": "Enter", "wait": ".tp-ask >> nth=1", "timeout": 60000, "settle": 400,
+     "expect": "((asks) => /The subagent Find where prices round wants to run this/.test(asks[0].textContent) && /asks for your OK/.test(document.querySelector('.tv-head').textContent) && /The subagent Check the notes on discounts wants/.test(asks[1].textContent))([...document.querySelectorAll('.tp-ask')])"},
+    {"name": "14wa2-stopped", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
+     "expect": "!document.querySelector('.tp-ask')"},
+    {"name": "14wa3-again", "click": ".tv-box textarea", "type": "Have subagents check them once more", "press": "Enter", "wait": ".tp-ask >> nth=1", "timeout": 60000, "settle": 400,
+     "expect": "document.querySelectorAll('.tp-ask').length === 2"},
+    {"name": "14wa4-page", "run": "[...document.querySelectorAll('.tp-handed[data-live=yes]')][0].click()", "wait": ".sub-view .tp-ask", "settle": 300,
+     "expect": "document.querySelectorAll('.sub-view .tp-ask').length === 1 && /This subagent wants to run/.test(document.querySelector('.sub-view .tp-ask').textContent) && /Waits for your OK/.test(document.querySelector('.sub-about').textContent)"},
+    {"name": "14wa5-allowed", "click": ".sub-view .tp-ask button >> text=Allow", "settle": 900,
+     "expect": "!document.querySelector('.sub-view .tp-ask') && /asks for your OK in the thread/.test(document.querySelector('.sub-waits').textContent)"},
+    {"name": "14wa6-other", "click": ".sub-waits", "settle": 400,
+     "expect": "!document.querySelector('.sub-view') && document.querySelectorAll('.tp-ask').length === 1"},
+    {"name": "14wa7-no", "click": ".tp-ask button >> text=Don", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
+     "expect": "!document.querySelector('.tp-ask') && /You said no to: touch notes.txt/.test(document.querySelector('.tv-log').textContent)"},
     # Several agents on one goal: the split is shown with its reasons, starts
     # on a go, runs where the code allows it, and ends as one change.
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},

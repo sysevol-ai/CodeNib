@@ -59,6 +59,7 @@ def ask_event(ident: str, request: Dict[str, Any]) -> Dict[str, Any]:
         "text": str(
             request.get("display_name") or request.get("tool_name") or "a tool"
         ),
+        "step": str(request.get("tool_use_id") or ""),
     }
     path = data.get("file_path") or data.get("notebook_path")
     if data.get("command"):

@@ -879,6 +879,9 @@ class _ProcessAgent:
                     answer = answer_of(_from_result(record)) if ends else ""
                     events += talk.follow(record, answer)
                 for event in events:
+                    if event["kind"] == "ask":
+                        # Which subagent asks: only the step it asks for tells.
+                        event["within"] = stream.inside(event.pop("step", ""))
                     if on_event is not None:
                         on_event(event)
 
