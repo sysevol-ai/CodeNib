@@ -28,8 +28,8 @@
 }
 
 .mode svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 
 .mode:hover {
@@ -57,9 +57,9 @@
 
 .view-title {
   margin: 0;
-  font-size: 34px;
+  font-size: 28px;
   line-height: 40px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.04em;
   color: var(--ink);
   text-wrap: balance;
@@ -84,7 +84,7 @@
   margin: 52px 0 14px;
   font-size: 22px;
   line-height: 30px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
 }

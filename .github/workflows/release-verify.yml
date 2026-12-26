@@ -104,7 +104,7 @@ jobs:
           output-dir: wheelhouse
         env:
           CIBW_ARCHS_LINUX: ${{ matrix.arch }}
-          CIBW_BUILD: cp310-manylinux_${{ matrix.arch }}
+          CIBW_BUILD: cp311-manylinux_${{ matrix.arch }}
           CIBW_CONTAINER_ENGINE: "docker; create_args: --cap-add SYS_PTRACE"
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
@@ -491,7 +491,7 @@ jobs:
           retention-days: 1
 
   limited-abi-compile:
-    name: Strict CPython 3.10 limited-ABI compile
+    name: Strict CPython 3.11 limited-ABI compile
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -501,7 +501,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.10"
+          python-version: "3.11"
 
       - name: Compile the native extension against the limited API
         run: |
@@ -514,7 +514,7 @@ jobs:
           cc \
             -std=c11 \
             -D_GNU_SOURCE=1 \
-            -DPy_LIMITED_API=0x030A0000 \
+            -DPy_LIMITED_API=0x030B0000 \
             -Wall \
             -Wextra \
             -Werror \
@@ -677,7 +677,6 @@ jobs:
       fail-fast: false
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -1243,7 +1242,6 @@ jobs:
       fail-fast: false
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"

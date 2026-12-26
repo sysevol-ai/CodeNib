@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -13,7 +14,6 @@ import secrets
 import shutil
 import signal
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
+from .._module_command import module_command
 from .local import LocalWiki
 from .ports import validate_local_wiki_ports
 from .tokens import TOKEN_ENV as ANNOTATION_TOKEN_ENV
@@ -95,6 +96,44 @@ def _stop(process: subprocess.Popen | None) -> None:
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=5)
+
+
+def start_standby() -> subprocess.Popen | None:
+    """Start loading the API while the index is checked (``web/standby.py``)."""
+
+    try:
+        return subprocess.Popen(
+            module_command("codenib.web.standby"),
+            stdin=subprocess.PIPE,
+            text=True,
+        )
+    except OSError:
+        return None  # it is started the usual way instead
+
+
+def stop_standby(process: subprocess.Popen | None) -> None:
+    """End a standby that was given nothing to serve."""
+
+    if process is not None and process.stdin and not process.stdin.closed:
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+        _stop(process)
+
+
+def _serve_with(
+    process: subprocess.Popen | None, host: str, port: int, env: dict[str, str]
+) -> bool:
+    """Tell a standby what to serve; False when it cannot be used."""
+
+    if process is None or process.stdin is None or process.poll() is not None:
+        return False
+    try:
+        process.stdin.write(json.dumps({"host": host, "port": port, "env": env}) + "\n")
+        process.stdin.close()
+    except (OSError, ValueError):
+        _stop(process)
+        return False
+    return True
 
 
 def _stop_on_sigterm() -> None:
@@ -252,8 +291,13 @@ def launch_local_wiki(
     frontend_port: int,
     install_frontend: bool,
     open_browser: bool,
+    standby: subprocess.Popen | None = None,
 ) -> int:
-    """Run backend and frontend until either exits or the user interrupts."""
+    """Run backend and frontend until either exits or the user interrupts.
+
+    ``standby`` is an API process that has been loading already
+    (``start_standby``); it is told what to serve instead of starting one.
+    """
     frontend_port, api_port = validate_local_wiki_ports(
         frontend_port=frontend_port,
         api_port=api_port,
@@ -299,27 +343,28 @@ def launch_local_wiki(
     frontend_process: subprocess.Popen | None = None
     _stop_on_sigterm()
     try:
-        backend = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "uvicorn",
-                "codenib.web.app:app",
-                "--host",
-                api_host,
-                "--port",
-                str(api_port),
-            ],
-            env=backend_env,
-        )
+        if _serve_with(standby, api_host, api_port, backend_env):
+            backend = standby
+        else:
+            backend = subprocess.Popen(
+                [
+                    *module_command("uvicorn", "codenib.web.app:app"),
+                    # Its default is the current folder, put first of all.
+                    "--app-dir",
+                    str(Path(__file__).resolve().parents[2]),
+                    "--host",
+                    api_host,
+                    "--port",
+                    str(api_port),
+                ],
+                env=backend_env,
+            )
         # The frontend needs only the API's address, known already: it starts
         # while the API loads, not after.
         if prebuilt_frontend:
             frontend_process = subprocess.Popen(
                 [
-                    sys.executable,
-                    "-m",
-                    "codenib.web.static_server",
+                    *module_command("codenib.web.static_server"),
                     "--directory",
                     str(frontend),
                     "--api-base",
@@ -409,4 +454,6 @@ __all__ = [
     "is_prebuilt_frontend",
     "launch_local_wiki",
     "node_runtime_status",
+    "start_standby",
+    "stop_standby",
 ]

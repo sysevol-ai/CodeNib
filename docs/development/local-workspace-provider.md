@@ -160,7 +160,7 @@ native handles. Closing the receipt owner does not delete the published output.
 
 The provider deliberately has a narrow first release:
 
-- Linux only, with `cp310-abi3-manylinux_2_28` wheels for x86-64 and AArch64.
+- Linux only, with `cp311-abi3-manylinux_2_28` wheels for x86-64 and AArch64.
 - Missing destinations, or one exact existing directory generation bound by
   the separately active source receipt. It never replaces an unbound existing
   file, directory, or symlink.

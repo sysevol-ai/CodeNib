@@ -12,14 +12,29 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``read``: the agent read a file (``path``) or searched (``text`` holds the
   query, ``path`` the file or folder searched, when it named one);
 - ``edit``: it changed or created a file (``path``);
+- ``out``: what the ``run`` or ``edit`` with the same ``call`` came to:
+  a command's ``output`` and ``exit`` status, or the ``diff`` an edit made
+  (only for a change on the person's own machine);
 - ``run``: it ran a command (``command``), or handed work to a subagent
-  (``command`` is ``subagent: <what for>``);
+  (``command`` is ``subagent: <what for>``, ``text`` all it was asked, and
+  its ``out`` holds the answer);
 - ``text``: it said something on the way (``text``), or wrote or updated its
   to-do list (``text`` is the whole list as a Markdown checklist);
 - ``result``: a run ended with this answer (``text``);
 - ``error``: a run ended with this error (``text``);
-- ``you``: the person sent this follow-up message (``text``);
+- ``you``: the person sent this message (``text``); with a ``call``, the id
+  of a message the agent heard while it worked;
+- ``wait``: the connection to the model dropped or was refused, and the agent
+  is trying again (``text`` says so);
+- ``ask``: it waits for the person to allow a tool (``text``): the
+  ``command``, or the ``path`` and the ``diff``; ``call`` names the request;
+- ``asked``: how the ``ask`` with the same ``call`` ended (``text``:
+  ``allowed``, ``always``, ``denied`` or ``withdrawn``);
+- ``image``: the agent looked at a picture: ``picture`` names it in the task's
+  ``pictures`` folder, ``path`` the file it was read from, if any;
 - ``given``: what CodeNib sent the agent along with the request (``text``).
+
+A step a subagent took has ``within``: the ``call`` that started the subagent.
 
 Paths are relative to the repository. Events are appended while the agent
 streams, so a running task can be followed live by asking for the events
@@ -33,8 +48,10 @@ session id they report; neither writes anything.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
+import re
 import shlex
 import threading
 from pathlib import Path
@@ -45,9 +62,29 @@ from .model import utc_now
 EVENTS_FILE = "events.jsonl"
 #: The first line of a ``text`` event that is the agent's to-do list.
 PLAN_PREFIX = "To do:"
-EVENT_KINDS = ("read", "edit", "run", "text", "result", "error", "you", "given")
+EVENT_KINDS = (
+    "read",
+    "edit",
+    "run",
+    "text",
+    "result",
+    "error",
+    "you",
+    "image",
+    "given",
+    "wait",
+    "out",
+    "ask",
+    "asked",
+    "letter",
+    "sent",
+)
 MAX_TEXT = 20_000
 MAX_COMMAND = 2_000
+#: Of a command's output or an edit's diff: its start and its end are kept.
+MAX_OUTPUT = 12_000
+#: A larger file is not read again to show an edit's lines.
+MAX_EDITED_FILE = 1_000_000
 
 #: Receives one normalised event (no ``seq`` or ``at`` yet).
 OnEvent = Callable[[Dict[str, Any]], None]
@@ -66,6 +103,18 @@ def _lock(path: Path) -> threading.Lock:
 def _clip(value: Any, limit: int) -> str:
     text = str(value or "")
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _middle_out(value: Any, limit: int) -> str:
+    """``value`` with whole lines left out of its middle past ``limit``."""
+
+    text = str(value or "")
+    if len(text) <= limit:
+        return text
+    head = text[: limit // 3].rsplit("\n", 1)[0]
+    tail = text[-(limit - limit // 3) :].split("\n", 1)[-1]
+    left = text.count("\n") - head.count("\n") - tail.count("\n") - 1
+    return f"{head}\n… {max(left, 1)} lines left out …\n{tail}"
 
 
 class EventLog:
@@ -89,6 +138,12 @@ class EventLog:
                 records.append(record)
         return records
 
+    def last(self) -> int:
+        """The number of the latest event; 0 when there is none."""
+
+        with _lock(self.path):
+            return self._next_seq() - 1
+
     def _next_seq(self) -> int:
         key = str(self.path)
         try:
@@ -108,6 +163,14 @@ class EventLog:
         path: Optional[str] = None,
         command: Optional[str] = None,
         text: Optional[str] = None,
+        call: Optional[str] = None,
+        output: Optional[str] = None,
+        diff: Optional[str] = None,
+        exit: Optional[int] = None,
+        picture: Optional[str] = None,
+        thread: Optional[str] = None,
+        name: Optional[str] = None,
+        within: Optional[str] = None,
     ) -> Dict[str, Any]:
         if kind not in EVENT_KINDS:
             raise ValueError(f"unknown event kind {kind!r}")
@@ -120,6 +183,23 @@ class EventLog:
                 record["command"] = _clip(command, MAX_COMMAND)
             if text:
                 record["text"] = _clip(text, MAX_TEXT)
+            if call:
+                record["call"] = _clip(call, 200)
+            if output:
+                record["output"] = _middle_out(output, MAX_OUTPUT)
+            if diff:
+                # Cut at its end: a hunk's line numbers count from its start.
+                record["diff"] = _clip(diff, MAX_OUTPUT)
+            if exit is not None:
+                record["exit"] = exit
+            if picture:
+                record["picture"] = picture
+            if thread:  # the one a message is from, or went to
+                record["thread"] = _clip(thread, 200)
+            if name:
+                record["name"] = _clip(name, 200)
+            if within:
+                record["within"] = _clip(within, 200)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -219,10 +299,23 @@ def relativize(event: Dict[str, Any], roots: Sequence[Path]) -> Dict[str, Any]:
         event["path"] = relative_path(event["path"], roots)
     if event.get("command"):
         command = str(event["command"])
+        # Going to the folder it is already in says nothing.
+        for prefix in _prefixes(roots[0]) if roots else ():
+            here = rf"\s*cd\s+(['\"]?){re.escape(prefix)}/?\1[ \t]*(?:&&|;|\n)\s*"
+            command = re.sub(rf"\A{here}(?=\S)", "", command)
         for root in roots:
             for prefix in _prefixes(root):
                 command = command.replace(prefix + "/", "")
         event["command"] = command
+    # What a subagent says is also its answer, which the agent gets as output.
+    said = event.get("text") and (event.get("within") or event["kind"] == "run")
+    for name in ("output", "text") if said else ("output",):
+        if event.get(name):
+            words = str(event[name])
+            for root in roots:
+                for prefix in _prefixes(root):
+                    words = words.replace(prefix + "/", "")
+            event[name] = words
     return event
 
 
@@ -235,6 +328,21 @@ _CLAUDE_EDIT = {
     "Write": "file_path",
     "NotebookEdit": "notebook_path",
 }
+
+
+def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
+    """The step that hands work to a subagent."""
+
+    line = (what.strip().splitlines() or [""])[0][:200]
+    return {"kind": "run", "command": f"subagent: {line}", "text": prompt.strip()}
+
+
+def _report(result: Any, said: str) -> str:
+    """What a subagent answered, without what Claude Code tells its model
+    around it."""
+
+    content = result.get("content") if isinstance(result, dict) else None
+    return _result_text(content) if content else said
 
 
 def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -256,7 +364,7 @@ def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {"kind": "run", "command": str(data["command"])}
     if name in ("Agent", "Task") and (data.get("description") or data.get("prompt")):
         what = str(data.get("description") or data.get("prompt") or "").strip()
-        return {"kind": "run", "command": f"subagent: {what.splitlines()[0][:200]}"}
+        return subagent_event(what, str(data.get("prompt") or ""))
     # StructuredOutput carries the final result, which the runner records;
     # the to-do tools are turned into a checklist by ``ClaudeStream``.
     return None
@@ -326,12 +434,191 @@ class _Plan:
         return PLAN_PREFIX + "\n" + "\n".join(lines) if lines else ""
 
 
+def is_api_error(record: Dict[str, Any]) -> bool:
+    """Whether an ``assistant`` record is Claude Code reporting a failed
+    request, not words of the model's."""
+
+    return bool(record.get("is_api_error_message") or record.get("isApiErrorMessage"))
+
+
+def _retry_text(record: Dict[str, Any]) -> str:
+    """What an ``api_retry`` record says, for the person."""
+
+    status = record.get("error_status")
+    if status == 429:
+        why = "Claude is limiting requests"
+    elif isinstance(status, int) and status >= 500:
+        why = f"Claude is not answering ({status})"
+    elif isinstance(status, int):
+        why = f"Claude refused the request ({status})"
+    else:
+        why = "Connection lost"
+    attempt, most = record.get("attempt"), record.get("max_retries")
+    count = f" ({attempt} of {most})" if attempt and most else ""
+    return f"{why}; trying again{count}"
+
+
+_EXIT = re.compile(r"\A(?:Error: )?Exit code (\d+)\n?")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
+def _patch_text(result: Any) -> str:
+    """The diff in an Edit's or Write's ``tool_use_result``."""
+
+    if not isinstance(result, dict):
+        return ""
+    lines: List[str] = []
+    for hunk in result.get("structuredPatch") or []:
+        if isinstance(hunk, dict) and isinstance(hunk.get("lines"), list):
+            lines.append(
+                f"@@ -{hunk.get('oldStart')},{hunk.get('oldLines')} "
+                f"+{hunk.get('newStart')},{hunk.get('newLines')} @@"
+            )
+            lines += [str(line) for line in hunk["lines"]]
+    content = result.get("content")
+    if not lines and result.get("type") == "create" and isinstance(content, str):
+        made = content.splitlines()
+        lines = [f"@@ -0,0 +1,{len(made)} @@"] + [f"+{line}" for line in made]
+    return "\n".join(lines)
+
+
+def _edit_lines(data: Dict[str, Any], said: str) -> str:
+    """The diff of an edit just made, from what was asked for and the file as
+    it is now: a subagent's edits come without one."""
+
+    path = Path(str(data.get("file_path") or ""))
+    if isinstance(data.get("content"), str):
+        new = "created" in said[:200]
+        return _patch_text({"type": "create", **data}) if new else ""
+    try:
+        if path.stat().st_size > MAX_EDITED_FILE:
+            return ""
+        now = before = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    for edit in reversed(data.get("edits") or [data]):
+        old, new = str(edit.get("old_string") or ""), str(edit.get("new_string") or "")
+        if not new or new not in before:
+            return ""  # what was there cannot be told
+        before = before.replace(new, old, -1 if edit.get("replace_all") else 1)
+    lines = difflib.unified_diff(before.splitlines(), now.splitlines(), lineterm="")
+    return "\n".join(list(lines)[2:])
+
+
+def _result_text(content: Any) -> str:
+    if isinstance(content, list):
+        content = "\n".join(
+            str(part.get("text") or "")
+            for part in content
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    return _ANSI.sub("", str(content or ""))
+
+
+def _pictures(content: Any) -> List[str]:
+    """The pictures, in base64, a tool gave the agent."""
+
+    found = []
+    for part in content if isinstance(content, list) else []:
+        source = part.get("source") if isinstance(part, dict) else None
+        if isinstance(source, dict) and source.get("type") == "base64":
+            found.append(str(source.get("data") or ""))
+    return found
+
+
+#: What each task's agent is in the middle of saying. Only the person watching
+#: has a use for half a sentence, so it is kept here and never in the log.
+_SAYING: Dict[str, str] = {}
+
+
+def set_saying(task_id: str, text: str) -> None:
+    if text:
+        _SAYING[task_id] = text
+    else:
+        _SAYING.pop(task_id, None)
+
+
+def saying(task_id: str) -> str:
+    return _SAYING.get(task_id, "")
+
+
 class ClaudeStream:
     """Claude Code ``stream-json`` records -> events, and the session id."""
 
-    def __init__(self) -> None:
+    def __init__(self, outputs: bool = False) -> None:
         self.session = ""
+        #: The id Claude Code saved the agent's latest message under.
+        self.message = ""
         self.plan = _Plan()
+        #: Whether to tell what commands print and edits change, too.
+        self.outputs = outputs
+        #: Calls shown whose result has not come yet: id -> kind.
+        self._open: Dict[str, str] = {}
+        #: Each subagent's to-do list, and the calls made by subagents.
+        self._plans: Dict[str, _Plan] = {}
+        self._inside: Dict[str, str] = {}
+        #: What a subagent handed back as its answer, by the call it is for.
+        self._reports: Dict[str, str] = {}
+        #: What each edit under way was asked to do.
+        self._edits: Dict[str, Dict[str, Any]] = {}
+        #: Files being read: id -> path, to say where a picture is from.
+        self._reads: Dict[str, str] = {}
+        #: The words of the block being written, as they come.
+        self._words: List[str] = []
+
+    def _partial(self, event: Any) -> List[Dict[str, Any]]:
+        """A ``saying`` event with the words so far of an unfinished block."""
+
+        if not isinstance(event, dict):
+            return []
+        if event.get("type") in ("message_start", "content_block_start"):
+            self._words = []
+            return []
+        delta = event.get("delta")
+        if event.get("type") != "content_block_delta" or not isinstance(delta, dict):
+            return []
+        if delta.get("type") != "text_delta":
+            return []
+        self._words.append(str(delta.get("text") or ""))
+        return [{"kind": "saying", "text": "".join(self._words)}]
+
+    def _results(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        events: List[Dict[str, Any]] = []
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            call = str(block.get("tool_use_id") or "")
+            source = self._reads.pop(call, "")
+            events += [
+                {"kind": "image", "path": source, "image": data}
+                for data in _pictures(block.get("content"))
+            ]
+            kind = self._open.pop(call, "")
+            asked = self._edits.pop(call, {})
+            if not kind:
+                continue
+            event: Dict[str, Any] = {"kind": "out", "call": call}
+            said = _result_text(block.get("content"))
+            failed = bool(block.get("is_error"))
+            if kind == "subagent":
+                told = record.get("tool_use_result")
+                if isinstance(told, dict) and told.get("status") == "async_launched":
+                    # It works beside the agent; a notice tells its end.
+                    self._open[call] = "beside"
+                    continue
+                said = self._reports.pop(call, "") or _report(told, said)
+            if kind == "edit" and not failed:
+                event["diff"] = _patch_text(record.get("tool_use_result"))
+                if not event["diff"] and record.get("parent_tool_use_id"):
+                    event["diff"] = _edit_lines(asked, said)
+            else:
+                code = _EXIT.match(said)
+                event["exit"] = int(code.group(1)) if code else int(failed)
+                event["output"] = (said[code.end() :] if code else said).rstrip()
+            events.append(event)
+        return events
 
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(record, dict):
@@ -339,12 +626,61 @@ class ClaudeStream:
         session = record.get("session_id")
         if isinstance(session, str) and session:
             self.session = session
-        # A subagent's own steps come with the id of the call that started
-        # it; they are its business, the call itself is shown.
-        if record.get("parent_tool_use_id"):
+        # A subagent's own steps come with the id of the call that started it.
+        within = record.get("parent_tool_use_id")
+        if within:
+            return self._subagent(record, str(within)) if self.outputs else []
+        if (
+            record.get("subtype") == "task_notification"
+            and self._open.get(str(record.get("tool_use_id"))) == "beside"
+        ):
+            call = str(record["tool_use_id"])
+            del self._open[call]
+            ended = {"kind": "out", "call": call, "within": self._inside.get(call)}
+            told = str(record.get("summary") or "")
+            ended["output"] = self._reports.pop(call, "") or told
+            return [{**ended, "exit": int(record.get("status") != "completed")}]
+        if record.get("type") == "stream_event":
+            return self._partial(record.get("event"))
+        if record.get("type") == "system" and record.get("subtype") == "api_retry":
+            return [{"kind": "wait", "text": _retry_text(record)}]
+        if (
+            record.get("type") == "user"
+            and record.get("isSynthetic")
+            and "cut off mid-stream" in json.dumps(record.get("message"))
+        ):
+            # Claude Code asks the model to go on from where the reply broke.
+            text = "Connection lost mid-reply; picking up where it stopped"
+            return [{"kind": "wait", "text": text}]
+        if record.get("type") == "user":
+            return self._results(record)
+        if record.get("type") != "assistant" or is_api_error(record):
+            # A failed request ends the run with the same words, as its error;
+            # one after the answer was given changes nothing.
             return []
-        if record.get("type") != "assistant":
+        self.message = str(record.get("uuid") or "")
+        return self._steps(record, self.plan)
+
+    def inside(self, call: str) -> Optional[str]:
+        """The call that started the subagent which made this one, if one did."""
+
+        return self._inside.get(call)
+
+    def _subagent(self, record: Dict[str, Any], within: str) -> List[Dict[str, Any]]:
+        """What a subagent did or was told, marked as its own."""
+
+        if record.get("type") == "user":
+            events = self._results(record)
+        elif record.get("type") == "assistant" and not is_api_error(record):
+            events = self._steps(record, self._plans.setdefault(within, _Plan()))
+        else:
             return []
+        for event in events:
+            if event.get("call"):  # one may start another
+                self._inside[event["call"]] = within
+        return [{**event, "within": within} for event in events]
+
+    def _steps(self, record: Dict[str, Any], plan: _Plan) -> List[Dict[str, Any]]:
         message = record.get("message") or {}
         content = message.get("content") if isinstance(message, dict) else None
         events: List[Dict[str, Any]] = []
@@ -358,15 +694,30 @@ class ClaudeStream:
                 name = str(block.get("name") or "")
                 data = block.get("input")
                 data = data if isinstance(data, dict) else {}
-                if self.plan.take(name, data):
+                if name == "SubagentHandback" and data.get("message"):
+                    # Its answer, given by a call where it is not its last words.
+                    report = str(data["message"]).strip()
+                    self._reports[str(record.get("parent_tool_use_id"))] = report
+                    events.append({"kind": "text", "text": report})
+                    continue
+                if plan.take(name, data):
                     planned = True
                     continue
                 event = _claude_tool(name, data)
                 if event:
+                    call = str(block.get("id") or "")
+                    if call and event["kind"] == "read":
+                        self._reads[call] = str(event.get("path") or "")
+                    if self.outputs and call and event["kind"] in ("run", "edit"):
+                        event["call"] = call
+                        if event["kind"] == "edit":
+                            self._edits[call] = data
+                        handed = name in ("Agent", "Task")
+                        self._open[call] = "subagent" if handed else event["kind"]
                     events.append(event)
-        if planned and self.plan.checklist():
+        if planned and plan.checklist():
             # One list for all the to-do calls of a message.
-            events.append({"kind": "text", "text": self.plan.checklist()})
+            events.append({"kind": "text", "text": plan.checklist()})
         return events
 
 
@@ -439,8 +790,9 @@ def _is_json_object(text: str) -> bool:
 class CodexStream:
     """Codex ``exec --json`` events -> events, and the session (thread) id."""
 
-    def __init__(self) -> None:
+    def __init__(self, outputs: bool = False) -> None:
         self.session = ""
+        self.outputs = outputs
         self._shown: set = set()
 
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -458,10 +810,28 @@ class CodexStream:
         item_type = item.get("type") or item.get("item_type")
         ident = item.get("id")
         if item_type == "command_execution" and item.get("command"):
-            if ident is not None and ident in self._shown:
-                return []
-            self._shown.add(ident)
-            return [command_event(item["command"])]
+            events: List[Dict[str, Any]] = []
+            told = self.outputs and ident is not None
+            if ident is None or ident not in self._shown:
+                self._shown.add(ident)
+                events.append(command_event(item["command"]))
+                if told and events[0]["kind"] == "run":
+                    events[0]["call"] = str(ident)
+            if (
+                told
+                and kind == "item.completed"
+                and command_event(item["command"])["kind"] == "run"
+            ):
+                code = item.get("exit_code")
+                events.append(
+                    {
+                        "kind": "out",
+                        "call": str(ident),
+                        "output": _result_text(item.get("aggregated_output")).rstrip(),
+                        "exit": code if isinstance(code, int) else 0,
+                    }
+                )
+            return events
         if kind != "item.completed":
             return []
         if item_type == "file_change":
@@ -476,6 +846,8 @@ class CodexStream:
             if text and not _is_json_object(text):
                 return [{"kind": "text", "text": text}]
         if item_type == "error" and item.get("message"):
+            if item.get("severity") == "warning":
+                return []  # about Codex's own set-up; its output file has it
             return [{"kind": "error", "text": str(item["message"])}]
         return []
 

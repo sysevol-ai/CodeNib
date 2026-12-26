@@ -1,4 +1,4 @@
-import { BarChart3, Check, Copy, ExternalLink, Github, KeyRound, LoaderCircle, RotateCw, TerminalSquare } from "lucide-react";
+import { BarChart3, Copy, ExternalLink, Github, LoaderCircle, RotateCw, TerminalSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { backend, message, type AgentStatus, type DeviceCode, type GitHubStatus, type UsageStatus } from "@/lib/backend";
 import { useStore } from "@/lib/store";
 import { today, usageEnabled } from "@/lib/usage";
+import { Row } from "./AccountRow";
 import { HostsSection } from "./Checkouts";
 
 const SOURCE: Record<string, string> = {
@@ -19,36 +20,6 @@ const SOURCE: Record<string, string> = {
 
 const TOKEN_URL =
   "https://github.com/settings/tokens/new?scopes=repo,read:user&description=CodeNib%20for%20Mac";
-
-function Row({
-  icon,
-  name,
-  state,
-  ok,
-  children,
-}: {
-  icon: React.ReactNode;
-  name: string;
-  state: string;
-  ok: boolean | null;
-  children?: React.ReactNode;
-}) {
-  return (
-    <section className="acct-row" aria-label={name}>
-      <div className="acct-head">
-        <span className="acct-icon">{icon}</span>
-        <div className="acct-title">
-          <strong>{name}</strong>
-          <span className="acct-state" data-ok={ok === null ? "unknown" : ok ? "yes" : "no"}>
-            {ok && <Check />}
-            {state}
-          </span>
-        </div>
-      </div>
-      {children && <div className="acct-body">{children}</div>}
-    </section>
-  );
-}
 
 function GitHubRow() {
   const { github, setGithub } = useStore();
@@ -108,12 +79,33 @@ function GitHubRow() {
         : "Not signed in. Public repositories still open.";
 
   return (
-    <Row icon={<Github />} name="GitHub" state={state} ok={github ? github.signed_in : null}>
-      {github?.signed_in && github.source === "codenib" && (
-        <Button variant="ghost" size="sm" onClick={() => void signOut()}>
-          Sign out
-        </Button>
-      )}
+    <Row
+      icon={<Github />}
+      name="GitHub"
+      state={state}
+      ok={github ? github.signed_in : null}
+      action={
+        github?.signed_in && github.source === "codenib" ? (
+          <Button variant="outline" size="sm" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        ) : github && !github.signed_in && !device && github.device_sign_in ? (
+          <Button size="sm" onClick={() => void deviceSignIn()} disabled={busy}>
+            Sign in
+          </Button>
+        ) : github && !github.signed_in && !device && !pasting ? (
+          <Button
+            size="sm"
+            onClick={() => {
+              setPasting(true);
+              void backend.openExternal(TOKEN_URL);
+            }}
+          >
+            Use a token
+          </Button>
+        ) : null
+      }
+    >
       {github?.signed_in && github.source !== "codenib" && (
         <p className="add-sub">
           CodeNib uses the sign-in you already have. Change it where it lives, or paste a token to use another
@@ -145,24 +137,19 @@ function GitHubRow() {
           </span>
         </div>
       )}
-      {github && !github.signed_in && !device && (
-        <div className="acct-actions">
-          {github.device_sign_in && (
-            <Button size="sm" onClick={() => void deviceSignIn()} disabled={busy}>
-              <Github />
-              Sign in with GitHub
-            </Button>
-          )}
-          <Button
-            variant={github.device_sign_in ? "outline" : "default"}
-            size="sm"
-            onClick={() => setPasting(true)}
-            disabled={busy}
-          >
-            <KeyRound />
-            Use a token
-          </Button>
-        </div>
+      {github?.device_sign_in && !github.signed_in && !device && !pasting && (
+        <p className="add-sub">
+          Opens github.com to confirm.{" "}
+          <button type="button" className="sb-link" onClick={() => setPasting(true)}>
+            Use a token instead
+          </button>
+        </p>
+      )}
+      {github && !github.signed_in && !github.device_sign_in && !device && !pasting && (
+        <p className="add-sub">
+          This build has no browser sign-in yet. A token takes a minute: github.com opens with the right scope already
+          chosen. If you use the GitHub CLI, its sign-in is found by itself.
+        </p>
       )}
       {pasting && (
         <div className="acct-token">
@@ -171,7 +158,8 @@ function GitHubRow() {
             <button type="button" className="sb-link" onClick={() => void backend.openExternal(TOKEN_URL)}>
               on github.com <ExternalLink />
             </button>
-            , then paste it here. It is saved in your macOS keychain, never in a file.
+            , then paste it here. For an organization with single sign-on, press “Configure SSO” beside the new token and
+            authorize it. It is saved in your macOS keychain, never in a file.
           </span>
           <div className="field-row">
             <Input
@@ -198,7 +186,6 @@ function GitHubRow() {
 }
 
 function AgentRow({ agent }: { agent: AgentStatus }) {
-  const { taskAgent, setTaskAgent } = useStore();
   const state = !agent.installed
     ? "Not installed"
     : agent.signed_in
@@ -209,46 +196,44 @@ function AgentRow({ agent }: { agent: AgentStatus }) {
       .then(() => toast(hint))
       .catch((error) => toast.error(message(error)));
   return (
-    <Row icon={<TerminalSquare />} name={agent.name} state={state} ok={agent.installed && agent.signed_in}>
-      {!agent.installed && (
-        <div className="acct-actions">
+    <Row
+      icon={<TerminalSquare />}
+      name={agent.name}
+      state={state}
+      ok={agent.installed && agent.signed_in}
+      action={
+        !agent.installed ? (
           <Button
             size="sm"
+            title={`Runs in Terminal: ${agent.install}`}
             onClick={() =>
               void run(() => backend.agentInstall(agent.id), `Installing ${agent.name} in Terminal. Come back when it finishes.`)
             }
           >
-            Install in Terminal
+            Install
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => void backend.openExternal(agent.docs)}>
-            Setup guide <ExternalLink />
-          </Button>
-          <code className="acct-cmd">{agent.install}</code>
-        </div>
-      )}
-      {agent.installed && !agent.signed_in && (
-        <div className="acct-actions">
+        ) : !agent.signed_in ? (
           <Button
             size="sm"
+            title="Opens Terminal"
             onClick={() =>
               void run(() => backend.agentSignIn(agent.id), `Sign in to ${agent.name} in Terminal, then come back.`)
             }
           >
-            Sign in in Terminal
+            Sign in
           </Button>
-        </div>
+        ) : null
+      }
+    >
+      {!agent.installed && (
+        <p className="add-sub">
+          Runs in Terminal.{" "}
+          <button type="button" className="sb-link" onClick={() => void backend.openExternal(agent.docs)}>
+            Setup guide <ExternalLink />
+          </button>
+        </p>
       )}
-      {agent.installed && agent.signed_in && (
-        <label className="acct-radio">
-          <input
-            type="radio"
-            name="task-agent"
-            checked={taskAgent === agent.id}
-            onChange={() => setTaskAgent(agent.id)}
-          />
-          Send questions and changes to {agent.name}
-        </label>
-      )}
+      {!agent.installed && <code className="acct-cmd">{agent.install}</code>}
     </Row>
   );
 }
@@ -272,17 +257,19 @@ function UsageRow({ open }: { open: boolean }) {
     <Row
       icon={<BarChart3 />}
       name="Usage log"
-      state={status.enabled ? `On since ${status.since ?? "today"} · ${days} recorded` : "Off"}
+      state={status.enabled ? `On since ${status.since ?? "today"} · ${days} recorded` : "Off. Kept only on this Mac."}
       ok={null}
+      action={
+        <Switch
+          checked={status.enabled}
+          aria-label="Keep a usage log on this Mac"
+          onCheckedChange={(on) => void apply(backend.usageSet(on, today()))}
+        />
+      }
     >
-      <label className="acct-radio">
-        <Switch checked={status.enabled} onCheckedChange={(on) => void apply(backend.usageSet(on, today()))} />
-        Keep a usage log on this Mac
-      </label>
       <p className="add-sub">
-        It counts, per day, which views you open (docs, files, the Inbox, a worktree) and the notes, questions and changes
-        you send. It holds no repository names, paths, code or text, and CodeNib never sends it anywhere: if you take
-        part in a CodeNib study, you share the file yourself.
+        Counts per day which views you open and how many notes, questions and changes you send. It holds no project
+        names, paths, code or text, and is never sent: for a CodeNib study, you share the file yourself.
       </p>
       {(status.enabled || status.days > 0) && (
         <div className="acct-actions">
@@ -315,10 +302,20 @@ export function AccountsDialog() {
     <Dialog open={accountsOpen} onOpenChange={setAccountsOpen}>
       <DialogContent className="add-dialog accounts-dialog" onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Accounts</DialogTitle>
-          <DialogDescription>
-            CodeNib uses your own sign-ins. It never sees your Claude or Codex credentials: each agent keeps its own.
-          </DialogDescription>
+          <DialogTitle className="acct-top">
+            Accounts
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="Check again"
+              aria-label="Check again"
+              onClick={() => void recheck()}
+              disabled={checking}
+            >
+              <RotateCw className={checking ? "status-spin" : undefined} />
+            </Button>
+          </DialogTitle>
+          <DialogDescription>Your own sign-ins. CodeNib never sees your Claude or Codex credentials.</DialogDescription>
         </DialogHeader>
         <GitHubRow />
         {(agents ?? []).map((agent) => (
@@ -327,12 +324,6 @@ export function AccountsDialog() {
         {agents === null && <p className="add-sub">Checking Claude Code and Codex…</p>}
         <HostsSection />
         <UsageRow open={accountsOpen} />
-        <div className="acct-foot">
-          <Button variant="ghost" size="sm" onClick={() => void recheck()} disabled={checking}>
-            <RotateCw className={checking ? "status-spin" : undefined} />
-            Check again
-          </Button>
-        </div>
       </DialogContent>
     </Dialog>
   );

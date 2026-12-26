@@ -8,28 +8,35 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
+  CircleDashed,
   FileText,
   GitFork,
   GitMerge,
   GitPullRequest,
+  Image as ImageIcon,
   MessageSquare,
   Paperclip,
   PencilLine,
-  Square,
   TerminalSquare,
+  Split,
   Trash2,
   UserRound,
+  WifiOff,
+  LoaderCircle,
   X,
   Quote,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { backend, message } from "@/lib/backend";
+import { backend, message, type WriterId } from "@/lib/backend";
+import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
+  STOPPED,
   agentName,
   ago,
   isAnswer,
@@ -42,12 +49,17 @@ import {
   taskPlace,
   taskTitle,
   threadRoot,
+  type Annotation,
   type Task,
   type TaskEvent,
 } from "@/lib/model";
 import { splitAbout } from "@/lib/agent";
+import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
+import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
+import { isSubagent, openAsks, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
+import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
 /** A command run in the change's worktree from the reply box. */
@@ -62,13 +74,39 @@ interface Run {
 
 /** How much of a command's output goes with the next message. */
 const RUN_QUOTE_LINES = 40;
+/** What "Go on from here" sends after a run that failed. */
+const GO_ON = "Go on from where you stopped.";
+import { LONG, useLongList } from "@/hooks/use-long-list";
 import { cn } from "@/lib/utils";
+import { Coloured } from "./CodeLines";
 import { Markdown } from "./markdown";
 import { wasReviewed } from "@/lib/reviewed";
-import { HunkDiff, type DiffLine, type Hunk } from "./ReviewView";
+import { useLineNotes } from "./LineNotes";
+import { FileRows, PulledFiles, type Changed, type Pulled } from "./ChangedFiles";
+import { HunkDiff, type Hunk } from "./ReviewView";
 import { StatusMark } from "./StatusMark";
-import { FileBeside, addedLines } from "./TaskFile";
+import { PaneEdge } from "./PaneEdge";
+import { RepoContents } from "./ContextPane";
+import type { Trail } from "./RepoFiles";
+import { Composer } from "./Composer";
+import { Impact, type Reached } from "./Impact";
+import { GoalPart } from "./GoalPart";
+import { Picture, SentPictures, TalkPlace } from "./Pictures";
+import { bring, originOf } from "@/lib/machines";
+import { StepLetter } from "./StepLetter";
+import { SessionBar, useSession } from "./SessionBar";
+import { joinPictures, splitPictures } from "@/lib/pictures";
+import { TaskWhere, taskEnv } from "./TaskList";
 import { modelLabel } from "@/lib/taskModel";
+import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
+import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
+import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
+import { highlightCommand } from "@/lib/highlight";
+import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
+import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
+import { RunningHead } from "./RunningHead";
+import { SubagentAsked, SubagentView } from "./SubagentView";
+import { soughtDone, soughtIn, stepThatWrote } from "@/lib/wrote";
 
 /** "12 h ago", "just now", "yesterday". */
 function since(iso: string): string {
@@ -85,6 +123,13 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   error: <AlertTriangle />,
   given: <Paperclip />,
   you: <UserRound />,
+  wait: <WifiOff />,
+  out: <TerminalSquare />,
+  ask: <MessageSquare />,
+  asked: <MessageSquare />,
+  image: <ImageIcon />,
+  letter: <MessageSquare />,
+  sent: <MessageSquare />,
 };
 
 const VERBS: Record<TaskEvent["kind"], string> = {
@@ -96,11 +141,32 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   error: "Failed",
   given: "Sent along",
   you: "You",
+  wait: "Waiting",
+  out: "Printed",
+  ask: "Asked",
+  asked: "Answered",
+  image: "Looked at",
+  letter: "Heard",
+  sent: "Wrote",
 };
 
 /** Pages of steps read back to back before the list waits for its timer: a
  *  long finished task arrives whole at once, not a page per tick. */
 const CATCH_UP = 40;
+
+/** Steps already read, by task, latest last: going back to a task shows them
+ *  at once and asks only for what is new. */
+const readSteps = new Map<string, TaskEvent[]>();
+const READ_KEPT = 40;
+
+function keepSteps(key: string, events: TaskEvent[]) {
+  readSteps.delete(key);
+  readSteps.set(key, events);
+  for (const old of readSteps.keys()) {
+    if (readSteps.size <= READ_KEPT) break;
+    readSteps.delete(old);
+  }
+}
 
 interface EventsPage {
   events: TaskEvent[];
@@ -109,6 +175,8 @@ interface EventsPage {
   next?: number;
   /** The page stopped short; ask again at once (newer CodeNib). */
   more?: boolean;
+  /** What the agent is in the middle of saying (newer CodeNib). */
+  saying?: string;
 }
 
 /** A task's steps, polled while it runs: what the agent read, edited, ran. */
@@ -118,9 +186,14 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   const task = taskId ? d?.notes?.tasks.find((t) => t.id.toUpperCase() === taskId.toUpperCase()) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
   const running = task?.status === "queued" || task?.status === "running";
-  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const key = `${repo}\0${taskId ?? ""}`;
+  const [events, setEvents] = useState<TaskEvent[]>(() => readSteps.get(key) ?? []);
   const [missing, setMissing] = useState(false);
-  const last = useRef(0);
+  const [saying, setSaying] = useState("");
+  // Nothing is known of the task's steps until the first answer.
+  const [reading, setReading] = useState(() => !readSteps.has(key));
+  const shown = useRef(events);
+  const last = useRef(events[events.length - 1]?.seq ?? 0);
   const polling = useRef(false);
   const generation = useRef(0);
 
@@ -130,6 +203,15 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     if (!base || polling.current) return;
     polling.current = true;
     const mine = generation.current;
+    // Drawing a long task takes longer than reading it: what is read back to
+    // back shows at once, unless the connection is slow.
+    let drawn = performance.now();
+    const draw = () => {
+      drawn = performance.now();
+      setEvents(shown.current);
+      keepSteps(key, shown.current);
+      setReading(false);
+    };
     try {
       for (let page = 0; page < CATCH_UP; page++) {
         const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}`);
@@ -137,52 +219,180 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
         const fresh = r.events.filter((e) => e.seq > last.current);
         const tail = r.events.length ? r.events[r.events.length - 1].seq : last.current;
         last.current = Math.max(last.current, r.next ?? tail);
-        if (fresh.length) setEvents((all) => [...all, ...fresh]);
+        if (fresh.length) {
+          const from = shown.current[shown.current.length - 1]?.seq ?? 0;
+          shown.current = [...shown.current, ...fresh.filter((e) => e.seq > from)];
+          if (taskId) wereHeard(repo, taskId, fresh.flatMap((e) => (e.kind === "you" && e.call ? [e.call] : [])));
+        }
+        setSaying(r.saying ?? "");
         setMissing(false);
         // An older CodeNib sends no `more`; a full page meant there was.
-        if (!(r.more ?? r.events.length >= 500)) break;
+        const more = r.more ?? r.events.length >= 500;
+        if (!more || page === CATCH_UP - 1 || performance.now() - drawn > 1000) draw();
+        if (!more) break;
       }
     } catch (e) {
       // An older CodeNib keeps no events; anything else is a lost
       // connection, which the next tick retries from the same step.
-      if (generation.current === mine && /HTTP 404/.test(message(e))) setMissing(true);
+      if (generation.current === mine && /HTTP 404/.test(message(e))) {
+        setMissing(true);
+        setReading(false);
+      } else if (generation.current === mine && shown.current.length) draw();
     } finally {
       if (generation.current === mine) polling.current = false;
     }
-  }, [base, call, repo]);
+  }, [base, call, repo, key, taskId]);
 
   useEffect(() => {
-    // Before the poll effect below, so a new task starts from its first step.
+    // Before the poll effect below, so another task starts from its own steps.
     generation.current += 1;
     polling.current = false;
-    last.current = 0;
-    setEvents([]);
+    shown.current = readSteps.get(key) ?? [];
+    last.current = shown.current[shown.current.length - 1]?.seq ?? 0;
+    setEvents(shown.current);
+    setSaying("");
+    setReading(!readSteps.has(key));
     setMissing(false);
-  }, [repo, taskId]);
+  }, [key]);
 
+  const talking = !!saying;
   useEffect(() => {
     void poll();
-    const timer = window.setInterval(() => void poll(), running ? 1500 : 10000);
+    // A step shows soon after the agent takes it; one request at a time, so a
+    // slow connection is asked no more often than it answers.
+    const timer = window.setInterval(() => void poll(), !running ? 10000 : talking ? 200 : 500);
     return () => window.clearInterval(timer);
-  }, [poll, running]);
+  }, [poll, running, talking]);
 
-  return { task, events, missing, running };
+  // The steps tell of a question sooner than the list of tasks does.
+  const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
+  const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
+  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "" };
 }
 
-/** The steps as a list; a page chip opens the page it touched. */
+/** What a working task says of itself: a stage such as the test run. What its
+ *  agent does or says is a step, read below, and would only repeat here. */
+function workingOn(task: Task): string {
+  const agent = agentName(task.agent);
+  return !task.progress || new RegExp(`^${agent}(: | ran | is (editing|reading|searching) )`).test(task.progress) ? `${agent} is working` : task.progress;
+}
+
+/** The person's words; what they quote is told apart from what they say. */
+function Said({ text: all }: { text: string }) {
+  const { words: text, paths } = splitPictures(all);
+  const parts: { quoted: boolean; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const quoted = /^> ?/.test(line);
+    const last = parts[parts.length - 1];
+    if (last?.quoted === quoted) last.lines.push(line);
+    else parts.push({ quoted, lines: [line] });
+  }
+  return (
+    <>
+      {parts.map((p, i) => {
+        const words = p.lines.map((l) => (p.quoted ? l.replace(/^> ?/, "") : l)).join("\n").trim();
+        if (!words) return null;
+        return (
+          <p key={i} className={cn("tp-say-text", p.quoted && "is-quote")}>
+            {words}
+          </p>
+        );
+      })}
+      <SentPictures paths={paths} />
+    </>
+  );
+}
+
+/** The words a task began with: the first message of its conversation. */
+export function FirstWords({ first }: { first: Annotation | undefined }) {
+  if (!first) return null;
+  const { about, words } = splitAbout(first.text);
+  const { path, start_line: from, end_line: to } = first.on;
+  const where = path ? `${path}${from ? `:${from}${to && to !== from ? `-${to}` : ""}` : ""}` : about;
+  return (
+    <li className="tp-say" data-kind="you" data-turn="0">
+      <FoldMark turn={0} />
+      {where && <span className="ag-about mono">{where}</span>}
+      <Said text={words} />
+    </li>
+  );
+}
+
+/** An answer on screen is read: it leaves Needs you by itself, once the window
+ *  is in front for a moment. */
+export function useReadAnswer(repo: string, task: Task | undefined) {
+  const { data, call, refreshNotes } = useStore();
+  const d = data[repo];
+  const annotations = d?.notes?.annotations ?? [];
+  const first = task ? taskInput(task, annotations) : undefined;
+  const unread = task && first && taskNeed(task, annotations) === "needs" && isAnswer(task, annotations);
+  const path = unread ? repoPath(d, `/annotations/${threadRoot(first, annotations).id}`) : null;
+  useEffect(() => {
+    if (!path) return;
+    let timer = 0;
+    const look = () => {
+      window.clearTimeout(timer);
+      if (!document.hasFocus()) return;
+      timer = window.setTimeout(() => {
+        void call(repo, "PATCH", path, { status: "resolved" })
+          .then(() => refreshNotes(repo))
+          .catch(() => undefined);
+      }, 1500);
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, [path, repo, call, refreshNotes]);
+}
+
+/** The files a conversation can name: the repository's, and any the task
+ *  itself made (*also*). */
+export function useFindFile(repo: string, also?: string[]): FindFile {
+  const { data, loadFiles } = useStore();
+  const d = data[repo];
+  const wanted = !!d?.info && !d.files;
+  useEffect(() => {
+    if (wanted) void loadFiles(repo);
+  }, [wanted, loadFiles, repo]);
+  // By value: the task's files come as a new list each time they are read.
+  const more = (also ?? []).join("\n");
+  return useMemo(
+    () => fileFinder([...(more ? more.split("\n") : []), ...(d?.files ?? []).map((f) => f.path)]),
+    [more, d?.files],
+  );
+}
+
+/** The file, and the line, that a click in a conversation names: the agent
+ *  writes `shop/pricing.py:17` and that opens. */
+export function clickedFile(e: React.MouseEvent, find: FindFile): FileRef | null {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("code, .mono");
+  if (!el || window.getSelection()?.toString()) return null;
+  return find(el.dataset.file ?? el.textContent ?? "");
+}
+
 const TOOL_KINDS = new Set<TaskEvent["kind"]>(["read", "edit", "run"]);
 
-type StepItem = { group: TaskEvent[] } | { one: TaskEvent };
+type StepItem = { tools: TaskEvent[] } | { one: TaskEvent } | { looked: TaskEvent[] };
 
-/** Consecutive reads, edits and runs make one group; what the agent or the
- *  person says stands on its own, the way Claude Code shows a turn. */
-export function groupSteps(events: TaskEvent[]): StepItem[] {
+/** Consecutive reads, edits and runs stand together, a line each; what the
+ *  agent or the person says stands on its own, as in Claude Code. */
+function groupSteps(events: TaskEvent[]): StepItem[] {
   const items: StepItem[] = [];
   for (const e of events) {
     const last = items[items.length - 1];
-    if (TOOL_KINDS.has(e.kind)) {
-      if (last && "group" in last) last.group.push(e);
-      else items.push({ group: [e] });
+    if (e.kind === "out" || e.kind === "asked") continue; // shown with the step it belongs to
+    if (e.kind === "image") {
+      if (last && "looked" in last) last.looked.push(e);
+      else items.push({ looked: [e] });
+    } else if (TOOL_KINDS.has(e.kind)) {
+      if (last && "tools" in last) last.tools.push(e);
+      else items.push({ tools: [e] });
+    } else if (e.kind === "wait" && last && "one" in last && last.one.kind === "wait") {
+      // Each try says so again: only the latest matters.
+      items[items.length - 1] = { one: e };
     } else {
       items.push({ one: e });
     }
@@ -190,27 +400,57 @@ export function groupSteps(events: TaskEvent[]): StepItem[] {
   return items;
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "Read 4 files, edited 2, ran 1 command". */
-export function summarizeSteps(group: TaskEvent[]): string {
-  const files = (kind: TaskEvent["kind"]) =>
-    new Set(group.filter((e) => e.kind === kind).map((e) => e.path ?? e.text ?? "")).size;
-  const read = files("read");
-  const edited = files("edit");
-  const ran = group.filter((e) => e.kind === "run").length;
-  const parts: string[] = [];
-  if (read) parts.push(`read ${plural(read, "file", "files")}`);
-  if (edited) parts.push(`edited ${parts.length ? edited : plural(edited, "file", "files")}`);
-  if (ran) parts.push(`ran ${plural(ran, "command", "commands")}`);
-  const said = parts.join(", ");
-  return said ? said[0].toUpperCase() + said.slice(1) : "Worked";
+/** What each command printed and each edit changed, by the step's `seq`.
+ *  Codex numbers its calls anew in each turn, so a result belongs to the
+ *  latest step with its call. */
+function resultsOf(events: TaskEvent[]): Map<number, TaskEvent> {
+  const steps = new Map<string, number>();
+  const results = new Map<number, TaskEvent>();
+  for (const e of events) {
+    if (!e.call) continue;
+    if (e.kind !== "out") steps.set(e.call, e.seq);
+    else if (steps.has(e.call)) results.set(steps.get(e.call)!, e);
+  }
+  return results;
 }
 
-const LIVE: Partial<Record<TaskEvent["kind"], string>> = { read: "Reading", edit: "Editing", run: "Running" };
+const isError = (item: StepItem | undefined) => !!item && "one" in item && item.one.kind === "error";
 
-function stepTarget(e: TaskEvent): string {
-  return e.path ?? e.command ?? e.text ?? "";
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A command from where it does something: past what it exports and `cd`s. */
+const pastSetup = (command: string) =>
+  command.replace(/^\s*(?:(?:export(?:\s+\w+=(?:"[^"]*"|'[^']*'|[^\s;&"']*))+|cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))\s*(?:;|&&|\n)\s*)+(?=\S)/, "");
+
+/** A command the agent ran, coloured as in an editor. */
+function Command({ text }: { text: string }) {
+  const html = useMemo(() => highlightCommand(text), [text]);
+  return <Coloured className="mono hljs tp-command" html={html} />;
+}
+
+/** The connection dropped: said while it lasts, and in passing afterwards. */
+function StepWait({ e, live, ended }: { e: TaskEvent; live: boolean; ended: boolean }) {
+  return (
+    <li className="tp-wait" data-live={live ? "yes" : "no"} role={live ? "status" : undefined}>
+      {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+      <span>{live || ended ? e.text : "The connection dropped for a moment; it carried on by itself"}</span>
+    </li>
+  );
+}
+
+/** Pictures the agent looked at: the person sees what it saw. */
+function StepLooked({ events }: { events: TaskEvent[] }) {
+  const place = useContext(TalkPlace);
+  if (!place) return null;
+  return (
+    <li className="tp-looked">
+      <span className="pics">
+        {events.map((e) => (
+          <Picture key={e.seq} repo={place.repo} task={place.task} name={e.picture ?? ""} label={e.path} />
+        ))}
+      </span>
+    </li>
+  );
 }
 
 function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }) {
@@ -223,7 +463,7 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
       <span className="tp-what">
         <span className="tp-verb">{VERBS[e.kind] ?? e.kind}</span>{" "}
         {e.path && <span className="mono">{e.path}</span>}
-        {e.command && <span className="mono">{e.command}</span>}
+        {e.command && <Command text={e.command} />}
         {e.text && !e.path && !e.command && <span className="tp-text">{e.text}</span>}
         {docs.length > 0 && (
           <span className="tp-pages">
@@ -239,62 +479,337 @@ function StepRow({ e, onPage }: { e: TaskEvent; onPage: (page: string) => void }
   );
 }
 
-function StepGroup({
-  group,
+/** An edit with this many lines of diff or fewer shows them at once. */
+const SHORT_DIFF = 16;
+
+function hunksOf(path: string, diff: string): { header: string; lines: string[]; path: string }[] {
+  const hunks: { header: string; lines: string[]; path: string }[] = [];
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("@@ ")) hunks.push({ header: line, lines: [], path });
+    else hunks[hunks.length - 1]?.lines.push(line);
+  }
+  return hunks;
+}
+
+/** How long a command took, when that was long enough to notice. */
+function lasted(from: string, to: string): string {
+  const s = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
+  if (!(s >= 1)) return "";
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+}
+
+/** One command or edit on a line of its own; opened, it shows what the
+ *  command printed or the lines the edit changed. */
+function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live: boolean }) {
+  const edit = e.kind === "edit";
+  const diff = result?.diff ?? e.diff ?? "";
+  const hunks = useMemo(() => (diff ? hunksOf(e.path ?? "", diff) : []), [diff, e.path]);
+  const lines = hunks.flatMap((h) => h.lines);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (hunks.length > 0 && lines.length <= SHORT_DIFF);
+  const failed = !!result?.exit;
+  const more = hunks.length > 0 || !!result;
+  const added = lines.filter((l) => l[0] === "+").length;
+  const removed = lines.filter((l) => l[0] === "-").length;
+  const toggle = () => setChosen(!open);
+  const took = !edit && result ? lasted(e.at, result.at) : "";
+  return (
+    <div className="tp-tool" data-seq={e.seq} data-kind={e.kind} data-open={open && more ? "yes" : "no"}>
+      <div className="tp-tool-head">
+        <span className="tp-icon" aria-hidden="true">
+          {live && !result && e.call ? <LoaderCircle className="spin" /> : ICONS[e.kind]}
+        </span>
+        {edit ? (
+          <span className="mono tp-tool-path">{e.path}</span>
+        ) : (
+          <button type="button" className="tp-tool-command" onClick={toggle} disabled={!more} aria-expanded={open}>
+            <Command text={e.command ?? ""} />
+          </button>
+        )}
+        {(added > 0 || removed > 0) && (
+          <span className="tp-tool-count">
+            <span className="is-add">+{added}</span> <span className="is-del">−{removed}</span>
+          </span>
+        )}
+        {took && <span className="tp-tool-took">{took}</span>}
+        {failed && <span className="tp-tool-exit">{edit ? "not made" : `exit ${result.exit}`}</span>}
+        {more && (
+          <button
+            type="button"
+            className="tp-tool-more"
+            onClick={toggle}
+            aria-expanded={open}
+            aria-label={edit ? "What it changed" : "What it printed"}
+          >
+            <ChevronRight className="tp-group-chev" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {open && more && (
+        <div className="tp-tool-body">
+          {hunks.length > 0 ? (
+            hunks.map((h, i) => <HunkDiff key={i} hunk={h} />)
+          ) : (
+            <pre className="tp-output">{result?.output || "It printed nothing."}</pre>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Read 4 files, searched 2 times, ran 3 commands", for steps in a row. */
+function saidOf(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
+  const reads = steps.filter((e) => e.kind === "read");
+  const files = new Set(reads.filter((e) => !e.text).map((e) => e.path)).size;
+  const searches = reads.filter((e) => e.text).length;
+  const handed = steps.filter(isSubagent).length;
+  const runs = steps.filter((e) => e.kind === "run" && !isSubagent(e));
+  const failed = runs.filter((e) => results.get(e.seq)?.exit).length;
+  const said = [
+    files && `read ${plural(files, "file", "files")}`,
+    searches && `searched ${plural(searches, "time", "times")}`,
+    runs.length && `ran ${plural(runs.length, "command", "commands")}${failed ? ` (${failed} failed)` : ""}`,
+    handed && `used ${plural(handed, "subagent", "subagents")}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return said[0].toUpperCase() + said.slice(1);
+}
+
+/** "Edited 2 files, read 4 files, ran 3 commands", for a turn folded away. */
+function foldedSays(steps: TaskEvent[], results: Map<number, TaskEvent>): string {
+  const files = new Set(steps.filter((e) => e.kind === "edit").map((e) => e.path)).size;
+  const quiet = steps.filter((e) => e.kind !== "edit");
+  const rest = quiet.length ? saidOf(quiet, results) : "";
+  if (!files) return rest || "What it said on the way";
+  return `Edited ${plural(files, "file", "files")}${rest ? `, ${rest[0].toLowerCase()}${rest.slice(1)}` : ""}`;
+}
+
+/** Reads, searches and commands in a row: one line, opened for each of them. */
+function QuietSteps({
+  steps,
+  results,
   live,
   onPage,
 }: {
-  group: TaskEvent[];
+  steps: TaskEvent[];
+  results: Map<number, TaskEvent>;
   live: boolean;
   onPage: (page: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const current = group[group.length - 1];
+  const one = (e: TaskEvent) =>
+    e.kind === "read" ? (
+      <ol key={e.seq} className="tp-reads">
+        <StepRow e={e} onPage={onPage} />
+      </ol>
+    ) : (
+      <ToolStep key={e.seq} e={e} result={results.get(e.seq)} live={live} />
+    );
+  if (steps.length === 1) return one(steps[0]);
+  const current = steps[steps.length - 1];
   return (
-    <li className="tp-group" data-open={open ? "yes" : "no"}>
+    <div className="tp-group" data-open={open ? "yes" : "no"}>
       <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="tp-group-what">{summarizeSteps(group)}</span>
-        {live && current && (
-          <span className="tp-group-live">
-            {LIVE[current.kind] ?? "Working on"} <span className="mono">{stepTarget(current)}</span>
-          </span>
-        )}
+        <span className="tp-group-what">{saidOf(steps, results)}</span>
+        {live && !open && <span className="tp-group-live mono">{current.command ? pastSetup(current.command) : (current.path ?? current.text)}</span>}
         <ChevronRight className="tp-group-chev" aria-hidden="true" />
       </button>
-      {open && (
-        <ol className="tp-group-steps">
-          {group.map((e) => (
-            <StepRow key={e.seq} e={e} onPage={onPage} />
-          ))}
-        </ol>
-      )}
-    </li>
+      {open && <div className="tp-group-steps">{steps.map(one)}</div>}
+    </div>
   );
 }
 
+/** What a line that stands for a subagent needs: every step of the log, where
+ *  the run under way began, and the way into the subagent's own. */
+const Subagents = createContext<{ all: TaskEvent[]; running: boolean; began: number; open: (call: string) => void } | null>(null);
+
+/** How a subagent stands: at work, done, failed, or cut off with its agent. */
+function subagentSays(e: TaskEvent, steps: TaskEvent[], result: TaskEvent | undefined, running: boolean) {
+  const own = ownSteps(steps);
+  const tools = own.filter((s) => TOOL_KINDS.has(s.kind));
+  const last = tools[tools.length - 1];
+  const did = tools.length ? foldedSays(tools, resultsOf(own)) : "";
+  const live = running && !result;
+  return {
+    live,
+    now: live && last ? (isSubagent(last) ? subagentName(last) : last.command ? pastSetup(last.command) : (last.path ?? last.text ?? "")) : "",
+    did: live ? did || "Reading the request" : did || (result ? "Answered" : ""),
+    took: result ? lasted(e.at, result.at) : "",
+    bad: result?.exit ? "failed" : !result && !running ? "did not finish" : "",
+  };
+}
+
+/** Work handed to a subagent: one line that opens all it did. */
+function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
+  const at = useContext(Subagents);
+  const steps = useMemo(() => stepsWithin(at?.all ?? [], e.call), [at?.all, e.call]);
+  const says = subagentSays(e, steps, result, !!at?.running && e.seq > at.began);
+  const there = steps.length > 0 || !!result?.output || !!e.text;
+  return (
+    <button
+      type="button"
+      className="tp-handed"
+      data-seq={e.seq}
+      data-live={says.live ? "yes" : "no"}
+      disabled={!there || !at || !e.call}
+      onClick={() => at?.open(e.call!)}
+    >
+      <Split className="tp-handed-mark" aria-label="Subagent" />
+      <span className="tp-handed-name">{subagentName(e)}</span>
+      {says.now ? <span className="tp-handed-did mono">{says.now}</span> : <span className="tp-handed-did">{says.did}</span>}
+      {says.took && <span className="tp-tool-took">{says.took}</span>}
+      {says.bad && <span className="tp-tool-exit">{says.bad}</span>}
+      {there && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
+    </button>
+  );
+}
+
+/** Where a task's page puts its actions: the title bar above it. */
+export const TaskTools = createContext<HTMLElement | null>(null);
+
+/** What the agent did between two things it said. Its edits show, since they
+ *  are the work; what it read and ran to get there is a line in passing. The
+ *  steps come in a new list with each one added: the same ones stay as drawn. */
+const ToolSteps = memo(function ToolSteps({
+  tools,
+  results,
+  live,
+  onPage,
+}: {
+  tools: TaskEvent[];
+  results: Map<number, TaskEvent>;
+  live: boolean;
+  onPage: (page: string) => void;
+}) {
+  const rows: TaskEvent[][] = [];
+  for (const e of tools) {
+    const last = rows[rows.length - 1];
+    const alone = (s: TaskEvent) => s.kind === "edit" || isSubagent(s);
+    if (last && !alone(e) && !alone(last[0])) last.push(e);
+    else rows.push([e]);
+  }
+  return (
+    <li className="tp-tools">
+      {rows.map((row, i) =>
+        isSubagent(row[0]) ? (
+          <SubagentStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} />
+        ) : row[0].kind === "edit" ? (
+          <ToolStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} live={live} />
+        ) : (
+          <QuietSteps key={row[0].seq} steps={row} results={results} live={live && i === rows.length - 1} onPage={onPage} />
+        ),
+      )}
+    </li>
+  );
+}, (was, now) =>
+  was.live === now.live &&
+  was.onPage === now.onPage &&
+  was.tools.length === now.tools.length &&
+  was.tools.every((e, i) => e === now.tools[i] && was.results.get(e.seq) === now.results.get(e.seq)));
+
 /** What the agent said, in full: a log is read top to bottom, as in a
  *  terminal session, so nothing is folded behind "Show all". */
-function StepSay({ e }: { e: TaskEvent }) {
+const StepSay = memo(function StepSay({
+  e,
+  findFile,
+  onGoOn,
+  forkAt,
+  onFork,
+}: {
+  e: TaskEvent;
+  findFile?: FindFile;
+  onGoOn?: () => void;
+  /** The message a fork from here starts after; without one there is none. */
+  forkAt?: string;
+  onFork: (message: string) => void;
+}) {
   const { about, words: text } = splitAbout((e.text ?? "").trim());
+  // The person's own doing, so not told as a fault.
+  if (e.kind === "error" && text === STOPPED)
+    return (
+      <li className="tp-say" data-kind="stopped">
+        <p className="tp-say-text">Stopped</p>
+      </li>
+    );
   return (
-    <li className="tp-say" data-kind={e.kind}>
+    <li className="tp-say" data-kind={e.kind} data-turn={e.kind === "you" ? e.seq : undefined}>
+      {e.kind === "you" && <FoldMark turn={e.seq} />}
       {e.kind === "you" && <span className="tp-say-who">You</span>}
       {about && <span className="ag-about mono">{about}</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
       {e.kind === "text" || e.kind === "result" ? (
         <div className="tp-say-text note-md">
-          <Markdown text={text} />
+          <Markdown text={text} findFile={findFile} />
         </div>
+      ) : e.kind === "you" ? (
+        <Said text={text} />
       ) : (
         <p className="tp-say-text">{text}</p>
       )}
+      {onGoOn && (
+        <button type="button" className="cb-chip tp-go-on" onClick={onGoOn}>
+          Go on from here
+        </button>
+      )}
+      {forkAt && (
+        <button type="button" className="tp-fork" title="Start a new task from here; this one stays as it is" aria-label="Fork from here" onClick={() => onFork(forkAt)}>
+          <GitFork />
+        </button>
+      )}
+    </li>
+  );
+});
+
+/** Unfinished Markdown with its last inline code or bold ended, so half of
+ *  one does not show its marks and then change shape. */
+function closed(text: string): string {
+  if ((text.match(/^\s*```/gm)?.length ?? 0) % 2) return text; // inside a code block
+  const last = text.slice(text.lastIndexOf("\n") + 1);
+  if (/[`*]$/.test(last)) text = text.replace(/[`*]+$/, "");
+  const line = text.slice(text.lastIndexOf("\n") + 1);
+  if ((line.match(/`/g)?.length ?? 0) % 2) return text + "`";
+  return (line.match(/\*\*/g)?.length ?? 0) % 2 ? text + "**" : text;
+}
+
+/** What the agent is saying right now. Words come in batches, a few a second;
+ *  they are let out evenly, so the text runs instead of jumping. */
+function StepSaying({ text, findFile, onGrow }: { text: string; findFile?: FindFile; onGrow: () => void }) {
+  const [shown, setShown] = useState(() =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? Infinity : 0,
+  );
+  const target = useRef(text);
+  // Another paragraph: start over.
+  if (!text.startsWith(target.current.slice(0, 40)) && shown !== Infinity && shown > 0) setShown(0);
+  target.current = text;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setShown((n) => {
+        const left = target.current.length - n;
+        return left <= 0 ? n : n + Math.max(2, Math.ceil(left / 8));
+      });
+    }, 33);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(onGrow, [shown, onGrow]);
+  return (
+    <li className="tp-say is-saying" data-kind="text" aria-busy="true">
+      <div className="tp-say-text note-md">
+        <Markdown text={closed(text.slice(0, shown))} findFile={findFile} />
+      </div>
     </li>
   );
 }
 
+/** How far down each conversation was read: opening a file from it, or
+ *  coming back, shows the same lines in the same place. */
+const readTo = new Map<string, { top: number; end: boolean; width: number; step: number; off: number }>();
+
 export function StepList({
-  events,
+  events: all,
+  saying = "",
   missing,
   running,
   onPage,
@@ -302,8 +817,22 @@ export function StepList({
   waiting,
   since,
   lead,
+  first,
+  reading = false,
+  findFile,
+  onGoOn,
+  turns,
+  onForkAt,
+  tail,
+  taskId = "",
+  agent,
+  onAnswer,
+  seekIn = taskId,
 }: {
+  /** Its subagents' steps among them: each opens as a list of its own. */
   events: TaskEvent[];
+  /** What the agent is in the middle of saying. */
+  saying?: string;
   missing: boolean;
   running: boolean;
   onPage: (page: string) => void;
@@ -314,44 +843,499 @@ export function StepList({
   since?: string;
   /** What stands before the first step. */
   lead?: React.ReactNode;
+  /** The words the task began with. */
+  first?: string;
+  /** The steps are being asked for: there may well be some. */
+  reading?: boolean;
+  /** Finds the files its words name, so they show as links. */
+  findFile?: FindFile;
+  /** Have a run that failed go on where it stopped. */
+  onGoOn?: () => void;
+  /** Where each turn ended, for a fork to start there. */
+  turns?: Task["turns"];
+  onForkAt?: (message: string) => void;
+  /** What comes after the last step, such as the line to write on. */
+  tail?: React.ReactNode;
+  /** The task shown, for a page opened at one of its steps. */
+  taskId?: string;
+  agent?: string;
+  /** Tells a waiting agent whether it may. */
+  onAnswer?: Answer;
+  /** The task whose steps these are, for a subagent's list. */
+  seekIn?: string;
 }) {
+  const events = useMemo(() => ownSteps(all), [all]);
+  const [inside, setInside] = useState<string | null>(null);
+  useEffect(() => setInside(null), [taskId, seekIn]);
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
+  const back = useRef(readTo.get(taskId));
+  useLayoutEffect(() => {
+    if (!back.current || !listRef.current) return;
+    listRef.current.scrollTop = back.current.top;
+    // One that fit whole, and is at rest, stays at its top.
+    stick.current = back.current.end && (running || back.current.top > 0);
+  }, []);
+  /** How high the steps stood when they were last looked at. */
+  const high = useRef(0);
+  /** Where it was last put, and when the person last moved it themselves: by
+   *  wheel, touch, key or its scrollbar. Their scroll is told a frame late, and
+   *  what is drawn before that must not take them back. */
+  const put = useRef(0);
+  const moved = useRef(-Infinity);
+  const byHand = () => {
+    moved.current = performance.now();
+  };
+  const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
+  const toEnd = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (justMoved() && el.scrollTop < put.current - 1 && el.scrollHeight >= high.current) {
+      stick.current = false;
+      return;
+    }
+    el.scrollTop = high.current = el.scrollHeight;
+    put.current = el.scrollTop;
+  }, []);
+  const bare = missing && events.length === 0;
+  const settle = useLongList(listRef, justMoved, bare);
+  // At the end it stays at the end, whatever there folds, grows or comes late:
+  // the box the person writes in does not slip out of the window.
+  useLayoutEffect(() => {
+    if (stick.current) toEnd();
+  });
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const sizes = new ResizeObserver(() => {
+      if (stick.current) return toEnd();
+      high.current = el.scrollHeight;
+      stick.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    });
+    const steps = new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
+        for (const come of change.addedNodes) if (come instanceof Element) sizes.observe(come);
+      }
+    });
+    sizes.observe(el);
+    for (const step of el.children) sizes.observe(step);
+    steps.observe(el, { childList: true });
+    return () => {
+      sizes.disconnect();
+      steps.disconnect();
+    };
+  }, [bare, toEnd]);
+  // Where a file beside it changes its width, its lines break elsewhere; the
+  // step that was at the top stays there.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el || !taskId) return;
+    const keep = (was: { step: number; off: number }) => {
+      const step = el.children[was.step] as HTMLElement | undefined;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else if (step) el.scrollTop += step.getBoundingClientRect().top - el.getBoundingClientRect().top - was.off;
+    };
+    // While an edge is dragged only the steps near the window break their lines
+    // anew; the others keep their height until it is let go.
+    let resting: HTMLElement[] = [];
+    const rest = () => {
+      if (el.dataset.long) return; // those are left out as it is
+      const view = el.getBoundingClientRect();
+      const far = ([...el.children] as HTMLElement[])
+        .map((step) => ({ step, at: step.getBoundingClientRect() }))
+        .filter(({ at }) => at.bottom < view.top - view.height || at.top > view.bottom + view.height);
+      for (const { step, at } of far) {
+        step.style.contentVisibility = "hidden";
+        step.style.containIntrinsicSize = `auto ${at.height}px`;
+      }
+      resting = far.map(({ step }) => step);
+    };
+    const wake = () => {
+      if (!resting.length) return;
+      for (const step of resting) step.style.contentVisibility = step.style.containIntrinsicSize = "";
+      resting = [];
+      const was = readTo.get(taskId);
+      if (was) keep(was);
+    };
+    const watch = new ResizeObserver(() => {
+      const was = readTo.get(taskId);
+      if (!was || was.width === el.clientWidth) return;
+      was.width = el.clientWidth;
+      if (!resting.length && document.documentElement.classList.contains("is-resizing")) rest();
+      keep(was);
+    });
+    watch.observe(el);
+    window.addEventListener("pointerup", wake);
+    window.addEventListener("pointercancel", wake);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("pointerup", wake);
+      window.removeEventListener("pointercancel", wake);
+    };
+  }, [taskId]);
+  const { folded } = useTalkPlan(taskId);
+  const said = useMemo(() => [0, ...events.filter((e) => e.kind === "you").map((e) => e.seq)], [events]);
+  const turnOf = (seq: number) => said.filter((s) => s <= seq).pop() ?? 0;
+  /** The turns folded away. One still going on shows its steps. */
+  const away = useMemo(() => new Set([...folded].filter((t) => taskId && !(running && t === said[said.length - 1]))), [folded, running, said, taskId]);
+  const mine = (turn: number) => listRef.current?.querySelector<HTMLElement>(`:scope > [data-turn="${turn}"]`);
+  // The message at the pointer stays there while what followed it goes.
+  const anchor = useRef<{ turn: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = anchor.current;
+    const el = listRef.current;
+    anchor.current = null;
+    if (!was || !el) return;
+    el.scrollTop += (mine(was.turn)?.getBoundingClientRect().top ?? was.top) - was.top;
+  }, [away]);
+  /** Where a jump scrolled to: while it stays there its message is the one
+   *  being read, however late the browser says that it scrolled. */
+  const jumped = useRef<number | null>(null);
+  const jump = (turn: number) => {
+    const el = listRef.current;
+    const to = mine(turn);
+    if (!el || !to) return;
+    stick.current = false;
+    const there = () => void (el.scrollTop += to.getBoundingClientRect().top - el.getBoundingClientRect().top - 16);
+    there();
+    settle();
+    there();
+    jumped.current = el.scrollTop;
+    readingAt(taskId, turn);
+    to.animate?.([{ backgroundColor: "color-mix(in oklab, var(--nib) 16%, transparent)" }, { backgroundColor: "transparent" }], 700);
+  };
+  const tellHead = useRef(() => {});
+  /** Which message is being read, once its steps have moved. */
+  const mark = () => {
+    const el = listRef.current;
+    if (!el || !taskId) return;
+    if (jumped.current !== null && Math.abs(el.scrollTop - jumped.current) < 1) return;
+    jumped.current = null;
+    const { top, height } = el.getBoundingClientRect();
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 4 && el.scrollTop > 0) return readingAt(taskId, said[said.length - 1]);
+    let at = 0;
+    for (const step of el.querySelectorAll<HTMLElement>(":scope > [data-turn]")) {
+      if (step.getBoundingClientRect().top > top + height * 0.3) break;
+      at = Number(step.dataset.turn);
+    }
+    readingAt(taskId, at);
+  };
+  const keys = useRef({ jump, mark, said });
+  keys.current = { jump, mark, said };
+  useEffect(() => keys.current.mark(), [events, away, taskId]);
   useEffect(() => {
+    if (!taskId) return;
+    const go = (e: Event) => {
+      const { task, turn } = (e as CustomEvent<{ task: string; turn: number }>).detail;
+      if (task === taskId) keys.current.jump(turn);
+    };
+    const unfold = () => foldTurns(taskId, []);
+    // ⇧⌘↑ and ⇧⌘↓: the message before and after. In a line with words the
+    // same keys choose text.
+    const press = (e: KeyboardEvent) => {
+      if (!e.metaKey || !e.shiftKey || e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      const box = e.target as HTMLInputElement;
+      if ((box.matches?.("input, textarea") && box.value) || box.closest?.(".cm-editor, [role=dialog]")) return;
+      const el = listRef.current;
+      if (!el) return;
+      e.preventDefault();
+      const edge = el.getBoundingClientRect().top + 16;
+      const tops = keys.current.said.map((t) => ({ t, top: el.querySelector(`:scope > [data-turn="${t}"]`)?.getBoundingClientRect().top ?? NaN }));
+      const to = e.key === "ArrowUp" ? tops.filter((x) => x.top < edge - 4).pop() : tops.find((x) => x.top > edge + 4);
+      if (to) keys.current.jump(to.t);
+    };
+    window.addEventListener("codenib:go-turn", go);
+    window.addEventListener("codenib:unfold", unfold);
+    window.addEventListener("keydown", press);
+    return () => {
+      window.removeEventListener("codenib:go-turn", go);
+      window.removeEventListener("codenib:unfold", unfold);
+      window.removeEventListener("keydown", press);
+    };
+  }, [taskId]);
+  // Opened from a part of the change: show the step that wrote it.
+  useEffect(() => {
+    const asked = seekIn ? soughtIn(seekIn) : null;
+    if (!asked || reading || !events.length) return;
+    const seq = stepThatWrote(all, asked);
+    // One of a subagent's: its own list goes on looking.
+    const wrote = all.find((e) => e.seq === seq);
+    const sub = wrote?.within ? startedBy(all, wrote) : null;
+    if (sub) return setInside(sub);
+    setInside(null);
+    // Folded away: unfold it, and look again once it is there.
+    const turn = seq === null ? 0 : turnOf(seq);
+    if (seq !== null && away.has(turn)) return foldTurn(taskId, turn, false);
+    const step = seq === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    soughtDone();
+    if (!step) {
+      toast("No single edit wrote this", { description: "A command may have, or later edits replaced it." });
+      return;
+    }
+    stick.current = false;
+    step.scrollIntoView({ block: "center" });
+    settle();
+    step.scrollIntoView({ block: "center" });
+    step.dataset.sought = "yes";
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId, seekIn, all, events, reading, away]);
+  useEffect(() => {
+    // The steps it came back to are where they were; only later ones move it.
+    if (back.current && events.length) return void (back.current = undefined);
     // Follow new steps unless the person scrolled up to read.
-    if (stick.current) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [events.length]);
-  if (missing && events.length === 0) {
-    return <p className="tp-empty">This CodeNib keeps no step-by-step record for tasks.</p>;
+    if (events[events.length - 1]?.kind === "you") {
+      stick.current = true;
+      moved.current = -Infinity;
+    }
+    if (stick.current) toEnd();
+  }, [events, toEnd]);
+  const follow = useCallback(() => {
+    if (stick.current) toEnd();
+  }, [toEnd]);
+  const items = useMemo(() => groupSteps(events), [events]);
+  const results = useMemo(() => resultsOf(events), [events]);
+  const answers = useMemo(() => answersOf(events), [events]);
+  // What a folded turn keeps in sight: its answer, and what went wrong or
+  // still waits. The rest is counted.
+  const plan = useMemo(() => {
+    const kept = new Set<StepItem>();
+    const hidden = new Map<number, TaskEvent[]>();
+    let turn = 0;
+    let answer: StepItem | null = null;
+    const steps = new Map<number, number>();
+    for (const item of items) {
+      const one = "one" in item ? item.one : null;
+      if (one?.kind === "you") {
+        if (answer) kept.add(answer);
+        [turn, answer] = [one.seq, null];
+        kept.add(item);
+        continue;
+      }
+      if (one && (one.kind === "text" || one.kind === "result")) answer = item;
+      if (one && (one.kind === "error" || (one.kind === "ask" && !answers.has(one.call ?? "")))) kept.add(item);
+      const tools = "tools" in item ? item.tools : [];
+      hidden.set(turn, [...(hidden.get(turn) ?? []), ...tools]);
+      steps.set(turn, (steps.get(turn) ?? 0) + 1);
+    }
+    if (answer) kept.add(answer);
+    return { kept, hidden, steps };
+  }, [items, answers]);
+  const folding = useMemo(
+    () =>
+      taskId
+        ? {
+            folded: away,
+            can: (t: number) => (plan.steps.get(t) ?? 0) > 1 && !(running && t === said[said.length - 1]),
+            fold: (t: number, m: Element) => {
+              anchor.current = { turn: t, top: m.closest("[data-turn]")!.getBoundingClientRect().top };
+              stick.current = false;
+              foldTurn(taskId, t, !away.has(t));
+            },
+          }
+        : null,
+    [away, plan, running, said, taskId],
+  );
+  // Each message in a line, with what came of it, for the head and its list.
+  const heads = useMemo(() => {
+      const stops = new Set(events.filter((e) => e.kind === "error" && e.text === STOPPED).map((e) => said.filter((s) => s <= e.seq).pop()));
+      return said.map((turn) => {
+        const words = turn ? (events.find((e) => e.seq === turn)?.text ?? "") : (first ?? "");
+        const steps = plan.hidden.get(turn) ?? [];
+        return { turn, text: firstLine(words), did: running && turn === said[said.length - 1] ? "Working on it" : steps.length ? foldedSays(steps, results) : stops.has(turn) ? "Stopped" : "Answered" };
+      });
+    },
+    [said, events, first, plan, results, running],
+  );
+  const rest = (turn: number) =>
+    away.has(turn) && folding?.can(turn) ? (
+      <li key={`rest-${turn}`} className="tp-rest">
+        <button type="button" onClick={(e) => folding.fold(turn, mine(turn) ?? e.currentTarget)}>
+          {foldedSays(plan.hidden.get(turn) ?? [], results)}
+        </button>
+      </li>
+    ) : null;
+  // The last thing said in each turn -> the message to fork after.
+  const ends = useMemo(() => {
+    const found = new Map<number, string>();
+    let from = 0;
+    for (const turn of turns ?? []) {
+      const said = items.filter(
+        (i) => "one" in i && (i.one.kind === "result" || i.one.kind === "text") && i.one.seq > from && i.one.seq <= turn.seq,
+      );
+      const last = said[said.length - 1];
+      if (last && "one" in last) found.set(last.one.seq, turn.message);
+      from = turn.seq;
+    }
+    return found;
+  }, [items, turns]);
+  // The steps are drawn again when one of them changes, not at each key in the
+  // box under them: what they call is the same for the life of the list.
+  const calls = useRef({ onPage, onGoOn, onForkAt, onAnswer });
+  calls.current = { onPage, onGoOn, onForkAt, onAnswer };
+  const told = useMemo(
+    () => ({
+      onPage: (page: string) => calls.current.onPage(page),
+      onGoOn: () => calls.current.onGoOn?.(),
+      onForkAt: (message: string) => calls.current.onForkAt?.(message),
+      onAnswer: (async (...said) => calls.current.onAnswer?.(...said)) as Answer,
+    }),
+    [],
+  );
+  const began = useMemo(() => runBegan(events), [events]);
+  const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
+  const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
+  const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
+  const rows = useMemo(() => {
+    let within = 0;
+    return items.map((item, i) => {
+      if ("one" in item && item.one.kind === "you") within = item.one.seq;
+      if (away.has(within) && folding?.can(within) && !plan.kept.has(item)) return null;
+      const row = "tools" in item ? (
+        <ToolSteps
+          key={item.tools[0].seq}
+          tools={item.tools}
+          results={results}
+          live={running && i === items.length - 1}
+          onPage={told.onPage}
+        />
+      ) : "looked" in item ? (
+        <StepLooked key={item.looked[0].seq} events={item.looked} />
+      ) : item.one.kind === "ask" ? (
+        <AskCard
+          key={item.one.seq}
+          e={item.one}
+          agent={agent}
+          from={item.one.within ? nameOf.get(item.one.within) : taskId ? undefined : ""}
+          answer={running && asked && item.one.seq > began ? told.onAnswer : undefined}
+          said={answers.get(item.one.call ?? "")}
+        >
+          {item.one.diff ? (
+            hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
+          ) : item.one.command ? (
+            <pre className="tp-output tp-ask-cmd">
+              <Command text={item.one.command} />
+            </pre>
+          ) : null}
+        </AskCard>
+      ) : item.one.kind === "wait" ? (
+        <StepWait
+          key={item.one.seq}
+          e={item.one}
+          live={running && i === items.length - 1}
+          ended={i === items.length - 1 || isError(items[i + 1])}
+        />
+      ) : item.one.kind === "letter" || item.one.kind === "sent" ? (
+        <StepLetter key={item.one.seq} e={item.one} findFile={findFile} />
+      ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
+        <StepSay
+          key={item.one.seq}
+          e={item.one}
+          findFile={findFile}
+          forkAt={forks ? ends.get(item.one.seq) : undefined}
+          onFork={told.onForkAt}
+          onGoOn={goesOn && !running && i === items.length - 1 && item.one.kind === "error" && item.one.text !== STOPPED ? told.onGoOn : undefined}
+        />
+      ) : (
+        <StepRow key={item.one.seq} e={item.one} onPage={told.onPage} />
+      );
+      return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, results, answers, away, folding, plan, ends, running, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
+  if (bare) {
+    const none = "This CodeNib keeps no step-by-step record for tasks.";
+    if (!tail) return <p className="tp-empty">{none}</p>;
+    return (
+      <ol className={cn("tp-events", className)}>
+        <li className="tp-empty">{none}</li>
+        <li className="tv-tail">{tail}</li>
+      </ol>
+    );
   }
-  const items = groupSteps(events);
+  // A command still running says so on its own line.
+  const asks = running && events.some((e) => e.kind === "ask" && e.seq > began && !answers.has(e.call ?? ""));
+  const lastStep = events[events.length - 1];
+  const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
+  const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
+  const sub = inside ? events.find((e) => e.call === inside && isSubagent(e)) : undefined;
   // What was sent along with the request is not yet a step of the agent's.
-  const started = events.some((e) => e.kind !== "given");
+  const started = !!saying || events.some((e) => e.kind !== "given");
   return (
+    <Subagents.Provider value={handedOut}>
+    <Folding.Provider value={folding}>
+    {sub && (
+      <SubagentWork
+        key={sub.call}
+        over={listRef}
+        e={sub}
+        all={all}
+        result={results.get(sub.seq)}
+        running={running && sub.seq > began}
+        waits={asks}
+        agent={agent}
+        onAnswer={onAnswer}
+        className={className}
+        findFile={findFile}
+        seekIn={seekIn}
+        onPage={onPage}
+        onBack={() => {
+          setInside(null);
+          window.setTimeout(() => listRef.current?.querySelector<HTMLElement>(`.tp-handed[data-seq="${sub.seq}"]`)?.focus({ preventScroll: true }));
+        }}
+      />
+    )}
+    {taskId && !sub && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
     <ol
       className={cn("tp-events", className)}
+      data-live={running ? "yes" : "no"}
+      data-long={items.length >= LONG ? "yes" : undefined}
       ref={listRef}
+      inert={!!sub}
+      // Focused by Esc in the box, so the arrows and Page Up read on.
+      tabIndex={-1}
+      // What the person unfolds is read from its first line.
+      onClickCapture={(ev) => {
+        const at = ev.target as Element;
+        if (ev.currentTarget.contains(at) && at.closest("[aria-expanded], summary") && !at.closest(".tv-box")) stick.current = false;
+      }}
+      onWheel={byHand}
+      onTouchMove={byHand}
+      onKeyDown={(ev) => {
+        if (["ArrowUp", "PageUp", "Home"].includes(ev.key) && !(ev.target as Element).matches("textarea, input")) byHand();
+      }}
+      onPointerDown={(ev) => {
+        if (ev.target === ev.currentTarget) byHand();
+      }}
+      onPointerMove={(ev) => {
+        if (ev.buttons && ev.target === ev.currentTarget) byHand();
+      }}
       onScroll={(ev) => {
         const el = ev.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        // Steps that fold pull the list up before what follows them has grown:
+        // that scroll is not the person's. Theirs counts even as steps grow.
+        if (!end && stick.current && el.scrollHeight !== high.current && !justMoved()) return toEnd();
+        high.current = el.scrollHeight;
+        stick.current = end;
+        if (!taskId) return;
+        mark();
+        tellHead.current();
+        // A scroll the browser made for a new width is not the person's.
+        const width = readTo.get(taskId)?.width ?? el.clientWidth;
+        if (width !== el.clientWidth) return;
+        const edge = el.getBoundingClientRect().top;
+        const step = Math.max(0, [...el.children].findIndex((x) => x.getBoundingClientRect().bottom > edge));
+        const off = (el.children[step]?.getBoundingClientRect().top ?? edge) - edge;
+        readTo.set(taskId, { top: el.scrollTop, end: stick.current, width, step, off });
       }}
     >
       {lead}
-      {items.map((item, i) =>
-        "group" in item ? (
-          <StepGroup
-            key={item.group[0].seq}
-            group={item.group}
-            live={running && i === items.length - 1}
-            onPage={onPage}
-          />
-        ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
-          <StepSay key={item.one.seq} e={item.one} />
-        ) : (
-          <StepRow key={item.one.seq} e={item.one} onPage={onPage} />
-        ),
-      )}
-      {!started && (
+      {rest(0)}
+      {rows}
+      {saying && <StepSaying text={saying} findFile={findFile} onGrow={follow} />}
+      {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
+      {!started && !reading && (
         <li className="tp-empty">
           {running ? (
             <>
@@ -362,17 +1346,114 @@ export function StepList({
                   <Elapsed since={since} />
                 </>
               )}
-              <span className="tp-empty-note">Its first step shows here when it opens a file or runs a command.</span>
             </>
           ) : (
             "No steps recorded."
           )}
         </li>
       )}
-      {running && started && !("group" in items[items.length - 1]) && (
-        <li className="tp-thinking">Working…</li>
+      {running && started && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
+        <li className="tp-thinking">
+          Working
+          <Quiet since={events[events.length - 1].at} />
+        </li>
       )}
+      {tail && <li className="tv-tail">{tail}</li>}
     </ol>
+    </Folding.Provider>
+    </Subagents.Provider>
+  );
+}
+
+/** All a subagent did: what it was asked, its steps, and its answer. */
+function SubagentWork({
+  over,
+  e,
+  all,
+  result,
+  running,
+  waits,
+  agent,
+  onAnswer,
+  className,
+  findFile,
+  seekIn,
+  onPage,
+  onBack,
+}: {
+  over: React.RefObject<HTMLOListElement | null>;
+  e: TaskEvent;
+  all: TaskEvent[];
+  result?: TaskEvent;
+  running: boolean;
+  waits: boolean;
+  agent?: string;
+  onAnswer?: Answer;
+  className?: string;
+  findFile?: FindFile;
+  seekIn: string;
+  onPage: (page: string) => void;
+  onBack: () => void;
+}) {
+  const steps = useMemo(() => {
+    const own = stepsWithin(all, e.call);
+    const answer = result?.output?.trim();
+    // Its last words are its answer, where the agent passes them on.
+    const said = own.filter((s) => s.kind === "text" && !s.within).pop()?.text?.trim();
+    return answer && answer !== said ? [...own, { ...result!, kind: result!.exit ? ("error" as const) : ("result" as const), text: answer, call: undefined, within: undefined }] : own;
+  }, [all, e.call, result]);
+  const says = subagentSays(e, steps, result, running);
+  const heard = useMemo(() => answersOf(steps), [steps]);
+  const here = steps.some((s) => s.kind === "ask" && !heard.has(s.call ?? ""));
+  return (
+    <SubagentView
+      over={over}
+      name={subagentName(e)}
+      waits={waits && !here}
+      onBack={onBack}
+      about={
+        <>
+          {says.live ? (here ? "Waits for your OK" : "Working") : says.did}
+          {says.took && ` · ${says.took}`}
+          {says.bad && <em> · {says.bad}</em>}
+        </>
+      }
+    >
+      <StepList
+        className={className}
+        events={steps}
+        missing={false}
+        running={says.live}
+        waiting="The subagent is reading the request"
+        since={e.at}
+        lead={e.text ? <SubagentAsked text={e.text} /> : undefined}
+        findFile={findFile}
+        seekIn={seekIn}
+        onPage={onPage}
+        agent={agent}
+        onAnswer={onAnswer}
+      />
+    </SubagentView>
+  );
+}
+
+/** Seconds without a step after which the wait is counted. */
+const QUIET_AFTER = 20;
+
+/** How long the agent has said nothing: thinking can take minutes, and a still
+ *  line reads as a stuck one. */
+function Quiet({ since }: { since?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const s = since ? Math.floor((now - Date.parse(since)) / 1000) : 0;
+  if (!(s >= QUIET_AFTER)) return null;
+  return (
+    <span className="tp-quiet-for">
+      no new step for <Elapsed since={since} />
+    </span>
   );
 }
 
@@ -390,19 +1471,51 @@ function Elapsed({ since }: { since?: string }) {
 }
 
 /** The repository's tests as CodeNib ran them after the agent. */
-export function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
+/** Tasks whose tests were run again since the window opened. */
+const rerun = new Set<string>();
+
+/** Whether tests did not run for want of an environment, as an older CodeNib
+ *  put it. */
+const isUnrun = (checks: Task["checks"]) =>
+  checks?.status === "error" && /pytest is not installed for this Python/.test(checks.summary ?? "");
+
+export function Checks({ checks, onAgain }: { checks: NonNullable<Task["checks"]>; onAgain?: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [again, setAgain] = useState(false);
   if (!checks.status || checks.status === "none") return null;
   const ok = checks.status === "passed";
+  // Tests that never ran say nothing about the change.
+  const off = checks.status === "error";
+  if (again)
+    return (
+      <div className="tp-checks is-off">
+        <span className="tp-checks-head">
+          <LoaderCircle className="status-spin" />
+          <span>Running the tests</span>
+        </span>
+      </div>
+    );
   return (
-    <div className={cn("tp-checks", ok ? "is-ok" : "is-bad")}>
+    <div className={cn("tp-checks", ok ? "is-ok" : off ? "is-off" : "is-bad")}>
       <button type="button" className="tp-checks-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        {ok ? <CircleCheck /> : <AlertTriangle />}
+        {ok ? <CircleCheck /> : off ? <CircleDashed /> : <AlertTriangle />}
         <span>
           {checks.command ? <span className="mono">{checks.command}</span> : "Tests"}: {checks.summary || checks.status}
         </span>
         {checks.output && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
       </button>
+      {!ok && onAgain && (
+        <button
+          type="button"
+          className="tp-checks-again"
+          onClick={() => {
+            setAgain(true);
+            void onAgain().finally(() => setAgain(false));
+          }}
+        >
+          Run again
+        </button>
+      )}
       {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
     </div>
   );
@@ -410,27 +1523,32 @@ export function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
 
 type DiffHunk = Hunk;
 
-/** The files a task changed so far, from its worktree's diff. */
-function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false) {
+/** The files a task changed so far, from its worktree's diff: asked again
+ *  after each edit, and now and then for what its commands changed. */
+function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false, edits = 0) {
   const { call } = useStore();
-  const [files, setFiles] = useState<{ path: string; added: number; deleted: number }[] | null>(null);
+  const [files, setFiles] = useState<Changed[] | null>(null);
+  const [pulled, setPulled] = useState<Pulled | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
   useEffect(() => {
     if (!base) return;
     let alive = true;
+    // An empty list from before is asked for again, not shown as the answer.
+    setFiles((was) => (was?.length ? was : null));
     const load = () =>
-      call<{ hunks: DiffHunk[] }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
+      call<{ hunks: DiffHunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff${turn ? "?turn=1" : ""}`)
         .then((r) => {
           if (!alive) return;
-          const by = new Map<string, { path: string; added: number; deleted: number }>();
+          const by = new Map<string, Changed>();
           for (const h of r.hunks ?? []) {
-            const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0 };
+            const f = by.get(h.path) ?? { path: h.path, added: 0, deleted: 0, pulled: h.pulled };
             f.added += h.added;
             f.deleted += h.deleted;
             by.set(h.path, f);
           }
           setFiles([...by.values()]);
           setHunks(r.hunks ?? []);
+          setPulled(r.pulled ?? null);
         })
         .catch(() => alive && setFiles((was) => was ?? []));
     void load();
@@ -440,8 +1558,68 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
       alive = false;
       window.clearInterval(timer);
     };
-  }, [repo, base, running, turn, call]);
-  return { files, hunks };
+    // An edit just made shows at once, not at the next look.
+  }, [repo, base, running, turn, edits, call]);
+  return { files, hunks, pulled };
+}
+
+/** A document that shows something this change took away, and where. */
+interface LeftBehind {
+  path: string;
+  title: string;
+  broken: { text: string; line: number; reason?: string }[];
+}
+
+/** The documents the change made wrong, checked once the agent rests. */
+function useLeftBehind(repo: string, base: string | null, edits: number): LeftBehind[] {
+  const { call } = useStore();
+  const [docs, setDocs] = useState<LeftBehind[]>([]);
+  useEffect(() => {
+    if (!base) return setDocs([]);
+    let alive = true;
+    void call<{ docs: LeftBehind[] }>(repo, "GET", `${base}/docs`)
+      .then((r) => alive && setDocs(r.docs ?? []))
+      .catch(() => undefined); // an older service has none to give
+    return () => void (alive = false);
+  }, [repo, base, edits, call]);
+  return docs;
+}
+
+/** The code the change did not touch and may still affect, looked up again
+ *  as it edits. */
+function useReach(repo: string, base: string | null, edits: number): Reached[] {
+  const { call } = useStore();
+  const [places, setPlaces] = useState<Reached[]>([]);
+  useEffect(() => {
+    if (!base) return setPlaces([]);
+    let alive = true;
+    // Edits come in bursts: the last of them is the one worth asking about.
+    const timer = window.setTimeout(
+      () =>
+        void call<{ places: Reached[] }>(repo, "GET", `${base}/reach`)
+          .then((r) => alive && setPlaces(r.places ?? []))
+          .catch(() => undefined), // an older service has none to give
+      600,
+    );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [repo, base, edits, call]);
+  return places;
+}
+
+/** Where the agent has been, for the tree beside its conversation. */
+function trailOf(events: TaskEvent[], files: { path: string }[] | null, running: boolean): Trail {
+  const read = new Set<string>();
+  const edited = new Set((files ?? []).map((f) => f.path));
+  let now: string | undefined;
+  for (const e of events) {
+    if (!e.path || (e.kind !== "read" && e.kind !== "edit")) continue;
+    (e.kind === "edit" ? edited : read).add(e.path);
+    now = e.path;
+  }
+  return { read, edited, now: running ? now : undefined };
 }
 
 /** One line for a task on the page it was started from: what it is doing
@@ -459,12 +1637,14 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
       <StatusMark status={need} />
       <span className="tl-title">{taskTitle(task, annotations)}</span>
       <span className="tl-sub">
-        {running
+        {running && need !== "needs"
           ? task.progress || `${agentName(task.agent)} is working`
           : need === "needs"
             ? isAnswer(task, annotations)
               ? `New answer from ${agentName(task.agent)}`
-              : "Waiting for your review"
+              : running
+                ? `${agentName(task.agent)} asks for your OK`
+                : "Waiting for your review"
             : `${agentName(task.agent)} · ${task.status.replace("_", " ")}`}
         {running && (
           <>
@@ -478,24 +1658,44 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
   );
 }
 
-/** Unsent follow-ups, by task: leaving a task to read a file or a page, and
- *  coming back, keeps the words typed and quoted so far. */
-const drafts = new Map<string, { text: string; quote: string }>();
-
 /** A task as its own screen, as an agent IDE shows a session: the steps the
  *  agent took fill the left, with the follow-up box and Stop beneath them;
  *  the files it changed so far and the ways to end the task sit on the right. */
-export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
-  const { data, call, go, refreshNotes, refreshCheckouts, checkouts, setNewTask } = useStore();
+export function TaskView({
+  repo,
+  taskId,
+  switcher,
+}: {
+  repo: string;
+  taskId: string;
+  /** Another way to see this task, chosen at the end of its first line. */
+  switcher?: React.ReactNode;
+}) {
+  const { data, repos, call, go, refreshNotes, refreshCheckouts, checkouts, setFork } = useStore();
+  const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, taskId);
+  const session = useSession(repo, task, events.length);
+  const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
+  const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
+  const first = task ? taskInput(task, annotations) : undefined;
+  const waiting = useWaiting(repo, taskId);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useReadAnswer(repo, task);
   const parentTask = task?.parent ? d?.notes?.tasks.find((t) => t.id === task.parent) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
-  const [text, setText] = useState(() => drafts.get(taskId)?.text ?? "");
+  const [text, setText] = useState(() => draftOf(taskId).text);
   const [busy, setBusy] = useState(false);
   // A message just sent shows at once, before the service records it.
   const [pending, setPending] = useState<string | null>(null);
+  const shownEvents = useMemo(
+    () =>
+      pending && !events.some((e) => e.kind === "you" && e.text === pending)
+        ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
+        : events,
+    [pending, events],
+  );
   // Merging changes the person's own checkout: the button asks once more,
   // in place, instead of a dialog.
   const [armed, setArmed] = useState(false);
@@ -508,19 +1708,53 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     return () => clearTimeout(t);
   }, [armed]);
   const checkout = checkouts[repo]?.find((c) => c.task === taskId)?.key;
+  // Its worktree is made after it starts: the list of checkouts learns of it
+  // here, so its files open to edit from the first one it names.
+  const parked = !!task?.parked && !!task.worktree;
+  useEffect(() => {
+    // Put away while it was idle: opening it makes its folder again. The
+    // service does so for whatever asks first; the list of checkouts is here.
+    if (!parked || !base) return;
+    void call<Task>(repo, "POST", `${base}/wake`)
+      .then(async () => {
+        await refreshNotes(repo);
+        await refreshCheckouts(repo);
+      })
+      .catch((e) => toast.error(`Could not make this thread's worktree again: ${message(e)}`));
+  }, [parked, base, repo, call, refreshNotes, refreshCheckouts]);
+  const unlisted = !checkout && !!task?.worktree && !parked;
+  useEffect(() => {
+    if (unlisted) void refreshCheckouts(repo);
+  }, [unlisted, refreshCheckouts, repo]);
   // Like a changes panel: everything the task changed, or only its last turn.
   const hasTurn = !running && !!task?.diff?.turn;
   const [lastTurn, setLastTurn] = useState(false);
-  const { files, hunks } = useChangedFiles(
+  const { files, hunks, pulled } = useChangedFiles(
     repo,
     task?.kind === "change" ? base : null,
     running,
     hasTurn && lastTurn,
+    // An edit is told when it starts and, by its result, when it is made.
+    events.filter((e) => e.kind === "edit" || e.kind === "out").length,
   );
-  // A changed file opens beside the steps, so the work stays in view.
-  const [shown, setShown] = useState<string | null>(null);
+  const notes = useLineNotes({ repo, task, hunks, steps: events });
+  const findFile = useFindFile(repo, files?.map((f) => f.path));
+  const trail = useMemo(() => trailOf(events, files?.filter((f) => !f.pulled) ?? null, running), [events, files, running]);
+  const reach = useReach(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length ? base : null,
+    events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
+  );
+  const wrongDocs = useLeftBehind(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
+    events.filter((e) => e.kind === "edit").length,
+  );
+  const context = useContextShown();
+  // What changed in a file shows beside the steps, so the work stays in view.
+  const [shown, setShown] = useState<string | null>(() => openChanges(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
-  const [tabs, setTabs] = useState<string[]>([]);
+  const [tabs, setTabs] = useState<string[]>(() => openChanges(taskId)?.tabs ?? []);
   const openFile = (path: string) => {
     setTabs((open) => (open.includes(path) ? open : [...open, path]));
     setShown(path);
@@ -535,17 +1769,15 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     setTabs([]);
     setShown(null);
   };
-  // The pane shows what changed, or the whole file as the change left it.
-  const [whole, setWhole] = useState(false);
-  // A question about a file: the file opens beside the answer.
-  const [beside, setBeside] = useState<{ file: string; line?: number } | null>(null);
+  useEffect(() => keepChanges(taskId, { tabs, shown }), [taskId, tabs, shown]);
   // Words selected in the steps can go with the next message, quoted, so a
   // reply can point at what the agent said or did. Selecting only offers it
   // (a small button by the words): selecting to copy changes nothing.
-  const [quote, setQuote] = useState(() => drafts.get(taskId)?.quote ?? "");
+  const [quote, setQuote] = useState(() => draftOf(taskId).quote);
+  // What is written goes to a new fork that starts after this message.
+  const [forkAt, setForkAt] = useState("");
   useEffect(() => {
-    if (text || quote) drafts.set(taskId, { text, quote });
-    else drafts.delete(taskId);
+    keepDraft(taskId, { text, quote });
   }, [taskId, text, quote]);
   // Commands run with ! in the reply box, newest last; their output is quoted
   // in the next message, as Delta's ! adds it to the thread.
@@ -561,7 +1793,16 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
   }, [offer]);
   // Esc closes the file pane wherever the focus is: WebKit leaves it on the
   // page, not on the button that opened the pane.
-  const paneOpen = !!(shown || beside);
+  const paneOpen = !!shown;
+  useLayoutEffect(() => {
+    setChangesOpen(paneOpen);
+    return () => setChangesOpen(false);
+  }, [paneOpen]);
+  // Its column stays where it was when they opened, whatever is shown or put
+  // away on the right meanwhile.
+  const sideAsked = useContextPane(true);
+  const aside = useRef(sideAsked);
+  if (!paneOpen) aside.current = sideAsked;
   useEffect(() => {
     if (!paneOpen) return;
     const close = (e: KeyboardEvent) => {
@@ -570,7 +1811,6 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       e.preventDefault();
       setShown(null);
       setTabs([]);
-      setBeside(null);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
@@ -587,22 +1827,56 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
     window.addEventListener("keydown", step);
     return () => window.removeEventListener("keydown", step);
   }, [tabs, shown]);
+  // Opened, a task takes what is typed next, unless the person is typing
+  // somewhere else or a dialog is up.
+  const here = !!task;
   useEffect(() => {
-    setShown(null);
-    setTabs([]);
-    setBeside(null);
-    setQuote("");
-    setRuns([]);
-    setLastTurn(false);
-  }, [taskId]);
+    if (!here) return;
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement;
+      if (at?.matches("input, textarea, [contenteditable=true]")) return;
+      if (document.querySelector("[role=dialog], [role=menu]")) return;
+      box.current?.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [taskId, here]);
+  // ⌘L comes back to the box from anywhere on this screen.
+  useEffect(() => {
+    const focus = () => box.current?.focus();
+    window.addEventListener("codenib:focus-box", focus);
+    return () => window.removeEventListener("codenib:focus-box", focus);
+  }, []);
 
+  const onAnswer = useAnswer(repo, task);
+  const settings = useTaskSettings(repo, task, useNextSettings((task?.agent ?? "claude-code") as WriterId));
+
+  // An older CodeNib left tests unrun for want of an environment it now makes
+  // itself: they run once, instead of saying so still.
+  const unrun =
+    !!base && !!task?.worktree && !running && task.status === "needs_review" && isUnrun(task.checks);
+  useEffect(() => {
+    if (!unrun || !base || rerun.has(taskId)) return;
+    rerun.add(taskId);
+    void call(repo, "POST", `${base}/checks`)
+      .then(() => refreshNotes(repo))
+      .catch(() => undefined);
+  }, [unrun, base, taskId, call, repo, refreshNotes]);
+
+  // The same parts stand beside a file opened from here.
+  const sideNow = useRef<TaskSide | null>(null);
+  useLayoutEffect(() => {
+    if (sideNow.current) keepSide(taskId, sideNow.current);
+  });
+  const sideScroll = useSideScroll(repo);
   if (!task) return <p className="empty-wait">This task is no longer here.</p>;
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);
+  const entry = repos.find((r) => r.path === repo);
+  const where = taskEnv(task, annotations, checkouts[repo] ?? [], repos.find((r) => r.path === repo)?.alias ?? null);
   const target = mergeTarget(repo, taskInput(task, annotations)?.on.at, checkouts[repo]);
   const pageTitle =
-    place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The repository";
+    place.kind === "page" ? (d?.tree?.docs?.find((p) => p.id === place.page)?.title ?? place.page) : "The project";
   const placeLabel =
     place.kind === "file"
       ? `${place.file}${place.line ? `:${place.line}` : ""}${place.at ? ` in ${placeName(place.at)}` : ""}`
@@ -612,15 +1886,58 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       go({ kind: "files", repo, page: "", file: place.file, line: place.line, checkout: checkoutOf(repo, place.at) });
     else if (place.kind === "page") go({ kind: "page", repo, page: place.page });
   };
+  /** A file in the editor, with this conversation still on its left. */
+  const readFile = (file: string, line?: number) => {
+    toFile(task.id);
+    go({ kind: "files", repo, page: "", file, line, checkout: task.worktree ? checkout : undefined });
+  };
+  /** A changed file, as such files were last looked at. A line named is a
+   *  line of the file. */
+  const openAny = (file: string, line?: number) =>
+    changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
+  const commits = task.diff?.commits ?? [];
+  const theirs = new Set(pulled?.commits);
+  const ownCommits = commits.filter((c) => !theirs.has(c.commit));
+  const ownFiles = (files ?? []).filter((f) => !f.pulled);
+  // Their own edits, committed as asked: there is nothing new to review.
+  const onlyCommits = commits.length > 0 && !task.diff?.files?.length;
   const reached = (task.diff?.pages ?? [])
     .filter((p) => p.doc)
     .map((p) => ({ ...p, path: repoDocs.find((doc) => doc.id === p.id)?.path ?? "" }))
     .filter((p) => p.path);
   const changedPaths = new Set((files ?? []).map((f) => f.path));
-  const staleDocs = reached.filter((p) => !changedPaths.has(p.path));
+  const wrong = new Map(wrongDocs.map((doc) => [doc.path, doc]));
+  const staleDocs = [
+    ...wrongDocs.map(({ path }) => reached.find((p) => p.path === path) ?? { id: path, path, files: [], sections: [] }),
+    ...reached.filter((p) => !changedPaths.has(p.path) && !wrong.has(p.path)),
+  ];
+  // Docs that speak of what it read, beside those its change reaches.
+  const about = new Map(
+    [...staleDocs, ...reached].map((p) => {
+      const names = wrong.get(p.path)?.broken.map((b) => b.text);
+      const id = repoDocs.find((doc) => doc.path === p.path)?.id ?? p.id;
+      return [id, { ...p, id, tag: names ? `still says ${names[0]}` : changedPaths.has(p.path) ? "updated" : "may be stale" }];
+    }),
+  );
+  for (const e of events)
+    for (const p of e.pages ?? []) {
+      const path = repoDocs.find((doc) => doc.id === p.id)?.path;
+      if (path && path !== e.path && !about.has(p.id)) about.set(p.id, { id: p.id, path, files: e.path ? [e.path] : [], tag: "" });
+    }
+  // Notes people left on the code it works on, apart from its own request.
+  const nearby = annotations.filter(
+    (a) =>
+      !a.reply_to &&
+      a.on.path &&
+      a.status !== "resolved" &&
+      ["note", "question", "request", "change"].includes(a.kind) &&
+      !task.inputs.includes(a.id) &&
+      a.task !== task.id &&
+      (trail.edited.has(a.on.path) || trail.read.has(a.on.path)),
+  );
   const updateDocs = () =>
     act(
       () =>
@@ -628,42 +1945,28 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
           text:
             "Also bring these docs in line with your change, in this worktree: " +
             staleDocs
-              .map((p) =>
-                p.sections?.length
+              .map((p) => {
+                const names = wrong.get(p.path)?.broken;
+                if (names)
+                  return `${p.path} (${names.map((b) => `line ${b.line} ${b.reason ?? `still names \`${b.text}\`, which your change took away`}`).join("; ")})`;
+                return p.sections?.length
                   ? `${p.path} (its ${p.sections.map((s) => `"${s}"`).join(", ")} ${p.sections.length === 1 ? "section links" : "sections link"} to ${(p.files ?? []).join(", ")})`
-                  : `${p.path} (it links to ${(p.files ?? []).join(", ")})`,
-              )
+                  : `${p.path} (it links to ${(p.files ?? []).join(", ")})`;
+              })
               .join("; ") +
             ". Change only what your change made wrong; keep the rest as it is written.",
         }),
       `${agentName(task.agent)} is updating the docs`,
     );
-  // The lines a question was asked about, marked when its file is shown.
-  const askedOn = taskInput(task, annotations)?.on;
-  const askedLines = new Set<number>();
-  if (askedOn?.start_line)
-    for (let n = askedOn.start_line; n <= Math.min(askedOn.end_line ?? askedOn.start_line, askedOn.start_line + 500); n++)
-      askedLines.add(n);
-  // A file asked about opens beside the answer; a page opens in its place.
-  const showPlace = () =>
-    place.kind === "file"
-      ? setBeside(beside ? null : { file: place.file, line: place.line })
-      : openPlace();
-  const markRead = async () => {
-    const first = taskInput(task, annotations);
-    if (!first) return;
-    const root = threadRoot(first, annotations);
-    await act(() => call(repo, "PATCH", repoPath(d, `/annotations/${root.id}`)!, { status: "resolved" }), "Marked as read");
-  };
   const after = async () => {
     await Promise.all([refreshNotes(repo), refreshCheckouts(repo)]);
   };
-  const act = async (work: () => Promise<unknown>, done: string): Promise<boolean> => {
+  const act = async (work: () => Promise<unknown>, done = ""): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
     try {
       await work();
-      toast(done);
+      if (done) toast(done);
       await after();
       return true;
     } catch (e) {
@@ -673,18 +1976,20 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
-  // A line of the change's diff, clicked, joins the quote of the next
-  // message: comment on several lines, then send them together.
   // It ended in words, not a change: a question, or a request with no edit.
   const answer = isAnswer(task, annotations) && !running;
-  const canComment = task.kind === "change" && !running && !!task.worktree;
-  const commentOn = (line: DiffLine) => {
-    const where = line.n ? `${line.path}:${line.n}` : `${line.path} (removed)`;
-    const entry = `${where}  ${line.text.trim()}`;
-    setQuote((was) => (was.split("\n").includes(entry) ? was : was ? `${was}\n${entry}` : entry));
-    document.getElementById(`follow-up-${task.id}`)?.focus();
+  const origin = originOf(repos, data, repo, task);
+  const parentOpen = !!parentTask?.worktree && ["queued", "running", "needs_review"].includes(parentTask.status);
+  const checkAgain = async () => {
+    try {
+      await call(repo, "POST", `${base}/checks`);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    await refreshNotes(repo);
   };
-  const canRun = task.kind === "change" && !running && !!task.worktree;
+  const canRun = task.kind === "change" && !running && !forkAt && !!task.worktree;
+  const endOfLast = task.turns?.[task.turns.length - 1]?.message ?? "";
   const command = canRun && text.trimStart().startsWith("!") ? text.trimStart().slice(1).trim() : "";
   const runCommand = async () => {
     if (!command || busy) return;
@@ -702,341 +2007,95 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
       setBusy(false);
     }
   };
-  const send = async () => {
+  const canGoOn = task.kind === "change" && !busy;
+  const say = async (words: string) => {
+    setPending(words);
+    const ok = await act(async () => {
+      const next = await followUp(call, d, repo, task, words);
+      if (next === task.id) return;
+      await refreshNotes(repo);
+      go({ kind: "task", repo, task: next });
+    });
+    setPending(null);
+    return ok;
+  };
+  const send = async (now = false) => {
+    if (forkAt) return void forkWith(forkAt);
     if (command) return void runCommand();
     const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
-    const message = quoted + text;
+    const words = quoted + text.trim();
     const was = { text, quote };
-    setPending(message);
     setText("");
     setQuote("");
-    // A change carries on in its worktree; a question is asked again on its
-    // thread, as a reply, which starts a task of its own.
-    const followUp = async () => {
-      const first = taskInput(task, annotations);
-      const notes = repoPath(d, "/annotations");
-      const tasks = repoPath(d, "/tasks");
-      if (!first || !notes || !tasks) throw new Error("This question's thread is not loaded yet");
-      const root = threadRoot(first, annotations);
-      const asked = await call<{ id: string }>(repo, "POST", notes, {
-        kind: "request",
-        text: message,
-        on: first.on,
-        reply_to: root.id,
-      });
-      const next = await call<Task>(repo, "POST", tasks, {
-        annotations: [asked.id],
-        agent: task.agent,
-        model: task.model ?? "",
-        effort: task.effort ?? "",
-      });
-      go({ kind: "task", repo, task: next.id });
-    };
-    const ok = await act(
-      () => (task.kind === "question" ? followUp() : call(repo, "POST", `${base}/messages`, { text: message })),
-      task.kind === "question" ? `Asked ${agentName(task.agent)}` : `Sent to ${agentName(task.agent)}`,
-    );
-    if (!ok) {
-      // Give the words back to edit and send again.
-      setText(was.text);
-      setQuote(was.quote);
+    if (running) {
+      if (words) sendLater(repo, task.id, words);
+      if (now) await act(() => sendNow(call, d, repo, task.id));
+      return;
     }
-    setPending(null);
+    if (await say(words)) return;
+    // Give the words back to edit and send again.
+    setText(was.text);
+    setQuote(was.quote);
   };
-  const shownEvents =
-    pending && !events.some((e) => e.kind === "you" && e.text === pending)
-      ? [...events, { seq: Number.MAX_SAFE_INTEGER, at: new Date().toISOString(), kind: "you" as const, text: pending }]
-      : events;
+  // The same words to a new task: it has this one's code and conversation,
+  // and this one stays as it is.
+  const forkWith = async (after = "") => {
+    const quoted = quote ? `${quote.split("\n").map((l) => `> ${l}`).join("\n")}\n\n` : "";
+    const words = quoted + text.trim();
+    await act(async () => {
+      const all = repoPath(d, "");
+      const note = await call<{ id: string }>(repo, "POST", `${all}/annotations`, { kind: "change", text: words, on: {} });
+      const made = await call<{ id: string }>(repo, "POST", `${all}/tasks`, {
+        annotations: [note.id],
+        agent: task.agent,
+        model: task.model,
+        effort: task.effort,
+        separate: true,
+        parent: task.id,
+        parent_turn: after,
+      });
+      setText("");
+      setQuote("");
+      setForkAt("");
+      await refreshNotes(repo);
+      go({ kind: "task", repo, task: made.id });
+    });
+  };
+  const takeWaiting = async () => {
+    const back = await takeBack(call, d, repo, task.id);
+    if (back) setText((t) => [back, t].filter(Boolean).join("\n\n"));
+  };
+  const stop = () => {
+    // What waited was for later; stopping comes first, so it is in the box again.
+    void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
+    if (waiting) void takeWaiting();
+  };
+  // A path in the conversation opens beside it, at the line named.
+  const openNamed = (e: React.MouseEvent) => {
+    const named = clickedFile(e, findFile);
+    if (!named) return;
+    openAny(named.file, named.line);
+  };
 
-  return (
-    <section
-      className="task-view"
-      aria-label="The task"
-      onKeyDown={(e) => {
-        // Esc stops the agent, as in a terminal.
-        if (e.key === "Escape" && (shown || beside)) {
-          e.preventDefault();
-          closeFiles();
-          setBeside(null);
-          return;
-        }
-        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
-          e.preventDefault();
-          void act(() => call(repo, "POST", `${base}/stop`), "Stopped");
-        }
-      }}
-    >
-      <header className="tv-head">
-        <StatusMark status={need} />
-        <span className="tp-title">{taskTitle(task, annotations)}</span>
-        <span className="tp-sub">
-          {running
-            ? task.progress || `${agentName(task.agent)} is working`
-            : task.error === "stopped by you"
-              ? "Stopped"
-              : answer
-                ? need === "needs"
-                  ? `New answer from ${agentName(task.agent)}`
-                  : task.status === "done"
-                    ? "Answered"
-                    : task.status.replace("_", " ")
-                : planWaits(task)
-                  ? `Plan from ${agentName(task.agent)}: go ahead, or say what to change`
-                  : need === "needs"
-                    ? "Waiting for your review"
-                    : task.status.replace("_", " ")}
-          {task.status === "running" && (
-            <>
-              {" · "}
-              <Elapsed since={task.started} />
-            </>
-          )}
-          {parentTask && (
-            <>
-              {" · forked from "}
-              <button
-                type="button"
-                className="tv-parent"
-                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
-              >
-                {taskTitle(parentTask, annotations)}
-              </button>
-            </>
-          )}
-        </span>
-      </header>
-      <div className={cn("tv-body", (shown || beside) && "has-file")}>
-        <div
-          className="tv-log"
-          onMouseUp={(ev) => {
-            if ((ev.target as HTMLElement).closest(".tv-quote-offer")) return;
-            const selection = window.getSelection();
-            const picked = selection?.toString().trim() ?? "";
-            if (!picked || task.kind !== "change" || !selection?.rangeCount) return setOffer(null);
-            const box = ev.currentTarget.getBoundingClientRect();
-            const at = selection.getRangeAt(0).getBoundingClientRect();
-            setOffer({
-              text: picked.length > 1200 ? `${picked.slice(0, 1200)}…` : picked,
-              left: Math.min(Math.max(at.left - box.left, 0), box.width - 140),
-              top: at.bottom - box.top + 6,
-            });
-          }}
-        >
-          {offer && (
-            <button
-              type="button"
-              className="tv-quote-offer"
-              style={{ left: offer.left, top: offer.top }}
-              onMouseDown={(ev) => ev.preventDefault()}
-              onClick={() => {
-                setQuote(offer.text);
-                setOffer(null);
-                window.getSelection()?.removeAllRanges();
+  const goalPart = session?.goal && (
+            <GoalPart
+              goal={session.goal}
+              running={running}
+              busy={busy}
+              onEdit={() => {
+                const { paths } = splitPictures(text);
+                setText(joinPictures(`/goal ${session.goal!.text}`, paths));
+                box.current?.focus();
               }}
-            >
-              <Quote /> Quote in reply
-            </button>
-          )}
-          <StepList
-            className="tv-events"
-            events={shownEvents}
-            missing={missing}
-            running={running}
-            waiting={`${agentName(task.agent)} is reading the request`}
-            since={task.started}
-            onPage={(page) => go({ kind: "page", repo, page, checkout })}
-          />
-          {task.checks && !running && <Checks checks={task.checks} />}
-          {runs.length > 0 && (
-            <div className="tv-runs" aria-label="Commands you ran">
-              {runs.map((r, i) => (
-                <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
-                  <summary>
-                    <span className="mono tv-run-cmd">$ {r.command}</span>
-                    <span className="tv-run-meta">
-                      {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
-                    </span>
-                  </summary>
-                  <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
-                </details>
-              ))}
-            </div>
-          )}
-          {quote && (
-            <div className="tv-quote">
-              <span className="tv-quote-text" title={quote}>
-                {quote}
-              </span>
-              <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
-                <X />
-              </button>
-            </div>
-          )}
-          <form
-            className="tp-compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (text.trim()) void send();
-            }}
-          >
-            <Textarea
-              id={`follow-up-${task.id}`}
-              placeholder={
-                running
-                  ? `${agentName(task.agent)} is working…`
-                  : !task.worktree
-                    ? `Ask ${agentName(task.agent)} a follow-up…`
-                    : `Ask ${agentName(task.agent)} to carry on in this worktree… (! runs a command there)`
-              }
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              disabled={running || busy}
-              rows={2}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) {
-                  e.preventDefault();
-                  void send();
-                }
+              onClear={() => {
+                if (!running) return void say("/goal clear");
+                sendLater(repo, task.id, "/goal clear");
+                void act(() => sendNow(call, d, repo, task.id));
               }}
             />
-            {task.status === "running" && task.kind === "change" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                title="Stop the agent (Esc). What it changed so far stays here."
-                onClick={() => void act(() => call(repo, "POST", `${base}/stop`), "Stopped")}
-              >
-                <Square />
-                Stop
-              </Button>
-            ) : (
-              <Button type="submit" size="sm" disabled={running || busy || !text.trim() || (text.trimStart().startsWith("!") && canRun && !command)}>
-                {command ? "Run" : "Send"}
-              </Button>
-            )}
-          </form>
-        </div>
-        {shown && (
-          <section className={cn("tv-file-pane", tabs.length > 1 && "has-tabs")} aria-label={`What changed in ${shown}`}>
-            {tabs.length > 1 && (
-              <div className="tv-tabs" role="tablist" aria-label="Open files">
-                {tabs.map((path) => (
-                  <div key={path} className={cn("tv-tab", path === shown && "is-on")}>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={path === shown}
-                      className="tv-tab-name mono"
-                      onClick={() => setShown(path)}
-                      onAuxClick={(e) => e.button === 1 && closeTab(path)}
-                      title={path}
-                    >
-                      {path.split("/").pop()}
-                    </button>
-                    <button
-                      type="button"
-                      className="tv-tab-x"
-                      onClick={() => closeTab(path)}
-                      aria-label={`Close ${path}`}
-                      title="Close the tab"
-                    >
-                      <X />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <header className="tv-file-head">
-              <span className="mono tv-file-path" title={shown}>
-                {shown}
-              </span>
-              {task.worktree && (
-                <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
-                  {[
-                    { on: false, label: "Changes", title: "Only what the change did to this file" },
-                    { on: true, label: "File", title: "The whole file as the change left it" },
-                  ].map((o) => (
-                    <button
-                      key={o.label}
-                      type="button"
-                      role="radio"
-                      aria-checked={whole === o.on}
-                      className={cn("seg-option", whole === o.on && "is-on")}
-                      onClick={() => setWhole(o.on)}
-                      title={o.title}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {checkout && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => go({ kind: "files", repo, page: "", file: shown, checkout })}
-                  title="Open the whole file in the task's worktree"
-                >
-                  Open the file
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={closeFiles}
-                aria-label={tabs.length > 1 ? "Close every file" : "Close"}
-                title={tabs.length > 1 ? "Close every file (Esc)" : "Close (Esc)"}
-              >
-                <X />
-              </Button>
-            </header>
-            <div className="tv-file-body">
-              {whole && task.worktree ? (
-                <FileBeside
-                  key={shown}
-                  repo={repo}
-                  task={base!}
-                  path={shown}
-                  marked={addedLines(hunks.filter((h) => h.path === shown))}
-                  stamp={hunks.filter((h) => h.path === shown).map((h) => h.id).join(",")}
-                />
-              ) : (
-                <>
-                  {hunks.filter((h) => h.path === shown).map((h) => (
-                    <HunkDiff key={h.id} hunk={h} onLine={canComment ? commentOn : undefined} />
-                  ))}
-                  {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
-                </>
-              )}
-            </div>
-          </section>
-        )}
-        {!shown && beside && (
-          <section className="tv-file-pane tv-beside" aria-label={`The file ${beside.file}`}>
-            <header className="tv-file-head">
-              <span className="mono tv-file-path" title={beside.file}>
-                {beside.file}
-              </span>
-              <Button size="sm" variant="ghost" onClick={openPlace} title="Open the file in its own view">
-                Open the file
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setBeside(null)} aria-label="Close" title="Close (Esc)">
-                <X />
-              </Button>
-            </header>
-            <div className="tv-file-body">
-              <FileBeside
-                key={beside.file}
-                repo={repo}
-                path={beside.file}
-                at={place.kind === "file" ? place.at : undefined}
-                marked={askedLines} mark="is-asked" />
-            </div>
-          </section>
-        )}
-        <aside className="tv-side" aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          );
+  const sideParts = (pick: (path: string) => void, at: string | null, open: string[] = []) => (
+    <>
           {(task.kind === "question" || answer) && (
             <section className="tv-files tv-asked">
               <h3>Asked</h3>
@@ -1046,8 +2105,7 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
                   {place.kind === "none" ? placeLabel : <button
                     type="button"
                     className="sb-link tv-where"
-                    onClick={showPlace}
-                    aria-pressed={place.kind === "file" ? !!beside : undefined}
+                    onClick={openPlace}
                     title={place.kind === "file" ? "Show the file beside the answer" : "Open where it was asked"}
                   >
                     {/* A long path breaks after a slash. */}
@@ -1079,7 +2137,8 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               </dl>
             </section>
           )}
-          {task.kind === "change" && !answer && (
+          {/* Until something changed, the docs and files keep the place they had. */}
+          {task.kind === "change" && !answer && (!running || !!files?.length || commits.length > 0) && (
             <section className="tv-files">
               <h3>{running ? "Changed so far" : "Changed"}</h3>
               {hasTurn && (
@@ -1104,204 +2163,669 @@ export function TaskView({ repo, taskId }: { repo: string; taskId: string }) {
               )}
               {files === null ? (
                 <p className="tv-quiet">Reading the worktree…</p>
+              ) : ownFiles.length === 0 && pulled ? (
+                <p className="tv-quiet">Nothing of its own: only what it pulled in.</p>
+              ) : files.length === 0 && commits.length ? (
+                <p className="tv-quiet">Nothing beyond your own edits, now committed.</p>
               ) : files.length === 0 ? (
                 <p className="tv-quiet">No files changed yet.</p>
               ) : (
-                <ul>
-                  {files.map((f) => (
-                    <li key={f.path}>
-                      <button
-                        type="button"
-                        className={cn("tv-file", shown === f.path && "is-on")}
-                        aria-pressed={shown === f.path}
-                        data-open={tabs.includes(f.path) || undefined}
-                        onClick={() => (shown === f.path ? closeTab(f.path) : openFile(f.path))}
-                        title={`Show what changed in ${f.path}`}
-                      >
-                        <span className="mono tv-path">{f.path}</span>
-                        <span className="tv-count">
-                          <span className="is-add">+{f.added}</span> <span className="is-del">−{f.deleted}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <FileRows
+                  files={ownFiles}
+                  shown={at}
+                  open={open}
+                  onPick={pick}
+                />
               )}
             </section>
           )}
-          {task.kind === "change" && reached.length > 0 && (
-            <section className="tv-files tv-docs">
-              <h3>Docs it reaches</h3>
+          {pulled && !!files && files.length > ownFiles.length && (
+            <PulledFiles
+              pulled={pulled}
+              files={files.filter((f) => f.pulled)}
+              shown={at}
+              open={open}
+              onPick={pick}
+            />
+          )}
+          {ownCommits.length > 0 && (
+            <section className="tv-files tv-commits">
+              <h3>{ownCommits.length === 1 ? "Its commit" : "Its commits"}</h3>
               <ul>
-                {reached.map((p) => (
+                {ownCommits.map((c) => (
+                  <li key={c.commit} className="tv-commit">
+                    <span className="mono tv-sha">{c.commit.slice(0, 7)}</span> {c.subject}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {reach.length > 0 && (
+            <section className="tv-files tv-reach">
+              <h3>Uses what it changed</h3>
+              <ul>
+                {reach.slice(0, 6).map((p) => (
+                  <li key={`${p.path}:${p.line}`}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => readFile(p.path, p.line)}
+                      title={`${p.path}:${p.line} uses ${p.uses.join(", ")}, which this change edits`}
+                    >
+                      <span className="mono tv-path">{p.in || p.path.split("/").pop()}</span>
+                      <span className="tv-count">
+                        {p.path.split("/").pop()}:{p.line}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {reach.length > 6 && <p className="tv-quiet">{reach.length - 6} more</p>}
+            </section>
+          )}
+          {about.size > 0 && (
+            <section className="tv-files tv-docs">
+              <h3>Docs about this code</h3>
+              <ul>
+                {[...about.values()].slice(0, 6).map((p) => (
                   <li key={p.id}>
                     <button
                       type="button"
                       className="tv-file"
-                      onClick={() => go({ kind: "page", repo, page: p.id })}
-                      title={`${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}, which this change edits`}
+                      data-wrong={wrong.has(p.path) ? "yes" : undefined}
+                      // One that is wrong opens where it is, to put right.
+                      onClick={() => (wrong.has(p.path) ? readFile(p.path, wrong.get(p.path)!.broken[0].line) : go({ kind: "page", repo, page: p.id }))}
+                      title={wrong.has(p.path) ? wrong.get(p.path)!.broken.map((b) => `${p.path}:${b.line} ${b.reason ?? `still names ${b.text}`}`).join("\n") : `${p.path}${p.sections?.length ? ` (${p.sections.join(", ")})` : ""} links to ${(p.files ?? []).join(", ")}${p.tag ? ", which this change edits" : ""}`}
                     >
                       <span className="mono tv-path">{p.path}</span>
-                      <span className="tv-count">{changedPaths.has(p.path) ? "updated" : "may be stale"}</span>
+                      {p.tag && <span className="tv-count">{p.tag}</span>}
                     </button>
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <div className="tv-actions">
-            {task.status === "needs_review" && !running && staleDocs.length > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void updateDocs()}
-                title="The agent edits these docs to match the change, in the same worktree; you review them with the rest"
+          {nearby.length > 0 && (
+            <section className="tv-files tv-nearby">
+              <h3>Notes on this code</h3>
+              <ul>
+                {nearby.slice(-4).map((a) => (
+                  <li key={a.id}>
+                    <button
+                      type="button"
+                      className="tv-file"
+                      onClick={() => readFile(a.on.path!, a.on.start_line ?? undefined)}
+                      title={a.text}
+                    >
+                      <span className="tv-note">{a.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+    </>
+  );
+  sideNow.current = { run: runOf(task), first, events: shownEvents, goal: goalPart, parts: sideParts };
+  return (
+    <section
+      className="task-view"
+      data-live={task.status === "running" ? "yes" : undefined}
+      aria-label="The task"
+      onKeyDown={(e) => {
+        // The page is a document: typing writes on its last line.
+        if (
+          e.key.length === 1 &&
+          e.key !== " " &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          (e.target as HTMLElement).matches(".task-view, .tv-events")
+        ) {
+          box.current?.focus();
+          return;
+        }
+        // A menu opened from this page bubbles its keys here though it is drawn
+        // elsewhere: the Esc that closes it is not one that stops the agent.
+        if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        // Esc stops the agent, as in a terminal.
+        if (e.key === "Escape" && shown) {
+          e.preventDefault();
+          closeFiles();
+          return;
+        }
+        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
+          e.preventDefault();
+          stop();
+          return;
+        }
+        // Otherwise Esc leaves the box for the words above it (⌘L comes back).
+        if (e.key === "Escape" && !e.defaultPrevented && e.target === box.current) {
+          e.preventDefault();
+          e.currentTarget.querySelector<HTMLElement>(".tv-events")?.focus({ preventScroll: true });
+        }
+      }}
+    >
+      <header className="tv-head">
+        <StatusMark status={need} />
+        <span className="tp-sub">
+          {task.asking?.length && running
+            ? `${agentName(task.agent)} asks for your OK`
+            : running
+            ? workingOn(task)
+            : task.error === STOPPED
+              ? "Stopped"
+              : task.joining === "waiting"
+                ? "Merges into its parent when that rests"
+              : answer
+                ? need === "needs"
+                  ? `New answer from ${agentName(task.agent)}`
+                  : task.status === "done"
+                    ? "Answered"
+                    : task.status.replace("_", " ")
+                : planWaits(task)
+                  ? `Plan from ${agentName(task.agent)}: go ahead, or say what to change`
+                  : need === "needs"
+                    ? "Waiting for your review"
+                    : task.status.replace("_", " ")}
+          {task.status === "running" && (
+            <>
+              {" · "}
+              <Elapsed since={task.started} />
+            </>
+          )}
+          {parentTask && (
+            <>
+              {" · forked from "}
+              <button
+                type="button"
+                className="tv-parent"
+                onClick={() => go({ kind: "task", repo, task: parentTask.id })}
               >
-                <FileText />
-                Update the docs too
-              </Button>
-            )}
-            {planWaits(task) && !running && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
-                    `${agentName(task.agent)} is carrying out the plan`,
-                  )
-                }
-                title="The agent changes the code as its plan says, in its worktree"
-              >
-                <Check />
-                Carry out the plan
-              </Button>
-            )}
-            {answer && need === "needs" && (
-              <Button size="sm" disabled={busy} onClick={() => void markRead()} title="The answer leaves Needs you; the thread stays">
-                <Check />
-                Mark as read
-              </Button>
-            )}
-            {answer && place.kind !== "none" && (
-              <Button size="sm" variant="outline" onClick={showPlace} aria-pressed={place.kind === "file" ? !!beside : undefined}>
-                {place.kind === "file" ? <FileText /> : <BookOpen />}
-                {place.kind === "file" ? (beside ? "Hide the file" : "Show the file") : "Open the page"}
-              </Button>
-            )}
-            {task.status === "needs_review" && (
+                {taskTitle(parentTask, annotations)}
+              </button>
+            </>
+          )}
+        </span>
+        {ownFiles.length > 0 && (
+          <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
+            <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
+            <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>
+          </span>
+        )}
+        <span className="tv-by">
+          <span className="tv-by-agent">{agentName(task.agent)}</span>
+          <SettingPicks repo={repo} settings={settings} plain />
+        </span>
+        {where && (
+          <span className="tv-where-runs">
+            <TaskWhere place={{ ...where, host: null }} />
+          </span>
+        )}
+        <SessionBar repo={repo} task={task} where={where} events={events} session={session} />
+        {switcher}
+      </header>
+      <div className={cn("tv-body", shown && (aside.current ? "has-file from-side" : "has-file"), !context && "no-side")}>
+        <div
+          className="tv-log"
+          onClick={(ev) => {
+            // The empty page under the last line is the line's own.
+            const blank = (ev.target as HTMLElement).matches(".tv-events, .tv-tail");
+            if (blank && !window.getSelection()?.toString()) box.current?.focus({ preventScroll: true });
+            else openNamed(ev);
+          }}
+          onMouseUp={(ev) => {
+            if ((ev.target as HTMLElement).closest(".tv-quote-offer")) return;
+            const selection = window.getSelection();
+            const picked = selection?.toString().trim() ?? "";
+            if (!picked || !selection?.rangeCount) return setOffer(null);
+            if ((ev.target as HTMLElement).closest(".ag-box")) return setOffer(null);
+            const box = ev.currentTarget.getBoundingClientRect();
+            const at = selection.getRangeAt(0).getBoundingClientRect();
+            setOffer({
+              text: picked.length > 1200 ? `${picked.slice(0, 1200)}…` : picked,
+              left: Math.min(Math.max(at.left - box.left, 0), box.width - 140),
+              top: at.bottom - box.top + 6,
+            });
+          }}
+        >
+          {offer && (
+            <button
+              type="button"
+              className="tv-quote-offer"
+              style={{ left: offer.left, top: offer.top }}
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => {
+                setQuote(offer.text);
+                setOffer(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              <Quote /> Quote in reply
+            </button>
+          )}
+          <TalkPlace.Provider value={talkPlace}>
+          <StepList
+            className="tv-events ag-steps"
+            taskId={taskId}
+            events={shownEvents} saying={saying}
+            missing={missing}
+            running={running}
+            waiting={`${agentName(task.agent)} is reading the request`}
+            reading={reading}
+            findFile={findFile}
+            agent={task.agent}
+            onAnswer={onAnswer}
+            onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
+            turns={task.turns}
+            onForkAt={
+              task.kind === "change" && task.branch
+                ? (message) => {
+                    setForkAt(message);
+                    box.current?.focus();
+                  }
+                : undefined
+            }
+            first={first?.text}
+            lead={<FirstWords first={first} />}
+            onPage={(page) => go({ kind: "page", repo, page, checkout })}
+            tail={
               <>
+                {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} />}
+                {!running && task.status === "needs_review" && (
+                  <Impact
+                    places={reach}
+                    docs={staleDocs.map((p) => ({
+                      path: p.path,
+                      line: wrong.get(p.path)?.broken[0]?.line,
+                      says: wrong.get(p.path)?.broken[0]?.text,
+                      why: wrong.get(p.path)?.broken[0]?.reason,
+                      sections: p.sections,
+                    }))}
+                    onOpen={readFile}
+                    onUpdateDocs={busy ? undefined : () => void updateDocs()}
+                  />
+                )}
+                {runs.length > 0 && (
+                  <div className="tv-runs" aria-label="Commands you ran">
+                    {runs.map((r, i) => (
+                      <details key={i} className={cn("tv-run", r.exit !== 0 && "is-bad")} open={i === runs.length - 1}>
+                        <summary>
+                          <span className="mono tv-run-cmd">$ {r.command}</span>
+                          <span className="tv-run-meta">
+                            {r.timed_out ? "stopped after 2 min" : r.exit === 0 ? "ok" : `exit ${r.exit}`} · {r.seconds}s
+                          </span>
+                        </summary>
+                        <pre className="tv-run-out">{(r.truncated ? "…\n" : "") + (r.output || "(no output)")}</pre>
+                      </details>
+                    ))}
+                  </div>
+                )}
+                <Composer
+                  className="tv-box"
+                  repo={repo}
+                  settings={settings}
+                  agent={(task.agent as WriterId | undefined) ?? "claude-code"}
+                  text={text}
+                  setText={setText}
+                  box={box}
+                  placeholder={
+                    forkAt
+                      ? "What should the fork do?"
+                      : running
+                      ? workingHint(task, agentName(task.agent))
+                      : planWaits(task)
+                        ? "Go ahead, or say what to change in the plan"
+                        : canRun
+                          ? "Write here to follow up · @ file, / command, ! shell"
+                          : "Write here to follow up · @ file, / command"
+                  }
+                  canSend={!busy && !(canRun && text.trim() === "!")}
+                  sendLabel={command ? "Run" : "Send"}
+                  running={running}
+                  hears={hearsAtOnce(task)}
+                  onSend={() => void send()}
+                  onSendNow={task.kind === "change" && !command && !forkAt ? () => void send(true) : undefined}
+                  onFork={
+                    // While it works, a fork starts from its last whole turn.
+                    task.kind === "change" && task.branch && !command && (!running || endOfLast)
+                      ? () => void forkWith(forkAt || (running ? endOfLast : ""))
+                      : undefined
+                  }
+                  onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+                  waiting={waiting}
+                  onTakeBack={takeWaiting}
+                  chips={
+                    <>
+                    {forkAt && (
+                      <div className="tv-quote tv-fork">
+                        <GitFork aria-hidden="true" />
+                        <span className="tv-quote-text">
+                          {forkAt === endOfLast ? "To a new fork of this task" : "To a new fork that starts from the earlier reply"}
+                        </span>
+                        <button type="button" className="tv-quote-x" aria-label="Don't fork" onClick={() => setForkAt("")}>
+                          <X />
+                        </button>
+                      </div>
+                    )}
+                    {quote && (
+                      <div className="tv-quote">
+                        <Quote aria-hidden="true" />
+                        <span className="tv-quote-text" title={quote}>
+                          {quote}
+                        </span>
+                        <button type="button" className="tv-quote-x" aria-label="Don't quote it" onClick={() => setQuote("")}>
+                          <X />
+                        </button>
+                      </div>
+                    )}
+                    </>
+                  }
+                />
+              </>
+            }
+          />
+          </TalkPlace.Provider>
+        </div>
+        {shown && (
+          <section className={cn("tv-file-pane", tabs.length > 0 && "has-tabs")} aria-label={`What changed in ${shown}`}>
+            <PaneEdge pane="file" />
+            {tabs.length > 0 && (
+              <div className="tv-tabs" role="tablist" aria-label="Open files">
+                {tabs.map((path) => (
+                  <div key={path} className={cn("tv-tab", path === shown && "is-on")}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={path === shown}
+                      className="tv-tab-name mono"
+                      onClick={() => setShown(path)}
+                      onAuxClick={(e) => e.button === 1 && closeTab(path)}
+                      title={path}
+                    >
+                      {path.split("/").pop()}
+                    </button>
+                    <button
+                      type="button"
+                      className="tv-tab-x"
+                      onClick={() => closeTab(path)}
+                      aria-label={`Close ${path}`}
+                      title="Close the tab"
+                    >
+                      <X />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <header className="tv-file-head">
+              {files && files.length > 1 && (
+                <span className="tv-file-steps">
+                  {[-1, 1].map((step) => {
+                    const next = files[files.findIndex((f) => f.path === shown) + step];
+                    return (
+                      <Button
+                        key={step}
+                        size="icon-xs"
+                        variant="ghost"
+                        disabled={!next}
+                        aria-label={step < 0 ? "Previous changed file" : "Next changed file"}
+                        title={next?.path}
+                        onClick={() => {
+                          setTabs((open) => open.map((p) => (p === shown ? next.path : p)).filter((p, i, a) => a.indexOf(p) === i));
+                          setShown(next.path);
+                        }}
+                      >
+                        {step < 0 ? <ChevronLeft /> : <ChevronRight />}
+                      </Button>
+                    );
+                  })}
+                </span>
+              )}
+              <span className="mono tv-file-path" title={shown}>
+                {shown}
+              </span>
+              {checkout && (
+                <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
+                  <button type="button" role="radio" aria-checked className="seg-option is-on" title="What the change did to this file">
+                    Changes
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={false}
+                    className="seg-option"
+                    onClick={() => readFile(shown)}
+                    title="The whole file, to read and edit"
+                  >
+                    File
+                  </button>
+                </div>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={closeFiles}
+                aria-label={tabs.length > 1 ? "Close every file" : "Close"}
+                title={tabs.length > 1 ? "Close every file (Esc)" : "Close (Esc)"}
+              >
+                <X />
+              </Button>
+            </header>
+            <div className="tv-file-body">
+                  {hunks.filter((h) => h.path === shown).map((h) => (
+                    <HunkDiff key={h.id} hunk={h} {...notes.on(h)} />
+                  ))}
+                  {!hunks.some((h) => h.path === shown) && <p className="tv-quiet">No changes left in this file.</p>}
+                  {notes.loose(shown)}
+                  {notes.bar}
+            </div>
+          </section>
+        )}
+        {tools &&
+          createPortal(
+            <div className="tv-actions">
+              {planWaits(task) && !running && (
                 <Button
                   size="sm"
-                  variant={reviewed ? "outline" : "default"}
-                  onClick={() => go({ kind: "review", repo, task: task.id })}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => call(repo, "POST", `${base}/messages`, GO_AHEAD),
+                      `${agentName(task.agent)} is carrying out the plan`,
+                    )
+                  }
+                  title="The agent changes the code as its plan says, in its worktree"
                 >
-                  Review the change
+                  <Check />
+                  Carry out the plan
                 </Button>
-                {parentTask?.status === "needs_review" && parentTask.worktree && (
+              )}
+              {answer && place.kind !== "none" && (
+                <Button size="sm" variant="outline" onClick={openPlace}>
+                  {place.kind === "file" ? <FileText /> : <BookOpen />}
+                  {place.kind === "file" ? "Open the file" : "Open the page"}
+                </Button>
+              )}
+              {task.status === "needs_review" && (
+                <>
+                  {!onlyCommits && (
+                    <Button
+                      size="sm"
+                      variant={reviewed ? "outline" : "default"}
+                      title="Read the change and decide on each part"
+                      onClick={() => go({ kind: "review", repo, task: task.id })}
+                    >
+                      Review
+                    </Button>
+                  )}
+                  {origin && !parentOpen && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      title={`Bring this back to “${task.away?.title}” on ${origin.host} and merge it there. This copy is then finished.`}
+                      onClick={() =>
+                        void act(async () => {
+                          const now = await bring(data, repo, task, origin.repo, { parent: origin.task });
+                          await call(repo, "POST", `${base}/went`, { to: origin.host });
+                          void refreshNotes(origin.repo);
+                          toast(
+                            now.status === "done"
+                              ? `Merged into its thread on ${origin.host}`
+                              : now.joining === "waiting"
+                                ? `It is on ${origin.host} and is merged once that thread rests`
+                                : `The two conflict: an agent on ${origin.host} settles it, then it is merged`,
+                          );
+                          go({ kind: "task", repo: origin.repo, task: now.status === "done" ? origin.task : now.id });
+                        })
+                      }
+                    >
+                      <GitMerge />
+                      Merge on {origin.host}
+                    </Button>
+                  )}
+                  {parentOpen && !task.joining && (
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      title={`Merge this into “${taskTitle(parentTask!, annotations)}”, which then holds both. If the two conflict, this thread's agent settles it first.`}
+                      onClick={() =>
+                        void act(async () => {
+                          const now = await call<Task>(repo, "POST", `${base}/accept`, { mode: "parent" });
+                          if (now.status === "done") {
+                            toast("Merged into its parent thread");
+                            go({ kind: "task", repo, task: parentTask!.id });
+                          } else
+                            toast(
+                              now.joining === "waiting"
+                                ? "It is merged once the parent thread rests"
+                                : `The two conflict: ${agentName(task.agent)} settles it, then it is merged`,
+                            );
+                        })
+                      }
+                    >
+                      <GitMerge />
+                      Merge into parent
+                    </Button>
+                  )}
                   <Button
                     size="sm"
+                    variant={parentOpen || origin || (!reviewed && !onlyCommits) ? "outline" : "default"}
                     disabled={busy}
-                    title="Merge this fork into the change it was forked from, which then holds both"
-                    onClick={() =>
+                    onClick={() => {
+                      if (!armed) return setArmed(true);
+                      setArmed(false);
                       void act(
-                        () => call(repo, "POST", `${base}/accept`, { mode: "parent" }),
-                        "Merged into the change it was forked from",
-                      ).then((ok) => ok && go({ kind: "task", repo, task: parentTask.id }))
+                        () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
+                        mergedNote(task, target),
+                      );
+                    }}
+                    title={
+                      commits.length
+                        ? `Add ${commits.length === 1 ? "the commit" : "the commits"} to ${target ?? "main"}`
+                        : `Merge into ${target ?? "the main checkout"}`
                     }
+                    aria-live="polite"
+                    data-armed={armed ? "yes" : undefined}
                   >
                     <GitMerge />
-                    Merge into the parent change
+                    {armed ? `${commits.length ? "Add" : "Merge"} to ${target ?? "main"}?` : commits.length ? "Add commit" : "Merge"}
                   </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant={parentTask?.status === "needs_review" || !reviewed ? "outline" : "default"}
-                  disabled={busy}
-                  onClick={() => {
-                    if (!armed) return setArmed(true);
-                    setArmed(false);
-                    void act(
-                      () => call(repo, "POST", `${base}/accept`, { mode: "merge" }),
-                      mergedNote(task, target),
-                    );
-                  }}
-                  aria-live="polite"
-                  data-armed={armed ? "yes" : undefined}
-                >
-                  <GitMerge />
-                  {armed ? `Click again to merge into ${target ?? "main"}` : `Merge into ${target ?? "main checkout"}`}
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Push and open a pull request"
+                    title="Push and open a pull request"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
+                        if (r?.pull_request) void backend.openExternal(r.pull_request);
+                      }, "Pushed the branch")
+                    }
+                  >
+                    <GitPullRequest />
+                  </Button>
+                </>
+              )}
+              {task.pull_request && (
+                <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
+                  <GitPullRequest />
+                  Pull request
                 </Button>
+              )}
+              {task.kind === "change" && task.branch && !running && (
                 <Button
-                  size="sm"
-                  variant="outline"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Fork"
+                  onClick={() => setFork({ repo, parent: task.id })}
+                  title="Start a new task from this change, in a worktree of its own"
+                >
+                  <GitFork />
+                </Button>
+              )}
+              {checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Browse its worktree"
+                  onClick={() => go({ kind: "page", repo, page: "", checkout })}
+                  title="The files of the task's worktree"
+                >
+                  <BookOpen />
+                </Button>
+              )}
+              {checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Open in Terminal"
+                  title="Open its worktree in Terminal"
+                  onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+                >
+                  <TerminalSquare />
+                </Button>
+              )}
+              {!running && checkout && (
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label="Discard"
+                  title="Discard the change and its worktree"
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
-                      const r = await call<{ pull_request?: string }>(repo, "POST", `${base}/accept`, { mode: "pull_request" });
-                      if (r?.pull_request) void backend.openExternal(r.pull_request);
-                    }, "Pushed the branch")
+                      if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
+                      else await call(repo, "DELETE", `${base}/worktree`);
+                      if (task.status === "needs_review") go({ kind: "start", repo });
+                    }, "Discarded the worktree")
                   }
                 >
-                  <GitPullRequest />
-                  Push and open a pull request
+                  <Trash2 />
                 </Button>
-              </>
-            )}
-            {task.pull_request && (
-              <Button size="sm" variant="ghost" onClick={() => void backend.openExternal(task.pull_request!)}>
-                <GitPullRequest />
-                Pull request
-              </Button>
-            )}
-            {task.kind === "change" && task.branch && !running && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setNewTask({ repo, parent: task.id })}
-                title="Start a new task from this change, in a worktree of its own"
-              >
-                <GitFork />
-                Fork
-              </Button>
-            )}
-            {checkout && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => go({ kind: "page", repo, page: "", checkout })}
-                title="The files of the task's worktree"
-              >
-                <BookOpen />
-                Browse its worktree
-              </Button>
-            )}
-            {checkout && (
-              <Button size="sm" variant="ghost" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
-                <TerminalSquare />
-                Open in Terminal
-              </Button>
-            )}
-            {!running && checkout && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    if (task.status === "needs_review") await call(repo, "POST", `${base}/reject`, {});
-                    else await call(repo, "DELETE", `${base}/worktree`);
-                    go({ kind: "page", repo, page: "" });
-                  }, "Discarded the worktree")
-                }
-              >
-                <Trash2 />
-                Discard
-              </Button>
-            )}
-          </div>
-        </aside>
+              )}
+            </div>,
+            tools,
+          )}
+        {context && <PaneEdge pane="side" />}
+        {context && <aside className="tv-side" {...sideScroll} aria-label={task.kind === "change" ? "What it changed" : "About the question"}>
+          {goalPart}
+          <TalkContents task={taskId} first={first} events={shownEvents} />
+          {sideParts((path) => (shown === path ? closeTab(path) : openFile(path)), shown, tabs)}
+          {entry && (
+            <section className="tv-files tv-tree">
+              <h3>Docs and files</h3>
+              <RepoContents
+                repo={entry}
+                trail={trail}
+                checkouts={false}
+                onOpenFile={(path) => openAny(path)}
+              />
+            </section>
+          )}
+        </aside>}
       </div>
     </section>
   );

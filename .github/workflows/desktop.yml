@@ -125,6 +125,10 @@ jobs:
       # packages' code, and Tauri would try to notarize even with empty values.
       - name: Build the app and disk image
         working-directory: desktop
+        env:
+          # The OAuth app behind "Sign in with GitHub". Its ID is public;
+          # without one the app offers a token instead.
+          CODENIB_GITHUB_CLIENT_ID: ${{ vars.CODENIB_GITHUB_CLIENT_ID }}
         run: |
           npm ci
           npm --prefix app ci
@@ -155,6 +159,15 @@ jobs:
 
       - name: Run the app's own CodeNib on a repository
         run: desktop/scripts/smoke-bundle.sh desktop/src-tauri/target/release/bundle/macos/CodeNib.app
+
+      # Twice: a first install, then an update over it.
+      - name: Install the app from its disk image
+        run: |
+          export CODENIB_APP_DIR="$RUNNER_TEMP/Applications"
+          for _ in install update; do
+            desktop/scripts/install.sh desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          done
+          codesign --verify --deep --strict "$CODENIB_APP_DIR/CodeNib.app"
 
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
@@ -238,6 +251,14 @@ jobs:
           xcrun stapler validate "$DMG"
           spctl --assess --type open --context context:primary-signature \
             --verbose=2 "$DMG"
+
+      # The app replaces itself only with one that passes this check.
+      - name: Check how an update tells a real app from another
+        if: env.DEVELOPER_ID == 'true'
+        run: |
+          export CODENIB_SIGNED_APP="$PWD/desktop/src-tauri/target/release/bundle/macos/CodeNib.app"
+          cargo test --locked --lib --manifest-path desktop/src-tauri/Cargo.toml \
+            takes_only_an_app -- --ignored
 
       - name: Upload the disk image
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5

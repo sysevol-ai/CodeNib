@@ -436,11 +436,16 @@ def test_lifespan_injects_local_native_authority_resolver(monkeypatch):
     async def run_lifespan():
         async with web_app.lifespan(application):
             assert application.state.registry is not None
+            assert "pages" not in captured
 
+    monkeypatch.setattr(
+        web_app.previews, "stop_all", lambda: captured.update(pages="ended")
+    )
     asyncio.run(run_lifespan())
 
     assert captured == {
         "config": config,
+        "pages": "ended",
         "native_index_authorization_resolver": resolver,
         "allow_missing_native_index_authorization": True,
         "loaded": True,
@@ -1264,6 +1269,32 @@ def test_cached_wiki_tree_does_not_generate_a_missing_outline(monkeypatch):
 
     assert tree == {"repo": "org/repo", "pages": []}
     assert calls == ["cached_page_tree"]
+
+
+def test_a_cached_only_tree_lists_documents_without_placing_them(monkeypatch):
+    doc = SimpleNamespace(to_json=lambda: {"id": "doc--readme", "title": "README"})
+    monkeypatch.setattr(
+        web_app,
+        "_wiki",
+        lambda _repo_id, _bundle=None: SimpleNamespace(cached_page_tree=lambda: None),
+    )
+    monkeypatch.setattr(
+        web_app,
+        "_bundle",
+        lambda _repo_id: SimpleNamespace(entry=SimpleNamespace(repo="org/repo")),
+    )
+    monkeypatch.setattr(web_app, "_repo_docs_enabled", lambda: True)
+    monkeypatch.setattr(web_app, "_doc_list", lambda _repo_id, _bundle: [doc])
+
+    def never(*_args):
+        raise AssertionError("placing documents is not something to wait for")
+
+    monkeypatch.setattr(web_app, "_doc_placement", never)
+
+    tree = asyncio.run(web_app.wiki_tree("repo", cached_only=True))
+
+    assert tree["docs"] == [{"id": "doc--readme", "title": "README"}]
+    assert "coverage" not in tree
 
 
 def test_wiki_page_drops_interaction_rows_the_flow_already_draws(monkeypatch):

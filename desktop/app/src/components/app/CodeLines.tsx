@@ -2,11 +2,19 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import { highlightLines } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 
+/** Coloured code. React writes the words in again whenever it is handed
+ *  another object for them, though they are the same: what is selected there is
+ *  lost, and the page is short for a moment. So it is handed the same one. */
+export function Coloured({ html, className, as: Tag = "span" }: { html: string; className?: string; as?: "span" | "code" }) {
+  const inner = useMemo(() => ({ __html: html }), [html]);
+  return <Tag className={className} dangerouslySetInnerHTML={inner} />;
+}
+
 /** One line of code, coloured for its language. Used where lines arrive one
  *  at a time, such as a diff; whole snippets go through CodeLines. */
 export function CodeLine({ text, lang }: { text: string; lang?: string }) {
   const html = useMemo(() => highlightLines(text, lang)[0] ?? "", [text, lang]);
-  return <span className="hljs" dangerouslySetInnerHTML={{ __html: html }} />;
+  return <Coloured className="hljs" html={html} />;
 }
 
 /** Past this many lines, rows go in blocks the browser may skip while they
@@ -69,7 +77,7 @@ function Row({ line, n, marked, gutter, rowClass }: RowProps & { line: string; n
       <span className="code-n" aria-hidden="true">
         {n}
       </span>
-      <span className="code-t" dangerouslySetInnerHTML={{ __html: line }} />
+      <Coloured className="code-t" html={line} />
     </span>
   );
 }

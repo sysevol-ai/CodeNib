@@ -1,17 +1,19 @@
-import { FileText, Folder, Sparkles, SquareSlash } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, FileText, Folder, Sparkles, SquareSlash } from "lucide-react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useOffers, type AgentCommand, type AgentModel } from "@/lib/agentOffers";
 import type { WriterId } from "@/lib/backend";
 import { agentName } from "@/lib/model";
-import { repoPath, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
+import { effortLabel, modeOf, modesOf } from "@/lib/taskModel";
 import { cn } from "@/lib/utils";
+import { Marked } from "./Marked";
+import { effortsOf, modelsOf, withModel, type Settings } from "./ModelPick";
 
-/** One of the agent's own commands or skills, as Claude Code or Codex lists it. */
-export interface AgentCommand {
+/** A command the repository keeps for itself, for an agent that does not list it. */
+export interface ExtraCommand {
   name: string;
-  /** What goes into the box: `/name` for Claude Code, `$name` for a Codex skill. */
-  insert: string;
-  kind: "command" | "skill";
   description: string;
+  hint: string;
 }
 
 interface Item {
@@ -19,20 +21,31 @@ interface Item {
   insert: string;
   label: string;
   detail: string;
-  icon: "file" | "folder" | "command" | "skill";
+  icon: "file" | "folder" | "command" | "skill" | "choice";
+  hint?: string;
+  /** What it is listed under, while nothing is typed. */
+  group?: string;
+  /** Does it at once, in place of going into the box. */
+  run?: () => void;
+  on?: boolean;
 }
 
 /** The word the caret is in, when it starts with @ or /. */
 interface Token {
-  kind: "@" | "/";
+  /** "set": the words after `/model`, `/effort` or `/mode`. */
+  kind: "@" | "/" | "set";
+  /** The setting a "set" is of. */
+  of?: "model" | "effort" | "mode";
   start: number;
   end: number;
   query: string;
 }
 
-const SHOWN = 40;
+const SHOWN = 60;
 
-function tokenAt(text: string, caret: number): Token | null {
+function tokenAt(text: string, caret: number, sets: boolean): Token | null {
+  const set = sets && /^\/(model|effort|mode)\s+([^\n]*)$/.exec(text.slice(0, caret));
+  if (set) return { kind: "set", of: set[1] as Token["of"], start: 0, end: caret, query: set[2].trim() };
   let start = caret;
   while (start > 0 && !/\s/.test(text[start - 1])) start--;
   const word = text.slice(start, caret);
@@ -63,32 +76,36 @@ function score(path: string, query: string): number | null {
   return 3 + gaps / 100;
 }
 
-const commandCache = new Map<string, Promise<AgentCommand[]>>();
-
-/** The agent's commands for this repository, asked for once per window. */
-function useCommands(repo: string, agent: WriterId, wanted: boolean) {
-  const { data, call } = useStore();
-  const [commands, setCommands] = useState<AgentCommand[] | null>(null);
-  const path = repoPath(data[repo], `/agent-commands?agent=${agent}`);
-  useEffect(() => {
-    if (!wanted || !path) return;
-    let live = true;
-    const key = `${repo}\0${agent}`;
-    let asked = commandCache.get(key);
-    if (!asked) {
-      asked = call<{ commands: AgentCommand[] }>(repo, "GET", path).then((r) => r.commands ?? []);
-      commandCache.set(key, asked);
-      // An empty answer (the agent was still starting) is asked again later.
-      asked.then((found) => found.length || commandCache.delete(key)).catch(() => commandCache.delete(key));
-    }
-    setCommands(null);
-    asked.then((found) => live && setCommands(found)).catch(() => live && setCommands([]));
-    return () => {
-      live = false;
-    };
-  }, [wanted, path, repo, agent, call]);
-  return commands;
+/** The settings an agent's commands change in its own terminal. CodeNib keeps
+ *  them with the task, so it answers these itself: their values are listed. */
+function settingCommands(s: Settings): AgentCommand[] {
+  const own = (name: string, hint: string, description: string): AgentCommand => ({ name, insert: `/${name}`, kind: "command", hint, description });
+  return [
+    own("model", "<model>", "Choose the model it runs on, from its next turn"),
+    own("effort", "<level>", "Choose how hard it thinks; more is slower and costs more"),
+    ...(s.modes ? [own("mode", "<mode>", "Choose what it may do without asking: Manual, Accept edits, Plan, Auto or Bypass permissions")] : []),
+  ];
 }
+
+function choicesOf(of: Token["of"], s: Settings, listed: AgentModel[] | undefined): { id: string; label: string; says: string; on: boolean }[] {
+  if (of === "model") return modelsOf(s.agent, listed).map((m) => ({ id: m.id, label: m.label, says: m.description, on: m.id === s.model }));
+  if (of === "effort") return effortsOf(s.agent, s.model, listed).map((e) => ({ id: e, label: effortLabel(e), says: "", on: e === s.effort }));
+  const now = modeOf(s.agent, s.mode);
+  return modesOf(s.agent).map((m) => ({ id: m.id, label: m.label, says: m.says, on: m === now }));
+}
+
+/** The first one is what was typed: a name it starts, then one in it, then
+ *  its letters in order; an alias counts as the name. */
+function commandScore(c: AgentCommand, query: string): number | null {
+  const scores = [c.name, ...(c.aliases ?? [])].map((name) => score(name, query)).filter((x) => x !== null);
+  return scores.length ? Math.min(...scores) : null;
+}
+
+const GROUP = (c: AgentCommand) => (c.source === "project" ? "This project" : c.kind === "skill" ? "Skills" : "Commands");
+const GROUPS = ["This project", "Commands", "Skills"];
+/** What people reach for first, ahead of the rest of the commands. */
+const FIRST = ["goal", "model", "effort", "mode", "compact", "context", "clear", "review", "code-review"];
+const rank = (c: AgentCommand) => (FIRST.includes(c.name) ? FIRST.indexOf(c.name) : FIRST.length);
 
 /** @ for files and folders, / for the agent's own commands and skills, as in
  *  Claude Code and Codex: the menu follows the word at the caret. */
@@ -98,9 +115,14 @@ export function useComposerMenu({
   text,
   setText,
   box,
+  settings,
+  extra,
 }: {
   repo: string;
   agent: WriterId;
+  /** What `/model`, `/effort` and `/mode` change. */
+  settings?: Settings;
+  extra?: ExtraCommand[];
   text: string;
   setText: (text: string) => void;
   box: React.RefObject<HTMLTextAreaElement | null>;
@@ -111,30 +133,62 @@ export function useComposerMenu({
   const [index, setIndex] = useState(0);
   /** A menu the person closed stays closed for that word. */
   const [closedAt, setClosedAt] = useState(-1);
-  const token = useMemo(() => tokenAt(text, Math.min(caret, text.length)), [text, caret]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const token = useMemo(() => tokenAt(text, Math.min(caret, text.length), !!settings), [text, caret, !!settings]);
   const open = !!token && token.start !== closedAt;
-  const commands = useCommands(repo, agent, open && token?.kind === "/");
+  const offers = useOffers(repo, agent, open && token?.kind !== "@");
+  const commands = useMemo(() => {
+    const own = settings ? settingCommands(settings) : [];
+    const listed = offers?.commands.filter((c) => !own.some((o) => o.name === c.name)) ?? [];
+    const more = (extra ?? [])
+      .filter((c) => !listed.some((l) => l.name === c.name))
+      .map((c): AgentCommand => ({ ...c, insert: `/${c.name}`, kind: "skill", source: "project" }));
+    return [...own, ...listed, ...more];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offers, extra, settings?.agent, settings?.modes]);
 
   useEffect(() => {
     if (open && token?.kind === "@" && !d?.files) void loadFiles(repo);
   }, [open, token?.kind, d?.files, loadFiles, repo]);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const items: Item[] = useMemo(() => {
     if (!open || !token) return [];
+    if (token.kind === "set" && settings) {
+      const q = token.query.toLowerCase();
+      return choicesOf(token.of, settings, offers?.models)
+        .map((c) => ({ c, s: q ? score(`${c.label} ${c.id}`.trim(), q) : 0 }))
+        .filter((x) => x.s !== null)
+        .sort((a, b) => a.s! - b.s!)
+        .map(({ c }) => ({
+          key: `set:${c.id}`,
+          insert: "",
+          label: c.label,
+          detail: c.says,
+          icon: "choice",
+          on: c.on,
+          run: () => settings.set(token.of === "model" ? withModel(settings, c.id, offers?.models) : { [token.of!]: c.id }),
+        }));
+    }
     if (token.kind === "/") {
       const q = token.query.toLowerCase();
-      return (commands ?? [])
-        .map((c) => ({ c, s: !q ? 0 : c.name.toLowerCase().startsWith(q) ? 0 : c.name.toLowerCase().includes(q) ? 1 : null }))
+      const found = commands
+        // A command is one only where the message starts with it.
+        .filter((c) => token.start === 0 || c.insert[0] !== "/" || c.kind === "skill")
+        .map((c) => ({ c, s: q ? commandScore(c, q) : 0 }))
         .filter((x) => x.s !== null)
-        .sort((a, b) => a.s! - b.s! || (a.c.kind === b.c.kind ? 0 : a.c.kind === "command" ? -1 : 1))
-        .slice(0, SHOWN)
-        .map(({ c }) => ({
-          key: c.insert,
-          insert: c.insert,
-          label: c.insert,
-          detail: c.description,
-          icon: c.kind,
-        }));
+        .sort((a, b) =>
+          q ? Math.floor(a.s!) - Math.floor(b.s!) || rank(a.c) - rank(b.c) || a.s! - b.s! : GROUPS.indexOf(GROUP(a.c)) - GROUPS.indexOf(GROUP(b.c)) || rank(a.c) - rank(b.c),
+        );
+      return (q ? found.slice(0, SHOWN) : found).map(({ c }) => ({
+        key: c.insert,
+        insert: c.insert,
+        label: c.insert,
+        detail: c.description,
+        icon: c.kind,
+        hint: c.hint,
+        group: q ? undefined : GROUP(c),
+      }));
     }
     const files = d?.files ?? [];
     const folders = new Set<string>();
@@ -161,17 +215,20 @@ export function useComposerMenu({
           icon: folder ? "folder" : "file",
         } as Item;
       });
-  }, [open, token, commands, d?.files, d?.tree?.docs]);
+  }, [open, token, commands, offers, settings?.model, settings?.effort, settings?.mode, d?.files, d?.tree?.docs]);
 
-  useEffect(() => setIndex(0), [token?.kind, token?.query]);
+  // A list of choices opens on the one in use.
+  const inUse = token?.kind === "set" && !token.query ? Math.max(0, items.findIndex((i) => i.on)) : 0;
+  useEffect(() => setIndex(inUse), [token?.kind, token?.query, inUse]);
 
   const choose = useCallback(
     (item: Item) => {
       if (!token) return;
       // A folder is a step on the way: its files come next.
-      const space = item.icon === "folder" ? "" : " ";
+      const space = item.icon === "folder" || item.run ? "" : " ";
       const next = text.slice(0, token.start) + item.insert + space + text.slice(token.end).replace(/^ /, "");
       const at = token.start + item.insert.length + space.length;
+      item.run?.();
       setText(next);
       setCaret(at);
       window.requestAnimationFrame(() => {
@@ -192,6 +249,8 @@ export function useComposerMenu({
       setClosedAt(token.start);
       return true;
     }
+    // A setting is never a message, however it was spelled.
+    if (!items.length && token.kind === "set" && e.key === "Enter") return (e.preventDefault(), true);
     if (!items.length) return false;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -211,7 +270,7 @@ export function useComposerMenu({
   const track = (e: React.SyntheticEvent<HTMLTextAreaElement>) => {
     const at = e.currentTarget.selectionStart ?? 0;
     setCaret(at);
-    if (closedAt >= 0 && !tokenAt(e.currentTarget.value, at)) setClosedAt(-1);
+    if (closedAt >= 0 && !tokenAt(e.currentTarget.value, at, !!settings)) setClosedAt(-1);
   };
 
   const menu =
@@ -220,7 +279,8 @@ export function useComposerMenu({
         kind={token.kind}
         items={items}
         index={index}
-        loading={token.kind === "/" ? commands === null : !d?.files}
+        query={token.kind === "@" ? "" : token.query}
+        loading={token.kind === "/" ? offers === null : token.kind === "@" && !d?.files}
         agent={agent}
         onHover={setIndex}
         onChoose={choose}
@@ -230,70 +290,90 @@ export function useComposerMenu({
   return { menu, onKey, track };
 }
 
+const ICON = { file: FileText, folder: Folder, skill: Sparkles, command: SquareSlash, choice: Check };
+
 function MenuList({
   kind,
   items,
   index,
+  query,
   loading,
   agent,
   onHover,
   onChoose,
 }: {
-  kind: "@" | "/";
+  kind: Token["kind"];
   items: Item[];
   index: number;
+  query: string;
   loading: boolean;
   agent: WriterId;
   onHover: (i: number) => void;
   onChoose: (item: Item) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  // It opens where there is room for it: over the words at the window's foot.
+  const menu = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const box = menu.current?.offsetParent?.getBoundingClientRect();
+    if (!box) return;
+    const under = window.innerHeight - 40 - box.bottom;
+    setUp(under < 350 && box.top - 40 > under);
+  }, []);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
+  const asking = kind === "/" && loading;
   const empty = loading
-    ? kind === "/"
-      ? `Asking ${agentName(agent)} for its commands…`
-      : "Listing the files…"
-    : kind === "/"
-      ? agent === "codex"
-        ? "No Codex skills match. Codex runs no slash commands outside its terminal."
-        : "No command or skill matches"
-      : "No file matches";
+    ? "Listing the files…"
+    : kind === "@"
+      ? "No file matches"
+      : kind === "set"
+        ? "Nothing by that name"
+        : agent === "codex"
+          ? "No Codex skill matches"
+          : "No command or skill matches";
+  const at = items[Math.min(index, items.length - 1)];
+  // A row has space for its first words; the one chosen is told in full.
+  const about = kind === "/" ? at?.detail : "";
   return (
-    <div className="ag-menu" role="listbox" aria-label={kind === "@" ? "Files" : "Commands"} ref={list}>
-      {items.length === 0 ? (
-        <div className="ag-menu-empty">{empty}</div>
-      ) : (
-        items.map((item, i) => (
-          <button
-            key={item.key}
-            type="button"
-            role="option"
-            data-i={i}
-            aria-selected={i === index}
-            className={cn("ag-menu-item", i === index && "is-on")}
-            // Keep the caret in the box.
-            onMouseDown={(e) => e.preventDefault()}
-            onMouseEnter={() => onHover(i)}
-            onClick={() => onChoose(item)}
-          >
-            {item.icon === "file" ? (
-              <FileText />
-            ) : item.icon === "folder" ? (
-              <Folder />
-            ) : item.icon === "skill" ? (
-              <Sparkles />
-            ) : (
-              <SquareSlash />
-            )}
-            <span className={cn("ag-menu-label", item.icon !== "command" && item.icon !== "skill" ? "" : "mono")}>
-              {item.label}
-            </span>
-            {item.detail && <span className={cn("ag-menu-detail", (item.icon === "file" || item.icon === "folder") && "mono")}>{item.detail}</span>}
-          </button>
-        ))
-      )}
+    <div className="ag-menu" data-kind={kind} data-up={up || undefined} ref={menu}>
+      <div className="ag-menu-list" role="listbox" aria-label={kind === "@" ? "Files" : kind === "set" ? "Choices" : "Commands"} ref={list}>
+        {items.map((item, i) => {
+          const Icon = ICON[item.icon];
+          const isPath = item.icon === "file" || item.icon === "folder";
+          return (
+            <Fragment key={item.key}>
+              {item.group && item.group !== items[i - 1]?.group && <div className="ag-menu-group">{item.group}</div>}
+              <button
+                type="button"
+                role="option"
+                data-i={i}
+                aria-selected={i === index}
+                className={cn("ag-menu-item", i === index && "is-on")}
+                // Keep the caret in the box.
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseMove={() => i !== index && onHover(i)}
+                onClick={() => onChoose(item)}
+              >
+                <Icon data-off={item.icon === "choice" && !item.on ? "yes" : undefined} />
+                <span className="ag-menu-label">
+                  <Marked text={item.label} query={query} />
+                  {item.hint && <span className="ag-menu-hint"> {item.hint}</span>}
+                </span>
+                {item.detail && <span className={cn("ag-menu-detail", isPath && "mono")}>{item.detail}</span>}
+              </button>
+            </Fragment>
+          );
+        })}
+        {asking ? (
+          <div className="ag-menu-empty">Asking {agentName(agent)} for its commands…</div>
+        ) : (
+          items.length === 0 && <div className="ag-menu-empty">{empty}</div>
+        )}
+      </div>
+      {about && <p className="ag-menu-about">{about}</p>}
     </div>
   );
 }

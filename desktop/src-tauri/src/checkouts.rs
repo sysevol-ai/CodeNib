@@ -29,7 +29,7 @@ const REMOTE_START: Duration = Duration::from_secs(45 * 60);
 /// host whose `codenib --api-level` prints less, or nothing (CodeNib from
 /// before the flag), lacks endpoints the window calls: the Hosts list says so
 /// and offers to update it. Raise both together.
-pub const CODENIB_API: u32 = 1;
+pub const CODENIB_API: u32 = 2;
 
 /// A host the person added, as it is saved between launches.
 #[derive(Clone, Serialize, Deserialize)]
@@ -289,7 +289,7 @@ pub async fn remove_worktree(
     let found = list(&config)
         .into_iter()
         .find(|c| workbench::same_checkout(&c.key, &checkout))
-        .ok_or("That worktree is not part of this repository")?;
+        .ok_or("That worktree is not part of this project")?;
     let clone = location(&found.clone)?;
     let path = found.path.clone();
     blocking(move || workbench::remove_worktree(&exec(), &clone, &path, force)).await?;
@@ -580,7 +580,7 @@ pub fn remove_host(app: AppHandle, alias: String) -> Result<Vec<HostView>, Strin
         });
     if used {
         return Err(format!(
-            "Repositories on {alias} are still in CodeNib; remove them first"
+            "Projects on {alias} are still in CodeNib; remove them first"
         ));
     }
     {
@@ -599,7 +599,7 @@ pub fn install_on_host(alias: String) -> Result<(), String> {
         return Err(format!("{alias} is not a host name"));
     }
     // With the graph extra, as this app bundles it: a repository added with
-    // analysis on starts `codenib wiki --preset graph`, which needs igraph.
+    // A project starts `codenib wiki --preset graph`, which needs igraph.
     let install =
         "if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
@@ -613,13 +613,13 @@ else python3 -m pip install --user --upgrade 'codenib[graph]'; fi";
 
 /// The command that installs CodeNib for the person on a host: uv, else
 /// pipx, else pip for the user, with the graph extra the app's presets need.
-/// Refuses a Python older than 3.10 in plain words.
+/// Refuses a Python older than 3.11 in plain words.
 const INSTALL_SCRIPT: &str = "set -e; \
 if command -v uv >/dev/null 2>&1; then uv tool install --upgrade 'codenib[graph]'; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force 'codenib[graph]'; \
 else \
-  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
-    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
+    || { echo 'CodeNib needs Python 3.11 or newer, or uv, on this host' >&2; exit 3; }; \
   python3 -m pip install --user --upgrade 'codenib[graph]'; \
 fi; \
 echo '#cn:installed'; codenib --version";
@@ -682,11 +682,11 @@ cat > \"$f.part\"; mv \"$f.part\" \"$f\"; echo '#cn:received'"
 fn install_source_script(at: &str, program: &str) -> String {
     let at = workbench::quote(at);
     let install = if program == "codenib" {
-        "if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.10' \"$spec\"; \
+        "if command -v uv >/dev/null 2>&1; then uv tool install --force --reinstall-package codenib --python '>=3.11' \"$spec\"; \
 elif command -v pipx >/dev/null 2>&1; then pipx install --force \"$spec\"; \
 else \
-  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null \
-    || { echo 'CodeNib needs Python 3.10 or newer, or uv, on this host' >&2; exit 3; }; \
+  python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null \
+    || { echo 'CodeNib needs Python 3.11 or newer, or uv, on this host' >&2; exit 3; }; \
   python3 -m pip install --user --force-reinstall --no-deps \"$f\"; \
   python3 -m pip install --user \"$spec\"; \
 fi; "
@@ -945,10 +945,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
             return;
         };
         let exec = exec();
-        let mut extra = Vec::new();
-        if config.analysis {
-            extra.extend(["--preset".to_owned(), "graph".to_owned()]);
-        }
+        let mut extra = vec!["--preset".to_owned(), "graph".to_owned()];
         if let Some(writer) = config.writer() {
             extra.extend(["--writer".to_owned(), writer.to_owned()]);
         }
@@ -991,7 +988,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
                 return set_failed(
                     &app,
                     &key,
-                    format!("CodeNib on {alias} took too long to open this repository"),
+                    format!("CodeNib on {alias} took too long to open this project"),
                 );
             }
             let status = workbench::finish(
@@ -1037,23 +1034,12 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
             Ok(port) => port,
             Err(error) => return set_failed(&app, &key, error),
         };
-        let mut tunnel = exec.tunnel(&alias, local, api_port);
-        let child = tunnel
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn();
-        let child: Child = match child {
+        let child = match open_tunnel(&exec, &alias, local, api_port) {
             Ok(child) => child,
             Err(error) => {
                 return set_failed(&app, &key, format!("could not reach {alias}: {error}"))
             }
         };
-        // The forward is up once the local port answers.
-        let up = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < up && std::net::TcpStream::connect(("127.0.0.1", local)).is_err() {
-            thread::sleep(Duration::from_millis(150));
-        }
         {
             let state = app.state::<State>();
             let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
@@ -1064,6 +1050,7 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
                     backend.api_port = local;
                     backend.session = session;
                     backend.tunnel = Some(child);
+                    backend.error.clear();
                     backend.status = Status::Ready;
                 }
                 _ => {
@@ -1075,27 +1062,44 @@ pub fn start_remote(app: &AppHandle, config: &RepoConfig, generation: u64) {
             }
         }
         announce(&app, &key);
-        watch_tunnel(app, key, alias, generation);
+        watch_tunnel(app, key, alias, generation, api_port);
     });
 }
 
-/// Say when the connection to the host drops; the window offers to reconnect.
-fn watch_tunnel(app: AppHandle, key: String, alias: String, generation: u64) {
+/// How long a dropped connection is tried again before the window says so and
+/// leaves it to the person. The service keeps running on its host meanwhile.
+const RECONNECT_FOR: Duration = Duration::from_secs(30 * 60);
+
+/// The wait before the next try: soon at first, then every half minute.
+fn next_try(tries: u32) -> Duration {
+    Duration::from_secs(1 << tries.min(5)).min(Duration::from_secs(30))
+}
+
+/// Act on this service, if it is still the one this start opened.
+fn with_backend<T>(
+    app: &AppHandle,
+    key: &str,
+    generation: u64,
+    act: impl FnOnce(&mut crate::Backend) -> T,
+) -> Option<T> {
+    let state = app.state::<State>();
+    let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
+    backends
+        .get_mut(key)
+        .filter(|b| b.generation == generation && b.status == Status::Ready)
+        .map(act)
+}
+
+/// Keep the forward to a host open. When the connection drops, open it again
+/// on the same local port, so the window stays as it is; only the machine's
+/// name says that it is reconnecting (`Ready`, with an `error`).
+fn watch_tunnel(app: AppHandle, key: String, alias: String, generation: u64, remote: u16) {
     loop {
         thread::sleep(Duration::from_secs(1));
-        let ended = {
-            let state = app.state::<State>();
-            let mut backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(backend) = backends.get_mut(&key) else {
-                return;
-            };
-            if backend.generation != generation {
-                return;
-            }
-            let Some(tunnel) = backend.tunnel.as_mut() else {
-                return;
-            };
-            match tunnel.try_wait() {
+        // None: stopped, or started anew by someone else.
+        let Some(ended) = with_backend(&app, &key, generation, |backend| {
+            let tunnel = backend.tunnel.as_mut()?;
+            Some(match tunnel.try_wait() {
                 Ok(Some(_)) => {
                     let mut why = String::new();
                     if let Some(mut err) = tunnel.stderr.take() {
@@ -1103,28 +1107,96 @@ fn watch_tunnel(app: AppHandle, key: String, alias: String, generation: u64) {
                         let _ = err.read_to_string(&mut why);
                     }
                     backend.tunnel = None;
-                    backend.status = Status::Failed;
-                    let why = why
-                        .lines()
-                        .find(|l| !l.trim().is_empty())
-                        .unwrap_or("")
-                        .trim()
-                        .to_owned();
-                    backend.error = if why.is_empty() {
-                        format!("The connection to {alias} dropped. CodeNib keeps running there; reconnect to carry on.")
-                    } else {
-                        format!("The connection to {alias} dropped ({why}). CodeNib keeps running there; reconnect to carry on.")
-                    };
-                    true
+                    backend.error = format!("Reconnecting to {alias}");
+                    Some((why, backend.api_port))
                 }
-                _ => false,
-            }
-        };
-        if ended {
-            announce(&app, &key);
+                _ => None,
+            })
+        })
+        .flatten() else {
             return;
+        };
+        let Some((first, local)) = ended else {
+            continue;
+        };
+        announce(&app, &key);
+        let since = Instant::now();
+        let mut tries = 0;
+        loop {
+            thread::sleep(next_try(tries));
+            tries += 1;
+            if with_backend(&app, &key, generation, |_| ()).is_none() {
+                return;
+            }
+            let why = match open_tunnel(&exec(), &alias, local, remote) {
+                Ok(child) => {
+                    let mut child = Some(child);
+                    with_backend(&app, &key, generation, |backend| {
+                        backend.tunnel = child.take();
+                        backend.error.clear();
+                    });
+                    if let Some(mut child) = child {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return;
+                    }
+                    announce(&app, &key);
+                    break;
+                }
+                Err(error) if error.trim().is_empty() => first.clone(),
+                Err(error) => error,
+            };
+            if since.elapsed() > RECONNECT_FOR {
+                let why = why.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+                let why = if why.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", why.trim())
+                };
+                with_backend(&app, &key, generation, |backend| {
+                    backend.status = Status::Failed;
+                    backend.error = format!("The connection to {alias} dropped{why}. CodeNib keeps running there; reconnect to carry on.");
+                });
+                announce(&app, &key);
+                return;
+            }
         }
     }
+}
+
+/// Forward `local` to the service on a host; an error when the host cannot be
+/// reached. Up means the local port answers while `ssh` still runs.
+pub(crate) fn open_tunnel(
+    exec: &Exec,
+    alias: &str,
+    local: u16,
+    remote: u16,
+) -> Result<Child, String> {
+    let mut child = exec
+        .tunnel(alias, local, remote)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let until = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < until {
+        if let Ok(Some(_)) = child.try_wait() {
+            let mut why = String::new();
+            if let Some(mut err) = child.stderr.take() {
+                use std::io::Read;
+                let _ = err.read_to_string(&mut why);
+            }
+            return Err(why);
+        }
+        if std::net::TcpStream::connect(("127.0.0.1", local)).is_ok() {
+            return Ok(child);
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err("it did not answer in time".to_owned())
 }
 
 /// Stop the Wiki service on its host (it otherwise keeps running there).
@@ -1328,7 +1400,7 @@ mod tests {
         // A command the person set, in a virtual environment of their own
         // that runs an older CodeNib (here a stand-in that knows no flags).
         let venv = run(
-            "uv venv --seed --python '>=3.10' \"$HOME/venv\" && printf '#!/bin/sh\\nexit 2\\n' > \"$HOME/venv/bin/codenib\" && chmod +x \"$HOME/venv/bin/codenib\"".to_owned(),
+            "uv venv --seed --python '>=3.11' \"$HOME/venv\" && printf '#!/bin/sh\\nexit 2\\n' > \"$HOME/venv/bin/codenib\" && chmod +x \"$HOME/venv/bin/codenib\"".to_owned(),
             Stdio::null(),
         );
         assert!(venv.ok, "{}", venv.err);

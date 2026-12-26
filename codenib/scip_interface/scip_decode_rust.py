@@ -14,11 +14,7 @@ Decodes SCIP index files into CodeGraph format, focusing on:
 - Traits (treated as classes)
 """
 import re
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
+import tomllib
 from pathlib import Path
 
 from ..graph.code_graph import CodeGraph

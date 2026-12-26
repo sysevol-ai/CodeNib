@@ -5,6 +5,7 @@
   const repos = (window.__MOCK_REPOS__ || []).map((r) => ({
     path: r.path,
     name: r.name,
+    id: r.id || null,
     analysis: true,
     generate: false,
     writer: r.writer || null,
@@ -32,6 +33,8 @@
         r.status = "ready";
         emit("codenib://status", view(r));
       }, r.startDelayMs);
+  // What the menu bar sends.
+  window.__MENU__ = (id) => emit("codenib://menu", id);
   const view = (r) => ({
     path: r.path,
     name: r.remote || r.name,
@@ -68,8 +71,13 @@
   const changes = window.__MOCK_CHANGES__ || {};
   const hosts = window.__MOCK_HOSTS__ || [];
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
+  const taskTrees = {};
   const commands = {
-    checkouts: ({ repo }) => checkouts[repo] || [sourceOf(repo)],
+    // With the worktrees of its tasks, as `git worktree list` would have them.
+    checkouts: ({ repo }) => [
+      ...(checkouts[repo] || [sourceOf(repo)]),
+      ...Object.values(taskTrees[repo] || {}).map((t) => ({ ...sourceOf(repo), key: t.worktree, path: t.worktree, branch: t.branch, kind: "task", task: t.id })),
+    ],
     checkout_changes: ({ checkout }) =>
       changes[checkout] || { need_fetch: false, merge_base: "", patch: "", truncated: false, files: [], moved: [] },
     fetch_checkout: () => null,
@@ -111,25 +119,31 @@
     setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true, herdr: window.__MOCK_HERDR__ ?? "/opt/homebrew/bin/herdr" }),
     open_in_herdr: () => null,
     repositories: () => repos.map(view),
+    shows_repository: () => null,
     launch_repository: () => window.__MOCK_OPEN_REPO__ ?? null,
     pick_folder: () => window.__MOCK_PICK__ || null,
     start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
-    add_repository: ({ path }) => {
+    add_repository: ({ path: typed }) => {
+      const path = typed.replace(/^~(?=\/)/, "/Users/me");
       const known = repos.find((r) => r.path === path);
-      if (known) return view(known);
-      const added = { path, name: path.split("/").pop(), analysis: true, generate: false, status: "starting", error: "", line: "Auto preset: graph" };
+      if (known) return { ...view(known), joined: null };
+      const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
-      return view(added);
+      return { ...view(added), joined: null };
     },
     remove_repository: ({ path }) => {
       const i = repos.findIndex((r) => r.path === path);
       if (i >= 0) repos.splice(i, 1);
       return null;
     },
-    open_external: () => null,
+    open_external: ({ url }) => (window.__OPENED__ = url) && null,
+    about_app: () => ({ version: "0.1.0", system: "15.1", last_error: window.__LAST_ERROR__ || null }),
+    update_check: () => window.__UPDATE__ || null,
+    update_prepare: () => new Promise((done) => setTimeout(() => done(null), 400)),
+    update_restart: () => (window.__RESTARTED__ = true) && null,
     agents_status: () => accounts.agents,
     agent_sign_in: () => null,
     agent_install: () => null,
@@ -206,7 +220,10 @@
         } catch {}
         throw `HTTP ${response.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`;
       }
-      return text ? JSON.parse(text) : null;
+      const answer = text ? JSON.parse(text) : null;
+      if (Array.isArray(answer?.tasks))
+        taskTrees[repo] = Object.fromEntries(answer.tasks.filter((t) => t.worktree && t.branch).map((t) => [t.id, t]));
+      return answer;
     },
   };
   window.__TAURI__ = {

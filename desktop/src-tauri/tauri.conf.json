@@ -13,6 +13,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "dragDropEnabled": false,
         "label": "main",
         "title": "CodeNib",
         "width": 1320,
@@ -22,11 +23,11 @@
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "theme": "Dark",
-        "backgroundColor": "#121315"
+        "backgroundColor": "#101315"
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'; frame-src http://localhost:* http://127.0.0.1:*; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

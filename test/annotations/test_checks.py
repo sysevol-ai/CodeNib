@@ -49,19 +49,12 @@ def test_outside_the_app_the_first_python_on_path_is_used(tmp_path, monkeypatch)
     assert checks._python(tmp_path / "repo") == str(first)
 
 
-def test_missing_pytest_names_the_interpreter():
-    summary = checks._summary(
-        "pytest", "/usr/bin/python3: No module named pytest\n", 1, "/usr/bin/python3"
-    )
-
-    assert summary.startswith(
-        "pytest is not installed for this Python (/usr/bin/python3); "
-        "this checkout has no .venv."
-    )
-    in_venv = checks._summary(
+def test_missing_pytest_names_the_environment():
+    said = checks._summary(
         "pytest", "No module named pytest\n", 1, "/r/.venv/bin/python"
     )
-    assert in_venv == "pytest is not installed for this Python (/r/.venv/bin/python)"
+
+    assert said == "not run: pytest is not installed in /r/.venv"
 
 
 def test_without_an_environment_or_pytest_uv_runs_the_tests(tmp_path, monkeypatch):
@@ -267,7 +260,7 @@ def test_the_check_runs_the_tests_near_the_change(tmp_path, monkeypatch):
 
         class Done:
             returncode = 0
-            stdout = "1 passed in 0.01s\n"
+            stdout = "\x1b[32m1 passed\x1b[0m in 0.01s\n"
 
         return Done()
 

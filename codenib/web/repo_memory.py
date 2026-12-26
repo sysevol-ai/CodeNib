@@ -22,6 +22,7 @@ index as it is and a refresh starts behind it.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import os
 import re
@@ -535,6 +536,93 @@ _BLAME_TIMEOUT = 30.0
 _UNCOMMITTED = "0" * 40
 
 
+#: Agents that sign the commits they make, by what the trailer says.
+_SIGNED = (
+    ("Claude Code", re.compile(r"^co-authored-by:.*(claude|anthropic)", re.I | re.M)),
+    ("Codex", re.compile(r"^co-authored-by:.*(codex|openai)", re.I | re.M)),
+    ("Copilot", re.compile(r"^co-authored-by:.*copilot", re.I | re.M)),
+    ("Cursor", re.compile(r"^co-authored-by:.*cursor", re.I | re.M)),
+)
+_AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
+
+
+@functools.lru_cache(maxsize=2048)
+def _commits_of(root: str, tip: str, *without: str) -> frozenset:
+    """The commits of *tip* that none of *without* has."""
+
+    import subprocess
+
+    done = subprocess.run(
+        ["git", "-C", root, "rev-list", "--max-count=500", tip, "--not", *without],
+        capture_output=True,
+        text=True,
+        timeout=_BLAME_TIMEOUT,
+    )
+    return frozenset(done.stdout.split()) if done.returncode == 0 else frozenset()
+
+
+def _credit(root: Path, commits: Dict[str, Dict[str, Any]]) -> None:
+    """Say which commits an agent made, and in which thread when it was one of
+    this repository's. A line in a thread's own worktree that is not committed
+    yet is that thread's."""
+
+    import subprocess
+
+    from ..annotations.runner import _title
+    from ..annotations.tasks import TaskStore
+
+    def git(*args: str, said: str = "") -> str:
+        done = subprocess.run(
+            ["git", "-C", str(root), *args],
+            input=said,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=_BLAME_TIMEOUT,
+        )
+        return done.stdout if done.returncode == 0 else ""
+
+    try:
+        shas = [sha for sha in commits if sha != _UNCOMMITTED]
+        said = (
+            git(
+                "log",
+                "--no-walk",
+                "--stdin",
+                "--format=%H%x1f%B%x1e",
+                said="\n".join(shas),
+            )
+            if shas
+            else ""
+        )
+        for entry in said.split("\x1e"):
+            sha, _, body = entry.strip().partition("\x1f")
+            agent = next((name for name, sign in _SIGNED if sign.search(body)), "")
+            if agent and sha in commits:
+                commits[sha]["agent"] = agent
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        repo = Path(common).parent if common.endswith("/.git") else root
+        for task in TaskStore(repo).list():
+            own = bool(task.worktree) and _real(task.worktree) == str(root)
+            merged = str(task.diff.get("merged") or "")
+            if own and task.base:
+                made = _commits_of(
+                    str(root), git("rev-parse", "HEAD").strip(), task.base
+                )
+                made |= {_UNCOMMITTED}
+            elif merged:
+                before = [f"{merged}^1", *([task.base] if task.base else [])]
+                made = _commits_of(str(root), merged, *before)
+            else:
+                continue
+            for sha in made & commits.keys():
+                commits[sha]["agent"] = _AGENTS.get(task.agent, task.agent)
+                commits[sha]["task"] = task.id
+                commits[sha]["title"] = _title(repo, task, None)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        logger.debug("Could not tell which thread wrote a line", exc_info=True)
+
+
 def file_blame(root: Path, rel: str, commit: str = "") -> Dict[str, Any]:
     """Who last changed each line of ``rel`` in the working tree, or as it is
     in ``commit``: ``git blame``.
@@ -599,6 +687,7 @@ def file_blame(root: Path, rel: str, commit: str = "") -> Dict[str, Any]:
             meta["date"] = datetime.fromtimestamp(int(value), timezone.utc).isoformat()
         elif key == "summary":
             meta["subject"] = value
+    _credit(root, commits)
     for sha, meta in commits.items():
         meta["uncommitted"] = sha == _UNCOMMITTED
         meta.setdefault("author", "")

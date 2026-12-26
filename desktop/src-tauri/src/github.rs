@@ -101,12 +101,22 @@ impl Session {
     }
 }
 
-/// The OAuth app used for GitHub's device sign-in, when this build has one.
+/// CodeNib's own OAuth app. A client ID is public: device sign-in uses no
+/// secret, and the person approves it on github.com.
+const CLIENT_ID: &str = "Ov23liXJKiCH8AOGFqfs";
+
+/// The OAuth app used for GitHub's device sign-in: CodeNib's, unless the
+/// environment or the build names another.
 pub fn client_id() -> Option<String> {
-    std::env::var("CODENIB_GITHUB_CLIENT_ID")
-        .ok()
-        .or_else(|| option_env!("CODENIB_GITHUB_CLIENT_ID").map(str::to_owned))
-        .filter(|id| !id.trim().is_empty())
+    [
+        std::env::var("CODENIB_GITHUB_CLIENT_ID").ok(),
+        option_env!("CODENIB_GITHUB_CLIENT_ID").map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|id| id.trim().to_owned())
+    .find(|id| !id.is_empty())
+    .or_else(|| Some(CLIENT_ID.to_owned()))
 }
 
 fn keychain() -> Option<keyring::Entry> {
@@ -171,7 +181,8 @@ fn gh_token(search: &str) -> Option<String> {
     let mut command = Command::new(gh);
     command
         .args(["auth", "token", "--hostname", "github.com"])
-        .env("PATH", search);
+        .env("PATH", search)
+        .envs(crate::terminal_env::network());
     quick(command, Duration::from_secs(5)).filter(|t| !t.is_empty())
 }
 
@@ -181,6 +192,7 @@ fn git_token(search: &str) -> Option<String> {
     let mut child = Command::new(git)
         .args(["credential", "fill"])
         .env("PATH", search)
+        .envs(crate::terminal_env::network())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .env("GIT_ASKPASS", "/usr/bin/false")
@@ -255,6 +267,12 @@ fn get(path: &str, token: Option<&str>) -> Result<Value, (u16, String)> {
             .into_json::<Value>()
             .map_err(|e| (0, e.to_string())),
         Err(ureq::Error::Status(code, response)) => {
+            if let Some(url) = response.header("X-GitHub-SSO").and_then(sso_url) {
+                return Err((
+                    code,
+                    format!("This organization uses single sign-on. Authorize your GitHub sign-in for it at {url}"),
+                ));
+            }
             let text = response.into_string().unwrap_or_default();
             let detail = serde_json::from_str::<Value>(&text)
                 .ok()
@@ -264,6 +282,16 @@ fn get(path: &str, token: Option<&str>) -> Result<Value, (u16, String)> {
         }
         Err(error) => Err((0, format!("GitHub did not answer: {error}"))),
     }
+}
+
+/// Where to let a sign-in into an organization that requires single sign-on,
+/// from GitHub's `X-GitHub-SSO: required; url=...` header.
+fn sso_url(header: &str) -> Option<&str> {
+    header
+        .strip_prefix("required;")?
+        .trim()
+        .strip_prefix("url=")
+        .filter(|url| url.starts_with("https://github.com/"))
 }
 
 /// Who the token belongs to.
@@ -354,6 +382,7 @@ pub fn lookup(slug: &str, token: Option<&str>) -> Result<Repository, String> {
         403 if detail.contains("rate limit") => {
             "GitHub's limit for signed-out requests was reached; sign in to GitHub".to_owned()
         }
+        403 if detail.contains("single sign-on") => detail,
         0 => detail,
         _ => format!("GitHub answered {code}: {detail}"),
     })?;
@@ -400,7 +429,8 @@ pub fn origin_slug(folder: &Path, search: &str) -> Option<String> {
     command
         .args(["config", "--get", "remote.origin.url"])
         .current_dir(folder)
-        .env("PATH", search);
+        .env("PATH", search)
+        .envs(crate::terminal_env::network());
     quick(command, Duration::from_secs(3)).and_then(|url| parse_slug(&url))
 }
 
@@ -476,6 +506,7 @@ pub fn clone(
         .arg(format!("https://github.com/{slug}.git"))
         .arg(destination)
         .env("PATH", search)
+        .envs(crate::terminal_env::network())
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())
@@ -540,13 +571,35 @@ pub fn clone(
 /// Start GitHub's device sign-in: the code the person types at github.com.
 pub fn device_start() -> Result<DeviceCode, String> {
     let id = client_id().ok_or("GitHub sign-in is not configured in this build")?;
-    let value: Value = agent()
+    let answer = agent()
         .post("https://github.com/login/device/code")
         .set("Accept", "application/json")
-        .send_form(&[("client_id", id.as_str()), ("scope", "repo read:user")])
-        .map_err(|error| format!("GitHub did not answer: {error}"))?
-        .into_json()
-        .map_err(|error| error.to_string())?;
+        .send_form(&[("client_id", id.as_str()), ("scope", "repo read:user")]);
+    let value: Value = match answer {
+        // A refusal says why in its body, like an answer.
+        Ok(response) | Err(ureq::Error::Status(_, response)) => {
+            response.into_json().unwrap_or(Value::Null)
+        }
+        Err(error) => return Err(format!("GitHub did not answer: {error}")),
+    };
+    device_code(&value)
+}
+
+fn device_code(value: &Value) -> Result<DeviceCode, String> {
+    match value.get("error").and_then(Value::as_str) {
+        Some("device_flow_disabled") => {
+            return Err(
+                "CodeNib's GitHub app does not allow this sign-in yet: Enable Device Flow \
+                 is off in its settings on github.com"
+                    .to_owned(),
+            )
+        }
+        Some("incorrect_client_credentials" | "Not Found") => {
+            return Err("GitHub does not know this build's client ID".to_owned())
+        }
+        Some(other) => return Err(format!("GitHub refused the sign-in: {other}")),
+        None => {}
+    }
     let field = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     Ok(DeviceCode {
         user_code: field("user_code").ok_or("GitHub returned no code")?,
@@ -602,6 +655,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn says_why_a_browser_sign_in_cannot_start() {
+        let off = serde_json::json!({"error": "device_flow_disabled"});
+        assert!(device_code(&off)
+            .err()
+            .unwrap()
+            .contains("Enable Device Flow"));
+        assert!(device_code(&Value::Null).is_err());
+        let given = serde_json::json!({"user_code": "AB-12", "device_code": "d", "interval": 7});
+        let code = device_code(&given).unwrap_or_else(|why| panic!("{why}"));
+        assert_eq!((code.user_code.as_str(), code.interval), ("AB-12", 7));
+        assert!(client_id().is_some());
+    }
+
+    #[test]
     fn reads_a_repository_from_what_people_paste() {
         for input in [
             "psf/requests",
@@ -643,6 +710,15 @@ mod tests {
         ] {
             assert_eq!(parse_slug(input), None, "{input}");
         }
+    }
+
+    #[test]
+    fn finds_where_an_organization_lets_a_sign_in_through() {
+        let url = "https://github.com/orgs/acme/sso?authorization_request=abc";
+        assert_eq!(sso_url(&format!("required; url={url}")), Some(url));
+        // Some results left out, or an address that is not GitHub's.
+        assert_eq!(sso_url("partial-results; organizations=1,2"), None);
+        assert_eq!(sso_url("required; url=https://example.com/sso"), None);
     }
 
     #[test]

@@ -2,8 +2,8 @@
 // other clones, here and on SSH hosts. The Wiki is built once, on the
 // source; every other checkout shows how it differs from it.
 
-import { BookOpen, Bot, FileText, GitBranch, LoaderCircle, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Bot, ChevronDown, GitBranch, Info, LoaderCircle, Plus, RefreshCw, RotateCw, Server, TerminalSquare, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +22,7 @@ import { backend, message, type CheckoutView, type HostView, type RepoView } fro
 import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
 import { ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore, viewCheckout } from "@/lib/store";
+import { Row } from "./AccountRow";
 import { CheckoutSessions } from "./History";
 import { Picker } from "./Picker";
 import { StatusMark } from "./StatusMark";
@@ -241,7 +242,7 @@ function CheckoutMenu({
   refresh: () => void;
   children: React.ReactNode;
 }) {
-  const { go, refreshRepos, setup, hosts } = useStore();
+  const { go, view, refreshRepos, setup, hosts } = useStore();
   // herdr opens the checkout as a workspace, here or with --remote on its host.
   const herdr = c.alias ? hosts.find((h) => h.alias === c.alias)?.herdr : !!setup?.herdr;
   const run = (work: Promise<unknown>, done?: string) =>
@@ -296,7 +297,8 @@ function CheckoutMenu({
                   .then(() => {
                     toast(`Removed the worktree. The branch ${c.branch ?? ""} stays.`);
                     refresh();
-                    go({ kind: "page", repo: repo.path, page: "" });
+                    // Only what was read from it has to go.
+                    if (viewCheckout(view) === c.key) go({ kind: "page", repo: repo.path, page: "" });
                   })
                   .catch((e) => {
                     const text = message(e);
@@ -323,9 +325,67 @@ function CheckoutMenu({
   );
 }
 
-/** Above a file or a page shown for another checkout or a branch: what it
- *  changed, and whether its files can be read at all. */
-export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
+/** The line under the title bar, over a file or a page shown for another
+ *  checkout or a branch: one sentence, and what can be done about it. */
+function Strip({
+  icon,
+  children,
+  why,
+  actions,
+  more,
+  open: first = false,
+}: {
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  /** The whole story, when pointed at. */
+  why?: string;
+  actions?: React.ReactNode;
+  /** Kept folded under the line. */
+  more?: React.ReactNode;
+  open?: boolean;
+}) {
+  const [open, setOpen] = useState(first);
+  return (
+    <div className="checkout-banner" role="status">
+      <div className="cb-line">
+        {icon}
+        <span className="cb-text" title={why}>
+          {children}
+        </span>
+        <span className="cb-actions">
+          {actions}
+          {more && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-expanded={open}
+              aria-label={open ? "Less" : "More"}
+              title={open ? "Less" : "Its files and sessions"}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronDown className={open ? "is-open" : undefined} />
+            </Button>
+          )}
+        </span>
+      </div>
+      {more && open && <div className="cb-main">{more}</div>}
+    </div>
+  );
+}
+
+/** What a checkout or a branch changed, and whether its files can be read. */
+export function CheckoutBanner({
+  repo,
+  checkout,
+  page,
+  open,
+}: {
+  repo: string;
+  checkout: string;
+  page: string;
+  /** Asked for by name, it opens with its files and sessions. */
+  open?: boolean;
+}) {
   const { setNewWorktree } = useStore();
   const branch = branchOf(checkout);
   const { unread } = useShown(repo, checkout);
@@ -333,77 +393,93 @@ export function CheckoutBanner({ repo, checkout, page }: { repo: string; checkou
     // "origin/x" becomes a local branch x that starts from it.
     const remote = /^(origin|upstream)\/(.+)$/.exec(branch);
     return (
-      <div className="checkout-banner" role="status">
-        <span>
-          Reading <strong>{branch}</strong> from git. Nothing is checked out, so its files are read-only.
-        </span>
-        <span className="cb-actions">
+      <Strip
+        icon={<GitBranch />}
+        why="It is read from git. Nothing is checked out, so its files are read-only."
+        actions={
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setNewWorktree({ repo, branch: remote?.[2] ?? branch, base: remote ? branch : undefined })}
           >
-            <Plus />
             Make a worktree
           </Button>
-        </span>
-      </div>
+        }
+      >
+        <strong>{branch}</strong> is read-only
+      </Strip>
     );
   }
-  return (
-    <>
-      {unread && (
-        <div className="checkout-banner is-warn" role="status">
-          <span>
-            This is a separate clone, whose files CodeNib cannot read from here. The files below are the Wiki's own; to
-            read this clone's, right-click it and choose Build the Wiki here.
-          </span>
-        </div>
-      )}
-      <ChangesBanner repo={repo} checkout={checkout} page={page} />
-    </>
-  );
+  return <ChangesBanner key={checkout} repo={repo} checkout={checkout} page={page} open={open} unread={unread} />;
 }
 
-function ChangesBanner({ repo, checkout, page }: { repo: string; checkout: string; page: string }) {
+function ChangesBanner({
+  repo,
+  checkout,
+  page,
+  open,
+  unread,
+}: {
+  repo: string;
+  checkout: string;
+  page: string;
+  open?: boolean;
+  /** A separate clone, whose files are not at hand: the Wiki's are shown. */
+  unread: boolean;
+}) {
   const { checkouts, overlays, loadOverlay, go } = useStore();
   const c = checkouts[repo]?.find((x) => x.key === checkout);
   const state = overlays[checkout];
   const [fetching, setFetching] = useState(false);
   const label = c ? (c.task ? "This task's worktree" : checkoutLabel(c)) : checkout;
   const where = c?.alias ? ` on ${c.alias}` : "";
-  const goPage = (id: string) =>
-    go({ kind: "page", repo, page: id, checkout });
-  const actions = (
-    <span className="cb-actions">
-      <Button variant="ghost" size="sm" onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}>
-        <TerminalSquare />
-        Terminal
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => void loadOverlay(repo, checkout)} aria-label="Check again">
-        <RefreshCw />
-      </Button>
-    </span>
+  const mine = unread ? "Showing the Wiki's files, not this clone's" : "";
+  const own = unread
+    ? "CodeNib cannot read this separate clone's files from here. To read them, right-click the clone and choose Build the Wiki here."
+    : "";
+  const terminal = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Open in Terminal"
+      title="Open in Terminal"
+      onClick={() => void backend.openTerminal(checkout).catch((e) => toast.error(message(e)))}
+    >
+      <TerminalSquare />
+    </Button>
+  );
+  const again = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Check again"
+      title="Check again"
+      onClick={() => void loadOverlay(repo, checkout)}
+    >
+      <RefreshCw />
+    </Button>
   );
   if (!state || state.status === "loading")
     return (
-      <div className="checkout-banner" role="status">
-        <LoaderCircle className="status-spin" />
-        <span>
-          Reading what <strong>{label}</strong>
-          {where} changed…
-        </span>
-      </div>
+      <Strip icon={unread ? <Info /> : <LoaderCircle className="status-spin" />} why={own || undefined}>
+        {mine || (
+          <>
+            Reading what <strong>{label}</strong>
+            {where} changed…
+          </>
+        )}
+      </Strip>
     );
   if (state.status === "need_fetch")
     return (
-      <div className="checkout-banner is-warn" role="status">
-        <span>
-          The Wiki was built from <code>{state.base.slice(0, 8)}</code>, which <strong>{label}</strong>
-          {where} has not fetched yet.
-        </span>
-        <span className="cb-actions">
+      <Strip
+        icon={<Info />}
+        why={[own, `${label}${where} has not fetched ${state.base.slice(0, 8)}, the commit the Wiki was built from.`]
+          .filter(Boolean)
+          .join(" ")}
+        actions={
           <Button
+            variant="ghost"
             size="sm"
             disabled={fetching}
             onClick={() => {
@@ -417,88 +493,84 @@ function ChangesBanner({ repo, checkout, page }: { repo: string; checkout: strin
           >
             {fetching ? "Fetching…" : "Fetch"}
           </Button>
-        </span>
-      </div>
+        }
+      >
+        {mine || (
+          <>
+            <strong>{label}</strong>
+            {where} is behind the Wiki
+          </>
+        )}
+      </Strip>
     );
   if (state.status === "error")
     return (
-      <div className="checkout-banner is-warn" role="status">
-        <span>
-          Could not compare <strong>{label}</strong> with the Wiki: {state.error}
-        </span>
-        {actions}
-      </div>
+      <Strip icon={<Info />} why={[own, state.error].filter(Boolean).join(" ")} actions={again}>
+        Could not compare <strong>{label}</strong> with the Wiki: {state.error}
+      </Strip>
     );
   const { overlay, files, truncated } = state;
   const docs = overlay.pages.filter((p) => isDocPage(p.id));
-  const here = docs.some((p) => p.id === page);
-  if (files === 0)
-    return (
-      <div className="checkout-banner" role="status">
-        <div className="cb-main">
-          <span>
-            <strong>{label}</strong>
-            {where} has no changes against the Wiki.
-          </span>
-          <CheckoutSessions repo={repo} checkout={checkout} files={[]} />
-        </div>
-        {actions}
-      </div>
-    );
   return (
-    <div className="checkout-banner" role="status">
-      <div className="cb-main">
-        <span>
+    <Strip
+      icon={unread ? <Info /> : <GitBranch />}
+      why={[own, truncated ? "The change is too large to place line by line; it is matched by file." : ""]
+        .filter(Boolean)
+        .join(" ") || undefined}
+      open={open}
+      actions={
+        <>
+          {terminal}
+          {again}
+        </>
+      }
+      more={
+        files > 0 || !unread ? (
+          <>
+            {overlay.files.length > 0 && (
+              <ul className="cb-files">
+                {overlay.files.slice(0, 40).map((f) => (
+                  <li key={f} className="mono">
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
+          </>
+        ) : undefined
+      }
+    >
+      {mine ? (
+        `${mine} · `
+      ) : (
+        <>
           <strong>{label}</strong>
-          {where} changed {files} {files === 1 ? "file" : "files"}
-          {docs.length > 0 ? (
-            <>
-              {" "}
-              that {docs.length === 1 ? "one document describes" : `${docs.length} documents describe`}
-              {here ? ", this one included" : ""}:
-            </>
-          ) : (
-            "."
-          )}
-          {truncated && " (too large to place line by line; matched by file)"}
-        </span>
-        {docs.length > 0 && (
-          <span className="cb-pages">
-            {docs.slice(0, 8).map((p) => (
+          {where} ·{" "}
+        </>
+      )}
+      {files === 0 ? "no changes" : `${files} ${files === 1 ? "file" : "files"} changed`}
+      {docs.length > 0 && (
+        <span className="cb-pages">
+          {" · in "}
+          {docs.slice(0, 4).map((p, i) => (
+            <Fragment key={p.id}>
+              {i > 0 && ", "}
               <button
-                key={p.id}
                 type="button"
                 className="cb-chip"
-                data-doc="yes"
                 data-here={p.id === page ? "yes" : undefined}
-                onClick={() => goPage(p.id)}
+                onClick={() => go({ kind: "page", repo, page: p.id, checkout })}
                 title={`Links to ${p.files.join(", ")}`}
               >
-                <FileText />
                 {p.title}
               </button>
-            ))}
-            {docs.length > 8 && <span className="cb-more">+{docs.length - 8}</span>}
-          </span>
-        )}
-        {overlay.files.length > 0 && (
-          <details className="cb-unplaced">
-            <summary>
-              {overlay.files.length === 1 ? "The changed file" : `The ${overlay.files.length} changed files`}
-            </summary>
-            <ul>
-              {overlay.files.slice(0, 40).map((f) => (
-                <li key={f} className="mono">
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <CheckoutSessions repo={repo} checkout={checkout} files={overlay.files} />
-      </div>
-      {actions}
-    </div>
+            </Fragment>
+          ))}
+          {docs.length > 4 && ` and ${docs.length - 4} more`}
+        </span>
+      )}
+    </Strip>
   );
 }
 
@@ -551,7 +623,7 @@ export function NewWorktreeDialog() {
         <DialogHeader>
           <DialogTitle>New worktree</DialogTitle>
           <DialogDescription>
-            A second checkout of {repo?.name ?? "the repository"} on its own branch, in ~/CodeNib/worktrees
+            A second checkout of {repo?.name ?? "the project"} on its own branch, in ~/CodeNib/worktrees
             {where?.alias ? ` on ${where.alias}` : ""}. The Wiki shows what it changes.
           </DialogDescription>
         </DialogHeader>
@@ -611,10 +683,10 @@ export function NewWorktreeDialog() {
 }
 
 function hostState(h: HostView): { text: string; ok: boolean | null } {
-  if (!h.probed) return { text: h.added ? "Not checked yet" : "In ~/.ssh/config", ok: null };
+  if (!h.probed) return { text: h.added ? "Not checked yet" : "Not added", ok: null };
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
   if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
-  if (h.outdated) return { text: `${h.version} · older than this app, update it`, ok: false };
+  if (h.outdated) return { text: `${h.version} · needs an update`, ok: false };
   const name = (id: string) => (id === "codex" ? "Codex" : "Claude Code");
   const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => name(a.id));
   const stale = h.agents.filter((a) => a.problem).map((a) => `${name(a.id)} needs an update`);
@@ -651,19 +723,13 @@ export function HostsSection() {
     setChecking(null);
   };
   return (
-    <section className="acct-row hosts-section" aria-label="Hosts">
-      <div className="acct-head">
-        <span className="acct-icon">
-          <Server />
-        </span>
-        <div className="acct-title">
-          <strong>Hosts</strong>
-          <span className="acct-state" data-ok="unknown">
-            Machines you reach with ssh, from ~/.ssh/config. CodeNib never asks for a password.
-          </span>
-        </div>
-      </div>
-      <div className="acct-body">
+    <Row
+      icon={<Server />}
+      name="Hosts"
+      className="hosts-section"
+      state="Machines in ~/.ssh/config. CodeNib never asks for a password."
+      ok={null}
+    >
         {hosts.length === 0 && <p className="add-sub">No hosts in ~/.ssh/config.</p>}
         <ul className="host-list">
           {shownHosts.map((h) => {
@@ -671,9 +737,9 @@ export function HostsSection() {
             return (
               <li key={h.alias} className="host-row" data-added={h.added ? "yes" : "no"}>
                 <span className="sb-dot" data-ok={state.ok === null ? undefined : state.ok ? "yes" : "no"} />
-                <span className="host-name mono">{h.alias}</span>
-                <span className="host-state" title={state.text}>
-                  {state.text}
+                <span className="host-what">
+                  <span className="host-name">{h.alias}</span>
+                  <span className="host-state">{state.text}</span>
                 </span>
                 <span className="host-actions">
                   {!h.added && (
@@ -691,18 +757,13 @@ export function HostsSection() {
                       Add
                     </Button>
                   )}
-                  {h.added && (
-                    <Button size="sm" variant="ghost" disabled={checking === h.alias} onClick={() => void check(h.alias)}>
-                      {checking === h.alias ? "Checking…" : "Check"}
-                    </Button>
-                  )}
                   {h.added && h.probed && h.reachable && (!h.version || h.outdated) && (
                     <Button
                       size="sm"
                       disabled={checking === h.alias}
                       title={
                         h.outdated
-                          ? `Install this app's CodeNib on ${h.alias} and start its repositories there again`
+                          ? `Install this app's CodeNib on ${h.alias} and start its projects there again`
                           : `Install this app's CodeNib on ${h.alias}`
                       }
                       onClick={() => {
@@ -726,8 +787,22 @@ export function HostsSection() {
                   )}
                   {h.added && (
                     <Button
-                      size="sm"
+                      size="icon-sm"
                       variant="ghost"
+                      title={`Check ${h.alias} again`}
+                      aria-label={`Check ${h.alias} again`}
+                      disabled={checking === h.alias}
+                      onClick={() => void check(h.alias)}
+                    >
+                      <RotateCw className={checking === h.alias ? "status-spin" : undefined} />
+                    </Button>
+                  )}
+                  {h.added && (
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      title={`Remove ${h.alias}`}
+                      aria-label={`Remove ${h.alias}`}
                       onClick={() =>
                         void backend
                           .removeHost(h.alias)
@@ -735,7 +810,7 @@ export function HostsSection() {
                           .catch((e) => toast.error(message(e)))
                       }
                     >
-                      Remove
+                      <X />
                     </Button>
                   )}
                 </span>
@@ -774,8 +849,7 @@ export function HostsSection() {
             Show fewer
           </Button>
         )}
-      </div>
-    </section>
+    </Row>
   );
 }
 
@@ -903,7 +977,7 @@ export function HostSide({
         <Input
           id="host-path"
           className="mono"
-          placeholder={host ? "Type a path, or pick from the list" : "/home/me/code/repository"}
+          placeholder={host ? "Type a path, or pick from the list" : "/home/me/code/project"}
           value={path}
           autoComplete="off"
           spellCheck={false}

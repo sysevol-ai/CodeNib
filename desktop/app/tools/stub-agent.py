@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+"""Stands in for ``claude`` in the window check, so a task runs for real.
+
+The service starts it as it starts Claude Code (``CODENIB_CLAUDE_EXECUTABLE``)
+and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
+follow-ups are the product's own; only the thinking is canned. A message sent
+while it works is printed back at its next step, and named in its answer. A request that
+says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
+"""
+
+import json
+import os
+import re
+import sys
+import threading
+import time
+import uuid
+from pathlib import Path
+
+PAUSE = float(os.environ.get("STUB_AGENT_PAUSE", "0.3"))
+
+EXPLAINED = (
+    "`checkout()` in `shop/checkout.py:6` adds up `price_of()` for each item, then "
+    "passes the total and the code to `discount()` in `shop/pricing.py:11`.\n\n"
+    "- `HALF` halves the total.\n- Any other code leaves it as it is.\n\n"
+    '```python\nif code == "HALF":\n    return total / 2\n```\n\n'
+    "See [the prices](shop/pricing.py#L3)."
+)
+
+
+# A crew's plan for the shop: checkout uses what the first part changes, and
+# receipts touch neither.
+PLAN = {
+    "summary": "Teach discounts TENOFF, show the saving at checkout, print receipts.",
+    "parts": [
+        {
+            "title": "Show the saving at checkout",
+            "task": "Crew part: checkout. Return the total and what the code saved.",
+            "files": ["shop/checkout.py"],
+            "symbols": ["shop/checkout.py:checkout"],
+            "after": [],
+        },
+        {
+            "title": "Add the TENOFF code",
+            "task": "Crew part: codes. discount() takes ten percent off for TENOFF.",
+            "files": ["shop/pricing.py"],
+            "symbols": ["shop/pricing.py:discount"],
+            "after": [],
+        },
+        {
+            "title": "Print a receipt",
+            "task": "Crew part: receipt. Add receipt(items) in shop/receipt.py.",
+            "files": ["shop/receipt.py"],
+            "symbols": [],
+            "after": [],
+        },
+    ],
+}
+#: What it has to offer, as Claude Code answers ``initialize``.
+OFFERS = {
+    "commands": [
+        {
+            "name": "goal",
+            "description": "Set a goal and keep working until the condition is met",
+            "argumentHint": "[<condition> | clear]",
+        },
+        {
+            "name": "compact",
+            "description": "Free up context by summarizing the conversation so far",
+            "argumentHint": "<instructions>",
+        },
+        {
+            "name": "code-review",
+            "description": "Review the current diff for correctness bugs, at the "
+            "effort level given first: few findings of high confidence at low, "
+            "broader coverage at high.",
+            "argumentHint": "[low|medium|high]",
+            "aliases": ["review"],
+        },
+        {
+            "name": "release-notes",
+            "description": "Write the notes of a release (project)",
+            "argumentHint": "<version>",
+            "source": "project",
+        },
+    ],
+    "models": [
+        {
+            "value": value,
+            "displayName": name,
+            "description": says,
+            "supportedEffortLevels": efforts,
+            "overflow": older,
+        }
+        for value, name, says, efforts, older in (
+            ("default", "Default (recommended)", "Opus, for complex work", ["high"], 0),
+            ("sonnet", "Sonnet", "For everyday tasks", ["low", "high"], 0),
+            ("haiku", "Haiku", "Fastest, for quick answers", [], 0),
+            ("claude-old-1", "Old 1", "", [], 1),
+        )
+    ],
+}
+#: What each part of it changes: file, old text ("" for a new file), new text.
+PARTS = {
+    "codes": (
+        "shop/pricing.py",
+        "    return total\n",
+        '    if code == "TENOFF":\n        return total * 0.9\n    return total\n',
+    ),
+    "checkout": (
+        "shop/checkout.py",
+        "    return round(total, 2)\n",
+        "    saved = full - total\n    return round(total, 2), round(saved, 2)\n",
+    ),
+    "receipt": (
+        "shop/receipt.py",
+        "",
+        '"""Receipts."""\n\n\ndef receipt(items):\n    return "\\n".join(items)\n',
+    ),
+}
+
+
+def pursue(session, condition, emit):
+    """Set or clear a goal, in the records Claude Code keeps of one."""
+
+    home = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "stub"
+    home.mkdir(parents=True, exist_ok=True)
+    if condition == "clear":
+        emit({"type": "active_goal", "value": None})
+        return
+    emit({"type": "active_goal", "value": {"condition": condition}})
+    status = {"type": "goal_status", "met": False, "condition": condition}
+    said = "One test still fails: the total after TENOFF is not rounded."
+    with (home / f"{session}.jsonl").open("a") as log:
+        for each in ({"sentinel": True}, {"reason": said}):
+            record = {"type": "attachment", "attachment": {**status, **each}}
+            log.write(json.dumps(record) + "\n")
+
+
+def hand_out(emit, pause, pricing, allowed):
+    """Two subagents at work side by side; one starts a third."""
+
+    run = uuid.uuid4().hex[:6]  # no two runs share a call's id
+
+    def own(ident):
+        return f"{ident}-{run}" if ident else None
+
+    def call(ident, name, within=None, **data):
+        block = {"type": "tool_use", "id": own(ident), "name": name, "input": data}
+        message = {"content": [block]}
+        emit(
+            {"type": "assistant", "message": message, "parent_tool_use_id": own(within)}
+        )
+        time.sleep(pause)
+
+    def came(ident, content, within=None, **result):
+        block = {"type": "tool_result", "tool_use_id": own(ident), "content": content}
+        record = {"type": "user", "message": {"content": [block]}, **result}
+        emit({**record, "parent_tool_use_id": own(within)})
+        time.sleep(pause)
+
+    def says(words, within):
+        message = {"content": [{"type": "text", "text": words}]}
+        emit(
+            {"type": "assistant", "message": message, "parent_tool_use_id": own(within)}
+        )
+        time.sleep(pause)
+
+    asked = "Read every place a price is worked out.\nSay which of them round."
+    call("sub-1", "Agent", description="Find where prices round", prompt=asked)
+    call("sub-2", "Agent", description="Check the notes on discounts", prompt="Look.")
+    says("I'll start with the prices.", "sub-1")
+    call("r-1", "Read", "sub-1", file_path=str(pricing))
+    call("r-2", "Read", "sub-2", file_path=str(Path("docs/pricing.md").resolve()))
+    call("b-1", "Bash", "sub-1", command="grep -rn 'round(' shop")
+    if allowed is not None:
+        # In a mode that asks, both wait for the person at once.
+        call("b-3", "Bash", "sub-2", command="touch notes.txt")
+        for step, command in (
+            ("b-1", "grep -rn 'round(' shop"),
+            ("b-3", "touch notes.txt"),
+        ):
+            request = {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": {"command": command},
+                "permission_suggestions": [],
+                "tool_use_id": own(step),
+            }
+            record = {"type": "control_request", "request_id": own(f"ask-{step}")}
+            emit({**record, "request": request})
+        while len(allowed) < 2:
+            time.sleep(0.05)
+        came("b-3", "done" if allowed[1] else "The person said no.", "sub-2")
+    came("b-1", "shop/pricing.py: no match", "sub-1")
+    call("sub-3", "Agent", "sub-1", description="Read the tests", prompt="Read them.")
+    call("b-2", "Bash", "sub-3", command="ls test")
+    came("b-2", "test_pricing.py", "sub-3")
+    came("sub-3", "The tests never round.", "sub-1")
+    time.sleep(pause * 4)
+    says("Nothing rounds: `price_of` returns whole numbers.", "sub-1")
+    told = [
+        {"type": "text", "text": "Nothing rounds: `price_of` returns whole numbers."}
+    ]
+    came("sub-1", told, tool_use_result={"status": "completed", "content": told})
+    came("sub-2", "The notes agree with the code.")
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if argv[:2] == ["auth", "status"]:
+        print(json.dumps({"loggedIn": True, "subscriptionType": "max"}))
+        return 0
+    if "-p" not in argv:
+        print("2.0.0 (stub)")
+        return 0
+    inbox = []
+    allowed = []
+    pictures = []
+    if "--input-format" in argv:
+        # A turn that listens: one record a line, until the service hangs up.
+        first = json.loads(sys.stdin.readline())
+        if first["type"] == "control_request":
+            said = {"request_id": first["request_id"], "response": OFFERS}
+            print(json.dumps({"type": "control_response", "response": said}))
+            return 0
+        prompt = first["message"]["content"][0]["text"]
+        pictures = [
+            b["source"] for b in first["message"]["content"] if b["type"] == "image"
+        ]
+
+        def listen():
+            for line in sys.stdin:
+                record = json.loads(line)
+                if record.get("type") == "control_response":
+                    said = record["response"]["response"]
+                    allowed.append(said["behavior"] == "allow")
+                    continue
+                if record.get("type") == "control_request" and (
+                    "message_uuid" not in record["request"]
+                ):
+                    continue
+                if record.get("type") != "control_request":
+                    inbox.append(record)
+                    continue
+                ident = record["request"]["message_uuid"]
+                here = [r for r in inbox if r.get("uuid") == ident]
+                for r in here:
+                    inbox.remove(r)
+                said = {"cancelled": bool(here)}
+                answer = {"request_id": record["request_id"], "response": said}
+                emit({"type": "control_response", "response": answer})
+
+        threading.Thread(target=listen, daemon=True).start()
+    else:
+        prompt = sys.stdin.read()
+    parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
+    prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
+    heard = []
+    # Asked to take its time, a turn is still running when it is interrupted.
+    pause = PAUSE * (8 if "slowly" in prompt else 1)
+    session = "stub"
+    for flag in ("--resume", "--session-id"):
+        if flag in argv:
+            session = argv[argv.index(flag) + 1]
+
+    def emit(record):
+        print(
+            json.dumps({"uuid": str(uuid.uuid4()), **record, "session_id": session}),
+            flush=True,
+        )
+
+    def hear():
+        while inbox:
+            record = inbox.pop(0)
+            heard.append(record["message"]["content"][0]["text"])
+            emit({**record, "isReplay": True})
+
+    def say(*blocks):
+        time.sleep(pause)
+        hear()
+        usage = {"input_tokens": 2, "cache_read_input_tokens": 48_000}
+        message = {"content": list(blocks), "usage": usage}
+        emit({"type": "assistant", "message": message})
+
+    def write(words):
+        """Say it a few words at a time, as the model writes."""
+        if "--include-partial-messages" in argv:
+            start = {"type": "content_block_start"}
+            emit({"type": "stream_event", "event": start})
+            for piece in re.findall(r"\S+\s*\S*\s*", words):
+                delta = {"type": "text_delta", "text": piece}
+                event = {"type": "content_block_delta", "delta": delta}
+                emit({"type": "stream_event", "event": event})
+                time.sleep(pause / 30)
+        say(text(words))
+
+    def came(ident, content, result, failed=False):
+        """A call's result, as Claude Code records it."""
+        time.sleep(pause)
+        block = {"type": "tool_result", "tool_use_id": ident, "content": content}
+        message = {"content": [{**block, "is_error": failed}]}
+        emit({"type": "user", "message": message, "tool_use_result": result})
+
+    def text(words):
+        return {"type": "text", "text": words}
+
+    def tool(name, **data):
+        return {"type": "tool_use", "id": name, "name": name, "input": data}
+
+    pricing = Path("shop/pricing.py").resolve()
+    emit({"type": "autocompact_state", "value": {"effective_window": 200_000}})
+    emit(
+        {
+            "type": "system",
+            "subtype": "init",
+            "cwd": os.getcwd(),
+            "model": "claude-stub-1",
+            "mcp_servers": [{"name": "issues", "status": "connected"}],
+            "skills": ["review", "release-notes"],
+        }
+    )
+    spent = {
+        "usage": {"input_tokens": 8200, "output_tokens": 640},
+        "total_cost_usd": 0.03,
+        "num_turns": 4,
+    }
+    if "--json-schema" in argv and '"parts"' in argv[argv.index("--json-schema") + 1]:
+        say(
+            text("I'll read what a sale touches."), tool("Read", file_path=str(pricing))
+        )
+        say(tool("Grep", pattern="discount"))
+        done = {"type": "result", "subtype": "success", "result": "", **spent}
+        emit({**done, "structured_output": PLAN})
+        return 0
+    part = re.search(r"Crew part: (\w+)", prompt)
+    if part:
+        name, old, new = PARTS[part.group(1)]
+        path = Path(name).resolve()
+        say(text(f"My part is `{name}`."), tool("Read", file_path=str(path)))
+        for near in ("shop/pricing.py", "shop/checkout.py"):
+            say(tool("Read", file_path=str(Path(near).resolve())))
+        say(tool("Grep", pattern="discount"))
+        time.sleep(pause)
+        if part.group(1) == "checkout":
+            body = path.read_text().replace(
+                "    if code:\n", "    full = total\n    if code:\n"
+            )
+            path.write_text(body)
+        path.write_text(path.read_text().replace(old, new) if old else new)
+        say(tool("Edit", file_path=str(path)))
+        lines = [f"+{line}" for line in new.splitlines()]
+        hunk = {"oldStart": 1, "oldLines": 0, "newStart": 1, "newLines": len(lines)}
+        came("Edit", "updated", {"structuredPatch": [{**hunk, "lines": lines}]})
+        for command, output in (
+            ("git diff --stat", f" {name} | {len(lines)} +"),
+            ("python -m pytest -q", "4 passed in 0.02s"),
+        ):
+            say(tool("Bash", command=command))
+            came("Bash", output, {"stdout": output, "stderr": ""})
+        answer = f"Done in `{name}`, and nothing outside it."
+        if heard:
+            answer += "\n\nAlso heard: " + "; ".join(heard)
+        say(text(answer))
+        ids = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+        results = [{"annotation": i, "answer": answer} for i in ids]
+        done = {"type": "result", "subtype": "success", "result": answer, **spent}
+        emit({**done, "structured_output": {"results": results}})
+        return 0
+    say(
+        text("I'll look at how `shop/pricing.py` handles codes today."),
+        tool("Read", file_path=str(pricing)),
+        tool("Read", file_path=str(Path("shop/checkout.py").resolve())),
+        tool("Grep", pattern="discount"),
+    )
+    if pictures:
+        # Sent along with the words; it looks at one again, as it reads a file.
+        say(tool("Read", file_path=str(Path("docs/till.png").resolve())))
+        came("Read", [{"type": "image", "source": pictures[0]}], {"type": "image"})
+    if "subagents" in prompt:
+        asks = allowed if "--permission-prompt-tool" in argv else None
+        hand_out(emit, pause, pricing, asks)
+    if parent and "ask your parent" in prompt:
+        Path(".codenib/send").mkdir(parents=True, exist_ok=True)
+        Path(f".codenib/send/{parent.group(1)}.md").write_text(
+            "Which codes does `discount` take *now*?"
+        )
+    goal = re.search(r"\A/goal (.+)", prompt)
+    if goal:
+        pursue(session, goal.group(1), emit)
+    code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
+    if "dropped" in prompt:
+        # The connection to the model drops, and Claude Code tries again.
+        for attempt in (1, 2):
+            time.sleep(pause)
+            emit(
+                {
+                    "type": "system",
+                    "subtype": "api_retry",
+                    "attempt": attempt,
+                    "max_retries": 10,
+                    "error_status": None,
+                }
+            )
+        time.sleep(pause * 2)
+    if code and os.environ.get("CODENIB_TASK_EDIT") == "1":
+        name = code.group(1).upper()
+        body = pricing.read_text()
+        rule = '    if code == "NAME":\n        return total * 0.9\n'.replace(
+            "NAME", name
+        )
+        if "--permission-prompt-tool" in argv:
+            # A mode that asks: it waits for the person.
+            edit = {"file_path": str(pricing), "old_string": "    return total"}
+            request = {
+                "subtype": "can_use_tool",
+                "tool_name": "Edit",
+                "input": {**edit, "new_string": f"{rule}    return total"},
+                "permission_suggestions": [],
+            }
+            emit({"type": "control_request", "request_id": "ask", "request": request})
+            while not allowed:
+                time.sleep(0.05)
+        if rule not in body:
+            pricing.write_text(
+                body.replace("    return total\n", f"{rule}    return total\n")
+            )
+        say(
+            tool("Edit", file_path=str(pricing)),
+            tool("Bash", command="python -m pytest -q | tail -n 5"),
+        )
+        lines = [f"+{line}" for line in rule.splitlines()]
+        hunk = {"oldStart": 15, "oldLines": 1, "newStart": 15, "newLines": 3}
+        patch = [{**hunk, "lines": [*lines, "     return total"]}]
+        came("Edit", "updated", {"structuredPatch": patch})
+        came("Bash", "Exit code 1\nE   assert 90 == 100\n1 failed, 3 passed", "", True)
+        answer = (
+            f"Added `{name}` beside `HALF` in `shop/pricing.py:17`: it takes ten percent "
+            "off. `HALF` is unchanged, and `shop/checkout.py` needs no edit because it "
+            "passes any code through."
+        )
+    elif pictures:
+        answer = f"I see {len(pictures)} picture, and it matches the till."
+    else:
+        answer = EXPLAINED
+    time.sleep(pause)
+    hear()
+    if heard:
+        answer += "\n\nAlso heard: " + "; ".join(heard)
+        if answer.startswith("Added") and "?" in heard[-1]:
+            answer += "\n\n" + EXPLAINED
+    write(answer)
+    asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+    emit(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "result": answer,
+            "structured_output": {
+                "results": [
+                    {"annotation": i, "answer": answer, "files": []} for i in asked
+                ]
+            },
+        }
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

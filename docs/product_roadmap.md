@@ -65,7 +65,7 @@ documentation.
 
 ### Installation and startup
 
-- The release wheel installs in a fresh Python 3.10+ environment.
+- The release wheel installs in a fresh Python 3.11+ environment.
 - The normal serving path does not require a source checkout.
 - The target repository remains clean after indexing and serving.
 - The first page reports build progress and actionable failures.

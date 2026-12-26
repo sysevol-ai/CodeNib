@@ -1,8 +1,13 @@
-import { Maximize2, Minimize2, PanelLeft, PanelRight } from "lucide-react";
+import { ChevronDown, Globe, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
-import { closeAgent, showAgent, useAgent } from "@/lib/agent";
-import { toggleFocus, toggleSidebar, useSidebarShown } from "@/lib/panes";
+import { showAgent, useAgent } from "@/lib/agent";
+import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
+import { changedPaths } from "@/lib/model";
 import { useStore } from "@/lib/store";
+import { toChanges } from "@/lib/taskFiles";
+import { placeOf, WEB } from "@/lib/openFiles";
+import { useWebAddress } from "@/lib/webPage";
+import { checkoutOf } from "@/lib/places";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./IconButton";
 
@@ -37,6 +42,22 @@ export function Crumbs({ parts, onPick }: { parts: string[]; onPick?: (index: nu
 
 export type Mode = "page" | "files";
 
+/** Shows or hides the sidebar; it sits at the start of whatever comes first. */
+export function SidebarToggle() {
+  const sidebar = useSidebarShown();
+  return (
+    <IconButton
+      label={sidebar ? "Hide the sidebar" : "Show the sidebar"}
+      keys={"⌘\\"}
+      className="pane-toggle"
+      on={sidebar}
+      onClick={toggleSidebar}
+    >
+      <PanelLeft />
+    </IconButton>
+  );
+}
+
 export function Toolbar({
   parts,
   onCrumb,
@@ -55,53 +76,102 @@ export function Toolbar({
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
 }) {
-  const { view } = useStore();
-  const { open } = useAgent();
+  const { view, go, data } = useStore();
+  const { open, talks } = useAgent();
   const sidebar = useSidebarShown();
-  // A task is itself a conversation with the agent.
-  const agent = "repo" in view && view.kind !== "task";
-  const focused = !sidebar && (!agent || !open);
+  // A task's own screen, and the one that starts a task, are the conversation.
+  const agent = "repo" in view && view.kind !== "task" && view.kind !== "start";
+  // What is shown was opened beside this task: closing it goes back to it.
+  const repo = "repo" in view ? view.repo : "";
+  // The review has no task beside it.
+  const pane = agent && open && view.kind !== "review";
+  const beside = agent && open ? talks[repo] : undefined;
+  // A file the task changed can be seen as its changes instead.
+  const changed =
+    beside && view.kind === "files" && changedPaths(data[repo]?.notes?.tasks?.find((t) => t.id === beside)).includes(view.file ?? "");
+  const hasContext = ["start", "page", "files", "task", "review"].includes(view.kind);
+  const context = useContextShown();
+  // A task's page is served from its own worktree.
+  const its = view.kind === "task" ? data[repo]?.notes?.tasks?.find((t) => t.id === view.task)?.worktree : undefined;
+  const webFrom = its ? checkoutOf(repo, its) : undefined;
+  // Its page is a tool of the title bar only once one is open; ⌘K opens it.
+  const web = useWebAddress(placeOf(repo, webFrom));
+  const focused = !sidebar && (!agent || !open) && !(hasContext && context);
   return (
-    <header className="toolbar" data-tauri-drag-region>
-      <IconButton
-        label={sidebar ? "Hide the sidebar" : "Show the sidebar"}
-        keys={"⌘\\"}
-        className="pane-toggle"
-        on={sidebar}
-        onClick={toggleSidebar}
-      >
-        <PanelLeft />
-      </IconButton>
+    <header className="toolbar" data-tauri-drag-region="deep">
+      {/* With the task beside this, its head comes first and holds both. */}
+      {!pane && <SidebarToggle />}
+      {agent && !open && view.kind !== "review" && (
+        <IconButton label="Show the task beside this" keys={"⌥⌘\\"} className="pane-toggle" onClick={showAgent}>
+          <MessageSquare />
+        </IconButton>
+      )}
       <div className="toolbar-path">
         {path ? (
           <button type="button" className="crumb-pick path-whole" title={path} onClick={onPath}>
-            <span>{path}</span>
+            {/* Beside a conversation there is room for its name. */}
+            <span>{beside ? path.split("/").pop() : path}</span>
             <span ref={trail} className="crumb-trail" />
+            <ChevronDown className="crumb-more" aria-hidden="true" />
           </button>
         ) : (
           <Crumbs parts={parts} onPick={onCrumb} />
         )}
       </div>
       <div className="toolbar-tools">
+        {changed && beside && view.kind === "files" && (
+          <div className="seg tv-file-mode" role="radiogroup" aria-label="Show">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={false}
+              className="seg-option"
+              onClick={() => {
+                toChanges(beside, view.file!);
+                go({ kind: "task", repo, task: beside });
+              }}
+              title="What the change did to this file"
+            >
+              Changes
+            </button>
+            <button type="button" role="radio" aria-checked className="seg-option is-on" title="The whole file, to read and edit">
+              File
+            </button>
+          </div>
+        )}
         {tools && <span ref={tools} className="toolbar-own" />}
         <IconButton
-          label={focused ? "Leave focus mode" : "Focus mode: hide both panes"}
+          label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}
           keys={"⇧⌘\\"}
-          className="pane-toggle"
+          className="pane-toggle is-focus"
           on={focused}
           onClick={toggleFocus}
         >
           {focused ? <Minimize2 /> : <Maximize2 />}
         </IconButton>
-        {agent && (
+        {web && view.kind === "task" && (
           <IconButton
-            label={open ? "Hide the tasks" : "Show the tasks"}
-            keys={"⌥⌘\\"}
+            label="The project's web page"
             className="pane-toggle"
-            on={open}
-            onClick={() => (open ? closeAgent() : showAgent())}
+            onClick={() => go({ kind: "files", repo, page: "", file: WEB, checkout: webFrom })}
+          >
+            <Globe />
+          </IconButton>
+        )}
+        {hasContext && (
+          <IconButton
+            label={context ? "Hide the docs and files" : "Show the docs and files"}
+            keys={"⌥⌘B"}
+            className="pane-toggle"
+            on={context}
+            onClick={toggleContext}
           >
             <PanelRight />
+          </IconButton>
+        )}
+        {beside && (
+          <IconButton label="Close this, back to the task" onClick={() => go({ kind: "task", repo, task: beside })}>
+            <X />
           </IconButton>
         )}
       </div>

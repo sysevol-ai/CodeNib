@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import os
+import socket
+import time
+import urllib.request
 from pathlib import Path
 
 import pytest
 
+from codenib._module_command import module_command
 from codenib.web import launcher
 from codenib.web.local import LocalWiki
 
@@ -59,3 +65,86 @@ def test_the_frontend_starts_while_the_api_loads(
 
     assert steps == ["start api", "start frontend", "wait api", "wait frontend"]
     assert launcher.POLL_SECONDS <= 0.1
+
+
+def _standby(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str):
+    """``start_standby`` with a stand-in for the module it runs."""
+
+    package = tmp_path / "stand_in.py"
+    package.write_text(body)
+    real = launcher.subprocess.Popen
+
+    def popen(argv: list[str], **kwargs: object):
+        assert argv == module_command("codenib.web.standby")
+        return real([argv[0], str(package)], **kwargs)
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", popen)
+    return launcher.start_standby()
+
+
+def test_a_standby_is_told_what_to_serve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = tmp_path / "told.json"
+    body = f"import sys\nopen({str(told)!r}, 'w').write(sys.stdin.readline())\n"
+    process = _standby(tmp_path, monkeypatch, body)
+
+    assert launcher._serve_with(process, "127.0.0.1", 4321, {"A": "b"})
+    process.wait(timeout=20)
+
+    given = json.loads(told.read_text())
+    assert given == {"host": "127.0.0.1", "port": 4321, "env": {"A": "b"}}
+
+
+def test_a_standby_that_died_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _standby(tmp_path, monkeypatch, "raise SystemExit(1)\n")
+    process.wait(timeout=20)
+
+    assert not launcher._serve_with(process, "127.0.0.1", 4321, {})
+    assert not launcher._serve_with(None, "127.0.0.1", 4321, {})
+    launcher.stop_standby(process)
+
+
+def test_a_standby_with_nothing_to_serve_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _standby(tmp_path, monkeypatch, "import sys\nsys.stdin.readline()\n")
+
+    launcher.stop_standby(process)
+
+    assert process.poll() is not None
+
+
+def test_a_standby_serves_the_page_it_is_told_of(tmp_path: Path) -> None:
+    """The real one: it loads the API before it is told the settings, and must
+    still answer the page on the port they name."""
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    page = "http://127.0.0.1:4310"
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        json.dumps({"data_dir": str(tmp_path / "data"), "cors_origins": [page]})
+    )
+    process = launcher.start_standby()
+    try:
+        env = {**os.environ, "CODENIB_DEMO_CONFIG": str(config)}
+        assert launcher._serve_with(process, "127.0.0.1", port, env)
+        ask = urllib.request.Request(
+            f"http://127.0.0.1:{port}/openapi.json", headers={"Origin": page}
+        )
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                with urllib.request.urlopen(ask, timeout=5) as answer:
+                    allowed = answer.headers.get("access-control-allow-origin")
+                break
+            except OSError:
+                assert process.poll() is None and time.monotonic() < deadline
+                time.sleep(0.1)
+        assert allowed == page
+    finally:
+        launcher._stop(process)

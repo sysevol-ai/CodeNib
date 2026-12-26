@@ -53,7 +53,7 @@ import threading
 import time
 import uuid
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 try:  # POSIX; elsewhere the ledger is locked within one process only
     import fcntl
@@ -777,11 +777,7 @@ def doc_grounder(repo: Path) -> Any:
     it ties what a document names to the code and reports only references
     that certainly point at nothing."""
 
-    from .doc_grounding import (
-        DocGrounder,
-        read_repository_file,
-        repository_file_exists,
-    )
+    from .doc_grounding import DocGrounder, read_repository_file, repository_file_exists
     from .repo_docs import mkdocs_site
 
     nav, generated = mkdocs_site(repo)
@@ -897,7 +893,7 @@ def check_updates(
             ],
         }
 
-        def drop(reason: str) -> None:
+        def drop(reason: str, base: Dict[str, Any] = base) -> None:
             dropped.append({**base, "reason": reason})
 
         if len(edits) >= MAX_UPDATES:
@@ -1216,10 +1212,10 @@ def doc_fix_key(path: str) -> str:
     return f"docs:{path}"
 
 
-def broken_docs(repo: Path) -> List[Dict[str, Any]]:
+def broken_docs(repo: Path, only: Optional[Set[str]] = None) -> List[Dict[str, Any]]:
     """The repository's documents with references that no longer hold:
     ``{"path", "title", "hash", "broken": [...]}``, as ``doc_grounding``
-    reports them."""
+    reports them. ``only`` limits the look to the documents at those paths."""
 
     from .doc_grounding import read_repository_file
 
@@ -1227,7 +1223,7 @@ def broken_docs(repo: Path) -> List[Dict[str, Any]]:
     read = read_repository_file(repo)
     found = []
     for doc in find_docs(repo):
-        if doc.source != "repository":
+        if doc.source != "repository" or (only is not None and doc.path not in only):
             continue
         text = read(doc.path)
         if text is None:

@@ -264,3 +264,18 @@ def test_a_pre_block_keeps_its_indentation() -> None:
     assert clean_markdown(text, "README.md", {}) == (
         "Usage:\n\n    tool run\n        --fast\n\nAfter."
     )
+
+
+def test_front_matter_is_no_heading_and_the_title_is_said_once(tmp_path) -> None:
+    keys = "\n".join(f"  colour-{i}: red" for i in range(90))
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "look.md").write_text(
+        f"---\ncolors:\n{keys}\n---\n\n# The Look\n\n## Overview\n\nWords.\n"
+    )
+
+    doc = next(d for d in find_docs(tmp_path) if d.path == "docs/look.md")
+    markdown = doc_page(tmp_path, doc.id)["markdown"]
+
+    assert doc.title == "The Look"
+    assert markdown.startswith("# The Look\n\n````yaml front-matter\ncolors:")
+    assert markdown.count("# The Look") == 1 and "## Overview" in markdown

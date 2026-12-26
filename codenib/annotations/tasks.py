@@ -68,6 +68,11 @@ class Task:
     progress: str = ""
     #: A local change's own worktree (absolute path); "" when it has none.
     worktree: str = ""
+    #: When its idle worktree was taken away, to be made again at the same path
+    #: (see ``parking``); "" while the folder is there.
+    parked: str = ""
+    #: When it was last made again.
+    opened: str = ""
     #: The worktree's branch, ``codenib/task-<id>``; "" once deleted.
     branch: str = ""
     #: The commit the change started from.
@@ -78,9 +83,30 @@ class Task:
     pull_request: str = ""
     #: The change this one was forked from: it starts on that change's branch.
     parent: str = ""
+    #: Where in that change it starts: the ``message`` of one of its turns;
+    #: "" for its end.
+    parent_turn: str = ""
+    #: A fork on its way into its parent: ``settling`` while its agent settles
+    #: a conflict, ``waiting`` for the parent's own turn to end; else "".
+    joining: str = ""
+    #: Of one that came from another machine: ``{"machine", "id", "title"}``.
+    away: Dict[str, str] = field(default_factory=dict)
+    #: How each turn ended, oldest first, for a fork to start there:
+    #: ``{"seq", "message", "session", "commit"}``.
+    turns: List[Dict[str, Any]] = field(default_factory=list)
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: Ids of the messages its agent heard while it worked, newest last.
+    heard: List[str] = field(default_factory=list)
+    #: The permissions its agent waits for (``ask`` events), by request id.
+    asking: List[str] = field(default_factory=list)
+    #: The crew it belongs to, by the id of the crew's lead task (which names
+    #: itself); see ``crew``.
+    crew: str = ""
+    #: For a lead: ``planning``, ``ready`` (waits for the person's go),
+    #: ``running`` or ``joining``; "" once it is a change like any other.
+    stage: str = ""
 
     @property
     def planning(self) -> bool:
@@ -138,7 +164,8 @@ class TaskStore:
         tasks: List[Task] = []
         if not self.directory.is_dir():
             return tasks
-        for path in sorted(self.directory.glob("*.json")):
+        # A file replaced while the folder is read can be listed twice.
+        for path in sorted(set(self.directory.glob("*.json"))):
             try:
                 tasks.append(Task.from_json(json.loads(path.read_text("utf-8"))))
             except (OSError, ValueError, TypeError, AnnotationError):

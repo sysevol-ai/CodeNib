@@ -1,7 +1,10 @@
 # Delta 0.31.3 vs CodeNib desktop
 
 Working notes for the desktop app's parity work with Zed's Delta, kept
-up to date as each item lands (2026-12-07 to 2026-12-09).
+up to date as each item lands (2026-12-07 to 2026-12-23). The table was made
+beside Delta 0.31.3 itself; what "The task at the centre" and "Still to do"
+say of Delta comes from its documentation at 0.33.0 (delta.dev/docs, read on
+2026-12-22), not from the app.
 
 Delta (Zed Industries) is an agent workspace: every piece of work is a
 **thread** (an agent conversation with its own worktree), listed under its
@@ -12,17 +15,24 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 
 | Area | Delta | CodeNib today | Gap |
 |---|---|---|---|
+| Middle of the window | The thread; files, diffs and terminals open beside it | The task; files, diffs and documents open on its right, and it keeps its place | Close |
+| Sending while the agent works | Steers: the agent hears it at its next step; ⌥⌘↩ interrupts and sends; ⌘↩ sends to a new fork | Steers Claude Code and Codex: heard at the next step; Claude Code gives a message back until then, Codex does not; ⌥⌘↩ interrupts and sends. ⌘↩ sends to a new fork | Closed |
 | Unit of work | Thread per task, own worktree; subthreads, fork, merge into parent, review subthread | Change task per request, own worktree; fork, merge back; forks listed under their parent | Close |
+| Several agents | Subagents: the agent delegates, each starts with a fresh conversation, its result goes to the parent by itself | Crew: a goal split into parts, the split checked against the code, each part in a worktree of its own, merged into one change; one track per agent on a shared clock | Different: CodeNib orders by who uses whose code and settles conflicts |
+| Threads that talk | A subagent reports to its parent | Any two threads write to each other, also across machines; a resting one is woken, up to a limit | CodeNib does more |
+| What a fork carries | The whole conversation (or up to a message) and the worktrees; merging back takes files only | With Claude Code, the conversation and the parent's code, whole or up to a reply; its edit tools may not write in the parent's worktree. To another kind of agent, or another machine, the code and what was said | Even for Claude Code |
 | Where work is listed | Threads under each project in the sidebar; pins, bookmarks, tags, archive, unread dots | Threads under each project, at launch; pin, archive, tags (Inbox filter); forks nested | Close |
-| Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N anywhere, @files, /commands, ! in a change's reply box, model, effort and plan-first pickers | Close |
-| Watching work | Transcript as a document, live tool calls | Task view: steps, changed files, actions | Close |
-| Files beside the work | File pane splits next to the thread, tabs, breadcrumb | Files beside a task, as tabs; changes or whole file | Close |
+| Starting work | ⌘N anywhere, composer with @files, /commands, !terminal, model/effort/mode pickers | ⌘N or a project's plus adds a thread to the sidebar at once, and its words are kept until they are sent; @files, /commands, ! in a change's reply box, model, effort and permission mode pickers | Close |
+| Pictures in a message | Shown at full width, as thumbnails or folded, whichever is chosen | Pasted or dropped, sent to Claude Code and Codex as pictures; shown small, a click shows one whole, as with those the agent looked at | Close; one size only |
+| What an agent may do | Permission requests answered in the thread; permission profiles, and a sandbox for its commands | Claude Code's modes for each task; in Manual and Accept edits it asks in the conversation, with the lines or the command. Codex keeps its own sandbox | Close; no profiles to share between tasks |
+| Watching work | Transcript as a document, live tool calls | Task view: each command with its output and each edit with its diff, in place; the words show as they are written | Close |
+| Files beside the work | File pane splits next to the thread, tabs, breadcrumb; the thread rewraps as an edge is dragged | The conversation, the file (changes or an editor) and the docs and files stand side by side; every edge drags and the conversation rewraps at each move, its reading place kept | Close |
 | Review | Changes panel: uncommitted, last turn, vs default branch, since cursor | Review view: whole change, hunk accept/discard; last turn; your own uncommitted edits, with tree marks; the branch vs the default branch | Close |
 | Editor | Full editor, comment mode, typewriter mode | CodeMirror editor, inline blame, typewriter mode, ask or change selected lines | Even |
 | Blame | Avatar, author, age, colour bar; attribution to threads | Avatar, author, day, age colour bar; attribution to agent sessions | Close |
 | Comments | Type anywhere in transcript/file/diff, ⌘↩ sends, or turn into note | Notes on Wiki words; comment mode in the editor; quote from steps or diff lines | Close |
 | Command palette | Files, threads, commands, ask mode | ⌘K: pages, files, functions and classes, words inside files, tasks, commands, task steps; ⌘P files | Close |
-| Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘P, ⌘K, ⌘[ ⌘], ⌥⌘↑↓ tasks, ⌃Tab files, ⌘/ sheet | Close |
+| Keyboard | ⌘N, ⌘P, thread/tab next/prev, shortcuts sheet, pane focus | ⌘N, ⌘T tasks, ⇧⌘[ ⇧⌘] and ⌥⌘↑↓ step through them, ⌘L to the box and Esc back, ⌘P, ⌘K, ⌘[ ⌘], ⌃Tab files, ⌘/ sheet | Close |
 | Inbox | Popover, Unread/All | Full view, list/board, expandable rows | Close (CodeNib's is richer) |
 | Overview | Searchable list of all threads with filters | Inbox: find box, tag filters, list or board | Close |
 | Sharing | Cloud: share, invite, org, runners | Peers over ssh | Different model |
@@ -118,7 +128,7 @@ native Rust app:
   shows the saved Wiki meanwhile, but notes, tasks and search wait for it.
 - Typing and scrolling a large file: DOM rows (only those near the screen) vs GPU-drawn text.
 
-54. Opening a repository in the sidebar shows its README at once (~0.5 s), not an empty page.
+54. (Replaced by 64) Opening a repository in the sidebar showed its README at once (~0.5 s), not an empty page.
 55. The GitHub list in Add a Repository is kept between openings, so the dialog no longer jumps while it loads.
 56. Pictures (png, jpg, gif, webp, svg, avif, bmp) show as pictures with their size, not as binary text.
 57. ⌘K lists functions, classes and methods from the symbol graph with kind and file:line (0.4-0.6 s); choosing one opens the file at that line.
@@ -129,10 +139,312 @@ native Rust app:
 62. The path bar over a file can be clicked, as Zed's: a folder or the file's name opens the file search on that folder; the repository opens its page.
 63. "Open the answer" in the Inbox opens the task; "Add to the page" shows only where there is a page.
 
+## The task at the centre (2026-12-22)
+
+By 2026-12-21 the window had drifted into a file viewer with tasks at its
+side: a repository opened on its README, and a task opened in a narrow pane on
+the right of whatever file was open. The person's own words were not even in
+that pane. Delta puts the conversation where an editor puts the file, so:
+
+64. A repository opens on a box to start a task, with the tasks that work or
+    wait under it; the README, a file search and the Inbox are links below.
+65. A task fills the middle, from the person's first words on. A file, a diff
+    or a document opened from it appears on its right; the conversation stays
+    next to the sidebar, at its place, and closing the file gives it the room
+    back. A path the agent names opens there at its line.
+66. One composer for a new task and for a reply: ↩ sends, ⇧↩ starts a line. A
+    message sent while the agent works waits, can be taken back, and is sent
+    when the agent is done even if another task is in view by then. ⌥⌘↩ stops
+    the agent and sends it at once, the same key as Delta's. When the person
+    stops the agent or its turn fails, what waited is theirs again, as in Delta.
+67. ⌘T lists every open repository's tasks, ⇧⌘[ and ⇧⌘] step through them. An
+    answer that was read leaves *Needs you* by itself, but its row stays where
+    it is until the person opens another.
+68. Steps show within half a second of the agent taking them, and a task
+    opened before shows its steps at once.
+69. Service start on a 3,300-file checkout: 6.8 s -> 5.1 s (medians of three
+    alternating runs on a slow 4-core container). `codenib wiki` no longer
+    reads the whole source between indexing and the service's own check, a
+    repository's card reads its files under one inventory check instead of
+    four, and counting languages takes 0.04 s instead of 0.3 s. A 128-file
+    checkout stays at ~1.5 s.
+
+70. A command stands on its own line in the conversation, coloured, with its
+    exit status, and opens to what it printed; an edit shows its diff there
+    (at once when it is short). Reads in a row stay one line.
+71. A dropped connection says so while it lasts and leaves one quiet line.
+    Claude Code retries by itself; when it gives up, CodeNib resumes its
+    session after 5, 20 and 60 s. An answer that came with an error mark is
+    shown as the answer, and a failed turn offers *Go on from here*.
+72. The agent runs in the terminal's environment: the project's `.venv` (the
+    main checkout's, for a worktree), never the app's own Python, and the
+    proxy set in `.zshrc` or in Claude Code's settings, which its restricted
+    mode leaves out.
+73. A task just opened, and a repository just added, take what is typed next.
+
+Items 70-73 were checked in Chromium on Linux with a stand-in agent, and the
+reconnecting with Claude Code 2.1.355 against a local server that cuts its
+replies. They have not been seen in the Mac app or beside Delta yet.
+
+74. A message sent while Claude Code works on a change reaches it at its next
+    step (`codenib/annotations/live_input.py`: its stdin stays open, and it
+    prints each message back once it has it). The box says *Read at the next
+    step*, then the words stand in the conversation where they were heard. One
+    that comes as the turn ends is answered in the same run; one not heard
+    because the run was stopped or failed goes back to its sender.
+
+Item 74 was checked with Claude Code 2.1.355 against a local stand-in for its
+API and in Chromium on Linux, not yet in the Mac app or beside Delta. Codex
+runs as a one-shot command that reads its input once, so a message for it
+still waits for the turn, as do slash commands and messages to a turn that
+only plans.
+
+75. A change starts from the checkout as it is: edits not committed, ignored
+    files, installed packages and submodules (`codenib/annotations/workspace.py`),
+    and Claude Code runs with the person's settings. Delta gives a new checkout
+    what `.agents/prepare` makes and `.agents/linked` names; here nothing has
+    to be written first. What the agent does to ignored files is in the review.
+76. Words show as they are written, with an even pace; an agent asked to commit
+    leaves its commits to be added to the branch.
+
+77. Between messages the agent finds git as it left it, so "commit that"
+    commits the turn before (`_resume` in `codenib/annotations/runner.py`).
+    Its hooks run in a forked helper (`codenib/work/warm.py`).
+
+Items 75 to 77 were checked with Claude Code 2.1.355 on click, cobra, express,
+chalk, attrs, hexyl and date-fns and in Chromium on Linux, not yet in the Mac app or beside Delta.
+
+78. A task is one page: the line to write on follows the last step, typing
+    anywhere goes to it, and nothing is fixed below but a status bar.
+79. What the agent read and ran between two edits is one line, "Read 4 files,
+    ran 2 commands"; edits stay in view. A command says how long it took.
+80. A new task is an empty page. The bar below it says where the task will run
+    and changes it there: machine and repository, branch, Python, agent and
+    model. A task's actions stand in the title bar, as in Delta. The Python chosen is kept for
+    the repository (`codenib/annotations/person_env.py`).
+81. A part of a change leads to the step that wrote it, as Agent Blame does,
+    for a task's own change (`desktop/app/src/lib/wrote.ts`). Lines of merged
+    work still lead to their commit, not to the conversation.
+82. Greys and line widths follow Delta's own window on macOS, measured in
+    pixels. The nib, its blue, the `›` prompt and the Crew tracks stay ours.
+
+83. The review shows one card per file, its name kept in sight. A file marked
+    *Seen* (its box, or `v`) folds, and opens again if its change is edited.
+84. ⌘↩ sends what is in the box to a new fork, which goes on from the
+    conversation (`claude --resume … --fork-session`). Tried with Claude Code
+    and Haiku: both forks knew a word said only in the first conversation, and
+    neither changed the first task's files.
+85. A task's cost counts each turn once. Claude Code reports a resumed
+    session's cost from its start, and those totals were added up.
+86. Each turn's last reply has a fork button: the fork gets the code and the
+    conversation as they were there (`--resume-session-at`, and a ref that
+    keeps the turn's commit). Tried twice with Claude Code and Haiku: the fork
+    had the first turn's code and could tell only what was asked until then.
+87. The review takes comments: a line's number opens a box under it, comments
+    are kept on their lines (found again by the line's words when code moves)
+    and go to the agent in one message.
+88. The app starts the last shown repository's service as it opens, not once
+    the window has loaded and asked for it. On GitHub's macOS machine the
+    window asks 2.7 s after the start; with the API loading ahead (1027c308)
+    a small repository was ready 4.4 s after the start, before this change.
+
+89. A finished change no longer waits for tests its agent has just run. When
+    the agent's last step on the final files was the project's own test
+    command, over the tests near the change, and it passed, the task takes
+    that run and says who ran it; in every other case CodeNib runs the tests
+    as before. One suite with an uneven threading test had held a finished
+    answer back for 2 min 45 s.
+90. The right side belongs to the conversation, and is CodeNib's own rather
+    than Delta's: what the change touches (uses of the edited functions, docs
+    about that code, notes on it) and the repository's tree, marked where the
+    agent read, edited or is working. The sidebar holds only tasks.
+91. A file opened from a conversation lies over the right side at a width that
+    can be dragged. The conversation is not laid out again, and coming back
+    finds it where it was read to.
+92. The new-task page and the task share one column, type and right side: a
+    message stays where it was typed when it is sent (measured, under 1 px).
+93. Startup lines are kept back unless a repository fails to open.
+94. Notices about a checkout are one line under the title bar, with the rest
+    folded or on hover, instead of bordered cards.
+95. The agent's answer stands under the comment it answers, in the review. With
+    several comments sent at once, each gets its own part of the reply; where
+    the reply does not tell them apart, the comment links to the conversation.
+96. The diff beside a conversation takes comments on its lines as the review
+    does, answered in place.
+97. A pane edge moves only the two panes it stands between. With a file open the
+    docs and files used to push it, and the conversation gave way too.
+98. A project with no Python environment has its tests run all the same: CodeNib
+    makes one outside the repository from the test dependencies it declares.
+    Tests that could not run say so in one grey line, with Run again.
+99. A document's front matter is one line that opens, not a heading; rst source
+    is coloured in the editor.
+
+Items 78 to 83 were checked in Chromium on Linux, against one screenshot of an
+empty thread in Delta on macOS and Delta's public screenshots and docs. The
+same task has not been run in both side by side.
+
+The window check never ran on macOS before 22 December: bash 3.2 stopped at
+the script's first lines and the step still passed. Since then it passes in
+WebKit on GitHub's macOS machines, and the built app opens there. Two faults
+showed only there: the pickers in the bottom bar were as wide as their widest
+choice, and "Changed so far" stayed empty for the whole first turn, because the
+diff was written when a turn ended. A running task's change is now read from
+its worktree, through a copy of the index, and decided on once it is done.
+
+### Panes side by side (2026-12-23)
+
+A file no longer lies over the conversation, and the docs and files no longer
+lie over the file. This replaces the overlay described above. Each pane ends
+where the next begins; in a small window the sidebar steps aside. Dragging an
+edge on a conversation of 10,000 elements, measured in Chromium without a GPU:
+one frame in twenty took 150 ms or more before, 50 ms after; an ordinary
+conversation holds 60 frames a second. The gain comes from setting the width on
+the panes' own frame instead of the document, and from laying out only the
+steps near the window until the edge is let go.
+
+A folder that holds only one folder shares its row, and files carry an icon for
+what they are.
+
+## Documents and navigation keep up (2026-12-23)
+
+Neither is in Delta; both are what CodeNib knows that a chat does not.
+
+- When a change ends, its documents are checked against it. One that still names
+  a function, path or link the change took away says so beside the conversation
+  ("still says discount"), and "Update the docs too" hands the agent the file and
+  the lines. Only what certainly points at nothing is reported; a document that
+  merely links to edited code keeps the quiet "may be stale".
+  Tried with real Claude Code: a rename in two Python files left the README and
+  one doc wrong; both were named as the task ended and right after one click.
+- A name jumps at once after an edit (about 30 ms, by name). The exact answer
+  follows in 14 s on CodeNib itself (about 1,000 Python files, 4 cores), down
+  from 27 s: the update starts from the graph in memory. Not timed against
+  Zed's language servers.
+- The full rebuild after an edit runs at a low priority, waits for a longer pause
+  where it is slow, and stops with the service instead of running on.
+
 ## Still to do
 
-- Cold start: the Python service still needs ~1.8 s before notes, tasks
-  and search answer; the window shows the saved Wiki meanwhile.
+- While the agent works, ⌘↩ forks from its last whole turn, without what it is
+  in the middle of. A fork starts after a turn's last reply, not after any step.
+- Subagents are one step each in the task; in Delta each is a subthread that
+  can be opened, and a review runs in a subthread of its own.
+- Files and the web page open as tabs, one at a time; Delta can split that
+  area.
+- The sidebar groups by repository only; Delta also groups by time, state,
+  owner or tag, and lists background terminals. There is no terminal in the
+  window.
+- Dropping a task into the box does not link it; in Delta it does.
+- Steps are asked for (every 0.5 s, 0.2 s while the agent talks), not pushed.
+
+- Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
+  (3,300 files) before notes, tasks and search answer; the window says what it
+  waits for meanwhile. What is left is mostly the two full reads of the source,
+  one to index and one to serve it.
 - Very large files: only the rows near the screen are on the page now; what remains is DOM text against Delta's GPU-drawn text (no slow frames measured in WebKit).
 - Sharing stays CodeNib's own model (peers over ssh, the person's own
   agent plans) rather than Delta's cloud.
+
+## A long scroll, a pull, a large review (2026-12-23)
+
+- Colour while scrolling: the editor now reads the whole file's grammar in
+  small slices after opening it. In a fast scroll of 9k to 40k line files, 56
+  to 82 of 90 frames had no colour before, none after (Chromium on Linux; not
+  yet measured in the Mac window).
+- A task that pulls: commits the agent brought in are listed apart from its own
+  work, choose no tests, and still come along on merge.
+- A review of 78 files (12k lines) opened in 4.9 s and now in 0.2 s: a file is
+  drawn as it comes near the view.
+- A dropped SSH connection opens again by itself on the same local port; the
+  service on the host runs on meanwhile.
+
+### Web pages, pictures and the running head (2026-12-23)
+
+- Two files side by side is gone: the person who tried it had no use for it.
+- The project's web page opens as a tab beside its thread, served from that
+  thread's worktree by a command the person starts. An agent can take a picture
+  of a page with the installed browser and look at it; the thread shows it.
+- Delta marks each message on a rail at the right, with a card on hover. Here
+  the question stays in one line over its answer while that is read, as a book
+  repeats its chapter, and opens the list of all with what came of each.
+- Not done: pages served on an SSH machine; the web page tab on a real Mac.
+
+### One set of file tools, files in a message, changed files (2026-12-24)
+
+- Search, who wrote each line, comments and the menu sit in the file's own tab
+  row, for documents as for code. A document has one more: read it, or its source.
+- Who wrote each line has its own mark, a person beside lines, not Delta's
+  fingerprint.
+- One paperclip takes pictures and any other file, in the same place on a new
+  thread and in a later message; paste and drop work as before.
+- The web page is no browser in the title bar: ⌘K or a local address in the
+  conversation opens it.
+- Delta's public pictures show no list of changed files: diffs stand in the
+  conversation, totals in the footer. Ours keeps the list, one row per folder
+  however deep, names cut in the middle only when nothing else can give way.
+
+### Opening a project (2026-12-24)
+
+- One line opens a project from this Mac, GitHub or another machine; what is
+  chosen opens at once. It is the first page too, not a page with a button.
+  Return opens a pasted address before GitHub has answered; a path may start
+  with `~/`.
+- Nothing about indexes is asked. A first open no longer waits for search: our
+  own repository (2,000 files) opened in 47 s and now in 12 s; search follows,
+  then the symbol graph, both in the background.
+
+### Why this code (2026-12-24)
+
+- Delta's blame opens the message behind a line. Ours answers the question a
+  person has before changing it, in one card on the selected lines (⌘Y): what
+  was asked for when they were written, in the person's words; what uses the
+  definition; which documents describe it, and which are older than the code.
+- What it cannot tell it says: uses found by name are marked so, and with
+  several definitions of one name none is listed until the index is built.
+
+### A long conversation (2026-12-24)
+
+- Delta draws its threads natively, so a key costs the same however long the
+  thread is. Ours drew every step again at each key. In a conversation of 80
+  questions and 890 steps, on the Linux machine the checks run on, a key took
+  263 ms in WebKitGTK and takes 19; in Chromium 152 and 8.
+- A step that comes while the agent works kept the page busy for 320 ms and now
+  for 65; opening that conversation from the sidebar took about 850 ms and now
+  400 (Chromium). Not measured on a Mac, nor in Delta itself.
+- The end stays in sight when a turn finishes. WebKit, unlike Chromium, does not
+  hold the page in place, so the box used to slip out of the Mac window.
+- Next: open a long conversation at its end first, and the rest as it is read.
+
+### What a subagent did (2026-12-24)
+
+- Work handed to a subagent is one line in the conversation: its name, what it
+  is doing or did, how long it took. It opens over the conversation with the
+  request it was given, each step with its output and diff, and its answer; a
+  subagent's own subagents open the same way. Esc goes back to the same place
+  and does not stop the agent.
+- Its steps are kept in the thread's own log, so they are there afterwards.
+  Threads run before this have the line but no steps.
+- Codex's subagents used to print into the conversation as if the agent itself
+  spoke; their steps now stay with them.
+- Not done: writing to a subagent; the thread's agent passes words on.
+- The checks now fail when a pane was scrolled sideways by the browser. The
+  status bar was too wide for its row, and typing pushed the whole page left.
+
+### Long conversations, again (2026-12-26)
+
+- From 150 steps on, only the steps near the window are laid out. In a thread
+  of 150 questions and 4,500 steps (Chromium, no GPU), opening took 3.1 s and
+  takes 1.1; a change of the window's width 1,013 ms and now about 170. A
+  key costs what it did, 20 to 30 ms.
+- The heights of the steps out of sight are measured before they come near,
+  since WebKit does not hold the page in place when one turns out taller.
+- Not measured on a Mac, nor in Delta.
+- Left: the first drawing of all steps, about 0.6 s of that opening.
+
+### Updates (2026-12-26)
+
+- The app takes new versions by itself, as Delta does: one line in the sidebar,
+  a click to download, a click to restart. It says first how many tasks a
+  restart would stop.
+- Tried so far on Linux with a stand-in, and by unit tests. The check of the
+  signature runs in the signed macOS build; a whole update needs a release.

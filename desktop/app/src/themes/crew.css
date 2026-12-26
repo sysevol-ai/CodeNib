@@ -1,0 +1,493 @@
+/* A crew: one track for each agent on a shared clock, over the steps of the
+   one picked. Colour says which agent; light says it works right now. */
+
+.cw {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  container: crew / inline-size;
+}
+
+.cw-tabs {
+  flex: none;
+}
+
+.cw-head {
+  min-height: 44px;
+}
+
+.cw-head .tp-sub {
+  flex: 1;
+}
+
+.cw-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cw-figures {
+  flex: none;
+  display: inline-flex;
+  gap: 16px;
+  margin-right: 8px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.cw-figures b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+/* ---------- tracks ---------- */
+
+.cw-tracks {
+  position: relative;
+  max-height: 52vh;
+  overflow: hidden auto;
+  display: grid;
+  grid-template-columns: 316px minmax(0, 1fr);
+  grid-template-rows: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--desk);
+}
+
+.cw-axis,
+.cw-row-box,
+.cw-main {
+  grid-column: 1;
+}
+
+.cw-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px 0 16px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.cw-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cw-key i {
+  width: 1.5px;
+  height: 6px;
+  margin-left: 5px;
+  background: var(--muted-ink);
+}
+
+.cw-key i[data-kind="run"] {
+  height: 12px;
+  background: var(--ink-2);
+}
+
+.cw-key i[data-kind="edit"] {
+  width: 3px;
+  height: 14px;
+  background: var(--ink);
+}
+
+.cw-lane {
+  grid-column: 2;
+  align-self: start;
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--line-soft);
+}
+
+.cw-lane svg {
+  display: block;
+}
+
+.cw-row-box {
+  position: relative;
+  min-width: 0;
+}
+
+.cw-row {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 1px;
+  padding: 0 14px 0 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cw-row:hover {
+  background: var(--line-soft);
+}
+
+.cw-row[aria-pressed="true"],
+.cw-row[aria-pressed="true"]:hover {
+  background: var(--raised);
+}
+
+.cw-row > svg {
+  width: 16px;
+  height: 16px;
+  margin-left: 5px;
+  color: var(--ink-2);
+}
+
+.cw-main[data-state="in"] > svg {
+  color: var(--ok);
+}
+
+.cw-num,
+.cw-tag {
+  display: inline-grid;
+  place-items: center;
+  height: 20px;
+  min-width: 26px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--hue);
+  background: color-mix(in srgb, var(--hue) 14%, transparent);
+}
+
+.cw-part[data-state="running"] .cw-num,
+.cw-part[data-state="fixing"] .cw-num,
+.cw-part[data-state="joining"] .cw-num {
+  color: var(--desk);
+  background: var(--hue);
+}
+
+.cw-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.cw-part[data-state="waiting"] .cw-title,
+.cw-part[data-state="blocked"] .cw-title,
+.cw-part[data-state="stopped"] .cw-title {
+  color: var(--ink-2);
+}
+
+.cw-says {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted-ink);
+}
+
+.cw-says b {
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.cw-part[data-state="fixing"] .cw-says b {
+  color: var(--warn);
+}
+
+.cw-says code {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.cw-count {
+  font-size: 13px;
+}
+
+.cw-count .is-add {
+  color: var(--add-fg);
+}
+
+.cw-count .is-del {
+  color: var(--del-fg);
+}
+
+.cw-row-box.is-left .cw-row {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.cw-leave {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+
+.cw-leave:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.cw-leave svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cw-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.cw-hit[data-on="true"] {
+  fill: var(--sheet);
+}
+
+.cw-lane svg > :not(.cw-hit) {
+  pointer-events: none;
+}
+
+.cw-grid {
+  stroke: var(--line-soft);
+}
+
+.cw-time,
+.cw-names {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  fill: var(--muted-ink);
+}
+
+.cw-names {
+  fill: var(--ink-2);
+}
+
+.cw-trunk {
+  stroke: var(--ink-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.cw-branch {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 1.5;
+}
+
+.cw-bar {
+  fill: color-mix(in srgb, var(--hue) 13%, var(--desk));
+}
+
+.cw-joined {
+  fill: var(--hue);
+  stroke: var(--desk);
+  stroke-width: 2;
+}
+
+.cw-stroke {
+  fill: var(--muted-ink);
+}
+
+.cw-stroke[data-kind="run"] {
+  fill: var(--ink-2);
+}
+
+.cw-stroke[data-kind="edit"] {
+  fill: var(--hue, var(--ink));
+}
+
+.cw-now {
+  stroke: var(--hue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px var(--hue));
+}
+
+.cw-run.is-planned .cw-branch {
+  stroke-dasharray: 2 4;
+}
+
+.cw-run.is-left {
+  opacity: 0.2;
+}
+
+.cw-run[data-state="failed"],
+.cw-run[data-state="stopped"] {
+  opacity: 0.5;
+}
+
+.cw-met circle {
+  fill: var(--warn);
+}
+
+/* ---------- the picked one: its steps, and the code it is about ---------- */
+
+.cw-low {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side-w, 300px);
+}
+
+.cw-steps {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px 12px;
+}
+
+.cw-steps > * {
+  width: 100%;
+  max-width: 860px;
+}
+
+.cw-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cw-ahead {
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.cw-open {
+  align-self: flex-start;
+  width: auto;
+}
+
+.cw-facts {
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  border-left: 1px solid var(--line-soft);
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-2);
+}
+
+.cw-facts h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.cw-facts p {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cw-facts ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.cw-code {
+  font-size: 13px;
+}
+
+.cw-code li {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.cw-code b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cw-code em {
+  font-style: normal;
+  color: var(--ok);
+}
+
+.cw-use,
+.cw-dim {
+  color: var(--muted-ink);
+}
+
+.cw-links li {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cw-links li[data-kind="alert"] {
+  color: var(--warn);
+}
+
+.cw-links code {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.cw-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cw-pair svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+/* How a new task is worked on: by one agent, or by several. */
+.crew-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.crew-pick svg {
+  width: 14px;
+  height: 14px;
+}
+
+.crew-pick:hover {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+
+.crew-pick[aria-pressed="true"] {
+  color: var(--nib);
+  background: var(--nib-soft);
+}
+
+@container crew (max-width: 820px) {
+  .cw-tracks {
+    grid-template-columns: 232px minmax(0, 1fr);
+  }
+
+  .cw-low {
+    grid-template-columns: minmax(0, 1fr) 224px;
+  }
+
+  .cw-key,
+  .cw-figures > :nth-child(n + 3) {
+    display: none;
+  }
+}

@@ -16,14 +16,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Optional, Union
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
 
 from .._compilation_process import run_compilation_process, run_compilation_processes
 from ..log_utils import get_logger

@@ -18,9 +18,10 @@ import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from ._api import API_LEVEL
+from ._module_command import module_command
 from ._version import package_version
 from .parser_errors import ParserUnavailableError
 from .provider_routes import (
@@ -2011,16 +2012,22 @@ def _manifest_embedding_route(
         raise CLIError(str(exc)) from exc
 
 
-def _graph_is_built(repo_path: Path) -> bool:
-    """Whether this repository's index already holds a symbol graph."""
+def _built_views(repo_path: Path) -> Mapping[str, Any]:
+    """The views this repository's index already holds."""
 
     from .compiler.manifest import RepoManifest
 
     try:
         manifest = RepoManifest.load(resolve_manifest_path(str(repo_path)))
     except Exception:  # noqa: BLE001 - no index yet, or an unreadable one
-        return False
-    return "symbol_graph" in (getattr(manifest, "indexes", None) or {})
+        return {}
+    return getattr(manifest, "indexes", None) or {}
+
+
+def _graph_is_built(repo_path: Path) -> bool:
+    """Whether this repository's index already holds a symbol graph."""
+
+    return "symbol_graph" in _built_views(repo_path)
 
 
 def _reindex_argv(
@@ -2031,7 +2038,7 @@ def _reindex_argv(
 ) -> list[str]:
     """The `codenib index` run that brings the Wiki's views up to date."""
 
-    argv = [sys.executable, "-m", "codenib", "index", str(repo_path)]
+    argv = module_command("codenib", "index", str(repo_path))
     for view in views:
         argv += ["--view", view]
     for language in languages:
@@ -2065,6 +2072,18 @@ def _prepare_state_folder(repo_path: Path) -> None:
     except OSError:
         # A read-only checkout serves the Wiki; it just cannot take notes.
         pass
+
+
+def _open_wiki(args: argparse.Namespace) -> int:
+    """``codenib wiki``, its API loading while the index is checked."""
+
+    from .web.launcher import start_standby, stop_standby
+
+    args.standby = None if args.audit or args.audit_json else start_standby()
+    try:
+        return _run_wiki(args)
+    finally:
+        stop_standby(args.standby)
 
 
 def _run_wiki(args: argparse.Namespace) -> int:
@@ -2131,6 +2150,19 @@ def _run_wiki(args: argparse.Namespace) -> int:
         and not _graph_is_built(repo_path)
     ):
         deferred_views = ["symbol_graph"]
+    # The desktop app does not wait for keyword search either: a project just
+    # added opens on its files and docs, and search joins them in a moment.
+    search_later = (
+        bool(deferred_views)
+        and "bm25" in views
+        and os.environ.get("CODENIB_WIKI_OPEN_FIRST", "") == "1"
+        and not args.agent_wiki
+        and not args.audit
+        and not args.audit_json
+        and "bm25" not in _built_views(repo_path)
+    )
+    if search_later:
+        deferred_views = ["bm25", *deferred_views]
     audit = bool(args.audit or args.audit_json)
     model_options = _model_options_for_args(args)
     visual_facts_backend = _visual_facts_backend_for_args(args)
@@ -2238,7 +2270,12 @@ def _run_wiki(args: argparse.Namespace) -> int:
             )
         manifest, failed = index_repository(repo_path, **index_kwargs)
         _print_index_summary(manifest, index_kwargs["views"])
-        if deferred_views:
+        if search_later:
+            print(
+                "Search and the symbol graph are built in the background; "
+                "the Wiki opens now."
+            )
+        elif deferred_views:
             print(
                 "The symbol graph (Map and Impact) is built in the background; "
                 "the Wiki opens now and shows them when it is ready."
@@ -2356,17 +2393,31 @@ def _run_wiki(args: argparse.Namespace) -> int:
             # Follow the working tree: re-run this indexing when files change.
             reindex_argv=_reindex_argv(repo_path, views, languages, args),
             reindex_now=bool(deferred_views) and not audit,
+            # Search first: the graph can take minutes more.
+            reindex_first_argv=(
+                _reindex_argv(
+                    repo_path,
+                    [view for view in views if view != "symbol_graph"],
+                    languages,
+                    args,
+                )
+                if search_later
+                else ()
+            ),
             # If the graph cannot be built here, keep following without it.
             reindex_fallback_argv=(
                 _reindex_argv(
                     repo_path,
-                    [view for view in views if view not in deferred_views],
+                    [view for view in views if view != "symbol_graph"],
                     languages,
                     args,
                 )
                 if deferred_views
                 else ()
             ),
+            # The index was just brought up to date, and the service started
+            # below checks the source against it before it answers.
+            check_source=audit or args.no_index,
         )
     except ValueError as exc:
         raise CLIError(str(exc)) from exc
@@ -2391,6 +2442,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
             frontend_port=args.port,
             install_frontend=not args.no_install_frontend,
             open_browser=not args.no_open,
+            standby=getattr(args, "standby", None),
         )
     except (OSError, RuntimeError) as exc:
         raise CLIError(str(exc)) from exc
@@ -2490,7 +2542,7 @@ def _doctor_rows(
         node_runtime_status,
     )
 
-    py_ok = sys.version_info >= (3, 10)
+    py_ok = sys.version_info >= (3, 11)
     frontend = find_frontend_dir()
     node_ok, node_detail = node_runtime_status()
     frontend_prebuilt = frontend is not None and is_prebuilt_frontend(frontend)
@@ -2550,7 +2602,7 @@ def _doctor_rows(
         ]
     rows = {
         "core": [
-            ("Python >= 3.10", py_ok, sys.version.split()[0]),
+            ("Python >= 3.11", py_ok, sys.version.split()[0]),
             ("git", shutil.which("git") is not None, shutil.which("git") or "missing"),
             (
                 "tree-sitter",
@@ -4244,7 +4296,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--usage-json",
         help="path to write the usage summary JSON",
     )
-    wiki_parser.set_defaults(handler=_run_wiki)
+    wiki_parser.set_defaults(handler=_open_wiki)
 
     export_parser = subparsers.add_parser(
         "export",

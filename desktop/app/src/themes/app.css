@@ -21,7 +21,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
+  gap: 8px 16px;
 }
 
 .switcher-name {
@@ -59,7 +59,7 @@
   display: flex;
   overflow: hidden;
   border: var(--frame) solid var(--frame-color);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
   box-shadow: var(--shadow-window);
 }
@@ -123,17 +123,25 @@
 }
 
 .sidebar-resizer:focus-visible::after,
-.is-resizing .sidebar-resizer::after {
+.sidebar-resizer[data-dragging]::after {
   opacity: 1;
   transition-delay: 0ms;
 }
 
 /* While dragging, the whole window keeps the resize cursor and no text gets
    selected under the pointer. */
-.is-resizing,
-.is-resizing * {
-  cursor: col-resize !important;
-  user-select: none !important;
+.is-resizing body {
+  user-select: none;
+}
+
+/* One sheet over the window: a rule for every element would restyle them all
+   as the drag starts. */
+.is-resizing body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  cursor: col-resize;
 }
 
 .sb-head {
@@ -165,7 +173,7 @@
   width: 100%;
   padding: 6px 8px;
   margin-bottom: 4px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--ink);
   font-weight: 600;
   text-align: left;
@@ -189,7 +197,7 @@
 .app-sidebar [data-sidebar="menu-button"],
 .app-sidebar [data-sidebar="menu-sub-button"] {
   color: var(--ink-2);
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .app-sidebar [data-sidebar="menu-button"]:hover,
@@ -203,7 +211,7 @@
   /* The open item is a filled row, as in an editor's file list: no frame. */
   background: color-mix(in oklab, var(--ink) 9%, transparent);
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .app-sidebar [data-sidebar="menu-button"] svg,
@@ -223,7 +231,7 @@
   align-items: center;
   gap: 2px;
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -240,7 +248,7 @@
 }
 
 .sb-repo {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .sb-chev {
@@ -298,7 +306,7 @@
 .sb-service {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .sb-service-icon {
@@ -324,7 +332,7 @@
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
 }
 
@@ -373,7 +381,7 @@
 
 .crumb-here {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .toolbar-tools {
@@ -429,7 +437,7 @@
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
   opacity: 0;
   transition: opacity 120ms ease, background-color 120ms ease;
@@ -463,9 +471,9 @@
 
 .article h1 {
   margin: 0;
-  font-size: 34px;
+  font-size: 28px;
   line-height: 40px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.04em;
   color: var(--ink);
   text-wrap: balance;
@@ -482,7 +490,7 @@
   margin: 0;
   font-size: 22px;
   line-height: 30px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
   text-wrap: balance;
@@ -498,7 +506,7 @@
 
 .article p.lead {
   color: var(--ink);
-  font-weight: 450;
+  font-weight: 400;
 }
 
 .article code,
@@ -535,7 +543,7 @@ mark.anchor.is-focus {
   font-weight: 400;
   color: var(--muted-ink);
   white-space: nowrap;
-  border-radius: 4px;
+  border-radius: 6px;
   text-decoration: underline dotted;
   text-decoration-color: var(--line);
   text-underline-offset: 4px;
@@ -582,7 +590,7 @@ mark.anchor.is-focus {
   flex: none;
   display: inline-flex;
   padding: 3px;
-  border-radius: 3px;
+  border-radius: 6px;
   color: var(--muted-ink);
   cursor: pointer;
 }
@@ -605,7 +613,7 @@ mark.anchor.is-focus {
   gap: 6px;
   padding: 5px;
   border-bottom: 1px solid var(--line-soft, var(--line));
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted-ink);
   background: var(--well);
   cursor: pointer;
@@ -621,8 +629,8 @@ mark.anchor.is-focus {
 }
 
 .src-pop-more svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .src-pop-head,
@@ -702,7 +710,7 @@ mark.anchor.is-focus {
   padding: 24px 20px;
   overflow-x: auto;
   border: 1px solid var(--line-soft, var(--line));
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--sheet);
 }
 
@@ -924,13 +932,13 @@ mark.anchor.is-focus {
   padding: 1px;
   margin-right: 4px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 6px;
 }
 
 .agent-pick-option {
   white-space: nowrap;
   padding: 1px 7px;
-  border-radius: 3px;
+  border-radius: 6px;
   font: inherit;
   color: var(--muted-ink);
   background: transparent;
@@ -1017,7 +1025,7 @@ mark.anchor.is-focus {
 .review {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   padding: 36px 32px 64px;
 }
 
@@ -1025,7 +1033,7 @@ mark.anchor.is-focus {
   margin: 6px 0 0;
   font-size: 22px;
   line-height: 30px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
   text-wrap: balance;
@@ -1052,7 +1060,7 @@ mark.anchor.is-focus {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 6px 8px;
   padding: 8px 8px 8px 14px;
   border-bottom: 1px solid var(--line);
 }
@@ -1075,7 +1083,7 @@ mark.anchor.is-focus {
 
 .hunk-done {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
   padding: 0 6px;
 }
 
@@ -1163,9 +1171,9 @@ mark.anchor.is-focus {
 
 .inbox-title {
   margin: 0;
-  font-size: 34px;
+  font-size: 28px;
   line-height: 40px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.04em;
   color: var(--ink);
 }
@@ -1276,15 +1284,15 @@ mark.anchor.is-focus {
 
 /* ---------- dialogs ---------- */
 .add-dialog {
-  max-width: 540px !important;
-  padding: 24px;
-  gap: 18px;
+  max-width: 640px !important;
+  padding: 0;
+  gap: 0;
 }
 
 .add-dialog [data-slot="dialog-title"],
 .palette [data-slot="dialog-title"] {
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -1296,7 +1304,7 @@ mark.anchor.is-focus {
 
 .field-label {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .field-row {
@@ -1339,7 +1347,7 @@ mark.anchor.is-focus {
 
 .option-title {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .option-detail {
@@ -1357,7 +1365,7 @@ mark.anchor.is-focus {
   display: grid;
   grid-template-columns: 20px 120px minmax(0, 1fr);
   align-items: center;
-  gap: 6px 10px;
+  gap: 6px 8px;
   padding: 10px 0;
   border-bottom: 1px solid var(--line-soft);
   color: var(--muted-ink);
@@ -1366,7 +1374,7 @@ mark.anchor.is-focus {
 .step.is-done .step-label,
 .step.is-active .step-label {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .step-mark {
@@ -1426,7 +1434,7 @@ mark.anchor.is-focus {
 
 .palette-foot {
   display: flex;
-  gap: 18px;
+  gap: 16px;
   padding: 10px 14px;
   border-top: 1px solid var(--line);
   color: var(--muted-ink);
@@ -1498,7 +1506,7 @@ mark.anchor.is-focus {
 
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 4px;
+  border-radius: 6px;
   background-clip: content-box;
   background-color: transparent;
 }

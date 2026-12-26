@@ -20,16 +20,21 @@ import {
   type Setup,
   type WriterId,
 } from "./backend";
+import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
+import { newThread } from "./newThreads";
 
 /** `checkout`: another checkout of the repository (a key) or a branch
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
 export type View =
   | { kind: "home" }
   | { kind: "inbox" }
+  /** A repository, before anything in it is chosen: a box to start a task. */
+  | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
   /** A task as its own screen: its steps, what it changed, how to end it. */
@@ -195,12 +200,11 @@ interface Store {
   adding: Adding | null;
   setAdding: (adding: Adding | null) => void;
   /** Pick a folder, then show the dialog for it. */
-  chooseFolder: () => Promise<void>;
   /** Show the dialog on its GitHub side, with a name or address filled in. */
   openFromGitHub: (input?: string) => void;
   /** Add a repository: the one dialog, on the tab used last. */
   openAdd: () => void;
-  addRepository: (path: string, analysis: boolean, writer: WriterId | null) => Promise<void>;
+  addRepository: (path: string) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
   github: GitHubStatus | null;
@@ -218,9 +222,12 @@ interface Store {
   /** Back and forward through the views shown, as ⌘[ and ⌘] do. */
   goBack: () => void;
   goForward: () => void;
-  /** The new-task dialog, when it is open: for which repository. */
-  newTask: { repo?: string; parent?: string } | null;
-  setNewTask: (open: { repo?: string; parent?: string } | null) => void;
+  /** Start a task in a repository, or in the one shown: its own screen, with
+   *  the cursor in the box. */
+  startTask: (repo?: string) => void;
+  /** The fork dialog, when it is open: a new task from this change. */
+  fork: { repo: string; parent: string } | null;
+  setFork: (open: { repo: string; parent: string } | null) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
 }
@@ -229,18 +236,13 @@ interface Store {
  *  `outline` on the symbols of the file shown (⌘J, or the path bar). */
 export interface Palette {
   open: boolean;
-  mode?: "files" | "outline";
+  mode?: "files" | "outline" | "tasks";
   /** Words to start with, as a folder from the path bar ("src/requests/"). */
   query?: string;
 }
 
-export const ADD_TAB_KEY = "codenib.add-tab";
 
-export type Adding =
-  | { tab: "folder"; folder: string | null }
-  | { tab: "github"; input: string }
-  /** A checkout on an SSH host: `host` is its alias. */
-  | { tab: "host"; host: string; path: string };
+export type Adding = { tab: "find"; input: string };
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -263,6 +265,8 @@ function savedView(): View {
     // Impact, Walkthrough and Architecture are gone: their bookmarks open the page.
     if (view && (view.kind === "impact" || view.kind === "walkthrough" || view.kind === "map"))
       return { ...view, kind: "page" };
+    // A page without a name was "the repository", which now opens on its tasks.
+    if (view && view.kind === "page" && !view.page && !view.checkout) return { kind: "start", repo: view.repo };
     if (view && view.kind !== "home") return view as View;
   } catch {
     // A missing or unreadable bookmark just starts at home.
@@ -326,7 +330,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     setPaletteState(next);
   }, []);
-  const [newTask, setNewTask] = useState<{ repo?: string; parent?: string } | null>(null);
+  const [fork, setFork] = useState<{ repo: string; parent: string } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // The views behind and ahead of the one shown; the list is kept short.
   const behind = useRef<View[]>([]);
@@ -359,6 +363,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         behind.current = [...behind.current.slice(-49), now];
         ahead.current = [];
       }
+      // A task stays in view: what is opened from it opens beside it.
+      if (now?.kind === "task" && (next.kind === "files" || next.kind === "page") && next.repo === now.repo) {
+        talkTo(now.repo, now.task);
+        showAgent();
+      }
+      if (next.kind === "task") talkTo(next.repo, next.task);
       show(next);
     },
     [show],
@@ -449,7 +459,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       try {
         const infos = await backend.api<RepoInfo[]>(path, "GET", "/api/repos");
         const info = infos[0];
-        if (!info) throw new Error("CodeNib found no repository in this folder");
+        if (!info) throw new Error("CodeNib found no project in this folder");
         const base = `/api/repos/${encodeURIComponent(info.id)}`;
         void backend
           .api<ThreadsInbox>(path, "GET", `${base}/threads/inbox`)
@@ -466,13 +476,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           patchData(path, { info, tree: cached, treePartial: true, treeAt: Date.now(), error: undefined });
         }
         const early = cached && (cached.pages.length || cached.docs?.length) ? cached : shown;
+        // Its tasks come at once too; placing its documents can take a while.
+        const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
+        void askNotes.then((notes) => {
+          if (notes && !dataRef.current[path]?.notes) patchData(path, { info, notes });
+        });
         const [listed, notes, map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`).then(
             (full) => ({ full, partial: false }),
             // Still preparing: show what is cached, or keep it opening.
             (error: unknown) => (early ? { full: early, partial: true } : { error }),
           ),
-          backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined),
+          askNotes,
           backend
             .api<{ available: boolean; areas: MapArea[] }>(path, "GET", `${base}/wiki-map`)
             .catch(() => ({ available: false, areas: [] })),
@@ -677,26 +692,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // data: once the repository's info arrives the overlay can load.
   }, [view, loadOverlay, data]);
 
+  const shownRepo = "repo" in view ? view.repo : null;
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    // Until the first load is over, the view is only what was saved.
+    if (!firstLoad.current) void backend.showsRepository(shownRepo);
+  }, [shownRepo]);
+
   // First load: what is installed, which repositories, and open the one shown.
   useEffect(() => {
     void backend.setup().then(setSetup).catch(() => setSetup(null));
     void Promise.all([refreshRepos(), backend.launchRepository()]).then(([list, launch]) => {
       // A launch that names a saved repository (CODENIB_OPEN_REPO) opens it.
       const asked = launch ? list.find((r) => r.path === launch) : undefined;
-      if (asked) setView({ kind: "page", repo: asked.path, page: "" });
-      const shown: View = asked ? { kind: "page", repo: asked.path, page: "" } : savedView();
+      if (asked) setView({ kind: "start", repo: asked.path });
+      const shown: View = asked ? { kind: "start", repo: asked.path } : savedView();
       const first = "repo" in shown ? list.find((r) => r.path === shown.repo) : undefined;
       // Only the repository the person last had open starts by itself (the
       // Inbox, which spans them, still needs one); otherwise the app waits at
       // home, so launching it never indexes or writes a Wiki unasked.
+      firstLoad.current = false;
+      void backend.showsRepository(first?.path ?? null);
       const target = first ?? (shown.kind === "inbox" ? list[0] : undefined);
       if (!first && "repo" in shown) setView({ kind: "home" });
       if (target) {
         if (target.status === "ready") void reload(target.path);
-        else void backend.start(target.path).then((r) => setRepos((all) => all.map((x) => (x.path === r.path ? r : x))));
+        else
+          // It may be on its way since launch, and be ready by now.
+          void backend.start(target.path).then((r) => {
+            setRepos((all) => all.map((x) => (x.path === r.path ? r : x)));
+            if (r.status !== "ready") return;
+            void reload(r.path);
+            void refreshCheckouts(r.path);
+          });
       }
     });
   }, [refreshRepos, reload]);
+
+  useMachines(repos, data, refreshNotes);
 
   // Tasks move on their own: poll quickly while one runs, slowly otherwise.
   useEffect(() => {
@@ -746,20 +779,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(timer);
   }, [repos, patchData, refreshNotes, reload, refreshCheckouts]);
 
-  const chooseFolder = useCallback(async () => {
-    const folder = await backend.pickFolder();
-    if (folder) setAdding({ tab: "folder", folder });
-  }, []);
+  const openFromGitHub = useCallback((input = "") => setAdding({ tab: "find", input }), []);
 
-  const openFromGitHub = useCallback((input = "") => setAdding({ tab: "github", input }), []);
+  const openAdd = useCallback(() => setAdding({ tab: "find", input: "" }), []);
 
-  // One way in: the dialog opens on the tab used last (GitHub at first).
-  const openAdd = useCallback(() => {
-    const last = window.localStorage.getItem(ADD_TAB_KEY);
-    if (last === "host") setAdding({ tab: "host", host: "", path: "" });
-    else if (last === "folder") setAdding({ tab: "folder", folder: null });
-    else setAdding({ tab: "github", input: "" });
-  }, []);
+  const startTask = useCallback(
+    (repo?: string) => {
+      const now = viewRef.current;
+      const path =
+        repo ??
+        (now && "repo" in now ? now.repo : undefined) ??
+        (repos.find((r) => r.status === "ready") ?? repos[0])?.path;
+      if (!path) return openAdd();
+      open(path);
+      newThread(path);
+      if (now?.kind === "start" && now.repo === path) window.dispatchEvent(new Event("codenib:focus-box"));
+      else go({ kind: "start", repo: path });
+    },
+    [repos, open, openAdd, go],
+  );
 
   const refreshAccounts = useCallback(async () => {
     await Promise.all([
@@ -813,26 +851,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refreshAccounts]);
 
   const addRepository = useCallback(
-    async (path: string, analysis: boolean, writer: WriterId | null) => {
-      const added = await backend.add(path, analysis, writer);
-      if (added.path !== path) {
+    async (path: string) => {
+      // Saved under a path of its own: `~/x` is typed, /Users/me/x is saved.
+      const { joined, ...added } = await backend.add(path);
+      if (joined) {
         // Another checkout of a repository already here: one Wiki, so it
         // joins that repository and opens on its changes.
         setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
         void refreshCheckouts(added.path);
         toast(`${added.name} is already in CodeNib. This checkout joins it and shows how it differs from its Wiki.`);
-        go({ kind: "page", repo: added.path, page: "", checkout: path });
+        go({ kind: "page", repo: added.path, page: "", checkout: joined });
         return;
       }
-      setRepos((all) => [...all.filter((r) => r.path !== path), added]);
-      track("repo.add");
-      setLines((all) => ({ ...all, [path]: [] }));
-      setData((all) => {
-        const next = { ...all };
-        delete next[path];
-        return next;
-      });
-      go({ kind: "page", repo: path, page: "" });
+      if (reposRef.current.some((r) => r.path === added.path)) {
+        setRepos((all) => all.map((r) => (r.path === added.path ? added : r)));
+      } else {
+        setRepos((all) => [...all, added]);
+        track("repo.add");
+        setLines((all) => ({ ...all, [added.path]: [] }));
+        setData((all) => {
+          const next = { ...all };
+          delete next[added.path];
+          return next;
+        });
+      }
+      go({ kind: "start", repo: added.path });
     },
     [go, refreshCheckouts],
   );
@@ -866,7 +909,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await Promise.all(there.map((r) => restart(r.path).catch(() => undefined)));
       toast.success(`CodeNib on ${alias} is up to date`, {
         description: there.length
-          ? `${there.length === 1 ? "Its repository" : `Its ${there.length} repositories`} started again on it.`
+          ? `${there.length === 1 ? "Its project" : `Its ${there.length} projects`} started again on it.`
           : undefined,
       });
       return null;
@@ -939,7 +982,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       call,
       adding,
       setAdding,
-      chooseFolder,
       openFromGitHub,
       openAdd,
       addRepository,
@@ -957,8 +999,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPalette,
       goBack,
       goForward,
-      newTask,
-      setNewTask,
+      startTask,
+      fork,
+      setFork,
       shortcutsOpen,
       setShortcutsOpen,
     }),
@@ -986,7 +1029,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loadFiles,
       call,
       adding,
-      chooseFolder,
       openFromGitHub,
       openAdd,
       addRepository,
@@ -1001,7 +1043,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       palette,
       goBack,
       goForward,
-      newTask,
+      startTask,
+      fork,
       shortcutsOpen,
     ],
   );

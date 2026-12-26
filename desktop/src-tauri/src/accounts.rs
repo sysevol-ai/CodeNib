@@ -195,7 +195,9 @@ pub fn status(agent: Agent, search: &str) -> AgentStatus {
         return result;
     };
     let mut command = Command::new(&path);
-    command.env("PATH", search);
+    command
+        .env("PATH", search)
+        .envs(crate::terminal_env::network());
     let (signed_in, detail) = match agent {
         Agent::ClaudeCode => {
             command.args(["auth", "status", "--json"]);

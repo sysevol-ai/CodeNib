@@ -33,6 +33,13 @@ async function audit(page, label) {
       if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
         issues.push(`clipped: ${el.textContent.trim().slice(0, 30)}`);
     }
+    // A pane that only cuts off what is too wide can still be scrolled by the
+    // browser, to show what has the focus: then its left side is gone.
+    for (const el of document.querySelectorAll("body *")) {
+      const room = el.scrollWidth - el.clientWidth;
+      if (el.scrollLeft && getComputedStyle(el).overflowX === "hidden") issues.push(`moved sideways by ${el.scrollLeft}: ${el.className}`);
+      if (room > 1 && el.matches(".tv-head, .toolbar, .sub-head")) issues.push(`${el.className} too wide by ${room}: ${[...el.children].map((c) => `${c.className.toString().slice(0, 24)} ${c.offsetWidth}`).join(", ")}`);
+    }
     // Margin notes must not overlap each other.
     const notes = [...document.querySelectorAll(".note")].map((n) => n.getBoundingClientRect()).filter((r) => r.height);
     for (let i = 0; i < notes.length; i++)
@@ -63,6 +70,15 @@ async function audit(page, label) {
         const [, b] = placed[j];
         if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) issues.push(`map boxes ${placed[i][0]} and ${placed[j][0]} overlap`);
       }
+    // macOS draws its close, minimize and zoom buttons over this corner.
+    if (!document.querySelector("[role=dialog]"))
+      for (const el of document.querySelectorAll("button, a, input, h1, h2, h3, .ag-head span, .toolbar span")) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height && r.left < 78 && r.right > 8 && r.top < 26 && r.bottom > 8 && el.checkVisibility?.({ visibilityProperty: true }) !== false
+          // Not what is scrolled away behind the title bar.
+          && el.contains(document.elementFromPoint((Math.max(r.left, 8) + Math.min(r.right, 78)) / 2, (Math.max(r.top, 8) + Math.min(r.bottom, 26)) / 2)))
+          issues.push(`under the window's buttons: ${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 30) || el.className}`);
+      }
     return issues;
   });
   return report.map((r) => `${label}: ${r}`);
@@ -92,15 +108,62 @@ for (const name of engines) {
       if (step.reload) await page.reload();
       if (step.hover) await page.locator(step.hover).first().hover();
       if (step.click) await page.locator(step.click).first().click();
+      // drag: an edge, pulled sideways by so many pixels.
+      if (step.drag) {
+        const box = await page.locator(step.drag[0]).first().boundingBox();
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        // window.__drag: at each move, where the edge is and the conversation's
+        // words begin and end, so a step can expect them to follow it.
+        const seen = [];
+        for (let i = 1; i <= 6; i++) {
+          await page.mouse.move(x + (step.drag[1] * i) / 6, y);
+          if (i === 6) await page.waitForTimeout(200);
+          seen.push(await page.evaluate(`((q) => {
+            const e = document.querySelector(${JSON.stringify(step.drag[0])})?.getBoundingClientRect() ?? { left: 0, width: 0 };
+            const l = q && q.getBoundingClientRect(), c = q && getComputedStyle(q);
+            // Only the edge in hand is lit.
+            const lit = [...document.querySelectorAll("[role=separator]")].filter((x) => +getComputedStyle(x, "::after").opacity > 0.9).length;
+            return { lit, edge: e.left + e.width / 2, start: l && l.left + parseFloat(c.paddingLeft), end: l && l.right, words: l && l.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight) };
+          })(document.querySelector(".tp-events.tv-events"))`));
+        }
+        if (seen.some((s) => s.lit > 1)) problems.push(`${label}: another edge lights up with ${step.drag[0]}`);
+        await page.evaluate(`window.__drag = ${JSON.stringify(seen)}`);
+        // back: and out again in the same move.
+        if (step.back) await page.mouse.move(x, y, { steps: 4 });
+        await page.mouse.up();
+      }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
       // run: a script to run in the page first, e.g. to select some text.
       if (step.run) await page.evaluate(step.run);
       if (step.type) await page.keyboard.type(step.type);
       if (step.press) await page.keyboard.press(step.press);
-      if (step.wait) await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
+      if (step.wait) {
+        try {
+          await page.locator(step.wait).first().waitFor({ timeout: step.timeout || 30000 });
+        } catch (e) {
+          // What was there instead says more than the wait does.
+          await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}-stuck.png` });
+          console.log(`${label}: stuck`, errors.join("\n"));
+          throw e;
+        }
+      }
       await page.waitForTimeout(step.settle ?? 500);
-      // expect: a script that must be true in the page, e.g. about the mock's state.
-      if (step.expect && !(await page.evaluate(step.expect))) problems.push(`${label}: expected ${step.expect}`);
+      // expect: a script that must be true in the page, e.g. about the mock's
+      // state. A slow machine may still be closing what the step closed, so it
+      // gets a few seconds; what never comes true is a problem.
+      if (step.expect) {
+        const until = Date.now() + 5000;
+        let met = await page.evaluate(step.expect);
+        while (!met && Date.now() < until) {
+          await page.waitForTimeout(100);
+          met = await page.evaluate(step.expect);
+        }
+        if (!met) problems.push(`${label}: expected ${step.expect} (read ${await page.evaluate("JSON.stringify([window.__read, window.__now])")})`);
+      }
+      // allowErrors: this step breaks something on purpose.
+      if (step.allowErrors) errors.length = 0;
       problems.push(...(await audit(page, label)));
       await page.screenshot({ path: `${out}/${name}-${scheme}-${step.name}.png` });
     }

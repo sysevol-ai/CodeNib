@@ -18,14 +18,14 @@ including the native ABI smoke. Pushes to `main`, version tags, and explicit
 TestPyPI dispatches additionally run the heavier installed-service gates:
 
 1. Tests and production-builds the packaged Wiki frontend.
-2. Builds one source-only sdist and two `cp310-abi3-manylinux_2_28` wheels, one
+2. Builds one source-only sdist and two `cp311-abi3-manylinux_2_28` wheels, one
    each for x86-64 and AArch64.
-3. Compiles the C extension against CPython 3.10's limited API with
+3. Compiles the C extension against CPython 3.11's limited API with
    `-Wall -Wextra -Werror`, then runs `twine check` and validates artifact
    contents, metadata, and tags.
 4. Installs the sdist with compilation deliberately disabled, proving that the
    core remains usable and local workspace support fails closed.
-5. Installs the native wheel on Python 3.10 through 3.14 and publishes, retains,
+5. Installs the native wheel on Python 3.11 through 3.14 and publishes, retains,
    and closes one real `LocalWorkspaceProvider` generation.
 6. Builds a real BM25 index through the installed `codenib` command.
 7. Installs the public 0.2.2 package, materializes its catalog into a portable
@@ -78,8 +78,8 @@ the MCP Registry because the Registry accepts only official PyPI packages.
 
 The production artifact set is exact:
 
-- `codenib-<version>-cp310-abi3-manylinux_2_28_x86_64.whl`
-- `codenib-<version>-cp310-abi3-manylinux_2_28_aarch64.whl`
+- `codenib-<version>-cp311-abi3-manylinux_2_28_x86_64.whl`
+- `codenib-<version>-cp311-abi3-manylinux_2_28_aarch64.whl`
 - `codenib-<version>.tar.gz`
 
 Each wheel contains exactly one `_workspace_owner_impl.abi3.so`. The sdist

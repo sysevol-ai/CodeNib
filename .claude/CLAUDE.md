@@ -4,7 +4,7 @@ CodeNib is a code analysis agent with graph-enhanced search. It parses
 multi-language codebases with tree-sitter, builds semantic graphs (igraph),
 and provides hybrid retrieval (BM25 + FAISS/Milvus embeddings + regex/trigram +
 LLM re-ranking) via litellm. Retrieval is exposed both as composable agent
-skills and over the Model Context Protocol (MCP). Python 3.10+.
+skills and over the Model Context Protocol (MCP). Python 3.11+.
 
 > **Layered rules.** This is the project-wide file (always loaded). Each major
 > subtree carries its own `CLAUDE.md` with deeper, domain-specific rules that

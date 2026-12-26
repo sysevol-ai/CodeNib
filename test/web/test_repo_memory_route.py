@@ -387,6 +387,193 @@ def test_blame_says_which_commit_last_changed_each_line(
     assert len(body["runs"]) < len(lines)
 
 
+def test_blame_names_the_thread_that_wrote_a_line(
+    client: TestClient, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.annotations.tasks import TaskStore
+
+    repo, tree = shop["repo"], shop["tree"]
+    pricing = "shop/pricing.py"
+    monkeypatch.delenv("CODENIB_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(shop["repo"].parent))
+    tasks = TaskStore(repo)
+
+    def blame(path: Path, **params) -> tuple[dict, list]:
+        body = client.get(
+            "/api/repos/shop/blame", params={"path": pricing, **params}
+        ).json()
+        assert body["status"] == "ready", body
+        last = body["runs"][-1]["sha"]
+        return body["commits"][last], body["runs"]
+
+    # In the thread's own worktree a line not committed yet is the thread's.
+    base = git(tree, "rev-parse", "HEAD").strip()
+    task = tasks.create([], "change", agent="claude-code")
+    tasks.update(task.id, worktree=str(tree), base=base, branch="trial")
+    file = tree / pricing
+    file.write_text(file.read_text() + "\nTAX = 0\n")
+    line, _ = blame(file, at=str(tree))
+    assert line["uncommitted"] and line["agent"] == "Claude Code"
+    assert line["task"] == task.id and line["title"]
+
+    # Merged, the same line in the checkout still leads to its thread.
+    git(tree, "commit", "-qam", "tax")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "trial")
+    merged = git(repo, "rev-parse", "HEAD").strip()
+    tasks.update(task.id, worktree="", diff={"merged": merged})
+    line, runs = blame(repo / pricing)
+    assert line["subject"] == "tax" and line["task"] == task.id
+    # What was there before is nobody's thread.
+    body = client.get("/api/repos/shop/blame", params={"path": pricing}).json()
+    assert "task" not in body["commits"][runs[0]["sha"]]
+
+    # A commit an agent signed is that agent's, with no thread to open.
+    file = repo / pricing
+    file.write_text(file.read_text() + "FEE = 1\n")
+    git(
+        repo,
+        "commit",
+        "-qam",
+        "fee",
+        "-m",
+        "Co-Authored-By: Claude <noreply@anthropic.com>",
+    )
+    line, _ = blame(file)
+    assert line["agent"] == "Claude Code" and "task" not in line
+
+
+def test_lines_say_what_was_asked_what_uses_them_and_which_docs_describe_them(
+    client: TestClient, shop: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import nullcontext
+
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+    from codenib.web import code_nav
+
+    repo, tree = shop["repo"], shop["tree"]
+    pricing = "shop/pricing.py"
+    monkeypatch.setenv("CODENIB_HOME", str(repo.parent / "state"))
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_pinned_bundle", lambda repo_id: nullcontext(None))
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(repo))
+    monkeypatch.setattr(code_nav, "base_of", lambda bundle, folder: None)
+    (repo / "shop" / "cart.py").write_text(
+        "from shop.pricing import discount\n\n\n"
+        "def total(items, code):\n    # a discount is taken last\n"
+        "    return discount(sum(items), code)\n"
+        "\n\nRULES = [discount]\n"
+    )
+    (repo / "docs").mkdir()
+    (repo / "docs" / "codes.md").write_text(
+        "# Codes\n\n## Half price\n\n`discount(total, code)` knows HALF.\n"
+    )
+    (repo / "docs" / "sale.md").write_text("# Sale\n\nEvery discount ends in May.\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "cart", "--date", "2026-01-01T00:00:00Z")
+
+    def origin(start: int, end: int) -> dict:
+        answer = client.get(
+            "/api/repos/shop/origin",
+            params={"path": pricing, "start": start, "end": end},
+        )
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    # A thread writes a line: the first message asked for something else.
+    base = git(tree, "rev-parse", "HEAD").strip()
+    tasks = TaskStore(repo)
+    task = tasks.create([], "change", agent="claude-code")
+    events = EventLog(tasks.run_dir(task.id) / EVENTS_FILE)
+    events.append("you", text="Tidy the prices")
+    events.append("edit", path="README.md", diff="+    if code == 'THIRD':")
+    events.append("you", text="Add a code for a third off")
+    line = "    if code == 'THIRD':\n        return total * 2 / 3\n"
+    events.append("edit", path=pricing, call="c1")
+    events.append("out", call="c1", diff="".join(f"+{x}\n" for x in line.splitlines()))
+    events.append("you", text="Thanks")
+    file = tree / pricing
+    file.write_text(
+        file.read_text().replace("    return total\n", line + "    return total\n")
+    )
+    git(tree, "commit", "-qam", "THIRD (#12)")
+    git(repo, "merge", "-q", "--no-ff", "--no-edit", "trial")
+    merged = git(repo, "rev-parse", "HEAD").strip()
+    tasks.update(task.id, base=base, diff={"merged": merged})
+
+    lines = (repo / pricing).read_text().splitlines()
+    at = lines.index("    if code == 'THIRD':") + 1
+    told = origin(at, at + 1)
+    assert told["symbol"]["name"] == "discount"
+    (wrote,) = told["origins"]
+    assert wrote["task"] == task.id and wrote["agent"] == "Claude Code"
+    assert wrote["said"] == "Add a code for a third off"
+    assert wrote["refs"] == [12] and wrote["lines"] == 2
+    # The call, not the import above it nor the comment that says the word.
+    assert [place["text"] for place in told["uses"]["places"]] == [
+        "return discount(sum(items), code)",
+        "RULES = [discount]",
+    ]
+    # The document that names it as code, now older than what it describes.
+    (doc,) = told["docs"]
+    assert doc["path"] == "docs/codes.md" and doc["section"] == "Half price"
+    assert doc["older"] is True
+
+    # The whole function: every commit behind it, the most lines first.
+    whole = origin(told["symbol"]["line"], told["symbol"]["end_line"])
+    assert len(whole["origins"]) == 3
+    # Lines of no definition still have an origin.
+    top = origin(1, 1)
+    assert top["symbol"] is None and top["uses"] is None
+    assert top["origins"][0]["subject"] == "feat: prices"
+
+    # The session that spoke of it before there was a thread.
+    for _ in range(200):
+        told = origin(at, at)
+        if not told["reading"]:
+            break
+        time.sleep(0.05)
+    assert [s["title"] for s in told["sessions"]] == [
+        "What should discount() in shop/pricing.py do with HALF?"
+    ]
+
+    # Another definition of the name: whose uses they are is not guessed.
+    (repo / "shop" / "old.py").write_text("def discount(x):\n    return x\n")
+    told = origin(at, at)
+    assert told["uses"]["shared"] == 2 and not told["uses"]["places"]
+
+
+def test_an_origin_is_told_in_the_words_of_the_turn_that_wrote_it() -> None:
+    from codenib.web.code_origin import symbol_of, words_behind
+    from codenib.web.file_outline import file_outline
+
+    events = [
+        # The first turn began with the thread's request, kept elsewhere.
+        {"kind": "you", "text": "How does it add up?", "call": "m1"},
+        {"kind": "edit", "path": "a.py", "diff": "+x = 1"},
+        {"kind": "you", "text": "Make it two"},
+        {"kind": "you", "text": "And be quick", "call": "m2"},
+        {"kind": "edit", "path": "a.py", "diff": "-x = 1\n+x = 2"},
+        {"kind": "you", "text": "Said too late", "call": "m3"},
+        {"kind": "edit", "path": "b.py", "diff": "+x = 3"},
+    ]
+    assert words_behind(events, "a.py", ["x = 1"]) == (True, "How does it add up?")
+    assert words_behind(events, "a.py", ["x = 2"]) == (
+        False,
+        "Make it two\nAnd be quick",
+    )
+    assert words_behind(events, "a.py", ["x = 3"]) is None
+
+    code = (
+        "class A:\n    def __init__(self):\n        self.x = 1\n\n"
+        "    def go(self):\n        return 2\n"
+    )
+    items = file_outline("a.py", code)
+    assert symbol_of(items, 3, 3).name == "A"  # what other code names
+    assert symbol_of(items, 6, 6).name == "A.go"
+    assert symbol_of(items, 1, 6).name == "A"
+
+
 def test_blame_refuses_paths_outside_the_repository(client: TestClient) -> None:
     assert (
         client.get("/api/repos/shop/blame", params={"path": "../x"}).status_code == 400

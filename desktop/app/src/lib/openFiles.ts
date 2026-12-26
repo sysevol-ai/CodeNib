@@ -1,0 +1,68 @@
+// The files open in each checkout: a tab each over the editor, as they were
+// opened. A worktree has its own: the same path there is another file.
+
+import { useSyncExternalStore } from "react";
+
+/** The tab of the project's web page; no file is called this. */
+export const WEB = "web:";
+
+const KEY = "codenib.open-files";
+const NONE: string[] = [];
+/** Worktrees come and go; the ones last used are remembered. */
+const KEPT = 40;
+let all: Record<string, string[]> = {};
+try {
+  const kept: Record<string, string[] | { tabs: string[] }> = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
+  all = Object.fromEntries(Object.entries(kept).map(([place, open]) => [place, Array.isArray(open) ? open : open.tabs]));
+} catch {
+  // Nothing was open, then.
+}
+const heard = new Set<() => void>();
+
+/** Where files are open: a repository, or one of its other checkouts. */
+export const placeOf = (repo: string, checkout?: string) => (checkout ? `${repo}\n${checkout}` : repo);
+
+function set(place: string, next: string[]) {
+  const { [place]: _, ...rest } = all;
+  all = Object.fromEntries([...Object.entries(rest), [place, next]].slice(-KEPT));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    // Forgotten next time only.
+  }
+  heard.forEach((f) => f());
+}
+
+export function useOpenFiles(place: string): string[] {
+  return useSyncExternalStore(
+    (f) => {
+      heard.add(f);
+      return () => heard.delete(f);
+    },
+    () => all[place] ?? NONE,
+  );
+}
+
+/** A file came into view: it has a tab from then on, after the one it was
+ *  opened from. */
+export function fileOpened(place: string, file: string, from?: string) {
+  const now = all[place] ?? NONE;
+  if (now.includes(file)) return;
+  const at = from ? now.indexOf(from) : -1;
+  const tabs = [...now];
+  tabs.splice(at < 0 ? tabs.length : at + 1, 0, file);
+  set(place, tabs);
+}
+
+/** Close a tab; the file to show in its place, if there is one. */
+export function closeFile(place: string, file: string): string | undefined {
+  const now = all[place] ?? NONE;
+  const at = now.indexOf(file);
+  const tabs = now.filter((t) => t !== file);
+  set(place, tabs);
+  return tabs[Math.min(Math.max(at, 0), tabs.length - 1)];
+}
+
+export function closeOthers(place: string, file: string) {
+  set(place, [file]);
+}

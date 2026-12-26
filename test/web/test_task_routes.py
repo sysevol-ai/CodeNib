@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import subprocess
 import sys
@@ -25,7 +26,10 @@ CLAUDE = textwrap.dedent(
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+    if "--input-format" in argv:  # a live turn: stdin stays open
+        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    else:
+        prompt = sys.stdin.read()
     resume = "--resume" in argv
     flag = "--resume" if resume else "--session-id"
     session = argv[argv.index(flag) + 1] if flag in argv else "none"
@@ -266,6 +270,7 @@ def test_the_cursor_moves_past_left_out_events(client: TestClient, repo: Path) -
         "events": [],
         "next": hidden["seq"],
         "more": False,
+        "saying": "",
         "done": True,
         "status": "needs_review",
     }
@@ -351,7 +356,7 @@ def test_follow_ups_go_only_where_they_can(client: TestClient) -> None:
 
 def test_accept_can_merge_the_branch(client: TestClient, repo: Path) -> None:
     done = _run(client)
-    (repo / "README.md").write_text("# dirty\n")
+    (repo / "calc.py").write_text("mine\n")
 
     dirty = client.post(
         f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
@@ -359,7 +364,7 @@ def test_accept_can_merge_the_branch(client: TestClient, repo: Path) -> None:
 
     assert dirty.status_code == 409
     assert "uncommitted changes" in dirty.json()["detail"]
-    _git(repo, "checkout", "--", "README.md")
+    _git(repo, "checkout", "--", "calc.py")
     merged = client.post(
         f"/api/repos/calc/tasks/{done['id']}/accept", json={"mode": "merge"}
     )
@@ -524,6 +529,28 @@ def test_a_change_cut_off_by_a_restart_resumes_its_session_once(
     assert final["status"] == "failed" and "interrupted" in final["error"]
 
 
+def test_a_message_refused_while_the_agent_works_starts_no_second_one(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done = _run(client)
+    url = f"/api/repos/calc/tasks/{done['id']}"
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "2")
+    first = client.post(f"{url}/messages", json={"text": "Name it."})
+    assert first.status_code == 200, first.text
+
+    # From a second window, which does not know yet that it works again.
+    second = client.post(f"{url}/messages", json={"text": "Test it."})
+    assert second.status_code == 409 and "still working" in second.text
+    client.get("/api/repos/calc/annotations")  # looks for what a restart cut off
+
+    again = _wait(client, done["id"])
+    assert again["status"] == "needs_review", again["error"]
+    events = client.get(f"{url}/events").json()["events"]
+    said = [e.get("text") for e in events if e["kind"] == "you"]
+    assert said[-1] == "Name it." and routes.RESUME_MESSAGE not in said
+    assert (Path(again["worktree"]) / "calc.py").read_text().count("# ") == 1
+
+
 def test_a_running_change_can_be_stopped(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -550,6 +577,33 @@ def test_a_running_change_can_be_stopped(
     assert done["status"] == "failed" and done["error"] == "stopped by you"
     missing = client.post("/api/repos/calc/tasks/01KAAAAAAAAAAAAAAAAAAAAAAA/stop")
     assert missing.status_code == 404
+
+
+def test_words_for_a_working_agent_are_taken_or_told_to_wait(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CODENIB_TASK_SLEEP", "2")
+    annotation = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
+    ).json()
+    url = f"/api/repos/calc/tasks/{task['id']}/steer"
+    words = {"id": "11111111-1111-4111-8111-111111111111", "text": "And test it"}
+    status, deadline = "soon", time.time() + 10
+    while status == "soon" and time.time() < deadline:
+        status = client.post(url, json=words).json()["status"]
+        time.sleep(0.02)
+    assert status == "sent"
+
+    client.post(f"/api/repos/calc/tasks/{task['id']}/stop")
+
+    assert _wait(client, task["id"])["heard"] == []
+    assert client.delete(f"{url}/{words['id']}").json() == {"taken": True}
+    assert client.post(url, json=words).json() == {"status": "later"}
+    assert client.post(url, json={**words, "id": "../x"}).status_code == 422
 
 
 def test_two_launches_at_once_cannot_both_find_the_repository_idle(monkeypatch):
@@ -664,12 +718,38 @@ def test_a_task_keeps_the_effort_it_was_asked_with(client: TestClient) -> None:
     bad = client.post(url, json={"annotations": ids, "effort": "huge"})
     assert bad.status_code == 422
     codex = client.post(
-        url, json={"annotations": ids, "agent": "codex", "effort": "max"}
+        url, json={"annotations": ids, "agent": "codex", "effort": "huge"}
     )
     assert codex.status_code == 422
     task = client.post(url, json={"annotations": ids, "effort": "high"})
     assert task.status_code == 200, task.text
     assert _wait(client, task.json()["id"])["effort"] == "high"
+
+
+@pytest.mark.parametrize("agent, takes", [("codex", True), ("claude-code", False)])
+def test_each_agent_takes_its_own_efforts(
+    client: TestClient, agent: str, takes: bool
+) -> None:
+    """What the window offers for Codex can start a task and change one."""
+
+    def ask() -> str:
+        return client.post(
+            "/api/repos/calc/annotations",
+            json={"kind": "question", "text": "Why?", "on": {"page": "math"}},
+        ).json()["id"]
+
+    url = "/api/repos/calc/tasks"
+    for effort in ("ultra", "persistent"):
+        started = client.post(
+            url, json={"annotations": [ask()], "agent": agent, "effort": effort}
+        )
+        assert started.status_code == (200 if takes else 422), started.text
+        if takes:
+            assert _wait(client, started.json()["id"])["effort"] == effort
+    plain = client.post(url, json={"annotations": [ask()], "agent": agent}).json()["id"]
+    _wait(client, plain)
+    changed = client.post(f"{url}/{plain}/settings", json={"effort": "ultra"})
+    assert changed.status_code == (200 if takes else 422), changed.text
 
 
 def test_a_change_can_ask_for_a_plan_first(client: TestClient) -> None:
@@ -757,3 +837,41 @@ def test_a_plan_carried_out_before_go_aheads_were_kept_is_not_one_again() -> Non
 
     assert Task.from_json(old).planning
     assert not Task.from_json({**old, "diff": {"files": [{"path": "a"}]}}).planning
+
+
+def test_a_pasted_picture_is_kept_and_read_back(client: TestClient) -> None:
+    data = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 9).decode()
+    kept = client.post("/api/repos/calc/pictures", json={"data": data})
+    assert kept.status_code == 200, kept.text
+    name = Path(kept.json()["path"]).name
+    read = client.get(f"/api/repos/calc/pictures/{name}")
+    assert read.json() == {"type": "image/png", "data": data}
+    # Not a picture, and none that a task's agent looked at.
+    bad = client.post("/api/repos/calc/pictures", json={"data": "aGVsbG8="})
+    assert bad.status_code == 400
+    task = "0" * 26
+    gone = client.get(f"/api/repos/calc/pictures/{name}", params={"task": task})
+    assert gone.status_code == 404
+
+
+def test_a_file_of_a_message_may_be_as_large_as_it_says(client: TestClient) -> None:
+    """A request held 8 MB, so one of 7 MB was refused where 20 were named."""
+
+    from codenib.annotations import pictures
+
+    whole = b"\x07" * pictures.MAX_FILE
+    data = base64.b64encode(whole).decode()
+    path = "/api/repos/calc/attachments"
+    kept = client.post(path, json={"name": "log.bin", "data": data})
+    assert kept.status_code == 200, kept.text
+    at = Path(kept.json()["path"])
+    assert at.name == "log.bin" and at.read_bytes() == whole
+    # It goes along to another machine as it is, and nothing else does.
+    key = at.parent.name
+    assert client.get(f"{path}/{key}").json()["data"] == data
+    for gone in ("0" * 16, "%2e%2e", "0"):
+        assert client.get(f"{path}/{gone}").status_code == 404
+    # Only the person's own app may send that much.
+    other = {routes.HEADER: "someone else"}
+    big = client.post(path, json={"name": "x", "data": data}, headers=other)
+    assert big.status_code == 413

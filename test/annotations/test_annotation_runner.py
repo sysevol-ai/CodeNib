@@ -10,7 +10,15 @@ import pytest
 
 from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
 from codenib.annotations.agents import parse_claude_output
-from codenib.annotations.runner import accept, dispatch, reject, run_task, task_patch
+from codenib.annotations.runner import (
+    _diff,
+    _git,
+    accept,
+    dispatch,
+    reject,
+    run_task,
+    task_patch,
+)
 
 PAGE = {
     "id": "math",
@@ -330,3 +338,12 @@ def test_the_agent_hears_when_annotated_code_changed_or_is_gone(
     prompt = fake_agent.prompt_path.read_text()
     assert "edited since they selected it" in prompt
     assert "That code is no longer in the file." in prompt
+
+
+def test_python_caches_are_no_part_of_a_change(git_repo: Path) -> None:
+    base = _git(git_repo, "rev-parse", "HEAD").strip()
+    (git_repo / "pkg" / "__pycache__").mkdir(parents=True)
+    (git_repo / "pkg" / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
+    (git_repo / "pkg" / "a.py").write_text("x = 1\n")
+
+    assert [f["path"] for f in _diff(git_repo, base)["files"]] == ["pkg/a.py"]

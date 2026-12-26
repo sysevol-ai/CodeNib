@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tree_sitter import Parser
-from tree_sitter_language_pack import get_language
 
+from ..grammars import get_language
 from ..graph.code_graph import CodeGraph
 from ..log_utils import get_logger, register_scip_logger
 from ..types import (

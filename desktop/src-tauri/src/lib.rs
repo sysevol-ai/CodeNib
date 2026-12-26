@@ -11,6 +11,8 @@
 mod accounts;
 mod checkouts;
 mod github;
+mod terminal_env;
+mod update;
 mod usage;
 mod workbench;
 
@@ -38,6 +40,8 @@ const READY: &str = "CodeNib Wiki is ready: ";
 /// pages written before it: 87 s of model calls took over 15 minutes behind
 /// the background writer, so five minutes reported a failure that was not one.
 const API_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// The longest answer read from a service, in bytes.
+const MAX_ANSWER: u64 = 96 * 1024 * 1024;
 /// The last lines of a starting service, kept to explain a failure.
 const TAIL: usize = 12;
 
@@ -56,9 +60,6 @@ struct RepoConfig {
     /// Other clones of the same repository (keys), here or on hosts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clones: Vec<String>,
-    /// Build the symbol graph and map (`--preset graph`).
-    #[serde(default = "yes")]
-    analysis: bool,
     /// Have Claude Code write the pages. Kept for repositories saved before
     /// `writer`; it means `writer: "claude-code"`.
     #[serde(default, skip_serializing)]
@@ -80,10 +81,6 @@ impl RepoConfig {
             None => None,
         }
     }
-}
-
-fn yes() -> bool {
-    true
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -145,7 +142,6 @@ struct RepoView {
     host: String,
     alias: Option<String>,
     clones: Vec<String>,
-    analysis: bool,
     generate: bool,
     writer: Option<String>,
     remote: Option<String>,
@@ -153,6 +149,24 @@ struct RepoView {
     error: String,
     /// The latest line the service printed while starting.
     line: String,
+}
+
+/// The project a chosen folder belongs to, by the path it is saved under.
+#[derive(Clone, Serialize)]
+struct Added {
+    #[serde(flatten)]
+    project: RepoView,
+    /// The folder, when it is another checkout of a project already here.
+    joined: Option<String>,
+}
+
+impl Added {
+    fn project(project: RepoView) -> Self {
+        Self {
+            project,
+            joined: None,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -191,7 +205,7 @@ impl Runner {
             Some(bin) => format!("{}:{search}", bin.display()),
             None => search.to_owned(),
         };
-        command.env("PATH", path);
+        command.env("PATH", path).envs(terminal_env::network());
         if self.bundled {
             // The app's runtime must not pick up the person's own packages,
             // and its folder may be read-only.
@@ -230,7 +244,9 @@ fn runner(app: &AppHandle, search: &str) -> Option<Runner> {
         let bin = python.parent().map(Path::to_path_buf);
         return Some(Runner {
             program: python,
-            prefix: &["-m", "codenib"],
+            // -P: it is started in the project, whose own random.py or
+            // codenib/ must not stand in for Python's or the app's.
+            prefix: &["-P", "-m", "codenib"],
             bin,
             bundled: true,
         });
@@ -273,10 +289,20 @@ fn forwardable(path: &str) -> bool {
         && !path.chars().any(|c| c.is_whitespace() || c == '#')
 }
 
+/// With CODENIB_LAUNCH_TIMES set, as the launch check does, say how long
+/// after the start each step came.
+fn launched(step: &str) {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let start = START.get_or_init(Instant::now);
+    if std::env::var_os("CODENIB_LAUNCH_TIMES").is_some() {
+        eprintln!("{:5.2} s  {step}", start.elapsed().as_secs_f64());
+    }
+}
+
 /// The search path a terminal would have.
 ///
 /// An app opened from the Dock gets a minimal PATH, without the folders that
-/// `uv`, `pipx`, Homebrew and Claude Code install into, so the login shell's
+/// `uv`, `pipx`, Homebrew and Claude Code install into, so the terminal's
 /// PATH comes first and the usual install folders are added after it.
 fn search_path() -> String {
     static FOUND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -286,8 +312,8 @@ fn search_path() -> String {
 fn compute_search_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut folders: Vec<String> = Vec::new();
-    if let Some(login) = login_shell_path() {
-        folders.extend(login.split(':').map(str::to_owned));
+    if let Some(path) = &terminal_env::terminal().path {
+        folders.extend(path.split(':').map(str::to_owned));
     }
     if let Ok(own) = std::env::var("PATH") {
         folders.extend(own.split(':').map(str::to_owned));
@@ -302,22 +328,6 @@ fn compute_search_path() -> String {
     let mut seen = HashSet::new();
     folders.retain(|folder| !folder.is_empty() && seen.insert(folder.clone()));
     folders.join(":")
-}
-
-fn login_shell_path() -> Option<String> {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_owned());
-    let output = Command::new(shell)
-        .args(["-l", "-c", "printf %s \"$PATH\""])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -484,7 +494,6 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
         host: host.label(),
         alias: host.alias().map(str::to_owned),
         clones: config.clones.clone(),
-        analysis: config.analysis,
         generate: writer.is_some(),
         writer,
         remote: config.remote.clone(),
@@ -564,7 +573,7 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         checkouts::start_remote(app, config, generation);
         return Ok(());
     }
-    let repo = PathBuf::from(&config.path);
+    let repo = workbench::real_folder(Path::new(&config.path));
     if !repo.is_dir() {
         return fail(format!("{} is not a folder any more", config.path));
     }
@@ -585,9 +594,11 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         .arg(&repo)
         .args(["--no-open", "--port", &port.to_string()])
         .args(["--api-port", &api_port.to_string()]);
-    if config.analysis {
-        command.args(["--preset", "graph"]);
-    }
+    // Every project gets search and the symbol graph; both are built once the
+    // window is open, so there is nothing to choose or wait for.
+    command
+        .env("CODENIB_WIKI_OPEN_FIRST", "1")
+        .args(["--preset", "graph"]);
     if let Some(writer) = config.writer() {
         command.args(["--writer", writer]);
     }
@@ -603,6 +614,7 @@ fn start_backend(app: &AppHandle, config: &RepoConfig) -> Result<(), String> {
         Ok(child) => child,
         Err(error) => return fail(format!("could not start CodeNib: {error}")),
     };
+    launched("the repository's service was started");
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     {
@@ -880,9 +892,52 @@ async fn setup_status(app: AppHandle) -> Setup {
 /// The repository to open at launch in place of the one last open, if any.
 #[tauri::command]
 fn launch_repository() -> Option<String> {
+    launched("the window asked what to open");
+    asked_repository()
+}
+
+fn asked_repository() -> Option<String> {
     std::env::var(OPEN_REPO_ENV)
         .ok()
         .filter(|path| !path.is_empty())
+}
+
+fn shown_file(app: &AppHandle) -> Option<PathBuf> {
+    config_dir(app).map(|folder| folder.join("last-shown"))
+}
+
+/// The window shows this repository, or none: the next launch starts its
+/// service without waiting for the window to load and ask.
+#[tauri::command]
+fn shows_repository(app: AppHandle, path: Option<String>) {
+    let Some(file) = shown_file(&app) else { return };
+    let _ = match path {
+        Some(path) => std::fs::write(file, path),
+        None => std::fs::remove_file(file),
+    };
+}
+
+/// Which saved repository to start at launch: the one asked for, else the one
+/// last shown. Not one on a host, whose sign-in may ask the person something.
+fn first_to_start(
+    repos: &[RepoConfig],
+    asked: Option<String>,
+    shown: Option<String>,
+) -> Option<RepoConfig> {
+    let path = asked.or(shown)?;
+    repos
+        .iter()
+        .find(|repo| repo.path == path && !is_remote(&repo.path))
+        .cloned()
+}
+
+fn start_first(app: &AppHandle, repos: &[RepoConfig]) {
+    let shown = shown_file(app).and_then(|file| std::fs::read_to_string(file).ok());
+    if let Some(config) = first_to_start(repos, asked_repository(), shown) {
+        let app = app.clone();
+        // A failure is kept as the repository's status, for the window to show.
+        thread::spawn(move || start_backend(&app, &config));
+    }
 }
 
 #[tauri::command]
@@ -900,7 +955,7 @@ fn repositories(app: AppHandle) -> Vec<RepoView> {
 async fn pick_folder(app: AppHandle) -> Option<String> {
     app.dialog()
         .file()
-        .set_title("Add a repository")
+        .set_title("Open a project")
         .blocking_pick_folder()
         .and_then(|picked| picked.into_path().ok())
         .map(|path| path.display().to_string())
@@ -913,9 +968,9 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 async fn add_repository(
     app: AppHandle,
     path: String,
-    analysis: bool,
     writer: Option<String>,
-) -> Result<RepoView, String> {
+) -> Result<Added, String> {
+    let path = workbench::typed_path(&path, &std::env::var("HOME").unwrap_or_default());
     let at = checkouts::location(&path)?;
     if at.host == workbench::Host::Local && !Path::new(&at.path).is_dir() {
         return Err(format!("{path} is not a folder"));
@@ -930,6 +985,20 @@ async fn add_repository(
         ),
     };
     let key = at.key();
+    // Already here, perhaps by another path to the same folder: nothing to
+    // add, and its threads go on. It is started when it was not running.
+    let saved = {
+        let state = app.state::<State>();
+        let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        repos
+            .iter()
+            .find(|repo| workbench::same_checkout(&repo.path, &key))
+            .cloned()
+    };
+    if let (Some(saved), None) = (saved, writer.as_ref()) {
+        start_backend(&app, &saved)?;
+        return Ok(Added::project(view(&app.state::<State>(), &saved)));
+    }
     let probe = at.clone();
     let id = tauri::async_runtime::spawn_blocking(move || {
         let exec = checkouts::exec();
@@ -971,7 +1040,7 @@ async fn add_repository(
             .unwrap_or(false)
         };
         if !listed && !existing.clones.contains(&key) {
-            existing.clones.push(key);
+            existing.clones.push(key.clone());
             let state = app.state::<State>();
             let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
             if let Some(saved) = repos.iter_mut().find(|r| r.path == existing.path) {
@@ -980,13 +1049,15 @@ async fn add_repository(
             save_repos(&app, &repos);
         }
         let _ = app.emit("codenib://checkouts", &existing.path);
-        return Ok(view(&app.state::<State>(), &existing));
+        return Ok(Added {
+            project: view(&app.state::<State>(), &existing),
+            joined: Some(key),
+        });
     }
     let config = RepoConfig {
         path: key.clone(),
         id: Some(id),
         clones: Vec::new(),
-        analysis,
         generate: false,
         writer,
         remote,
@@ -1007,6 +1078,40 @@ async fn add_repository(
                 .await;
     }
     start_backend(&app, &config)?;
+    Ok(Added::project(view(&app.state::<State>(), &config)))
+}
+
+/// Run threads in another clone of a project, such as one on a host: it gets
+/// a service of its own and is listed beside the project.
+#[tauri::command]
+async fn open_clone(app: AppHandle, repo: String, clone: String) -> Result<RepoView, String> {
+    let main = find_repo(&app, &repo)?;
+    if let Ok(open) = find_repo(&app, &clone) {
+        start_backend(&app, &open)?;
+        return Ok(view(&app.state::<State>(), &open));
+    }
+    if !main.clones.contains(&clone) {
+        return Err(format!("{clone} is not a clone of this project"));
+    }
+    let config = RepoConfig {
+        path: clone,
+        id: main.id.clone(),
+        clones: Vec::new(),
+        generate: false,
+        writer: None,
+        remote: main.remote.clone(),
+    };
+    {
+        let state = app.state::<State>();
+        let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        let after = repos
+            .iter()
+            .position(|r| r.path == repo)
+            .map_or(repos.len(), |at| at + 1);
+        repos.insert(after, config.clone());
+        save_repos(&app, &repos);
+    }
+    start_backend(&app, &config)?;
     Ok(view(&app.state::<State>(), &config))
 }
 
@@ -1019,6 +1124,9 @@ async fn set_wiki_source(
     repo: String,
     checkout: String,
 ) -> Result<RepoView, String> {
+    if repo != checkout && find_repo(&app, &checkout).is_ok() {
+        return Err("Threads already run in that clone; remove it from the list first".to_owned());
+    }
     let mut config = find_repo(&app, &repo)?;
     if workbench::same_checkout(&checkout, &config.path) {
         return Ok(view(&app.state::<State>(), &config));
@@ -1033,9 +1141,7 @@ async fn set_wiki_source(
     .await
     .unwrap_or(false);
     if !known {
-        return Err(
-            "That checkout is not part of this repository, or its host is offline".to_owned(),
-        );
+        return Err("That checkout is not part of this project, or its host is offline".to_owned());
     }
     // The notes, tasks and page edits go with the Wiki when both checkouts
     // are on one machine; across machines they stay where they are.
@@ -1138,9 +1244,9 @@ async fn api(
                 (backend.api_port, backend.session.clone())
             }
             Some(backend) if backend.status == Status::Starting => {
-                return Err("starting: CodeNib is still opening this repository".to_owned())
+                return Err("starting: CodeNib is still opening this project".to_owned())
             }
-            _ => return Err("stopped: this repository is not open".to_owned()),
+            _ => return Err("stopped: this project is not open".to_owned()),
         }
     };
     let url = format!("http://127.0.0.1:{port}{path}");
@@ -1156,7 +1262,14 @@ async fn api(
         };
         match response {
             Ok(response) => {
-                let text = response.into_string().map_err(|e| e.to_string())?;
+                // `into_string` stops at 10 MB, which a thread on its way to
+                // another machine can exceed.
+                let mut text = String::new();
+                response
+                    .into_reader()
+                    .take(MAX_ANSWER)
+                    .read_to_string(&mut text)
+                    .map_err(|e| e.to_string())?;
                 if text.trim().is_empty() {
                     return Ok(Value::Null);
                 }
@@ -1399,6 +1512,101 @@ async fn clone_repository(app: AppHandle, input: String) -> Result<String, Strin
     Ok(destination.display().to_string())
 }
 
+/// What a report of a problem says about this copy of the app.
+#[derive(Serialize)]
+struct About {
+    version: String,
+    system: String,
+    last_error: Option<String>,
+}
+
+/// Where an error of the app process is written down, for the next start.
+fn error_file() -> Option<PathBuf> {
+    Some(log_file("")?.with_file_name("last-error.txt"))
+}
+
+/// Keep what an error in the app process says, as the window may go with it.
+fn keep_errors(file: PathBuf) {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(&file, loggable(&panic.to_string()));
+        usual(panic);
+    }));
+}
+
+/// The error kept, told once.
+fn take_error(file: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(file).ok()?;
+    let _ = std::fs::remove_file(file);
+    Some(said.trim().to_owned()).filter(|said| !said.is_empty())
+}
+
+#[tauri::command]
+fn about_app(app: AppHandle) -> About {
+    let system = Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|done| String::from_utf8_lossy(&done.stdout).trim().to_owned())
+        .unwrap_or_default();
+    About {
+        version: app.package_info().version.to_string(),
+        system,
+        last_error: error_file().and_then(|file| take_error(&file)),
+    }
+}
+
+/// A newer version of the app, and whether this copy can take it by itself.
+#[derive(Serialize)]
+struct NewVersion {
+    #[serde(flatten)]
+    found: update::Found,
+    installs: bool,
+}
+
+/// This copy and its developer, where it is one that can be replaced.
+fn replaceable() -> Option<(PathBuf, String)> {
+    let app = update::running_app()?;
+    let team = update::team_of(&app)?;
+    Some((app, team))
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<NewVersion>, String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let installs = replaceable().is_some();
+        let found = update::check(&current, !installs)?;
+        Ok(found.map(|found| NewVersion { found, installs }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Download the new version and leave it beside the app, checked.
+#[tauri::command]
+async fn update_prepare(app: AppHandle) -> Result<(), String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (place, team) = replaceable().ok_or("this copy cannot update itself")?;
+        let found = update::check(&current, false)?.ok_or("CodeNib is up to date")?;
+        update::prepare(&found, &place, &team)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Quit, and open the version that waits.
+#[tauri::command]
+fn update_restart(app: AppHandle) -> Result<(), String> {
+    let place = update::running_app().ok_or("this copy cannot update itself")?;
+    update::take_over(&place)?;
+    app.exit(0);
+    Ok(())
+}
+
 /// Open a web address in the person's browser, never inside the app.
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
@@ -1462,7 +1670,7 @@ fn fill_identities(app: AppHandle) {
 }
 
 /// Menu items the window acts on, sent to it as `codenib://menu` events.
-const MENU_ACTIONS: [&str; 25] = [
+const MENU_ACTIONS: [&str; 27] = [
     "add-repository",
     "open-from-github",
     "new-task",
@@ -1488,6 +1696,8 @@ const MENU_ACTIONS: [&str; 25] = [
     "find-previous",
     "find-selection",
     "shortcuts",
+    "check-updates",
+    "report-problem",
 ];
 
 /// The default menu with the ways to add a repository at the top of File,
@@ -1501,7 +1711,7 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let add = MenuItem::with_id(
         app,
         "add-repository",
-        "Add a Repository…",
+        "Add a Project…",
         true,
         Some("CmdOrCtrl+O"),
     )?;
@@ -1566,7 +1776,13 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
         item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
-        MenuItem::with_id(app, "typewriter", "Typewriter Scrolling", true, None::<&str>)?,
+        MenuItem::with_id(
+            app,
+            "typewriter",
+            "Typewriter Scrolling",
+            true,
+            None::<&str>,
+        )?,
     ];
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
@@ -1605,10 +1821,33 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
             edit.append(find)?;
         }
     }
+    // The app's own menu comes first; there a Mac app keeps this.
+    if let Some(own) = submenus.first() {
+        let updates = MenuItem::with_id(
+            app,
+            "check-updates",
+            "Check for Updates…",
+            true,
+            None::<&str>,
+        )?;
+        own.insert(&updates, 1)?;
+    }
     let shortcuts = item("shortcuts", "Keyboard Shortcuts", "CmdOrCtrl+/")?;
+    let report = MenuItem::with_id(
+        app,
+        "report-problem",
+        "Report a Problem…",
+        true,
+        None::<&str>,
+    )?;
     match named("Help") {
-        Some(help) => help.prepend(&shortcuts)?,
-        None => menu.append(&Submenu::with_items(app, "Help", true, &[&shortcuts])?)?,
+        Some(help) => help.prepend_items(&[&shortcuts, &report])?,
+        None => menu.append(&Submenu::with_items(
+            app,
+            "Help",
+            true,
+            &[&shortcuts, &report],
+        )?)?,
     }
     app.set_menu(menu)?;
     Ok(())
@@ -1616,11 +1855,22 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    launched("the app started");
+    if let Some(file) = error_file() {
+        keep_errors(file);
+    }
+    // The terminal's PATH can take seconds to answer (version managers in
+    // .zshrc): ask while the window loads, not once it wants the repository.
+    std::thread::spawn(|| {
+        search_path();
+        launched("the terminal's PATH is known");
+    });
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(State::default())
         .setup(|app| {
             let repos = load_repos(app.handle());
+            let saved = repos.clone();
             *app.state::<State>()
                 .repos
                 .lock()
@@ -1631,6 +1881,8 @@ pub fn run() {
                 .unwrap_or_else(|e| e.into_inner()) = checkouts::load_hosts(app.handle());
             fill_identities(app.handle().clone());
             sweep_orphaned_services(app.handle());
+            start_first(app.handle(), &saved);
+            launched("the window is being made");
             if let Err(error) = add_repository_menu(app.handle()) {
                 eprintln!("CodeNib: could not add the File menu items: {error}");
             }
@@ -1643,9 +1895,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            about_app,
+            update_check,
+            update_prepare,
+            update_restart,
             set_zoom,
             setup_status,
             launch_repository,
+            shows_repository,
             repositories,
             pick_folder,
             add_repository,
@@ -1668,6 +1925,7 @@ pub fn run() {
             github_lookup,
             clone_repository,
             set_wiki_source,
+            open_clone,
             checkouts::checkouts,
             checkouts::checkout_changes,
             checkouts::fetch_checkout,
@@ -1778,6 +2036,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn launch_starts_the_repository_last_shown() {
+        let repos: Vec<RepoConfig> =
+            serde_json::from_str(r#"[{"path": "/a"}, {"path": "/b"}, {"path": "box:/srv/c"}]"#)
+                .unwrap();
+        let first = |asked: Option<&str>, shown: Option<&str>| {
+            first_to_start(&repos, asked.map(str::to_owned), shown.map(str::to_owned))
+                .map(|repo| repo.path)
+        };
+        assert_eq!(first(None, Some("/b")).as_deref(), Some("/b"));
+        assert_eq!(first(Some("/a"), Some("/b")).as_deref(), Some("/a"));
+        assert_eq!(first(None, None), None);
+        // Removed since, or on a host.
+        assert_eq!(first(None, Some("/gone")), None);
+        assert!(is_remote("box:/srv/c"));
+        assert_eq!(first(None, Some("box:/srv/c")), None);
+    }
+
+    #[test]
+    fn an_error_of_the_app_is_told_once_at_the_next_start() {
+        let folder = std::env::temp_dir().join(format!("codenib-error-{}", std::process::id()));
+        let file = folder.join("last-error.txt");
+        assert_eq!(take_error(&file), None);
+        keep_errors(file.clone());
+        let failed = thread::spawn(|| panic!("no window at ?session=abc")).join();
+        let _ = std::panic::take_hook();
+
+        assert!(failed.is_err());
+        let said = take_error(&file).unwrap();
+        assert!(said.contains("no window at"), "{said}");
+        assert!(!said.contains("abc"), "{said}");
+        assert_eq!(take_error(&file), None);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn reads_the_address_from_the_ready_line() {
         let line = "CodeNib Wiki is ready: http://127.0.0.1:3190/repo?session=abc_DEF-1";
         assert_eq!(
@@ -1845,10 +2138,10 @@ mod tests {
     }
 
     #[test]
-    fn saved_repositories_default_to_building_analysis_tools() {
+    fn a_choice_saved_by_an_earlier_version_is_left_behind() {
         let repos: Vec<RepoConfig> =
-            serde_json::from_str(r#"[{"path": "/Users/me/code/x"}]"#).unwrap();
-        assert!(repos[0].analysis);
+            serde_json::from_str(r#"[{"path": "/Users/me/code/x", "analysis": false}]"#).unwrap();
+        assert_eq!(repos[0].path, "/Users/me/code/x");
         assert!(!repos[0].generate);
     }
 }

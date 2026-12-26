@@ -1,25 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Bot, Laptop, Network, Server } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { message, type WriterId } from "@/lib/backend";
-import { matchFiles } from "@/lib/fileMatch";
+import { backend, message, type WriterId } from "@/lib/backend";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
-import { ModelPick } from "./ModelPick";
+import { useComposerMenu } from "./ComposerMenu";
+import { SettingPicks, useNextSettings } from "./ModelPick";
+import { bring, siblings } from "@/lib/machines";
+import { sendAlong } from "@/lib/pictures";
+import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
+import { usePastedPictures } from "./Pictures";
+import { dropThread, moveThread, useNewThreads, writeThread } from "@/lib/newThreads";
 
-
-/** The `@word` being typed just before the cursor, if any. */
-function mentionAt(text: string, cursor: number): { start: number; query: string } | null {
-  const before = text.slice(0, cursor);
-  const m = /(^|\s)@([^\s@]*)$/.exec(before);
-  return m ? { start: cursor - m[2].length - 1, query: m[2] } : null;
-}
+const WRITERS: WriterId[] = ["claude-code", "codex"];
 
 /** A command the repository keeps in .claude/commands. */
 interface RepoCommand {
@@ -27,12 +26,6 @@ interface RepoCommand {
   description: string;
   hint: string;
   body: string;
-}
-
-/** The `/name` being typed at the very start of the task, if any. */
-function commandAt(text: string, cursor: number): { query: string } | null {
-  const m = /^\/([^\s]*)$/.exec(text.slice(0, cursor));
-  return m ? { query: m[1].toLowerCase() } : null;
 }
 
 /** A task that starts with one of the repository's commands becomes that
@@ -51,55 +44,80 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
   return (used || !args ? body : `${body}\n\n${args}`).trim();
 }
 
-/** Start a task from anywhere (⌘N), not tied to a page or to lines of a
- *  file: a change runs in a worktree of its own, a question just answers.
- *  Typing @ offers the repository's files to point the agent at. */
-export function NewTaskDialog() {
-  const {
-    newTask,
-    setNewTask,
-    repos,
-    view,
-    data,
-    call,
-    go,
-    refreshNotes,
-    loadFiles,
-    agents,
-    taskAgent,
-    setTaskAgent,
-    setAccountsOpen,
-  } = useStore();
-  const ready = repos.filter((r) => r.status === "ready");
-  const fallback = "repo" in view ? view.repo : ready[0]?.path;
-  const [repo, setRepo] = useState<string | undefined>(undefined);
-  const [text, setText] = useState("");
-  const [cursor, setCursor] = useState(0);
-  const [pick, setPick] = useState(0);
+/** The box a task starts from, not tied to a page or to lines of a file: a
+ *  change runs in a worktree of its own, a question just answers. Typing @
+ *  offers the repository's files to point the agent at. With *fork*, the task
+ *  starts from that change instead of the repository; else its words are those
+ *  of the unsent *thread*, which keeps them while the person reads elsewhere. */
+export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo: string; fork?: string; thread?: string; onCancel?: () => void }) {
+  const { repos, data, checkouts, open, refreshRepos, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
+  const threads = useNewThreads(here);
+  const [forkText, setForkText] = useState("");
+  const text = fork ? forkText : (threads.list.find((t) => t.id === thread)?.text ?? "");
+  // Several changes in one go (a picture that comes in) each see the last.
+  const now = useRef(text);
+  now.current = text;
+  const setText = (next: string | ((was: string) => string)) => {
+    now.current = typeof next === "string" ? next : next(now.current);
+    if (fork) setForkText(now.current);
+    else writeThread(here, thread, now.current);
+  };
   const [busy, setBusy] = useState(false);
+  /** Agents that each get a fork of their own. */
+  const [takers, setTakers] = useState<WriterId[]>([taskAgent]);
+  const takes = (id: WriterId, on: boolean) =>
+    setTakers((was) => (on ? [...was, id] : was.length > 1 ? was.filter((x) => x !== id) : was));
+  /** The machine a fork goes to: this project there, open or a clone to open. */
+  const [there, setThere] = useState(here);
+  const host = repos.find((r) => r.path === here)?.host ?? "";
+  const machines = fork
+    ? [
+        { path: here, host, open: true },
+        ...siblings(repos, here).map((r) => ({ path: r.path, host: r.host, open: true })),
+        ...(checkouts[here] ?? [])
+          .filter((c) => c.kind === "clone" && c.host !== host && !c.error && !repos.some((r) => r.path === c.key))
+          .map((c) => ({ path: c.key, host: c.host, open: false })),
+      ]
+    : [];
+  const goThere = async (to: (typeof machines)[number]) => {
+    setThere(to.path);
+    try {
+      if (!to.open) {
+        await backend.openClone(here, to.path);
+        await refreshRepos();
+      } else if (repos.find((r) => r.path === to.path)?.status !== "ready") open(to.path);
+    } catch (error) {
+      setThere(here);
+      toast.error(message(error));
+    }
+  };
+  const opening = there !== here && !data[there]?.info;
+  /** Several agents: the goal is split first, and starts on a go. */
+  const [crew, setCrew] = useState(false);
+  /** Sent while the repository was still opening: it goes once that is done. */
+  const [held, setHeld] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const open = newTask !== null;
-  const here = repo ?? newTask?.repo ?? fallback;
-  const d = here ? data[here] : undefined;
+  const d = data[here];
+  const ready = repos.find((r) => r.path === here)?.status === "ready" && !!d?.info && !!d.notes;
   // A fork: a new change that starts on this change's branch.
-  const parent = newTask?.parent ? d?.notes?.tasks.find((t) => t.id === newTask.parent) : undefined;
+  const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
 
+  // ⌘N and ⌘L on this screen bring the cursor back to the box.
   useEffect(() => {
-    if (!open) return;
-    setRepo(undefined);
-    setText("");
-    setPick(0);
-  }, [open]);
+    const focus = () => box.current?.focus();
+    window.addEventListener("codenib:focus-box", focus);
+    return () => window.removeEventListener("codenib:focus-box", focus);
+  }, []);
   useEffect(() => {
-    if (open && here && !d?.files) void loadFiles(here);
-  }, [open, here, d?.files, loadFiles]);
+    if (ready && !d?.files) void loadFiles(here);
+  }, [ready, here, d?.files, loadFiles]);
 
-  // The repository's own commands, read when the dialog opens on it.
+  // The repository's own commands, read once it is open.
   const [commands, setCommands] = useState<RepoCommand[]>([]);
   useEffect(() => {
     setCommands([]);
-    const path = here && open ? repoPath(data[here], "/commands") : null;
-    if (!path || !here) return;
+    const path = ready ? repoPath(data[here], "/commands") : null;
+    if (!path) return;
     let live = true;
     call<{ commands: RepoCommand[] }>(here, "GET", path)
       .then((r) => live && setCommands(r.commands ?? []))
@@ -107,235 +125,252 @@ export function NewTaskDialog() {
     return () => {
       live = false;
     };
-    // Read again only for another repository or a fresh opening.
+    // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, here, !!data[here ?? ""]?.info]);
-  const slash = commandAt(text, cursor);
-  const commandOffers = slash
-    ? commands
-        .filter((c) => c.name.toLowerCase().includes(slash.query))
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(slash.query)) - Number(!b.name.toLowerCase().startsWith(slash.query)))
-        .slice(0, 8)
-    : [];
-
-  const mention = mentionAt(text, cursor);
-  const paths = useMemo(() => (d?.files ?? []).map((f) => f.path), [d?.files]);
-  const fileOffers = mention ? (mention.query ? matchFiles(paths, mention.query, 8) : paths.slice(0, 8)) : [];
-  const offers = commandOffers.length ? commandOffers.map((c) => c.name) : fileOffers;
-
-  const pickCommand = (name: string) => {
-    const next = `/${name} ${text.slice(cursor).replace(/^\s+/, "")}`;
-    const at = name.length + 2;
-    setText(next);
-    setPick(0);
-    window.requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(at, at);
-      setCursor(at);
-    });
-  };
-  const choose = (offer: string) => (commandOffers.length ? pickCommand(offer) : insert(offer));
-
-  const insert = (path: string) => {
-    if (!mention) return;
-    const next = `${text.slice(0, mention.start)}@${path} ${text.slice(cursor)}`;
-    const at = mention.start + path.length + 2;
-    setText(next);
-    setPick(0);
-    window.requestAnimationFrame(() => {
-      box.current?.focus();
-      box.current?.setSelectionRange(at, at);
-      setCursor(at);
-    });
-  };
+  }, [here, ready]);
+  const settings = useNextSettings(taskAgent, !crew);
+  const pics = usePastedPictures({ repo: here, text, setText });
+  const { words, setWords } = pics;
+  const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
-    if (!here || !text.trim() || busy) return;
-    const problem = agentProblem(agents, taskAgent);
+    if (busy) return;
+    if (pics.busy) return pics.whenHere(() => void sendHeld.current());
+    if (!text.trim()) return;
+    if (!ready) return setHeld(true);
+    const problem = (parent ? takers : [taskAgent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
       setAccountsOpen(true);
       toast.error(problem);
       return;
     }
     const base = repoPath(data[here], "");
-    if (!base) return toast.error("This repository is not open yet");
+    if (!base) return toast.error("This project is not open yet");
     setBusy(true);
     try {
-      const note = await call<Annotation>(here, "POST", `${base}/annotations`, {
-        kind: parent ? "change" : "request",
-        text: expandCommand(text, commands),
-        on: {},
-      });
-      const task = await call<Task>(here, "POST", `${base}/tasks`, {
-        annotations: [note.id],
-        agent: taskAgent,
-        model: taskModel(taskAgent),
-        effort: taskEffort(taskAgent),
-        mode: taskMode(),
-        separate: true,
-        ...(parent ? { parent: parent.id } : {}),
-      });
-      void refreshNotes(here);
-      setNewTask(null);
+      const write = () =>
+        call<Annotation>(here, "POST", `${base}/annotations`, {
+          kind: parent ? "change" : "request",
+          text: expandCommand(text, commands),
+          on: {},
+        });
+      const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
+      const forkTo = async (id: WriterId) =>
+        call<Task>(here, "POST", `${base}/tasks`, {
+          annotations: [(await write()).id],
+          ...runBy(id),
+          mode: taskMode(id),
+          separate: true,
+          parent: parent!.id,
+        });
+      if (parent) {
+        const made: Task[] = [];
+        for (const id of takers) {
+          if (there === here) {
+            made.push(await forkTo(id));
+            continue;
+          }
+          // First what is with the words: a thread is not brought for a message that cannot go.
+          const said = await sendAlong(call, data, here, there, text);
+          const task = await bring(data, here, parent, there, { agent: id });
+          await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(said, commands) });
+          made.push(task);
+        }
+        await refreshNotes(there);
+        onCancel?.();
+        return go({ kind: "task", repo: there, task: made[0].id });
+      }
+      const note = await write();
+      const how = runBy(taskAgent);
+      const task = crew
+        ? await call<Task>(here, "POST", `${base}/crews`, { annotation: note.id, ...how })
+        : await call<Task>(here, "POST", `${base}/tasks`, {
+            annotations: [note.id],
+            ...how,
+            mode: taskMode(taskAgent),
+            separate: true,
+          });
+      // The task's own screen reads it from the notes: have them first.
+      await refreshNotes(here);
+      onCancel?.();
       go({ kind: "task", repo: here, task: task.id });
+      if (!fork) dropThread(here, thread);
     } catch (error) {
       toast.error(message(error));
     } finally {
       setBusy(false);
     }
   };
+  const sendHeld = useRef(send);
+  sendHeld.current = send;
+  useEffect(() => {
+    if (!held || !ready) return;
+    setHeld(false);
+    void sendHeld.current();
+  }, [held, ready]);
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && !busy && setNewTask(null)}>
-      <DialogContent className="new-task">
-        <DialogHeader>
-          <DialogTitle>{parent ? "Fork this change" : "New task"}</DialogTitle>
-          <DialogDescription>
-            {parent
-              ? `A new task that starts from “${taskTitle(parent, d?.notes?.annotations ?? [])}” with its changes, in a worktree of its own. Merging it brings that change too.`
-              : `${agentName(taskAgent)} answers, or makes the change in a worktree of its own for you to review.`}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="nt-row">
-          {!parent && ready.length > 1 && (
-            <span className="seg" role="radiogroup" aria-label="Repository">
-              {ready.map((r) => (
+    <div className="nt-form">
+      {pics.row}
+      <div className="nt-box" onDragOver={pics.onDragOver} onDrop={pics.onDrop}>
+        <Textarea
+          ref={box}
+          autoFocus
+          rows={fork ? 5 : 4}
+          value={words}
+          onPaste={pics.onPaste}
+          placeholder={
+            parent
+              ? "What should the fork do next? Type @ to point at a file."
+              : crew
+                ? "State a goal. One agent splits it, CodeNib checks the split against the code, and you say go."
+                : `Ask, or say what to change. Type @ to point at a file, / for commands.`
+          }
+          onChange={(e) => {
+            setWords(e.target.value);
+            menu.track(e);
+            setHeld(false);
+          }}
+          onSelect={menu.track}
+          onKeyDown={(e) => {
+            // Enter also ends a word typed with an input method.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (menu.onKey(e)) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        {pics.button}
+        {menu.menu}
+      </div>
+      {parent && there !== here && (
+        <p className="nt-crew-note">
+          {opening
+            ? `Opening the project on ${machines.find((m) => m.path === there)?.host}…`
+            : "It goes on there with its commits and what was said, in that machine's environment and with its sign-in. Merge it back from there."}
+        </p>
+      )}
+      {parent && there === here && takers.some((id) => id !== parent.agent) && (
+        <p className="nt-crew-note">
+          {takers.length > 1 ? "Each works on a fork of its own. " : ""}
+          {takers.filter((id) => id !== parent.agent).map(agentName).join(" and ")} cannot open {agentName(parent.agent)}'s session, so CodeNib hands
+          over what was said there and every change made.
+        </p>
+      )}
+      {crew && text.trim() && (
+        <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
+      )}
+      <div className="composer-row">
+        {!fork && (
+          <WhereBar
+            repo={here}
+            onRepo={(path) => {
+              // The words go along to the repository they turn out to be about.
+              moveThread(here, path, thread);
+              go({ kind: "start", repo: path });
+            }}
+          />
+        )}
+        <span className="composer-hint">
+          {fork ? (
+            <>
+            {machines.length > 1 && (
+              <Pick
+                icon={there === here ? <Laptop /> : <Server />}
+                label={machines.find((m) => m.path === there)?.host ?? host}
+                title="The machine it works on"
+                box={box}
+              >
+                {machines.map((m) => (
+                  <Choice key={m.path} on={m.path === there} label={m.host} detail={m.path === here ? "with this thread" : undefined} onPick={() => void goThere(m)} />
+                ))}
+              </Pick>
+            )}
+            <span className="fork-takers" role="group" aria-label="Who gets a fork">
+              {WRITERS.map((id) => (
                 <button
-                  key={r.path}
+                  key={id}
                   type="button"
-                  role="radio"
-                  aria-checked={here === r.path}
-                  className={cn("seg-option", here === r.path && "is-on")}
-                  onClick={() => setRepo(r.path)}
+                  className="crew-pick"
+                  aria-pressed={takers.includes(id)}
+                  title={agentProblem(agents, id) || `${takers.includes(id) ? "Leave out" : "Give a fork to"} ${agentName(id)}`}
+                  onClick={() => {
+                    takes(id, !takers.includes(id));
+                    box.current?.focus();
+                  }}
                 >
-                  {r.name}
+                  <Bot />
+                  {agentName(id)}
                 </button>
               ))}
             </span>
+            </>
+          ) : (
+            <>
+              <AgentPick />
+              <SettingPicks repo={here} settings={settings} />
+            </>
           )}
-        </div>
-        <div className="nt-box">
-          <Textarea
-            ref={box}
-            autoFocus
-            rows={5}
-            value={text}
-            placeholder={
-              parent
-                ? "What should the fork do next? Type @ to point at a file."
-                : `Ask, or say what to change. Type @ to point at a file${commands.length ? ", / for this repository's commands" : ""}.`
-            }
-            onChange={(e) => {
-              setText(e.target.value);
-              setCursor(e.target.selectionStart);
-              setPick(0);
-            }}
-            onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
-            onKeyDown={(e) => {
-              if (offers.length) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const step = e.key === "ArrowDown" ? 1 : -1;
-                  setPick((p) => (p + step + offers.length) % offers.length);
-                  return;
-                }
-                if ((e.key === "Enter" && !e.metaKey && !e.ctrlKey) || e.key === "Tab") {
-                  e.preventDefault();
-                  choose(offers[Math.min(pick, offers.length - 1)]);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          {commandOffers.length > 0 && (
-            <ul className="nt-mentions" role="listbox" aria-label="Commands">
-              {commandOffers.map((c, i) => (
-                <li key={c.name}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={i === pick}
-                    className={cn("nt-mention", i === pick && "is-on")}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      pickCommand(c.name);
-                    }}
-                  >
-                    <span className="nt-mention-name">
-                      /{c.name}
-                      {c.hint && <span className="nt-command-hint"> {c.hint}</span>}
-                    </span>
-                    <span className="nt-mention-dir">{c.description}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {!fork && (
+            <button
+              type="button"
+              className="crew-pick"
+              aria-pressed={crew}
+              onClick={() => {
+                setCrew((on) => !on);
+                box.current?.focus();
+              }}
+              title="Several agents: the goal is split into parts that run side by side where the code allows it"
+            >
+              <Network />
+              Crew
+            </button>
           )}
-          {!commandOffers.length && offers.length > 0 && (
-            <ul className="nt-mentions" role="listbox" aria-label="Files">
-              {offers.map((path, i) => (
-                <li key={path}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={i === pick}
-                    className={cn("nt-mention", i === pick && "is-on")}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      insert(path);
-                    }}
-                  >
-                    <span className="nt-mention-name">{path.split("/").pop()}</span>
-                    <span className="nt-mention-dir">{path.split("/").slice(0, -1).join("/")}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="composer-row">
-          <span className="composer-hint">
-            Runs on this Mac with{" "}
-            <span className="agent-pick" role="radiogroup" aria-label="Send to">
-              {(["claude-code", "codex"] as WriterId[]).map((id) => {
-                const problem = agentProblem(agents, id);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={taskAgent === id}
-                    className={cn("agent-pick-option", taskAgent === id && "is-on", problem && "is-off")}
-                    title={problem ?? `Send to ${agentName(id)}`}
-                    onClick={() => setTaskAgent(id)}
-                  >
-                    {agentName(id)}
-                    {problem && (
-                      <span className="agent-pick-why">
-                        {/not installed/.test(problem) ? "not installed" : "not signed in"}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </span>{" "}
-            <ModelPick agent={taskAgent} change />
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setNewTask(null)} disabled={busy}>
+        </span>
+        {onCancel && (
+          <Button variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button size="sm" onClick={() => void send()} disabled={busy || !text.trim() || !here}>
-            {busy ? "Starting…" : parent ? "Fork" : "Send"}
-            <span className="btn-keys">
-              <Kbd>⌘</Kbd>
-              <Kbd>↩</Kbd>
-            </span>
-          </Button>
-        </div>
+        )}
+        {(busy || held) && (
+          <span className="nt-state" role="status">
+            {busy ? "Starting…" : "Sends once it opens"}
+          </span>
+        )}
+        <button
+          type="button"
+          className={cn("ag-send", text.trim() && "is-on")}
+          aria-label={fork ? "Fork" : "Send"}
+          title={`${fork ? "Fork" : "Send"} (↩)`}
+          onClick={() => void send()}
+          disabled={busy || held || pics.busy || opening || !text.trim()}
+        >
+          <ArrowUp />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Fork a change: a task that starts from it, over whatever is shown. */
+export function ForkDialog() {
+  const { fork, setFork, data } = useStore();
+  const notes = fork ? data[fork.repo]?.notes : undefined;
+  const parent = notes?.tasks.find((t) => t.id === fork?.parent);
+  const title = parent ? `“${taskTitle(parent, notes?.annotations ?? [])}”` : "this change";
+  return (
+    <Dialog open={fork !== null} onOpenChange={(open) => !open && setFork(null)}>
+      <DialogContent className="new-task">
+        <DialogHeader>
+          <DialogTitle>Fork this change</DialogTitle>
+          <DialogDescription>
+            It starts from {title}, with its changes, in a worktree of its own. Merge it back into that thread, or on
+            its own.
+          </DialogDescription>
+        </DialogHeader>
+        {fork && <NewTaskForm repo={fork.repo} fork={fork.parent} onCancel={() => setFork(null)} />}
       </DialogContent>
     </Dialog>
   );

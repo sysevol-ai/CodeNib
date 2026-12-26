@@ -122,16 +122,33 @@ def test_merge_commits_the_worktree_and_merges_it(git_repo: Path, fake_agent) ->
     assert git(git_repo, "status", "--porcelain", "--untracked-files=no") == ""
 
 
-def test_merge_refuses_a_dirty_checkout_and_aborts_a_conflict(
-    git_repo: Path, fake_agent
-) -> None:
+def test_merge_keeps_edits_that_are_not_committed(git_repo: Path, fake_agent) -> None:
     done, _ = _change(git_repo, fake_agent)
     (git_repo / "README.md").write_text("# edited\n")
 
-    with pytest.raises(FinishConflict, match="uncommitted changes .*README.md"):
+    merged = accept(git_repo, done.id, mode="merge")
+
+    assert merged.diff["merged_into"] == "main"
+    assert "a + b" in git(git_repo, "show", "HEAD:calc.py")
+    assert "a + b" in (git_repo / "calc.py").read_text()
+    assert (git_repo / "README.md").read_text() == "# edited\n"
+    status = git(git_repo, "status", "--porcelain", "--untracked-files=no")
+    assert status == " M README.md\n"
+
+
+def test_merge_refuses_to_touch_an_edit_and_aborts_a_conflict(
+    git_repo: Path, fake_agent
+) -> None:
+    done, _ = _change(git_repo, fake_agent)
+    (git_repo / "calc.py").write_text("mine\n")
+    before = git(git_repo, "rev-parse", "HEAD")
+
+    with pytest.raises(FinishConflict, match="uncommitted changes .*calc.py"):
         accept(git_repo, done.id, mode="merge")
 
-    git(git_repo, "checkout", "--", "README.md")
+    assert (git_repo / "calc.py").read_text() == "mine\n"
+    assert git(git_repo, "rev-parse", "HEAD") == before
+    git(git_repo, "checkout", "--", "calc.py")
     (git_repo / "calc.py").write_text("def add(a, b):\n    return b - a\n")
     _commit(git_repo, "elsewhere", "calc.py")
     head = git(git_repo, "rev-parse", "HEAD")
@@ -158,13 +175,15 @@ def test_merge_needs_the_whole_change_and_a_local_wiki(
         accept(git_repo, done.id, mode="squash")
 
 
-FAKE_GH = textwrap.dedent("""
+FAKE_GH = textwrap.dedent(
+    """
     import json, os, sys
     from pathlib import Path
     Path(os.environ["FAKE_GH_LOG"]).write_text(json.dumps(
         {"argv": sys.argv[1:], "cwd": os.getcwd()}))
     print("https://github.com/acme/calc/pull/7")
-    """)
+    """
+)
 
 
 def test_a_pull_request_pushes_the_branch_and_keeps_the_worktree(
@@ -365,3 +384,25 @@ def test_merge_into_no_commits_refuses_files_changed_since(
     applied = accept(unborn_repo, done.id)
     assert applied.status == "done"
     assert "a + b" in (unborn_repo / "calc.py").read_text()
+
+
+def test_a_snapshot_keeps_tracked_files_an_ignore_rule_matches(git_repo):
+    from codenib.annotations.runner import _snapshot_tree
+
+    (git_repo / "data.log").write_text("kept on purpose\n")
+    (git_repo / ".gitignore").write_text("*.log\n")
+    git = ["git", "-C", str(git_repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "add", "-f", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "logs"], check=True)
+    (git_repo / "other.log").write_text("ignored\n")
+    (git_repo / "calc.py").unlink()
+
+    tree = _snapshot_tree(git_repo)
+
+    listed = subprocess.run(
+        [*git, "ls-tree", "-r", "--name-only", tree],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    assert listed == [".gitignore", "README.md", "data.log"]

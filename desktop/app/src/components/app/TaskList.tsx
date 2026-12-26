@@ -1,14 +1,12 @@
-import { ChevronRight, FolderGit2, GitBranch, Plus, Server, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronsUpDown, FolderGit2, GitBranch, Server } from "lucide-react";
+import { useMemo } from "react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { CheckoutView } from "@/lib/backend";
 import { ago, recentThreads, taskInput, type Annotation, type Need, type RecentThread, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useThreadMarks } from "@/lib/threadMarks";
 import { cn } from "@/lib/utils";
-import { IconButton } from "./IconButton";
 import { StatusMark } from "./StatusMark";
-
-const FOLDED = "codenib.tasks-folded";
 
 const STATE: Record<Need, string> = {
   working: "Working",
@@ -28,11 +26,12 @@ export interface TaskEnv {
   host: string | null;
 }
 
-/** A task branch the app names itself, `codenib/task-<id>`, by the start of
- *  its id; any other branch whole. */
+/** A task branch the app names itself, `codenib/task-<id>`, by the end of its
+ *  id (the start is the time, the same for tasks of one hour); any other
+ *  branch whole. */
 function shortBranch(branch: string): string {
   const m = /^codenib\/task-([0-9a-z]+)$/i.exec(branch);
-  return m ? `task-${m[1].slice(0, 6).toLowerCase()}` : branch;
+  return m ? `task-${m[1].slice(-6).toLowerCase()}` : branch;
 }
 
 export function taskEnv(
@@ -64,104 +63,95 @@ export function taskEnv(
   };
 }
 
-/** The repository's conversations at the top of the task pane, one row each,
- *  as an agent workspace lists its sessions: what it is about, where it is,
- *  and the worktree or branch it works in. */
-export function TaskList({
+/** One task in a list: what it is about, where it is, and the worktree or
+ *  branch it works in, as an agent workspace lists its sessions. */
+export function TaskRow({ repo, thread }: { repo: string; thread: RecentThread }) {
+  const { data, repos, checkouts } = useStore();
+  const notes = data[repo]?.notes;
+  const place = taskEnv(
+    notes?.tasks.find((x) => x.id === thread.id),
+    notes?.annotations ?? [],
+    checkouts[repo] ?? [],
+    repos.find((r) => r.path === repo)?.alias ?? null,
+  );
+  return (
+    <>
+      <StatusMark status={thread.need} />
+      <span className="tlist-title">{thread.title}</span>
+      <span className="tlist-age">{ago(thread.at)}</span>
+      <span className="tlist-where" title={place?.full}>
+        <span className={cn("tlist-state", `is-${thread.need}`)}>{STATE[thread.need]}</span>
+        {place && <TaskWhere place={place} />}
+      </span>
+    </>
+  );
+}
+
+/** The worktree or branch a task works in, and its host. */
+export function TaskWhere({ place }: { place: TaskEnv }) {
+  return (
+    <>
+      <span className="tlist-env" title={place.full}>
+        {place.worktree ? <FolderGit2 aria-label="Worktree" /> : <GitBranch aria-label="Branch" />}
+        <span className="tlist-branch">{place.label}</span>
+      </span>
+      {place.host && (
+        <span className="tlist-env tlist-env-host">
+          <Server aria-label="Host" />
+          {place.host}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** A repository's tasks as every list shows them: working and waiting ones
+ *  first, pinned ones before those, and the archived ones left out. */
+export function useTasks(repo: string, current: string | null = null): RecentThread[] {
+  const { data } = useStore();
+  const d = data[repo];
+  const [marks] = useThreadMarks(repo);
+  const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
+  const shown = (live ?? d?.recent ?? []).filter(
+    (t) => t.id === current || !((t.need === "done" || t.need === "failed") && marks.archived.includes(t.id)),
+  );
+  return [...shown.filter((t) => marks.pinned.includes(t.id)), ...shown.filter((t) => !marks.pinned.includes(t.id))];
+}
+
+/** The task beside a file, by name; the name opens the others, so the pane
+ *  can change its task with the sidebar closed. */
+export function TaskSwitch({
   repo,
   current,
   onPick,
-  onNew,
-  onClose,
 }: {
   repo: string;
   current: string | null;
   onPick: (task: string) => void;
-  onNew: () => void;
-  onClose: () => void;
 }) {
-  const { data, repos, checkouts } = useStore();
-  const d = data[repo];
-  const entry = repos.find((r) => r.path === repo);
-  const [marks] = useThreadMarks(repo);
-  const [folded, setFolded] = useState(() => localStorage.getItem(FOLDED) === "yes");
-  const fold = (next: boolean) => {
-    setFolded(next);
-    localStorage.setItem(FOLDED, next ? "yes" : "no");
-  };
-  const live = useMemo(() => (d?.notes ? recentThreads(d.notes) : null), [d?.notes]);
-  const all: RecentThread[] = live ?? d?.recent ?? [];
-  // Archived threads that ended stay in the Inbox only; pinned ones lead.
-  const shown = all.filter(
-    (t) => t.id === current || !((t.need === "done" || t.need === "failed") && marks.archived.includes(t.id)),
-  );
-  const rows = [...shown.filter((t) => marks.pinned.includes(t.id)), ...shown.filter((t) => !marks.pinned.includes(t.id))];
-  const tasks = d?.notes?.tasks ?? [];
-  const annotations = d?.notes?.annotations ?? [];
-  const list = checkouts[repo] ?? [];
-  const working = rows.filter((t) => t.need === "working").length;
-
+  const rows = useTasks(repo, current);
+  const at = rows.find((t) => t.id === current);
   return (
-    <section className="tlist" data-folded={folded ? "yes" : "no"} aria-label="Tasks">
-      <header className="tlist-head">
-        <button type="button" className="tlist-fold" aria-expanded={!folded} onClick={() => fold(!folded)}>
-          <ChevronRight className="tlist-chev" data-open={folded ? "no" : "yes"} />
-          <span className="tlist-repo">{entry?.name ?? "Tasks"}</span>
-          {entry?.alias && <span className="tlist-host">{entry.alias}</span>}
-          <span className="tlist-count">
-            {working > 0 ? `${working} working · ` : ""}
-            {rows.length}
-          </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="ag-title" title={at?.title} disabled={rows.length === 0}>
+          {at && at.need !== "done" && <StatusMark status={at.need} />}
+          <span>{at?.title ?? "New thread"}</span>
+          {rows.length > 0 && <ChevronsUpDown />}
         </button>
-        <IconButton label="New conversation" keys="⌘L" onClick={onNew}>
-          <Plus />
-        </IconButton>
-        <IconButton label="Hide the tasks" keys={"⌥⌘\\"} onClick={onClose}>
-          <X />
-        </IconButton>
-      </header>
-      {!folded && (
-        <ol className="tlist-rows">
-          {rows.map((t) => {
-            const task = tasks.find((x) => x.id === t.id);
-            const place = taskEnv(task, annotations, list, entry?.alias ?? null);
-            return (
-              <li key={t.id}>
-                <button
-                  type="button"
-                  className={cn("tlist-row", current === t.id && "is-current")}
-                  data-stale={live ? undefined : "yes"}
-                  aria-current={current === t.id ? "true" : undefined}
-                  title={t.title}
-                  onClick={() => onPick(t.id)}
-                >
-                  <StatusMark status={t.need} />
-                  <span className="tlist-title">{t.title}</span>
-                  <span className="tlist-age">{ago(t.at)}</span>
-                  <span className="tlist-where" title={place?.full}>
-                    <span className={cn("tlist-state", `is-${t.need}`)}>{STATE[t.need]}</span>
-                    {place && (
-                      <>
-                        <span className="tlist-env">
-                          {place.worktree ? <FolderGit2 aria-label="Worktree" /> : <GitBranch aria-label="Branch" />}
-                          <span className="tlist-branch">{place.label}</span>
-                        </span>
-                        {place.host && (
-                          <span className="tlist-env tlist-env-host">
-                            <Server aria-label="Host" />
-                            {place.host}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-          {live && rows.length === 0 && <li className="tlist-empty">No conversations yet. Ask below to start one.</li>}
-        </ol>
-      )}
-    </section>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="tlist-menu">
+        {rows.map((t) => (
+          <DropdownMenuItem
+            key={t.id}
+            className={cn("tlist-row", current === t.id && "is-current")}
+            title={t.title}
+            onSelect={() => onPick(t.id)}
+          >
+            <TaskRow repo={repo} thread={t} />
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

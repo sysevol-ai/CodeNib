@@ -1,0 +1,3388 @@
+/* The finish, in a quiet editor's manner: three greys a few steps apart, one
+   hairline colour, one family of type, rows 28px apart, 5px corners. Colour
+   is for code and for what changed; the nib's own blue marks the prompt, the
+   open row and what needs the person, and nothing else. */
+
+/* Every icon has the same line, whatever its size. */
+.lucide {
+  stroke-width: 1.2px;
+}
+
+.lucide * {
+  vector-effect: non-scaling-stroke;
+}
+
+/* ---------- the sidebar ---------- */
+.app-sidebar {
+  border-right-color: var(--line-soft);
+}
+
+.sb-head {
+  padding: 6px 8px;
+}
+
+.sb-brand {
+  margin-bottom: 0;
+}
+
+:is(.app-sidebar, .cx) [data-sidebar="menu"],
+:is(.app-sidebar, .cx) .sb-sub {
+  gap: 0;
+}
+
+:is(.app-sidebar, .cx) .sb-sub {
+  margin: 0;
+  padding: 0 0 4px 16px;
+  border: 0;
+  transform: none;
+  translate: none;
+}
+
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]) {
+  height: 28px;
+  min-height: 28px;
+  gap: 8px;
+  padding-inline: 8px;
+  border-radius: 0;
+  color: var(--ink);
+}
+
+/* A row runs the sidebar's whole width when it is pointed at or open. */
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"]):hover {
+  background: var(--hover);
+  box-shadow: 0 0 0 100vmax var(--hover);
+  clip-path: inset(0 -100vmax);
+}
+
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
+  background: #222427;
+  box-shadow: 0 0 0 100vmax #222427;
+  clip-path: inset(0 -100vmax);
+  font-weight: 400;
+}
+
+/* The open row carries a stroke of the nib at the window's edge. */
+:is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--row-edge, 8px));
+  width: 2px;
+  height: 100%;
+  background: var(--nib);
+}
+
+:is(.app-sidebar, .cx) [data-sidebar="menu-sub-button"] {
+  --row-edge: 24px;
+  position: relative;
+  overflow: visible;
+}
+
+:is(.app-sidebar, .cx) .sb-quiet {
+  color: var(--ink-2);
+}
+
+:is(.app-sidebar, .cx) .sb-sub [data-sidebar="menu-sub-button"] > :is(svg, .status-mark):first-child {
+  width: 16px !important;
+  height: 16px !important;
+  padding: 1px;
+  flex: none;
+}
+
+:is(.app-sidebar, .cx) .sb-sub .rt-row {
+  height: 24px;
+  min-height: 24px;
+}
+
+/* A thin line under each open folder says what it holds. */
+.sb-sub .rt-row[style*="--depth"] {
+  position: relative;
+}
+
+.sb-sub .rt-row[style*="--depth"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 15px;
+  width: var(--depth);
+  background: repeating-linear-gradient(to right, var(--line-soft) 0 1px, transparent 1px 12px);
+  pointer-events: none;
+}
+
+/* Names of files are names, not code. */
+:is(.app-sidebar, .cx) .sb-sub .rt-row .mono,
+:is(.app-sidebar, .cx) .sb-sub .co-row > .co-name {
+  font-family: inherit;
+  font-size: 13px;
+  color: inherit;
+}
+
+/* The foot of the sidebar and the bar under a task are one line. */
+.sb-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 16px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--nib);
+}
+
+.sb-update:hover:not(:disabled) {
+  background: var(--well);
+}
+
+.sb-update:disabled {
+  color: var(--muted-ink);
+}
+
+.sb-update svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sb-update .is-turning {
+  animation: spin 1s linear infinite;
+}
+
+.sb-foot {
+  height: 34px;
+  padding: 0 16px;
+  justify-content: center;
+  border-top-color: var(--line-soft);
+}
+
+.sb-service-sub.is-line {
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+}
+
+/* ---------- bars ---------- */
+.toolbar,
+.window-main > .toolbar {
+  height: 36px;
+  background: #151719;
+  border-bottom-color: var(--line-soft);
+}
+
+.toolbar .crumbs,
+.toolbar .crumb-here {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.toolbar > .pane-toggle + .pane-toggle {
+  margin-left: -8px;
+}
+
+.crumbs .crumb-sep {
+  margin: 0 6px;
+}
+
+/* How a task stands and where it works: the bar along the bottom. A crew
+   keeps its own at the top, with the switch between its two views. */
+.window-body .window-main .task-view {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.window-body .window-main .task-view > .tv-head {
+  order: 1;
+  height: 34px;
+  border-top: 1px solid var(--line-soft);
+  border-bottom: 0;
+}
+
+.tv-side {
+  border-left-color: var(--line-soft);
+}
+
+/* ---------- controls ---------- */
+[data-slot="button"][data-size]:is([data-variant="default"], [data-variant="outline"], [data-variant="secondary"]) {
+  font-weight: 500;
+}
+
+/* A button is as big as its word: one short word, or an icon named on hover. */
+[data-slot="button"] {
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+[data-slot="button"][data-size="sm"] {
+  height: 24px;
+  min-height: 24px;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+[data-slot="button"][data-size="icon-xs"] {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--ink-2);
+}
+
+[data-slot="button"][data-size="icon-xs"]:hover {
+  color: var(--ink);
+}
+
+[data-slot="button"][data-size] svg {
+  width: 14px;
+  height: 14px;
+}
+
+[data-slot="button"][data-variant="default"] {
+  border: 1px solid #1b6a92;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-slot="button"][data-variant="default"]:hover {
+  background: #115679;
+}
+
+[data-slot="button"][data-variant="outline"] {
+  border: 1px solid var(--box-color);
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-slot="button"][data-variant="outline"]:hover {
+  background: var(--hover);
+}
+
+[data-slot="input"],
+[data-slot="tabs-list"] {
+  border-color: var(--line);
+  background: var(--desk);
+}
+
+/* Keys are quiet words at the row's end. */
+[data-slot="kbd"] {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+[data-slot="kbd-group"] {
+  gap: 1px;
+}
+
+.tv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tv-actions [data-slot="button"] {
+  justify-content: center;
+}
+
+.tv-files li > button,
+.tv-files li > a {
+  margin-inline: -6px;
+}
+
+/* The file shown: a grey row, as in the sidebar. */
+.tv-files .tv-file.is-on,
+.tv-files .tv-file.is-on:hover {
+  border-color: transparent;
+  background: var(--line);
+  box-shadow: none;
+}
+
+/* ---------- the thread ---------- */
+.tp-tools .tp-icon {
+  visibility: hidden;
+}
+
+.tp-tool-head {
+  color: var(--ink-2);
+}
+
+.tp-tool-command .tp-command,
+.tp-tool-path {
+  font-size: 13px;
+}
+
+.tp-group-head {
+  color: var(--ink-2);
+}
+
+.tp-group-steps {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+.tp-group-head .tp-group-what {
+  padding-left: 24px;
+}
+
+.tp-group-head,
+.tp-tool-head {
+  font-size: 14px;
+}
+
+/* The step a part of the change led back to. */
+.tp-tool[data-sought="yes"] {
+  box-shadow: -10px 0 0 -8px var(--nib);
+}
+
+.tp-tool-took {
+  order: 1;
+  margin-left: auto;
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+/* What a tool printed or changed stands in a shallow well of its own; the
+   words before it keep the thread's left edge. */
+.tp-tool-body {
+  margin: 4px 0 8px 14px;
+  padding: 6px 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--desk);
+}
+
+.tp-output {
+  padding: 0 9px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+
+.note-md code:not(pre code) {
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+code.md-file {
+  color: var(--nib);
+}
+
+.hunk,
+.code-card {
+  border: 1px solid var(--line-soft);
+  border-radius: 5px;
+  background: var(--desk);
+}
+
+.hunk-head {
+  border-bottom: 0;
+  padding: 6px 6px 2px 12px;
+}
+
+/* A changed line is its tint, edge to edge. */
+.diff-row.is-add,
+.diff-row.is-del {
+  box-shadow: none;
+  border-left-color: transparent;
+}
+
+/* ---------- where the person writes ---------- */
+/* The page is a document and the person writes on its last line: no box. */
+:is(.tv-log, .ag-log) > .tp-events.tv-events {
+  padding-bottom: 96px;
+}
+
+.tv-tail {
+  display: grid;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.tv-tail > .tv-box {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tv-box .ag-send {
+  opacity: 0;
+}
+
+.tv-box .ag-send:is(.is-on, [aria-label="Stop"], :focus-visible) {
+  opacity: 1;
+}
+
+/* Its lists open under the line, where the page has room. */
+.tv-box .ag-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
+.tv-by {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.tv-by + .tv-where-runs {
+  margin-left: 8px;
+}
+
+.nt-form {
+  gap: 14px;
+}
+
+.nt-form:focus-within .nt-box {
+  border-color: var(--line);
+}
+
+.nt-form .nt-box {
+  padding: 14px 0 6px;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.nt-form .nt-box textarea,
+.nt-form .nt-box textarea:focus-visible {
+  min-height: 92px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.nt-form .composer-row {
+  padding-left: 16px;
+}
+
+/* ---------- where it will run ---------- */
+.where-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.wb-pick,
+.wb-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+}
+
+.wb-pick:is(:hover, [data-state="open"]) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.where-bar svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.where-bar .wb-chev {
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+}
+
+.wb-label {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-menu {
+  min-width: 240px;
+  font-size: 13px;
+}
+
+.wb-menu :is([data-slot="dropdown-menu-item"], [data-slot="dropdown-menu-label"]) {
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.wb-menu [data-slot="dropdown-menu-label"],
+.wb-detail,
+.wb-note {
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+.wb-detail {
+  margin-left: auto;
+  padding-left: 16px;
+}
+
+.wb-check[data-on="no"] {
+  visibility: hidden;
+}
+
+.wb-note {
+  margin: 0;
+  padding: 4px 8px;
+}
+
+.ag-diff {
+  padding: 6px 0;
+  border: 0;
+}
+
+.ag-diff:hover {
+  background: none;
+  color: var(--ink);
+}
+
+/* ---------- pages ---------- */
+.review-title,
+.inbox-title {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.inbox {
+  padding-top: 32px;
+}
+
+.inbox-head {
+  align-items: center;
+}
+
+.inbox-sub {
+  margin: 0;
+}
+
+/* Rows reach past the column, so their words keep its edge. */
+.inbox-group {
+  margin-inline: -8px;
+}
+
+.inbox .task-row {
+  padding: 8px;
+}
+
+.inbox .task-item + .task-item,
+.inbox .inbox-group > .task-row + .task-row {
+  border-top: 0;
+}
+
+/* ---------- what floats ---------- */
+[data-slot="dialog-content"],
+[data-slot="popover-content"],
+[data-slot="dropdown-menu-content"],
+[data-slot="context-menu-content"] {
+  border: 1px solid var(--box-color);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
+}
+
+.palette [cmdk-item],
+[data-slot="dropdown-menu-item"],
+[data-slot="context-menu-item"] {
+  border-radius: 4px;
+}
+
+.palette [cmdk-item][data-selected="true"] {
+  background: #222427;
+}
+
+.rail-group h3,
+.revision-pair h2,
+.hist-head {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The path's words stand on one edge, whether or not they can be pressed. */
+.toolbar .crumbs > .crumb:first-child > .crumb-pick {
+  margin-left: -5px;
+}
+
+input:is([type="radio"], [type="checkbox"]) {
+  accent-color: var(--nib);
+}
+
+/* ---------- a new task: an empty page ---------- */
+.start {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.start .start-in,
+.start .start-in:not(:has(.start-tasks, .start-opening)) {
+  display: block;
+  width: auto;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  /* The column its conversation will have, so nothing moves once it is sent. */
+  padding: 18px max(24px, 100% - 860px) 48px 24px;
+  overflow-y: auto;
+}
+
+.start .nt-form,
+.start .nt-form:focus-within .nt-box,
+.start .nt-form .nt-box {
+  border: 0;
+}
+
+.start .nt-form .nt-box {
+  max-width: 836px;
+  padding: 0;
+}
+
+.start :is(.nt-crew-note, .start-opening) {
+  max-width: 836px;
+  margin-left: 24px;
+}
+
+/* Where and how it runs, in the bar every page of the app ends in. */
+.start .composer-row {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  margin: 0;
+  padding: 0 8px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--sheet);
+}
+
+.start .where-bar {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  margin: 0;
+}
+
+.start .composer-hint {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.composer-hint .wb-pick {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.composer-hint .wb-pick svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.wb-branch {
+  color: var(--muted-ink);
+}
+
+/* A narrow window keeps the choices and drops the words that repeat. */
+@container start (max-width: 760px) {
+  .start .wb-chev,
+  .start .crew-pick:not([aria-pressed="true"]) {
+    font-size: 0;
+  }
+
+  .start .wb-chev {
+    display: none;
+  }
+
+  .start .wb-label {
+    max-width: 120px;
+  }
+}
+
+.start {
+  container: start / inline-size;
+}
+
+/* ---------- a task's actions, in the title bar ---------- */
+.toolbar-own .tv-actions {
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.toolbar-own .tv-actions [data-slot="button"] {
+  margin: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+}
+
+.toolbar-own .tv-actions [data-slot="button"]:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* The next step, in the nib's blue. */
+.toolbar-own .tv-actions [data-slot="button"][data-variant="default"] {
+  color: var(--nib);
+}
+
+.toolbar-own .tv-actions [data-armed="yes"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* A long name fades out; how old it is shows on asking. */
+.sb-task-name {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+.sb-task:not(:hover, :focus-visible) .sb-task-age {
+  display: none;
+}
+
+.start .composer-row .ag-send {
+  margin-left: 4px;
+}
+
+.tv-sum {
+  flex: none;
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-sum .is-add {
+  color: var(--add-fg);
+}
+
+.tv-sum .is-del {
+  color: var(--del-fg);
+}
+
+@container start (max-width: 760px) {
+  .start .composer-hint,
+  .start .composer-row {
+    gap: 0;
+  }
+
+  .start .wb-pick {
+    padding: 0 6px;
+  }
+
+  .start .wb-label {
+    max-width: 150px;
+  }
+}
+
+/* The review: one card per file, its name always in sight. */
+.review-page {
+  gap: 12px;
+  padding-top: 28px;
+}
+
+.rv-count {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 -4px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.rv-file {
+  overflow: clip;
+}
+
+.rv-file > .hunk-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex-wrap: nowrap;
+  gap: 12px;
+  height: 34px;
+  padding: 0 12px 0 6px;
+  background: var(--desk);
+}
+
+.rv-file:not(.is-seen) > .hunk-head {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.rv-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rv-name svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+  transition: transform 120ms ease-out;
+}
+
+.rv-name[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.rv-name .hunk-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-file.is-seen .hunk-file {
+  color: var(--muted-ink);
+}
+
+.rv-sum {
+  flex: none;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-sum .is-add {
+  color: var(--add-fg);
+}
+
+.rv-sum .is-del {
+  color: var(--del-fg);
+}
+
+.rv-seen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.rv-seen input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--nib);
+}
+
+.rv-hunk + .rv-hunk {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rv-hunk:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+
+.rv-hunk.is-discarded .diff {
+  opacity: 0.45;
+}
+
+.rv-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  padding: 0 6px 0 12px;
+}
+
+.rv-at {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.rv-hunk-head .hunk-acts {
+  flex: none;
+  gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-name svg {
+    transition: none;
+  }
+}
+
+.rv-hunk .diff {
+  padding-top: 2px;
+}
+
+.rv-seen input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-2, var(--muted-ink));
+  border-radius: 3px;
+  background: transparent;
+}
+
+.rv-seen input:checked {
+  border-color: var(--nib);
+}
+
+.rv-seen input:checked::after {
+  content: "";
+  width: 4px;
+  height: 7px;
+  margin-top: -2px;
+  border: solid var(--nib);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+.rv-seen input:focus-visible {
+  outline: 1px solid var(--nib);
+  outline-offset: 2px;
+}
+
+/* Fork from a reply: beside it, seen when the reply is pointed at. */
+.ag-steps .tp-say {
+  position: relative;
+}
+.tp-fork {
+  position: absolute;
+  top: 0;
+  right: -24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+  opacity: 0;
+}
+.tp-say:hover > .tp-fork,
+.tp-fork:focus-visible {
+  opacity: 1;
+}
+.tp-fork:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+.tp-fork svg,
+.tv-fork > svg {
+  width: 14px;
+  height: 14px;
+}
+.tv-fork > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Comments on the lines of a change: under the line, in the words' own font,
+   and in sight when the code is scrolled sideways. */
+.rv-hunk {
+  container-type: inline-size;
+}
+.rv-hunk .diff-n-pick:hover {
+  color: var(--nib);
+}
+.rv-notes {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(640px, 100cqi);
+  padding: 6px 16px 8px 72px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+.rv-notes.is-loose {
+  position: static;
+  width: auto;
+}
+.rv-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--nib);
+  color: var(--ink);
+}
+.rv-note.is-sent {
+  border-left-color: var(--line);
+  color: var(--ink-2);
+}
+.rv-note-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rv-note-line {
+  display: block;
+  color: var(--muted-ink);
+}
+.rv-note-state,
+.rv-note-keys {
+  flex: none;
+  color: var(--muted-ink);
+}
+.rv-note-keys {
+  display: inline-flex;
+  gap: 10px;
+}
+.rv-note-x {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+.rv-note-x:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+.rv-note-x svg {
+  width: 14px;
+  height: 14px;
+}
+.rv-note.is-open {
+  flex-direction: column;
+  gap: 4px;
+}
+.rv-note textarea {
+  width: 100%;
+  resize: none;
+  field-sizing: content;
+  min-height: 40px;
+  background: none;
+  color: var(--ink);
+  outline: none;
+}
+.rv-send {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+  color: var(--muted-ink);
+}
+
+/* What a message quotes: the code or words it is about, not the message. */
+.ag-steps .tp-say[data-kind="you"] .tp-say-text.is-quote {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+.tp-say-text.is-quote + .tp-say-text {
+  margin-top: 2px;
+}
+.tp-say-text:not(.is-quote) + .is-quote {
+  margin-top: 10px;
+}
+
+/* ---------- the right of the window: what the work is about ---------- */
+/* Its docs and files on their own beside a file, a page or a new task; under
+   what changed beside a task. */
+.context-pane {
+  position: fixed;
+  z-index: 5;
+  /* Under the title bar, where a task's own begins, and as wide. */
+  inset: 36px 0 0 auto;
+  width: var(--side-w, 300px);
+}
+
+.context-pane[data-view="start"] {
+  bottom: 34px;
+}
+
+.window-body[data-context="yes"] > .window-main > :not(.toolbar, .find-bar, .start, .file-edge),
+.window-body[data-context="yes"] .start > .start-in {
+  margin-right: var(--side-w, 300px) !important;
+}
+
+/* As wide as it is dragged. */
+.side-edge {
+  position: absolute;
+  inset: 0 calc(var(--side-w, 300px) - 4px) 0 auto;
+  z-index: 6;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.window-body > .side-edge {
+  position: fixed;
+  z-index: 26;
+  top: 36px;
+}
+
+.tv-tree:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.cx .sb-sub {
+  padding: 8px 8px 0;
+  list-style: none;
+}
+
+.cx [data-sidebar="menu-sub-button"] {
+  --row-edge: 16px;
+}
+
+/* Where the agent has been: a nib-blue mark on what it changed, a faint one
+   on what it read, and the prompt's own sign where it is at work. */
+.rt-trail {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--nib);
+}
+
+.rt-row[data-trail="read"] .rt-trail {
+  background: var(--muted-ink);
+  opacity: 0.55;
+}
+
+.rt-row[data-trail="now"] .rt-trail {
+  width: auto;
+  height: auto;
+  background: none;
+  font-family: var(--font-mono);
+  line-height: 16px;
+  color: var(--nib);
+}
+
+.rt-row[data-trail="now"] .rt-trail::before {
+  content: "‹";
+}
+
+.rt-row[data-trail="now"],
+.rt-row[data-trail="now"] > span:first-of-type {
+  color: var(--nib) !important;
+}
+
+.rt-trail + .rt-git {
+  margin-left: 0;
+}
+
+.tv-body.no-side {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tv-tree {
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.tv-tree .cx {
+  margin-inline: -20px;
+}
+
+.tv-tree .cx .sb-sub {
+  padding: 0 12px;
+  gap: 0;
+}
+
+.tv-tree .cx .sb-sub > li:not(.co-head) {
+  display: block;
+}
+
+.tv-tree .cx .sb-sub > li:not(.co-head) > * {
+  margin-inline: 0;
+}
+
+.tv-reach .tv-path,
+.tv-docs .tv-path {
+  font-family: inherit;
+}
+
+.tv-reach .tv-count,
+.tv-docs .tv-count {
+  color: var(--muted-ink);
+}
+
+.tv-note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- the task beside a file ---------- */
+/* A page like the task's own: the line to write on ends it, with no box and
+   nothing fixed to the bottom. */
+.agent-panel:not([data-wide]) .tp-events.ag-steps {
+  padding-bottom: 120px;
+}
+
+.agent-panel .tv-tail {
+  padding-left: 0;
+}
+
+.agent-panel .ag-start > .tv-tail {
+  margin-top: 4px;
+}
+
+.agent-panel .tv-box > .ag-row:last-child > .ag-foot {
+  order: 3;
+  grid-column: 2 / -1;
+  margin-left: -4px;
+}
+
+.agent-panel .tv-box > textarea {
+  grid-column: 2;
+}
+
+.agent-panel .ag-diff {
+  margin: 0 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+/* ---------- a repository opening ---------- */
+.opening .opening-quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.opening-quiet svg {
+  width: 14px;
+  height: 14px;
+}
+
+.opening-log {
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.opening-log summary {
+  cursor: default;
+}
+
+.tv-tree .cx .sb-sub > .co-head {
+  align-items: center;
+  padding-top: 0;
+}
+
+.tv-events > :is(.tp-empty, .tp-asked) {
+  padding-left: 24px;
+}
+
+/* What the person writes looks as it will once it is sent. */
+.start .nt-form .nt-box textarea {
+  padding-top: 0;
+}
+
+.start .nt-box::before {
+  line-height: 22px;
+}
+
+.start .nt-form .nt-box textarea,
+.start .nt-form .nt-box textarea:focus-visible,
+.tv-box textarea,
+.tv-box textarea:focus-visible {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+:is(.start .nt-box, .tv-box) textarea::placeholder {
+  font-weight: 400;
+}
+
+/* ---------- a file over a conversation ---------- */
+/* What is read lies on the right; the conversation under it is not laid out
+   again, whatever the window's width. */
+.tv-body {
+  position: relative;
+}
+
+.tv-file-pane,
+.window-main[data-over="yes"] {
+  position: absolute;
+  z-index: 10;
+  inset: 0 0 0 auto;
+  width: var(--file-w, clamp(480px, 30vw, 760px));
+  /* It gives way before the conversation is too narrow to read. */
+  max-width: max(380px, calc(100vw - var(--left, 0px) - 320px));
+  border-left: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+.window-main[data-over="yes"] {
+  position: fixed;
+  min-width: 0;
+}
+
+/* The docs and files stand beside the file, not on it. */
+.window-body[data-context="yes"] > .window-main[data-over="yes"] {
+  width: calc(var(--file-w, clamp(480px, 30vw, 760px)) + var(--side-w, 300px));
+  max-width: max(380px + var(--side-w, 300px), 100vw - var(--left, 0px) - 320px);
+}
+
+.window-body[data-over="yes"] > .context-pane.tv-side {
+  z-index: 11;
+}
+
+.tv-body:not(.no-side) > .tv-file-pane {
+  right: var(--side-w, 300px);
+  max-width: max(380px, calc(100vw - var(--left, 0px) - var(--side-w, 300px) - 320px));
+}
+
+/* The panes' widths end here: nothing inside these reads them, so a drag
+   restyles only the frame around them, however long a conversation is. */
+.tp-events > *,
+.app-sidebar > *,
+.toolbar > *,
+.ag-head > *,
+.sb-sub > *,
+.cm-editor {
+  --side-w: initial;
+  --file-w: initial;
+  --file: initial;
+}
+
+/* In a long conversation only the steps near the window are laid out. The
+   ones being written or acted on always are. */
+.tp-events[data-long] > li:not(.tv-tail) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+  /* Such a step shows nothing outside its own box: room for a focus ring. */
+  overflow-clip-margin: 4px;
+}
+
+/* And for the fold and fork buttons beside what was said. */
+.tp-events[data-long] > .tp-say {
+  position: relative;
+  margin-inline: -24px;
+  padding-inline: 48px 24px;
+}
+.tp-events[data-long] > .tp-say > .tp-fork {
+  right: 0;
+}
+.tp-events[data-long] > .tp-say > .tp-fold {
+  left: 20px;
+}
+.tp-events[data-long] > .tp-say::before {
+  left: 24px;
+}
+
+.file-edge {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 20;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.tv-file-steps {
+  display: inline-flex;
+  flex: none;
+  margin-left: -6px;
+}
+
+.agent-panel[data-wide] {
+  flex: 1;
+  min-width: 0;
+  border-right: 0;
+}
+
+.agent-panel[data-wide] .ag-head {
+  height: 36px;
+  padding: 0 14px;
+  background: #151719;
+  border-bottom-color: var(--line-soft);
+}
+
+.agent-panel[data-wide] .ag-title {
+  flex: 0 1 auto;
+  max-width: 420px;
+}
+
+.agent-panel[data-wide] .ag-log {
+  padding: 0;
+}
+
+/* With a file open the conversation keeps its left edge, and its lines end
+   where the file begins: no word is cut. */
+.agent-panel[data-wide] {
+  --file: var(--file-w, clamp(480px, 30vw, 760px));
+}
+
+
+.agent-panel[data-wide] .ag-log {
+  margin-right: min(var(--file), max(380px, 100% - 320px));
+}
+
+.window-body[data-context="yes"] .agent-panel[data-wide] .ag-log {
+  margin-right: min(var(--file) + var(--side-w, 300px), max(380px + var(--side-w, 300px), 100% - 320px));
+}
+
+.tv-body.has-file {
+  --file: var(--file-w, clamp(480px, 30vw, 760px));
+}
+
+
+.tv-body.has-file > .tv-log {
+  margin-right: min(var(--file), max(380px, 100% - 320px));
+}
+
+.agent-panel[data-wide] .tp-events.tv-events,
+.tv-body.has-file .tp-events.tv-events {
+  padding-right: 24px;
+}
+
+/* What goes along is named under the words, which so stay on their line. */
+.agent-panel[data-wide] .tv-box > .ag-chip {
+  order: 2;
+}
+
+.ag-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* The diff beside a conversation runs the pane's whole width. */
+.tv-file-pane .hunk {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.tv-file-pane .tv-file-body {
+  padding-inline: 0;
+}
+
+.tv-file-pane .hunk-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A document that names what is gone says so before the ones that may. */
+.tv-docs [data-wrong] .tv-count {
+  color: var(--warn);
+}
+
+/* What the agent answered, under the comment it answers. */
+.rv-answer {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  white-space: normal;
+}
+.rv-answer > :first-child {
+  margin-top: 0;
+}
+.rv-answer > :last-child {
+  margin-bottom: 0;
+}
+.rv-note-follow:hover {
+  color: var(--ink);
+}
+
+/* A reply is a page: its headings lead, its numbers keep inside the text's
+   left edge, and its code starts where its words do. */
+.note-md :is(h2, h3, h4, h5) {
+  margin: 20px 0 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.note-md h2 {
+  font-size: 16px;
+  line-height: 24px;
+}
+.note-md > :is(h2, h3, h4, h5):first-child {
+  margin-top: 0;
+}
+.note-md ol {
+  padding-left: 26px;
+}
+.note-md ul {
+  padding-left: 18px;
+}
+.note-md .md-code .code-row {
+  padding-left: 0;
+}
+.note-md .md-table {
+  margin: 8px 0 16px;
+}
+.tv-file-pane .rv-send {
+  margin-top: 0;
+  padding-inline: 16px;
+}
+
+/* What a document says about itself, above its text. */
+.md-front {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.md-front > summary {
+  display: flex;
+  gap: 8px;
+  color: var(--muted-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.md-front > summary::-webkit-details-marker {
+  display: none;
+}
+
+.md-front > summary:hover,
+.md-front[open] > summary {
+  color: var(--ink);
+}
+
+.md-front-names {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-front[open] .md-front-names {
+  visibility: hidden;
+}
+
+.cm-line.cm-title-line {
+  color: var(--hl-fn);
+  font-weight: 600;
+}
+
+/* A diff's lines are all as wide as its longest, so an added line's colour
+   reaches the edge. Comments keep to what is in view, however far the code
+   beside them is scrolled. */
+.diff > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.diff > code > .diff-row {
+  width: auto;
+}
+
+.diff:has(.rv-notes) {
+  container-type: inline-size;
+}
+
+.diff .rv-notes {
+  position: sticky;
+  left: 0;
+  width: min(640px, 100cqw);
+  box-sizing: border-box;
+}
+
+/* The file's edge is grabbed from both sides of its line: what clips the
+   window must not cut off the half outside it. */
+.window-main[data-over="yes"],
+.tv-file-pane {
+  overflow: visible clip;
+}
+
+/* ---------- files open side by side, a tab each ---------- */
+.file-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding-right: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.file-tabs-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* What acts on the file in view, at the end of its own row. */
+.file-tools {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.file-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 220px;
+  height: 100%;
+  padding-right: 6px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.file-tab.is-on {
+  color: var(--ink);
+  box-shadow: inset 0 -1px 0 var(--nib);
+}
+
+.file-tab:not(.is-on):hover {
+  color: var(--ink-2);
+}
+
+.file-tab-name {
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-tab-x {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  opacity: 0;
+}
+
+.file-tab:hover .file-tab-x,
+.file-tab.is-on .file-tab-x,
+.file-tab-x:focus-visible {
+  opacity: 0.7;
+}
+
+.file-tab-x:hover {
+  opacity: 1;
+  background: var(--well);
+}
+
+.file-tab-x svg {
+  width: 14px;
+  height: 14px;
+}
+
+.file-sides {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  container-type: size;
+}
+
+.file-sides > * {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.file-sides {
+  position: relative;
+}
+
+/* ---------- where a task runs, and what its session works with ---------- */
+.ss-open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  margin-right: -6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* The conversation's foot runs on under the file: this stays where it shows. */
+.ag-bar .ss-open {
+  margin-left: 4px;
+}
+
+.ss-open:hover,
+.ss-open[data-state="open"] {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.ss-open svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ss-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-ring circle {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.ss-ring circle + circle {
+  stroke: var(--nib);
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.ss-ring.is-full circle + circle {
+  stroke: var(--warn, #dec184);
+}
+
+.ss-pop {
+  width: 360px;
+  max-height: min(620px, calc(100vh - 80px));
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ss-part {
+  padding: 10px 16px;
+}
+
+.ss-part + .ss-part {
+  border-top: 1px solid var(--line-soft);
+}
+
+.ss-part h3 {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
+  color: var(--muted-ink);
+  font-weight: 500;
+}
+
+.ss-part h3 span {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-row {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+  padding: 2px 0;
+  color: var(--ink);
+  text-align: left;
+}
+
+.ss-row.is-off .ss-name {
+  color: var(--muted-ink);
+}
+
+.ss-name {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ss-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+/* A long folder keeps its end, the part that tells it apart. */
+.ss-what:has(.ss-path) {
+  direction: rtl;
+}
+
+.ss-link:hover .ss-name {
+  color: var(--nib);
+}
+
+.ss-none {
+  margin: 2px 0;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.ss-bar {
+  height: 4px;
+  margin: 8px 0 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ss-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--nib);
+}
+
+.ss-bar.is-full span {
+  background: var(--warn, #dec184);
+}
+
+/* How many wait is never cut off by a long name before it. */
+.sb-count {
+  flex: none;
+  overflow: visible;
+}
+
+/* ---------- what a change reaches, at the end of its conversation ---------- */
+.tp-impact {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Its words line up with the conversation's, their marks beside them. */
+.tp-impact h3,
+.tp-impact > .tp-checks-again {
+  margin-left: 24px;
+}
+
+.tp-impact h3 {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tp-impact ul {
+  margin: 2px 0 4px;
+}
+
+.tp-impact-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.tp-impact-row > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.tp-impact-code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.tp-impact-at {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-ink);
+}
+
+.tp-impact-doc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-impact-doc > .mono {
+  color: var(--ink);
+}
+
+.tp-impact-row:hover .tp-impact-at,
+.tp-impact-row:hover .tp-impact-doc > .mono {
+  color: var(--nib);
+}
+
+.tp-impact > .tp-checks-again {
+  color: var(--nib);
+}
+
+.tp-impact > .tp-checks-again:hover {
+  color: var(--ink);
+}
+
+/* ---------- what an agent runs with, and may do ---------- */
+.nt-box {
+  position: relative;
+}
+
+.nt-box > .ag-menu {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+
+.mp-pick {
+  color: var(--muted-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.mp-pick > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.mp-pick > .wb-chev {
+  width: 12px;
+  height: 12px;
+  margin-left: -2px;
+}
+
+.tv-by {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tv-by .mp-pick {
+  padding: 0 6px;
+}
+
+.tv-by .wb-chev {
+  display: none;
+}
+
+.mp-menu {
+  max-width: 340px;
+}
+
+.mp-menu .mp-item {
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.mp-item .wb-check {
+  margin-top: 2px;
+}
+
+.mp-more {
+  color: var(--muted-ink);
+}
+
+.mp-words {
+  display: grid;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.mp-says {
+  color: var(--muted-ink);
+}
+
+/* The agent waits for a yes: the one thing on the page to act on. */
+.tp-ask {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.tp-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 500;
+}
+
+.tp-ask-head em {
+  font-style: normal;
+  color: var(--nib);
+}
+
+.tp-ask-head svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--nib);
+}
+
+.tp-ask .diff,
+.tp-ask-cmd {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+}
+
+.tp-ask-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-asked {
+  color: var(--muted-ink);
+}
+
+/* ---------- the edges between panes ---------- */
+/* Only the one under the pointer, or in hand, shows itself. */
+:is(.side-edge, .file-edge, .agent-edge)::after {
+  content: "";
+  position: absolute;
+  inset: 0 3px;
+  background: var(--nib-line);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+:is(.side-edge, .file-edge, .agent-edge):hover::after {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+
+:is(.side-edge, .file-edge, .agent-edge)[data-dragging]::after {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+/* The whole path opens the list of what the file holds. */
+.path-whole {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.crumb-more {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  color: var(--muted-ink);
+}
+
+/* The review keeps the column of the conversation it is about. */
+.review-page {
+  max-width: none;
+  /* Its words begin where the conversation's do, after the mark. */
+  padding-inline: 48px max(24px, 100% - 860px);
+}
+
+:is(.tv-box, .nt-box) > .ag-menu[data-up] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.path-whole > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a narrow title the file's name stays whole; the symbol after it gives way. */
+.path-whole > span:first-child {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.tp-quiet-for {
+  opacity: 0.75;
+}
+
+/* With the sidebar away the window's own buttons stand over the first head,
+   whichever that is; what is beside it starts where it always does. */
+.window-body[data-sidebar-shown="no"] .agent-panel[data-wide] .ag-head {
+  padding-left: 90px;
+}
+
+.window-body[data-sidebar-shown="no"] .agent-panel[data-wide="side"] ~ .window-main .toolbar {
+  padding-left: 16px;
+}
+
+/* ---------- pictures in a conversation ---------- */
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tp-say-text + .pics,
+.tp-say .pics {
+  margin-top: 8px;
+}
+
+.tp-looked {
+  list-style: none;
+  padding: 4px 0 6px 24px;
+}
+
+.pic {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.pic-open,
+.pic.is-coming {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  height: 96px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted-ink);
+  cursor: zoom-in;
+}
+
+.pic-open:disabled {
+  cursor: default;
+}
+
+.pic-open:hover {
+  border-color: var(--muted-ink);
+}
+
+.pic-open img {
+  display: block;
+  height: 100%;
+  max-width: 240px;
+  object-fit: cover;
+  object-position: top left;
+}
+
+.pic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pics.is-draft {
+  grid-column: 1 / -1;
+  padding: 2px 0 8px 24px;
+}
+
+.pics.is-draft .pic-open,
+.pics.is-draft .pic.is-coming {
+  min-width: 56px;
+  height: 56px;
+}
+
+.pic-drop {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+}
+
+.pic-drop svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pic-whole {
+  width: auto;
+  max-width: min(94vw, 1400px);
+  padding: 12px;
+}
+
+.pic-whole img {
+  display: block;
+  max-width: 100%;
+  max-height: 82vh;
+  object-fit: contain;
+}
+
+.pic-title {
+  padding-right: 32px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-ink);
+}
+
+/* ---------- the goal beside a task ---------- */
+.tv-goal h3 {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  margin-bottom: 4px;
+}
+
+.tv-goal-tools {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tv-goal p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.tv-goal[data-whole="no"] p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tv-goal-said {
+  color: var(--muted-ink);
+}
+
+.tv-goal .sb-link {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+/* A thread not sent yet can be dropped from its row. */
+.sb-unsent {
+  position: relative;
+}
+
+.sb-unsent-x {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--muted-ink);
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.sb-unsent-x svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sb-unsent:hover .sb-unsent-x,
+.sb-unsent-x:focus-visible {
+  opacity: 1;
+}
+
+.sb-unsent-x:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+/* No :has() on what holds an editor or a conversation: the browser asks such
+   a rule again each time a line comes into view, which made up half the work
+   of scrolling a large file. A data attribute says the same for nothing. */
+
+/* A conversation's own contents: the person's messages, the one being read
+   marked, and what followed each folded behind the mark before it. */
+.tv-contents h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 20px;
+}
+
+.tv-contents ul {
+  position: relative;
+  max-height: 212px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tv-turn-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-fold {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--sheet);
+  color: var(--muted-ink);
+  opacity: 0;
+}
+
+.tp-fold svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tp-say:hover > .tp-fold,
+.tp-fold:focus-visible,
+.tp-fold[data-folded] {
+  opacity: 1;
+}
+
+.tp-fold:hover {
+  color: var(--ink);
+}
+
+.tp-rest button {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+  text-align: left;
+}
+
+.tp-rest button:hover {
+  color: var(--ink);
+}
+
+/* Who wrote each line: a column when asked for, and a thin line beside what
+   an agent wrote, brighter where its thread can be opened. */
+.cm-editor .cm-who {
+  width: 176px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  cursor: default;
+}
+
+.cm-who-row {
+  display: flex;
+  gap: 8px;
+  height: 100%;
+  padding: 0 4px 0 14px;
+  color: var(--muted-ink);
+}
+
+.cm-who-row[data-task] {
+  cursor: pointer;
+}
+
+.cm-who-row[data-task]:hover,
+.cm-who-row[data-task] > :first-child {
+  color: var(--nib);
+}
+
+.cm-who-row > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-editor .cm-agents {
+  width: 5px;
+}
+
+.cm-agent-line {
+  background: linear-gradient(var(--line), var(--line)) 1px 0 / 2px 100% no-repeat;
+}
+
+.cm-agent-line.is-thread {
+  background-image: linear-gradient(var(--nib), var(--nib));
+  opacity: 0.75;
+}
+
+.cm-agent-line > span {
+  display: block;
+  height: 100%;
+}
+
+/* ---------- changed files under their folders ---------- */
+.tv-folder {
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+}
+
+.tv-folder > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: rotate 0.12s;
+}
+
+.tv-folder[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+
+/* A folder's files stand under it, not beside it. */
+.tv-files li.tv-in {
+  display: block;
+}
+
+.tv-pulled ul {
+  margin-top: 2px;
+}
+
+.tv-files li.tv-in > button,
+.tv-pulled > .tv-folder {
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+}
+
+.tv-files li.tv-in > ul {
+  margin-top: 4px;
+}
+
+.near-room {
+  display: block;
+}
+
+/* ---------- the servers an agent's session can call ---------- */
+.ss-name > svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  color: var(--muted-ink);
+}
+
+/* ---------- a message from one thread to another ---------- */
+.tp-letter {
+  list-style: none;
+  margin: 10px 0;
+  padding: 2px 0 2px 24px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tp-letter {
+  position: relative;
+}
+
+.tp-letter-who {
+  color: var(--muted-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-letter-who svg {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.tp-letter-text[data-cut] {
+  max-height: 120px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
+.tp-letter-held {
+  color: var(--warn);
+}
+
+.fork-takers {
+  display: inline-flex;
+  gap: 4px;
+}
+
+/* The status line gives way first in its words, never in what it runs on. */
+.tv-head > .tv-state {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-head > :not(.tv-state, .tp-sub) {
+  flex-shrink: 0;
+}
+
+/* ---------- the project's web page, in a tab ---------- */
+.file-tab-name svg {
+  display: inline;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.web-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.web-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.web-address {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: 13px;
+  outline: none;
+}
+
+.web-address:focus {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Until a page paints its own ground, it has the browser's white. */
+.web-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.is-resizing .web-frame {
+  pointer-events: none;
+}
+
+.web-start {
+  width: 100%;
+  max-width: 560px;
+  padding: 32px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  overflow-y: auto;
+}
+
+.web-start p {
+  margin: 0 0 12px;
+  color: var(--muted-ink);
+}
+
+.web-offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.web-offer > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-offer small {
+  margin-left: 10px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.web-own {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.web-log {
+  margin: 12px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+/* ---------- adding a picture to a message ---------- */
+.pic-add {
+  flex: none;
+}
+
+.ag-waiting .pics {
+  margin: 0;
+}
+
+/* ---------- the question an answer belongs to, over the page ---------- */
+.tp-head {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 34px;
+  padding: 0 24px 0 48px;
+  background: var(--sheet);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.ag-log > .tp-head {
+  padding: 0 0 0 24px;
+}
+
+.tp-head-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+
+.tp-head-words:hover,
+.tp-head-all:hover,
+.tp-head-all[data-state="open"] {
+  color: var(--ink);
+}
+
+.tp-head-all {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-head-all svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tp-head-menu {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.tp-head-row {
+  display: grid;
+  gap: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.tp-head-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-head-row small {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.tp-head-row.is-on {
+  background: var(--hover);
+}
+
+.ag-log {
+  position: relative;
+}
+
+/* Beside a conversation in a small window, the way back is never pushed out. */
+.toolbar {
+  container: bar / inline-size;
+}
+
+@container bar (max-width: 520px) {
+  .toolbar-tools > .is-focus {
+    display: none;
+  }
+}
+
+/* ---------- a file added to a message ---------- */
+.added-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.added-file > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.added-file svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.added-file button {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.added-file button:hover svg {
+  color: var(--ink);
+}
+
+.pics {
+  align-items: center;
+}
+
+/* Beside the words from the first message on, as in every later one. */
+.nt-box > .pic-add {
+  align-self: start;
+  margin-top: -3px;
+}
+
+/* ---------- the files a thread changed ---------- */
+.tv-name {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre;
+  color: var(--ink);
+}
+
+.tv-name > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-name > :last-child {
+  flex: none;
+}
+
+/* The folder gives way long before the name does. */
+.tv-dir {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+.tv-files:not(.tv-contents) li > .tv-file {
+  width: calc(100% + 12px);
+}
+
+.tv-file.is-inside {
+  padding-left: 24px;
+}
+
+.tv-file .tv-count {
+  display: inline-flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- opening a project ---------- */
+/* One line and what it finds, the same over a page (⌘O) and as the first page. */
+.welcome {
+  width: min(640px, 100%);
+  max-width: none;
+  margin: 0 auto;
+  padding: clamp(32px, 16vh, 160px) 24px 48px;
+  align-items: stretch;
+  gap: 20px;
+}
+
+.welcome h1 {
+  gap: 10px;
+  font-size: 18px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+
+.open-project {
+  position: relative;
+  min-width: 0;
+}
+
+.open-project [cmdk-root] {
+  height: auto;
+  background: transparent;
+}
+
+.welcome .open-project {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.open-project [data-slot="command-input-wrapper"] {
+  height: 46px;
+  padding: 0 16px;
+  border-color: var(--line-soft);
+}
+
+.open-project [cmdk-input] {
+  height: 46px;
+  font-size: 14px;
+  outline: none;
+  box-shadow: none;
+}
+
+.open-project [cmdk-list] {
+  max-height: min(440px, calc(100vh - 200px));
+  padding: 6px 8px 8px;
+}
+
+.open-project [cmdk-group] {
+  padding: 0;
+}
+
+.open-project [cmdk-group] + [cmdk-group] {
+  margin-top: 6px;
+}
+
+.open-project [cmdk-group-heading] {
+  padding: 8px 8px 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.open-project [cmdk-item] {
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.open-project [cmdk-item][data-selected="true"] {
+  background: #222427;
+}
+
+.open-project [cmdk-item] svg {
+  width: 14px;
+  height: 14px;
+}
+
+.op-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where it is gives way before its name does. */
+.op-what {
+  flex: 0 1000 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--muted-ink);
+}
+
+/* The end of a path names the folder: a long one is cut at its start. */
+.op-what:has(bdi) {
+  direction: rtl;
+}
+
+.op-note,
+.op-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.op-note svg,
+.op-busy svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.op-busy {
+  padding: 8px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.op-busy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-project[data-busy] [cmdk-list] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.op-host {
+  display: grid;
+  gap: 16px;
+  padding: 8px 16px 16px;
+}
+
+.op-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.op-go {
+  justify-self: end;
+}
+
+/* ---------- why some lines are there ---------- */
+.fe-ask button {
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.origin {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--popover, var(--paper));
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.origin section {
+  display: grid;
+  min-width: 0;
+}
+
+.origin h3 {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.origin h3 span {
+  font-weight: 400;
+}
+
+.origin h3 span::before {
+  content: "· ";
+}
+
+.origin-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 4px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.origin-row:hover,
+.origin-row:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+
+.origin-row code,
+.origin-doc {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.origin-row code {
+  font-size: 13px;
+}
+
+.origin-doc span,
+.origin-at,
+.origin-who,
+.origin-none,
+.origin-row.is-more {
+  color: var(--muted-ink);
+}
+
+.origin-at {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.origin-by + .origin-by {
+  margin-top: 6px;
+}
+
+.origin-by .origin-row {
+  width: 100%;
+}
+
+/* A long request gives its first lines; the thread has the rest. */
+.origin-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.origin-who,
+.origin-none {
+  margin: 0;
+  padding: 0 8px;
+}
+
+.origin-ref {
+  margin-left: 8px;
+  color: var(--nib);
+  cursor: pointer;
+}
+
+.origin-ref:hover {
+  text-decoration: underline;
+}
+
+/* ---------- work handed to a subagent ---------- */
+.tp-handed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--muted-ink);
+}
+
+.tp-handed-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  color: var(--muted-ink);
+}
+
+.tp-handed[data-live="yes"] .tp-handed-mark {
+  color: var(--nib);
+}
+
+.tp-handed-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.tp-handed-did {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.tp-handed:not(:disabled):hover .tp-handed-name,
+.tp-handed:not(:disabled):hover .tp-group-chev {
+  color: var(--nib);
+}
+
+.sub-view,
+.tv-log > .sub-view {
+  margin: 0;
+}
+
+.sub-view:focus-visible {
+  outline: none !important;
+}
+
+.sub-view {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--sheet);
+  outline: none;
+}
+
+.sub-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-width: 0;
+  padding: 0 24px 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+
+.sub-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+
+.sub-back:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.sub-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sub-name,
+.sub-about {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.sub-about {
+  flex: 1 1 0;
+  text-align: right;
+  color: var(--muted-ink);
+}
+
+.sub-about em {
+  font-style: normal;
+  color: var(--danger);
+}
+
+/* Placed as the conversation under it is. */
+.sub-steps {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+
+.sub-asked {
+  padding-left: 24px;
+  color: var(--ink-2);
+}
+
+.sub-asked p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sub-asked p.is-cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.sub-asked button {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.sub-asked button:hover {
+  color: var(--ink);
+}
+
+.sub-waits {
+  padding: 10px 24px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  text-align: left;
+  color: var(--nib);
+}
+
+/* A report of a problem: what it holds is shown as it will be sent. */
+.report-text {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--well);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-dialog .report-acts {
+  justify-content: flex-end;
+}
+
+.report-page {
+  padding: 48px 24px;
+  overflow: auto;
+}
+
+.report-page h1 {
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
+
+.report-page .lead {
+  font-size: 14px;
+  line-height: 22px;
+}

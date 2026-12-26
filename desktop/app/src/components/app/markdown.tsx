@@ -1,12 +1,17 @@
-import { Children, isValidElement, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Children, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
 import { isDocPage, type Page } from "@/lib/model";
-import { withPlace } from "@/lib/places";
+import { checkoutOf, withPlace } from "@/lib/places";
+import { placeOf, WEB } from "@/lib/openFiles";
+import { ownAddress, showAddress } from "@/lib/webPage";
+import type { FindFile } from "@/lib/fileRefs";
+import { Coloured } from "./CodeLines";
 import { SourceMark } from "./SourceMark";
+import { TalkPlace } from "./Pictures";
 
 // Mermaid is large; it loads the first time a page draws a diagram.
 const Mermaid = lazy(() => import("./Mermaid"));
@@ -83,12 +88,33 @@ function CodeBlock({ code, lang }: { code: string; lang?: string }) {
         <code>
           {lines.map((line, i) => (
             <span key={i} className="code-row">
-              <span className="code-t" dangerouslySetInnerHTML={{ __html: line }} />
+              <Coloured className="code-t" html={line} />
             </span>
           ))}
         </code>
       </pre>
     </div>
+  );
+}
+
+/** Whether a fence holds the document's front matter (the server says so). */
+function isFrontMatter(code: ReactNode): boolean {
+  if (!isValidElement<{ node?: { data?: { meta?: string | null } } }>(code)) return false;
+  return code.props.node?.data?.meta === "front-matter";
+}
+
+/** What a document says about itself above its text: its names on one quiet
+ *  line, and all of it when asked for. */
+function FrontMatter({ text }: { text: string }) {
+  const names = text.split("\n").flatMap((line) => /^([A-Za-z_][\w .-]*):(?:\s|$)/.exec(line)?.[1] ?? []);
+  return (
+    <details className="md-front">
+      <summary>
+        <span>Properties</span>
+        <span className="md-front-names">{names.join(", ")}</span>
+      </summary>
+      <CodeBlock code={text} lang="yaml" />
+    </details>
   );
 }
 
@@ -103,6 +129,15 @@ function shortSymbol(symbol: string): string {
   const name = (symbol.split(":").pop() ?? symbol).replace(/\(\)$/, "").trim();
   const parts = name.split(".");
   return parts.length > 2 ? parts.slice(-2).join(".") : name;
+}
+
+/** A link's target as written: ``a%20b.py`` names ``a b.py``. */
+function decoded(target: string): string {
+  try {
+    return decodeURIComponent(target);
+  } catch {
+    return target;
+  }
 }
 
 /** Keep a chip short enough to sit inside a sentence. */
@@ -196,12 +231,52 @@ function RepoImage({ repo, src, alt, at }: { repo: string; src: string; alt: str
   return <img className="md-img" src={url} alt={alt} width={width} height={height} />;
 }
 
-export function Markdown({
+/** The file a picture in an agent's words names, in the task's checkout. */
+function ownPicture(src: string, worktree = ""): string {
+  let path = src;
+  try {
+    path = decodeURIComponent(src);
+  } catch {
+    // As it is written.
+  }
+  if (worktree && path.startsWith(`${worktree}/`)) path = path.slice(worktree.length + 1);
+  path = path.replace(/^\.\//, "");
+  return /^(?![a-z][\w+.-]*:|[/?#])/i.test(path) && /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(path) ? path : "";
+}
+
+/** An address on this Mac, as an agent gives it: it opens in a tab beside the
+ *  conversation; with ⌘, in the browser. */
+function OwnPage({ url, children }: { url: string; children: ReactNode }) {
+  const place = useContext(TalkPlace);
+  const { go, repos } = useStore();
+  const here = place && !repos.find((r) => r.path === place.repo)?.alias;
+  return (
+    <a
+      href={url}
+      className="md-link"
+      title={here ? "Open beside the conversation; ⌘-click for your browser" : undefined}
+      onClick={(e) => {
+        e.preventDefault();
+        if (!here || e.metaKey) return void backend.openExternal(url);
+        const checkout = checkoutOf(place.repo, place.worktree);
+        showAddress(placeOf(place.repo, checkout), url);
+        go({ kind: "files", repo: place.repo, page: "", file: WEB, checkout });
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** Words as Markdown: read again only when they, or what they are shown with,
+ *  change. */
+export const Markdown = memo(function Markdown({
   text,
   onPage,
   repo,
   evidence,
   at = "",
+  findFile,
 }: {
   text: string;
   /** Open another page of the same Wiki. */
@@ -211,12 +286,19 @@ export function Markdown({
   evidence?: Page["evidence"];
   /** The worktree or branch its pictures are read from. */
   at?: string;
+  /** With this, files the words name look like the links they are. */
+  findFile?: FindFile;
 }) {
-  // One map for the life of these props: a new map each render would make
-  // react-markdown remount every link, closing a citation's open code.
+  const place = useContext(TalkPlace);
+  // One map for the life of the page shown: a new one would make react-markdown
+  // build every link, picture and block of code again, closing a citation's
+  // open code. What changes more often is read as each of them is drawn.
+  const now = useRef({ findFile, onPage, place });
+  now.current = { findFile, onPage, place };
   const components: Components = useMemo(() => ({
     h1: ({ children }) => <h2>{children}</h2>,
     a: ({ href, children }) => {
+      const { findFile, onPage, place } = now.current;
       const target = href ?? "";
       const more = /^#evidence-more-([ER\d,]+)$/.exec(target)?.[1];
       if (more) {
@@ -264,6 +346,8 @@ export function Markdown({
         );
       }
       if (/^https?:\/\//.test(target)) {
+        const own = place && ownAddress(target);
+        if (own) return <OwnPage url={own}>{children}</OwnPage>;
         return (
           <a
             href={target}
@@ -277,16 +361,38 @@ export function Markdown({
           </a>
         );
       }
+      const named = findFile?.(decoded(target));
+      if (named)
+        return (
+          <code className="md-file is-words" data-file={`${named.file}${named.line ? `:${named.line}` : ""}`} title={named.file}>
+            {textOf(children)}
+          </code>
+        );
       return <span className="md-link-dead">{children}</span>;
+    },
+    code: ({ className, children }) => {
+      const { findFile, place } = now.current;
+      const words = textOf(children);
+      const named = className || words.includes("\n") ? null : findFile?.(words);
+      const own = place && !className && /^https?:\/\/\S+$/.test(words) ? ownAddress(words) : "";
+      if (own) return <OwnPage url={own}>{children}</OwnPage>;
+      return named ? (
+        <code className="md-file" title={named.file}>
+          {children}
+        </code>
+      ) : (
+        <code className={className}>{children}</code>
+      );
     },
     // A picture of the repository shows; a remote one would leave the
     // machine, so the Wiki shows its words.
-    img: ({ src, alt }) =>
-      repo && src?.startsWith("?img=") ? (
-        <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />
-      ) : alt ? (
-        <span className="md-img-alt">{alt}</span>
-      ) : null,
+    img: ({ src, alt }) => {
+      const { place } = now.current;
+      if (repo && src?.startsWith("?img=")) return <RepoImage repo={repo} src={src} alt={alt ?? ""} at={at} />;
+      const own = place && src ? ownPicture(src, place.worktree) : "";
+      if (own) return <RepoImage repo={place!.repo} src={`?img=${encodeURIComponent(own)}`} alt={alt ?? ""} at={place!.at ?? ""} />;
+      return alt ? <span className="md-img-alt">{alt}</span> : null;
+    },
     pre: ({ children }) => {
       const code = Children.toArray(children).find(isValidElement);
       const lang = fenceLanguage(code);
@@ -298,6 +404,7 @@ export function Markdown({
           </Suspense>
         );
       }
+      if (isFrontMatter(code)) return <FrontMatter text={text} />;
       return <CodeBlock code={text} lang={lang} />;
     },
     table: ({ children }) => (
@@ -305,10 +412,10 @@ export function Markdown({
         <table>{children}</table>
       </div>
     ),
-  }), [onPage, repo, evidence, at]);
+  }), [repo, evidence, at]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
       {compactCitations(text)}
     </ReactMarkdown>
   );
-}
+});

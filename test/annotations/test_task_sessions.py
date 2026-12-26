@@ -14,7 +14,14 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import AnnotationError, AnnotationStore, TaskStore
+from codenib.annotations import (
+    AnnotationError,
+    AnnotationStore,
+    TaskStore,
+    parking,
+    previews,
+    runner,
+)
 from codenib.annotations.agents import ClaudeCode, Codex
 from codenib.annotations.events import (
     EVENTS_FILE,
@@ -23,6 +30,7 @@ from codenib.annotations.events import (
     relative_path,
 )
 from codenib.annotations.runner import (
+    _Emitter,
     dispatch,
     follow_up,
     review,
@@ -36,24 +44,32 @@ PAGE = {"id": "math", "title": "Math", "markdown": "# Math\n", "citations": []}
 # Claude Code's ``-p --output-format stream-json --verbose``, canned.
 FAKE_CLAUDE = textwrap.dedent(
     """
-    import json, os, re, sys
+    import json, os, re, sys, uuid
     from pathlib import Path
     argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+    if "--input-format" in argv:  # a live turn: stdin stays open
+        prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    else:
+        prompt = sys.stdin.read()
     log = Path(os.environ["FAKE_CLAUDE_LOG"])
     calls = json.loads(log.read_text()) if log.exists() else []
     calls.append({"argv": argv, "cwd": os.getcwd(), "prompt": prompt})
     log.write_text(json.dumps(calls))
     cwd = os.getcwd()
-    resume = "--resume" in argv
+    forked = "--fork-session" in argv
+    resume = "--resume" in argv and not forked
     if resume:
         session = argv[argv.index("--resume") + 1]
     elif "--session-id" in argv:
         session = argv[argv.index("--session-id") + 1]
     else:
         session = "not-saved"
+    # As Claude Code does, a session that goes on counts its cost from the start.
+    of = {argv[argv.index(f) + 1] for f in ("--resume", "--session-id") if f in argv}
+    turns = sum(any(i in c["argv"] for i in of) for c in calls) or 1
     def emit(record):
         record["session_id"] = session
+        record["uuid"] = str(uuid.uuid4())
         print(json.dumps(record), flush=True)
     def say(*blocks):
         emit({"type": "assistant", "message": {"content": list(blocks)}})
@@ -68,7 +84,7 @@ FAKE_CLAUDE = textwrap.dedent(
         path = Path("calc.py")
         if resume:
             path.write_text(path.read_text() + "# checked" + chr(10))
-        elif "builds on an earlier change" in prompt:
+        elif forked or "builds on an earlier change" in prompt:
             path.write_text(path.read_text() + "# forked" + chr(10))
         else:
             path.write_text(path.read_text().replace("a - b", "a + b"))
@@ -78,9 +94,9 @@ FAKE_CLAUDE = textwrap.dedent(
     structured = {"results": [{"annotation": i, "answer": "Made add add."}
                               for i in ids]}
     result = {"type": "result", "subtype": "success", "is_error": False,
-              "result": "Added a check." if resume else "",
+              "result": "Added a check." if resume else "Made add add.",
               "usage": {"input_tokens": 10, "output_tokens": 2},
-              "total_cost_usd": 0.01, "num_turns": 2, "duration_ms": 5}
+              "total_cost_usd": 0.01 * turns, "num_turns": 2, "duration_ms": 5}
     if "--json-schema" in argv:
         say({"type": "tool_use", "id": "4", "name": "StructuredOutput",
              "input": structured})
@@ -95,6 +111,8 @@ FAKE_CODEX = textwrap.dedent(
     import json, os, re, sys
     from pathlib import Path
     argv = sys.argv[1:]
+    if argv[0] == "app-server":
+        sys.exit("unrecognized subcommand")  # as an older Codex does
     prompt = sys.stdin.read()
     log = Path(os.environ["FAKE_CODEX_LOG"])
     calls = json.loads(log.read_text()) if log.exists() else []
@@ -182,7 +200,7 @@ def test_claude_streams_events_and_keeps_its_session(git_repo: Path, claude) -> 
     (call,) = claude.calls()
     argv = call["argv"]
     assert argv[:4] == ["-p", "--output-format", "stream-json", "--verbose"]
-    assert "--json-schema" in argv and "--restricted" in argv
+    assert "--json-schema" in argv and "--restricted" not in argv
     assert "--no-session-persistence" not in argv
     assert done.session == argv[argv.index("--session-id") + 1]
     assert call["cwd"] == done.worktree
@@ -196,6 +214,31 @@ def test_claude_streams_events_and_keeps_its_session(git_repo: Path, claude) -> 
         ("result", None, "Made add add."),
     ]
     assert all(e["at"].endswith("Z") for e in events)
+
+
+def test_a_try_that_never_began_is_not_resumed(
+    git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code names the session of such a try, but saves none."""
+
+    once, log = tmp_path / "failed-once", tmp_path / "calls.json"
+    monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
+    begins = 'emit({"type": "system", "subtype": "init", "cwd": cwd})\n'
+    source = FAKE_CLAUDE.replace(
+        begins,
+        begins + f"if not Path({str(once)!r}).exists():\n"
+        f"    Path({str(once)!r}).touch()\n"
+        '    emit({"type": "result", "subtype": "error_during_execution",\n'
+        '          "is_error": True, "num_turns": 0, "errors": ["No settings"]})\n'
+        "    sys.exit(1)\n",
+    )
+    assert source != FAKE_CLAUDE
+    done, _ = _change(git_repo, ClaudeCode(str(_launcher(tmp_path, "flaky", source))))
+    first, second = (call["argv"] for call in json.loads(log.read_text())[:2])
+
+    assert done.status == "needs_review", done.error
+    assert "--resume" not in second
+    assert done.session in second and done.session not in first
 
 
 def test_a_question_streams_too_but_saves_no_session(git_repo: Path, claude) -> None:
@@ -246,6 +289,29 @@ def test_a_follow_up_resumes_the_session_in_the_worktree(
     assert AnnotationStore(git_repo).get(change.id).status == "needs_review"
 
 
+def test_a_change_can_be_read_while_its_agent_works(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    TaskStore(git_repo).update(done.id, status="running")
+    (worktree / "calc.py").write_text("def add(a, b):\n    return b + a\n")
+    (worktree / "new.py").write_text("x = 1\n")
+
+    def status() -> str:
+        return subprocess.run(
+            ["git", "-C", str(worktree), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    before = status()
+    lines = [line for h in review(git_repo, done.id)["hunks"] for line in h["lines"]]
+
+    assert "+    return b + a" in lines and "+x = 1" in lines
+    # What the agent staged, or did not, is as it was.
+    assert status() == before and "?? new.py" in before
+
+
 def test_the_last_turn_is_shown_apart_from_the_whole_change(
     git_repo: Path, claude
 ) -> None:
@@ -286,6 +352,75 @@ def test_a_fork_starts_on_the_parents_branch(git_repo: Path, claude) -> None:
     assert "builds on an earlier change" in prompt and "Make add add." in prompt
     # The parent's fix is already in the fork's worktree.
     assert "return a + b" in (Path(ran.worktree) / "calc.py").read_text()
+
+
+def test_a_fork_goes_on_from_the_conversation(
+    git_repo: Path, claude, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    kept = tmp_path / "config" / "projects" / "a-worktree"
+    kept.mkdir(parents=True)
+    (kept / f"{done.session}.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+    fork = dispatch(git_repo, [ask.id], parent=done.id)
+
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    call = claude.calls()[-1]
+    argv = call["argv"]
+    assert argv[argv.index("--resume") + 1] == done.session
+    assert "--fork-session" in argv
+    # A conversation of its own, in its own worktree, kept out of the other.
+    assert ran.session != done.session and "--session-id" in argv
+    assert call["cwd"] == ran.worktree != done.worktree
+    assert argv[argv.index("--disallowedTools") + 1] == f"Edit(/{done.worktree}/**)"
+    assert ran.usage["cost_usd"] == 0.01  # not the original's again
+    assert "do not touch them" in call["prompt"] and done.worktree in call["prompt"]
+
+
+def test_a_fork_can_start_after_an_earlier_turn(
+    git_repo: Path, claude, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    kept = tmp_path / "config" / "projects" / "a-worktree"
+    kept.mkdir(parents=True)
+    (kept / f"{done.session}.jsonl").write_text("{}\n")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    start_follow_up(git_repo, done.id, "Check it.")
+    again = follow_up(git_repo, done.id, "Check it.", agent=claude)
+    first, second = again.turns
+    assert first["seq"] < second["seq"] and first["commit"] != second["commit"]
+    ask = AnnotationStore(git_repo).create(kind="change", text="Mark it.", on={})
+
+    with pytest.raises(AnnotationError, match="no such turn"):
+        dispatch(git_repo, [ask.id], parent=done.id, parent_turn="elsewhere")
+    fork = dispatch(
+        git_repo, [ask.id], parent=done.id, parent_turn=first["message"], wait=True
+    )
+    ran = run_task(git_repo, fork.id, agent=claude, page_lookup=lambda _: PAGE)
+
+    assert ran.status == "needs_review" and ran.base == first["commit"]
+    argv = claude.calls()[-1]["argv"]
+    assert argv[argv.index("--resume-session-at") + 1] == first["message"]
+    # What the later turn did is not in it.
+    code = (Path(ran.worktree) / "calc.py").read_text()
+    assert "return a + b" in code and "# checked" not in code
+
+
+def test_only_a_turns_own_cost_is_counted(tmp_path: Path) -> None:
+    from codenib.annotations.agents import carry_cost, session_cost
+
+    def ended(session: str, cost: float) -> str:
+        record = {"type": "result", "session_id": session, "total_cost_usd": cost}
+        return json.dumps(record) + "\n"
+
+    (tmp_path / "output-1.jsonl").write_text(ended("a", 0.02) + ended("b", 0.5))
+    (tmp_path / "output-2.jsonl").write_text(ended("a", 0.05))
+    assert session_cost(tmp_path, "a") == 0.05
+    assert session_cost(tmp_path, "new") == 0.0
+    carry_cost(tmp_path, "new", 0.05)
+    assert session_cost(tmp_path, "new") == 0.05
 
 
 def test_a_fork_merges_back_into_its_parent(git_repo: Path, claude) -> None:
@@ -376,8 +511,8 @@ def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
     assert _worktrees(git_repo) == 1
     prompt = _calls()[-1]["prompt"]
     assert "Their message:\nHow does add work?" in prompt
-    # The worktree starts from the commit; the edit they see is told instead.
-    assert "+    return b - a" in prompt
+    # The worktree starts from their files as they are, so nothing is told.
+    assert "+    return b - a" not in prompt
 
     # A question on it goes on in the same session and leaves nothing either.
     start_follow_up(git_repo, task.id, "How does add work with strings?")
@@ -393,6 +528,54 @@ def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
     assert task.status == "needs_review"
     assert store.get(asked.id).status == "needs_review"
     assert Path(task.worktree).is_dir()
+
+
+def test_a_request_stopped_before_any_change_goes_on_in_its_session(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stop, then say something else: the same agent hears it, in the same
+    place, instead of a new task that has to read everything again."""
+
+    import codenib.annotations.runner as runner
+    from codenib.annotations.agents import STOPPED
+
+    class Stopped(_FixFails):
+        def run(self, prompt, **kwargs):
+            run = self.agent.run(prompt, **kwargs)
+            run.structured, run.error = None, STOPPED
+            return run
+
+    monkeypatch.setattr(runner, "_takes_sessions", lambda _: True)
+    asked, task = _request(git_repo, Stopped(claude, STOPPED), "How does add work?")
+    assert (task.status, task.error) == ("failed", STOPPED)
+    assert (task.worktree, _worktrees(git_repo)) == ("", 1)
+    assert task.session
+
+    start_follow_up(git_repo, task.id, "Now fix it")
+    task = follow_up(git_repo, task.id, "Now fix it", agent=claude)
+    assert (task.status, task.error) == ("needs_review", "")
+    assert AnnotationStore(git_repo).get(asked.id).status == "needs_review"
+    first, second = _calls()
+    assert first["cwd"] == second["cwd"]
+    assert "--resume" in second["argv"]
+
+
+def test_a_request_that_failed_by_itself_takes_no_message(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import codenib.annotations.runner as runner
+
+    class Fails(_FixFails):
+        def run(self, prompt, **kwargs):
+            run = self.agent.run(prompt, **kwargs)
+            run.structured, run.error = None, self.error
+            return run
+
+    monkeypatch.setattr(runner, "_takes_sessions", lambda _: True)
+    _, task = _request(git_repo, Fails(claude, "it broke"), "How does add work?")
+    assert task.status == "failed"
+    with pytest.raises(AnnotationError, match="worktree is gone"):
+        start_follow_up(git_repo, task.id, "Try again")
 
 
 def _calls():
@@ -423,6 +606,7 @@ def test_codex_streams_events_and_resumes_its_thread(git_repo: Path, codex) -> N
     ] == [
         ("read", "calc.py", "sed -n 1,40p calc.py", None),
         ("run", None, "pytest -q | tail", None),
+        ("out", None, None, None),
         ("edit", "calc.py", None, None),
         ("text", None, None, "I changed add."),
         ("result", None, None, "Made add add."),
@@ -478,6 +662,17 @@ def test_event_helpers(tmp_path: Path) -> None:
     assert [e["seq"] for e in log.read(after=1)] == [2, 3]
     with pytest.raises(ValueError):
         log.append("nope")
+
+
+def test_a_warning_of_codex_is_no_error() -> None:
+    from codenib.annotations.events import CodexStream
+
+    item = {"id": "1", "type": "error", "message": "No metadata for this model"}
+    said = {"type": "item.completed", "item": item}
+    warned = {"type": "item.completed", "item": {**item, "severity": "warning"}}
+
+    assert CodexStream()(said)[0]["kind"] == "error"
+    assert CodexStream()(warned) == []
 
 
 def test_a_session_claude_code_no_longer_has_is_reported() -> None:
@@ -689,9 +884,9 @@ def test_the_plan_and_subagents_show_in_the_log() -> None:
         )
     ) == [{"kind": "text", "text": "To do:\n- [x] Write tests\n- [ ] Run them"}]
     assert say(tool("Agent", description="Find the CLI tests", prompt="...")) == [
-        {"kind": "run", "command": "subagent: Find the CLI tests"}
+        {"kind": "run", "command": "subagent: Find the CLI tests", "text": "..."}
     ]
-    # What the subagent does inside is its own; the call above stands for it.
+    # What the subagent does inside is told only with what commands print.
     assert say(tool("Read", file_path="/x/a.py"), parent="Agent") == []
     assert stream.session == "s"
 
@@ -848,3 +1043,284 @@ def test_a_resumed_session_keeps_its_to_do_list(tmp_path: Path) -> None:
     assert event["text"] == "To do:\n- [ ] Record movements\n- [x] Add export"
     (event,) = stream(update("s", "TaskCreate", subject="Document it"))
     assert event["text"].endswith("- [x] Add export\n- [ ] Document it")
+
+
+def test_words_show_while_they_are_written(git_repo: Path) -> None:
+    from codenib.annotations.events import ClaudeStream, saying
+    from codenib.annotations.runner import _Emitter
+
+    note = AnnotationStore(git_repo).create(kind="change", text="x", on={})
+    task = dispatch(git_repo, [note.id])
+    log = EventLog(TaskStore(git_repo).run_dir(task.id) / EVENTS_FILE)
+    emit = _Emitter(TaskStore(git_repo), task.id, log, [git_repo], "Claude Code")
+    stream = ClaudeStream()
+
+    def hear(record) -> None:
+        for event in stream(record):
+            emit(event)
+
+    def delta(text: str, **more) -> None:
+        part = {"type": "text_delta", "text": text}
+        event = {"type": "content_block_delta", "delta": part}
+        hear({"type": "stream_event", "event": event, **more})
+
+    hear({"type": "stream_event", "event": {"type": "content_block_start"}})
+    delta("Look")
+    delta("ing.")
+    delta("A subagent's.", parent_tool_use_id="t1")
+    assert saying(task.id) == "Looking."
+    assert log.read() == []
+    # Whole now, but held back; it must not vanish from the screen meanwhile.
+    said = {"content": [{"type": "text", "text": "Looking."}]}
+    hear({"type": "assistant", "message": said})
+    assert saying(task.id) == "Looking."
+    emit({"kind": "result", "text": "Looking."})
+    assert saying(task.id) == ""
+    assert [e["kind"] for e in log.read()] == ["result"]
+
+
+def test_an_edit_an_agent_only_names_shows_what_it_did(git_repo: Path) -> None:
+    """Codex says which file it edited, not how: each edit is read off it."""
+
+    tasks = TaskStore(git_repo)
+    log = EventLog(git_repo.parent / "events.jsonl")
+    task = tasks.create([], "change")
+    emit = _Emitter(tasks, task.id, log, (git_repo,), "Codex")
+    emit.tree = "HEAD"
+    path = git_repo / "calc.py"
+    path.write_text(path.read_text() + "# one\n")
+    emit({"kind": "edit", "path": str(path)})
+    path.write_text(path.read_text() + "# two\n")
+    emit({"kind": "edit", "path": str(path)})
+    path.unlink()
+    emit({"kind": "edit", "path": str(path)})
+    first, second, last = [e["diff"].splitlines() for e in log.read()]
+    assert [line for line in first if line[0] in "+-"] == ["+# one"]
+    assert [line for line in second if line[0] in "+-"] == ["+# two"]
+    assert first[0].startswith("@@ ") and last[-1] == "-# two"
+
+
+def test_a_command_leaves_out_going_to_where_it_is(tmp_path):
+    from codenib.annotations.events import relativize
+
+    work, other = tmp_path / "work", tmp_path / "other"
+
+    def said(command):
+        return relativize({"command": command}, (work, other))["command"]
+
+    assert said(f"cd {work}; pytest -q") == "pytest -q"
+    assert said('cd "%s" && ls %s/src' % (work, work)) == "ls src"
+    assert said(f"cd {other}; git log") == f"cd {other}; git log"
+    assert said(f"cd {work}") == f"cd {work}"
+
+
+# --- Idle threads ------------------------------------------------------------
+
+
+def git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def _ignoring(repo: Path) -> None:
+    (repo / ".gitignore").write_text(".codenib/\n.env\nnode_modules/\nbuild/\n*.bin\n")
+    git(repo, "add", ".gitignore")
+    git(repo, "commit", "-qm", "ignore")
+    (repo / ".env").write_text("KEY=1\n")
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules" / "left.js").write_text("1\n")
+
+
+def test_an_idle_thread_gives_its_folder_back_and_goes_on(
+    git_repo: Path, claude
+) -> None:
+    _ignoring(git_repo)
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    (worktree / "build").mkdir()
+    (worktree / "build" / "out.o").write_text("made")
+    tip = git(worktree, "rev-parse", "HEAD")
+    patch = task_patch(git_repo, done.id)
+
+    assert parking.park_idle(git_repo) == []  # it was just at work
+    TaskStore(git_repo).update(done.id, finished="2026-01-01T00:00:00Z")
+    assert parking.park_idle(git_repo) == [done.id]
+    parked = TaskStore(git_repo).get(done.id)
+    assert parked.parked and parked.status == "needs_review"
+    assert not worktree.exists() and not list(worktree.parent.glob(".parked-*"))
+    assert task_patch(git_repo, done.id) == patch
+
+    start_follow_up(git_repo, done.id, "Also note that it was checked.")
+    again = follow_up(git_repo, done.id, "Also note.", agent=claude)
+
+    assert again.status == "needs_review", again.error
+    assert again.worktree == str(worktree) and not again.parked
+    call = claude.calls()[-1]
+    assert call["cwd"] == str(worktree) and "`build`" in call["prompt"]
+    assert "node_modules" not in call["prompt"].split("\n\n")[0]
+    assert (worktree / ".env").read_text() == "KEY=1\n"
+    assert (worktree / "node_modules" / "left.js").is_file()
+    after = task_patch(git_repo, done.id)
+    assert "+    return a + b" in after and "+# checked" in after
+    # Still one commit on the base, as if the folder had never gone.
+    assert git(worktree, "rev-parse", "HEAD~1") == done.base != tip
+    assert parking.park_idle(git_repo) == []
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("calc.py", "edited by hand"),
+        ("new.txt", "not added"),
+        ("data.bin", "ignored, and nowhere else"),
+        (".env", "KEY=another"),
+    ],
+)
+def test_a_folder_with_something_of_its_own_stays(
+    git_repo: Path, claude, name: str, text: str
+) -> None:
+    _ignoring(git_repo)
+    done, _ = _change(git_repo, claude)
+    (Path(done.worktree) / name).write_text(text)
+
+    assert not parking.park(git_repo, done.id)
+    assert (Path(done.worktree) / name).read_text() == text
+
+
+def test_an_edit_git_was_told_to_overlook_stays(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    git(worktree, "update-index", "--skip-worktree", "README.md")
+    (worktree / "README.md").write_text("mine only\n")
+
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_worktree_the_person_locked_stays(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    git(git_repo, "worktree", "lock", done.worktree)
+
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_page_is_served_as_long_as_its_worktree_is_there(
+    git_repo: Path, claude
+) -> None:
+    done, _ = _change(git_repo, claude)
+    worktree = Path(done.worktree)
+    previews.start(git_repo, worktree, "sleep 60")
+    try:
+        assert not parking.park(git_repo, done.id)  # it is being looked at
+        assert previews.serves(worktree)
+        runner.reject(git_repo, done.id)
+        assert not worktree.exists() and not previews.serves(worktree)
+    finally:
+        previews.stop_all()
+
+
+def test_a_large_file_that_was_brought_along_is_not_read(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ignoring(git_repo)
+    (git_repo / "data.bin").write_bytes(b"0" * 100_000)
+    done, _ = _change(git_repo, claude)
+
+    def read(*args, **kwargs):
+        raise AssertionError("read a file that nobody wrote to")
+
+    monkeypatch.setattr(parking.filecmp, "cmp", read)
+    monkeypatch.setattr(parking.workspace, "_hash", read)
+    assert not parking._own_files(
+        Path(done.worktree), git_repo, TaskStore(git_repo).run_dir(done.id)
+    )
+
+
+@pytest.mark.parametrize("when", ["before", "while"])
+def test_a_project_that_was_renamed_wakes_its_threads(
+    git_repo: Path, claude, when: str
+) -> None:
+    """The folder of new worktrees is named after the origin, which a project
+    often gets later."""
+
+    done, _ = _change(git_repo, claude)
+    origin = ("remote", "add", "origin", "https://github.com/me/calc.git")
+    if when == "before":
+        git(git_repo, *origin)
+    assert parking.park(git_repo, done.id)
+    if when == "while":
+        git(git_repo, *origin)
+
+    woken = parking.wake(git_repo, done.id)
+    assert woken.worktree == done.worktree and not woken.parked
+    assert (Path(done.worktree) / "calc.py").is_file()
+
+
+def test_a_folder_that_was_half_made_is_made_whole(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else its next turn would commit that every missing file was deleted."""
+
+    done, _ = _change(git_repo, claude)
+    calc = Path(done.worktree) / "calc.py"
+    text = calc.read_text()
+    assert parking.park(git_repo, done.id)
+
+    def full(checkout, worktree, run_dir):
+        calc.unlink()
+        raise OSError("No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(parking.workspace, "carry", full)
+        with pytest.raises(AnnotationError, match="No space left"):
+            parking.wake(git_repo, done.id)
+
+    assert TaskStore(git_repo).get(done.id).parked
+    assert not parking.wake(git_repo, done.id).parked
+    assert calc.read_text() == text
+
+
+def test_a_request_joins_a_change_that_is_put_away(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    assert parking.park(git_repo, done.id)
+    more = AnnotationStore(git_repo).create(
+        kind="change", text="This too.", on={"page": "math"}
+    )
+
+    joined = runner.route_change(git_repo, more.id)
+    assert joined is not None and joined.id == done.id
+
+
+def test_a_thread_somebody_uses_is_not_put_away(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done, _ = _change(git_repo, claude)
+    TaskStore(git_repo).update(done.id, finished="2026-01-01T00:00:00Z")
+    seen = []
+
+    def checks(worktree, *args, **kwargs):
+        seen.append((parking.park_idle(git_repo), Path(worktree).is_dir()))
+        return {"status": "passed"}
+
+    monkeypatch.setattr(runner, "run_checks", checks)
+    runner.check_again(git_repo, done.id)
+    assert seen == [([], True)]
+
+
+def test_a_running_thread_is_not_put_away(git_repo: Path, claude) -> None:
+    done, _ = _change(git_repo, claude)
+    TaskStore(git_repo).update(done.id, status="running")
+    assert not parking.park(git_repo, done.id)
+
+
+def test_a_parked_change_on_open_edits_keeps_its_start(git_repo: Path, claude) -> None:
+    (git_repo / "notes.txt").write_text("not committed\n")
+    done, _ = _change(git_repo, claude)
+    assert parking.park(git_repo, done.id)
+
+    woken = parking.wake(git_repo, done.id)
+
+    assert woken.base == done.base and (Path(done.worktree) / "notes.txt").is_file()
+    assert git(Path(done.worktree), "status", "--porcelain") == ""
+    assert parking.wake(git_repo, done.id) == woken

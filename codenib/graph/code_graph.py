@@ -942,6 +942,26 @@ class CodeGraph:
         graph_instance.validate_containment()
         return graph_instance
 
+    def copy(self) -> "CodeGraph":
+        """One to change, while others go on reading this one.
+
+        The occurrence index is shared: it is replaced, never changed.
+        """
+
+        twin = type(self)(project_root=self.project_root)
+        twin.graph = self.graph.copy()
+        twin.symbol_ranges = dict(self.symbol_ranges)
+        twin.name_to_vertex = dict(self.name_to_vertex)
+        twin._file_nodes = {k: list(v) for k, v in self._file_nodes.items()}
+        twin._file_edge_anchors = {
+            k: list(v) for k, v in self._file_edge_anchors.items()
+        }
+        twin._unified_to_names = {k: list(v) for k, v in self._unified_to_names.items()}
+        index = getattr(self, "lsp_occurrence_index", None)
+        if index is not None:
+            twin.lsp_occurrence_index = index
+        return twin
+
     def get_graph(self):
         """
         Get the igraph Graph object.

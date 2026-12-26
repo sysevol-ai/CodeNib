@@ -72,6 +72,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_PUT(self):  # noqa: N802
         self._proxy()
 
+    def do_DELETE(self):  # noqa: N802
+        self._proxy()
+
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8735

@@ -6,10 +6,11 @@ SPDX-License-Identifier: Apache-2.0
 
 # CodeNib for macOS
 
-A Mac app for reading your repositories' Wikis and working on them with your
-own coding agent, Claude Code or Codex. One window lists every repository you
-add, a folder on your Mac or a GitHub repository it clones for you, with its
-README and docs, its Wiki pages, its files and its tasks.
+A Mac app for working on your repositories with your own coding agent, Claude
+Code or Codex. One window lists every repository you add, a folder on your Mac
+or a GitHub repository it clones for you, with its tasks first: each is one
+conversation with an agent, about a question or a change. The repository's
+files, README and docs open beside it.
 
 Select words on a page to comment on them, ask the agent about them, have it
 propose a better paragraph, or request a change to the code. Notes and answers
@@ -30,21 +31,35 @@ services listen on `127.0.0.1`, the window reaches them only through the app
 in the checkout, and tasks run on your own agent's sign-in.
 
 The app carries its own CodeNib: a relocatable Python with this checkout's
-CodeNib installed, so a Mac needs nothing else. Questions and changes still
+CodeNib installed and the grammars it reads code with, so a Mac needs nothing
+else, and opening a repository downloads nothing. Questions and changes still
 run on the Claude Code or Codex you have installed and signed in to.
 
 ## Install
 
-Download the disk image from
-[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
-open it and drag CodeNib to Applications. It needs an Apple silicon Mac with
-macOS 12 or later.
+CodeNib needs an Apple silicon Mac with macOS 12 or later. This command
+installs the newest release in Applications, and run again later, updates it:
 
-This beta is signed ad hoc, not with a Developer ID, so macOS stops it the
-first time. Open it once, close the warning, then open System Settings, then
-Privacy & Security, and choose **Open Anyway** for CodeNib. The button shows
-for a while after the blocked attempt. Later releases open without this step
-once release signing is set up (see [Sign and notarize](#sign-and-notarize)).
+```bash
+curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scripts/install.sh | bash
+```
+
+The app looks for a newer version once a day and says so in the sidebar. While
+releases are not signed with a Developer ID, a click there opens the download
+page; from a signed version on, it installs the update and restarts.
+
+Your repositories, notes and settings are kept through an update. To install a
+disk image you already have, such as a build from a pull request, run
+`desktop/scripts/install.sh path/to/CodeNib.dmg` in a checkout.
+
+Or download the disk image from
+[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
+open it and drag CodeNib to Applications. This beta is signed ad hoc, not with
+a Developer ID, so macOS stops a copy your browser downloaded the first time.
+Open it once, close the warning, then open System Settings, then Privacy &
+Security, and choose **Open Anyway** for CodeNib. The button shows for a while
+after the blocked attempt. Later releases open without this step once release
+signing is set up (see [Sign and notarize](#sign-and-notarize)).
 
 Every pull request that touches `desktop/` also builds the app. To try one,
 download `CodeNib-macos-apple-silicon` from its run's artifacts.
@@ -57,7 +72,8 @@ Alternatively, clear the flag on the download before copying the app:
 
 ## Checkouts and worktrees
 
-Under each repository the sidebar lists its checkouts:
+**Docs and files**, on the right of the window (⌥⌘B), lists a repository's
+checkouts above its docs and code:
 
 - **Wiki source**: the checkout the Wiki is built on, marked *Wiki*.
 - **Worktrees**: every worktree `git worktree list` knows, including ones
@@ -71,12 +87,12 @@ and `https://github.com/a/b` are the same repository), or, without one, by
 its first commit. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
 
-Choose a checkout to read the Wiki as it applies to that checkout. A banner
-says which files it changed since it branched from the Wiki's commit and which
-pages explain that code; paragraphs and sources citing a changed line are
+Choose a checkout to read the Wiki as it applies to that checkout. A line under
+the title bar says how many files it changed since it branched from the Wiki's
+commit and which pages explain that code; paragraphs and sources citing a changed line are
 marked, and so are the areas on the Map. A file the Wiki's branch also changed
 since then is matched by file, not by line, since its line numbers moved. When
-a clone lacks the Wiki's commit, the banner offers to fetch it.
+a clone lacks the Wiki's commit, the line offers to fetch it.
 
 **New worktree** (the + beside *Checkouts*) makes one on a new or existing
 branch in `~/CodeNib/worktrees/<owner>/<repo>/<branch>`. Right-click a
@@ -96,8 +112,8 @@ Codex is installed and signed in there. **Install CodeNib** opens Terminal on
 the install command for that host. If CodeNib runs there by another command,
 such as a virtual environment's, enter it instead.
 
-To add a repository on a host, choose **Add a repository**, then **On a
-host**, pick the host, then the checkout's folder: the field starts at your
+To open a repository on a host, choose **Open a project**, then **Another
+machine**, pick the host, then the checkout's folder: the field starts at your
 home folder on the host and lists the folders that complete what you type,
 with git checkouts marked; arrow keys and Return pick one. The app uses
 your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
@@ -111,22 +127,84 @@ connection of its own. If that connection drops, the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
+## Tasks
+
+A repository opens on a box. Say what should change, or ask, and press Return;
+the agent decides which it is. The conversation opens in the middle of the
+window: your words, what the agent read, edited and ran, and its answer. The
+sidebar lists the repository's tasks, those that work or wait for you first.
+
+What you open from a conversation appears on its right. A path the agent names
+(`shop/pricing.py:17`) opens there at that line, ready to edit in the task's own
+worktree, with go to definition and references. For a file the task changed,
+**Changes** and **File** switch between its diff and the file. The conversation,
+the file and the docs and files stand side by side, and you can drag the edges
+between them. Where a small window has no room for all, the sidebar steps aside
+until you close one.
+
+To see a project's web page, press ⌘K and choose **The project's web page**, or
+click an address such as `localhost:3000` in the conversation. Start the
+command that serves it, or type an address such as `localhost:3000`; the page
+opens in a tab. It is served from the task's own worktree, so you see the change
+before you merge it. When the look of a page matters, the agent can also take a
+picture of it, which shows in the conversation. This needs Chrome, Edge, Brave
+or Chromium, and a project on this Mac.
+
+To find code without knowing its name, press ⌘K and describe it in two words or
+more: **Related code** lists the functions that match best.
+
+Beside a conversation, CodeNib shows what its change touches: the files it
+changed, the code elsewhere that uses the functions it edited, the docs about
+that code, and your notes on it. In the files below, a mark shows what the
+agent has read or changed, and where it is now.
+
+Write again at any time. The agent reads a message sent while it works at its
+next step; until then you can take it back from Claude Code, not from Codex. A
+slash command and an agent still planning get it when the turn is done, even if
+you are reading something else by then. **Send now** (⌥⌘↩) stops the agent to hear it at once. `@` names a file, `/`
+runs one of the agent's commands and, in a change, `!` runs a shell command in
+its worktree.
+
+To try something without losing what you have, send it to a fork: a new task
+that starts from this one's code, while this one stays as it is. ⌘↩ forks from
+the end of the conversation; the fork button beside an earlier reply goes back
+to that point, code included. With Claude Code the fork also remembers the
+conversation up to there. Finish it like any change, or merge it back into the
+task it came from.
+
+In the review (⇧⌘R), click a line's number to comment on it. Comments stay on
+their lines while you read on, and go to the agent together.
+
+| Keys | |
+| --- | --- |
+| ⌘N | Start a task |
+| ⌘T | Go to a task, in any open repository |
+| ⇧⌘[ and ⇧⌘] | Previous and next task |
+| ⌘L | Write to the agent; Esc goes back to reading |
+| ⌘↩ | Send to a new fork |
+| ⌥⌘\ | Show or hide the task beside a file |
+| ⌥⌘B | Show or hide the docs and files |
+
+⌘/ lists the rest.
+
 ## Tasks in their worktrees
 
-A change you request on a page runs in a worktree of its own, in
+A change runs in a worktree of its own, in
 `~/CodeNib/worktrees/<owner>/<repo>/<task>` on the machine where the Wiki
-runs, and stays there until you finish it. Choose it under *Checkouts* to see
-its pane: what the agent read, edited and ran, each with the Wiki pages that
-cite that file, and a box to send it a follow-up, which continues the same
-agent session in the same worktree. The pane is not a terminal; **Open in
+runs, and stays there until you finish it. It starts from your files as they
+are: edits you have not committed, ignored files such as `.env`, installed
+packages and submodules are all there. Claude Code runs with your own settings;
+a repository's settings, skills and MCP servers count once you have trusted its
+folder in Claude Code. A follow-up continues the same agent
+session in the same worktree. The conversation is not a terminal; **Open in
 Terminal** is there when you want one.
 
-Finish a change from its pane or its review:
+Finish a change from its task or its review:
 
 - **Merge into** the Wiki source's branch: the worktree's changes are
-  committed on `codenib/task-<id>` and merged; the worktree is removed. If the
-  checkout has uncommitted changes or the merge conflicts, nothing changes and
-  the app says why.
+  committed on `codenib/task-<id>` and merged; the worktree is removed. Edits
+  you have not committed stay as they are; if one is in the way, or the merge
+  conflicts, nothing changes and the app says why.
 - **Push and open a pull request**: the branch is pushed and a pull request
   opened with the GitHub CLI when it is installed (else GitHub's compare page
   opens). The worktree stays.
@@ -134,7 +212,39 @@ Finish a change from its pane or its review:
   tree, as before.
 - **Discard** removes the worktree.
 
+A worktree is put away to free its disk space when its task has not been opened
+for seven days, and made again when you open it. One with an edit, or an ignored
+file that is nowhere else, stays; so does one you lock with `git worktree lock`.
+Packages installed only there have to be installed again.
+
 Questions still run read-only in the Wiki source; they need no worktree.
+
+## Several agents on one goal
+
+For a goal with parts that do not depend on each other, choose **Crew** in the
+new task box. One agent reads the code and proposes the parts; CodeNib checks
+them against the code and shows the order, and nothing starts until you press
+**Start**.
+
+- **The order comes from the code.** Parts that change the same function become
+  one part. A part that uses a function another part changes waits for it, and
+  the window names the line, such as `checkout` uses `discount`
+  (`shop/checkout.py:10`). The rest run side by side.
+- **You see every agent on one clock.** Each has a track that leaves the
+  change, shows what it read, ran and edited, and joins the change again.
+  Click a track for its steps, and write to that agent while it works.
+- **It ends as one change.** Each part has a worktree of its own. When two
+  parts conflict, the agent that finished later settles it. Then the tests run
+  on the whole, and you review it like any other change. A part that failed can
+  run again on top of those that are in.
+
+**One agent instead** gives the whole goal to a single agent, with the places
+in the code the planning found. For most work that is the better choice: in
+our test of 103 coding tasks, one agent solved more of them than a team did,
+at two thirds of the cost. When a goal does not split well, CodeNib says so and
+suggests one agent.
+
+Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
 
 ## History: why the code is the way it is
 
@@ -191,16 +301,20 @@ at the bottom of the sidebar, shows what it found.
   and Sign in open Terminal on the agent's own command, for you to run. The
   composer for each question or change has a switch between the two, and the
   last pick becomes the default.
-- **GitHub.** Open from GitHub takes a URL, an SSH address or `owner/repo`,
-  lists your repositories when you are signed in, and clones into
+- **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
+  finds your repositories by name when you are signed in, and clones into
   `~/CodeNib/<owner>/<repo>`. A public repository needs no sign-in. For a
   private one the app uses, in order: a token you pasted (kept in the macOS
   keychain), the GitHub CLI's sign-in, `GITHUB_TOKEN` or `GH_TOKEN`, and the
   token git already keeps for github.com. The token reaches git only for that
   clone, as a header, and is not written to disk.
 
-GitHub's device sign-in, which needs no token pasted, appears only in a build
-made with `CODENIB_GITHUB_CLIENT_ID` set to a GitHub OAuth app's client ID.
+**Sign in with GitHub** opens github.com in your browser, where you enter a
+short code. If your organization uses single sign-on, you approve it on the
+same page. When a repository still needs that approval, the app says so and
+links to the page that gives it. A build of your own can use another GitHub
+OAuth app with device flow turned on: set `CODENIB_GITHUB_CLIENT_ID` to its
+client ID.
 
 ### Usage log
 
@@ -256,13 +370,15 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `app/` | The window: React, Tailwind and shadcn/ui in the Paper and Ink look |
 | `src-tauri/src/lib.rs` | Saved repositories, one `codenib wiki` per repository, and the `api` command that forwards the window's requests |
 | `src-tauri/src/workbench.rs` | Plain git and ssh: a repository's identity, its worktrees, how a checkout differs from the Wiki's commit, `~/.ssh/config` hosts, and the scripts that run CodeNib on a host. No Tauri, so its tests run anywhere |
+| `src-tauri/src/terminal_env.rs` | The search path and proxy your terminal has, which an app opened from the Dock starts without |
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |
-| `scripts/bundle-python.sh` | Fetches a pinned, checksummed Python and installs this CodeNib into `src-tauri/resources/python/` |
-| `scripts/smoke-bundle.sh` | Runs a built app's CodeNib on a small repository: the Wiki, the symbol graph and a note |
+| `scripts/bundle-python.sh` | Fetches a pinned, checksummed Python and installs this CodeNib and its grammars into `src-tauri/resources/python/` |
+| `scripts/smoke-bundle.sh` | Runs a built app's CodeNib on a small repository, offline: the Wiki, the symbol graph and a note |
+| `scripts/install.sh` | Installs or updates the app from the newest release or a disk image |
 | `scripts/check-notarizable.sh` | Checks every binary in a built app against what notarization asks for |
 | `src-tauri/entitlements.plist` | The one exception the app needs from the hardened runtime: Apple events, to open Terminal |
 
@@ -272,7 +388,8 @@ and without one it looks on your login shell's `PATH`, then in `~/.local/bin`,
 
 `app/tools/window-check.sh <out-dir> [codenib command]` does all of the following
 on a small repository with a changed worktree and checks the workbench's
-screens; the Desktop workflow runs it in WebKit, the engine of the app's
+screens, and one task from its first words to its change, answered by a
+stand-in for the agent (`app/tools/stub-agent.py`); the Desktop workflow runs it in WebKit, the engine of the app's
 window, against the app's own CodeNib, and keeps the screenshots.
 
 To check the window without a Mac, run `codenib wiki <repo> --no-open --api-port <port>`,

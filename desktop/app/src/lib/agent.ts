@@ -1,6 +1,7 @@
-// The agent panel: one conversation beside whatever the window shows. Views
-// say what is on screen (a file, its selected lines, a page), and that goes
-// along with the next message, so nobody has to say which file they mean.
+// The task beside a file or page: the conversation keeps its place next to the
+// sidebar while what is read comes and goes on its right. Views say what is on
+// screen (a file, its selected lines, a page), and that goes along with the
+// next message, so nobody has to say which file they mean.
 
 import { useSyncExternalStore } from "react";
 import type { Anchor } from "./model";

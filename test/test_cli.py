@@ -17,6 +17,7 @@ import yaml
 
 import codenib.web.local as local_module
 from codenib import cli
+from codenib._module_command import module_command
 from codenib.repository_source_selection import RepositorySourceSelection
 from codenib.source_fingerprint import RepositorySourceBinding
 from codenib.web import launcher
@@ -1677,6 +1678,78 @@ def test_prepare_local_wiki_rejects_changed_source_at_same_commit(
         )
 
 
+def test_prepare_local_wiki_can_leave_the_check_to_the_service(
+    tmp_path: Path,
+) -> None:
+    """The service reads the source once more and refuses it just the same."""
+
+    from codenib.compiler.manifest import RepoManifest
+    from codenib.source_fingerprint import fingerprint_repository
+    from codenib.web.config import QAConfig
+    from codenib.web.repo_registry import RepoRegistry, load_registry
+
+    source = tmp_path / "module.py"
+    source.write_text("VALUE = 1\n")
+    manifest_path = tmp_path / ".codenib_cache" / "repo_manifest.json"
+    manifest_path.parent.mkdir()
+    RepoManifest(
+        repo_path=str(tmp_path),
+        source_fingerprint=fingerprint_repository(
+            tmp_path, exclude_roots=(manifest_path.parent,)
+        ).value,
+        languages=["python"],
+    ).save(str(manifest_path))
+    source.write_text("VALUE = 2\n")
+
+    local = prepare_local_wiki(
+        tmp_path, manifest_path, frontend_port=3000, check_source=False
+    )
+
+    (entry,) = load_registry(str(local.data_dir / "qa_registry.json"))
+    with pytest.raises(ValueError, match="does not match the manifest"):
+        RepoRegistry(QAConfig())._load_repo_metadata(entry)
+
+
+@pytest.mark.parametrize(("extra", "checked"), [([], False), (["--no-index"], True)])
+def test_wiki_reads_the_source_itself_only_without_an_index_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: list[str],
+    checked: bool,
+) -> None:
+    from codenib.compiler.manifest import IndexEntry
+
+    (tmp_path / "sample.py").write_text("def sample():\n    return 1\n")
+    manifest_path = tmp_path / "repo_manifest.json"
+    manifest = _current_manifest_with_fresh_index(
+        tmp_path,
+        IndexEntry(
+            index_type="bm25",
+            path=str(tmp_path / "bm25"),
+            built_at="2026-12-22T00:00:00+00:00",
+            built_at_epoch=0.0,
+            status="fresh",
+        ),
+    )
+    manifest.save(manifest_path)
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(cli, "resolve_manifest_path", lambda _value: manifest_path)
+    monkeypatch.setattr(cli, "index_repository", lambda *_a, **_k: (manifest, []))
+    monkeypatch.setattr(cli, "_print_index_summary", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        "codenib.web.local.prepare_local_wiki",
+        lambda *_args, **kwargs: seen.update(kwargs) or SimpleNamespace(runtime_env={}),
+    )
+    monkeypatch.setattr(
+        "codenib.web.launcher.launch_local_wiki", lambda *_args, **_kwargs: 0
+    )
+
+    assert (
+        cli.run(["wiki", str(tmp_path), "--preset", "fast", "--no-open", *extra]) == 0
+    )
+    assert seen["check_source"] is checked
+
+
 def test_prepare_local_wiki_uses_github_origin_identity(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2029,7 +2102,8 @@ def test_wiki_generate_without_a_model_uses_claude_code(
     assert captured["api_key_env"] is None and captured["api_base"] is None
     assert captured["prewarm"] is True
     reindex = captured["reindex_argv"]
-    assert reindex[1:4] == ["-m", "codenib", "index"] and reindex[4] == str(tmp_path)
+    expected = module_command("codenib", "index", str(tmp_path))
+    assert reindex[: len(expected)] == expected
     assert "litellm" not in checked  # no LiteLLM needed for Claude Code pages
     assert "written by your Claude Code" in capsys.readouterr().out
 

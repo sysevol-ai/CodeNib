@@ -28,6 +28,7 @@ import threading
 import weakref
 from collections.abc import Mapping
 from contextlib import asynccontextmanager, contextmanager, nullcontext
+from dataclasses import asdict
 from functools import partial
 from html import escape
 from pathlib import Path, PurePosixPath
@@ -40,7 +41,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+from starlette.types import ASGIApp
 
+from ..annotations import previews
 from ..annotations.edits import apply_edit
 from ..log_utils import get_logger
 from ..repository_filters import repository_path_is_visible
@@ -74,7 +78,7 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import doc_updates
+from . import crews, doc_updates
 from . import overlay as wiki_overlay
 from . import repo_memory, threads_inbox, walk_narration, wiki_revise
 from .card_summary import card_summary
@@ -265,6 +269,7 @@ def _start_worktree_follower(config, registry):
         log_path=data_dir / "reindex.log",
         # The first open skipped the slow views: build them now.
         stale=bool(getattr(config, "reindex_now", False)),
+        first_argv=list(getattr(config, "reindex_first_argv", None) or []),
         fallback_argv=list(getattr(config, "reindex_fallback_argv", None) or []),
     )
     wiki_annotations.set_worktree(follower)
@@ -316,6 +321,7 @@ async def lifespan(app: FastAPI):
         app.state.worktree = _start_worktree_follower(config, registry)
         yield
     finally:
+        previews.stop_all()
         follower = getattr(app.state, "worktree", None)
         if follower is not None:
             follower.stop()
@@ -371,6 +377,7 @@ app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
 app.include_router(wiki_annotations.router)
+app.include_router(crews.router)
 app.include_router(wiki_overlay.router)
 app.include_router(threads_inbox.router)
 app.include_router(repo_memory.router)
@@ -378,13 +385,27 @@ app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 app.include_router(doc_updates.router)
 
-app.add_middleware(RequestBodyLimitMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=load_config().cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(RequestBodyLimitMiddleware, limit_for=wiki_annotations.request_limit)
+
+
+class _ConfiguredCORS(CORSMiddleware):
+    """Lets the configured pages call the API.
+
+    The settings are read when the app starts to serve, not when this module
+    loads: a standby process loads it before it is told them
+    (``web/standby.py``).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(
+            app,
+            allow_origins=load_config().cors_origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+
+app.add_middleware(_ConfiguredCORS)
 
 
 @app.middleware("http")
@@ -1525,6 +1546,12 @@ def _annotation_doc_links(repo_id: str) -> list[dict]:
         ]
 
 
+def _annotation_graph(repo_id: str) -> object:
+    """The symbol graph, loaded if it must be, or None when there is none."""
+
+    return _bundle(repo_id).code_graph()
+
+
 wiki_annotations.configure(
     wiki_annotations.RepoAccess(
         repo=_annotation_repo,
@@ -1532,6 +1559,7 @@ wiki_annotations.configure(
         pages=_annotation_pages,
         doc_links=_annotation_doc_links,
         state_root=lambda: Path(os.path.abspath(load_config().data_dir)),
+        graph=_annotation_graph,
     )
 )
 
@@ -1762,6 +1790,10 @@ async def wiki_tree(repo_id: str, cached_only: bool = False) -> dict:
         if _repo_docs_enabled():
             docs = await _run_pinned_thread(_doc_list, repo_id, bundle)
             tree["docs"] = [doc.to_json() for doc in docs]
+            # Placing reads every document against the code, which takes a large
+            # repository tens of seconds: "cached only" is what shows at once.
+            if cached_only:
+                return tree
             try:
                 placement = await _run_pinned_thread(
                     _doc_placement, repo_id, bundle, docs, pages
@@ -2729,6 +2761,24 @@ async def search_checkout_text(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/api/repos/{repo_id}/related-code")
+async def search_related_code(
+    repo_id: str, request: Request, q: str = "", limit: int = 6, at: str = ""
+) -> dict:
+    """Definitions a phrase is most likely about, from the ranked code index
+    the Wiki keeps, each on the line it has now in the place being read."""
+
+    from .code_search import related_code
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+    with _pinned_bundle(repo_id) as bundle:
+        hits = await _run_pinned_thread(
+            related_code, getattr(bundle, "bm25", None), q[:400], limit
+        )
+    return {"hits": await asyncio.to_thread(_symbols_at, place, hits)}
+
+
 @app.get("/api/repos/{repo_id}/symbols")
 async def search_symbols(
     repo_id: str,
@@ -2835,12 +2885,77 @@ async def name_at(
         return await _run_pinned_thread(read, bundle)
 
 
+@app.get("/api/repos/{repo_id}/origin")
+async def origin_of_lines(
+    repo_id: str, path: str, start: int, end: int, request: Request, at: str = ""
+) -> dict:
+    """What was asked for when lines ``start`` to ``end`` of a file were
+    written, what uses the definition they are in, and which documents
+    describe it (see ``code_origin``)."""
+
+    from . import code_nav, code_origin
+    from .file_outline import file_outline
+    from .line_edit import LineEditError
+    from .place_files import read_text
+    from .repo_memory import file_blame
+
+    _require_local_session(request)
+    place = await asyncio.to_thread(_place, repo_id, at)
+
+    def read(file: str) -> str:
+        return str(read_text(place, file)["content"])
+
+    def tell(bundle) -> dict:
+        lines = read(path).split("\n")
+        first = min(max(1, start), len(lines))
+        last = min(max(first, end), len(lines))
+        items = file_outline(path, "\n".join(lines)) or []
+        symbol = code_origin.symbol_of(items, first, last)
+        folder = Path(place.folder or place.repo)
+        blame = file_blame(folder, path, place.commit)
+        answer = {
+            "symbol": asdict(symbol) if symbol else None,
+            "origins": code_origin.origins(place, path, lines, first, last, blame),
+            "uses": None,
+            "sessions": [],
+            "reading": False,
+        }
+        alone = True
+        if symbol:
+            leaf = symbol.leaf
+            text = lines[symbol.line - 1]
+            spot = re.search(rf"(?<![\w$]){re.escape(leaf)}(?![\w$])", text)
+            column = len(text[: spot.start()].encode("utf-16-le")) // 2 if spot else 0
+            view, _ = _nav_view(repo_id, bundle, place)
+            by_name = code_nav.by_name(place, path, leaf)
+            found = view.lookup(path, symbol.line, column) if view and spot else None
+            alone = by_name is None or len(by_name["definitions"]) < 2
+            answer["uses"] = code_origin.uses(found or by_name, path, symbol)
+            answer["uses"]["column"] = column
+            answer["sessions"], answer["reading"] = code_origin.sessions(
+                Path(place.repo), path, symbol.name
+            )
+        span = (symbol.line, symbol.end_line) if symbol else (first, last)
+        answer["docs"] = code_origin.documents(
+            place, path, symbol, alone, code_origin.newest(blame, *span), read
+        )
+        return answer
+
+    try:
+        with _pinned_bundle(repo_id) as bundle:
+            return await _run_pinned_thread(tell, bundle)
+    except (LineEditError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _symbols_at(place, found: list[dict]) -> list[dict]:
     from .place_files import line_of
 
     there = []
     for item in found:
-        line = line_of(place, item["file"], str(item["name"]), int(item["line"] or 1))
+        # A file as a whole has no line of its own to look for.
+        name = "\0" if item.get("kind") == "file" else str(item["name"])
+        line = line_of(place, item["file"], name, int(item["line"] or 1))
         if line is not None:
             there.append({**item, "line": line})
     return there
@@ -3107,6 +3222,51 @@ async def read_image_file(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class PreviewIn(BaseModel):
+    command: str = Field(min_length=1, max_length=2000)
+    port: int | None = Field(default=None, ge=1, le=65535)
+
+
+def _preview_folder(repo_id: str, at: str) -> tuple[Path, Path]:
+    place = _place(repo_id, at)
+    if place.folder is None:
+        raise HTTPException(
+            status_code=409, detail="This branch has no folder to serve a page from"
+        )
+    return Path(_checkout_dir(repo_id)), Path(place.folder)
+
+
+@app.get("/api/repos/{repo_id}/preview")
+async def read_preview(repo_id: str, request: Request, at: str = "") -> dict:
+    """The server of a checkout's web page, and what could serve it."""
+
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    return await asyncio.to_thread(previews.status, *where)
+
+
+@app.post("/api/repos/{repo_id}/preview")
+async def start_preview(
+    repo_id: str, body: PreviewIn, request: Request, at: str = ""
+) -> dict:
+    """Serve the page with a command the person chose."""
+
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    try:
+        return await asyncio.to_thread(previews.start, *where, body.command, body.port)
+    except (previews.PreviewError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/repos/{repo_id}/preview")
+async def stop_preview(repo_id: str, request: Request, at: str = "") -> dict:
+    _require_local_session(request)
+    where = await asyncio.to_thread(_preview_folder, repo_id, at)
+    await asyncio.to_thread(previews.stop, where[1])
+    return await asyncio.to_thread(previews.status, *where)
+
+
 @app.get("/api/repos/{repo_id}/uncommitted")
 async def uncommitted_changes(
     repo_id: str,
@@ -3151,22 +3311,44 @@ async def commands(repo_id: str, request: Request) -> dict:
 async def uncommitted_docs(
     repo_id: str, request: Request, against: str = "head"
 ) -> dict:
-    """The repository's docs whose sections link to lines the person changed
-    and has not committed (or, ``against=branch``, the branch changed): each
-    may now say something wrong."""
+    """The repository's docs that the person's uncommitted edits (or,
+    ``against=branch``, the branch's) made wrong, each with ``broken`` saying
+    where and why, then those whose sections link to the changed lines."""
 
     from ..annotations.runner import changed_ranges
-    from .uncommitted import changed_patch
+    from ..wiki.left_behind import left_behind
+    from .uncommitted import UncommittedError, before_edits, changed_patch
 
     _require_local_session(request)
     repo_dir = _checkout_dir(repo_id)
 
+    def wrong_docs() -> list:
+        try:
+            with before_edits(repo_dir, against) as (before, hunks):
+                if before is None:
+                    return []
+                return left_behind(
+                    before.folder, Path(repo_dir), hunks, before.complete
+                )
+        except (UncommittedError, OSError):
+            logger.exception("could not check the docs of %s", repo_id)
+            return []
+
     def find() -> list:
         ranges = changed_ranges(changed_patch(repo_dir, against))
-        if not ranges:
-            return []
-        reached = wiki_annotations._pages_citing(repo_id)(ranges)
-        return [page for page in reached if page.get("doc")]
+        reached = wiki_annotations._pages_citing(repo_id)(ranges) if ranges else []
+        docs = {page["id"]: page for page in reached if page.get("doc")}
+        wrong = {
+            doc["id"]: {
+                "files": [],
+                "sections": [],
+                **docs.pop(doc["id"], {}),
+                **doc,
+                "doc": True,
+            }
+            for doc in wrong_docs()
+        }
+        return [*wrong.values(), *docs.values()]
 
     return {"docs": await asyncio.to_thread(find)}
 

@@ -7,20 +7,22 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   {
     group: "Anywhere",
     items: [
-      { keys: ["⌘", "K"], what: "Search pages, files, tasks and commands" },
+      { keys: ["⌘", "K"], what: "Search tasks, pages, files and commands" },
+      { keys: ["⌘", "T"], what: "Go to a task" },
       { keys: ["⌘", "P"], what: "Go to a file" },
       { keys: ["⌘", "J"], what: "Go to a symbol in the file shown" },
-      { keys: ["⌘", "L"], what: "Ask the agent (again to close it)" },
-      { keys: ["⌘", "N"], what: "New task" },
+      { keys: ["⌘", "L"], what: "Write to the agent (Esc goes back to reading); beside a file, again hides the task" },
+      { keys: ["⌘", "N"], what: "New thread" },
       { keys: ["⌘", "["], what: "Back" },
       { keys: ["⌘", "]"], what: "Forward" },
       { keys: ["⌘", "I"], what: "Inbox" },
-      { keys: ["⌥", "⌘", "↓"], what: "Next task (⌥⌘↑ previous)" },
+      { keys: ["⇧", "⌘", "]"], what: "Next task (⇧⌘[ previous); also ⌥⌘↓ and ⌥⌘↑" },
       { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
-      { keys: ["⌥", "⌘", "\\"], what: "Show or hide the task pane" },
-      { keys: ["⇧", "⌘", "\\"], what: "Focus mode: hide both, or bring them back" },
+      { keys: ["⌥", "⌘", "\\"], what: "Show or hide the task beside a file" },
+      { keys: ["⌥", "⌘", "B"], what: "Show or hide the docs and files" },
+      { keys: ["⇧", "⌘", "\\"], what: "Focus mode: hide the panes, or bring them back" },
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
-      { keys: ["⌘", "O"], what: "Add a repository" },
+      { keys: ["⌘", "O"], what: "Open a project" },
       { keys: ["⌘", ","], what: "Accounts" },
       { keys: ["⌘", "="], what: "Larger text (⌘- smaller, ⌘0 actual size)" },
     ],
@@ -30,6 +32,10 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
     items: [
       { keys: ["⌘", "Click"], what: "Go to a name's definition; on the definition, its uses" },
       { keys: ["Hover"], what: "What a name is, and where it is used" },
+      { keys: ["⌘", "Y"], what: "Why the selected lines are there: who asked for them, what uses them, which docs describe them" },
+      { keys: ["⇧", "⌘", "B"], what: "Show or hide who last changed each line" },
+      { keys: ["⌘", ";"], what: "Show or hide line numbers" },
+      { keys: ["⌥", "Z"], what: "Wrap long lines, or not" },
     ],
   },
   {
@@ -43,7 +49,10 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   {
     group: "In a task",
     items: [
-      { keys: ["⌘", "↩"], what: "Send" },
+      { keys: ["↩"], what: "Send (⇧↩ starts a line); it waits while the agent works" },
+      { keys: ["⌥", "⌘", "↩"], what: "Stop the agent and send it now" },
+      { keys: ["@"], what: "Name a file; / runs one of the agent's commands" },
+      { keys: ["⇧", "⌘", "↑"], what: "Go to your message before (⇧⌘↓ after)" },
       { keys: ["Esc"], what: "Close the file, or stop the agent" },
       { keys: ["⌃", "Tab"], what: "Next file beside the task (⌃⇧Tab previous)" },
     ],
@@ -51,6 +60,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
   {
     group: "Reviewing a change",
     items: [
+      { keys: ["⇧", "⌘", "R"], what: "Review the task's change, or go back to the task" },
       { keys: ["A"], what: "Apply the next hunk" },
       { keys: ["X"], what: "Discard the next hunk" },
     ],

@@ -40,6 +40,17 @@ All notable user-facing changes are recorded here. CodeNib follows
   rewrote; a worktree's banner lists the agent sessions that ran in it, with
   the changed files each named. The records come from repository memory on the
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
+- Work a Claude Code or Codex agent hands to a subagent is one line in its
+  conversation in the Mac app. It opens on the request the subagent was given,
+  each step it took and its answer. A subagent that needs the person's OK is named
+  in the request, which can be answered in the conversation or on its page.
+- The Mac app tells when a newer version is out, downloads it on a click and
+  restarts into it. It takes only a version signed by the same developer and
+  notarized by Apple; a copy that is not signed so opens the release page
+  instead.
+  *Check for Updates…* in the app's menu looks at once.
+- *Report a Problem…* in the Mac app's Help menu opens a filled-in form on
+  GitHub, and shows first what it holds. It is public once you submit it.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's
@@ -84,8 +95,17 @@ All notable user-facing changes are recorded here. CodeNib follows
   list is a hint for the search. The MCP tool `locate_files` gives the same
   decision. Preview.
 
+- `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
+  command.
+
 ### Changed
 
+- A long conversation in the Mac app opens about three times faster, and
+  follows a change of the window's width without a pause: only the steps near
+  the window are laid out.
+- CodeNib needs Python 3.11 or later. Python 3.10 no longer gets fixes, and
+  neither do the packages with known vulnerabilities that support it. The Mac
+  app brings its own Python and is not affected.
 - A change whose tests fail is sent back to its agent once: CodeNib resumes
   the agent's session with the failing command and the end of its output,
   then runs the tests again, and the review shows what the agent did about
@@ -104,8 +124,22 @@ All notable user-facing changes are recorded here. CodeNib follows
 - In the Mac app's path bar a file's path is one line, ending with the class
   and function the cursor is in; the list of its symbols follows the mouse and
   scrolling. Hovering a Python class shows its fields.
-- A task in the Mac app's sidebar opens its conversation in the agent panel,
-  beside the page, instead of taking the whole window.
+- Opening a repository that is already indexed takes less time: about 5.1 s
+  instead of 6.8 s for one of 3,300 files on the same machine. `codenib wiki`
+  no longer reads the whole source a second time before the service checks it.
+- The Mac app is laid out around tasks. A repository opens on a box to start
+  one, with the tasks that are working or wait for you under it; a task opens
+  its conversation in the middle of the window, from your first words on. Files
+  and documents opened from it appear on its right and the conversation stays,
+  next to the sidebar; closing them goes back to it. The README, docs and files
+  are folded under *Docs and files*.
+- A message sent to an agent that is working in the Mac app waits and goes when
+  the agent is done, whatever the window shows by then. *Send now* (⌥⌘↩) stops
+  the agent to hear it at once. A request stopped before it changed anything
+  now goes on in the same task and session instead of starting a new one.
+- In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
+  through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
+  leaves *Needs you* by itself, and its row stays where it is while you read.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
@@ -126,6 +160,38 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- An error in one part of the Mac app no longer empties the whole window: that
+  part says so and can be tried again or reported.
+- A conversation in the Mac app stays at its end when a turn finishes. The
+  results that come under the last answer used to push the box, and what was
+  being written in it, out of the window until the person scrolled down.
+- Writing in a long conversation in the Mac app keeps up with the keys. Each key
+  drew the whole conversation again: with 80 questions in it a key took about a
+  quarter of a second, and now a fiftieth. It also opens in half the time.
+- Code and links already shown in a conversation are left as they are while the
+  agent works. They were built again with each update, which dropped what was
+  selected in them.
+- Where threads have written to each other so often that the last message waits
+  for you, one of the two conversations says so. It could stand in both, and for a
+  message from another machine it stood in neither.
+- A message sent to a task from a second window, just after the first window had
+  set it going, no longer starts a second agent in the same worktree. The message
+  was refused, but CodeNib then took the task for one that a restart had cut off,
+  and the two agents ran over each other until the task failed.
+- A project reached through a linked folder, such as `~/code` that is a link to
+  another disk, opens in the Mac app, on this Mac or a host. CodeNib refused to
+  index behind the link and stopped, saying that the repository had changed.
+  The app now starts it on the folder itself; the `codenib` command still
+  refuses such a path.
+- A project with files named like Python's own modules, such as `random.py` or
+  `json.py`, opens in the Mac app. CodeNib is started in the project, and
+  Python took those files for its own: the project's code ran and CodeNib
+  stopped. A project that holds a folder named `codenib` ran that instead of
+  the app's. `codenib wiki` had the same fault when started in the project.
+- The Mac app opens a repository offline or behind a company proxy. It carries
+  the tree-sitter grammars CodeNib reads code with; before, each was downloaded
+  from GitHub the first time it was needed, and without it the repository's
+  Wiki did not start.
 - A patched Python graph now equals a fresh build where a change answers a
   lookup that had found nothing, such as an import from a module that could
   not be parsed or did not exist yet, and where the changed file is reached
@@ -170,6 +236,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   page read as a few dozen words: its code names looked too dense and a short
   Overview looked empty. It now counts two Chinese or Japanese characters as
   a word, as README summaries do, and ends a sentence at a full-width stop.
+
+### Security
+
+- The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
+  and serde_json versions without known vulnerabilities, and the dependency
+  lock uses fixed releases of filelock and Pillow.
 
 ## [0.2.7] - 2026-11-25
 

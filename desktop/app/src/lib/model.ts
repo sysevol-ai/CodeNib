@@ -1,3 +1,4 @@
+import { addedName, wordsOnly } from "./pictures";
 // What CodeNib's local service returns, as far as the window reads it.
 
 export interface PageRef {
@@ -171,8 +172,12 @@ export interface Task {
   results: string[];
   progress: string;
   diff?: {
-    files?: string[];
+    files?: ChangedFile[];
     stat?: string;
+    /** Commits the agent made itself, because it was asked to; oldest first. */
+    commits?: { commit: string; subject: string }[];
+    /** Commits the agent pulled in, and the files that are as they left them. */
+    pulled?: { commits: string[]; paths: string[] };
     /** Pages the change reaches; `builds` names the planned files of a design it wrote. */
     pages?: { id: string; title?: string; files?: string[]; builds?: string[]; doc?: boolean; sections?: string[] }[];
     /** The last follow-up changed something of its own, shown apart. */
@@ -180,6 +185,8 @@ export interface Task {
   };
   /** A change task's own worktree, while it has one. */
   worktree?: string;
+  /** Set while that worktree is put away because the thread was idle. */
+  parked?: string;
   branch?: string;
   base?: string;
   /** The agent session the task continues in. */
@@ -188,6 +195,13 @@ export interface Task {
   pull_request?: string;
   /** The change this one was forked from. */
   parent?: string;
+  /** The thread on another machine this one was continued from. */
+  away?: { machine?: string; id?: string; title?: string; words?: string };
+  /** A fork on its way into its parent. */
+  joining?: "" | "settling" | "waiting";
+  /** How each of its turns ended: the last step, and the message a fork can
+   *  start after. */
+  turns?: { seq: number; message: string }[];
   /** The repository's tests, run in the worktree after the agent. */
   checks?: {
     command?: string;
@@ -196,6 +210,15 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** The permissions its agent waits for. */
+  asking?: string[];
+  /** Ids of the messages its agent heard while it worked. */
+  heard?: string[];
+  /** The crew it belongs to: the id of the crew's lead task. */
+  crew?: string;
+  /** A crew's lead: "planning", "ready" (waits for a go), "running" or
+   *  "joining"; "" once it is a change like any other. */
+  stage?: string;
 }
 
 /** A GitHub issue or pull request a ticket follows, with what is new. */
@@ -249,10 +272,22 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image" | "letter" | "sent";
+  /** A picture the agent looked at, by its name in the task's folder. */
+  picture?: string;
   path?: string;
   command?: string;
   text?: string;
+  /** Ties a command or an edit to the `out` step with what it came to. */
+  call?: string;
+  output?: string;
+  diff?: string;
+  exit?: number;
+  /** Of a message between threads: the other one's id, and what it is called. */
+  thread?: string;
+  name?: string;
+  /** Of a subagent's step: the `call` that started the subagent. */
+  within?: string;
   /** Wiki pages citing the file read or edited. */
   pages?: { id: string; title: string }[];
 }
@@ -442,6 +477,11 @@ export function threadRoot(a: Annotation, annotations: Annotation[]): Annotation
   return at;
 }
 
+/** It changed files, or made the commits it was asked for. */
+function changedAnything(task: Task): boolean {
+  return !!task.diff?.files?.length || !!task.diff?.commits?.length;
+}
+
 /** A plan-first change whose plan is written and waits for a go-ahead. */
 export function planWaits(task: Task): boolean {
   return (
@@ -450,7 +490,7 @@ export function planWaits(task: Task): boolean {
     !task.approved &&
     task.status === "done" &&
     !!task.worktree &&
-    !task.diff?.files?.length
+    !changedAnything(task)
   );
 }
 
@@ -465,21 +505,29 @@ function wasRequest(task: Task, annotations: Annotation[]): boolean {
 /** A task that ended with words, not a change to review. */
 export function isAnswer(task: Task, annotations: Annotation[]): boolean {
   if (task.kind === "question") return true;
-  return wasRequest(task, annotations) && task.mode !== "plan" && !task.diff?.files?.length;
+  return wasRequest(task, annotations) && task.mode !== "plan" && !changedAnything(task);
 }
 
+/** What the service records for an agent the person stopped. */
+export const STOPPED = "stopped by you";
+
 /** Whether a message carries the task on, in its agent's own session: one
- *  with a worktree, or an answered request, which makes its worktree anew. */
+ *  with a worktree, or a request that changed nothing, whose worktree is made
+ *  anew (it was answered, or stopped before it touched a file). */
 export function takesMessages(task: Task, annotations: Annotation[]): boolean {
   if (task.kind !== "change") return false;
-  return !!task.worktree || (task.status === "done" && isAnswer(task, annotations));
+  if (task.worktree) return true;
+  if (task.status === "failed" && task.error === STOPPED)
+    return !!task.session && annotations.filter((a) => task.inputs.includes(a.id)).every((a) => a.kind === "request");
+  return task.status === "done" && isAnswer(task, annotations);
 }
 
 export function taskNeed(task: Task, annotations: Annotation[]): Need {
+  if (task.asking?.length && task.status === "running") return "needs";
   if (task.status === "queued" || task.status === "running") return "working";
   if (task.status === "failed") return "failed";
   if (task.status === "needs_review") return "needs";
-  if (planWaits(task)) return "needs";
+  if (planWaits(task) || task.stage === "ready") return "needs";
   if (task.status === "done" && isAnswer(task, annotations)) {
     // A new answer waits for the person until they resolve the question.
     // Resolving marks the thread's first question only, so a follow-up's
@@ -493,7 +541,12 @@ export function taskNeed(task: Task, annotations: Annotation[]): Need {
 /** The words a task is about: its first input's text. */
 export function taskTitle(task: Task, annotations: Annotation[]): string {
   const first = taskInput(task, annotations);
-  const text = first?.text ?? (task.kind === "change" ? "A change" : "A question");
+  // One from another machine is named by what it is for here.
+  const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
+  // A crew's part starts with its title, on a line of its own.
+  const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
+  // A goal is named by what it asks for, a picture by the words with it.
+  const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || addedName(said);
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
 }
 
@@ -531,6 +584,30 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
     }))
     .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
     .map((x) => x.thread);
+}
+
+/** Where a thread stood in the list when it was opened: how it stood then, and
+ *  the threads listed after it. */
+export interface HeldPlace {
+  id: string;
+  need: Need;
+  after: string[];
+}
+
+export function placeOf(threads: RecentThread[], id: string): HeldPlace | null {
+  const at = threads.findIndex((t) => t.id === id);
+  return at < 0 ? null : { id, need: threads[at].need, after: threads.slice(at + 1).map((t) => t.id) };
+}
+
+/** The same list, with the thread opened kept where it stood: reading an
+ *  answer settles it, and must not move its row from under the pointer. One
+ *  that starts working still goes to the top, as any does. */
+export function holdPlace(threads: RecentThread[], held: HeldPlace | null): RecentThread[] {
+  const thread = threads.find((t) => t.id === held?.id);
+  if (!held || !thread || NEED_ORDER[thread.need] <= NEED_ORDER[held.need]) return threads;
+  const rest = threads.filter((t) => t !== thread);
+  const to = rest.findIndex((t) => held.after.includes(t.id) && NEED_ORDER[t.need] >= NEED_ORDER[held.need]);
+  return to < 0 ? threads : [...rest.slice(0, to), thread, ...rest.slice(to)];
 }
 
 /** One of the repository's own documents, which this app opens as a page.
@@ -665,3 +742,24 @@ export interface MemoryAnswer {
 export type MemoryRecord =
   | ({ kind: "session"; conversation: { role: "user" | "assistant"; text: string }[] } & MemorySession)
   | ({ kind: "commit"; files: string[] } & MemoryCommit);
+
+/** A file a task changed, with how many lines. */
+export interface ChangedFile {
+  path: string;
+  added: number;
+  deleted: number;
+}
+
+const NONE: string[] = [];
+const paths = new WeakMap<ChangedFile[], string[]>();
+
+/** The paths a task changed; the same list for the same task as read. */
+export function changedPaths(task: Task | null | undefined): string[] {
+  const files = task?.diff?.files;
+  if (!files) return NONE;
+  const known = paths.get(files);
+  if (known) return known;
+  const found = files.map((f) => f.path);
+  paths.set(files, found);
+  return found;
+}
