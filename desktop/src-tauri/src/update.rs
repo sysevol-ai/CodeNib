@@ -7,8 +7,9 @@
 //! A new version replaces the app only if it is signed by the developer who
 //! signed the running one, notarized by Apple, and as new as the release says:
 //! whoever could change a release's files still could not get another program
-//! installed. A copy built from source has no such signature to compare with,
-//! so there the release page is opened instead.
+//! installed. A copy signed by no developer has no signature to compare with,
+//! so there the release page is opened instead. Such copies hear of
+//! pre-releases too: a release that is not notarized is always marked as one.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -41,14 +42,15 @@ fn numbers(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(found)
 }
 
-/// The newest finished release of the app that is newer than `current`.
-/// The Python package's releases are in the same list.
-pub fn newest(releases: &Value, current: &str) -> Option<Found> {
+/// The newest release of the app that is newer than `current`; a pre-release
+/// only if `early`. The Python package's releases are in the same list.
+pub fn newest(releases: &Value, current: &str, early: bool) -> Option<Found> {
     let current = numbers(current)?;
     releases
         .as_array()?
         .iter()
-        .filter(|release| release["draft"] == false && release["prerelease"] == false)
+        .filter(|release| release["draft"] == false)
+        .filter(|release| early || release["prerelease"] == false)
         .filter_map(|release| {
             let version = release["tag_name"].as_str()?.strip_prefix("desktop-v")?;
             let number = numbers(version)?;
@@ -78,7 +80,7 @@ fn agent(seconds: u64) -> ureq::Agent {
         .build()
 }
 
-pub fn check(current: &str) -> Result<Option<Found>, String> {
+pub fn check(current: &str, early: bool) -> Result<Option<Found>, String> {
     let releases: Value = agent(20)
         .get(RELEASES)
         .set("Accept", "application/vnd.github+json")
@@ -86,7 +88,7 @@ pub fn check(current: &str) -> Result<Option<Found>, String> {
         .map_err(|error| format!("could not ask GitHub for new versions: {error}"))?
         .into_json()
         .map_err(|error| error.to_string())?;
-    Ok(newest(&releases, current))
+    Ok(newest(&releases, current, early))
 }
 
 /// The app this program runs from: `…/CodeNib.app`.
@@ -316,16 +318,22 @@ mod tests {
             release("desktop-v0.11.0", true),
             release("desktop-v1.x", false),
         ]);
-        assert_eq!(newest(&list, "0.1.0").unwrap().version, "0.10.0");
-        assert_eq!(newest(&list, "0.10.0"), None);
-        assert_eq!(newest(&json!({"message": "rate limited"}), "0.1.0"), None);
+        assert_eq!(newest(&list, "0.1.0", false).unwrap().version, "0.10.0");
+        assert_eq!(newest(&list, "0.10.0", false), None);
+        assert_eq!(
+            newest(&json!({"message": "rate limited"}), "0.1.0", false),
+            None
+        );
+        // Without a developer's signature every release is a pre-release.
+        assert_eq!(newest(&list, "0.10.0", true).unwrap().version, "0.11.0");
+        assert_eq!(newest(&list, "0.11.0", true), None);
     }
 
     #[test]
     fn takes_files_only_from_the_project_s_releases() {
         let mut one = release("desktop-v2.0.0", false);
         one["assets"][0]["browser_download_url"] = json!("https://example.com/CodeNib.dmg");
-        assert_eq!(newest(&json!([one]), "0.1.0"), None);
+        assert_eq!(newest(&json!([one]), "0.1.0", true), None);
     }
 
     #[test]

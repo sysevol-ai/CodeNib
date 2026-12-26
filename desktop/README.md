@@ -44,6 +44,10 @@ installs the newest release in Applications, and run again later, updates it:
 curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scripts/install.sh | bash
 ```
 
+The app looks for a newer version once a day and says so in the sidebar. While
+releases are not signed with a Developer ID, a click there opens the download
+page; from a signed version on, it installs the update and restarts.
+
 Your repositories, notes and settings are kept through an update. To install a
 disk image you already have, such as a build from a pull request, run
 `desktop/scripts/install.sh path/to/CodeNib.dmg` in a checkout.

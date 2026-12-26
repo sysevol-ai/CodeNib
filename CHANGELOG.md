@@ -46,7 +46,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   in the request, which can be answered in the conversation or on its page.
 - The Mac app tells when a newer version is out, downloads it on a click and
   restarts into it. It takes only a version signed by the same developer and
-  notarized by Apple; a copy built from source opens the release page instead.
+  notarized by Apple; a copy that is not signed so opens the release page
+  instead.
   *Check for Updates…* in the app's menu looks at once.
 - *Report a Problem…* in the Mac app's Help menu opens a filled-in form on
   GitHub, and shows first what it holds. It is public once you submit it.

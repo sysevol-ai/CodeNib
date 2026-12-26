@@ -1577,10 +1577,9 @@ fn replaceable() -> Option<(PathBuf, String)> {
 async fn update_check(app: AppHandle) -> Result<Option<NewVersion>, String> {
     let current = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(update::check(&current)?.map(|found| NewVersion {
-            found,
-            installs: replaceable().is_some(),
-        }))
+        let installs = replaceable().is_some();
+        let found = update::check(&current, !installs)?;
+        Ok(found.map(|found| NewVersion { found, installs }))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1592,7 +1591,7 @@ async fn update_prepare(app: AppHandle) -> Result<(), String> {
     let current = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let (place, team) = replaceable().ok_or("this copy cannot update itself")?;
-        let found = update::check(&current)?.ok_or("CodeNib is up to date")?;
+        let found = update::check(&current, false)?.ok_or("CodeNib is up to date")?;
         update::prepare(&found, &place, &team)
     })
     .await
