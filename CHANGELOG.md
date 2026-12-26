@@ -176,7 +176,6 @@ All notable user-facing changes are recorded here. CodeNib follows
   Python took those files for its own: the project's code ran and CodeNib
   stopped. A project that holds a folder named `codenib` ran that instead of
   the app's. `codenib wiki` had the same fault when started in the project.
-  With Python 3.10 it still does, as `python -P` came with 3.11.
 - The Mac app opens a repository offline or behind a company proxy. It carries
   the tree-sitter grammars CodeNib reads code with; before, each was downloaded
   from GitHub the first time it was needed, and without it the repository's

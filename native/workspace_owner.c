@@ -1931,7 +1931,7 @@ static void WorkspaceOwner_dealloc(WorkspaceOwner *self) {
     close_all(self);
   }
   free_configuration(self);
-  release = (freefunc)PyType_GetSlot(Py_TYPE(self), Py_tp_free);
+  release = (freefunc)PyType_GetSlot(Py_TYPE((PyObject *)self), Py_tp_free);
   if (release != NULL) {
     release((PyObject *)self);
   }
@@ -5583,7 +5583,7 @@ static void DirectoryFdOwner_dealloc(DirectoryFdOwner *self) {
   PyErr_Fetch(&error_type, &error_value, &error_traceback);
   settle_error = settle_directory_fd_owner(self);
   (void)settle_error;
-  release = (freefunc)PyType_GetSlot(Py_TYPE(self), Py_tp_free);
+  release = (freefunc)PyType_GetSlot(Py_TYPE((PyObject *)self), Py_tp_free);
   if (release != NULL) {
     release((PyObject *)self);
   }
@@ -5668,7 +5668,7 @@ static void WorkspacePublishPermit_dealloc(WorkspacePublishPermit *self) {
     }
     Py_DECREF((PyObject *)owner);
   }
-  release = (freefunc)PyType_GetSlot(Py_TYPE(self), Py_tp_free);
+  release = (freefunc)PyType_GetSlot(Py_TYPE((PyObject *)self), Py_tp_free);
   if (release != NULL) {
     release((PyObject *)self);
   }
@@ -5750,7 +5750,7 @@ WorkspaceReplacementPermit_dealloc(WorkspaceReplacementPermit *self) {
     }
     Py_DECREF((PyObject *)owner);
   }
-  release = (freefunc)PyType_GetSlot(Py_TYPE(self), Py_tp_free);
+  release = (freefunc)PyType_GetSlot(Py_TYPE((PyObject *)self), Py_tp_free);
   if (release != NULL) {
     release((PyObject *)self);
   }
@@ -5829,7 +5829,7 @@ static void WorkspaceReceiptToken_dealloc(WorkspaceReceiptToken *self) {
   if (owner != NULL) {
     Py_DECREF((PyObject *)owner);
   }
-  release = (freefunc)PyType_GetSlot(Py_TYPE(self), Py_tp_free);
+  release = (freefunc)PyType_GetSlot(Py_TYPE((PyObject *)self), Py_tp_free);
   if (release != NULL) {
     release((PyObject *)self);
   }
