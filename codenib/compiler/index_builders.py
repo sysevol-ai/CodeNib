@@ -2385,6 +2385,9 @@ class SymbolGraphBuilder:
     # inside the target checkout. Existing index callers retain the historical
     # behavior unless they opt out explicitly.
     allow_project_preparation: bool = True
+    # C and C++ have no graph without a build. This allows theirs, which runs
+    # in a copy, while the other languages are only read.
+    allow_native_build: bool = False
     # Admission control for incremental updates. The default proves nothing and
     # says so, which combined with require_verification=True means the builder
     # behaves exactly like a full rebuild until a real verifier is configured.
@@ -2417,6 +2420,8 @@ class SymbolGraphBuilder:
             "repository_filter_policy": REPOSITORY_FILTER_POLICY_VERSION,
             "source_selection_digest": source_selection.digest,
         }
+        if self.allow_native_build:
+            identity["allow_native_build"] = True
         from ..languages import get_language_spec
 
         if any(
@@ -2452,6 +2457,8 @@ class SymbolGraphBuilder:
         }
         if not self.allow_project_preparation:
             options["allow_project_preparation"] = False
+            if self.allow_native_build:
+                options["allow_native_build"] = True
         if self.allow_partial_index:
             options["allow_partial_index"] = True
         return options
@@ -3262,6 +3269,7 @@ def register_default_builders(
     allow_partial_graph_index: bool = False,
     graph_source_coverage_fallback: bool = False,
     allow_graph_project_preparation: bool = True,
+    allow_native_graph_build: bool = False,
 ) -> None:
     """Register all standard index builders with sensible defaults."""
     selected = _snapshot_source_selection(source_selection)
@@ -3331,6 +3339,7 @@ def register_default_builders(
             allow_partial_index=allow_partial_graph_index,
             source_coverage_fallback=graph_source_coverage_fallback,
             allow_project_preparation=allow_graph_project_preparation,
+            allow_native_build=allow_native_graph_build,
             exclude_patterns=(
                 list(exclude_patterns)
                 if exclude_patterns is not None

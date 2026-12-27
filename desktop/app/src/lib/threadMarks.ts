@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from "react";
 
 /** Threads pinned to the top of a repository's list, threads archived out of
- *  it (still in the Inbox), and the tags the person put on threads. Kept on
+ *  it (still in the Inbox), those whose finished subthreads are folded away, and
+ *  the tags the person put on threads. Kept on
  *  this Mac, per repository; the sidebar and the Inbox read the same marks. */
-export type ThreadMarks = { pinned: string[]; archived: string[]; tags: Record<string, string[]> };
+export type ThreadMarks = { pinned: string[]; archived: string[]; folded: string[]; tags: Record<string, string[]> };
 
 const KEY = "codenib.thread-marks:";
-const EMPTY: ThreadMarks = { pinned: [], archived: [], tags: {} };
+const EMPTY: ThreadMarks = { pinned: [], archived: [], folded: [], tags: {} };
 const cache = new Map<string, ThreadMarks>();
 const listeners = new Set<() => void>();
 let version = 0;

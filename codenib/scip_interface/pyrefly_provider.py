@@ -509,10 +509,8 @@ def _pyright_scope(project_root: Path):
         except (OSError, ValueError):
             config = None
     else:
-        try:
-            import tomllib
-        except ModuleNotFoundError:  # pragma: no cover - Python 3.10
-            import tomli as tomllib
+        import tomllib
+
         try:
             data = tomllib.loads(
                 (project_root / "pyproject.toml").read_text(encoding="utf-8")

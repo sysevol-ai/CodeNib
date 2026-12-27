@@ -47,23 +47,29 @@ git_ -C "$REPO" add .
 git_ -C "$REPO" commit -qm init
 git_ -C "$REPO" worktree add -q -b feat/receipts "$WORK/launch-check-shop-receipts"
 
-# The repository the app remembers, as Add a folder would have saved it.
+# The repository the app remembers, as Open a project would have saved it: by
+# a path through a link, as where ~/code is a link to another disk.
+ln -s "$WORK" "$WORK/code"
+REPO="$WORK/code/launch-check-shop"
 mkdir -p "$CONFIG" "$LOGS"
 printf '[{"path": "%s"}]\n' "$REPO" > "$CONFIG/repositories.json"
 
 BIN="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
 # The app opens only the repository last open by itself; name this one.
-CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" \
+CODENIB_CONFIG_DIR="$CONFIG" CODENIB_LOG_DIR="$LOGS" CODENIB_OPEN_REPO="$REPO" CODENIB_LAUNCH_TIMES=1 \
   "$APP/Contents/MacOS/$BIN" >"$OUT/app.log" 2>&1 &
 PID=$!
 
+STARTED=$(python3 -c "import time; print(time.time())")
 ready=""
-for _ in $(seq 1 240); do
+for _ in $(seq 1 1200); do
   kill -0 "$PID" 2>/dev/null || { cat "$OUT/app.log"; echo "the app quit" >&2; exit 1; }
   if grep -aqs 'CodeNib Wiki is ready' "$LOGS"/*.log; then ready=yes; break; fi
-  sleep 1
+  sleep 0.2
 done
 [[ -n "$ready" ]] || { cat "$LOGS"/*.log 2>/dev/null | tail -40; echo "the app's service never became ready" >&2; exit 1; }
+python3 -c "import time; print(f'Ready {time.time() - $STARTED:.1f} s after the app was opened.')"
+grep -a ' s  ' "$OUT/app.log" || true
 echo "The app started its repository's CodeNib:"
 grep -ah 'CodeNib Wiki is ready\|^# ' "$LOGS"/*.log | sed 's/session=[^ ]*/session=…/'
 
@@ -74,5 +80,8 @@ if screencapture -x "$OUT/app-window.png" 2>/dev/null; then
 else
   echo "No screenshot (screen recording is not allowed here); the logs are kept."
 fi
+# The window told the app what it shows, for the next launch to start first.
+[[ "$(cat "$CONFIG/last-shown" 2>/dev/null)" == "$REPO" ]] \
+  || { echo "the app did not remember the repository it shows" >&2; exit 1; }
 kill -0 "$PID" 2>/dev/null || { echo "the app quit while open" >&2; exit 1; }
 echo "The app is still running with its window open."

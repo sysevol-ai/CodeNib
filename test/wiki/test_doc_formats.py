@@ -112,3 +112,14 @@ def test_format_follows_the_extension_and_wiki_links_become_links() -> None:
     assert wiki_links_to_markdown(
         "See [[Getting Started]] and [[the API|API Ref]]."
     ) == ("See [Getting Started](Getting-Started) and [the API](API-Ref).")
+
+
+def test_front_matter_is_a_code_block_on_the_same_lines_not_a_heading() -> None:
+    text = "---\nname: The Lab\ncolors:\n  # ink\n  ink: '#12171b'\n---\n\n# Design\n"
+
+    lines = to_markdown(text, "DESIGN.md").split("\n")
+
+    assert lines[0] == "````yaml front-matter" and lines[5] == "````"
+    assert lines[1:5] == text.split("\n")[1:5] and lines[7] == "# Design"
+    # Two rules around a paragraph are not front matter.
+    assert to_markdown("---\nJust words\n---\n", "a.md") == "---\nJust words\n---\n"

@@ -10,14 +10,10 @@ import argparse
 import copy
 import json
 import subprocess
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - exercised on Python 3.10
-    import tomli as tomllib
 
 _VERSION_FILES = frozenset({"pyproject.toml", "uv.lock"})
 _SERIAL_EXACT = frozenset(

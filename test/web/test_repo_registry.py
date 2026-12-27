@@ -202,6 +202,67 @@ def test_registry_retains_manifest_selected_source_until_close(tmp_path):
         reader.read_prefix("src/runtime.py", max_bytes=32)
 
 
+def test_a_listing_checks_the_tree_once_on_each_side_of_its_card_reads(
+    tmp_path, monkeypatch
+):
+    from codenib import source_fingerprint
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Shop\n\nShop is a small price service.\n")
+    (repo / "package.json").write_text("{}")
+    (repo / "pyproject.toml").write_text('[project]\nname = "shop"\n')
+    manifest_path = tmp_path / "artifacts" / "repo_manifest.json"
+    _write_source_manifest(repo, manifest_path)
+    registry = RepoRegistry(QAConfig())
+    bundle = registry._load_repo_metadata(_repo_entry(repo, manifest_path))
+    original = source_fingerprint.RepositorySourceBinding._verify_inventory
+    checks = []
+
+    def counted(self, **kwargs):
+        checks.append(1)
+        return original(self, **kwargs)
+
+    monkeypatch.setattr(
+        source_fingerprint.RepositorySourceBinding, "_verify_inventory", counted
+    )
+    try:
+        first = bundle.info()
+        assert first.description == "Shop is a small price service."
+        assert first.summary == "Shop is a small price service."
+        assert len(checks) == 2
+        assert bundle.info() == first
+        assert len(checks) == 2
+    finally:
+        registry.close()
+
+
+def test_a_card_that_cannot_be_worked_out_leaves_the_source_readable(
+    tmp_path, monkeypatch
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("Shop is a small price service.\n")
+    manifest_path = tmp_path / "artifacts" / "repo_manifest.json"
+    _write_source_manifest(repo, manifest_path)
+    registry = RepoRegistry(QAConfig())
+    bundle = registry._load_repo_metadata(_repo_entry(repo, manifest_path))
+
+    def broken(*_args):
+        raise ValueError("no card")
+
+    monkeypatch.setattr("codenib.web.repo_registry.resolve_card_summary", broken)
+    try:
+        info = bundle.info()
+        assert (info.description, info.summary) == (
+            "Shop is a small price service.",
+            "",
+        )
+        assert bundle.source_reader.read_prefix("README.md", max_bytes=4) == b"Shop"
+    finally:
+        registry.close()
+
+
 def test_registry_closes_captured_source_when_manifest_verification_fails(
     tmp_path, monkeypatch
 ):

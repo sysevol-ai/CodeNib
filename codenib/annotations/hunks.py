@@ -19,6 +19,10 @@ from typing import Dict, Iterable, List
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@")
 
 
+def _shown(text: str) -> str:
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
 @dataclass
 class Hunk:
     id: str
@@ -37,8 +41,8 @@ class Hunk:
     def to_json(self) -> Dict[str, object]:
         return {
             "id": self.id,
-            "path": self.path,
-            "header": self.header,
+            "path": _shown(self.path),
+            "header": _shown(self.header),
             "added": self.added,
             "deleted": self.deleted,
         }
@@ -52,12 +56,13 @@ class FileDiff:
 
 
 def _path_of(head: List[str]) -> str:
+    # Git ends a name that holds a space with a tab.
     for line in head:
         if line.startswith("+++ b/"):
-            return line[6:]
+            return line[6:].rstrip("\t")
     for line in head:
         if line.startswith("--- a/"):
-            return line[6:]
+            return line[6:].rstrip("\t")
     first = head[0] if head else ""
     match = re.match(r"^diff --git a/(.*) b/(.*)$", first)
     return match.group(2) if match else first

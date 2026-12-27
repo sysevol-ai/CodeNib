@@ -1,0 +1,853 @@
+/* The time machine: every line of the project's code, the words that asked for
+   the last ones above, the commits below. */
+
+.replay {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  background: var(--desk);
+}
+
+.rp-wait {
+  padding: 40px;
+}
+
+.rp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  height: 104px;
+  padding: 18px 28px 0;
+}
+
+.rp-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-title {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 34em;
+  margin: 0;
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  line-height: 1.26;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rp-title[data-long] {
+  margin-top: -6px;
+  max-width: 60em;
+  font-size: 16px;
+  letter-spacing: -0.008em;
+  line-height: 1.3;
+  text-wrap: pretty;
+  -webkit-line-clamp: 3;
+}
+
+/* Over the field, which does not move for it. */
+.rp-told[data-whole] {
+  position: relative;
+  z-index: 5;
+  overflow-y: auto;
+  max-width: 62em;
+  max-height: 60vh;
+  margin: -9px -13px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--sheet);
+}
+
+.rp-title[data-whole] {
+  white-space: pre-wrap;
+  -webkit-line-clamp: none;
+}
+
+.rp-sub {
+  display: flex;
+  align-items: baseline;
+  overflow: hidden;
+  gap: 14px;
+  margin: 7px 0 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.rp-sub > .sb-link {
+  flex: none;
+  padding: 0;
+  line-height: inherit;
+}
+
+.rp-sub > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rp-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-count .is-add {
+  color: var(--add-fg);
+}
+
+.rp-count .is-del {
+  color: var(--del-fg);
+}
+
+.rp-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 10px;
+  border-radius: 6px;
+  background: var(--nib-soft);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.rp-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--story-w, 46%);
+  min-height: 0;
+}
+
+.rp-field {
+  position: relative;
+  min-width: 0;
+  margin: 0 20px 0 28px;
+}
+
+.rp-field canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rp-field canvas[data-over] {
+  cursor: pointer;
+}
+
+.rp-label {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 380px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raised);
+  box-shadow: var(--shadow-card);
+  color: var(--ink-2);
+  font-size: 13px;
+  pointer-events: none;
+  transform: translate(14px, 14px);
+}
+
+.rp-tip[data-left] {
+  transform: translate(calc(-100% - 10px), 14px);
+}
+
+.rp-tip .mono {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The file followed is the one with a line around it. */
+.rp-chosen {
+  position: absolute;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.rp-tip-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.rp-tip-by {
+  color: var(--muted-ink);
+}
+
+/* Beside the field: what was asked and answered, and what changed. */
+.rp-story {
+  overflow: auto;
+  min-width: 0;
+  padding: 0 28px 28px 20px;
+  overscroll-behavior: contain;
+}
+
+.rp-edge.side-edge {
+  inset: 0 calc(var(--story-w, 46%) - 4px) 0 auto;
+}
+
+.rp-ask {
+  max-width: 68ch;
+  margin-bottom: 20px;
+}
+
+.rp-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.rp-who > * {
+  flex: none;
+}
+
+.rp-story .sb-link {
+  margin-top: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.rp-story .sb-link:hover {
+  color: var(--ink);
+}
+
+.rp-said,
+.rp-answer {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+}
+
+.rp-said {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-line-clamp: 8;
+}
+
+.rp-answer {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-line-clamp: 4;
+}
+
+:is(.rp-said, .rp-answer)[data-whole] {
+  display: block;
+}
+
+.rp-story .rp-more {
+  margin-top: 4px;
+}
+
+.rp-body {
+  max-width: 68ch;
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.rp-files {
+  margin: 0 0 4px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.rp-file {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rp-file-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  background: var(--desk);
+}
+
+.rp-file-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  font-size: 13px;
+  text-align: left;
+}
+
+.rp-file-name svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
+}
+
+.rp-file-name:disabled svg {
+  visibility: hidden;
+}
+
+.rp-file[data-open] .rp-file-name svg {
+  transform: rotate(90deg);
+}
+
+/* The name is kept, and its folders give way. */
+.rp-file-head .mono {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.rp-folder {
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+}
+
+.rp-left {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.rp-story .diff {
+  overflow: visible;
+  padding: 0 0 10px;
+  background: none;
+}
+
+/* Beside the field there is no room for a long line, so it is broken. */
+.rp-story :is(.diff, .diff code) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.rp-story .diff .diff-row {
+  grid-template-columns: 44px 16px minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  padding-right: 0;
+}
+
+.rp-story .diff .diff-t,
+.rp-story .diff .diff-t * {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.rp-changes {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rp-changes > li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rp-change {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 0;
+  text-align: left;
+}
+
+.rp-change-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rp-change:hover .rp-change-words,
+.rp-changes > [data-open] .rp-change-words {
+  color: var(--ink);
+}
+
+.rp-change-title {
+  overflow: hidden;
+  flex: 0 1 auto !important;
+  text-overflow: ellipsis;
+}
+
+:is(.rp-story, .rp-change-in)[data-behind] {
+  opacity: 0.5;
+}
+
+.rp-none {
+  margin: 6px 0 10px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.rp-foot {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 28px 12px;
+}
+
+.rp-play {
+  margin-top: 9px;
+}
+
+.rp-speed {
+  width: 34px;
+  height: 28px;
+  margin-top: 9px;
+  border-radius: 5px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rp-speed:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rp-line {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-bars {
+  display: flex;
+  height: 46px;
+}
+
+.rp-bars > span {
+  position: relative;
+  flex: 1;
+  margin: 0 0.5px;
+  color: var(--line);
+}
+
+.rp-bars i,
+.rp-bars b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  max-width: 6px;
+  margin: 0 auto;
+  background: currentColor;
+}
+
+.rp-bars i {
+  bottom: 50%;
+  border-radius: 1px 1px 0 0;
+}
+
+.rp-bars b {
+  top: calc(50% + 1px);
+  border-radius: 0 0 1px 1px;
+  opacity: 0.55;
+}
+
+.rp-bars > span[data-past] {
+  color: var(--muted-ink);
+}
+
+.rp-bars > span[data-off] {
+  opacity: 0.28;
+}
+
+.rp-bars > span[data-now] {
+  color: var(--nib);
+  opacity: 1;
+}
+
+.rp-bars > span[data-now]::before {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  width: 1px;
+  background: var(--nib);
+  content: "";
+}
+
+.rp-line input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 46px;
+  margin: 0;
+  cursor: ew-resize;
+  opacity: 0;
+}
+
+.rp-line:has(input:focus-visible) .rp-bars {
+  border-radius: 3px;
+  outline: 1px solid var(--line);
+  outline-offset: 4px;
+}
+
+/* The person's sessions, under the commits made in them. */
+.rp-talks {
+  position: relative;
+  height: 14px;
+}
+
+.rp-talks:first-of-type {
+  margin-top: 4px;
+}
+
+.rp-talks[data-over] {
+  cursor: pointer;
+}
+
+.rp-talk {
+  position: absolute;
+  top: 6px;
+  min-width: 2px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.rp-talks i {
+  position: absolute;
+  top: 4px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border: 1px solid var(--muted-ink);
+  border-radius: 50%;
+  background: var(--desk);
+}
+
+/* Filled where code came of the words. */
+.rp-talks i[data-led] {
+  background: var(--muted-ink);
+}
+
+.rp-talks i[data-now] {
+  z-index: 1;
+  border-color: var(--nib);
+  background: var(--nib);
+}
+
+.rp-talks i[data-over] {
+  z-index: 1;
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.rp-tip.is-said {
+  top: auto;
+  bottom: 16px;
+  transform: translateX(-12px);
+}
+
+.rp-tip.is-said[data-left] {
+  transform: translateX(calc(-100% + 12px));
+}
+
+.rp-days {
+  position: relative;
+  height: 20px;
+  margin-top: 3px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.rp-days span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rp-words[data-moves] {
+    animation: rp-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+}
+
+@keyframes rp-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+/* A change by what it makes the program do. */
+
+.rv-by {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
+.bh {
+  display: grid;
+  gap: 14px;
+}
+
+.bh-field {
+  position: relative;
+  margin-top: 4px;
+}
+
+.bh-field canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bh-over {
+  position: absolute;
+  top: 0;
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 13px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bh-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  color: var(--muted-ink);
+}
+
+.bh-turning {
+  width: 14px;
+  height: 14px;
+  animation: spin 1s linear infinite; /* design: work is going on */
+}
+
+.bh-sum {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.bh-sum strong {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.bh-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bh-one {
+  border-top: 1px solid var(--line-soft);
+}
+
+.bh-one:last-child {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.bh-one[data-out] {
+  opacity: 0.45;
+}
+
+.bh-head {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) 16px;
+  align-items: baseline;
+  width: 100%;
+  padding: 14px 0;
+  text-align: left;
+}
+
+.bh-kind {
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.bh-one:is([data-kind="new"], [data-kind="fixed"]) .bh-kind {
+  color: var(--ok);
+}
+
+.bh-one[data-kind="changed"] .bh-kind {
+  color: var(--nib);
+}
+
+.bh-one[data-kind="removed"] .bh-kind {
+  color: var(--danger);
+}
+
+.bh-words {
+  display: grid;
+  gap: 4px;
+  max-width: 62ch;
+}
+
+.bh-now {
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.bh-one[data-kind="inside"] .bh-now {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.bh-before {
+  color: var(--muted-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.bh-before::before {
+  content: "Before: ";
+}
+
+.bh-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 2px;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.bh-besides {
+  color: var(--warn);
+}
+
+.bh-tested {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bh-tested svg {
+  width: 13px;
+  height: 13px;
+}
+
+.bh-more {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted-ink);
+  opacity: 0;
+  transition: transform 0.12s;
+}
+
+.bh-one[data-at] .bh-more,
+.bh-head[aria-expanded="true"] .bh-more {
+  opacity: 1;
+}
+
+.bh-head[aria-expanded="true"] .bh-more {
+  transform: rotate(90deg);
+}
+
+.bh-code {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 0 0 18px 76px;
+}
+
+.bh-part {
+  width: 100%;
+  min-width: 0;
+}
+
+.bh-path {
+  margin: 4px 0;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.bh-try {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.bh-foot {
+  margin: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+
+.bh-foot strong {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+@media (max-width: 1100px) {
+  .bh-code {
+    padding-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bh-one {
+    animation: rp-in 0.3s both;
+  }
+
+  .bh-one:nth-child(2) {
+    animation-delay: 0.05s;
+  }
+
+  .bh-one:nth-child(3) {
+    animation-delay: 0.1s;
+  }
+
+  .bh-one:nth-child(n + 4) {
+    animation-delay: 0.15s;
+  }
+}

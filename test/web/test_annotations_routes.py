@@ -19,7 +19,8 @@ from codenib.web import annotations as routes
 from codenib.web import app as web_app
 
 TOKEN = "test-session-token"
-AGENT = textwrap.dedent("""
+AGENT = textwrap.dedent(
+    """
     import json, os, re, sys
     from pathlib import Path
     prompt = sys.stdin.read()
@@ -30,7 +31,8 @@ AGENT = textwrap.dedent("""
         "structured_output": {"results": [{"annotation": i, "answer": "It subtracts."}
                                           for i in ids]},
         "usage": {"input_tokens": 1, "output_tokens": 1}, "total_cost_usd": 0.001}))
-    """)
+    """
+)
 
 
 @pytest.fixture
@@ -195,12 +197,45 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     ]  # "far" cites other lines; "imports" cites only the header
     patch = client.get(f"/api/repos/calc/tasks/{done['id']}/diff").json()["patch"]
     assert "+    return a + b" in patch
+    # Nothing else in this repository uses add().
+    reached = client.get(f"/api/repos/calc/tasks/{done['id']}/reach")
+    assert reached.status_code == 200 and reached.json() == {"places": []}
+    assert client.get("/api/repos/calc/tasks/none/reach").status_code == 404
+    behind = client.get(f"/api/repos/calc/tasks/{done['id']}/docs")
+    assert behind.status_code == 200 and behind.json() == {"docs": []}
+    assert client.get("/api/repos/calc/tasks/none/docs").status_code == 404
 
     accepted = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert accepted.status_code == 200, accepted.text
     assert "a + b" in (repo / "calc.py").read_text()
     again = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert again.status_code == 409
+
+
+def test_a_tasks_settings_and_what_it_asks(client: TestClient, repo: Path) -> None:
+    change = client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
+    ).json()
+    started = client.post("/api/repos/calc/tasks", json={"annotations": [change["id"]]})
+    task = f"/api/repos/calc/tasks/{_wait(client, started.json()['id'])['id']}"
+    chosen = {"model": "haiku", "effort": "high", "mode": "manual"}
+    changed = client.post(f"{task}/settings", json=chosen)
+    assert changed.status_code == 200, changed.text
+    now = client.get(task).json()
+    assert {key: now[key] for key in chosen} == chosen
+    # What is left out stays.
+    client.post(f"{task}/settings", json={"mode": "auto"})
+    assert client.get(task).json()["model"] == "haiku"
+    assert (
+        client.post(f"{task}/settings", json={"effort": "endless"}).status_code == 422
+    )
+    assert client.post(f"{task}/settings", json={"mode": "yolo"}).status_code == 422
+    none = "/api/repos/calc/tasks/none"
+    assert client.post(f"{none}/settings", json={"model": ""}).status_code == 404
+    # A turn that has ended waits for nothing.
+    late = client.post(f"{task}/answer", json={"id": "ask", "allow": True})
+    assert late.status_code == 409
 
 
 def test_drafts_can_be_edited_and_deleted(client: TestClient, repo: Path) -> None:
@@ -375,3 +410,44 @@ def test_an_annotation_in_another_worktree_or_branch_stays_there(
     assert "at" not in note(str(repo)).json()["on"]
     for bad in (str(tmp_path), "branch:none"):
         assert note(bad).status_code == 400
+
+
+def test_a_person_sees_and_chooses_where_tasks_run(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
+    path = "/api/repos/calc/environment"
+    env = client.get(path).json()
+    assert env["chosen"] == "" and env["pythons"]
+    pick = env["pythons"][-1]["id"]
+    assert client.post(path, json={"python": pick}).json()["chosen"] == pick
+    assert client.get(path).json()["python"] == pick
+    assert client.post(path, json={"python": "/no/such/python"}).status_code in (
+        400,
+        404,
+        422,
+    )
+    assert client.post(path, json={"python": ""}).json()["chosen"] == ""
+
+
+def test_an_agents_steps_do_not_wait_for_the_documents(monkeypatch):
+    import threading
+    from types import SimpleNamespace
+
+    from codenib.web import annotations as local
+
+    let_go = threading.Event()
+    page = {"id": "p", "title": "P", "citations": [{"file": "a.py"}]}
+
+    def slow(_repo_id):
+        let_go.wait(10)
+        return [page]
+
+    monkeypatch.setattr(local, "_access", SimpleNamespace(pages=slow))
+    monkeypatch.setattr(local, "FILE_PAGES_WAIT", 0.01)
+    assert local._file_pages_soon("slow-repo") == {}
+
+    finding = local._pages_finding["slow-repo"]
+    let_go.set()
+    finding.join(10)
+    assert local._file_pages_soon("slow-repo") == {"a.py": [{"id": "p", "title": "P"}]}

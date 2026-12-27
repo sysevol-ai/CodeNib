@@ -12,16 +12,12 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
 import pytest
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
 
 from codenib.compiler.artifact_fingerprints import regular_file_fingerprint
 from codenib.compiler.manifest import (

@@ -6,12 +6,16 @@
 A change task's agent runs the tests it needs as it works. Once it is done,
 CodeNib runs the repository's own test command in the change's worktree
 again, one fixed command per kind of project, and keeps the result on the
-task, so the review shows the state the change was left in:
+task, so the review shows the state the change was left in. When the agent
+ended by running those tests itself and they passed, its run is taken instead
+(see ``agent_tests``). The commands:
 
 - Python (a ``test_*.py`` or ``*_test.py`` file, or a ``conftest.py``):
   ``python -m pytest``, with the checkout's own virtual environment when it
   has one; a checkout with none, whose Python has no pytest, runs it through
-  ``uv`` in a throwaway environment (pytest plus the project, if it is one).
+  ``uv`` in a throwaway environment (pytest, the test dependencies the project
+  declares, and the project itself, if it is one), or without ``uv`` in one
+  CodeNib makes and keeps outside the repository (see ``own_env``).
   The worktree's own source comes first on ``PYTHONPATH``, so an editable
   install in the checkout's environment does not test the checkout instead
   of the change; and the slow, external and serial tiers a project declares
@@ -25,15 +29,23 @@ writes no bytecode or pytest cache, and Cargo builds in the task's run folder.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shlex
 import shutil
 import subprocess
-import sys
+import threading
 import time
+import tomllib
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from . import own_env
+from .agent_tests import passing_run, plain
+from .person_env import SYSTEM, chosen_python, own_environ, person_path
+
+log = logging.getLogger(__name__)
 
 #: Longest a test run may take before it is stopped.
 TIMEOUT_SECONDS = 300.0
@@ -65,41 +77,21 @@ def _has_python_tests(root: Path, depth: int = 4) -> bool:
     return False
 
 
-def _bundled_bin() -> Optional[Path]:
-    """The bin folder of the Python inside CodeNib.app, when this runs there.
-
-    The Mac app puts it first on PATH so CodeNib finds its own tools, but it
-    is CodeNib's runtime, not the person's: it has no pytest and none of the
-    project's packages, so a project's tests never run on it."""
-
-    executable = Path(sys.executable).resolve()
-    if any(part.endswith(".app") for part in executable.parts) and (
-        "Contents" in executable.parts
-    ):
-        return executable.parent
-    return None
-
-
-def _person_path() -> str:
-    """PATH without CodeNib.app's own bin folder."""
-
-    bundled = _bundled_bin()
-    return os.pathsep.join(
-        folder
-        for folder in os.environ.get("PATH", "").split(os.pathsep)
-        if not (bundled and folder and Path(folder).resolve() == bundled)
-    )
-
-
-def _python(repo: Path) -> str:
-    """The checkout's own interpreter when it has a virtual environment,
+def _python(*checkouts: Path) -> str:
+    """The interpreter of the environment the person chose for the repository, else
+    of the first checkout that has a virtual environment,
     otherwise the first Python on PATH that is not CodeNib.app's own."""
 
-    for folder in (".venv", "venv"):
-        candidate = repo / folder / "bin" / "python"
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    search = _person_path()
+    chosen = chosen_python(checkouts[-1]) if checkouts else ""
+    if chosen and chosen != SYSTEM and Path(chosen).parent != checkouts[-1]:
+        return str(Path(chosen) / "bin" / "python")
+    folders = (Path(chosen).name,) if chosen else (".venv", "venv")
+    for checkout in checkouts if chosen != SYSTEM else ():
+        for folder in folders:
+            candidate = checkout / folder / "bin" / "python"
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+    search = person_path()
     return (
         shutil.which("python3", path=search)
         or shutil.which("python", path=search)
@@ -131,7 +123,7 @@ def _uv_pytest(worktree: Path) -> Optional[List[str]]:
     pytest, and the project itself when the checkout is a package. Nothing
     is written into the worktree (``--isolated``)."""
 
-    uv = shutil.which("uv", path=_person_path())
+    uv = shutil.which("uv", path=person_path())
     if not uv:
         return None
     argv = [uv, "run", "--isolated", "--no-project", "--with", "pytest"]
@@ -143,6 +135,8 @@ def _uv_pytest(worktree: Path) -> Optional[List[str]]:
         # and the tests import it from the checkout itself.
         for spec in dependencies[:50]:
             argv += ["--with", spec]
+    for spec in own_env.declared_test_dependencies(worktree):
+        argv += ["--with", spec]
     return argv + ["python"]
 
 
@@ -160,10 +154,6 @@ def _project(worktree: Path) -> Tuple[bool, List[str]]:
         return True, []
     pyproject = worktree / "pyproject.toml"
     if not pyproject.is_file():
-        return False, []
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:  # pragma: no cover - Python 3.10
         return False, []
     try:
         data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
@@ -198,16 +188,11 @@ def _declared_markers(worktree: Path) -> List[str]:
     pyproject = worktree / "pyproject.toml"
     if pyproject.is_file():
         try:
-            import tomllib  # Python 3.11+
-        except ImportError:  # pragma: no cover - Python 3.10
-            tomllib = None  # type: ignore[assignment]
-        if tomllib is not None:
-            try:
-                data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-                options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
-                lines += [str(m) for m in options.get("markers", []) or []]
-            except (OSError, ValueError):
-                pass
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
+            lines += [str(m) for m in options.get("markers", []) or []]
+        except (OSError, ValueError):
+            pass
     for name, section in (
         ("pytest.ini", "pytest"),
         ("tox.ini", "pytest"),
@@ -263,8 +248,29 @@ def _in_virtualenv(program: str) -> bool:
     return any(part in (".venv", "venv") for part in Path(program).parts)
 
 
+def _own_python(worktree: Path, repo: Path, wait: bool) -> Optional[str]:
+    """The Python of the environment CodeNib keeps for the repository's tests.
+    Without ``wait`` it may still be in the making."""
+
+    installable, dependencies = _project(worktree)
+
+    def make() -> Optional[str]:
+        try:
+            return own_env.ensure(worktree, repo, installable, dependencies)
+        except Exception:  # noqa: BLE001 - the tests then say they did not run
+            log.exception("could not make a test environment for %s", repo)
+            return None
+
+    if wait or own_env.is_ready(worktree, repo):
+        return make()
+    if own_env.failed_lately(worktree, repo):
+        return None
+    threading.Thread(target=make, name="codenib-test-env", daemon=True).start()
+    return str(own_env.env_python(repo, worktree))
+
+
 def detect(
-    worktree: Path, repo: Path, run_dir: Path
+    worktree: Path, repo: Path, run_dir: Path, *, wait: bool = True
 ) -> Optional[Tuple[List[str], Dict[str, str], str]]:
     """The test command for this checkout, its extra environment and a label,
     or None when it has no tests CodeNib knows how to run."""
@@ -278,11 +284,13 @@ def detect(
     if (worktree / "go.mod").is_file():
         return ["go", "test", "./..."], {"GOFLAGS": "-count=1"}, "go test ./..."
     if _has_python_tests(worktree):
-        python = _python(repo)
+        python = _python(worktree, repo)
         program = [python]
         if not _in_virtualenv(python) and not _has_pytest(python):
-            # A new checkout often has no environment yet: uv can make one.
+            # A new checkout often has no environment yet: make one.
             program = _uv_pytest(worktree) or program
+            if program == [python]:
+                program = [_own_python(worktree, repo, wait) or python]
         return (
             [
                 *program,
@@ -308,7 +316,7 @@ def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
     so the agent runs the same one as it works; "" when there is none."""
 
     try:
-        found = detect(worktree, repo, run_dir)
+        found = detect(worktree, repo, run_dir, wait=False)
     except Exception:  # noqa: BLE001 - a hint is a bonus
         return ""
     if found is None:
@@ -320,8 +328,16 @@ def test_hint(worktree: Path, repo: Path, run_dir: Path) -> str:
         "\n\nThe repository's tests run in this worktree with the command below; "
         "CodeNib runs it when you finish and shows the result beside your change; "
         "if it fails, you get its output to fix. "
-        "Run it (or a narrower selection of it) to check your work:\n\n"
+        "To check your work, run only the tests that cover it, by adding their "
+        "files to the command; run everything only for a change that reaches "
+        "everywhere:\n\n"
         f"    {env + ' ' if env else ''}{line}\n"
+        + (
+            "\nIts environment is being made right now: if that Python is not "
+            "there yet, make your change first and run the tests after.\n"
+            if "test-envs" in argv[0] and not own_env.is_ready(worktree, repo)
+            else ""
+        )
     )
 
 
@@ -333,16 +349,12 @@ def _summary(label: str, output: str, code: int, program: str = "") -> str:
             if match:
                 return match.group(1)
         if "No module named pytest" in output:
-            where = f" ({program})" if program else ""
-            summary = f"pytest is not installed for this Python{where}"
             if not _in_virtualenv(program):
-                # The checkout has no environment of its own: say how to make one.
-                summary += (
-                    "; this checkout has no .venv. Make one with its test "
-                    "dependencies (e.g. `uv venv && uv pip install -e '.[dev]'`) "
-                    "and the next change's tests run there"
+                return (
+                    "not run: this repository has no Python environment, "
+                    "and one could not be made for it"
                 )
-            return summary
+            return f"not run: pytest is not installed in {Path(program).parents[1]}"
     if label == "cargo test":
         results = [line for line in lines if line.startswith("test result:")]
         if results:
@@ -503,20 +515,41 @@ def run_checks(
     *,
     base: str = "",
     timeout: float = TIMEOUT_SECONDS,
+    events: Sequence[Mapping[str, Any]] = (),
+    by: str = "the agent",
+    others: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """Run the checkout's tests in the worktree; ``{}`` when it has none.
 
     Given the change's ``base``, a Python checkout runs only the tests near
     what the change touched: a large suite would outlast the check, and a
-    change to one file rarely needs all of it."""
+    change to one file rarely needs all of it.
+
+    ``events`` are the steps of the agent (``by``) that made the change: tests
+    it ran last, and that passed, are not run again.
+
+    ``others`` are the files as commits the agent pulled in left them: other
+    people's work, so they choose no tests. A change that only pulled runs
+    none, and its agent is not sent to fix what those commits broke."""
 
     found = detect(worktree, repo, run_dir)
     if found is None:
         return {}
     argv, extra, label = found
     scope = ""
+    changed = changed_files(worktree, base) if base else None
+    if changed and others:
+        changed = [path for path in changed if path not in set(others)]
+        if not changed:
+            return {
+                "command": label,
+                "status": "none",
+                "summary": "only pulled commits, nothing of its own to test",
+                "output": "",
+                "seconds": 0.0,
+            }
+    near: Optional[List[str]] = None
     if label == "pytest" and base:
-        changed = changed_files(worktree, base)
         near = tests_near(worktree, changed) if changed is not None else None
         if near is not None:
             if not near:
@@ -527,13 +560,32 @@ def run_checks(
                     "output": "",
                     "seconds": 0.0,
                 }
-            every = len(_test_files(worktree))
-            if len(near) < every:
-                argv = [*argv, "--", *near]
-                scope = f" ({len(near)} of {every} test files, near the change)"
+    if changed is not None and events:
+        own = passing_run(
+            events,
+            label=label,
+            worktree=worktree,
+            changed=changed,
+            near=near,
+            tier=_quick_tier(worktree) if label == "pytest" else (),
+            source=extra.get("PYTHONPATH", ""),
+        )
+        if own is not None:
+            return {
+                "command": label,
+                "status": "passed",
+                "summary": f"{own['summary']} (run by {by})",
+                "output": own["output"][-OUTPUT_TAIL:],
+                "seconds": 0.0,
+            }
+    if near is not None:
+        every = len(_test_files(worktree))
+        if len(near) < every:
+            argv = [*argv, "--", *near]
+            scope = f" ({len(near)} of {every} test files, near the change)"
     run_dir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
-    env = {**os.environ, **extra}
+    env = {**own_environ(), **extra}
     try:
         done = subprocess.run(
             argv,
@@ -556,7 +608,7 @@ def run_checks(
             "seconds": 0.0,
         }
     except subprocess.TimeoutExpired as exc:
-        output = exc.output if isinstance(exc.output, str) else ""
+        output = plain(exc.output) if isinstance(exc.output, str) else ""
         return {
             "command": label,
             "status": "timeout",
@@ -564,7 +616,7 @@ def run_checks(
             "output": output[-OUTPUT_TAIL:],
             "seconds": round(time.monotonic() - started, 1),
         }
-    output = done.stdout or ""
+    output = plain(done.stdout or "")
     summary = _summary(label, output, done.returncode, argv[0])
     if scope and "could not set up" not in summary:
         summary += scope
@@ -573,7 +625,7 @@ def run_checks(
     elif (
         label == "pytest"
         and done.returncode in (2, 3, 4)
-        or ("not installed" in summary)
+        or summary.startswith("not run:")
     ):
         status = "error"  # interrupted, internal error, usage, or no pytest
     elif label == "pytest" and done.returncode == 5:

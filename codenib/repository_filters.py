@@ -278,30 +278,28 @@ def walk_repository_files(
     )
     root_path = Path(root).expanduser().resolve()
     excluded = tuple(Path(path).expanduser().resolve() for path in exclude_roots)
-    ignored = frozenset(git_ignored_paths(root_path))
+    # An excluded or ignored folder is never entered, so below the root only a
+    # path's own name and full path can leave it out, not its parents again.
+    left_out = frozenset(selected.exclude_subtrees) | frozenset(
+        git_ignored_paths(root_path)
+    )
+
+    def is_kept(current: Path, prefix: str, name: str) -> bool:
+        return (
+            name not in DEFAULT_IGNORED_DIRS
+            and not name.startswith(".codenib")
+            and prefix + name not in left_out
+            and not (excluded and _is_within(current / name, excluded))
+        )
+
     for current_root, dirs, files in os.walk(root_path):
         current = Path(current_root)
-        dirs[:] = sorted(
-            directory
-            for directory in dirs
-            if repository_path_is_visible(
-                (current / directory).relative_to(root_path),
-                selection=selected,
-            )
-            and not _is_within(current / directory, excluded)
-            and not path_is_within(
-                (current / directory).relative_to(root_path).as_posix(), ignored
-            )
-        )
+        relative = current.relative_to(root_path).as_posix()
+        prefix = "" if relative == "." else f"{relative}/"
+        dirs[:] = sorted(name for name in dirs if is_kept(current, prefix, name))
         for filename in sorted(files):
-            path = current / filename
-            relative = path.relative_to(root_path)
-            if (
-                repository_path_is_visible(relative, selection=selected)
-                and not _is_within(path, excluded)
-                and not path_is_within(relative.as_posix(), ignored)
-            ):
-                yield path
+            if is_kept(current, prefix, filename):
+                yield current / filename
 
 
 def count_repository_files(

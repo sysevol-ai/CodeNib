@@ -1,6 +1,7 @@
-// The agent panel: one conversation beside whatever the window shows. Views
-// say what is on screen (a file, its selected lines, a page), and that goes
-// along with the next message, so nobody has to say which file they mean.
+// The task beside a file or page: the conversation keeps its place next to the
+// sidebar while what is read comes and goes on its right. Views say what is on
+// screen (a file, its selected lines, a page), and that goes along with the
+// next message, so nobody has to say which file they mean.
 
 import { useSyncExternalStore } from "react";
 import type { Anchor } from "./model";
@@ -72,6 +73,11 @@ function set(next: Partial<State>) {
   heard.forEach((f) => f());
 }
 
+/** As it is now, for what is not drawn. */
+export function agentState(): State {
+  return state;
+}
+
 export function useAgent(): State {
   return useSyncExternalStore(
     (f) => {
@@ -122,6 +128,22 @@ export function talkTo(repo: string, task: string | null) {
   else delete talks[repo];
   keep(TALKS, talks);
   set({ talks });
+}
+
+/** The thread kept beside a project's files is let go of once *tasks*, the
+ *  project's list as it was at *asked*, no longer has it: it was deleted. One
+ *  started since then is only not listed yet; its id says when that was. */
+export function dropDeletedTalk(repo: string, tasks: { id: string }[], asked: number) {
+  const talk = state.talks[repo];
+  if (talk && startedAt(talk) < asked - 60_000 && !tasks.some((t) => t.id === talk)) talkTo(repo, null);
+}
+
+/** When a thread was started, in milliseconds: the first ten letters of its
+ *  ULID, in Crockford's base 32. */
+function startedAt(id: string): number {
+  let at = 0;
+  for (const letter of id.slice(0, 10).toUpperCase()) at = at * 32 + Math.max(0, "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(letter));
+  return at;
 }
 
 /** "FileEditor.tsx:12–30", as the panel names what goes along. */

@@ -1156,6 +1156,18 @@ class BM25CodeIndexer:
                 break
         return files
 
+    def matching_chunks(
+        self, query: str, *, limit: int, keep: Callable[[str], bool]
+    ) -> List[Document]:
+        """The chunks that share a word with *query*, best first, of the files
+        *keep* accepts."""
+
+        if self.retriever is None or limit <= 0:
+            return []
+        return self.retriever.matches(
+            self._apply_stemming(query), limit=limit, keep=keep
+        )
+
     def first_chunks(self) -> dict[str, tuple[int, int, str]]:
         """Every indexed file with the 0-based lines and name of its first chunk."""
         files: dict[str, tuple[int, int, str]] = {}

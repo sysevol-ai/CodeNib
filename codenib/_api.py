@@ -18,6 +18,6 @@ from __future__ import annotations
 #: 1: the file editor, outline and names (files/raw, files/write,
 #: files/outline, nav/names), file history (memory/file), uncommitted
 #: changes and doc updates.
-API_LEVEL = 1
+API_LEVEL = 2
 
 __all__ = ["API_LEVEL"]

@@ -38,7 +38,7 @@ class BuildPy(_build_py):
 workspace_owner = Extension(
     "codenib._workspace_owner_impl",
     sources=["native/workspace_owner.c"],
-    define_macros=[("Py_LIMITED_API", "0x030A0000")],
+    define_macros=[("Py_LIMITED_API", "0x030B0000")],
     py_limited_api=True,
     optional=True,
 )
@@ -47,5 +47,5 @@ workspace_owner = Extension(
 setup(
     cmdclass={"build_py": BuildPy},
     ext_modules=[workspace_owner],
-    options={"bdist_wheel": {"py_limited_api": "cp310"}},
+    options={"bdist_wheel": {"py_limited_api": "cp311"}},
 )

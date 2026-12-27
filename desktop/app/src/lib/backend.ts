@@ -33,13 +33,14 @@ export interface RepoView {
   path: string;
   name: string;
   /** The repository's identity (normalised origin, else first commit). */
+  /** The app's own: where the person talks to CodeNib itself. */
+  home?: boolean;
   id: string | null;
   /** "This Mac" or the host's alias, for the Wiki source. */
   host: string;
   alias: string | null;
   /** Other clones of the repository, here or on hosts. */
   clones: string[];
-  analysis: boolean;
   generate: boolean;
   /** The agent that writes the pages, if one does. */
   writer: WriterId | null;
@@ -253,10 +254,14 @@ export interface UsageStatus {
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
+  /** The place to talk to CodeNib itself, made on first use. */
+  openHome: () => invoke<RepoView>("open_home"),
+  /** Tell the app which repository is shown, to start it first next time. */
+  showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
-  add: (path: string, analysis: boolean, writer: WriterId | null) =>
-    invoke<RepoView>("add_repository", { path, analysis, writer }),
+  add: (path: string) =>
+    invoke<RepoView & { joined: string | null }>("add_repository", { path, writer: null }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),
@@ -285,6 +290,7 @@ export const backend = {
   openTerminal: (checkout: string) => invoke<void>("open_terminal", { checkout }),
   openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
+  openClone: (repo: string, clone: string) => invoke<RepoView>("open_clone", { repo, clone }),
   hosts: () => invoke<HostView[]>("hosts"),
   probeHost: (alias: string) => invoke<HostView>("probe_host", { alias }),
   hostFolders: (alias: string, typed: string) => invoke<HostFolders>("host_folders", { alias, typed }),

@@ -112,6 +112,8 @@ export function FindBar({ root }: { root: () => Element | null }) {
       window.dispatchEvent(new CustomEvent("codenib:editor-find", { detail: "find" }));
       return;
     }
+    // Folded steps are looked in too.
+    window.dispatchEvent(new Event("codenib:unfold"));
     setOpen(true);
     if (seed) setWords(seed);
     window.setTimeout(() => {

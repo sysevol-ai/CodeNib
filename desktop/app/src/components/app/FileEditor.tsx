@@ -24,7 +24,6 @@ import {
 import {
   crosshairCursor,
   Decoration,
-  type DecorationSet,
   drawSelection,
   dropCursor,
   EditorView,
@@ -34,23 +33,24 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
-  ViewPlugin,
-  type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
-import { Sparkles } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { Kbd } from "@/components/ui/kbd";
 import { askAgent, useAgent } from "@/lib/agent";
 import { message } from "@/lib/backend";
 import { draftKey, dropDraft, readDraft, saveDraft } from "@/lib/drafts";
+import { colourAhead } from "@/lib/colourAhead";
 import { nameColours } from "@/lib/nameColours";
 import { onOutline } from "@/lib/outline";
 import { refreshUncommitted } from "@/lib/uncommitted";
 import { repoPath, useStore } from "@/lib/store";
+import { useCodeView } from "@/lib/codeView";
+import { blameRoom, blameView, type LineNote } from "./blame";
 import { CodeNav, editorSurface, type Surface } from "./CodeNav";
+import { Origin, type Asking } from "./Origin";
 
 /** The line a third of the way down what is in sight: the one being read. */
 function lineSeen(v: EditorView): number {
@@ -298,78 +298,6 @@ const look = EditorView.theme({
   ".cm-tooltip": { backgroundColor: "var(--sheet)", border: "1px solid var(--line)", borderRadius: "6px" },
 });
 
-/** Who last changed a line, and the commit it was. */
-export interface LineNote {
-  text: string;
-  title?: string;
-}
-
-/** Who last changed the current line, faint at its end, as an editor shows
- *  inline blame. */
-class BlameNote extends WidgetType {
-  constructor(readonly note: LineNote) {
-    super();
-  }
-  eq(other: BlameNote) {
-    return other.note.text === this.note.text && other.note.title === this.note.title;
-  }
-  toDOM() {
-    const note = document.createElement("span");
-    note.className = "cm-blame";
-    note.textContent = this.note.text;
-    if (this.note.title) note.title = this.note.title;
-    return note;
-  }
-  ignoreEvent() {
-    return true;
-  }
-}
-
-/** The current line's blame. `since` holds the edits made since the file was
- *  read, so a line keeps its blame when lines above it change, and a line
- *  you changed says so. */
-function inlineBlame(
-  origin: Text,
-  start: ChangeSet,
-  blameOf: (line: number) => LineNote | null,
-) {
-  let since = start;
-  let back: ChangeSet | null = null;
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(v: EditorView) {
-        this.decorations = this.draw(v);
-      }
-      update(u: ViewUpdate) {
-        if (u.docChanged) {
-          since = since.compose(u.changes);
-          back = null;
-        }
-        if (u.docChanged || u.selectionSet) this.decorations = this.draw(u.view);
-      }
-      draw(v: EditorView): DecorationSet {
-        const sel = v.state.selection;
-        if (sel.ranges.length > 1 || !sel.main.empty) return Decoration.none;
-        const line = v.state.doc.lineAt(sel.main.head);
-        back ??= since.invert(origin);
-        // `back` maps this text to the file as read: its changed ranges are
-        // in this text. Text typed on the line, or removed from inside it,
-        // makes it yours; an insertion that only ends where it starts does not.
-        let changed = false;
-        back.iterChangedRanges((from, to) => {
-          if (from === to ? from > line.from && from <= line.to : from < line.to && to > line.from) changed = true;
-          else if (line.from === line.to && from <= line.from && to > line.from) changed = true;
-        });
-        const note = changed ? { text: "You, not saved" } : blameOf(origin.lineAt(back.mapPos(line.from)).number);
-        if (!note) return Decoration.none;
-        return Decoration.set([Decoration.widget({ widget: new BlameNote(note), side: 1 }).range(line.to)]);
-      }
-    },
-    { decorations: (p) => p.decorations },
-  );
-}
-
 /** Typewriter mode: the line being typed on stays in the middle of the
  *  editor. Clicks move the cursor without scrolling. */
 const typewriter = EditorState.transactionExtender.of((tr) =>
@@ -455,6 +383,8 @@ export interface EditorHandle {
   goTo: (line: number) => void;
   toggleComments: () => void;
   focus: () => void;
+  /** Opens the search of this file. */
+  find: () => void;
   text: () => string;
 }
 
@@ -477,6 +407,8 @@ export function FileEditor({
   onPick,
   onComments,
   blame,
+  onBlame,
+  onOrigin,
 }: {
   ref?: Ref<EditorHandle>;
   repo: string;
@@ -502,11 +434,16 @@ export function FileEditor({
   onComments?: (comments: LineComment[], want: "send" | "note") => Promise<void>;
   /** Who last changed a line of `disk` (1-based), once known. */
   blame?: (line: number) => LineNote | null;
+  /** A line of the blame column was clicked. */
+  onBlame?: (note: LineNote, line: number) => void;
+  /** The thread that wrote some lines, or without one the file's history. */
+  onOrigin?: (task: string | undefined, lines: string[]) => void;
 }) {
   const { data, call } = useStore();
   const key = draftKey(repo, file, at);
   const [stale, setStale] = useState(false);
   const [chosen, setChosen] = useState<{ left: number; top: number } | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const agentOpen = useAgent().open;
   const host = useRef<HTMLDivElement>(null);
   const [centred, setCentred] = useState(() => localStorage.getItem(TYPEWRITER) === "on");
@@ -514,7 +451,10 @@ export function FileEditor({
     centring: new Compartment(),
     comments: new Compartment(),
     note: new Compartment(),
+    numbers: new Compartment(),
+    wrap: new Compartment(),
   });
+  const shows = useCodeView();
   const [commenting, setCommenting] = useState(false);
   const [commentLines, setCommentLines] = useState<number[]>([]);
   const commentText = useRef(new Map<number, string>());
@@ -622,9 +562,36 @@ export function FileEditor({
     });
   };
 
+  /** Why the lines selected are there, or without any the cursor's. */
+  const askWhy = () => {
+    const v = view.current;
+    if (!v) return;
+    const { from, to } = v.state.selection.main;
+    const last = to > from && v.state.doc.lineAt(to).from === to ? to - 1 : to;
+    const first = v.state.doc.lineAt(from);
+    const top = v.coordsAtPos(first.from + (first.text.length - first.text.trimStart().length));
+    const foot = v.coordsAtPos(last);
+    const box = v.scrollDOM.getBoundingClientRect();
+    // What is known is known of the file as saved.
+    const saved = Text.of(base.current.split("\n"));
+    const back = editsBetween(base.current, v.state.doc.toString()).invertedDesc;
+    const start = saved.lineAt(back.mapPos(v.state.doc.lineAt(from).from, 1)).number;
+    const end = Math.max(start, saved.lineAt(back.mapPos(last, -1)).number);
+    setAsking({
+      start,
+      end,
+      lines: Array.from({ length: end - start + 1 }, (_, i) => saved.line(start + i).text),
+      box: {
+        left: Math.max(top?.left ?? 0, v.contentDOM.getBoundingClientRect().left),
+        top: Math.max(top?.top ?? box.top, box.top),
+        bottom: Math.min(foot?.bottom ?? box.bottom, box.bottom),
+      },
+    });
+  };
+
   // The latest handlers, for keys and listeners bound once with the editor.
-  const act = useRef({ save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor });
-  act.current = { save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor };
+  const act = useRef({ askWhy, save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame });
+  act.current = { askWhy, save, setMode, sendComments, choose, keepDraft, tellChanged, commenting, onCursor, onBlame };
 
   useImperativeHandle(ref, () => ({
     save: () => void act.current.save(),
@@ -635,13 +602,14 @@ export function FileEditor({
     },
     toggleComments: () => act.current.setMode(!act.current.commenting),
     focus: () => view.current?.focus(),
+    find: () => view.current && void openSearchPanel(view.current),
     text,
   }));
 
   // The editor, made once per file.
   useEffect(() => {
     if (!host.current) return;
-    const { centring, comments, note } = parts.current;
+    const { centring, comments, note, numbers, wrap } = parts.current;
     const draft = readOnly ? null : readDraft(key);
     const start = draft?.text ?? disk;
     if (draft && draft.base !== disk) setStale(true);
@@ -669,7 +637,8 @@ export function FileEditor({
         doc: start,
         selection: fits ? EditorSelection.single(fits.anchor, fits.head) : undefined,
         extensions: [
-          lineNumbers(),
+          numbers.of(shows.numbers ? lineNumbers() : []),
+          wrap.of(shows.wrap ? EditorView.lineWrapping : []),
           foldGutter({ openText: "⌄", closedText: "›" }),
           highlightActiveLineGutter(),
           highlightSpecialChars(),
@@ -686,6 +655,7 @@ export function FileEditor({
           language.of([]),
           syntaxHighlighting(colours),
           nameColours(file),
+          colourAhead,
           bracketMatching(),
           closeBrackets(),
           autocompletion({ activateOnTyping: false }),
@@ -699,6 +669,7 @@ export function FileEditor({
           field,
           note.of([]),
           keymap.of([
+            { key: "Meta-y", preventDefault: true, run: () => (act.current.askWhy(), true) },
             { key: "Mod-s", preventDefault: true, run: () => (void act.current.save(), true) },
             {
               key: "Escape",
@@ -807,8 +778,18 @@ export function FileEditor({
     if (!v) return;
     const origin = Text.of(base.current.split("\n"));
     const since = editsBetween(base.current, v.state.doc.toString());
-    v.dispatch({ effects: parts.current.note.reconfigure(blame ? inlineBlame(origin, since, blame) : []) });
-  }, [blame, saves, key, readOnly]);
+    v.dispatch({
+      effects: parts.current.note.reconfigure(blame ? blameView(origin, since, blame, shows, (n, l) => act.current.onBlame?.(n, l)) : blameRoom(shows)),
+    });
+  }, [blame, saves, key, readOnly, shows]);
+  useEffect(() => {
+    view.current?.dispatch({
+      effects: [
+        parts.current.numbers.reconfigure(shows.numbers ? lineNumbers() : []),
+        parts.current.wrap.reconfigure(shows.wrap ? EditorView.lineWrapping : []),
+      ],
+    });
+  }, [shows]);
 
   // View ▸ Typewriter Scrolling and ⌘K switch it.
   useEffect(() => {
@@ -940,19 +921,33 @@ export function FileEditor({
         </div>
       )}
       <div className="fe-body" ref={host}>
-        {chosen && !agentOpen && !commenting && (
-          <button
-            type="button"
-            className="fe-ask"
-            style={chosen}
-            aria-label="Ask about the selected lines"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => askAgent()}
-          >
-            <Sparkles /> <span>⌘L</span>
-          </button>
+        {chosen && !asking && !commenting && (
+          <div className="fe-ask" style={chosen} onMouseDown={(e) => e.preventDefault()}>
+            <button type="button" title="Why these lines are here: what they were written for, what uses them, which docs describe them" onClick={askWhy}>
+              Why <Kbd>⌘Y</Kbd>
+            </button>
+            {!agentOpen && (
+              <button type="button" aria-label="Ask about the selected lines" onClick={() => askAgent()}>
+                Ask <Kbd>⌘L</Kbd>
+              </button>
+            )}
+          </div>
         )}
       </div>
+      {asking && (
+        <Origin
+          repo={repo}
+          file={file}
+          at={at}
+          checkout={checkout}
+          asking={asking}
+          onOpen={(task, lines) => onOrigin?.(task, lines)}
+          onClose={(back) => {
+            setAsking(null);
+            if (back) view.current?.focus();
+          }}
+        />
+      )}
       {surface && (
         <CodeNav repo={repo} file={file} at={at} checkout={checkout} line={line} surface={surface} text={disk} />
       )}

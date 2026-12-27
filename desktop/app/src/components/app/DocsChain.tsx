@@ -147,7 +147,7 @@ export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) 
       {docs.length > 0 ? (
         <>
           <FileText />
-          <span>The repository&apos;s own {docs.length === 1 ? "doc" : "docs"} on this:</span>
+          <span>The project&apos;s own {docs.length === 1 ? "doc" : "docs"} on this:</span>
           {shown.map((d) => (
             <button
               key={d.id}
@@ -165,7 +165,7 @@ export function RelatedDocs({ repo, pageId }: { repo: string; pageId: string }) 
           )}
         </>
       ) : (
-        <span className="related-none">No doc in the repository covers this area yet.</span>
+        <span className="related-none">No doc in the project covers this area yet.</span>
       )}
     </p>
   );
@@ -180,7 +180,7 @@ function findPage(pages: { id: string; docs?: string[]; children?: unknown[] }[]
   return null;
 }
 
-/** Ask the agent to write this generated page into the repository's docs. */
+/** Ask the agent to write this generated page into the project's docs. */
 export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }) {
   const { data, call, go, taskAgent, refreshNotes } = useStore();
   const [busy, setBusy] = useState(false);
@@ -211,11 +211,11 @@ export function PromoteButton({ repo, pageId }: { repo: string; pageId: string }
       type="button"
       className="rail-link"
       disabled={busy}
-      title="Have your agent write this page into the repository's docs, for you to review"
+      title="Have your agent write this page into the project's docs, for you to review"
       onClick={() => void promote()}
     >
       <FilePlus2 />
-      Make it a repository doc
+      Make it a project doc
     </button>
   );
 }

@@ -7,7 +7,9 @@
 # `codenib wiki --preset graph` on a small repository, wait for its address,
 # fetch the Wiki, read the symbol graph that Map and Impact draw from, and
 # save a note through the printed session key. The app's binaries carry the
-# hardened runtime, so this also shows that runtime lets CodeNib work.
+# hardened runtime, so this also shows that runtime lets CodeNib work. HTTPS
+# goes to a proxy that is not there and HOME is empty, so it also shows that a
+# new Mac needs no download to open its first repository.
 set -euo pipefail
 
 APP="$(cd "${1:?usage: smoke-bundle.sh path/to/CodeNib.app}" && pwd)"
@@ -46,6 +48,11 @@ def remember(key, value):
     store.put(key, value)
     return store
 PY
+# A project may have files named like Python's own modules. The app starts
+# CodeNib in the project, so without -P these ran in their place.
+for name in random json; do
+  echo 'raise SystemExit("CodeNib ran the project'"'"'s own code")' > "$REPO/$name.py"
+done
 printf '# tiny\n\nA bundle smoke repository.\n' > "$REPO/README.md"
 git -C "$REPO" init --quiet
 git -C "$REPO" add .
@@ -63,7 +70,8 @@ done
   cd "$REPO"
   exec env -i HOME="$WORK/home" PATH="$APP/Contents/Resources/python/bin:/usr/bin:/bin" \
     PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 \
-    "$PY" -m codenib wiki "$REPO" --preset graph --no-open --port "$PORT" --api-port "$API"
+    HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
+    "$PY" -P -m codenib wiki "$REPO" --preset graph --no-open --port "$PORT" --api-port "$API"
 ) > "$LOG" 2>&1 &
 PID=$!
 

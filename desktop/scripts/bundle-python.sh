@@ -42,6 +42,27 @@ PY="$TARGET/bin/python3.12"
 "$PY" -m pip install --quiet --no-cache-dir --upgrade pip
 "$PY" -m pip install --quiet --no-cache-dir "$REPO[graph]"
 
+# The tree-sitter grammars CodeNib reads code with. The language pack would
+# otherwise download each from GitHub the first time it is used, so the app
+# opened no repository offline or behind a company proxy; and a grammar signed
+# by someone else is one a Developer ID build's hardened runtime refuses to
+# load. In here, they are signed below with everything else. -P keeps the
+# checkout in the current folder from standing in for the installed CodeNib.
+"$PY" -P -m codenib.grammars
+
+# What reads a project's TypeScript exactly. It runs with the person's own
+# Node.js; without one, TypeScript is looked up by name.
+SCIP_TYPESCRIPT="$("$PY" -P -c 'from codenib.toolchains import SCIP_TYPESCRIPT_VERSION as v; print(v)')"
+npm install --silent --no-audit --no-fund --ignore-scripts --prefix "$TARGET/node-tools" \
+  "@sourcegraph/scip-typescript@$SCIP_TYPESCRIPT"
+rm -rf "$TARGET/node-tools/node_modules/.bin"
+mkdir -p "$TARGET/node-tools/bin"
+cat >"$TARGET/node-tools/bin/scip-typescript" <<'SH'
+#!/bin/sh
+exec node "$(dirname "$0")/../node_modules/@sourcegraph/scip-typescript/dist/src/main.js" "$@"
+SH
+chmod +x "$TARGET/node-tools/bin/scip-typescript"
+
 # The same CodeNib as a source package, which the app sends to an SSH host
 # to install or update CodeNib there: PyPI can be behind this build, and a
 # host older than the window lacks endpoints it calls. It carries the built

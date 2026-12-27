@@ -1,0 +1,493 @@
+/* A crew: a line for each agent on a shared clock, over the steps of the one
+   picked. The rows are the app's own, as quiet as the sidebar's: blue is work
+   going on now, red what went wrong, and nothing else has a colour. */
+
+.cw {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  container: crew / inline-size;
+}
+
+.cw-tabs {
+  flex: none;
+}
+
+.cw-head {
+  min-height: 44px;
+}
+
+.cw-head .tp-sub {
+  flex: 1;
+}
+
+.cw-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cw-figures {
+  flex: none;
+  display: inline-flex;
+  gap: 16px;
+  margin-right: 8px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+/* ---------- tracks ---------- */
+
+.cw-tracks {
+  position: relative;
+  --cw-name: 400px;
+  max-height: 52vh;
+  overflow: hidden auto;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.cw-row {
+  width: 100%;
+  height: 32px;
+  display: grid;
+  grid-template-columns: var(--cw-name) minmax(0, 1fr);
+  align-items: center;
+  text-align: left;
+  font-size: 13px;
+}
+
+.cw-axis {
+  height: 26px;
+  color: var(--muted-ink);
+}
+
+.cw-row-box {
+  position: relative;
+}
+
+button.cw-row:hover {
+  background: var(--hover);
+}
+
+button.cw-row[aria-pressed="true"] {
+  background: var(--plate);
+}
+
+.cw-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 24px 0 16px;
+}
+
+.cw-name > :is(svg, .status-mark, .cw-idle) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--ink-2);
+}
+
+.cw-idle {
+  display: grid;
+  place-items: center;
+}
+
+.cw-idle::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--muted-ink);
+  border-radius: 50%;
+}
+
+.cw-num {
+  flex: none;
+  min-width: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+.cw-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-part:is([data-state="waiting"], [data-state="blocked"], [data-state="stopped"]) .cw-title {
+  color: var(--ink-2);
+}
+
+.cw-says {
+  flex: 1 100 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+/* What a part waits for is short, and the reason it stands still. */
+.cw-part[data-state="waiting"] .cw-says {
+  flex: 1 0 auto;
+}
+
+.cw-part[data-state="failed"] .cw-says,
+.cw-main[data-state="failed"] .cw-says {
+  color: var(--danger);
+}
+
+.cw-part[data-state="fixing"] .cw-says {
+  color: var(--warn);
+}
+
+.cw-count {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.cw-count .is-add {
+  color: var(--add-fg);
+}
+
+.cw-count .is-del {
+  color: var(--del-fg);
+}
+
+.cw-row-box.is-left .cw-row {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.cw-leave {
+  position: absolute;
+  top: 5px;
+  right: 10px;
+  padding: 4px;
+  border-radius: 6px;
+  color: var(--muted-ink);
+}
+
+.cw-leave:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+.cw-leave svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The clock: room at its end for how long the last one took. */
+.cw-lane {
+  position: relative;
+  height: 100%;
+  margin-right: 60px;
+}
+
+.cw-lane > * {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.cw-time,
+.cw-took {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
+}
+
+.cw-took {
+  margin-left: 12px;
+}
+
+.cw-bar {
+  box-sizing: border-box;
+  height: 18px;
+  min-width: 4px;
+  padding: 0 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  background: var(--line-strong);
+}
+
+.cw-bar:empty {
+  padding: 0;
+}
+
+/* When it edited: notches along the foot of its bar. */
+.cw-edit {
+  width: 2px;
+  height: 4px;
+  margin: 7px 0 0 -2px;
+  background: var(--ink-2);
+}
+
+.cw-part:is([data-state="running"], [data-state="joining"], [data-state="fixing"]) .cw-bar {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--nib) 38%, var(--desk));
+}
+
+.cw-now {
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  background: var(--nib);
+}
+
+.cw-part[data-state="failed"] .cw-bar {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--danger) 38%, var(--desk));
+}
+
+/* The minutes down the chart, and what held a part until it could start. */
+.cw-chart {
+  position: absolute;
+  top: 30px;
+  bottom: 0;
+  left: var(--cw-name);
+  right: 60px;
+  pointer-events: none;
+}
+
+.cw-chart > * {
+  position: absolute;
+}
+
+.cw-grid {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-soft);
+}
+
+.cw-held {
+  z-index: 1;
+  border: solid var(--faint);
+  border-width: 1px 1px 0 0;
+  border-top-right-radius: 4px;
+}
+
+.cw-held.is-up {
+  border-width: 0 1px 1px 0;
+  border-radius: 0 0 4px;
+}
+
+.cw-held::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  bottom: 0;
+  border: 3.5px solid transparent;
+  border-top: 5px solid var(--faint);
+  border-bottom: 0;
+}
+
+.cw-held.is-up::after {
+  top: 0;
+  bottom: auto;
+  border: 3.5px solid transparent;
+  border-bottom: 5px solid var(--faint);
+  border-top: 0;
+}
+
+.cw-held.is-left {
+  opacity: 0.3;
+}
+
+.cw-met {
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+/* The one change, and when each part joined it. */
+.cw-main {
+  margin-top: 4px;
+  box-shadow: 0 -1px var(--line-soft);
+}
+
+.cw-trunk {
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.cw-joined {
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  rotate: 45deg;
+  border-radius: 1px;
+  background: var(--ink-2);
+}
+
+/* ---------- the picked one: its steps, and the code it is about ---------- */
+
+.cw-low {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side-w, 300px);
+}
+
+.cw-steps {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 16px 12px;
+}
+
+.cw-steps > * {
+  width: 100%;
+  max-width: 860px;
+}
+
+.cw-log {
+  flex: 1;
+  min-height: 0;
+  padding-top: 12px;
+  overflow: auto;
+  /* A line scrolled half out fades instead of being cut. */
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
+}
+
+.cw-ahead {
+  margin: 12px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.cw-open {
+  align-self: flex-start;
+  width: auto;
+}
+
+.cw-facts {
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  border-left: 1px solid var(--line-soft);
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-2);
+}
+
+.cw-facts h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--muted-ink);
+}
+
+.cw-facts p {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cw-facts ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.cw-code {
+  font-size: 13px;
+}
+
+.cw-code li {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.cw-code b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cw-code em {
+  font-style: normal;
+  color: var(--ok);
+}
+
+.cw-use {
+  color: var(--muted-ink);
+}
+
+.cw-links li {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.cw-links li[data-kind="alert"] {
+  color: var(--warn);
+}
+
+.cw-links b {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cw-links code {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+/* How a new task is worked on: by one agent, or by several. */
+.crew-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.crew-pick svg {
+  width: 14px;
+  height: 14px;
+}
+
+.crew-pick:hover {
+  color: var(--ink);
+  background: var(--line-soft);
+}
+
+.crew-pick[aria-pressed="true"] {
+  color: var(--nib);
+  background: var(--nib-soft);
+}
+
+@container crew (max-width: 820px) {
+  .cw-tracks {
+    --cw-name: 300px;
+  }
+
+  .cw-low {
+    grid-template-columns: minmax(0, 1fr) 224px;
+  }
+}

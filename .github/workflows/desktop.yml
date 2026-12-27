@@ -125,6 +125,10 @@ jobs:
       # packages' code, and Tauri would try to notarize even with empty values.
       - name: Build the app and disk image
         working-directory: desktop
+        env:
+          # The OAuth app behind "Sign in with GitHub". Its ID is public;
+          # without one the app offers a token instead.
+          CODENIB_GITHUB_CLIENT_ID: ${{ vars.CODENIB_GITHUB_CLIENT_ID }}
         run: |
           npm ci
           npm --prefix app ci
@@ -155,6 +159,18 @@ jobs:
 
       - name: Run the app's own CodeNib on a repository
         run: desktop/scripts/smoke-bundle.sh desktop/src-tauri/target/release/bundle/macos/CodeNib.app
+
+      # Twice: a first install, then an update over it.
+      - name: Install the app from its disk image
+        run: |
+          export CODENIB_APP_DIR="$RUNNER_TEMP/Applications"
+          for _ in install update; do
+            desktop/scripts/install.sh desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          done
+          codesign --verify --deep --strict "$CODENIB_APP_DIR/CodeNib.app"
+
+      - name: Check the styles against the design rules
+        run: python3 desktop/app/tools/design-check.py
 
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
@@ -239,6 +255,14 @@ jobs:
           spctl --assess --type open --context context:primary-signature \
             --verbose=2 "$DMG"
 
+      # The app replaces itself only with one that passes this check.
+      - name: Check how an update tells a real app from another
+        if: env.DEVELOPER_ID == 'true'
+        run: |
+          export CODENIB_SIGNED_APP="$PWD/desktop/src-tauri/target/release/bundle/macos/CodeNib.app"
+          cargo test --locked --lib --manifest-path desktop/src-tauri/Cargo.toml \
+            takes_only_an_app -- --ignored
+
       - name: Upload the disk image
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
@@ -281,12 +305,15 @@ jobs:
           mv dist/*.dmg "$DMG"
           (cd dist && sha256sum "$(basename "$DMG")" > SHA256SUMS)
           FLAGS=(--latest=false)
+          if [[ "$VERSION" == *-beta.* ]]; then
+            FLAGS+=(--prerelease)
+          fi
           if [[ "$NOTARIZED" == "true" ]]; then
             NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. Open the disk image and drag CodeNib to Applications."
           else
             # Without the Apple secrets the build is signed ad hoc: say so,
             # and keep it a pre-release.
-            FLAGS+=(--prerelease)
+            [[ "$VERSION" == *-beta.* ]] || FLAGS+=(--prerelease)
             NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. This build is not notarized: open it once, then choose Open Anyway in System Settings, then Privacy & Security."
           fi
           gh release create "$GITHUB_REF_NAME" "$DMG" dist/SHA256SUMS \

@@ -536,6 +536,7 @@ class RepoBundle:
         self._card_summary_lock = Lock()
         self._code_graph_lock = Lock()
         self._card_summary_cache: Optional[str] = None
+        self._description_cache: Optional[str] = None
         self._views_loaded = self.view_loader is None
         self._runtime_loaded = self.runner is not None
 
@@ -608,6 +609,7 @@ class RepoBundle:
         display_name = self.entry.repo
         if self.entry.commit_short:
             display_name += f" @ {self.entry.commit_short}"
+        self._read_card_texts()
         description = self._description()
         try:
             # Prime the source-derived fallback during the startup metadata
@@ -630,6 +632,40 @@ class RepoBundle:
             capabilities=capabilities,
             graph_coverage=self.graph_coverage(),
         )
+
+    def _read_card_texts(self) -> None:
+        """Read the description and the fallback summary in one batch.
+
+        Every read outside a batch checks the whole tree before and after it,
+        so a README and two package manifests used to walk the repository six
+        times while the service started. A batch checks it once on each side.
+        Nothing is kept unless the closing check passes; on any failure the
+        separate reads below run as before and report it.
+        """
+
+        session = self.source_read_session
+        if session is None or self.source_reader is None:
+            return
+        with self._card_summary_lock:
+            if self._card_summary_cache is not None:
+                return
+            summary: Optional[str] = None
+            try:
+                with session():
+                    description = self._description_cache
+                    if description is None:
+                        description = read_bound_repository_summary(self.source_reader)
+                    try:
+                        summary = resolve_card_summary(self, None, description)
+                    except Exception as exc:  # noqa: BLE001 - see card_summary
+                        # Raised out of the batch, a parsing fault would count
+                        # as an interrupted read and retire the source.
+                        logger.debug("No card summary: %s", exc)
+            except Exception as exc:  # noqa: BLE001 - reported by the next read
+                logger.debug("Could not read the card texts together: %s", exc)
+                return
+            self._description_cache = description
+            self._card_summary_cache = summary
 
     def card_summary(self, overview_lead: Optional[str], description: str) -> str:
         """Reuse source-derived card text for this exact bundle generation.

@@ -29,8 +29,8 @@ README_CITATION_MARKERS = (
 MCP_OWNERSHIP_MARKER = "mcp-name: ai.codenib/codenib"
 WORKSPACE_OWNER_EXTENSION = "codenib/_workspace_owner_impl.abi3.so"
 PRODUCTION_WHEEL_TAGS = (
-    "cp310-abi3-manylinux_2_28_x86_64",
-    "cp310-abi3-manylinux_2_28_aarch64",
+    "cp311-abi3-manylinux_2_28_x86_64",
+    "cp311-abi3-manylinux_2_28_aarch64",
 )
 _MACHINE_ARCHITECTURES = {
     "amd64": "x86_64",
@@ -89,10 +89,7 @@ def validate_readme_mcp_ownership(readme: str) -> None:
 
 
 def project_identity(project_file: Path) -> tuple[str, str]:
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-        import tomli as tomllib
+    import tomllib
 
     with project_file.open("rb") as handle:
         project = tomllib.load(handle)["project"]
@@ -197,7 +194,7 @@ def select_compatible_wheel(
         raise ReleaseValidationError(
             f"no production wheel supports machine {current_machine!r}"
         )
-    suffix = f"-cp310-abi3-manylinux_2_28_{architecture}.whl"
+    suffix = f"-cp311-abi3-manylinux_2_28_{architecture}.whl"
     return _single(
         sorted(path for path in dist_dir.glob("*.whl") if path.name.endswith(suffix)),
         f"compatible {architecture} wheel",
@@ -359,7 +356,7 @@ def validate_release(
         if unexpected:
             details.append("unexpected " + ", ".join(unexpected))
         raise ReleaseValidationError(
-            "production wheels must be exactly the cp310-abi3 manylinux_2_28 "
+            "production wheels must be exactly the cp311-abi3 manylinux_2_28 "
             "x86_64 and aarch64 artifacts: " + "; ".join(details)
         )
     if sdist.name != sdist_name:

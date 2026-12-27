@@ -17,7 +17,7 @@ dsh plugin --profile web add "git+https://github.com/sysevol-ai/CodeNib.git#main
 
 `web` is the profile the bundle joins; name the profile you start `dsh` with.
 Replace `main` with a commit to pin what runs. CodeNib itself is a Python
-package (3.10 or later). Install it once, or let the bundle run it through
+package (3.11 or later). Install it once, or let the bundle run it through
 `uvx` if you have uv:
 
 ```bash

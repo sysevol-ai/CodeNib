@@ -15,8 +15,12 @@ writes to the checkout.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
-from typing import Dict, List, Optional
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from ..annotations.hunks import parse_patch
 
@@ -33,7 +37,13 @@ class UncommittedError(RuntimeError):
     """The checkout cannot be read with git; the message says why."""
 
 
-def _git(repo_dir: str, *args: str, ok=(0,)) -> str:
+def _git(
+    repo_dir: str,
+    *args: str,
+    ok=(0,),
+    input: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> str:
     try:
         done = subprocess.run(
             ["git", "-C", repo_dir, *args],
@@ -41,7 +51,13 @@ def _git(repo_dir: str, *args: str, ok=(0,)) -> str:
             text=True,
             errors="replace",
             timeout=20,
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"},
+            input=input,
+            env={
+                **os.environ,
+                "GIT_OPTIONAL_LOCKS": "0",
+                "LC_ALL": "C",
+                **(env or {}),
+            },
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise UncommittedError(f"Could not run git: {exc}") from exc
@@ -218,18 +234,122 @@ def _name_status(repo_dir: str, base: str) -> List[Dict[str, str]]:
     return files
 
 
+def _base(repo_dir: str, against: str) -> str:
+    """The commit the edits are compared with; "" when there is none."""
+
+    if not _has_head(repo_dir):
+        return ""
+    if against != "branch":
+        return "HEAD"
+    target = default_branch(repo_dir)
+    return _git(repo_dir, "merge-base", "HEAD", target).strip() if target else ""
+
+
 def changed_patch(repo_dir: str, against: str = "head") -> str:
     """The diff of the uncommitted edits, or with ``against="branch"`` of
     everything since the branch left the default branch; "" when there is
     nothing to compare with. New files are not in it: no doc links to them."""
 
-    if not _has_head(repo_dir):
-        return ""
-    if against != "branch":
-        return _diff(repo_dir, "HEAD")[:MAX_PATCH_BYTES]
-    target = default_branch(repo_dir)
-    base = _git(repo_dir, "merge-base", "HEAD", target).strip() if target else ""
+    base = _base(repo_dir, against)
     return _diff(repo_dir, base)[:MAX_PATCH_BYTES] if base else ""
+
+
+#: Files read about the programs a repository has, changed or not.
+_PROGRAM_FILES = ("pyproject.toml", "setup.py", "setup.cfg", "__main__.py")
+
+
+class BeforeEdits:
+    """The checkout as it was before the edits, in ``folder``.
+
+    Writing out a whole repository takes longer than everything else done with
+    it, so ``folder`` starts with the files the edits touch and those that
+    name its programs; ``complete`` adds the rest. Nothing is written to the
+    checkout or its git folder."""
+
+    def __init__(self, repo_dir: str, base: str, temp: str) -> None:
+        self.folder = Path(temp) / "tree"
+        self.folder.mkdir()
+        self._repo_dir, self._base = repo_dir, base
+        self._env = {"GIT_INDEX_FILE": os.path.join(temp, "index")}
+        self._listed = _git(repo_dir, "ls-tree", "-r", "-z", "--full-tree", base)
+        self._files = [
+            path
+            for meta, _, path in (e.partition("\t") for e in self._listed.split("\0"))
+            if path and not meta.startswith("160000")  # a submodule is no file
+        ]
+        changed = _git(repo_dir, "diff", "--name-only", "--no-renames", "-z", base)
+        touched = set(changed.split("\0"))
+        _git(repo_dir, "read-tree", base, env=self._env)
+        self._written = {
+            path
+            for path in self._files
+            if path in touched or path.rsplit("/", 1)[-1] in _PROGRAM_FILES
+        }
+        self._write(sorted(self._written))
+
+    def _write(self, paths: List[str]) -> None:
+        if paths:
+            _git(
+                self._repo_dir,
+                "checkout-index",
+                "-z",
+                "--stdin",
+                f"--prefix={self.folder}{os.sep}",
+                env=self._env,
+                input="".join(f"{path}\0" for path in paths),
+            )
+
+    def complete(self) -> None:
+        """Add the other files, and let git there list them all."""
+
+        rest: List[str] = []
+        made = set()
+        for path in self._files:
+            if path in self._written:
+                continue
+            # Unchanged, so the checkout's copy is it, and copying that is
+            # several times quicker than having git write it.
+            source = os.path.join(self._repo_dir, path)
+            target = self.folder / path
+            if target.parent not in made:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                made.add(target.parent)
+            try:
+                if not os.path.islink(source):
+                    shutil.copyfile(source, target)
+                    continue
+            except OSError:
+                pass  # not in the checkout: git writes it
+            rest.append(path)
+        self._write(rest)
+        self._written.update(self._files)
+        _git(str(self.folder), "init", "-q")
+        _git(
+            str(self.folder),
+            "update-index",
+            "-z",
+            "--index-info",
+            input=self._listed,
+        )
+
+
+@contextmanager
+def before_edits(
+    repo_dir: str, against: str = "head"
+) -> Iterator[Tuple[Optional[BeforeEdits], List[Dict[str, object]]]]:
+    """``(before, hunks)``: the files as they were before the edits, which
+    last as long as the block, and the edits' hunks. ``before`` is None when
+    nothing changed."""
+
+    base = _base(repo_dir, against)
+    state = status(repo_dir) if base else {"files": []}
+    patch = _diff(repo_dir, base) if base else ""
+    if not patch and not state["files"]:
+        yield None, []
+        return
+    with tempfile.TemporaryDirectory(prefix="codenib-before-") as temp:
+        hunks = _with_hunks(repo_dir, state, patch)["hunks"]
+        yield BeforeEdits(repo_dir, base, temp), hunks  # type: ignore[misc]
 
 
 def branch_changes(repo_dir: str) -> Dict[str, object]:

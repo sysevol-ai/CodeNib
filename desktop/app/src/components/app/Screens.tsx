@@ -1,29 +1,21 @@
-import { LoaderCircle, Plus, RotateCw } from "lucide-react";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import type { RepoView } from "@/lib/backend";
 import { useStore } from "@/lib/store";
 import { NibMark } from "./NibMark";
+import { OpenProject } from "./OpenProject";
 
-/** No repository yet: one thing to do. */
+/** Nothing open yet: the line that opens a project is the page. */
 export function Welcome() {
-  const { openAdd, repos, github } = useStore();
+  const { adding } = useStore();
   return (
     <div className="welcome">
-      <NibMark size={28} />
-      <h1>{repos.length ? "Open a repository" : "Add a repository"}</h1>
-      <p className="lead">
-        Read its docs and code, ask about them and change them with your own Claude Code or Codex. Notes and tasks stay in the
-        repository, on this Mac.
-      </p>
-      <div className="welcome-actions">
-        <Button onClick={() => openAdd()}>
-          <Plus />
-          Add a repository…
-          <Kbd>⌘O</Kbd>
-        </Button>
-      </div>
-      {github?.signed_in && <p className="add-sub">Signed in to GitHub as {github.login}.</p>}
+      <h1>
+        <NibMark size={22} />
+        Open a project
+      </h1>
+      {/* While the same line is open over this page, it stands there alone. */}
+      {!adding && <OpenProject />}
     </div>
   );
 }
@@ -36,13 +28,16 @@ export function Opening({ repo }: { repo: RepoView }) {
     return (
       <div className="opening">
         <h1>{repo.name} did not open</h1>
-        <p className="lead">{repo.error || "CodeNib stopped before the repository was ready."}</p>
+        <p className="lead">{repo.error || "CodeNib stopped before the project was ready."}</p>
         {shown.length > 0 && (
-          <ol className="opening-lines">
-            {shown.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ol>
+          <details className="opening-log">
+            <summary>What it said last</summary>
+            <ol className="opening-lines">
+              {shown.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </details>
         )}
         <Button onClick={() => void restart(repo.path)}>
           <RotateCw />
@@ -53,17 +48,9 @@ export function Opening({ repo }: { repo: RepoView }) {
   }
   return (
     <div className="opening late-in" aria-live="polite">
-      <h1>
+      <p className="opening-quiet">
         <LoaderCircle className="status-spin" /> Opening {repo.name}
-      </h1>
-      <p className="lead">
-        {repo.analysis
-          ? "Reading the docs, then building the index and symbol graph. The first time takes a few minutes; later opens take seconds."
-          : "Reading the docs and building the index."}
       </p>
-      <ol className="opening-lines">
-        {shown.length ? shown.map((line, i) => <li key={i}>{line}</li>) : <li>Starting CodeNib…</li>}
-      </ol>
     </div>
   );
 }

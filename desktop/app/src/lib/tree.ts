@@ -28,6 +28,17 @@ export function buildTree(files: { path: string; cited_by: unknown[] }[]): Folde
   return root;
 }
 
+/** A folder that holds only one folder is shown with it, as one row. */
+export function lone(folder: Folder): { name: string; folder: Folder } {
+  let name = folder.name;
+  let at = folder;
+  while (!at.files.length && at.folders.size === 1) {
+    at = at.folders.values().next().value!;
+    name += `/${at.name}`;
+  }
+  return { name, folder: at };
+}
+
 /** The folders that hold a path, outermost first. */
 export function parentsOf(file?: string): string[] {
   if (!file) return [];

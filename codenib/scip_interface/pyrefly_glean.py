@@ -48,6 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from .._module_command import module_command
+
 _DEFINITION = 1
 _READ = 8
 _SIMPLE_NAME = re.compile(r"[A-Za-z0-9_$+\-]+")
@@ -341,7 +343,7 @@ def _map_glean_files(
             out = os.path.join(scratch, f"{number}.pickle")
             try:
                 process = subprocess.Popen(
-                    [sys.executable, "-m", "codenib.scip_interface._glean_worker", out],
+                    module_command("codenib.scip_interface._glean_worker", out),
                     stdin=subprocess.PIPE,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,

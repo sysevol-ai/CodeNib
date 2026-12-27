@@ -178,7 +178,7 @@ def test_a_task_s_effort_reaches_the_agent(fake_codex: Path, tmp_path: Path):
     assert agent_for("claude-code", effort="xhigh").effort == "xhigh"
     assert agent_for("claude-code").effort is None
     with pytest.raises(ValueError, match="takes no effort"):
-        agent_for("codex", effort="max")
+        agent_for("codex", effort="huge")
     claude = ClaudeCode(effort="high")._argv(system="", schema=None, edit=False)
     assert claude[claude.index("--effort") + 1] == "high"
     assert "--effort" not in ClaudeCode()._argv(system="", schema=None, edit=False)

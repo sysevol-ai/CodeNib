@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import gc
 import hashlib
 import os
 import re
@@ -26,9 +27,10 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from ..annotations.places import Place, PlaceError
 from ..annotations.places import files as place_paths
@@ -754,6 +756,10 @@ class Base:
     entry: Any
     #: Whether a path is one the Wiki indexes.
     allows: Callable[[str], bool]
+    #: The graph the Wiki serves, only ever read here.
+    graph: Any = None
+    #: Its symbol table as it stood then (see ``_mark``).
+    table: Any = None
 
 
 @dataclass
@@ -824,7 +830,9 @@ def base_of(bundle: Any, repo_dir: str) -> Optional[Base]:
         folder=folder,
         entry=entry,
         allows=allows if callable(allows) else lambda path: True,
+        graph=graph,
     )
+    base.table = _mark(_symbol_table(base))
     try:
         bundle._code_nav_base = base
     except AttributeError:
@@ -890,6 +898,16 @@ def _symbol_table(base: Base) -> Path:
     return alone if alone.is_file() else beside
 
 
+def _mark(path: Path) -> Optional[Tuple[int, int, int]]:
+    """Which file this is, to tell when an index put another in its place."""
+
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+
 def _can_check(base: Base) -> bool:
     from ..scip_interface.pyrefly_provider import (
         PYREFLY_PROVIDER,
@@ -905,7 +923,6 @@ def _can_check(base: Base) -> bool:
 def _check(base: Base, place: Place, changed: Dict[str, Optional[str]]) -> Snapshot:
     """The graph's builder on a place's differing files alone."""
 
-    from ..compiler.graph_artifact import load_authenticated_graph_generation
     from ..graph.incremental.builder_patch import (
         BuilderPatchUnavailable,
         rebuild_changed_files,
@@ -927,14 +944,12 @@ def _check(base: Base, place: Place, changed: Dict[str, Optional[str]]) -> Snaps
         if len(changed) <= MAX_PATCHED_FILES:
             table = Path(scratch) / SYMBOL_TABLE_NAME
             try:
-                # Through the manifest's receipts: an index being replaced
-                # right now is refused, and tried again at the next look.
-                graph = load_authenticated_graph_generation(
-                    base.folder,
-                    config.get("graph_artifact"),
-                    lsp_occurrence_receipt=config.get("lsp_occurrence_artifact"),
-                )
+                graph = base.graph.copy()
                 table.write_bytes(_symbol_table(base).read_bytes())
+                # The table goes with the graph: one an index has just
+                # replaced is refused, and tried again at the next look.
+                if _mark(_symbol_table(base)) != base.table:
+                    raise RuntimeError("the index is being replaced")
                 rebuild_changed_files(
                     graph,
                     place.folder,
@@ -984,11 +999,30 @@ def _check(base: Base, place: Place, changed: Dict[str, Optional[str]]) -> Snaps
     return Snapshot(index, digests, text_of)
 
 
+@contextmanager
+def _no_collector() -> Iterator[None]:
+    """Pause the cyclic garbage collector.
+
+    A check makes a record of every name in the repository, all of them kept;
+    looking through them for cycles, again and again, took a third of its time.
+    """
+
+    if not gc.isenabled():
+        yield
+        return
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
+
+
 def _work(overlay: _Overlay, base: Base, place: Place, changed: dict) -> None:
     try:
         with _one_at_a_time:
             started = time.monotonic()
-            overlay.snapshot = _check(base, place, changed)
+            with _no_collector():
+                overlay.snapshot = _check(base, place, changed)
             overlay.changed, overlay.failed = changed, {}
         logger.info(
             "code navigation: checked %d file(s) of %s in %.1f s",

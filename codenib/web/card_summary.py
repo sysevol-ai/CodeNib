@@ -65,13 +65,8 @@ def manifest_summary(name: str, text: str) -> str:
             return ""
         value = str(data.get("description") or "") if isinstance(data, dict) else ""
     elif name in {"Cargo.toml", "pyproject.toml"}:
-        try:
-            import tomllib
-        except ImportError:  # pragma: no cover - Python 3.10
-            try:
-                import tomli as tomllib  # type: ignore[no-redef]
-            except ImportError:
-                return ""
+        import tomllib
+
         try:
             data = tomllib.loads(text)
         except Exception:  # noqa: BLE001 - a malformed manifest has no summary

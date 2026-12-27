@@ -1,6 +1,6 @@
 # AGENTS.md
 
-CodeNib is a Python 3.10+ code analysis agent with tree-sitter chunking,
+CodeNib is a Python 3.11+ code analysis agent with tree-sitter chunking,
 semantic graph construction, hybrid retrieval, and MCP-facing search tools.
 Use this file as the repo-level contract for Codex and other code agents.
 
@@ -470,6 +470,7 @@ before editing the listed area:
 | `codenib/graph/` | `codenib/graph/CLAUDE.md` |
 | `codenib/dataset/` | `codenib/dataset/CLAUDE.md` |
 | `test/` | `test/CLAUDE.md` |
+| `desktop/` | `desktop/CLAUDE.md` and `desktop/DESIGN.md` |
 
 The project-wide Claude notes in `.claude/CLAUDE.md` are useful background, but
 do not rely on Codex discovering them automatically.

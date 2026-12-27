@@ -7,14 +7,20 @@
 """
 SCIP indexer for Rust projects using rust-analyzer.
 """
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import List, Optional, Union
 
 from ..log_utils import get_logger
+from ..paths import repo_state_dir
 from ..profiler import Profiler
+from .projects import cargo_config_runs, cargo_workspaces, merge_indexes
 from .rust_analyzer import (
+    pin_rust_toolchain,
+    read_only_cargo,
     redirect_cargo_lockfile,
     rust_analyzer_command,
     rust_toolchain,
@@ -92,7 +98,7 @@ class SCIPRustIndexer(SCIPIndexerBase):
             bool: True if rust-analyzer is available, False otherwise
         """
         env = os.environ.copy()
-        env["RUSTUP_TOOLCHAIN"] = rust_toolchain()
+        pin_rust_toolchain(env)
         try:
             result = subprocess.run(
                 rust_analyzer_command("--version"),
@@ -154,9 +160,75 @@ class SCIPRustIndexer(SCIPIndexerBase):
         """
 
         env = os.environ.copy()
-        env["RUSTUP_TOOLCHAIN"] = rust_toolchain()
+        pin_rust_toolchain(env)
         redirect_cargo_lockfile(env, self.project_root, "scip")
         return env
+
+    #: Nothing of the project is run: no build script and no procedural macro.
+    #: What a macro writes is then not seen, and the rest is.
+    _READ_ONLY_CONFIG = {
+        "cargo": {"buildScripts": {"enable": False, "overrideCommand": ["true"]}},
+        "procMacro": {"enable": False},
+    }
+
+    def _generate_read_only(self) -> bool:
+        """Index every Rust project of the repository without running any of
+        its code, writing into the checkout, or reaching the network."""
+
+        projects = cargo_workspaces(self.project_root)
+        if not projects or not self._check_indexer_available():
+            return False
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        config = self.output_dir / ".rust-analyzer.readonly.json"
+        config.write_text(json.dumps(self._READ_ONLY_CONFIG), encoding="utf-8")
+        parts = []
+        try:
+            for number, folder in enumerate(projects):
+                part = self.output_dir / f".part-{number}.scip"
+                inside = folder.relative_to(self.project_root).as_posix()
+                runs = cargo_config_runs(self.project_root, folder)
+                if runs:
+                    logger.warning(
+                        "Left out the Rust project in %s, which is only read: %s",
+                        inside,
+                        runs,
+                    )
+                    continue
+                env = os.environ.copy()
+                read_only_cargo(env)
+                redirect_cargo_lockfile(
+                    env, folder, f"scip-{number}" if number else "scip"
+                )
+                env["CARGO_TARGET_DIR"] = str(
+                    repo_state_dir(self.project_root) / "cargo" / "target"
+                )
+                command = rust_analyzer_command("scip", str(folder))
+                command += ["--output", str(part), "--config-path", str(config)]
+                command[0] = shutil.which(command[0]) or command[0]
+                try:
+                    subprocess.run(
+                        command,
+                        check=True,
+                        cwd=self.project_root,
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                except subprocess.CalledProcessError as error:
+                    logger.warning(
+                        "Could not index the Rust project in %s: %s",
+                        inside,
+                        (error.stderr or "")[-500:],
+                    )
+                    continue
+                parts.append((part, "" if inside == "." else inside))
+            if not parts:
+                return False
+            merge_indexes(parts, self.index_file)
+            return True
+        finally:
+            for part, _ in parts:
+                part.unlink(missing_ok=True)
 
     def _get_decoder_class(self):
         """
@@ -173,6 +245,7 @@ class SCIPRustIndexer(SCIPIndexerBase):
         self,
         config_path: Optional[str] = None,
         exclude_vendored_libraries: bool = False,
+        read_only: bool = False,
     ) -> bool:
         """
         Generate SCIP index for the Rust project.
@@ -180,6 +253,8 @@ class SCIPRustIndexer(SCIPIndexerBase):
         Args:
             config_path: Path to a JSON configuration file for customizing cargo behavior
             exclude_vendored_libraries: Exclude code from vendored libraries from the index
+            read_only: Index every Rust project of the repository, and run none
+                of its code (see ``_generate_read_only``)
 
         Returns:
             bool: True if index generation was successful, False otherwise
@@ -193,7 +268,7 @@ class SCIPRustIndexer(SCIPIndexerBase):
 
         # Check if Cargo.toml exists
         cargo_toml = self.project_root / "Cargo.toml"
-        if cargo_toml.is_symlink() or not cargo_toml.is_file():
+        if not read_only and (cargo_toml.is_symlink() or not cargo_toml.is_file()):
             logger.error(
                 f"Cargo.toml not found at {cargo_toml}. "
                 "This doesn't appear to be a Rust project."
@@ -204,10 +279,13 @@ class SCIPRustIndexer(SCIPIndexerBase):
             return False
 
         try:
-            success = super().generate_index(
-                config_path=config_path,
-                exclude_vendored_libraries=exclude_vendored_libraries,
-            )
+            if read_only:
+                success = self._generate_read_only()
+            else:
+                success = super().generate_index(
+                    config_path=config_path,
+                    exclude_vendored_libraries=exclude_vendored_libraries,
+                )
         except Exception:
             self._discard_generation_outputs()
             self.index_generation_report = self._generation_report(
@@ -259,7 +337,8 @@ class SCIPRustIndexer(SCIPIndexerBase):
         kwargs.pop("project_name", None)
         kwargs.pop("target_dir", None)
         kwargs.pop("cwd", None)
-        kwargs.pop("allow_project_preparation", None)
+        if kwargs.pop("allow_project_preparation", True) is False:
+            kwargs["read_only"] = True
 
         return super().run_pipeline(
             output_file=output_file,

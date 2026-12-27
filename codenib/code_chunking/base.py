@@ -17,8 +17,8 @@ from pathlib import Path
 from typing import ClassVar, List, Optional, Tuple
 
 from tree_sitter import Parser, Query, QueryCursor
-from tree_sitter_language_pack import get_language
 
+from ..grammars import get_language
 from ..log_utils import get_logger
 from ..parser_errors import ParserUnavailableError, explain_parser_failure
 

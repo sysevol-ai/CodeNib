@@ -50,7 +50,7 @@ function token(name: string, fallback: string): string {
 /** Notion-like: the page's sans-serif type, soft neutral boxes with rounded
  *  corners, quiet grey lines, labels that wrap instead of crossing arrows. */
 function config() {
-  const sheet = token("--sheet", "#121315");
+  const sheet = token("--sheet", "#18191e");
   return {
     startOnLoad: false,
     theme: "base" as const,
@@ -71,7 +71,7 @@ function config() {
     },
     sequence: { useMaxWidth: true, mirrorActors: false },
     themeVariables: {
-      fontFamily: '-apple-system, BlinkMacSystemFont, "Geist", "Segoe UI", sans-serif',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "IBM Plex Sans", "Segoe UI", sans-serif',
       fontSize: "14px",
       primaryColor: "#2a2c30",
       primaryBorderColor: "#3a3d43",

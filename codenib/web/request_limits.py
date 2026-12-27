@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Callable, Optional
+
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -19,17 +21,24 @@ class RequestBodyLimitMiddleware:
         self,
         app: ASGIApp,
         max_bytes: int = MAX_REQUEST_BODY_BYTES,
+        limit_for: Optional[Callable[[Scope], Optional[int]]] = None,
     ) -> None:
+        """``limit_for`` may name another limit for a request, from its scope;
+        None keeps ``max_bytes``."""
+
         if max_bytes < 0:
             raise ValueError("max_bytes must not be negative")
         self.app = app
         self.max_bytes = max_bytes
+        self.limit_for = limit_for
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
+        named = self.limit_for(scope) if self.limit_for is not None else None
+        max_bytes = self.max_bytes if named is None else named
         content_lengths = [
             value
             for name, value in scope.get("headers", ())
@@ -43,7 +52,7 @@ class RequestBodyLimitMiddleware:
             if not raw_length.isdigit():
                 await self._reject(scope, receive, send, 400, "Invalid Content-Length.")
                 return
-            if int(raw_length) > self.max_bytes:
+            if int(raw_length) > max_bytes:
                 await self._reject(
                     scope,
                     receive,
@@ -63,7 +72,7 @@ class RequestBodyLimitMiddleware:
             if message["type"] != "http.request":
                 continue
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > self.max_bytes:
+            if len(body) + len(chunk) > max_bytes:
                 await self._reject(
                     scope,
                     receive,

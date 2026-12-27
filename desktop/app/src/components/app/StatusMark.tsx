@@ -8,7 +8,7 @@ const LABEL: Record<Need, string> = {
   failed: "Failed",
 };
 
-/** The only blue in the app is a task that needs you. */
+/** The only blue dot in a list is a task that needs you. */
 export function StatusMark({ status }: { status: Need }) {
   return (
     <span className={`status-mark is-${status}`} role="img" aria-label={LABEL[status]}>

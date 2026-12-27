@@ -16,7 +16,8 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from typing import Dict, List
+from pathlib import PurePosixPath
+from typing import Any, Dict, List
 
 MAX_HITS = 50
 PER_FILE = 5
@@ -143,3 +144,42 @@ def search_text(
     if not hits and process.returncode not in (0, 1) and not truncated:
         raise CodeSearchError(error or "git grep failed")
     return {"hits": hits, "truncated": truncated}
+
+
+def related_code(bm25: Any, query: str, limit: int = 6) -> List[dict]:
+    """The definitions a phrase is most likely about, best first.
+
+    Where :func:`search_text` needs the exact words on one line, this ranks
+    the Wiki's code by the words it shares with the phrase, so a question
+    ("where is a task stopped") finds the function. One word is a name, which
+    the other searches answer better. Code comes before its tests. Each hit is
+    ``{"name", "kind", "file", "line"}``, as the index saw it.
+    """
+
+    from ..utils import is_test_file
+
+    if bm25 is None or len(query.split()) < 2:
+        return []
+    limit = max(1, min(limit, 50))
+    found = []
+    for tests in (False, True):
+        found += bm25.matching_chunks(
+            query,
+            limit=limit - len(found),
+            keep=lambda file, tests=tests: is_test_file(file) is tests,
+        )
+        if len(found) >= limit:
+            break
+    hits = []
+    for document in found:
+        about = document.metadata
+        name = str(about.get("node_id") or "").partition(":")[2]
+        hits.append(
+            {
+                "name": name or PurePosixPath(about["file"]).name,
+                "kind": str(about.get("type") or "") if name else "file",
+                "file": about["file"],
+                "line": int(about.get("start_line") or 0) + 1,
+            }
+        )
+    return hits

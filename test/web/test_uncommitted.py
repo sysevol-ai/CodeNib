@@ -166,3 +166,78 @@ def test_docs_reached_by_the_person_s_own_edits(monkeypatch, repo):
 
     docs = client.get(url).json()["docs"]
     assert [(d["id"], d["sections"]) for d in docs] == [("doc--guide", ["building"])]
+
+
+def _wrong_docs(monkeypatch, repo, **params):
+    from pathlib import Path
+
+    import codenib.web.annotations as routes
+
+    monkeypatch.setattr(web_app, "_require_local_session", lambda request: None)
+    monkeypatch.setattr(web_app, "_checkout_dir", lambda repo_id: str(repo))
+    access = routes.RepoAccess(
+        repo=lambda repo_id: (Path(repo), "t/r"),
+        page=lambda repo_id, page_id: None,
+        pages=lambda repo_id: [],
+        doc_links=lambda repo_id: [],
+    )
+    monkeypatch.setattr(routes, "_access", access)
+    client = TestClient(web_app.app)
+    return client.get("/api/repos/r/uncommitted/docs", params=params).json()["docs"]
+
+
+def _commit_a_program(repo):
+    (repo / "scripts" / "build_book.py").write_text(
+        "import argparse\n\n\ndef build(pages=1):\n    return pages\n\n\n"
+        'argparse.ArgumentParser().add_argument("--draft")\n'
+    )
+    (repo / "README.md").write_text(
+        "`build(pages=2)`\n\n```sh\npython scripts/build_book.py --draft\n```\n"
+        "\n[old notes](gone.txt)\n"
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "program")
+
+
+@pytest.mark.parametrize("against", ["head", "branch"])
+def test_docs_the_person_s_edits_made_wrong_say_where_and_why(
+    monkeypatch, repo, against
+):
+    _commit_a_program(repo)
+    if against == "branch":
+        _git(repo, "checkout", "-q", "-b", "feature")
+    assert _wrong_docs(monkeypatch, repo, against=against) == []
+
+    (repo / "scripts" / "build_book.py").write_text(
+        "def build(sheets=1):\n    return sheets\n"
+    )
+    (repo / "gone.txt").unlink()
+    if against == "branch":
+        _git(repo, "commit", "-q", "-am", "rename")
+    before = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"], capture_output=True
+    ).stdout
+
+    (doc,) = _wrong_docs(monkeypatch, repo, against=against)
+
+    assert (doc["id"], doc["path"], doc["doc"]) == ("doc--readme", "README.md", True)
+    assert sorted((b["line"], b["reason"]) for b in doc["broken"]) == [
+        (1, "passes pages= to build(), which no longer takes it"),
+        (4, "shows --draft, which is no longer an option"),
+        (7, "points at gone.txt, which is gone"),
+    ]
+    after = subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"], capture_output=True
+    ).stdout
+    assert after == before
+
+
+def test_a_link_that_was_broken_before_the_edits_is_not_theirs(monkeypatch, repo):
+    (repo / "README.md").write_text("[never](never.txt) and [kept](gone.txt)\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "docs")
+    (repo / "gone.txt").rename(repo / "moved.txt")
+
+    (doc,) = _wrong_docs(monkeypatch, repo)
+
+    assert [b["text"] for b in doc["broken"]] == ["gone.txt"]

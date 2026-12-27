@@ -79,3 +79,5 @@ web/*.tsbuildinfo
 web_before
 qa_config.local.yaml
 qa_config.api.yaml
+# Grammars the Mac app carries (python -m codenib.grammars).
+codenib/_grammars/

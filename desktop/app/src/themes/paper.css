@@ -75,7 +75,7 @@
    as an editor's inputs do, not the offset ink ring buttons get. */
 /* Fields with no border of their own (the search panel's, the find bar's)
    sit in a surface that already shows where typing goes: no edge on them. */
-:is(input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]), textarea):not(.find-bar *, .fe-comment *, .ag-box *):focus-visible {
+:is(input:not([type="checkbox"]):not([type="radio"]):not([cmdk-input]), textarea):not(.find-bar *, .fe-comment *, .ag-box *, .nt-form *, .rv-note *):focus-visible {
   outline: 1px solid var(--nib-line) !important;
   outline-offset: -1px !important;
 }
@@ -87,7 +87,9 @@
 
 /* A comment typed in the editor sits in its own strip, whose caret shows
    where typing goes: no ring inside it. */
-:is(.fe-comment, .ag-box) textarea:focus-visible {
+:is(.fe-comment, .ag-box, .nt-form, .rv-note) textarea:focus-visible {
+  border-color: transparent !important;
+  box-shadow: none !important;
   outline: none !important;
 }
 
@@ -170,7 +172,7 @@
 
 [data-slot="checkbox"] {
   border: var(--box) solid var(--box-color);
-  border-radius: 4px;
+  border-radius: 6px;
 }
 
 [data-slot="checkbox"][data-state="checked"] {

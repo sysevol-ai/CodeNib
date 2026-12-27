@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 
 from tree_sitter import Parser
-from tree_sitter_language_pack import get_language
 
+from ..grammars import get_language
 from ..types import EDGE_TYPE_CONTAIN, NODE_TYPE_CLASS, NODE_TYPE_FUNCTION
 from .scip_decode_java import SCIPJavaGraphDecoder, _SymbolInfo
 from .scip_decode_utils import format_unified_name

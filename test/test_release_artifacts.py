@@ -132,11 +132,11 @@ def _write_test_release(
     dist = root / "dist"
     dist.mkdir()
     _write_test_wheel(
-        dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl",
+        dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl",
         native_member=x86_native,
     )
     _write_test_wheel(
-        dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_aarch64.whl",
+        dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_aarch64.whl",
         native_member=arm_native,
     )
     _write_test_sdist(
@@ -272,8 +272,8 @@ def test_release_requires_both_native_abi3_manylinux_wheels(tmp_path: Path) -> N
     wheels, sdist = validate_release(dist, project_file=project)
 
     assert {wheel.name for wheel in wheels} == {
-        "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl",
-        "codenib-0.2.1-cp310-abi3-manylinux_2_28_aarch64.whl",
+        "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl",
+        "codenib-0.2.1-cp311-abi3-manylinux_2_28_aarch64.whl",
     }
     assert sdist.name == "codenib-0.2.1.tar.gz"
 
@@ -301,7 +301,7 @@ def test_release_wheel_requires_exact_native_extension_name(tmp_path: Path) -> N
     ):
         validate_release(dist, project_file=project)
 
-    x86_wheel = dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl"
+    x86_wheel = dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl"
     _write_test_wheel(x86_wheel, native_member="codenib/_workspace_owner_impl.abi3.so")
     with pytest.warns(UserWarning, match="Duplicate name"):
         with zipfile.ZipFile(x86_wheel, mode="a") as archive:
@@ -312,7 +312,7 @@ def test_release_wheel_requires_exact_native_extension_name(tmp_path: Path) -> N
 
 def test_release_wheel_rejects_retired_storage_runtime(tmp_path: Path) -> None:
     project, dist = _write_test_release(tmp_path)
-    wheel = dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl"
+    wheel = dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl"
     with zipfile.ZipFile(wheel, mode="a") as archive:
         archive.writestr("codenib/storage/models.py", "retired")
 
@@ -324,7 +324,7 @@ def test_release_wheel_rejects_experimental_index_persistence(
     tmp_path: Path,
 ) -> None:
     project, dist = _write_test_release(tmp_path)
-    wheel = dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl"
+    wheel = dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl"
     with zipfile.ZipFile(wheel, mode="a") as archive:
         archive.writestr("codenib/index/persistence/catalog.py", "experimental")
 
@@ -334,7 +334,7 @@ def test_release_wheel_rejects_experimental_index_persistence(
 
 def test_release_wheel_rejects_retired_h1_experiment(tmp_path: Path) -> None:
     project, dist = _write_test_release(tmp_path)
-    wheel = dist / "codenib-0.2.1-cp310-abi3-manylinux_2_28_x86_64.whl"
+    wheel = dist / "codenib-0.2.1-cp311-abi3-manylinux_2_28_x86_64.whl"
     with zipfile.ZipFile(wheel, mode="a") as archive:
         archive.writestr(
             "scripts/experimental/hybrid_index/catalog.py",
@@ -684,7 +684,7 @@ def test_registry_publishers_use_separate_workflows() -> None:
         "pypa/cibuildwheel@4726cd35bb13f7bde50cf2761f2499ac7b3aa32c"
     )
     wheel_env = wheel_build["env"]
-    assert wheel_env["CIBW_BUILD"] == "cp310-manylinux_${{ matrix.arch }}"
+    assert wheel_env["CIBW_BUILD"] == "cp311-manylinux_${{ matrix.arch }}"
     assert wheel_env["CIBW_ARCHS_LINUX"] == "${{ matrix.arch }}"
     assert "--cap-add SYS_PTRACE" in wheel_env["CIBW_CONTAINER_ENGINE"]
     assert wheel_env["CIBW_MANYLINUX_X86_64_IMAGE"] == "manylinux_2_28"
@@ -764,7 +764,7 @@ def test_registry_publishers_use_separate_workflows() -> None:
     limited_abi_compile = limited_abi_steps[
         "Compile the native extension against the limited API"
     ]["run"]
-    assert "-DPy_LIMITED_API=0x030A0000" in limited_abi_compile
+    assert "-DPy_LIMITED_API=0x030B0000" in limited_abi_compile
     assert "-Wall" in limited_abi_compile
     assert "-Wextra" in limited_abi_compile
     assert "-Werror" in limited_abi_compile
@@ -810,7 +810,6 @@ def test_registry_publishers_use_separate_workflows() -> None:
     abi3_job = verification["jobs"]["abi3-smoke"]
     assert "if" not in abi3_job
     assert abi3_job["strategy"]["matrix"]["python-version"] == [
-        "3.10",
         "3.11",
         "3.12",
         "3.13",

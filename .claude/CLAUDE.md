@@ -4,7 +4,7 @@ CodeNib is a code analysis agent with graph-enhanced search. It parses
 multi-language codebases with tree-sitter, builds semantic graphs (igraph),
 and provides hybrid retrieval (BM25 + FAISS/Milvus embeddings + regex/trigram +
 LLM re-ranking) via litellm. Retrieval is exposed both as composable agent
-skills and over the Model Context Protocol (MCP). Python 3.10+.
+skills and over the Model Context Protocol (MCP). Python 3.11+.
 
 > **Layered rules.** This is the project-wide file (always loaded). Each major
 > subtree carries its own `CLAUDE.md` with deeper, domain-specific rules that
@@ -141,6 +141,7 @@ Domain rules live next to the code they govern and load on demand:
 | [`codenib/graph/CLAUDE.md`](../codenib/graph/CLAUDE.md) | CodeGraph (igraph), node/edge types, pickle schema versioning, C++ decoder parity |
 | [`codenib/dataset/CLAUDE.md`](../codenib/dataset/CLAUDE.md) | SWE-bench loading, ground-truth extraction, line conversion, test repos |
 | [`test/CLAUDE.md`](../test/CLAUDE.md) | pytest marker tiers, fixture caches, package-shadow gotcha |
+| [`desktop/CLAUDE.md`](../desktop/CLAUDE.md) | The desktop app; its design rules are in [`desktop/DESIGN.md`](../desktop/DESIGN.md) |
 
 When you edit code under one of these subtrees, follow its `CLAUDE.md` in
 addition to this file. If a rule changes, update the file nearest the code.

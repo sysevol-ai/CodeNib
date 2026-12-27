@@ -33,12 +33,12 @@ import re
 import shlex
 import socket
 import subprocess
-import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from .._module_command import module_command
 from .changes import Changes
 from .git import Worktree
 from .store import WorkStore, _read_json, _write_json, clip, parse_time, utc_now
@@ -531,7 +531,7 @@ def sync_soon(store: WorkStore, root: Path) -> bool:
     stamp.touch()
     try:
         subprocess.Popen(
-            [sys.executable, "-m", "codenib", "work", "sync", "--path", str(root)],
+            module_command("codenib", "work", "sync", "--path", str(root)),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

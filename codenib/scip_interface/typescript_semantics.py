@@ -149,7 +149,7 @@ def _static_module_parser(language_name: str):
     sharing.
     """
 
-    from tree_sitter_language_pack import get_parser
+    from ..grammars import get_parser
 
     parsers = getattr(_STATIC_MODULE_PARSERS, "parsers", None)
     if parsers is None:

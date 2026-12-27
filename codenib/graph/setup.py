@@ -646,11 +646,17 @@ def _language_setup(
         )
     elif spec.key == "rust":
         marker = repository / "Cargo.toml"
+        found = str(marker) if marker.is_file() else ""
+        if not found and not allow_project_preparation:
+            # Read-only indexing takes Rust kept in the repository's folders.
+            from ..scip_interface.projects import cargo_workspaces
+
+            found = ", ".join(str(f) for f in cargo_workspaces(repository)[:3])
         extras.append(
             _project_prerequisite(
                 "Cargo.toml",
-                marker.is_file(),
-                str(marker) if marker.is_file() else "missing from repository root",
+                bool(found),
+                found or "missing from repository root",
             )
         )
     elif spec.key == "csharp":

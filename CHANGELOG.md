@@ -13,6 +13,38 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- *Ask CodeNib* in the Mac app: say what you want done, in which project and by
+  whom, and CodeNib starts the threads in your projects, follows them, hands
+  work from Claude Code to Codex or back, and reports. It cannot merge a change,
+  allow a permission or agree to a plan.
+- `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
+  any agent as MCP tools: open a project, start, read, message, hand over and
+  stop threads.
+- A resting thread can go on with the other agent, chosen in the bar below it.
+  It works in the same files and is told what it has not heard; each agent
+  keeps its own session for when it comes back.
+- The Mac app plays back how a project came to be (⇧⌘H, or *Time machine* in
+  ⌘K, or its icon in the title bar). Every line of the code is a stroke, bright
+  when it is written and cooling as other work follows. The Claude Code and Codex
+  sessions on this machine stand on the same timeline: each commit shows what
+  you asked for, what the agent answered and every file it changed, matched by
+  the lines the agent wrote. A file can be followed by itself through each of
+  its changes. It covers the last 120 commits.
+- *Why*, *Used in* and going to a definition are exact in TypeScript, JavaScript
+  and Rust in the Mac app, as they were in Python, also where the code sits in
+  folders of the repository: each `tsconfig.json`, `jsconfig.json` and Cargo
+  workspace is indexed with its own settings. TypeScript needs Node.js, Rust
+  needs rust-analyzer; without them names are matched, and marked so. In Rust,
+  uses inside a procedural macro are not seen.
+- `codenib index --read-only` builds the symbol graph without installing the
+  project's packages or running its build scripts. `codenib wiki` and the Mac
+  app now open a project that way. C and C++ have no graph without a build,
+  which runs in a copy.
+- A change can be reviewed by what the program does now (*What it does* on the
+  review page): the thread's agent tells each behaviour, what it was before and
+  whether you had asked for it, with the code under each. What no behaviour
+  covers is counted and named. It is one more question to the agent and counts
+  against your plan.
 - Repository memory hands an agent the past sessions and commits about the code
   its task names, when the task arrives and when it opens that code. Sessions
   come from Claude Code's own transcripts for every worktree of the
@@ -40,6 +72,19 @@ All notable user-facing changes are recorded here. CodeNib follows
   rewrote; a worktree's banner lists the agent sessions that ran in it, with
   the changed files each named. The records come from repository memory on the
   machine the Wiki runs on, through local-only routes of `codenib wiki`.
+- Work a Claude Code or Codex agent hands to a subagent is one line in its
+  conversation in the Mac app. It opens on the request the subagent was given,
+  each step it took and its answer. A subagent that needs the person's OK is named
+  in the request, which can be answered in the conversation or on its page.
+- The Mac app tells when a newer version is out, downloads it on a click and
+  restarts into it. It takes only a version signed by the same developer and
+  notarized by Apple; a copy that is not signed so opens the release page
+  instead.
+  *Check for Updates…* in the app's menu looks at once.
+  Someone who runs a beta is offered the next one, and the finished version when
+  it is out.
+- *Report a Problem…* in the Mac app's Help menu opens a filled-in form on
+  GitHub, and shows first what it holds. It is public once you submit it.
 - Code in the Mac app can be read by its names: hovering one shows its
   signature and docstring, ⌘-click goes to its definition, and a list shows
   where it is used, in the editor too. Names are found by position in CodeNib's
@@ -84,8 +129,17 @@ All notable user-facing changes are recorded here. CodeNib follows
   list is a hint for the search. The MCP tool `locate_files` gives the same
   decision. Preview.
 
+- `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
+  command.
+
 ### Changed
 
+- A long conversation in the Mac app opens about three times faster, and
+  follows a change of the window's width without a pause: only the steps near
+  the window are laid out.
+- CodeNib needs Python 3.11 or later. Python 3.10 no longer gets fixes, and
+  neither do the packages with known vulnerabilities that support it. The Mac
+  app brings its own Python and is not affected.
 - A change whose tests fail is sent back to its agent once: CodeNib resumes
   the agent's session with the failing command and the end of its output,
   then runs the tests again, and the review shows what the agent did about
@@ -104,8 +158,22 @@ All notable user-facing changes are recorded here. CodeNib follows
 - In the Mac app's path bar a file's path is one line, ending with the class
   and function the cursor is in; the list of its symbols follows the mouse and
   scrolling. Hovering a Python class shows its fields.
-- A task in the Mac app's sidebar opens its conversation in the agent panel,
-  beside the page, instead of taking the whole window.
+- Opening a repository that is already indexed takes less time: about 5.1 s
+  instead of 6.8 s for one of 3,300 files on the same machine. `codenib wiki`
+  no longer reads the whole source a second time before the service checks it.
+- The Mac app is laid out around tasks. A repository opens on a box to start
+  one, with the tasks that are working or wait for you under it; a task opens
+  its conversation in the middle of the window, from your first words on. Files
+  and documents opened from it appear on its right and the conversation stays,
+  next to the sidebar; closing them goes back to it. The README, docs and files
+  are folded under *Docs and files*.
+- A message sent to an agent that is working in the Mac app waits and goes when
+  the agent is done, whatever the window shows by then. *Send now* (⌥⌘↩) stops
+  the agent to hear it at once. A request stopped before it changed anything
+  now goes on in the same task and session instead of starting a new one.
+- In the Mac app ⌘T lists the tasks of every open repository, ⇧⌘[ and ⇧⌘] step
+  through them, ↩ sends a message and ⇧↩ starts a line. An answer you have read
+  leaves *Needs you* by itself, and its row stays where it is while you read.
 - A stale Python graph is now patched by default: `codenib index` and a
   running Wiki rebuild only the changed files with the graph's own builder
   instead of the whole graph. `CODENIB_GRAPH_INCREMENTAL=off` rebuilds in
@@ -126,6 +194,66 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The desktop app's time machine opens at rest on the project as it is, and
+  plays when asked. A long request or subject is set smaller, and all of it can
+  be read. What a subagent reported no longer stands there as your words.
+- The desktop app no longer names a Python under every new thread. It finds the
+  project's own by itself, and names one only where you chose it: with ⌘K, or
+  from tests that could not run for want of a package.
+- A message that waited for a busy agent in the desktop app was lost when the
+  app quit. It is back in that thread's box the next time.
+- **Why** said that nothing uses a function that only a macro names, such as a
+  Tauri command. It now looks for the name, and says so.
+- `codenib wiki` and the desktop app gave up the symbol graph until they were
+  started again when a file changed while it was built. They now build it with
+  the next change.
+- Opening a project that holds C or C++ installed the packages of its
+  TypeScript, and left out projects below its root. Only C and C++ are built.
+- A session handed over from an earlier one is titled by your own first words,
+  not by the note that opens it.
+- The board of a crew in the desktop app is a Gantt chart: a bar for each agent
+  on one clock, an arrow from the part one had to wait for, and the one change
+  they make under them. It drew a colour for each agent, crossing branches and
+  a key to three kinds of stroke.
+- Subthreads in the desktop app's sidebar hang from their thread as a tree, in
+  the order they were started. They stood level with it, with the line drawn
+  through their marks. The finished ones can be folded away.
+- The desktop app no longer stays on an empty "This task is no longer here."
+  page. A thread that was deleted opens its project's start page instead, and a
+  thread started while its project was still opening is no longer dropped from
+  the list by an older answer.
+- An error in one part of the Mac app no longer empties the whole window: that
+  part says so and can be tried again or reported.
+- A conversation in the Mac app stays at its end when a turn finishes. The
+  results that come under the last answer used to push the box, and what was
+  being written in it, out of the window until the person scrolled down.
+- Writing in a long conversation in the Mac app keeps up with the keys. Each key
+  drew the whole conversation again: with 80 questions in it a key took about a
+  quarter of a second, and now a fiftieth. It also opens in half the time.
+- Code and links already shown in a conversation are left as they are while the
+  agent works. They were built again with each update, which dropped what was
+  selected in them.
+- Where threads have written to each other so often that the last message waits
+  for you, one of the two conversations says so. It could stand in both, and for a
+  message from another machine it stood in neither.
+- A message sent to a task from a second window, just after the first window had
+  set it going, no longer starts a second agent in the same worktree. The message
+  was refused, but CodeNib then took the task for one that a restart had cut off,
+  and the two agents ran over each other until the task failed.
+- A project reached through a linked folder, such as `~/code` that is a link to
+  another disk, opens in the Mac app, on this Mac or a host. CodeNib refused to
+  index behind the link and stopped, saying that the repository had changed.
+  The app now starts it on the folder itself; the `codenib` command still
+  refuses such a path.
+- A project with files named like Python's own modules, such as `random.py` or
+  `json.py`, opens in the Mac app. CodeNib is started in the project, and
+  Python took those files for its own: the project's code ran and CodeNib
+  stopped. A project that holds a folder named `codenib` ran that instead of
+  the app's. `codenib wiki` had the same fault when started in the project.
+- The Mac app opens a repository offline or behind a company proxy. It carries
+  the tree-sitter grammars CodeNib reads code with; before, each was downloaded
+  from GitHub the first time it was needed, and without it the repository's
+  Wiki did not start.
 - A patched Python graph now equals a fresh build where a change answers a
   lookup that had found nothing, such as an import from a module that could
   not be parsed or did not exist yet, and where the changed file is reached
@@ -170,6 +298,12 @@ All notable user-facing changes are recorded here. CodeNib follows
   page read as a few dozen words: its code names looked too dense and a short
   Overview looked empty. It now counts two Chinese or Japanese characters as
   a word, as README summaries do, and ends a sentence at a full-width stop.
+
+### Security
+
+- The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
+  and serde_json versions without known vulnerabilities, and the dependency
+  lock uses fixed releases of filelock and Pillow.
 
 ## [0.2.7] - 2026-11-25
 

@@ -21,14 +21,10 @@ import re
 import stat
 import subprocess
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping, Sequence
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
 
 from ..compiler.artifact_fingerprints import regular_file_fingerprint
 from ..compiler.manifest import (

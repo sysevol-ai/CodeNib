@@ -9,6 +9,7 @@ import { paintNames, type KnownName } from "@/lib/nameColours";
 import { withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { Coloured } from "./CodeLines";
 
 // Reading code by its names: hovering one says what it is, ⌘-click goes to
 // where it is defined, and a list shows where it is used. The service answers
@@ -33,7 +34,7 @@ interface Use {
   definition: boolean;
 }
 
-interface Found {
+export interface Found {
   name: string;
   word: string;
   kind: string;
@@ -80,7 +81,7 @@ export interface Surface {
 let shownUses: { repo: string; at: string; found: Found } | null = null;
 const listeners = new Set<() => void>();
 
-function showUses(next: typeof shownUses) {
+export function showUses(next: typeof shownUses) {
   shownUses = next;
   for (const l of listeners) l();
 }
@@ -552,7 +553,7 @@ function NameCard({
       ) : (
         <>
           <pre className="nav-code hljs">
-            {code ? <code dangerouslySetInnerHTML={{ __html: code }} /> : <code>{found.name}</code>}
+            {code ? <Coloured as="code" html={code} /> : <code>{found.name}</code>}
           </pre>
           {one.doc && <p className="nav-doc">{one.doc}</p>}
         </>

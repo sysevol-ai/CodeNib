@@ -1,4 +1,4 @@
-import { Code2, FileText, GitBranch, History, ListTree, MessageSquarePlus, Save, X } from "lucide-react";
+import { Code2, FileText, MessageSquarePlus, MoreHorizontal, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -7,11 +7,19 @@ import { pick, showOnScreen } from "@/lib/agent";
 import { explain, message } from "@/lib/backend";
 import { PAGE, WHOLE_LINES, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readPages, readText, rememberText } from "@/lib/fileCache";
 import type { OutlineItem } from "@/lib/outline";
+import { ago } from "@/lib/model";
+import { showSource, showsSource, takeWanted, wantTool, type LineTool } from "@/lib/docSource";
+import { placeOf } from "@/lib/openFiles";
 import { useShown, withPlace } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
-import { FileEditor, type EditorHandle, type LineNote, type LineComment } from "./FileEditor";
+import { CODE_VIEW, flipCodeView, useCodeView } from "@/lib/codeView";
+import { seekStep } from "@/lib/wrote";
+import type { LineNote } from "./blame";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FileEditor, type EditorHandle, type LineComment } from "./FileEditor";
 import { FileHistory } from "./History";
 import { IconButton } from "./IconButton";
+import { WroteMark } from "./WroteMark";
 import { Markdown } from "./markdown";
 import { useAnnotate } from "./WikiView";
 
@@ -21,6 +29,10 @@ interface BlameCommit {
   date: string;
   subject: string;
   uncommitted: boolean;
+  /** The agent that wrote it, and the thread it did so in. */
+  agent?: string;
+  task?: string;
+  title?: string;
 }
 
 interface Blame {
@@ -73,6 +85,7 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
     if (!blame || blame.status !== "ready") return { blame };
     const shaOf = new Map<number, string>();
     for (const run of blame.runs) for (let n = run.start; n <= run.end; n++) shaOf.set(n, run.sha);
+    const made = new Map<string, LineNote>();
     const at = (line: number) => blame.commits[shaOf.get(line) ?? ""];
     return {
       blame,
@@ -80,11 +93,22 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
       note: (line: number): LineNote | null => {
         const c = at(line);
         if (!c) return null;
-        if (c.uncommitted) return { text: "You, not committed" };
-        return {
-          text: `${c.author}, ${longAgo(c.date)}`,
-          title: `${c.subject}\n${shortDay(c.date)} · ${c.sha.slice(0, 10)}`,
+        const known = made.get(c.sha);
+        if (known) return known;
+        const who = c.agent || (c.uncommitted ? "You" : c.author);
+        const in_ = c.title ? `\nIn the thread “${c.title}”` : "";
+        const note: LineNote = {
+          sha: c.sha,
+          agent: c.agent,
+          task: c.task,
+          who,
+          when: c.uncommitted ? "now" : ago(c.date),
+          ...(c.uncommitted
+            ? { text: `${who}, not committed`, title: `Not committed yet${in_}` }
+            : { text: `${who}, ${longAgo(c.date)}`, title: `${c.subject}\n${c.author} · ${shortDay(c.date)} · ${c.sha.slice(0, 10)}${in_}` }),
         };
+        made.set(c.sha, note);
+        return note;
       },
     };
   }, [blame]);
@@ -261,6 +285,8 @@ interface FileProps {
   banner?: ReactNode;
   /** What the worktree or branch says of itself, behind an icon. */
   about?: ReactNode;
+  /** It stands beside the file the window is about. */
+  aside?: boolean;
 }
 
 /** How long the file before stays on screen while the next one is read. */
@@ -306,17 +332,121 @@ export function FileScreen(props: FileProps) {
   );
 }
 
-/** A file: an editor that fills the window, with its tools as small icons on
- *  the path bar. Markdown opens as it reads, a picture as itself. */
-function FileView({ repo, file, line, checkout, tools, trail, banner, about }: FileProps) {
-  const { data, loadFiles, setPalette, refreshNotes } = useStore();
+/** What is asked of a file now and then: its history, and how code is shown. */
+function FileMenu({ code, onSymbols, history, onHistory, place, placeOpen, onPlace }: {
+  code: boolean;
+  onSymbols: () => void;
+  history: boolean;
+  onHistory: () => void;
+  place?: string;
+  placeOpen: boolean;
+  onPlace: () => void;
+}) {
+  const shows = useCodeView();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="icon-tool" aria-label="More for this file" title="More for this file">
+          <MoreHorizontal />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem onSelect={onHistory}>{history ? "Hide history" : "History"}</DropdownMenuItem>
+        {place && <DropdownMenuItem onSelect={onPlace}>{placeOpen ? `Hide this ${place}` : `About this ${place}`}</DropdownMenuItem>}
+        {code && (
+          <DropdownMenuItem onSelect={onSymbols}>
+            Symbols<DropdownMenuShortcut>⌘J</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {code && <DropdownMenuSeparator />}
+        {code && CODE_VIEW.map((x) => (
+          <DropdownMenuItem key={x.what} onSelect={() => flipCodeView(x.what)}>
+            {shows[x.what] ? x.on : x.off}
+            {x.keys && <DropdownMenuShortcut>{x.keys}</DropdownMenuShortcut>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The tools of the file in view, the same for code and for documents: a
+ *  document has one more, to read it or see its source. */
+export function FileTools({ reads, onReads, onFind, blame, onBlame, onComment, menu, children }: {
+  /** A document as it reads; undefined for any other file. */
+  reads?: boolean;
+  onReads?: () => void;
+  onFind: () => void;
+  blame: boolean;
+  onBlame: () => void;
+  onComment: () => void;
+  menu: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      {children}
+      {reads !== undefined && onReads && (
+        <IconButton label={reads ? "Edit the source" : "Read it rendered"} on={!reads} onClick={onReads}>
+          {reads ? <Code2 /> : <FileText />}
+        </IconButton>
+      )}
+      <IconButton label="Find in this file" keys="⌘F" onClick={onFind}>
+        <Search />
+      </IconButton>
+      <IconButton label="Who wrote each line" keys="⇧⌘B" on={blame} onClick={onBlame}>
+        <WroteMark />
+      </IconButton>
+      <IconButton label="Comment on lines" onClick={onComment}>
+        <MessageSquarePlus />
+      </IconButton>
+      {menu}
+    </>
+  );
+}
+
+const findInPage = () => window.dispatchEvent(new CustomEvent("codenib:find", { detail: "find" }));
+
+/** The same tools over a document of the project as it reads. Those about its
+ *  lines show its source. */
+export function DocTools({ repo, file, checkout }: { repo: string; file: string; checkout?: string }) {
+  const { go } = useStore();
+  const shows = useCodeView();
+  const source = (tool?: LineTool) => {
+    showSource(placeOf(repo, checkout), file, true);
+    if (tool) wantTool(tool);
+    go({ kind: "files", repo, page: "", file, checkout });
+  };
+  return (
+    <span className="file-tools">
+      <FileTools
+        reads
+        onReads={() => source()}
+        onFind={findInPage}
+        blame={false}
+        onBlame={() => {
+          if (!shows.blame) flipCodeView("blame");
+          source();
+        }}
+        onComment={() => source("comment")}
+        menu={<FileMenu code={false} onSymbols={() => undefined} history={false} onHistory={() => source("history")} placeOpen={false} onPlace={() => undefined} />}
+      />
+    </span>
+  );
+}
+
+/** A file: an editor that fills the window, with its tools as small icons at
+ *  the end of its tabs; the path in the title bar lists its symbols. Markdown opens as it reads, a picture as itself. */
+function FileView({ repo, file, line, checkout, tools, trail, banner, about, aside }: FileProps) {
+  const { data, loadFiles, setPalette, refreshNotes, go } = useStore();
   const d = data[repo];
   const shown = useShown(repo, checkout);
   const { at } = shown;
   const annotate = useAnnotate(repo, at);
   const picture = PICTURE_FILE.test(file);
   const markdown = MARKDOWN_FILE.test(file);
-  const [asSource, setAsSource] = useState(false);
+  const where = placeOf(repo, checkout);
+  const [asSource, setAsSource] = useState(() => showsSource(where, file));
   const rendered = markdown && !asSource && line == null;
   const { text, part, error, saved, showMore } = useText(repo, file, at, !picture);
   const disk = text ?? part?.text ?? null;
@@ -325,7 +455,10 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
   const [changed, setChanged] = useState(false);
   const here = useRef(1);
   const [inside, setInside] = useState<OutlineItem[]>([]);
-  const [history, setHistory] = useState(false);
+  // A tool pressed over the document as it reads is used once its lines show.
+  const [wanted, setWanted] = useState(takeWanted);
+  const [history, setHistory] = useState(wanted === "history");
+  const shows = useCodeView();
   // A clone that cannot be read from here says so at once.
   const [aboutOpen, setAboutOpen] = useState(shown.unread);
   const coding = !picture && !rendered && disk !== null;
@@ -341,11 +474,25 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
     [items],
   );
   useEffect(() => place(here.current), [place]);
+  useEffect(() => {
+    if (!coding || wanted !== "comment") return;
+    setWanted(undefined);
+    editor.current?.toggleComments();
+  }, [coding, wanted]);
+  /** A document as it reads, or its source. One of the project's documents
+   *  reads as its page, with what is said about it beside. */
+  const read = (on: boolean) => {
+    showSource(where, file, !on);
+    const doc = on && !checkout && !aside ? d?.tree?.docs?.find((x) => x.path === file) : undefined;
+    if (doc) return go({ kind: "page", repo, page: doc.id });
+    setAsSource(!on);
+  };
 
   useEffect(() => {
+    if (aside) return;
     showOnScreen({ repo, at, file });
     return () => showOnScreen(null);
-  }, [repo, at, file]);
+  }, [repo, at, file, aside]);
   useEffect(() => {
     if (!d?.files) void loadFiles(repo);
   }, [d?.files, loadFiles, repo]);
@@ -373,7 +520,7 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
     if (blame?.status !== "ready") return;
     const run = blame.runs.find((r) => r.sha.startsWith(sha) || sha.startsWith(r.sha));
     if (!run) return toast("None of this commit's lines are still in the file");
-    setAsSource(true);
+    if (rendered) read(false);
     editor.current?.goTo(run.start);
   };
   return (
@@ -386,37 +533,44 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
                 <Save />
               </IconButton>
             )}
-            {markdown && (
-              <IconButton
-                label={rendered ? "Edit the source" : "Read it rendered"}
-                on={!rendered}
-                onClick={() => setAsSource(rendered)}
-              >
-                {rendered ? <Code2 /> : <FileText />}
-              </IconButton>
+            {picture ? (
+                <FileMenu
+                  code={!picture && !rendered}
+                  onSymbols={() => setPalette({ open: true, mode: "outline" })}
+                  history={history}
+                  onHistory={() => setHistory((x) => !x)}
+                  place={about ? (shown.branch !== null ? "branch" : "worktree") : undefined}
+                  placeOpen={aboutOpen}
+                  onPlace={() => setAboutOpen((x) => !x)}
+                />
+            ) : (
+              <FileTools
+                reads={markdown ? rendered : undefined}
+                onReads={() => read(!rendered)}
+                onFind={() => (rendered ? findInPage() : editor.current?.find())}
+                blame={!rendered && shows.blame}
+                onBlame={() => {
+                  if (!rendered || !shows.blame) flipCodeView("blame");
+                  if (rendered) read(false);
+                }}
+                onComment={() => {
+                  if (!rendered) return editor.current?.toggleComments();
+                  setWanted("comment");
+                  read(false);
+                }}
+                menu={
+                <FileMenu
+                  code={!picture && !rendered}
+                  onSymbols={() => setPalette({ open: true, mode: "outline" })}
+                  history={history}
+                  onHistory={() => setHistory((x) => !x)}
+                  place={about ? (shown.branch !== null ? "branch" : "worktree") : undefined}
+                  placeOpen={aboutOpen}
+                  onPlace={() => setAboutOpen((x) => !x)}
+                />
+                }
+              />
             )}
-            {coding && (
-              <>
-                <IconButton label="Symbols" keys="⌘J" onClick={() => setPalette({ open: true, mode: "outline" })}>
-                  <ListTree />
-                </IconButton>
-                <IconButton label="Comment on lines" onClick={() => editor.current?.toggleComments()}>
-                  <MessageSquarePlus />
-                </IconButton>
-              </>
-            )}
-            {about && (
-              <IconButton
-                label={shown.branch !== null ? "This branch" : "This worktree"}
-                on={aboutOpen}
-                onClick={() => setAboutOpen((x) => !x)}
-              >
-                <GitBranch />
-              </IconButton>
-            )}
-            <IconButton label="History" on={history} onClick={() => setHistory((x) => !x)}>
-              <History />
-            </IconButton>
           </>,
           tools,
         )}
@@ -424,7 +578,14 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
         coding &&
         createPortal(
           inside.map((i) => (
-            <span key={`${i.name}:${i.line}`} className="crumb-symbol" data-kind={i.kind}>
+            <span
+              key={`${i.name}:${i.line}`}
+              className="crumb-symbol"
+              data-kind={i.kind}
+              // Drawn inside the path's button, but a click here is heard by
+              // this view and never by that button.
+              onClick={() => setPalette({ open: true, mode: "outline" })}
+            >
               <span className="crumb-head">{i.head}</span> <span className="crumb-name">{i.name}</span>
             </span>
           )),
@@ -477,6 +638,17 @@ function FileView({ repo, file, line, checkout, tools, trail, banner, about }: F
             onPick={pick}
             onComments={sendComments}
             blame={note}
+            onBlame={(n, l) => {
+              if (!n.task) return setHistory(true);
+              // The thread that wrote it, at the step that did.
+              seekStep(n.task, { path: file, lines: [`+${(editor.current?.text() ?? "").split("\n")[l - 1] ?? ""}`] });
+              go({ kind: "task", repo, task: n.task });
+            }}
+            onOrigin={(task, lines) => {
+              if (!task) return setHistory(true);
+              seekStep(task, { path: file, lines: lines.map((l) => `+${l}`) });
+              go({ kind: "task", repo, task });
+            }}
           />
         </>
       ) : (

@@ -330,18 +330,49 @@ def wiki_links_to_markdown(text: str) -> str:
     return _WIKI_LINK.sub(link, text)
 
 
+_FRONT_MATTER_KEY = re.compile(r"^[A-Za-z_][\w .-]*:(\s|$)")
+
+
+def front_matter_end(lines: List[str]) -> int:
+    """How many lines a leading YAML front matter block takes; 0 for none.
+
+    A document may also open with a rule, so the block has to say something."""
+
+    if not lines or lines[0].rstrip() != "---":
+        return 0
+    for index, line in enumerate(lines[1:], start=1):
+        if line.rstrip() in ("---", "..."):
+            said = any(_FRONT_MATTER_KEY.match(row) for row in lines[1:index])
+            return index + 1 if said else 0
+    return 0
+
+
+def _fence_front_matter(text: str) -> str:
+    """Front matter as a YAML code block on the same lines. Read as Markdown,
+    its closing ``---`` makes the whole block one large heading."""
+
+    lines = text.replace("\r\n", "\n").split("\n")
+    end = front_matter_end(lines)
+    if not end:
+        return text
+    lines[0], lines[end - 1] = "````yaml front-matter", "````"
+    return "\n".join(lines)
+
+
 def to_markdown(text: str, path: str) -> str:
     """A document's text as Markdown, by its file extension."""
 
     suffix = PurePosixPath(path).suffix.lower()
     if suffix == ".rst":
         return rst_to_markdown(text)
+    text = _fence_front_matter(text)
     if suffix == ".mdx":
         return mdx_to_markdown(text)
     return text
 
 
 __all__ = [
+    "front_matter_end",
     "mdx_to_markdown",
     "rst_to_markdown",
     "to_markdown",
