@@ -57,6 +57,8 @@ def _find_own_rust_analyzer() -> str | None:
                 capture_output=True,
                 text=True,
                 timeout=30,
+                # Not where a project's own rust-toolchain.toml would choose.
+                cwd=Path(os.path.abspath(os.sep)),
             )
         except (OSError, subprocess.SubprocessError):
             return None
@@ -92,6 +94,43 @@ def pin_rust_toolchain(env: MutableMapping[str, str]) -> None:
     explicit = os.environ.get(RUST_ANALYZER_ENV) or not shutil.which("rustup")
     if explicit or _own_rust_analyzer() is None:
         env["RUSTUP_TOOLCHAIN"] = rust_toolchain()
+
+
+def read_only_cargo(env: MutableMapping[str, str]) -> None:
+    """Have cargo start and load only what the person has installed.
+
+    A repository's ``.cargo/config.toml`` can name the rustc to use, a program
+    to wrap it in and flags that load a library, and its
+    ``rust-toolchain.toml`` a whole toolchain kept beside the code. The
+    environment wins over each of them, empty or not. Settings such as
+    ``--cfg`` flags are lost with them.
+    """
+
+    pin_rust_toolchain(env)
+    if "RUSTUP_TOOLCHAIN" not in env and shutil.which("rustup"):
+        env["RUSTUP_TOOLCHAIN"] = _own_toolchain() or rust_toolchain()
+    env["RUSTC"] = shutil.which("rustc", path=env.get("PATH")) or "rustc"
+    for name in ("RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTFLAGS"):
+        env[name] = ""
+    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    env["CARGO_NET_OFFLINE"] = "true"
+
+
+def _own_toolchain() -> str | None:
+    """The person's default toolchain, whatever folder this runs in."""
+
+    try:
+        done = subprocess.run(
+            ["rustup", "default"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=Path(os.path.abspath(os.sep)),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = done.stdout.split()
+    return words[0] if done.returncode == 0 and words else None
 
 
 def redirect_cargo_lockfile(

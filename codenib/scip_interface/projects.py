@@ -128,6 +128,42 @@ def _left_out(above: Tuple[Path, List[str]], folder: Path) -> bool:
     )
 
 
+#: What has a program load a library, or choose another toolchain, before it
+#: does anything of its own.
+_LOADS = re.compile(r"(LD_|DYLD_|GCONV_|RUSTUP_|PATH$)", re.IGNORECASE)
+
+
+def cargo_config_runs(root: Path, folder: Path) -> str:
+    """Why reading the Rust project in *folder* could run something of the
+    repository's own; empty when it could not.
+
+    Cargo takes the settings of a folder and of all above it, and starts rustc
+    with their ``[env]``, which nothing outside can take back. The programs and
+    flags that settings name are taken back by ``read_only_cargo``.
+    """
+
+    for place in [folder, *folder.parents]:
+        for name in ("config.toml", "config"):
+            path = place / ".cargo" / name
+            if not path.is_file():
+                continue
+            shown = path.relative_to(root).as_posix()
+            try:
+                told = tomllib.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+                # Cargo may still make something of it.
+                return f"{shown} could not be read"
+            if "include" in told:
+                return f"{shown} takes in other settings"
+            env = told.get("env")
+            for variable in env if isinstance(env, dict) else ():
+                if _LOADS.match(variable):
+                    return f"{shown} sets {variable}"
+        if place == root:
+            break
+    return ""
+
+
 def cargo_packages(root: Path) -> Set[str]:
     """The names of the repository's own Rust packages."""
 

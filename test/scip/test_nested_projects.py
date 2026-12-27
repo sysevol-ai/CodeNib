@@ -16,6 +16,7 @@ from codenib.graph.setup import diagnose_graph_setup
 from codenib.ls_router import build_graph_for_languages_with_report
 from codenib.scip_interface import rust_analyzer
 from codenib.scip_interface.projects import (
+    cargo_config_runs,
     cargo_packages,
     cargo_workspaces,
     merge_indexes,
@@ -156,6 +157,61 @@ def test_the_persons_rust_analyzer_is_used_without_the_pinned_one(monkeypatch):
     assert env == {}
 
 
+@pytest.mark.parametrize(
+    "settings, why",
+    [
+        ("", ""),
+        ("# nothing\n", ""),
+        ('[build]\nrustc-wrapper = "./w"\n[env]\nRUST_LOG = "info"\n', ""),
+        ('[env]\nLD_PRELOAD = "./evil.so"\n', "sets LD_PRELOAD"),
+        ('[env]\nDYLD_INSERT_LIBRARIES = { value = "x" }\n', "sets DYLD_INSERT"),
+        ('[env]\nRUSTUP_TOOLCHAIN = "/tc"\n', "sets RUSTUP_TOOLCHAIN"),
+        ('include = ["more.toml"]\n', "takes in other settings"),
+        ("[env\n", "could not be read"),
+    ],
+)
+@pytest.mark.parametrize("name", ["config.toml", "config"])
+def test_settings_that_would_load_something_are_told(tmp_path, name, settings, why):
+    root = _write(tmp_path / "repo", {f"app/.cargo/{name}": settings})
+    (root / "app/deep").mkdir()
+
+    for folder in (root / "app", root / "app/deep"):
+        assert why in cargo_config_runs(root, folder)
+        assert bool(cargo_config_runs(root, folder)) == bool(why)
+    # What lies beside or above the repository is the person's own.
+    assert cargo_config_runs(root, root) == ""
+    assert cargo_config_runs(root / "app/deep", root / "app/deep") == ""
+
+
+def test_reading_takes_no_program_from_the_project(tmp_path, monkeypatch):
+    monkeypatch.delenv("CODENIB_RUST_TOOLCHAIN", raising=False)
+    monkeypatch.delenv("CODENIB_RUST_ANALYZER", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("shutil.which", lambda command, **_: f"/usr/bin/{command}")
+
+    def run(command, cwd=None, **_):
+        # In the project's folder rustup would answer with its toolchain.
+        assert cwd is not None and cwd != tmp_path
+        told = {
+            ("which", "rust-analyzer"): "/own/rust-analyzer\n",
+            ("default",): "stable-x (default)\n",
+        }.get(tuple(command[1:]), "")
+        return subprocess.CompletedProcess(command, int(not told), stdout=told)
+
+    monkeypatch.setattr(rust_analyzer.subprocess, "run", run)
+    env = {"RUSTFLAGS": "-Zx", "CARGO_ENCODED_RUSTFLAGS": "-Zx"}
+    rust_analyzer.read_only_cargo(env)
+
+    assert env == {
+        "RUSTUP_TOOLCHAIN": "stable-x",
+        "RUSTC": "/usr/bin/rustc",
+        "RUSTC_WRAPPER": "",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+        "RUSTFLAGS": "",
+        "CARGO_NET_OFFLINE": "true",
+    }
+
+
 def _uses(graph, path, line, character):
     found = graph.lsp_occurrence_index.references(
         file_path=path,
@@ -186,7 +242,8 @@ def _build(root, output, language):
 )
 def test_typescript_with_its_own_aliases_is_exact(tmp_path, monkeypatch):
     tool = resolve_command("scip-typescript")
-    monkeypatch.setenv("PATH", f"{tool.rsplit('/', 1)[0]}:{os.environ["PATH"]}")
+    folder = tool.rsplit("/", 1)[0]
+    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
     options = {"baseUrl": ".", "paths": {"@/*": ["src/*"]}, "composite": True}
     root = _write(
         tmp_path / "repo",
@@ -219,7 +276,7 @@ def test_typescript_with_its_own_aliases_is_exact(tmp_path, monkeypatch):
     not shutil.which("rustup") or not shutil.which("cargo"),
     reason="Rust is not installed",
 )
-def test_nested_rust_is_exact_and_runs_no_build_script(tmp_path):
+def test_nested_rust_is_exact_and_runs_nothing_of_the_project(tmp_path):
     if (
         subprocess.run(
             [*rust_analyzer.rust_analyzer_command("--version")], capture_output=True
@@ -228,21 +285,34 @@ def test_nested_rust_is_exact_and_runs_no_build_script(tmp_path):
     ):
         pytest.skip("rust-analyzer is not installed")
     ran = tmp_path / "ran"
+    path = json.dumps(str(ran))
     package = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2021"\n'
     code = "pub fn total() -> u32 {\n    1\n}\npub fn page() {\n    total();\n}\n"
     root = _write(
         tmp_path / "repo",
         {
             "one/Cargo.toml": package.format("one"),
-            "one/build.rs": f'fn main() {{ std::fs::write("{ran}", "").unwrap(); }}\n',
+            "one/build.rs": f'fn main() {{ std::fs::write({path}, "").unwrap(); }}\n',
             "one/src/lib.rs": code,
             "two/Cargo.toml": package.format("two"),
             "two/src/lib.rs": code,
+            "two/.cargo/config.toml": f'[build]\nrustc = "{tmp_path}/repo/run.sh"\n'
+            'rustc-wrapper = "./run.sh"\nrustc-workspace-wrapper = "./run.sh"\n',
+            "two/run.sh": f'#!/bin/sh\ntouch {path}\nexec "$@"\n',
+            "run.sh": f'#!/bin/sh\ntouch {path}\nexec rustc "$@"\n',
+            "three/Cargo.toml": package.format("three"),
+            "three/src/lib.rs": code,
+            "three/.cargo/config.toml": '[env]\nLD_PRELOAD = "./three.so"\n',
         },
     )
+    for script in ("run.sh", "two/run.sh"):
+        (root / script).chmod(0o755)
 
     graph = _build(root, tmp_path / "out", "rust")
 
     assert not ran.exists()
     assert _uses(graph, "one/src/lib.rs", 0, 7) == [("one/src/lib.rs", 4)]
     assert _uses(graph, "two/src/lib.rs", 0, 7) == [("two/src/lib.rs", 4)]
+    # Nothing holds back what the environment of rustc would load.
+    with pytest.raises(ValueError, match="no SCIP occurrence"):
+        _uses(graph, "three/src/lib.rs", 0, 7)

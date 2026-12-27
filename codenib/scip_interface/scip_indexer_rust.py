@@ -17,9 +17,10 @@ from typing import List, Optional, Union
 from ..log_utils import get_logger
 from ..paths import repo_state_dir
 from ..profiler import Profiler
-from .projects import cargo_workspaces, merge_indexes
+from .projects import cargo_config_runs, cargo_workspaces, merge_indexes
 from .rust_analyzer import (
     pin_rust_toolchain,
+    read_only_cargo,
     redirect_cargo_lockfile,
     rust_analyzer_command,
     rust_toolchain,
@@ -185,12 +186,19 @@ class SCIPRustIndexer(SCIPIndexerBase):
             for number, folder in enumerate(projects):
                 part = self.output_dir / f".part-{number}.scip"
                 inside = folder.relative_to(self.project_root).as_posix()
+                runs = cargo_config_runs(self.project_root, folder)
+                if runs:
+                    logger.warning(
+                        "Left out the Rust project in %s, which is only read: %s",
+                        inside,
+                        runs,
+                    )
+                    continue
                 env = os.environ.copy()
-                pin_rust_toolchain(env)
+                read_only_cargo(env)
                 redirect_cargo_lockfile(
                     env, folder, f"scip-{number}" if number else "scip"
                 )
-                env["CARGO_NET_OFFLINE"] = "true"
                 env["CARGO_TARGET_DIR"] = str(
                     repo_state_dir(self.project_root) / "cargo" / "target"
                 )
