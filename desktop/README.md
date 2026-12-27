@@ -490,8 +490,7 @@ build the frontend (`npm --prefix app run build`), start
 `python app/tools/preview.py 8735` and run `node app/tools/check.mjs <out>
 '[{"path":"<repo>","name":"<name>","port":<port>,"session":"<key>"}]'`:
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
-calls to that service, and the check opens each step in Chromium and WebKit,
-light and dark.
+calls to that service, and the check opens each step in Chromium and WebKit.
 
 ## Sign and notarize
 
