@@ -8,6 +8,8 @@ import { addedName, wordsOnly } from "./pictures";
 export interface NewThread {
   id: string;
   text: string;
+  /** It was sent and its thread is being made: it is not sent again. */
+  sending?: boolean;
 }
 
 /** `list` is newest first; `on` is the one its project's start page shows. */
@@ -36,7 +38,7 @@ const filled = (t: NewThread) => !!t.text.trim();
 
 function put(repo: string, next: Threads) {
   all = { ...all, [repo]: next };
-  const kept = Object.entries(all).flatMap(([path, { list }]) => (list.some(filled) ? [[path, list.filter(filled)]] : []));
+  const kept = Object.entries(all).flatMap(([path, { list }]) => (list.some(filled) ? [[path, list.filter(filled).map(({ id, text }) => ({ id, text }))]] : []));
   localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
   heard.forEach((tell) => tell());
 }
@@ -68,6 +70,15 @@ export function writeThread(repo: string, id: string, text: string) {
   const { list, on } = of(repo);
   if (list.some((t) => t.id === id && t.text !== text)) put(repo, { list: list.map((t) => (t.id === id ? { ...t, text } : t)), on });
 }
+
+export function sendingThread(repo: string, id: string, sending: boolean) {
+  const { list, on } = of(repo);
+  put(repo, { list: list.map((t) => (t.id === id ? { ...t, sending } : t)), on });
+}
+
+/** The unsent threads on screen: once sent, the person is taken to its page
+ *  only from its own box. */
+export const onScreen = new Set<string>();
 
 /** It was sent, or is not wanted. */
 export function dropThread(repo: string, id: string) {

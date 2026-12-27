@@ -231,7 +231,7 @@ export interface CloneProgress {
 /** One forwarded request. A 503 means CodeNib is re-reading a repository
  *  whose files changed under it; wait a moment and ask again, four times at most,
  *  so the person never sees the hiccup. */
-async function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+async function askApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await invoke<T>("api", { repo, method, path, body: body ?? null });
@@ -241,6 +241,34 @@ async function callApi<T>(repo: string, method: string, path: string, body?: unk
       await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
   }
+}
+
+// What is being read now, and how often each project was told something. The
+// window reads on timers: were each asked again while the last answer is on its
+// way, one slow project would hold every connection the app has, and a message
+// to any other would wait behind them.
+const reading = new Map<string, { after: number; answer: Promise<unknown> }>();
+const changes = new Map<string, number>();
+
+/** One forwarded request; the same read asked twice at once goes out once. A
+ *  read never joins one from before a change, which may not know of it. */
+function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+  const after = changes.get(repo) ?? 0;
+  if (method !== "GET") {
+    const changed = () => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
+    const answer = askApi<T>(repo, method, path, body);
+    void answer.then(changed, changed);
+    return answer;
+  }
+  const key = `${repo}\0${path}`;
+  const same = reading.get(key);
+  if (same?.after === after) return same.answer as Promise<T>;
+  const answer = askApi<T>(repo, method, path);
+  const entry = { after, answer };
+  reading.set(key, entry);
+  const over = () => void (reading.get(key) === entry && reading.delete(key));
+  void answer.then(over, over);
+  return answer;
 }
 
 /** The opt-in usage log: counts per day of fixed event names, kept on this Mac. */

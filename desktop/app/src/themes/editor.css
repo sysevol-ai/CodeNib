@@ -906,6 +906,7 @@
   gap: 8px;
 }
 
+.nt-sent,
 .start-opening p {
   margin: 0;
   display: flex;
@@ -916,6 +917,7 @@
   color: var(--muted-ink);
 }
 
+.nt-sent .status-spin,
 .start-opening .status-spin {
   flex: none;
   width: 14px;

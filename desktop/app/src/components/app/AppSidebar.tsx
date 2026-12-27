@@ -275,12 +275,12 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 showThread(repo.path, t.id);
                 go({ kind: "start", repo: repo.path });
               }}
-              title={t.text.trim() ? "Not sent yet" : "New thread"}
+              title={t.sending ? "Starting" : t.text.trim() ? "Not sent yet" : "New thread"}
             >
-              <PenLine />
+              {t.sending ? <StatusMark status="working" /> : <PenLine />}
               <span className="sb-task-name">{threadTitle(t)}</span>
             </SidebarMenuSubButton>
-            {t.text.trim() && (
+            {t.text.trim() && !t.sending && (
               <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => dropThread(repo.path, t.id)}>
                 <X />
               </button>

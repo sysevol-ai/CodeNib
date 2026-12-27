@@ -282,7 +282,7 @@
   padding-block: 4px;
 }
 
-.sb-sub [data-sidebar="menu-sub-button"] > span:last-child {
+.sb-sub [data-sidebar="menu-sub-button"] > span:last-child:not(.sb-task-name) {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;

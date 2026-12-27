@@ -25,7 +25,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_dialog::DialogExt;
+use tokio::sync::Semaphore;
 
 /// The line `codenib wiki` prints once both of its services answer.
 const READY: &str = "CodeNib Wiki is ready: ";
@@ -41,6 +42,13 @@ const READY: &str = "CodeNib Wiki is ready: ";
 /// pages written before it: 87 s of model calls took over 15 minutes behind
 /// the background writer, so five minutes reported a failure that was not one.
 const API_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// A read is asked again on the window's next look, so one that got lost is
+/// given up long before a change would be.
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// How many reads one project may have open. The rest wait without a thread:
+/// all projects share one pool of threads, and one that stopped answering once
+/// filled it, so a message to any other waited minutes to be sent.
+const READS_AT_ONCE: usize = 24;
 /// The longest answer read from a service, in bytes.
 const MAX_ANSWER: u64 = 96 * 1024 * 1024;
 /// The last lines of a starting service, kept to explain a failure.
@@ -131,6 +139,8 @@ struct State {
     github: github::Session,
     /// Set to stop a device sign-in that is waiting for the person.
     device_cancel: AtomicBool,
+    /// How many reads each project has open: see `READS_AT_ONCE`.
+    reads: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
 
 /// What the window knows about one repository.
@@ -867,7 +877,11 @@ fn set_zoom(window: tauri::WebviewWindow, level: f64) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn setup_status(app: AppHandle) -> Setup {
+async fn setup_status(app: AppHandle) -> Result<Setup, String> {
+    off_the_workers(move || setup(app)).await
+}
+
+fn setup(app: AppHandle) -> Setup {
     let search = search_path();
     let Some(runner) = runner(&app, &search) else {
         return Setup {
@@ -1256,8 +1270,38 @@ async fn api(
         }
     };
     let url = format!("http://127.0.0.1:{port}{path}");
+    let reads = reads_of(&app.state::<State>().reads, &repo);
+    forward(reads, method, url, session, body).await
+}
+
+/// The project's own turnstile for reads.
+fn reads_of(all: &Mutex<HashMap<String, Arc<Semaphore>>>, repo: &str) -> Arc<Semaphore> {
+    all.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .entry(repo.to_owned())
+        .or_insert_with(|| Arc::new(Semaphore::new(READS_AT_ONCE)))
+        .clone()
+}
+
+async fn forward(
+    reads: Arc<Semaphore>,
+    method: String,
+    url: String,
+    session: String,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let read = method == "GET";
+    // A change never waits behind reads.
+    let turn = if read {
+        Some(reads.acquire_owned().await.map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new().timeout(API_TIMEOUT).build();
+        let _turn = turn;
+        let agent = ureq::AgentBuilder::new()
+            .timeout(if read { READ_TIMEOUT } else { API_TIMEOUT })
+            .build();
         let request = agent
             .request(&method, &url)
             .set("X-CodeNib-Session", &session)
@@ -1302,14 +1346,27 @@ async fn api(
 
 /// Claude Code and Codex on this Mac: installed, signed in, and how.
 #[tauri::command]
-async fn agents_status() -> Vec<accounts::AgentStatus> {
-    let search = search_path();
-    let (claude, codex) = thread::scope(|scope| {
-        let claude = scope.spawn(|| accounts::status(accounts::Agent::ClaudeCode, &search));
-        let codex = scope.spawn(|| accounts::status(accounts::Agent::Codex, &search));
-        (claude.join(), codex.join())
-    });
-    [claude, codex].into_iter().filter_map(Result::ok).collect()
+async fn agents_status() -> Result<Vec<accounts::AgentStatus>, String> {
+    off_the_workers(|| {
+        let search = search_path();
+        let (claude, codex) = thread::scope(|scope| {
+            let claude = scope.spawn(|| accounts::status(accounts::Agent::ClaudeCode, &search));
+            let codex = scope.spawn(|| accounts::status(accounts::Agent::Codex, &search));
+            (claude.join(), codex.join())
+        });
+        [claude, codex].into_iter().filter_map(Result::ok).collect()
+    })
+    .await
+}
+
+/// Work that waits on a program, a file or the network, away from the few
+/// threads that carry every answer to the window.
+async fn off_the_workers<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 fn agent(id: &str) -> Result<accounts::Agent, String> {
@@ -1372,8 +1429,8 @@ fn usage_reveal(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn github_status(app: AppHandle) -> github::Status {
-    github::status(&app.state::<State>().github, &search_path())
+async fn github_status(app: AppHandle) -> Result<github::Status, String> {
+    off_the_workers(move || github::status(&app.state::<State>().github, &search_path())).await
 }
 
 /// Sign in with a token the person pasted; it is kept in the keychain.
@@ -1383,20 +1440,26 @@ async fn github_use_token(app: AppHandle, token: String) -> Result<github::Statu
     if token.is_empty() || token.chars().any(char::is_whitespace) {
         return Err("Paste the whole token, without spaces".to_owned());
     }
-    github::whoami(&token)?;
-    github::save_token(&token)?;
-    let state = app.state::<State>();
-    state.github.forget();
-    Ok(github::status(&state.github, &search_path()))
+    off_the_workers(move || {
+        github::whoami(&token)?;
+        github::save_token(&token)?;
+        let state = app.state::<State>();
+        state.github.forget();
+        Ok(github::status(&state.github, &search_path()))
+    })
+    .await?
 }
 
 /// Forget the token CodeNib saved. Other sign-ins (gh, git) stay as they are.
 #[tauri::command]
-async fn github_sign_out(app: AppHandle) -> github::Status {
-    github::delete_token();
-    let state = app.state::<State>();
-    state.github.forget();
-    github::status(&state.github, &search_path())
+async fn github_sign_out(app: AppHandle) -> Result<github::Status, String> {
+    off_the_workers(move || {
+        github::delete_token();
+        let state = app.state::<State>();
+        state.github.forget();
+        github::status(&state.github, &search_path())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2042,6 +2105,55 @@ pub fn github_repositories_for_test(token: &str) -> Result<Vec<(String, bool)>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One project stops answering while the window keeps asking it: a message
+    /// to another, and a change to the same one, still go out at once.
+    #[test]
+    fn a_silent_project_holds_no_other() {
+        use std::io::Write;
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let answers = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = |l: &TcpListener| format!("http://{}/api/x", l.local_addr().unwrap());
+        let (quiet, well) = (url(&silent), url(&answers));
+        thread::spawn(move || {
+            for stream in answers.incoming() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
+            }
+        });
+        let all = Mutex::new(HashMap::new());
+        let ask = |repo: &str, method: &str, url: &str| {
+            forward(
+                reads_of(&all, repo),
+                method.to_owned(),
+                url.to_owned(),
+                String::new(),
+                None,
+            )
+        };
+        // More than the pool of threads holds.
+        let stuck: Vec<_> = (0..700)
+            .map(|_| tauri::async_runtime::spawn(ask("a", "GET", &quiet)))
+            .collect();
+        thread::sleep(Duration::from_millis(500));
+        for (repo, method) in [("b", "GET"), ("b", "POST"), ("a", "POST")] {
+            let (told, answer) = std::sync::mpsc::channel();
+            let asked = ask(repo, method, &well);
+            tauri::async_runtime::spawn(async move { told.send(asked.await) });
+            let answer = answer.recv_timeout(Duration::from_secs(5));
+            assert!(
+                matches!(answer, Ok(Ok(_))),
+                "{method} to {repo}: {answer:?}"
+            );
+        }
+        for one in &stuck {
+            one.abort();
+        }
+        drop(silent);
+    }
 
     #[test]
     fn launch_starts_the_repository_last_shown() {
