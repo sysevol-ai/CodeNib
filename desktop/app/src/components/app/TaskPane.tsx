@@ -291,7 +291,11 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     stamp.current = "";
     setReading(!readSteps.has(key));
     setMissing(false);
-    return () => window.clearTimeout(again.current);
+    return () => {
+      // An answer still on its way must not ask again for a view that is gone.
+      generation.current += 1;
+      window.clearTimeout(again.current);
+    };
   }, [key]);
 
   const talking = !!saying;

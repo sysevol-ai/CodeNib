@@ -211,6 +211,14 @@ All notable user-facing changes are recorded here. CodeNib follows
   and a thread's state no longer waits for the check of the documents.
 - Documents of other worktrees and clones inside a project, and exact copies of
   a document, are no longer listed as the project's own.
+- Stopping a thread before its agent is up stops it. It had no effect then, so
+  the agent went on to do the whole of it; in a large repository or on another
+  machine that is a while. The agent is told of it with your next message.
+- Two projects of the same name, such as a clone here and one on another machine,
+  no longer show each other's text of a file for a moment, or keep it in the
+  editor.
+- In a repository of several languages, an index update after Python edits
+  rebuilds only the files concerned again, and keeps the exact positions.
 - A new change no longer copies other worktrees and clones that lie in a folder
   git ignores, and copying the rest does not slow down other requests.
 - One project that stops answering, such as one on another machine, no longer

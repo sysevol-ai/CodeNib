@@ -438,7 +438,9 @@ print(json.dumps([
     # A project slow to answer: what was sent says so at once, also after a
     # look elsewhere, and a second Enter does not send it twice.
     {"name": "14a9-sent", "run": "window.__MOCK_HOLD__ = 'POST .*/tasks$'", "press": "Enter", "wait": ".nt-sent >> text=Starting the thread", "settle": 400,
-     "expect": "window.__HELD__.length === 1 && !!document.querySelector('.sb-unsent .status-mark.is-working')"},
+     "expect": "window.__HELD__.length === 1 && !!document.querySelector('.sb-unsent .status-mark.is-working')"
+               # It stays with the project it was sent to.
+               " && document.querySelector('.where-bar .wb-pick').disabled"},
     {"name": "14a9a-away", "press": "Meta+i", "settle": 500, "expect": "!document.querySelector('.start textarea')"},
     {"name": "14a9b-back", "click": ".sb-unsent .sb-task", "wait": ".nt-sent", "settle": 200},
     {"name": "14a9c-again", "click": ".start textarea", "press": "Enter", "settle": 400, "expect": "window.__HELD__.length === 1 && !!document.querySelector('.nt-sent')"},
@@ -452,6 +454,12 @@ print(json.dumps([
     {"name": "14c-more", "run": "window.__MOCK_HOLD__ = '^GET .*/events'", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 1200},
     {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100,
      "expect": "/checkout work out/.test(localStorage.getItem('codenib.unheard'))"},
+    # Its steps were asked for as the person left: once that is answered, no
+    # more are asked for until they are back.
+    {"name": "14d1-left", "press": "Meta+i", "settle": 300, "expect": "!document.querySelector('.task-view')"},
+    {"name": "14d2-quiet", "run": "window.__HELD__ = []; window.__MOCK_HOLD__ = ''; setTimeout(() => { window.__MOCK_HOLD__ = '^GET .*/events'; }, 300)", "settle": 3000,
+     "expect": "window.__HELD__.length === 0"},
+    {"name": "14d3-back", "click": ".app-sidebar li:not(.sb-unsent) > .sb-task", "wait": ".task-view .tp-say", "settle": 300, "expect": "window.__HELD__.length === 1"},
     {"name": "14e-went", "run": "window.__MOCK_HOLD__ = ''", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
      "expect": "!document.querySelector('.ag-waiting')"},
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},

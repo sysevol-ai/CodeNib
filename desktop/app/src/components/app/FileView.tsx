@@ -175,12 +175,12 @@ function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string
   const { data, call, go } = useStore();
   const d = data[repo];
   const path = repoPath(d, withPlace(`/files/markdown?path=${encodeURIComponent(file)}`, at));
-  const [text, setText] = useState<string | null>(() => cachedDocument(path) ?? null);
+  const [text, setText] = useState<string | null>(() => cachedDocument(repo, path) ?? null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!path) return;
     let live = true;
-    const kept = cachedDocument(path);
+    const kept = cachedDocument(repo, path);
     setText(kept ?? null);
     setError("");
     readDocument(call, repo, path)
@@ -213,7 +213,7 @@ function useText(repo: string, file: string, at: string, want: boolean) {
   const id = d?.info?.id ?? "";
   const base = id ? `/api/repos/${encodeURIComponent(id)}` : null;
   const path = base && want ? rawPath(base, file, at) : null;
-  const [text, setText] = useState<string | null>(() => cachedText(path) ?? null);
+  const [text, setText] = useState<string | null>(() => cachedText(repo, path) ?? null);
   const [part, setPart] = useState<{ text: string; why: string; more: boolean } | null>(null);
   const [error, setError] = useState("");
   const [upTo, setUpTo] = useState(WHOLE_LINES);
@@ -236,7 +236,7 @@ function useText(repo: string, file: string, at: string, want: boolean) {
         setText(content);
       })
       .catch(async (e) => {
-        if (!live || cachedText(path) !== undefined) return;
+        if (!live || cachedText(repo, path) !== undefined) return;
         const key = fileKey(repo, file, id, at);
         const pages = await readPages(call, repo, filePages(key), pagePaths(base, file, upTo, at), false);
         if (!live) return;
@@ -248,8 +248,8 @@ function useText(repo: string, file: string, at: string, want: boolean) {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, tree, working, asked, upTo, status]);
-  const saved = useCallback((now: string) => (path && rememberText(path, now), setText(now)), [path]);
+  }, [repo, path, tree, working, asked, upTo, status]);
+  const saved = useCallback((now: string) => (path && rememberText(repo, path, now), setText(now)), [repo, path]);
   return { text, part, error, saved, showMore: () => setUpTo((n) => n + 5 * PAGE) };
 }
 
@@ -306,7 +306,7 @@ export function FileScreen(props: FileProps) {
   const key = `${repo}\0${checkout ?? ""}\0${file}`;
   const [ready, setReady] = useState(key);
   const last = useRef(props);
-  const now = ready === key || !path || cachedText(path) !== undefined || last.current.repo !== repo;
+  const now = ready === key || !path || cachedText(repo, path) !== undefined || last.current.repo !== repo;
   useEffect(() => {
     if (now) last.current = props;
   });

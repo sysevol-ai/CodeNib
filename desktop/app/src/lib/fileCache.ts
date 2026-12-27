@@ -89,57 +89,64 @@ export async function readPages(
   return [first, ...(await Promise.all(paths.slice(1).map(one)))];
 }
 
-/** Files' text as on disk, whole, by their API path: what the editor opens. */
+/** The caches below keep what a project's service answered by project and API
+ *  path: a clone on another machine has the same paths as the one here. */
+const keyOf = (repo: string, path: string) => `${repo}\u0000${path}`;
+
+/** Files' text as on disk, whole: what the editor opens. */
 const texts = new Map<string, string>();
 
 export function rawPath(base: string, file: string, at = ""): string {
   return withPlace(`${base}/files/raw?path=${encodeURIComponent(file)}`, at);
 }
 
-export function cachedText(path: string | null): string | undefined {
-  return path ? texts.get(path) : undefined;
+export function cachedText(repo: string, path: string | null): string | undefined {
+  return path ? texts.get(keyOf(repo, path)) : undefined;
 }
 
-export function rememberText(path: string, text: string): void {
-  texts.delete(path);
-  texts.set(path, text);
+export function rememberText(repo: string, path: string, text: string): void {
+  const key = keyOf(repo, path);
+  texts.delete(key);
+  texts.set(key, text);
   for (const old of [...texts.keys()].slice(0, Math.max(0, texts.size - KEEP_FILES))) texts.delete(old);
 }
 
 /** Read a file's text as it is on disk now. */
 export async function readText(call: Call, repo: string, path: string): Promise<string> {
   const { content } = await call<{ content: string }>(repo, "GET", path);
-  rememberText(path, content);
+  rememberText(repo, path, content);
   return content;
 }
 
-/** Documents as the Wiki shows them, by their API path: one opened again
- *  shows at once while it is read again. */
+/** Documents as the Wiki shows them: one opened again shows at once while it
+ *  is read again. */
 const documents = new Map<string, string>();
 
-export function cachedDocument(path: string | null): string | undefined {
-  return path ? documents.get(path) : undefined;
+export function cachedDocument(repo: string, path: string | null): string | undefined {
+  return path ? documents.get(keyOf(repo, path)) : undefined;
 }
 
 export async function readDocument(call: Call, repo: string, path: string): Promise<string> {
   const { markdown } = await call<{ markdown: string }>(repo, "GET", path);
-  documents.delete(path);
-  documents.set(path, markdown);
+  const key = keyOf(repo, path);
+  documents.delete(key);
+  documents.set(key, markdown);
   for (const old of [...documents.keys()].slice(0, Math.max(0, documents.size - KEEP_FILES))) documents.delete(old);
   return markdown;
 }
 
-/** Files' histories (repository memory), by their API path. */
+/** Files' histories (repository memory). */
 const histories = new Map<string, MemoryAnswer>();
 
-export function cachedHistory(path: string | null): MemoryAnswer | undefined {
-  return path ? histories.get(path) : undefined;
+export function cachedHistory(repo: string, path: string | null): MemoryAnswer | undefined {
+  return path ? histories.get(keyOf(repo, path)) : undefined;
 }
 
-export function rememberHistory(path: string, answer: MemoryAnswer): void {
+export function rememberHistory(repo: string, path: string, answer: MemoryAnswer): void {
   if (answer.status !== "ready") return;
-  histories.delete(path);
-  histories.set(path, answer);
+  const key = keyOf(repo, path);
+  histories.delete(key);
+  histories.set(key, answer);
   for (const old of [...histories.keys()].slice(0, Math.max(0, histories.size - KEEP_FILES))) histories.delete(old);
 }
 
@@ -155,13 +162,13 @@ export function prefetchFile(call: Call, repo: string, id: string | undefined, f
   const key = fileKey(repo, file, id);
   const raw = rawPath(base, file);
   const history = `${base}/memory/file?path=${encodeURIComponent(file)}`;
-  if (texts.has(raw) && histories.has(history)) return () => {};
+  if (cachedText(repo, raw) !== undefined && cachedHistory(repo, history)) return () => {};
   const timer = window.setTimeout(() => {
     hovering.delete(key);
     void readText(call, repo, raw).catch(() => {});
-    if (!histories.has(history))
+    if (!cachedHistory(repo, history))
       void call<MemoryAnswer>(repo, "GET", history)
-        .then((answer) => rememberHistory(history, answer))
+        .then((answer) => rememberHistory(repo, history, answer))
         .catch(() => {});
   }, 120);
   window.clearTimeout(hovering.get(key));

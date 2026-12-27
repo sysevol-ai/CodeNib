@@ -290,6 +290,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         {!fork && !home && (
           <WhereBar
             repo={here}
+            sent={busy}
             onRepo={(path) => {
               // The words go along to the repository they turn out to be about.
               moveThread(here, path, thread);
