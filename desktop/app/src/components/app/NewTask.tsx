@@ -156,11 +156,14 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           on: {},
         });
       const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
+      // CodeNib itself changes nothing: a mode chosen for changes, such as Plan,
+      // would hold it back where no bar shows it.
+      const modeFor = (id: WriterId) => (home ? "" : taskMode(id));
       const forkTo = async (id: WriterId) =>
         call<Task>(here, "POST", `${base}/tasks`, {
           annotations: [(await write()).id],
           ...runBy(id),
-          mode: taskMode(id),
+          mode: modeFor(id),
           separate: true,
           parent: parent!.id,
         });
@@ -188,7 +191,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         : await call<Task>(here, "POST", `${base}/tasks`, {
             annotations: [note.id],
             ...how,
-            mode: taskMode(taskAgent),
+            mode: modeFor(taskAgent),
             separate: true,
           });
       // The task's own screen reads it from the notes: have them first.

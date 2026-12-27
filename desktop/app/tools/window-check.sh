@@ -1000,12 +1000,15 @@ print(json.dumps([
     {"name": "15i-same", "type": "/Users/me/code/tools", "press": "Enter", "wait": ".start textarea", "settle": 600,
      "expect": "!document.querySelector('.add-dialog') && document.querySelector('.app-sidebar').textContent.split('tools').length === 2"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
-    # its own conversation leads there.
-    {"name": "17-ask", "click": '.app-sidebar >> text="Ask CodeNib"', "wait": ".nt-examples button >> nth=2", "timeout": 30000, "settle": 500,
+    # its own conversation leads there. A mode chosen for changes is not for it:
+    # Plan would have it start nothing.
+    {"name": "17-ask", "click": '.app-sidebar >> text="Ask CodeNib"', "run": "localStorage.setItem('codenib.task-mode', 'plan')", "wait": ".nt-examples button >> nth=2", "timeout": 30000, "settle": 500,
      "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.crew-pick') && !document.querySelector('.where-bar') && !document.querySelector('.app-sidebar .sb-home button[title*=Finder]') && ![...document.querySelectorAll('.nt-examples button')].some((b) => /home/.test(b.textContent))"},
     {"name": "17a-told", "type": "Find out what HALF does in shop", "press": "Enter", "wait": '.tp-handed:has-text("What does HALF do") .is-needs', "timeout": 60000, "settle": 300},
-    {"name": "17b-report", "wait": '.tp-say .md-link:has-text("shop#")', "timeout": 60000, "settle": 1200,
+    {"name": "17b-report", "run": "localStorage.removeItem('codenib.task-mode')", "wait": '.tp-say .md-link:has-text("shop#")', "timeout": 60000, "settle": 1200,
      "expect": "[...document.querySelectorAll('.tp-handed')].length === 2 && [...document.querySelectorAll('.tp-handed')].every((r) => r.scrollWidth <= r.clientWidth + 1 && /Claude Code in shop/.test(r.textContent)) && /Find out what HALF/.test(document.querySelector('.sb-home').textContent)"},
+    {"name": "17b1-rests", "wait": 'textarea[placeholder^="Write here"], textarea[placeholder^="Go ahead"]', "timeout": 60000,
+     "expect": "!document.querySelector('textarea[placeholder^=\"Go ahead\"]')"},
     {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
 ]))
 PY
