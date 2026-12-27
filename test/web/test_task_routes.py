@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -274,6 +275,66 @@ def test_the_cursor_moves_past_left_out_events(client: TestClient, repo: Path) -
         "done": True,
         "status": "needs_review",
     }
+
+
+def test_a_reader_is_held_until_there_is_news(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.annotations.doing import set_doing
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.tasks import TaskStore
+
+    done = _run(client)
+    # Nothing runs it here, which would be taken for a service that restarted.
+    monkeypatch.setattr(routes, "_recover", lambda *_: None)
+    tasks = TaskStore(repo)
+    tasks.update(done["id"], status="running")
+    log = EventLog(tasks.run_dir(done["id"]) / EVENTS_FILE)
+    after = log.append("text", text="One.")["seq"]
+    url = f"/api/repos/calc/tasks/{done['id']}/events"
+
+    def ask(seen: str, wait: float = 10) -> tuple[dict, float]:
+        began = time.monotonic()
+        params = {"after": after, "wait": wait, "seen": seen}
+        return client.get(url, params=params).json(), time.monotonic() - began
+
+    def later(change) -> threading.Timer:
+        timer = threading.Timer(0.3, change)
+        timer.start()
+        return timer
+
+    first, took = ask("")
+    assert took < 5 and first["events"] == []
+    nothing, took = ask(first["stamp"], wait=0.3)
+    assert took >= 0.3 and nothing["stamp"] == first["stamp"]
+
+    now = {"kind": "doing", "what": "running", "command": "make test", "tokens": 9}
+    later(lambda: set_doing(done["id"], now))
+    told, took = ask(first["stamp"])
+    assert 0.2 < took < 5
+    assert told["doing"].pop("seconds") < 5
+    assert told["doing"] == {"what": "running", "command": "make test", "tokens": 9}
+
+    later(lambda: log.append("run", command="make test"))
+    step, took = ask(told["stamp"])
+    assert took < 5 and [e["command"] for e in step["events"]] == ["make test"]
+    after = step["next"]
+
+    # A service told to stop does not wait for its readers.
+    leaving: list = []
+    monkeypatch.setattr(
+        client.app.state, "leaving", lambda: bool(leaving), raising=False
+    )
+    later(lambda: leaving.append(True))
+    _, took = ask(step["stamp"])
+    assert took < 5
+    leaving.clear()
+
+    # Once it is over there is nothing it does any more.
+    later(lambda: tasks.update(done["id"], status="needs_review"))
+    over, took = ask(step["stamp"])
+    set_doing(done["id"], None)
+    assert took < 5 and over["done"] is True and "doing" not in over
 
 
 def test_a_long_log_comes_whole_in_pages(

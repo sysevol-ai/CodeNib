@@ -110,6 +110,10 @@ class Task:
     heard: List[str] = field(default_factory=list)
     #: The permissions its agent waits for (``ask`` events), by request id.
     asking: List[str] = field(default_factory=list)
+    #: The subagents of its last run, in the order they were started:
+    #: ``{"call", "name", "at"}``, ``within`` for one that another started, and
+    #: once it answered ``ended`` and whether it ``failed``.
+    subagents: List[Dict[str, Any]] = field(default_factory=list)
     #: The crew it belongs to, by the id of the crew's lead task (which names
     #: itself); see ``crew``.
     crew: str = ""
@@ -151,6 +155,11 @@ class TaskStore:
         if not is_id(task_id):
             raise AnnotationError(f"bad task id {task_id!r}")
         return self.directory / f"{task_id}.json"
+
+    def path(self, task_id: str) -> Path:
+        """The file that holds one task."""
+
+        return self._path(task_id)
 
     def run_dir(self, task_id: str) -> Path:
         """Logs and the worktree of one task, outside the repository."""

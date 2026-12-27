@@ -138,7 +138,8 @@ def test_a_lost_run_goes_on_in_its_session(tmp_path, monkeypatch):
     run = _run(_agent(tmp_path, 2), tmp_path, events)
 
     assert (run.text, run.error) == (ANSWER, "")
-    assert [e["kind"] for e in events] == ["wait", "wait"]
+    # What it does meanwhile ("doing") is told too, and is no step.
+    assert [e["kind"] for e in events if e["kind"] != "doing"] == ["wait", "wait"]
     calls = [json.loads(x) for x in (tmp_path / "calls.jsonl").open()]
     assert [c[1] for c in calls] == ["the request"] + [agents.RECONNECTED] * 2
 

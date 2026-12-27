@@ -63,6 +63,7 @@ from ..control import home
 from ..paths import repo_state_dir
 from . import pictures
 from .codex_live import PIECES, CodexTalk, exec_record
+from .doing import ClaudeDoing, CodexDoing
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
 from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
@@ -861,6 +862,7 @@ class _ProcessAgent:
         stream = ClaudeStream(outputs=session is not None)
         if resumes:
             _recall_plan(stream, log_dir, session_id, attempt)
+        now = ClaudeDoing()
         before = session_cost(log_dir, session_id) if session_id else 0.0
         seen = [False]
         timeout = self.change_timeout if edit else self.timeout
@@ -879,6 +881,7 @@ class _ProcessAgent:
                     ends = record.get("type") == "result"
                     answer = answer_of(_from_result(record)) if ends else ""
                     events += talk.follow(record, answer)
+                events += now(record)
                 for event in events:
                     if event["kind"] == "ask":
                         # Which subagent asks: only the step it asks for tells.
@@ -1243,11 +1246,11 @@ class Codex:
             )
             if live is not None:
                 return live
-        stream = CodexStream(outputs=session is not None)
+        stream, now = CodexStream(outputs=session is not None), CodexDoing()
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
-                for event in stream(record):
+                for event in [*stream(record), *now(record)]:
                     if on_event is not None:
                         on_event(event)
 
@@ -1375,7 +1378,7 @@ class Codex:
             **({"effort": self.effort} if self.effort else {}),
         }
         talk = CodexTalk(thread, turn, session)
-        stream = CodexStream(outputs=True)
+        stream, now = CodexStream(outputs=True), CodexDoing()
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
@@ -1389,6 +1392,8 @@ class Codex:
                         steps = stream(exec_record(kind, item))
                         mark = {"within": within} if within else {}
                         events += [{**step, **mark} for step in steps]
+                if talk.within(record.get("params") or {}) == "":
+                    events += now(record)
                 for event in events:
                     if on_event is not None:
                         on_event(event)

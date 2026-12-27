@@ -68,9 +68,11 @@ from .agents import (
 from .checks import run_checks, test_hint
 from .commands import is_command
 from .crew import brief, lead_note
+from .doing import set_doing
 from .events import (
     EVENTS_FILE,
     PLAN_PREFIX,
+    SUBAGENT,
     EventLog,
     OnEvent,
     relativize,
@@ -1455,7 +1457,7 @@ def _describe(event: Dict[str, Any], label: str) -> str:
         return f"{label} is searching the code"
     if kind == "edit":
         return f"{label} is editing {event.get('path')}"
-    if kind == "run" and str(event.get("command") or "").startswith("subagent: "):
+    if kind == "run" and str(event.get("command") or "").startswith(SUBAGENT):
         return f"{label} started a {str(event['command'])[:80]}"
     if kind == "run":
         return f"{label} ran {str(event.get('command') or '')[:80]}"
@@ -1475,6 +1477,8 @@ def _is_plan(event: Dict[str, Any]) -> bool:
 
 #: Ids kept of messages an agent heard while it worked.
 MAX_HEARD = 100
+#: Subagents of one run kept on its task; its log has them all.
+MAX_SUBAGENTS = 50
 
 
 #: Files larger than this are named, not compared, when an agent edits them.
@@ -1501,6 +1505,8 @@ class _Emitter:
         self.roots, self.label = list(roots), label
         self.held: Optional[Dict[str, Any]] = None
         self.last = 0.0
+        #: The subagents this run started; see ``Task.subagents``.
+        self.subagents: List[Dict[str, Any]] = []
         #: The tree the turn starts from, and each edited file as last seen:
         #: what an edit did, for an agent that only names the file (Codex).
         self.tree = ""
@@ -1562,6 +1568,7 @@ class _Emitter:
             # One the person sent already stands in their message.
             if kept is None or Path(str(event.get("path") or "")).name == kept.name:
                 return
+        self._handed(event)  # first: the step is what a reader waits for
         self.events.append(
             str(event.get("kind")),
             path=event.get("path"),
@@ -1594,6 +1601,30 @@ class _Emitter:
                 if event["kind"] == "ask":
                     asking.append(ident)
                 self.tasks.update(self.task_id, asking=asking)
+
+    def _handed(self, event: Dict[str, Any]) -> None:
+        """Keep the task's list of the subagents its run started."""
+
+        call, command = str(event.get("call") or ""), str(event.get("command") or "")
+        if not call:
+            return
+        if event.get("kind") == "run" and command.startswith(SUBAGENT):
+            started = {
+                "call": call,
+                "name": command[len(SUBAGENT) :][:200],
+                "at": utc_now(),
+            }
+            if event.get("within"):
+                started["within"] = str(event["within"])
+            self.subagents = [*self.subagents, started][-MAX_SUBAGENTS:]
+        elif event.get("kind") == "out":
+            of = next((s for s in self.subagents if s["call"] == call), None)
+            if of is None:
+                return
+            of.update(ended=utc_now(), failed=bool(event.get("exit")))
+        else:
+            return
+        self.tasks.update(self.task_id, subagents=self.subagents)
 
     def _edited(self, path: str) -> str:
         """The hunks between a file as last seen and as it is now."""
@@ -1633,11 +1664,15 @@ class _Emitter:
     def end(self) -> None:
         self.flush()
         set_saying(self.task_id, "")
+        set_doing(self.task_id, None)
         self._send()
         self.drop_asks()
 
     def __call__(self, event: Dict[str, Any]) -> None:
         event = relativize(event, self.roots)
+        if event.get("kind") == "doing":
+            set_doing(self.task_id, event)
+            return
         if event.get("kind") == "saying":
             self.flush()
             set_saying(self.task_id, str(event.get("text") or ""))
@@ -1724,7 +1759,11 @@ def run_task(
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
     task = tasks.update(
-        task_id, status="running", started=utc_now(), progress="Starting"
+        task_id,
+        status="running",
+        started=utc_now(),
+        progress="Starting",
+        subagents=[],
     )
     run_dir = tasks.run_dir(task.id)
     edit = task.kind == "change"
