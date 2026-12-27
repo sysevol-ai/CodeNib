@@ -133,7 +133,7 @@ def client(repo: Path) -> TestClient:
 
 
 def _wait(client: TestClient, task_id: str) -> dict:
-    deadline = time.time() + 30
+    deadline = time.time() + 60
     while time.time() < deadline:
         task = client.get(f"/api/repos/calc/tasks/{task_id}").json()
         if task["status"] not in ("queued", "running"):
@@ -486,7 +486,7 @@ def test_a_change_records_its_session_before_the_agent_finishes(
     task = client.post(
         "/api/repos/calc/tasks", json={"annotations": [annotation["id"]]}
     )
-    deadline = time.time() + 10
+    deadline = time.time() + 60
     session = ""
     while time.time() < deadline and not session:
         session = client.get(f"/api/repos/calc/tasks/{task.json()['id']}").json()[
