@@ -19,7 +19,8 @@ checkout does well. So:
 - ``outside_patch`` is what the agent did where the worktree's own diff does
   not look: ignored files it made or edited, and files inside submodules. It
   is added to the change's patch, so it is reviewed and applied with it, and
-  is never part of a commit.
+  is never part of a commit. ``join_outside`` puts it into another task's
+  worktree, where a merge of the branches would leave it out.
 """
 
 from __future__ import annotations
@@ -32,8 +33,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import sharing
 
@@ -42,6 +45,8 @@ log = logging.getLogger(__name__)
 #: The first line of a snapshot's message; how ``snapshot_in`` finds one.
 SNAPSHOT = "Files as they were before CodeNib task"
 CARRIED = "carried.json"
+#: In the run's folder: the files another task handed on, as they came.
+GIVEN = "given"
 #: Caches: made again on demand, and never the point of a task.
 _JUNK = {
     "__pycache__",
@@ -443,18 +448,31 @@ def _file_patch(name: str, old: Optional[Path], new: Optional[Path]) -> str:
     return f"diff --git a/{name} b/{name}\n{rest}" if rest else ""
 
 
-def outside_patch(checkout: Path, worktree: Path, run_dir: Path) -> str:
-    """What the agent changed where the worktree's own diff does not look."""
+#: A file's name, how it was and how it is; None where there is none.
+_Edit = Tuple[str, Optional[Path], Optional[Path]]
 
+
+def _carried(run_dir: Path) -> Dict[str, Any]:
     try:
-        record = json.loads((run_dir / CARRIED).read_text(encoding="utf-8"))
+        return json.loads((run_dir / CARRIED).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return ""
+        return {}
+
+
+def _loose_edits(
+    checkout: Path, worktree: Path, record: Dict[str, Any]
+) -> Iterator[_Edit]:
+    """The ignored files the agent changed, against the checkout's."""
+
     before: Dict[str, str] = record.get("files") or {}
-    out: List[str] = []
+    inside = tuple(f"{path}/" for path in record.get("submodules") or {})
+    given = {
+        name: was
+        for name, was in (record.get("given") or {}).items()
+        if not name.startswith(inside)
+    }
     for name in _loose(worktree):
-        now = _hash(worktree / name)
-        if before.get(name) == now:
+        if _hash(worktree / name) == given.get(name, before.get(name)):
             continue
         theirs = checkout / name
         exists = theirs.is_file() or theirs.is_symlink()
@@ -462,31 +480,204 @@ def outside_patch(checkout: Path, worktree: Path, run_dir: Path) -> str:
             continue  # they edited it meanwhile: theirs stands
         if name not in before and exists:
             continue
-        out.append(_file_patch(name, theirs if exists else None, worktree / name))
-    for name, was in before.items():
+        yield name, theirs if exists else None, worktree / name
+    for name in {**before, **given}:
         path, theirs = worktree / name, checkout / name
-        gone = not path.exists() and not path.is_symlink()
-        if gone and _hash(theirs) == was:
-            out.append(_file_patch(name, theirs, None))
+        if path.exists() or path.is_symlink() or given.get(name) == "":
+            continue
+        if name not in before:
+            yield name, None, None  # made by the task that gave it
+        elif _hash(theirs) == before[name]:
+            yield name, theirs, None
+
+
+def _edited_inside(
+    worktree: Path, record: Dict[str, Any]
+) -> Iterator[Tuple[str, str, List[str]]]:
+    """``(path, commit, files)`` of each submodule the agent changed files in."""
+
+    given: Dict[str, str] = record.get("given") or {}
     for path, commit in (record.get("submodules") or {}).items():
         inside = worktree / path
         if not _is_checkout(inside):
             continue
         try:
             _git(inside, "add", "-A")
+            names = _git(
+                inside, *_DIFF, "--cached", "--name-only", "--no-renames", "-z", commit
+            )
+        except OSError as exc:
+            log.warning("could not read what changed in %s: %s", path, exc)
+            continue
+        files = [
+            name
+            for name in names.split("\0")
+            if name and given.get(f"{path}/{name}") != _hash(inside / name)
+        ]
+        if files:
+            yield path, commit, files
+
+
+def outside_patch(checkout: Path, worktree: Path, run_dir: Path) -> str:
+    """What the agent changed where the worktree's own diff does not look."""
+
+    record = _carried(run_dir)
+    if not record:
+        return ""
+    out = [_file_patch(*edit) for edit in _loose_edits(checkout, worktree, record)]
+    for path, commit, files in _edited_inside(worktree, record):
+        try:
             out.append(
                 _git(
-                    inside,
+                    worktree / path,
+                    "--literal-pathspecs",
                     *_DIFF,
                     "--cached",
                     f"--src-prefix=a/{path}/",
                     f"--dst-prefix=b/{path}/",
                     commit,
+                    *(["--", *files] if record.get("given") else []),
                 )
             )
         except OSError as exc:
             log.warning("could not read what changed in %s: %s", path, exc)
     return "".join(part for part in out if part.strip())
+
+
+#: One at a time: a file is read from one worktree while it is written there.
+_JOINING = threading.Lock()
+
+
+@contextmanager
+def _outside_edits(
+    checkout: Path, worktree: Path, run_dir: Path
+) -> Iterator[List[_Edit]]:
+    """What ``outside_patch`` holds, as files to compare: with what the task
+    was given, where another handed it on, and else with the checkout's."""
+
+    record = _carried(run_dir)
+    given: Dict[str, str] = record.get("given") or {}
+    with tempfile.TemporaryDirectory(prefix="codenib-join-") as scratch:
+        found = list(_loose_edits(checkout, worktree, record))
+        for at, (path, commit, files) in enumerate(_edited_inside(worktree, record)):
+            inside, old = worktree / path, Path(scratch) / str(at)
+            index = {"GIT_INDEX_FILE": f"{old}.index"}
+            _git(inside, "read-tree", commit, env=index)
+            had = _git(
+                inside, "--literal-pathspecs", "ls-files", "-z", "--", *files, env=index
+            )
+            names = [name for name in had.split("\0") if name]
+            if names:
+                _git(
+                    *(inside, "checkout-index", "-q", f"--prefix={old}/", "--", *names),
+                    env=index,
+                )
+            for name in files:
+                was, now = old / name, inside / name
+                if now.is_dir() and not now.is_symlink():
+                    continue  # a submodule of its own
+                found.append(
+                    (
+                        f"{path}/{name}",
+                        was if name in names else None,
+                        now if now.exists() or now.is_symlink() else None,
+                    )
+                )
+        yield [
+            (
+                (name, (run_dir / GIVEN / name if given[name] else None), new)
+                if name in given
+                else (name, old, new)
+            )
+            for name, old, new in found
+        ]
+
+
+def _in_the_way(root: Path, name: str) -> bool:
+    """Whether a file called ``name`` cannot simply be written in ``root``."""
+
+    path = root / name
+    folders = [root / p for p in Path(name).parents if p != Path(".")]
+    return (path.is_dir() and not path.is_symlink()) or any(
+        p.is_symlink() or (p.exists() and not p.is_dir()) for p in folders
+    )
+
+
+def _both(mine: Path, old: Optional[Path], new: Optional[Path], out: Path) -> bool:
+    """Write both edits of one file to ``out``; False where they do not fit."""
+
+    sides = [mine, old, new]
+    if not all(p and p.is_file() and not p.is_symlink() for p in sides):
+        return False
+    done = subprocess.run(
+        ["git", "merge-file", "-p", *map(str, sides)],
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        check=False,
+    )
+    if done.returncode != 0:
+        return False
+    out.write_bytes(done.stdout)
+    shutil.copymode(mine, out)
+    return True
+
+
+def join_outside(
+    checkout: Path, worktree: Path, run_dir: Path, into: Path, check: bool = False
+) -> Tuple[List[str], List[str]]:
+    """Put what the agent did outside git's sight in ``worktree`` into another
+    one made from the same checkout. ``(files written, files that do not
+    fit)``: with one that does not, or with ``check``, nothing is written."""
+
+    ready: List[Tuple[str, Optional[Path]]] = []
+    clashes: List[str] = []
+    with _JOINING, tempfile.TemporaryDirectory(prefix="codenib-join-") as scratch:
+        with _outside_edits(checkout, worktree, run_dir) as edits:
+            for at, (name, old, new) in enumerate(edits):
+                mine, both = into / name, Path(scratch) / str(at)
+                is_now = _hash(mine)
+                if is_now == (_hash(new) if new else "") and not mine.is_dir():
+                    continue
+                if _in_the_way(into, name):
+                    clashes.append(name)
+                elif is_now == (_hash(old) if old else ""):
+                    ready.append((name, new))
+                elif _both(mine, old, new, both):
+                    ready.append((name, both))
+                else:
+                    clashes.append(name)
+            if clashes or check:
+                return [], clashes
+            for name, source in ready:
+                (into / name).unlink(missing_ok=True)
+                if source is not None:
+                    _copy(source, into / name)
+    return [name for name, _ in ready], []
+
+
+def _copy(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target, follow_symlinks=False)
+
+
+def give(
+    checkout: Path, worktree: Path, run_dir: Path, into: Path, into_run: Path
+) -> None:
+    """Start a task with what another did outside git's sight. Files it then
+    leaves as they were given are not part of its own change."""
+
+    names, clashes = join_outside(checkout, worktree, run_dir, into)
+    if clashes:
+        log.warning("%s starts without %s", into, ", ".join(clashes))
+    record = _carried(into_run)
+    if names and record:
+        record["given"] = {name: _hash(into / name) for name in names}
+        kept = into_run / GIVEN
+        kept.mkdir(mode=0o700, exist_ok=True)  # they may hold a secret
+        for name, was in record["given"].items():
+            if was:
+                _copy(into / name, kept / name)
+        (into_run / CARRIED).write_text(json.dumps(record), encoding="utf-8")
 
 
 def files_of(patch: str) -> List[Dict[str, object]]:

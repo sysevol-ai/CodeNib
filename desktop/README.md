@@ -203,8 +203,9 @@ Finish a change from its task or its review:
 
 - **Merge into** the Wiki source's branch: the worktree's changes are
   committed on `codenib/task-<id>` and merged; the worktree is removed. Edits
-  you have not committed stay as they are; if one is in the way, or the merge
-  conflicts, nothing changes and the app says why.
+  you have not committed stay as they are, and what you staged stays staged; if
+  one is in the way, or the merge conflicts, nothing changes and the app says
+  why.
 - **Push and open a pull request**: the branch is pushed and a pull request
   opened with the GitHub CLI when it is installed (else GitHub's compare page
   opens). The worktree stays.
@@ -235,8 +236,9 @@ them against the code and shows the order, and nothing starts until you press
   Click a track for its steps, and write to that agent while it works.
 - **It ends as one change.** Each part has a worktree of its own. When two
   parts conflict, the agent that finished later settles it. Then the tests run
-  on the whole, and you review it like any other change. A part that failed can
-  run again on top of those that are in.
+  on the whole, and you review it like any other change. A part that failed, or
+  whose edit to an ignored file such as `.env` does not fit another's, can run
+  again on top of those that are in.
 
 **One agent instead** gives the whole goal to a single agent, with the places
 in the code the planning found. For most work that is the better choice: in

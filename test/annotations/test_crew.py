@@ -381,6 +381,160 @@ def test_parts_left_out_do_not_run(shop: Path) -> None:
         crew.start(shop, lead.id)
 
 
+def _add(path, text):
+    def edit(_agent, root: Path):
+        with (root / path).open("a") as file:
+            file.write(text)
+
+    return edit
+
+
+def _with_env(shop: Path, text: str) -> None:
+    (shop / ".gitignore").write_text(".env\n")
+    _git(shop, "add", ".gitignore")
+    _git(shop, "commit", "-qm", "ignore")
+    (shop / ".env").write_text(text)
+
+
+def test_what_parts_do_to_ignored_files_is_in_the_change(shop: Path) -> None:
+    _with_env(shop, "A=1\nB=1\nC=1\nD=1\nE=1\n")
+    agent = _three()
+    codes, stock, checkout = (agent.edits[k] for k in ("codes", "stock", "checkout"))
+
+    def codes_too(agent, root):
+        codes(agent, root)
+        _swap(".env", "A=1", "A=2")(agent, root)
+
+    def stock_too(agent, root):
+        stock(agent, root)
+        _swap(".env", "E=1", "E=2")(agent, root)
+
+    def checkout_only_there(agent, root):
+        assert "A=2" in (root / ".env").read_text()  # made by the part before it
+        _swap(".env", "A=2", "A=3")(agent, root)
+
+    agent.edits.update(codes=codes_too, stock=stock_too, checkout=checkout_only_there)
+    lead = _planned(shop, agent)
+    crew.start(shop, lead.id)
+    done, _ = _run(shop, lead.id, agent)
+
+    assert (done.status, done.error) == ("needs_review", "")
+    whole = "A=3\nB=1\nC=1\nD=1\nE=2\n"
+    assert (own_worktree(shop, done) / ".env").read_text() == whole
+    assert [f["path"] for f in done.diff["files"]] == [
+        "shop/pricing.py",
+        "shop/stock.py",
+        ".env",
+    ]
+    changed = {
+        p["title"]: [f["path"] for f in p["changed"]]
+        for p in crew.report(shop, lead.id)["parts"]
+    }
+    assert changed == {
+        "Codes": ["shop/pricing.py", ".env"],
+        "Stock": ["shop/stock.py", ".env"],
+        "Checkout": [".env"],
+    }
+    assert accept(shop, lead.id, mode="merge").status == "done"
+    assert (shop / ".env").read_text() == whole
+    assert ".env" not in _git(shop, "log", "--all", "--name-only", "--format=")
+
+
+def test_a_part_can_undo_what_it_was_given(shop: Path) -> None:
+    _with_env(shop, "A=1\n")
+    (shop / ".gitignore").write_text(".env*\n")
+    _git(shop, "commit", "-qam", "ignore more")
+    agent = _three()
+    codes, checkout = agent.edits["codes"], agent.edits["checkout"]
+
+    def codes_too(agent, root):
+        codes(agent, root)
+        _swap(".env", "A=1", "A=2")(agent, root)
+        (root / ".env.new").write_text("N=1\n")
+
+    def undo(agent, root):
+        checkout(agent, root)
+        (root / ".env").write_text("A=1\n")
+        (root / ".env.new").unlink()
+
+    agent.edits.update(codes=codes_too, checkout=undo)
+    lead = _planned(shop, agent)
+    crew.start(shop, lead.id)
+    done, _ = _run(shop, lead.id, agent)
+
+    root = own_worktree(shop, done)
+    assert (root / ".env").read_text() == "A=1\n"
+    assert not (root / ".env.new").exists()
+    assert [f["path"] for f in done.diff["files"]] == [
+        "shop/checkout.py",
+        "shop/pricing.py",
+        "shop/stock.py",
+    ]
+
+
+def test_edits_in_a_submodule_come_together(shop: Path, tmp_path: Path) -> None:
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "s").write_text("1\n2\n3\n4\n5\n")
+    _git(sub, "init", "-q", "-b", "main")
+    _git(sub, "add", ".")
+    _git(sub, "commit", "-qm", "sub")
+    _git(shop, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "lib")
+    _git(shop, "commit", "-qm", "a submodule")
+    agent = _three()
+    codes, stock = agent.edits["codes"], agent.edits["stock"]
+
+    def also(first, old, new):
+        def edit(agent, root):
+            first(agent, root)
+            _swap("lib/s", old, new)(agent, root)
+
+        return edit
+
+    agent.edits.update(
+        codes=also(codes, "1\n", "one\n"),
+        stock=also(stock, "5\n", "five\n"),
+        checkout=_swap("lib/s", "one\n", "uno\n"),
+    )
+    lead = _planned(shop, agent)
+    crew.start(shop, lead.id)
+    done, _ = _run(shop, lead.id, agent)
+
+    assert (done.status, done.error) == ("needs_review", "")
+    accept(shop, lead.id, mode="merge")
+    assert (shop / "lib/s").read_text() == "uno\n2\n3\n4\nfive\n"
+
+
+def test_a_part_whose_ignored_file_does_not_fit_is_kept(shop: Path) -> None:
+    _with_env(shop, "A=1\n")
+    agent = _three()
+    codes, stock = agent.edits["codes"], agent.edits["stock"]
+
+    def also(first, value):
+        def edit(agent, root):
+            first(agent, root)
+            _swap(".env", "A=1", value)(agent, root)
+
+        return edit
+
+    agent.edits.update(codes=also(codes, "A=2"), stock=also(stock, "A=3"))
+    agent.edits["checkout"] = _add("shop/checkout.py", "# done\n")
+    lead = _planned(shop, agent)
+    crew.start(shop, lead.id)
+    done, tasks = _run(shop, lead.id, agent)
+
+    parts = crew.report(shop, lead.id)["parts"]
+    (late,) = [p for p in parts if p["state"] == "failed"]
+    assert late["note"] == "It conflicts in .env"
+    kept = own_worktree(shop, tasks.get(late["task"]))
+    assert (kept / ".env").read_text() in ("A=2\n", "A=3\n")
+    # Nothing of it is in: not the files that do fit, either.
+    lead_tree = own_worktree(shop, done)
+    assert (lead_tree / ".env").read_text() != (kept / ".env").read_text()
+    path = "shop/pricing.py" if late["title"] == "Codes" else "shop/stock.py"
+    assert (lead_tree / path).read_text() == (shop / path).read_text()
+
+
 CLASH = {
     "summary": "Two in one file.",
     "parts": [

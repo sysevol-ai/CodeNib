@@ -1269,6 +1269,18 @@ def _parent_worktree(repo: Path, tasks: TaskStore, task: Task) -> List[Path]:
     return [found] if found is not None and found.is_dir() else []
 
 
+def _given_by_lead(repo: Path, tasks: TaskStore, task: Task, worktree: Path) -> None:
+    """Let a crew's part start with the ignored files as the parts before it
+    left them; the branch it starts from holds none."""
+
+    for lead in _parent_worktree(repo, tasks, task):
+        runs = tasks.run_dir(task.parent), tasks.run_dir(task.id)
+        try:
+            workspace.give(repo, lead, runs[0], worktree, runs[1])
+        except OSError as exc:
+            log.warning("could not bring the lead's files to %s: %s", worktree, exc)
+
+
 def _follow(checkout: Path, worktree: Path) -> None:
     """Let a plain ``git pull`` in the task's worktree bring what it brings in
     the checkout. A push still refuses to go to that branch, whose name is
@@ -1755,6 +1767,8 @@ def run_task(
             if keep:
                 tasks.update(task.id, progress="Copying your checkout")
                 left = workspace.carry(theirs, worktree, run_dir)
+                if task.crew:
+                    _given_by_lead(repo, tasks, task, worktree)
             if keep:
                 tasks.update(
                     task.id,
@@ -3087,19 +3101,56 @@ def _ready_to_finish(repo: Path, task: Task, state: Optional[Path]) -> List[str]
     return [hunk.id for hunk in all_hunks(parse_patch(patch))]
 
 
-def _apply_to(into: Path, patch: Path, check: bool = False) -> str:
+def _apply_to(
+    into: Path, patch: Path, check: bool = False, staged: bool = False
+) -> str:
     """Apply a patch to a checkout's files; git's complaint when it does not
-    fit, and then nothing is changed."""
+    fit, and then nothing is changed. With ``staged``, to the staged version
+    of each file as well."""
 
     if not patch.is_file() or not patch.stat().st_size:
         return ""
-    for flags in (("--check",), ()):
-        done = _git_run(into, "apply", *flags, "--recount", str(patch))
-        if done.returncode != 0:
-            return (done.stderr.strip().splitlines() or ["conflict"])[0]
-        if check:
-            break
+    # What is staged first: another git at work may have it locked.
+    places = (("--cached",), ()) if staged else ((),)
+    for flags in (("--check",),) if check else (("--check",), ()):
+        for place in places:
+            done = _git_run(into, "apply", *flags, *place, "--recount", str(patch))
+            if done.returncode != 0:
+                return (done.stderr.strip().splitlines() or ["conflict"])[0]
     return ""
+
+
+def _take_outside(into: Path, run_dir: Path, task_id: str) -> Dict[str, str]:
+    """Files git ignores are in no commit: they go to the checkout itself.
+    What to record when they do not fit there."""
+
+    problem = _apply_to(into, run_dir / OUTSIDE_PATCH)
+    if not problem:
+        return {}
+    log.warning("ignored files of task %s were not taken: %s", task_id, problem)
+    return {"outside_left": shown(problem)}
+
+
+def _restage(into: Path, old: str, new: str) -> None:
+    """Move the index along when the branch goes from ``old`` to ``new``, and
+    keep staged what the person staged. Where the commits change such a file
+    too, their version counts; the person's edits are still in the file."""
+
+    move = ("read-tree", "-i", "-m", old, new)
+    if _git_run(into, *move).returncode != 0:
+
+        def names(*args: str) -> Set[str]:
+            diff = ("diff", "--name-only", "--no-renames", "-z")
+            return set(_git(into, *diff, *args).split("\0")) - {""}
+
+        both = names("--cached", old) & names("--cached", new) & names(old, new)
+        if both:
+            only = ("--literal-pathspecs", "reset", "-q", old, "--", *sorted(both))
+            _git_run(into, *only)
+        if _git_run(into, *move).returncode != 0:  # conflicts of theirs, say
+            _git_run(into, "reset", "-q", "--mixed")
+    # Without it, git's plumbing would take every file for edited.
+    _git_run(into, "update-index", "-q", "--refresh")
 
 
 def _replay(repo: Path, onto: str, tip: str, run_dir: Path) -> str:
@@ -3178,16 +3229,11 @@ def _merge(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             if merged.returncode != 0:
                 raise _merge_failed(into, merged, branch, target)
             commit = _git(into, "rev-parse", "HEAD").strip()
-        # Files git ignores are in no commit: they go to the checkout itself.
-        problem = _apply_to(into, run_dir / OUTSIDE_PATCH)
-        if problem:
-            log.warning("ignored files of task %s were not taken: %s", task.id, problem)
+        outside = _take_outside(into, run_dir, task.id)
         changes = _close_change(repo, task, "applied", state)
         _drop_branch(repo, task.id, False)
         changes["branch"] = ""
-        diff = {**task.diff, "accepted": every, "rejected": []}
-        if problem:
-            diff["outside_left"] = shown(problem)
+        diff = {**task.diff, "accepted": every, "rejected": [], **outside}
         return tasks.update(
             task.id,
             status="done",
@@ -3230,7 +3276,7 @@ def _merge_beside(
 ) -> str:
     """Merge into a checkout that has edits not committed: the merge is made
     elsewhere, the change is applied to the files, and the edits stay
-    uncommitted on top of it."""
+    uncommitted on top of it, and staged where they were."""
 
     with _aside(repo, head, run_dir) as aside:
         merged = _git_run(aside, *merge)
@@ -3239,7 +3285,7 @@ def _merge_beside(
         commit = _git(aside, "rev-parse", "HEAD").strip()
         made = run_dir / "merge.patch"
         write_patch(made, _git(aside, "diff", "--binary", head, commit))
-    problem = _apply_to(into, made)
+    problem = _apply_to(into, made, staged=True)
     if problem:
         names = ", ".join(line[3:] for line in dirty[:5])
         raise FinishConflict(
@@ -3248,7 +3294,7 @@ def _merge_beside(
             "change hunk by hunk"
         )
     _git(into, "update-ref", "-m", "CodeNib merge", "HEAD", commit, head)
-    _git(into, "reset", "-q", "--mixed", check=False)
+    _git_run(into, "update-index", "-q", "--refresh")
     return commit
 
 
@@ -3277,7 +3323,7 @@ def _take_commits(repo: Path, task_id: str, state: Optional[Path]) -> Task:
                 f"The change no longer applies to your files: {shown(problem)}"
             )
         _git(into, "update-ref", "-m", "CodeNib: take commits", "HEAD", tip, head)
-        _git(into, "reset", "-q", "--mixed", check=False)
+        _restage(into, head, tip)
         target = _git(into, "symbolic-ref", "-q", "--short", "HEAD", check=False)
         changes = _close_change(repo, task, "applied", state)
         _drop_branch(repo, task.id, False)
@@ -3316,6 +3362,7 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
         if not _SHA.match(base):
             raise FinishConflict("The change it was forked from has no base commit")
         worktree = own_worktree(repo, task)
+        _join_outside(repo, task, worktree, into, state, check=True)
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
         _commit_all(into, _title(repo, parent, state))
@@ -3334,9 +3381,10 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
                 f"{_last_line(merged)}. Nothing was changed.",
                 files,
             )
+        _join_outside(repo, task, worktree, into, state)
         # The parent now holds both: its diff, and what it reaches, again.
-        found = _diff(into, base)
         run_dir = tasks.run_dir(parent.id)
+        found = _change(_checkout_of(repo, parent, state), into, base, run_dir)
         diff = {
             k: v for k, v in parent.diff.items() if k not in ("turn", "files", "stat")
         }
@@ -3369,6 +3417,35 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
                 "merged_into": branch_name(parent.id),
             },
             **changes,
+        )
+
+
+def _join_outside(
+    repo: Path,
+    task: Task,
+    worktree: Optional[Path],
+    into: Path,
+    state: Optional[Path],
+    check: bool = False,
+) -> None:
+    """Take a fork's work in ignored files, which no merge brings, into the
+    worktree of the change it came from. Refused where the two do not fit."""
+
+    run_dir = TaskStore(repo, state).run_dir(task.id)
+    if worktree is not None and worktree.is_dir():
+        checkout = _checkout_of(repo, task, state)
+        given = (checkout, worktree, run_dir, into)
+        try:
+            where = ", ".join(workspace.join_outside(*given, check=check)[1][:8])
+        except OSError as exc:
+            where = str(exc)
+    else:
+        where = shown(_apply_to(into, run_dir / OUTSIDE_PATCH, check))
+    if where:
+        raise FinishConflict(
+            "Files that git ignores changed here and in the change this was "
+            f"forked from, and the two do not fit ({where}). Nothing was "
+            "changed; make them alike in one of the two worktrees first"
         )
 
 
@@ -3521,6 +3598,7 @@ def _merge_into_empty(
     _git(repo, "update-ref", f"refs/heads/{target}", commit, "")
     # The files on disk are the change's base; write its result over them.
     _git(repo, "reset", "-q", "--hard", commit)
+    outside = _take_outside(repo, tasks.run_dir(task.id), task.id)
     changes = _close_change(repo, task, "applied", state)
     if _git_run(repo, "branch", "-D", branch).returncode == 0:
         changes["branch"] = ""
@@ -3534,6 +3612,7 @@ def _merge_into_empty(
             "rejected": [],
             "merged": commit,
             "merged_into": target,
+            **outside,
         },
         **changes,
     )

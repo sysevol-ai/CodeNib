@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -600,6 +601,16 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
         runner._commit_all(mine, f"{part['title']}\n\nCodeNib task {task.id}")
         if _merging(mine):  # settled to exactly what it had: record the merge
             runner._git(mine, *runner._IDENTITY, "commit", "-q", "--no-edit")
+        # Ignored files are in no commit, so no merge brings them.
+        outside = (repo, mine, tasks.run_dir(task.id), into)
+        try:
+            clashes = workspace.join_outside(*outside, check=True)[1]
+            why = f"It conflicts in {', '.join(clashes[:8])}" if clashes else ""
+        except OSError as exc:
+            why = f"Its ignored files could not be read: {exc}"
+        if why:
+            store.set_part(crew.id, part["id"], state="failed", note=why)
+            return
     store.set_part(crew.id, part["id"], state="joining")
     if _merging(into):
         runner._git_run(into, "merge", "--abort")
@@ -609,9 +620,15 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
     )
     if merged.returncode == 0:
         size = []
-        for line in runner._git(into, "diff", "--numstat", "HEAD^1", "HEAD").split(
-            "\n"
-        ):
+        tip = runner._git(repo, "rev-parse", branch).strip()
+        brought = runner._git_run(into, "rev-parse", "-q", "--verify", "HEAD^2")
+        # A part that changed ignored files alone left nothing to merge.
+        lines = (
+            runner._git(into, "diff", "--numstat", "HEAD^1", "HEAD").split("\n")
+            if brought.stdout.strip() == tip
+            else []
+        )
+        for line in lines:
             added, deleted, path = (line.split("\t", 2) + ["", "", ""])[:3]
             if path:
                 size.append(
@@ -621,7 +638,15 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
                         "deleted": int(deleted) if deleted.isdigit() else 0,
                     }
                 )
+        if mine is not None:
+            written, _ = workspace.join_outside(*outside)
+            size += [
+                {k: f[k] for k in ("path", "added", "deleted")}
+                for f in task.diff.get("files") or []
+                if f.get("outside") and f["path"] in written
+            ]
         changes = runner._close_change(repo, task, "applied")
+        shutil.rmtree(tasks.run_dir(task.id) / workspace.GIVEN, ignore_errors=True)
         runner._git_run(repo, "branch", "-D", branch)
         diff = {**task.diff, "merged_into": runner.branch_name(lead.id)}
         tasks.update(
@@ -732,11 +757,11 @@ def _finish(repo: Path, lead_id: str, hands: Hands) -> Task:
     if changed and not crew.stopping:
         lead = tasks.update(lead_id, stage="joining", progress="Running the tests")
         usage, error = _settle(repo, lead, crew, worktree, hands)
-    found = runner._diff(worktree, lead.base)
+    run_dir = tasks.run_dir(lead_id)
+    found = runner._change(repo, worktree, lead.base, run_dir)
     diff: Dict[str, Any] = {}
     if found:
         runner._commit_staged(worktree, f"Join the parts\n\nCodeNib task {lead_id}")
-        run_dir = tasks.run_dir(lead_id)
         runner.write_patch(run_dir / "diff.patch", found.pop("patch"))
         ranges = found.pop("ranges")
         diff = {"branch": runner.branch_name(lead_id), "base": lead.base, **found}

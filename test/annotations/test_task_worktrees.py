@@ -136,6 +136,47 @@ def test_merge_keeps_edits_that_are_not_committed(git_repo: Path, fake_agent) ->
     assert status == " M README.md\n"
 
 
+def test_merge_keeps_what_is_staged(git_repo: Path, fake_agent) -> None:
+    (git_repo / "other.py").write_text("A = 1\n")
+    (git_repo / "calc.py").write_text("X = 1\n\n\ndef add(a, b):\n    return a - b\n")
+    _commit(git_repo, "more", "other.py", "calc.py")
+    done, _ = _change(git_repo, fake_agent)
+    # One file staged and edited again, a new one, and the changed file itself.
+    (git_repo / "other.py").write_text("A = 2\n")
+    (git_repo / "new.py").write_text("N = 1\n")
+    (git_repo / "calc.py").write_text("X = 9\n\n\ndef add(a, b):\n    return a - b\n")
+    git(git_repo, "add", "other.py", "new.py", "calc.py")
+    (git_repo / "other.py").write_text("A = 3\n")
+
+    accept(git_repo, done.id, mode="merge")
+
+    status = git(git_repo, "status", "--porcelain", "-uno").splitlines()
+    assert sorted(status) == ["A  new.py", "M  calc.py", "MM other.py"]
+    assert git(git_repo, "show", ":other.py") == "A = 2\n"
+    assert (git_repo / "other.py").read_text() == "A = 3\n"
+    staged = git(git_repo, "show", ":calc.py")
+    assert "X = 9" in staged and "a + b" in staged
+    assert "X = 1" in git(git_repo, "show", "HEAD:calc.py")
+
+
+def test_merge_refuses_what_only_the_staged_version_edits(
+    git_repo: Path, fake_agent
+) -> None:
+    done, _ = _change(git_repo, fake_agent)
+    was = (git_repo / "calc.py").read_text()
+    (git_repo / "calc.py").write_text(was.replace("a - b", "a * b"))
+    git(git_repo, "add", "calc.py")
+    (git_repo / "calc.py").write_text(was)
+    before = git(git_repo, "rev-parse", "HEAD")
+
+    with pytest.raises(FinishConflict, match="uncommitted changes .*calc.py"):
+        accept(git_repo, done.id, mode="merge")
+
+    assert git(git_repo, "rev-parse", "HEAD") == before
+    assert "a * b" in git(git_repo, "show", ":calc.py")
+    assert (git_repo / "calc.py").read_text() == was
+
+
 def test_merge_refuses_to_touch_an_edit_and_aborts_a_conflict(
     git_repo: Path, fake_agent
 ) -> None:

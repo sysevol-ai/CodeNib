@@ -25,7 +25,14 @@ from codenib.annotations.agents import (
 )
 from codenib.annotations.model import AnnotationStore
 from codenib.annotations.runner import review  # noqa
-from codenib.annotations.runner import accept, dispatch, follow_up, run_task
+from codenib.annotations.runner import (
+    FinishConflict,
+    accept,
+    dispatch,
+    follow_up,
+    run_task,
+)
+from codenib.annotations.tasks import TaskStore
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX shell")
 
@@ -170,10 +177,11 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _task(repo: Path, scratch: Path, script: str):
+def _task(repo: Path, scratch: Path, script: str, parent: str = ""):
     """A request whose agent runs ``script``, up to its review."""
 
-    note = AnnotationStore(repo).create(kind="request", text="Do it.", on={})
+    kind = "change" if parent else "request"
+    note = AnnotationStore(repo).create(kind=kind, text="Do it.", on={})
     result = {"results": [{"annotation": note.id, "answer": "ok"}]}
     record = {"type": "result", "subtype": "success", "structured_output": result}
     agent = scratch / "agent.py"
@@ -182,7 +190,7 @@ def _task(repo: Path, scratch: Path, script: str):
         f"subprocess.run(['sh', '-c', {script!r}], stdout=subprocess.DEVNULL)\n"
         f"print({json.dumps(record)!r})\n"
     )
-    task = dispatch(repo, [note.id])
+    task = dispatch(repo, [note.id], parent=parent)
     return run_task(
         repo,
         task.id,
@@ -233,6 +241,80 @@ def test_their_newer_ignored_file_stands(home: Path) -> None:
     done = _task(repo, home, f"echo B=1 >> .env; echo A=2 > '{repo}/.env'; echo y >> a")
     accept(repo, done.id)
     assert (repo / ".env").read_text() == "A=2\n"
+
+
+def test_a_fork_takes_its_ignored_files_into_the_thread_it_left(home: Path) -> None:
+    repo = _repo(
+        home / "repo",
+        "echo .env > .gitignore; echo x > a",
+        r"printf 'A=1\nB=1\nC=1\nD=1\n' > .env",
+    )
+    first = _task(repo, home, "sed -i.old s/A=1/A=2/ .env; rm .env.old; echo y >> a")
+    script = "sed -i.old s/D=1/D=2/ .env; rm .env.old; echo z > b"
+    fork = _task(repo, home, script, parent=first.id)
+
+    accept(repo, fork.id, mode="parent")
+
+    whole = TaskStore(repo).get(first.id)
+    both = "A=2\nB=1\nC=1\nD=2\n"
+    assert (Path(whole.worktree) / ".env").read_text() == both
+    # The review shows what git does not hold, too.
+    assert [f["path"] for f in whole.diff["files"]] == ["a", "b", ".env"]
+    assert "+D=2" in review(repo, first.id)["patch"]
+    accept(repo, first.id, mode="merge")
+    assert (repo / ".env").read_text() == both
+
+
+def test_a_fork_whose_ignored_file_does_not_fit_stays_as_it_is(home: Path) -> None:
+    repo = _repo(home / "repo", "echo .env > .gitignore; echo x > a", "echo A=1 > .env")
+    first = _task(repo, home, "echo A=2 > .env; echo y >> a")
+    fork = _task(repo, home, "echo A=3 > .env; echo z > b", parent=first.id)
+
+    with pytest.raises(FinishConflict, match=r"\.env"):
+        accept(repo, fork.id, mode="parent")
+
+    mine, theirs = Path(fork.worktree), Path(first.worktree)
+    assert (mine / ".env").read_text() == "A=3\n"
+    assert (theirs / ".env").read_text() == "A=2\n" and not (theirs / "b").exists()
+    assert TaskStore(repo).get(fork.id).status == "needs_review"
+
+
+def test_ignored_files_reach_a_repository_with_no_commits(home: Path) -> None:
+    repo = home / "repo"
+    repo.mkdir()
+    _sh(repo, "git init -q -b main; echo .env > .gitignore; echo x > a")
+    done = _task(repo, home, "echo A=1 > .env; echo y >> a")
+    accept(repo, done.id, mode="merge")
+    assert "y" in _sh(repo, "git show HEAD:a").stdout
+    assert (repo / ".env").read_text() == "A=1\n"
+
+
+def test_taking_the_agents_commits_leaves_what_is_staged(home: Path) -> None:
+    setup = "echo x > a; echo x > b; echo x > c"
+    repo = _repo(home / "repo", setup, "echo s >> a; git add a")
+    done = _task(repo, home, "echo z >> c; git add c; git commit -qm c -- c")
+    assert done.diff["commits"], done.error
+    # Staged since, and edited again.
+    _sh(repo, "echo one >> b; git add b; echo two >> b")
+
+    accept(repo, done.id)
+
+    assert _sh(repo, "git log -1 --format=%s").stdout == "c\n"
+    status = _sh(repo, "git status --porcelain -uno").stdout.splitlines()
+    assert status == ["M  a", "MM b"]
+    assert _sh(repo, "git show :b").stdout == "x\none\n"
+
+
+def test_commits_that_go_past_what_is_staged_take_its_place(home: Path) -> None:
+    setup = "echo x > a; echo x > b"
+    repo = _repo(home / "repo", setup, "echo s >> a; echo s >> b; git add a b")
+    done = _task(repo, home, "echo more >> a; git commit -qm a -- a")
+    assert done.diff["commits"], done.error
+
+    accept(repo, done.id)
+
+    assert _sh(repo, "git show HEAD:a").stdout == "x\ns\nmore\n"
+    assert _sh(repo, "git status --porcelain -uno").stdout == "M  b\n"
 
 
 def test_a_carried_environment_runs_the_changed_code(home: Path) -> None:
