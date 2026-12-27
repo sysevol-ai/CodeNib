@@ -5192,6 +5192,11 @@ mark.match {
   cursor: default;
 }
 
+/* A document has no time to show: its button ends the row. */
+.inbox .inbox-broken > .task-row.doc-thread {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+
 .inbox .inbox-more > .task-row {
   border-top: 1px solid var(--line-soft);
 }

@@ -972,6 +972,14 @@ print(json.dumps([
      "expect": "((u) => u.host === 'github.com' && u.searchParams.get('template') === 'bug_report.yml' && /no rows/.test(u.searchParams.get('error')) && /0.1.0, macOS 15.1/.test(u.searchParams.get('environment')))(new URL(window.__OPENED__))"},
     {"name": "14wd2-again", "run": "Array.prototype.flatMap = window.__flat; [...document.querySelectorAll('.report-page button')].find((b) => /Try again/.test(b.textContent)).click()", "settle": 400,
      "expect": "!document.querySelector('.report-page') && /Needs you/.test(document.querySelector('.window-main').textContent)"},
+    # Documents that point at code that is gone are one closed line in the
+    # Inbox, not a list, and none is fixed before the person says so.
+    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes')]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
+     "wait": ".inbox-broken", "timeout": 20000, "settle": 200,
+     "expect": "!document.querySelector('.inbox-broken').open && /3 documents point at code/.test(document.querySelector('.inbox-broken summary').textContent) && !window.__ASKED__.includes('POST')"},
+    {"name": "14wd2b-docs-open", "click": ".inbox-broken summary", "settle": 300,
+     "expect": "((rows) => rows.length === 3 && rows.every((r) => r.textContent.split('README.md').length <= 2) && /Fix$/.test(rows[2].textContent.trim()))([...document.querySelectorAll('.inbox-broken .task-row')])"},
+    {"name": "14wd2c-docs-end", "run": "window.__TAURI__.core.invoke = window.__api; document.querySelector('.inbox-broken').open = false", "settle": 100},
     {"name": "14wd3-report", "run": "window.__MENU__('report-problem')", "wait": ".report-dialog", "settle": 300, "expect": "/macOS 15.1/.test(document.querySelector('.report-dialog .report-text').textContent)"},
     {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},
     # Several agents on one goal: the split is shown with its reasons, starts

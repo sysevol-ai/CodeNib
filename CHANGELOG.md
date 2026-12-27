@@ -204,6 +204,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Doc updates no longer has your agent fix one document after another by itself.
+  The Inbox of the Mac app folds the documents that point at code that moved into
+  one line, and your agent fixes one when you press *Fix*. CodeNib's own Codex
+  sessions are no longer listed as yours.
 - Files, documents and thread states no longer wait behind the project map in a
   large repository. Drawing it checked the whole repository twice for every
   file, for minutes; it now checks once for all of them.

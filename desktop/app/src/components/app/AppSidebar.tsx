@@ -595,7 +595,8 @@ export function AppSidebar() {
     const annotations = d?.notes?.annotations ?? [];
     const proposals =
       (d?.revisions ?? []).filter((r) => r.status === "needs_review").length +
-      (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review").length;
+      (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review" && p.thread.source !== "docs")
+        .length;
     return (
       sum +
       proposals +

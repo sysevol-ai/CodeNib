@@ -430,6 +430,9 @@ export interface DocUpdates {
   proposals: DocUpdate[];
   threads: DocThread[];
   lessons?: LessonOutcome[];
+  /** Documents that point at code that moved or is gone, with no fix
+   *  proposed for as they read now. A service of an older version sends none. */
+  broken?: { path: string; title: string; references: number }[];
 }
 
 export function threadSource(source: DocThread["source"]): string {
