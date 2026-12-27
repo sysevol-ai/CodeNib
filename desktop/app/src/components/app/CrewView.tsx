@@ -416,7 +416,7 @@ function Facts({ crew, part }: { crew: Crew; part?: CrewPart }) {
 function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart }) {
   const { data, call, go } = useStore();
   const id = part ? part.task : lead.id;
-  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, id || undefined);
+  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, id || undefined);
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const waiting = useWaiting(repo, id);
@@ -437,7 +437,7 @@ function Steps({ repo, lead, part }: { repo: string; lead: Task; part?: CrewPart
         <TalkPlace.Provider value={talkPlace}>
         <StepList
           className="ag-steps cw-log"
-          events={events} saying={saying}
+          events={events} saying={saying} doing={doing}
           missing={missing}
           running={live}
           reading={reading}

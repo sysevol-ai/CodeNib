@@ -113,6 +113,22 @@ export async function readText(call: Call, repo: string, path: string): Promise<
   return content;
 }
 
+/** Documents as the Wiki shows them, by their API path: one opened again
+ *  shows at once while it is read again. */
+const documents = new Map<string, string>();
+
+export function cachedDocument(path: string | null): string | undefined {
+  return path ? documents.get(path) : undefined;
+}
+
+export async function readDocument(call: Call, repo: string, path: string): Promise<string> {
+  const { markdown } = await call<{ markdown: string }>(repo, "GET", path);
+  documents.delete(path);
+  documents.set(path, markdown);
+  for (const old of [...documents.keys()].slice(0, Math.max(0, documents.size - KEEP_FILES))) documents.delete(old);
+  return markdown;
+}
+
 /** Files' histories (repository memory), by their API path. */
 const histories = new Map<string, MemoryAnswer>();
 

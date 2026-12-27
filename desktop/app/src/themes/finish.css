@@ -3322,8 +3322,10 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib);
 }
 
+/* Its name is read before what it does, so that gives way first. */
 .tp-handed-name {
   flex: 0 1 auto;
+  max-width: 70%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3332,7 +3334,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .tp-handed-did {
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

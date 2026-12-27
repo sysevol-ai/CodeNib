@@ -98,7 +98,7 @@ function rowsOf(
 }
 
 export function InboxView() {
-  const { repos, projects, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
+  const { repos, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
@@ -147,7 +147,7 @@ export function InboxView() {
     try {
       await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
       toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
-      await refreshNotes(repo);
+      await refreshDocs(repo);
     } catch (e) {
       toast.error(message(e));
     }
@@ -158,7 +158,7 @@ export function InboxView() {
       if (!path) continue;
       try {
         await call(r.path, "POST", path, { on });
-        await refreshNotes(r.path);
+        await refreshDocs(r.path);
       } catch (e) {
         toast.error(message(e));
       }
@@ -539,12 +539,12 @@ export function InboxView() {
  *  own view that shows them. */
 function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
   const { go, data } = useStore();
-  const { events, missing, running, saying } = useTaskEvents(row.repo, row.task.id);
+  const { events, missing, running, saying, doing } = useTaskEvents(row.repo, row.task.id);
   return (
     <div className="task-steps">
       <StepList
         className="inbox-steps"
-        events={events} saying={saying}
+        events={events} saying={saying} doing={doing}
         missing={missing}
         running={running}
         waiting={`${agentName(row.task.agent)} is reading the request`}

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { pick, showOnScreen } from "@/lib/agent";
 import { explain, message } from "@/lib/backend";
-import { PAGE, WHOLE_LINES, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readPages, readText, rememberText } from "@/lib/fileCache";
+import { PAGE, WHOLE_LINES, cachedDocument, cachedText, fileKey, filePages, joinPages, pagePaths, rawPath, readDocument, readPages, readText, rememberText } from "@/lib/fileCache";
 import type { OutlineItem } from "@/lib/outline";
 import { ago } from "@/lib/model";
 import { showSource, showsSource, takeWanted, wantTool, type LineTool } from "@/lib/docSource";
@@ -174,17 +174,18 @@ function PictureFile({ repo, file, at }: { repo: string; file: string; at: strin
 function MarkdownFile({ repo, file, at, checkout }: { repo: string; file: string; at: string; checkout?: string }) {
   const { data, call, go } = useStore();
   const d = data[repo];
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState("");
   const path = repoPath(d, withPlace(`/files/markdown?path=${encodeURIComponent(file)}`, at));
+  const [text, setText] = useState<string | null>(() => cachedDocument(path) ?? null);
+  const [error, setError] = useState("");
   useEffect(() => {
     if (!path) return;
     let live = true;
-    setText(null);
+    const kept = cachedDocument(path);
+    setText(kept ?? null);
     setError("");
-    call<{ markdown: string }>(repo, "GET", path)
-      .then((r) => live && setText(r.markdown))
-      .catch((e) => live && setError(message(e)));
+    readDocument(call, repo, path)
+      .then((markdown) => live && setText(markdown))
+      .catch((e) => live && kept === undefined && setError(message(e)));
     return () => {
       live = false;
     };

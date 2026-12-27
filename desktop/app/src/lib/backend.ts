@@ -231,7 +231,7 @@ export interface CloneProgress {
 /** One forwarded request. A 503 means CodeNib is re-reading a repository
  *  whose files changed under it; wait a moment and ask again, four times at most,
  *  so the person never sees the hiccup. */
-async function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+async function askApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await invoke<T>("api", { repo, method, path, body: body ?? null });
@@ -241,6 +241,31 @@ async function callApi<T>(repo: string, method: string, path: string, body?: unk
       await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
   }
+}
+
+/** Reads under way, by what they read; and how often each repository was
+ *  written to, since a read from before a change does not tell of it. */
+const asked = new Map<string, Promise<unknown>>();
+const written = new Map<string, number>();
+const wrote = (repo: string) => written.set(repo, (written.get(repo) ?? 0) + 1);
+
+/** Several views ask for the same thing as they open: the file list, a file's
+ *  outline. Over SSH each of them would wait its turn, so one answer serves
+ *  all who ask before it comes. */
+function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+  if (method !== "GET") {
+    wrote(repo);
+    return askApi<T>(repo, method, path, body).finally(() => wrote(repo));
+  }
+  // A thread's state changes by itself, and a newer question must be able to
+  // overtake one that is stuck.
+  if (path.endsWith("/annotations")) return askApi<T>(repo, method, path, body);
+  const key = `${repo}\0${written.get(repo) ?? 0}\0${path}`;
+  const under = asked.get(key);
+  if (under) return under as Promise<T>;
+  const answer = askApi<T>(repo, method, path, body).finally(() => asked.delete(key));
+  asked.set(key, answer);
+  return answer;
 }
 
 /** The opt-in usage log: counts per day of fixed event names, kept on this Mac. */

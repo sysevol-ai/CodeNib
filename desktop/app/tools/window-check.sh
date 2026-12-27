@@ -673,15 +673,15 @@ print(json.dumps([
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
-    # A wait without a step says how long it has been, a minute on.
-    {"name": "14t6b-quiet", "timeout": 20000, "settle": 100,
-     "wait": "css=.tp-thinking", "expect": "(() => { const real = Date.now; Date.now = () => real() + 60000;"
+    # What it does meanwhile is said, and for how long: here a minute on.
+    {"name": "14t6b-thinks", "timeout": 20000, "settle": 100,
+     "wait": "css=.tp-thinking[data-doing=thinking]", "expect": "(() => { const real = Date.now; Date.now = () => real() + 60000;"
              " return new Promise((ok) => setTimeout(() => { Date.now = real;"
-             " ok(/no new step for 1:\\d\\d/.test(document.querySelector('.tp-thinking')?.textContent ?? '')); }, 1300)); })()"},
+             " ok(/^(Waiting for the model|Thinking|Writing).*1m \\d+s/.test(document.querySelector('.tp-thinking')?.textContent ?? '')); }, 1300)); })()"},
     # Its words show as they are written, before the answer is whole.
     {"name": "14t6a-saying", "wait": ".tp-say.is-saying", "timeout": 60000, "settle": 700,
      "expect": "((t) => t.length > 10 && !t.includes('Also heard'))(document.querySelector('.is-saying').textContent)"
-               " && !document.querySelector('.tp-thinking')"},
+               " && /^Writing/.test(document.querySelector('.tp-thinking').textContent)"},
     {"name": "14t7-answered", "wait": "text=Also heard: Mention the tests too", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # Heard once: it is not sent again when the agent is done.
@@ -847,12 +847,17 @@ print(json.dumps([
     # Work handed to subagents: a line each, which opens all that one did.
     {"name": "14w1-subagents", "click": ".tv-box textarea", "type": "Have subagents look at where prices round", "settle": 100},
     {"name": "14w2-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},
+    # The sidebar lists them under their thread, at work as it is.
+    {"name": "14w2a-listed", "wait": ".app-sidebar [data-subagent] >> nth=1", "timeout": 20000, "settle": 100,
+     "expect": "[...document.querySelectorAll('.app-sidebar [data-subagent]')].some((x) => /Find where prices round/.test(x.textContent) && x.querySelector('.is-working'))"
+               " && /subagent/.test(document.querySelector('.tp-thinking[data-doing=subagent]')?.textContent ?? '')"},
     {"name": "14w3-inside", "click": ".tp-handed >> text=Find where prices round", "wait": ".sub-view .tp-handed", "timeout": 60000, "settle": 300,
      "expect": "/Working/.test(document.querySelector('.sub-about').textContent) && /Say which of them round/.test(document.querySelector('.sub-asked').textContent)"
                " && /I'll start with the prices/.test(document.querySelector('.sub-view').textContent)"
                " && !/notes agree/.test(document.querySelector('.sub-view').textContent)"
                " && (() => { const v = document.querySelector('.sub-view').getBoundingClientRect(), l = document.querySelector('.tv-log > .tp-events').getBoundingClientRect(); return Math.abs(v.top - l.top) < 1 && v.right <= document.querySelector('.tv-side').getBoundingClientRect().left + 1 && Math.abs(v.height - l.height) < 1; })()"},
-    {"name": "14w4-deeper", "click": ".sub-view .tp-handed", "wait": ".sub-view .sub-view >> text=ls test", "timeout": 60000, "settle": 300},
+    {"name": "14w4-deeper", "click": ".sub-view .tp-handed", "wait": ".sub-view .sub-view >> text=ls test", "timeout": 60000, "settle": 300,
+     "expect": "((x) => x.length === 1 && x[0].dataset.depth === '2' && /Read the tests/.test(x[0].textContent))([...document.querySelectorAll('.sb-task[data-current=yes]')])"},
     {"name": "14w5-up", "press": "Escape", "settle": 300,
      "expect": "document.querySelectorAll('.sub-view').length === 1"},
     {"name": "14w6-answered", "wait": ".sub-view >> text=Nothing rounds", "timeout": 60000, "settle": 1200,
@@ -861,6 +866,13 @@ print(json.dumps([
      "expect": "!document.querySelector('.sub-view') && document.activeElement.matches('.tp-handed')"},
     {"name": "14w8-rests", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-events')].pop().querySelectorAll('.tp-handed').length === 2 && !/Stopped/.test([...document.querySelectorAll('.tp-say')].pop().textContent)"},
+    # From the sidebar too, straight to one that another one started.
+    {"name": "14w8a-from-side", "click": ".app-sidebar [data-subagent][data-depth='2']", "wait": ".sub-view .sub-view", "settle": 300,
+     "expect": "((l) => [...document.querySelectorAll('.sub-view')].every((v) => Math.abs(v.getBoundingClientRect().width - l.getBoundingClientRect().width) < 1))(document.querySelector('.tv-log > .tp-events'))"
+               " && [...document.querySelectorAll('.app-sidebar [data-subagent]')].every((x) => x.querySelector('.is-done'))"},
+    {"name": "14w8b-up", "press": "Escape", "settle": 300, "expect": "document.querySelectorAll('.sub-view').length === 1"},
+    {"name": "14w8c-out", "press": "Escape", "settle": 300,
+     "expect": "!document.querySelector('.sub-view') && document.querySelectorAll('.sb-task[data-current=yes]').length === 1 && !document.querySelector('[data-subagent][data-current=yes]')"},
     # One cut off with its run stays so: the next turn does not bring it back.
     {"name": "14w9-again", "click": ".tv-box textarea", "type": "Have subagents slowly look once more", "settle": 100},
     {"name": "14w9a-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},

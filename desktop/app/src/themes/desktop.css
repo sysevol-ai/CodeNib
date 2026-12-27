@@ -2475,6 +2475,20 @@ button.sb-service:hover {
   background: currentColor;
   animation: tp-breathe 1.4s ease-in-out infinite; /* design: work is going on */
 }
+.tp-does {
+  flex: none;
+}
+.tp-does-on {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.tp-does-for {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 @keyframes tp-breathe {
   50% {
     opacity: 0.25;
@@ -4568,6 +4582,17 @@ mark.match {
   font-size: 13px;
   font-weight: 600;
   color: var(--warn);
+}
+
+/* The folder of a document whose title another one has, too. */
+.rt-where {
+  flex: 0 1 auto;
+  min-width: 3em;
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
 }
 
 .rt-git[data-kind="new"],

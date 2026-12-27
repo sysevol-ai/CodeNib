@@ -149,6 +149,19 @@ export interface Annotation {
   updated: string;
 }
 
+/** Work an agent handed on to one of its own. */
+export interface Subagent {
+  /** The call that started it, which names its steps in the thread's log. */
+  call: string;
+  name: string;
+  at: string;
+  /** When it answered; absent while it works, or when its run was cut off. */
+  ended?: string;
+  failed?: boolean;
+  /** The subagent that started it, if one did. */
+  within?: string;
+}
+
 export interface Task {
   id: string;
   /** The agent that ran it: "claude-code" or "codex". */
@@ -193,6 +206,8 @@ export interface Task {
   session?: string;
   /** Set once the change was pushed and a pull request opened. */
   pull_request?: string;
+  /** The subagents of its last run, in the order they were started. */
+  subagents?: Subagent[];
   /** The change this one was forked from. */
   parent?: string;
   /** The thread on another machine this one was continued from. */

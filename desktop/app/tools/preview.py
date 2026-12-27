@@ -10,13 +10,41 @@ Tauri bridge and sends its `api` calls here.
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 DIST = Path(__file__).resolve().parent.parent / "dist"
+
+
+#: Connections kept open to each service, as the app keeps them.
+idle: dict[int, list[http.client.HTTPConnection]] = {}
+
+
+def ask(port, method, path, body, headers) -> tuple[int, bytes]:
+    kept = idle.setdefault(port, [])
+    while True:
+        again = method == "GET" and bool(kept)
+        try:
+            link = kept.pop() if again else None
+        except IndexError:  # another request took it
+            continue
+        link = link or http.client.HTTPConnection("127.0.0.1", port, timeout=300)
+        try:
+            link.request(method, path, body=body, headers=headers)
+            answer = link.getresponse()
+            payload = answer.read()
+        except (http.client.HTTPException, OSError):
+            link.close()
+            if again:  # it had been closed meanwhile
+                continue
+            raise
+        if method == "GET" and not answer.will_close and len(kept) < 8:
+            kept.append(link)
+        else:
+            link.close()
+        return answer.status, payload
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -35,20 +63,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return True
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else None
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{int(port)}/{rest}",
-            data=body,
-            method=self.command,
-            headers={
-                "Content-Type": self.headers.get("Content-Type", "application/json"),
-                "X-CodeNib-Session": self.headers.get("X-CodeNib-Session", ""),
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                status, payload = response.status, response.read()
-        except urllib.error.HTTPError as error:
-            status, payload = error.code, error.read()
+        headers = {
+            "Content-Type": self.headers.get("Content-Type", "application/json"),
+            "X-CodeNib-Session": self.headers.get("X-CodeNib-Session", ""),
+        }
+        status, payload = ask(int(port), self.command, f"/{rest}", body, headers)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))

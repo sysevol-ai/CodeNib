@@ -1223,6 +1223,19 @@ async fn restart_repository(app: AppHandle, path: String) -> Result<RepoView, St
     Ok(view(&app.state::<State>(), &config))
 }
 
+/// Connections to the services stay open between requests: to a host each new
+/// one is a channel through SSH, a round trip before anything is asked.
+fn api_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(API_TIMEOUT)
+            .max_idle_connections(64)
+            .max_idle_connections_per_host(8)
+            .build()
+    })
+}
+
 /// Forward one request to a repository's service and return its JSON.
 #[tauri::command]
 async fn api(
@@ -1257,7 +1270,13 @@ async fn api(
     };
     let url = format!("http://127.0.0.1:{port}{path}");
     tauri::async_runtime::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new().timeout(API_TIMEOUT).build();
+        // A kept connection can close as it is used again. A read is then
+        // asked anew; a change must not be sent twice, so it has its own.
+        let agent = if method == "GET" {
+            api_agent().clone()
+        } else {
+            ureq::AgentBuilder::new().timeout(API_TIMEOUT).build()
+        };
         let request = agent
             .request(&method, &url)
             .set("X-CodeNib-Session", &session)

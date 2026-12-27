@@ -85,6 +85,20 @@ export function RepoFiles({ repo, trail, onOpenFile }: {
     // A branch without one of the Wiki source's docs does not list it.
     return files ? stray.filter((doc) => !at || doc.source === "github_wiki") : [];
   }, [files, at, d?.tree?.docs]);
+  // Two documents of one name are told apart by the folder they are in.
+  const docLabel = useMemo(() => {
+    const named = new Map<string, number>();
+    const title = (doc: { path: string; title: string }) => (doc.path === "README.md" ? "README" : doc.title);
+    for (const doc of d?.tree?.docs ?? []) named.set(title(doc), (named.get(title(doc)) ?? 0) + 1);
+    return (doc: { path: string; title: string }) => (
+      <>
+        <span>{title(doc)}</span>
+        {named.get(title(doc))! > 1 && doc.path.includes("/") && (
+          <span className="rt-where">{doc.path.slice(0, doc.path.lastIndexOf("/"))}</span>
+        )}
+      </>
+    );
+  }, [d?.tree?.docs]);
   const follow = d?.notes?.worktree;
   const changed = new Set(follow?.state === "updating" ? follow.changed ?? [] : []);
 
@@ -185,7 +199,7 @@ export function RepoFiles({ repo, trail, onOpenFile }: {
         <SidebarMenuSubItem key={doc.id}>
           <SidebarMenuSubButton className="rt-row" isActive={currentPage === doc.id} onClick={() => openPage(doc.id)} title={doc.path}>
             <FileText className="rt-icon" />
-            <span>{doc.title}</span>
+            {docLabel(doc)}
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       ))}
@@ -196,9 +210,9 @@ export function RepoFiles({ repo, trail, onOpenFile }: {
           {/* Until the file list arrives, the docs are listed. */}
           {(d?.tree?.docs ?? []).map((doc) => (
             <SidebarMenuSubItem key={doc.id}>
-              <SidebarMenuSubButton className="rt-row" isActive={currentPage === doc.id} onClick={() => openPage(doc.id)}>
+              <SidebarMenuSubButton className="rt-row" isActive={currentPage === doc.id} onClick={() => openPage(doc.id)} title={doc.path}>
                 <FileText className="rt-icon" />
-                <span>{doc.path === "README.md" ? "README" : doc.title}</span>
+                {docLabel(doc)}
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
           ))}
