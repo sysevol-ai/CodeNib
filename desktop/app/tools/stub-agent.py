@@ -258,6 +258,8 @@ def main() -> int:
         threading.Thread(target=listen, daemon=True).start()
     else:
         prompt = sys.stdin.read()
+    # What was said before only tells it; it does what is said now.
+    prompt = prompt.split("The person now says:\n\n")[-1]
     parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
     prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
     schema = argv[argv.index("--json-schema") + 1] if "--json-schema" in argv else ""

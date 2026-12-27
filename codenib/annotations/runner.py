@@ -59,10 +59,12 @@ from .agents import (
     add_usage,
     answer_of,
     carry_cost,
+    may_start,
     new_session_id,
     saved_conversation,
     session_cost,
     stop_agent,
+    stop_before_start,
     work_for,
 )
 from .checks import run_checks, test_hint
@@ -212,6 +214,17 @@ def _copied_from(tasks: TaskStore, task: Task, agent: Any) -> Tuple[str, float]:
     if not saved_conversation(session):
         return "", 0.0
     return f"{session}{until}", session_cost(tasks.run_dir(source.id), session)
+
+
+def _copy_of_parent(tasks: TaskStore, task: Task, agent: Any, fresh: str) -> str:
+    """What makes the new session ``fresh`` of a fork a copy of the one it
+    came from, or ""; see ``NEW_SESSION``."""
+
+    copied, spent = _copied_from(tasks, task, agent)
+    if not copied:
+        return ""
+    carry_cost(tasks.run_dir(task.id), fresh, spent)
+    return f"@{copied}"
 
 
 def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
@@ -1828,10 +1841,7 @@ def run_task(
         if names_session:
             fresh = str(uuid.uuid4())
             session = f"{NEW_SESSION}{fresh}"
-            copied, spent = _copied_from(tasks, task, agent)
-            if copied:
-                session += f"@{copied}"
-                carry_cost(run_dir, fresh, spent)
+            session += _copy_of_parent(tasks, task, agent, fresh)
             tasks.update(task.id, session=fresh)
         _keep_out_of_parent(tasks, task, agent)
         results: Dict[str, Dict[str, Any]] = {}
@@ -1969,6 +1979,9 @@ def run_task(
                 # A run the person stopped is not tried again, nor one that
                 # already waited for its connection several times.
                 break
+        if names_session and (session or "").startswith(NEW_SESSION):
+            # Nobody has heard the request yet: the next turn is told it.
+            tasks.update(task.id, heard_to=0)
         left = _index_of(worktree) if keep else {}
         fixes: List[str] = []
         fix_error = ""
@@ -2142,6 +2155,7 @@ def run_task(
             **cleared,
         )
     finally:
+        may_start(worktree)
         if reading.exists():
             _remove_worktree(repo, reading, shared=True)
 
@@ -2463,6 +2477,7 @@ def follow_up(
     events = EventLog(run_dir / EVENTS_FILE)
     label = getattr(agent, "label", agent.name)
     emit: Optional[_Emitter] = None
+    worktree: Optional[Path] = None
     try:
         worktree = own_worktree(repo, task)
         if worktree is None or not worktree.is_dir():
@@ -2486,8 +2501,9 @@ def follow_up(
         tasks.update(task.id, progress=f"{label} is reading your message")
         given = context.for_message(repo, worktree, text) if text else context.Given()
         _say_given(emit, given)
-        caught_up = _caught_up(repo, task, state, label, bool(text))
-        if caught_up:
+        asked = _last_said(events) if text else None
+        caught_up = _caught_up(repo, task, state, label, asked)
+        if caught_up and task.others:
             emit({"kind": "agent", "text": label})
         command = _runs_commands(agent) and is_command(text) and not caught_up
         # Another agent's words never reach one that judges a go-ahead.
@@ -2513,6 +2529,14 @@ def follow_up(
                 fresh = str(uuid.uuid4())
                 session = f"{NEW_SESSION}{fresh}"
                 tasks.update(task.id, session=fresh)
+        elif not task.heard_to and getattr(agent, "session_flags", False):
+            # Its first turn was stopped before the agent was up.
+            copy = _copy_of_parent(tasks, task, agent, session)
+            if task.parent and not task.crew:
+                here, until = worktree if copy else None, task.parent_turn
+                note = _fork_note(repo, task.parent, state, here, not until, until)
+                caught_up = note + caught_up
+            session = f"{NEW_SESSION}{session}{copy}"
 
         def turn(agent: Agent, prompt: str, session: str) -> AgentRun:
             return _run_agent(
@@ -2530,7 +2554,8 @@ def follow_up(
         if command:
             run = turn(agent, text.strip(), session)
         elif task.planning:
-            prompt = planning_prompt(text, may_go=worker is not None) + more
+            asks = planning_prompt(text, may_go=worker is not None)
+            prompt = caught_up + asks + more
             run = turn(agent, prompt, session)
         else:
             told = follow_up_prompt(text, plain=bare) if text else ""
@@ -2636,7 +2661,7 @@ def follow_up(
             error=run.error,
             diff=diff,
             usage=add_usage(task.usage, run.usage),
-            **_kept(task, run),
+            **_kept(task, run, asked),
             turns=turns,
             finished=utc_now(),
             progress="",
@@ -2652,12 +2677,26 @@ def follow_up(
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
+    finally:
+        if worktree is not None:
+            may_start(worktree)
 
 
-def _kept(task: Task, run: AgentRun) -> Dict[str, Any]:
+def _last_said(events: EventLog) -> Optional[int]:
+    """Where the log has the last thing the person said."""
+
+    said = [e["seq"] for e in events.read(limit=100_000) if e.get("kind") == "you"]
+    return said[-1] if said else None
+
+
+def _kept(task: Task, run: AgentRun, asked: Optional[int]) -> Dict[str, Any]:
     """The session a turn leaves. One that took the thread over and could not
-    start has none, and is told everything again next time."""
+    start has none, and is told everything again next time; so is the message
+    at ``asked`` if the agent was stopped before it was up to hear it."""
 
+    unheard = run.error == STOPPED and not run.session and (asked or 0) > 1
+    if unheard and task.heard_to < 0:
+        return {"session": task.session, "heard_to": asked - 1}
     kept = bool(run.session) and (
         task.agent != "claude-code" or saved_conversation(run.session)
     )
@@ -2753,26 +2792,30 @@ def first_request(repo: Path, task: Task, state: Optional[Path] = None) -> str:
 
 
 def _caught_up(
-    repo: Path, task: Task, state: Optional[Path], label: str, asked: bool
+    repo: Path, task: Task, state: Optional[Path], label: str, asked: Optional[int]
 ) -> str:
-    """What an agent that takes a thread over has not heard: all of the
-    conversation, or what followed its own last turn in it. ``asked``: the
-    last thing the person said is what it is about to be given."""
+    """What an agent has not heard of its thread, because it takes it over or
+    was stopped before it was up: all of the conversation, or what followed its
+    own last turn in it. ``asked``: where the log has what the person said that
+    it is about to be given."""
 
     if task.heard_to < 0:
         return ""
-    before = None
-    if asked:
-        log_ = EventLog(TaskStore(repo, state).run_dir(task.id) / EVENTS_FILE)
-        said = [e["seq"] for e in log_.read(limit=100_000) if e.get("kind") == "you"]
-        before = said[-1] if said else None
-    told = _said_so_far(repo, task.id, state, "", since=task.heard_to, before=before)
+    told = _said_so_far(repo, task.id, state, "", since=task.heard_to, before=asked)
     if not task.heard_to:
         first = first_request(repo, task, state)
         told = "\n\n".join(p for p in (first and f"**The person:** {first}", told) if p)
     if not told:
         return ""
-    if task.heard_to:
+    if not task.others:
+        head = (
+            "You were stopped before you could read this. It is what was said in "
+            "this thread since your last turn."
+            if task.heard_to
+            else "You were stopped before you started on this thread. This is what "
+            "was said so far."
+        )
+    elif task.heard_to:
         head = (
             "Another agent went on with this thread after your last turn. This is "
             "what was said since, and its work is in this worktree: read a file "
@@ -2870,16 +2913,31 @@ def set_task(
     return task
 
 
-def stop_task(repo: Path, task_id: str, state: Optional[Path] = None) -> bool:
-    """Stop the agent working on a change now; whether one was running.
+def stop_task(
+    repo: Path, task_id: str, state: Optional[Path] = None, *, shared: bool = False
+) -> bool:
+    """Stop the agent working on a change now; whether one was running, or
+    about to: one that is not up yet, as while its worktree is made, does not
+    start.
 
     What it changed so far stays in the worktree for review, and a follow-up
     message continues its session.
     """
 
-    task = TaskStore(repo, state).get(task_id)
-    worktree = own_worktree(repo, task)
-    return worktree is not None and stop_agent(worktree)
+    tasks = TaskStore(repo, state)
+    ahead = False
+    # With the lock, so that a run that ends meanwhile leaves nothing behind.
+    with tasks.lock:
+        task = tasks.get(task_id)
+        worktree = own_worktree(repo, task)
+        if (
+            not shared
+            and task.kind == "change"
+            and task.status in ("queued", "running")
+        ):
+            worktree = worktree or task_worktree(repo, task.id)
+            ahead = stop_before_start(worktree)
+    return ahead or (worktree is not None and stop_agent(worktree))
 
 
 # --- Review and finishing ----------------------------------------------------

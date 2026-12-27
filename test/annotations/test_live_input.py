@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import live_input
-from codenib.annotations.agents import ClaudeCode, agent_for, stop_agent
+from codenib.annotations import live_input, runner
+from codenib.annotations.agents import STOPPED, ClaudeCode, agent_for, stop_agent
 from codenib.annotations.events import EVENTS_FILE, EventLog
 from codenib.annotations.model import AnnotationStore
 from codenib.annotations.runner import (
@@ -27,6 +27,7 @@ from codenib.annotations.runner import (
     run_task,
     start_follow_up,
     steer_task,
+    stop_task,
     take_back,
 )
 from codenib.annotations.tasks import TaskStore
@@ -52,6 +53,8 @@ FAKE = textwrap.dedent(
         sys.exit()
     inbox, ended = [], threading.Event()
     prompt = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    with open(gate / "started", "a") as log:
+        log.write(json.dumps({"new": "--session-id" in argv, "prompt": prompt}) + "\\n")
     def listen():
         for line in sys.stdin:
             record = json.loads(line)
@@ -139,9 +142,9 @@ def claude(tmp_path: Path) -> ClaudeCode:
 
 
 class Working:
-    """A change whose agent is at work in another thread."""
+    """A change whose agent is at work in another thread, or about to be."""
 
-    def __init__(self, repo: Path, agent: ClaudeCode, gate: Gate):
+    def __init__(self, repo: Path, agent: ClaudeCode, gate: Gate, up: bool = True):
         self.repo, self.tasks = repo, TaskStore(repo)
         note = AnnotationStore(repo).create(kind="request", text="Go.", on={})
         self.note, self.id = note.id, dispatch(repo, [note.id]).id
@@ -152,7 +155,8 @@ class Working:
             daemon=True,
         )
         self.thread.start()
-        _until(lambda: (gate.path / "working").exists())
+        if up:
+            _until(lambda: (gate.path / "working").exists())
 
     def said(self, kind: str) -> list:
         log = EventLog(self.tasks.run_dir(self.id) / EVENTS_FILE)
@@ -236,6 +240,82 @@ def test_a_stopped_agent_leaves_the_message_to_its_sender(git_repo, claude, gate
     assert work.end().heard == []
     assert not work.said("you")
     assert take_back(git_repo, work.id, ONE)
+
+
+class Held:
+    """Holds a turn just before its agent is started."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch):
+        self.there, self.go = threading.Event(), threading.Event()
+        usual = runner.test_hint
+
+        def hint(*args):
+            self.there.set()
+            assert self.go.wait(15)
+            return usual(*args)
+
+        monkeypatch.setattr(runner, "test_hint", hint)
+
+    def stop(self, repo: Path, task: str) -> None:
+        assert self.there.wait(15)
+        assert stop_task(repo, task)
+        self.go.set()
+
+
+def _turns(gate: Gate) -> list:
+    """Each start of the agent: whether in a new session, and its prompt."""
+
+    log = gate.path / "started"
+    return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+def _say(repo: Path, work: Working, agent: ClaudeCode, text: str):
+    start_follow_up(repo, work.id, text)
+    return follow_up(repo, work.id, text, agent=agent)
+
+
+def test_a_stop_before_the_agent_is_up_keeps_it_from_starting(
+    git_repo, claude, gate, monkeypatch
+):
+    held = Held(monkeypatch)
+    work = Working(git_repo, claude, gate, up=False)
+    held.stop(git_repo, work.id)
+
+    task = work.end()
+    assert (task.status, task.error) == ("failed", STOPPED)
+    assert work.said("error") == [STOPPED]
+    assert not (gate.path / "started").exists()
+    assert not stop_task(git_repo, work.id)  # it is over: nothing to stop
+
+    # The next message starts it, and it is told what it was asked before.
+    gate.open("answer")
+    assert _say(git_repo, work, claude, "Rather this").status == "done"
+    assert _say(git_repo, work, claude, "And then?").status == "done"
+    first, second = _turns(gate)
+    assert first["new"] and "**The person:** Go." in first["prompt"]
+    assert first["prompt"].index("Go.") < first["prompt"].index("Rather this")
+    assert not second["new"] and "Rather this" not in second["prompt"]
+
+
+def test_a_message_stopped_before_the_agent_is_up_goes_with_the_next(
+    git_repo, claude, gate, monkeypatch
+):
+    gate.open("answer")
+    work = Working(git_repo, claude, gate)
+    assert work.end().status == "done"
+
+    held = Held(monkeypatch)
+    turn = threading.Thread(target=_say, args=(git_repo, work, claude, "Mind this"))
+    turn.start()
+    held.stop(git_repo, work.id)
+    turn.join(20)
+    assert work.tasks.get(work.id).error == STOPPED
+
+    assert _say(git_repo, work, claude, "And that").status == "done"
+    assert _say(git_repo, work, claude, "Good").status == "done"
+    _, told, last = _turns(gate)
+    assert not told["new"] and "**The person:** Mind this" in told["prompt"]
+    assert "Go." not in told["prompt"] and "Mind this" not in last["prompt"]
 
 
 def test_a_follow_up_turn_listens_too(git_repo, claude, gate):

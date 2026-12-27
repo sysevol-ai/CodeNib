@@ -57,7 +57,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 from ..control import home
 from ..paths import repo_state_dir
@@ -217,6 +217,9 @@ def work_hooks_settings() -> Optional[str]:
 _LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
 # Runs waiting for the connection to come back, by working directory.
 _WAITING: Dict[str, threading.Event] = {}
+# Working directories whose next agent is not to start: the person stopped the
+# run while it was still being prepared.
+_NOT_TO_START: Set[str] = set()
 _LIVE_LOCK = threading.Lock()
 
 
@@ -236,6 +239,24 @@ def stop_agent(cwd: Path | str) -> bool:
     stopped.set()
     _end(process)
     return True
+
+
+def stop_before_start(cwd: Path | str) -> bool:
+    """Have the agent about to run in ``cwd`` end as stopped, without starting;
+    False when one is there already, for ``stop_agent`` to stop. The caller
+    takes this back with ``may_start`` once its run is over."""
+
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        if key in _LIVE_RUNS or key in _WAITING:
+            return False
+        _NOT_TO_START.add(key)
+        return True
+
+
+def may_start(cwd: Path | str) -> None:
+    with _LIVE_LOCK:
+        _NOT_TO_START.discard(str(Path(cwd).resolve()))
 
 
 #: Seconds to wait before each time a run that lost its connection goes on.
@@ -530,28 +551,31 @@ def _stream(
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
     installed), ``"timeout"`` (ended after ``timeout`` seconds) or
-    ``"stopped"`` (ended by ``stop_agent``).
+    ``"stopped"`` (ended by ``stop_agent``, or not to start).
     """
 
-    try:
-        process = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(cwd),
-            env=env,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except FileNotFoundError:
-        return None, "", "", "missing"
     timed_out = threading.Event()
     stopped = threading.Event()
     key = str(Path(cwd).resolve())
-    with _LIVE_LOCK:
-        _LIVE_RUNS[key] = (process, stopped)
+    try:
+        # Together, so that a stop either finds the process or keeps it away.
+        with _LIVE_LOCK:
+            if key in _NOT_TO_START:
+                return None, "", "", "stopped"
+            process = subprocess.Popen(
+                list(argv),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(cwd),
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            _LIVE_RUNS[key] = (process, stopped)
+    except FileNotFoundError:
+        return None, "", "", "missing"
 
     def kill() -> None:
         timed_out.set()

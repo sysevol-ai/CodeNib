@@ -1919,7 +1919,9 @@ async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
 
     space = await _space(request, repo_id)
     try:
-        stopped = await asyncio.to_thread(stop_task, space.repo, task_id, space.state)
+        stopped = await asyncio.to_thread(
+            stop_task, space.repo, task_id, space.state, shared=space.hosted
+        )
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"stopped": stopped}
