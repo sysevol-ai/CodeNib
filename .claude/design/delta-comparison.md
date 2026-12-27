@@ -375,7 +375,9 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Search, who wrote each line, comments and the menu sit in the file's own tab
   row, for documents as for code. A document has one more: read it, or its source.
 - Who wrote each line has its own mark, a person beside lines, not Delta's
-  fingerprint.
+  fingerprint. As in Delta, it is shown at the cursor's line and in the blame
+  column only. The line in the margin beside agents' code is gone (2026-12-27):
+  a file had it or not by who wrote it, which read as a fault of the editor.
 - One paperclip takes pictures and any other file, in the same place on a new
   thread and in a later message; paste and drop work as before.
 - The web page is no browser in the title bar: ⌘K or a local address in the

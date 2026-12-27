@@ -12,8 +12,7 @@ export interface LineNote {
   when: string;
   /** Lines of one commit share it. */
   sha: string;
-  /** The agent that wrote it, and the thread it did so in, when known. */
-  agent?: string;
+  /** The thread an agent wrote it in, when known. */
   task?: string;
 }
 
@@ -63,21 +62,6 @@ class WhoMark extends GutterMarker {
   }
 }
 
-class AgentMark extends GutterMarker {
-  constructor(readonly note: LineNote) {
-    super();
-    this.elementClass = note.task ? "cm-agent-line is-thread" : "cm-agent-line";
-  }
-  eq(other: AgentMark) {
-    return other.elementClass === this.elementClass && other.note.title === this.note.title;
-  }
-  toDOM() {
-    const bar = document.createElement("span");
-    bar.title = this.note.title ?? this.note.text;
-    return bar;
-  }
-}
-
 /** Blame as the person likes it shown. *since* holds the edits made since the
  *  file was read, so a line keeps its blame when lines above it change, and
  *  one they changed is theirs. */
@@ -85,7 +69,7 @@ export function blameView(
   origin: Text,
   since: ChangeSet,
   blameOf: (line: number) => LineNote | null,
-  show: Pick<CodeView, "agents" | "blame">,
+  show: Pick<CodeView, "blame">,
   onOpen: (note: LineNote, line: number) => void,
 ): Extension {
   const edits = StateField.define<{ since: ChangeSet; back?: ChangeSet }>({
@@ -154,20 +138,5 @@ export function blameView(
         { decorations: (p) => p.decorations },
       ),
     );
-  if (show.agents)
-    parts.push(
-      gutter({
-        class: "cm-agents",
-        lineMarker: (v, block) => {
-          const here = noteAt(v.state, block.from, block.to);
-          return here?.note.agent ? new AgentMark(here.note) : null;
-        },
-        lineMarkerChange: (u) => u.docChanged,
-      }),
-    );
   return parts;
 }
-
-/** The gutter that marks agents' lines, before it is known which those are:
- *  the code does not move once it is. */
-export const blameRoom = (show: { agents: boolean }): Extension => (show.agents ? gutter({ class: "cm-agents" }) : []);

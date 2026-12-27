@@ -2580,24 +2580,6 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
-.cm-editor .cm-agents {
-  width: 5px;
-}
-
-.cm-agent-line {
-  background: linear-gradient(var(--line), var(--line)) 1px 0 / 2px 100% no-repeat; /* design: a line 2 px wide in a wider place to press */
-}
-
-.cm-agent-line.is-thread {
-  background-image: linear-gradient(var(--nib), var(--nib)); /* design: as above */
-  opacity: 0.75;
-}
-
-.cm-agent-line > span {
-  display: block;
-  height: 100%;
-}
-
 /* ---------- changed files under their folders ---------- */
 .tv-folder {
   align-items: center;

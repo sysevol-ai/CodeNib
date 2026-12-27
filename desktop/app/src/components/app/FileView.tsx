@@ -99,7 +99,6 @@ function useBlame(repo: string, file: string, at: string, text: string | null) {
         const in_ = c.title ? `\nIn the thread “${c.title}”` : "";
         const note: LineNote = {
           sha: c.sha,
-          agent: c.agent,
           task: c.task,
           who,
           when: c.uncommitted ? "now" : ago(c.date),

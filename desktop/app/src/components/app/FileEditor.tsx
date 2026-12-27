@@ -48,7 +48,7 @@ import { onOutline } from "@/lib/outline";
 import { refreshUncommitted } from "@/lib/uncommitted";
 import { repoPath, useStore } from "@/lib/store";
 import { useCodeView } from "@/lib/codeView";
-import { blameRoom, blameView, type LineNote } from "./blame";
+import { blameView, type LineNote } from "./blame";
 import { CodeNav, editorSurface, type Surface } from "./CodeNav";
 import { Origin, type Asking } from "./Origin";
 
@@ -779,7 +779,7 @@ export function FileEditor({
     const origin = Text.of(base.current.split("\n"));
     const since = editsBetween(base.current, v.state.doc.toString());
     v.dispatch({
-      effects: parts.current.note.reconfigure(blame ? blameView(origin, since, blame, shows, (n, l) => act.current.onBlame?.(n, l)) : blameRoom(shows)),
+      effects: parts.current.note.reconfigure(blame ? blameView(origin, since, blame, shows, (n, l) => act.current.onBlame?.(n, l)) : []),
     });
   }, [blame, saves, key, readOnly, shows]);
   useEffect(() => {

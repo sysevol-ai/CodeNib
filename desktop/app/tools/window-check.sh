@@ -271,12 +271,13 @@ print(json.dumps([
     {"name": "1b-undo", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
      "settle": 200},
     {"name": "1c-blame", "wait": ".cm-blame", "timeout": 20000, "settle": 300,
-     "expect": "document.querySelectorAll('.cm-gutter:not(.cm-agents)').length === 2"},
+     # Nothing beside the numbers but the fold arrows, whoever wrote the file.
+     "expect": "document.querySelectorAll('.cm-gutter').length === 2"},
     # Who wrote each line, in a column when asked for; and how code is shown.
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
     {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 6 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 5 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},

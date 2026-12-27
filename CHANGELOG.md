@@ -214,6 +214,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Stopping a thread before its agent is up stops it. It had no effect then, so
   the agent went on to do the whole of it; in a large repository or on another
   machine that is a while. The agent is told of it with your next message.
+- The Mac app's editor no longer draws a line beside the numbers in some files
+  only. It marked what agents wrote, and nothing said so; the end of the
+  cursor's line and the blame column (⇧⌘B) name who wrote it.
 - Two projects of the same name, such as a clone here and one on another machine,
   no longer show each other's text of a file for a moment, or keep it in the
   editor.
