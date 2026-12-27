@@ -162,9 +162,9 @@
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.16);
 }
 
-.tl-close { background: #ff5f57; }
-.tl-min { background: #febc2e; }
-.tl-max { background: #28c840; }
+.tl-close { background: #ff5f57; } /* design: the Mac's own buttons */
+.tl-min { background: #febc2e; } /* design: the Mac's own buttons */
+.tl-max { background: #28c840; } /* design: the Mac's own buttons */
 
 .sb-brand {
   display: flex;
@@ -998,7 +998,7 @@ mark.anchor.is-focus {
 .status-spin {
   /* Shown only if the wait lasts: a quick load never flashes a spinner. */
   animation:
-    spin 1.1s linear infinite,
+    spin 1.1s linear infinite, /* design: work is going on */
     late-in 120ms ease-out 300ms both;
 }
 

@@ -816,7 +816,7 @@ button.sb-service:hover {
   display: block;
   width: 100%;
   padding: 4px 0 4px 10px;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--line); /* design: the rail itself */
   font-size: 13px;
   line-height: 20px;
   text-align: left;
@@ -898,7 +898,7 @@ button.sb-service:hover {
 /* A long citation is marked by a bar in the margin, not a block of grey. */
 .src-pop-body.is-long-cite .code-row.is-hl {
   background: transparent;
-  box-shadow: inset 3px 0 0 var(--nib-line);
+  box-shadow: inset 3px 0 0 var(--nib-line); /* design: marks the cited lines, as an editor does */
 }
 
 .rail-actions {
@@ -955,7 +955,7 @@ button.sb-service:hover {
 }
 
 .note.is-focus {
-  box-shadow: inset 3px 0 0 var(--mark-line);
+  box-shadow: 0 0 0 1px var(--mark-line);
 }
 
 /* ---------- a proposed paragraph, beside the one it replaces ---------- */
@@ -963,7 +963,6 @@ button.sb-service:hover {
   margin: 0;
   max-width: 720px;
   padding: 8px 14px;
-  border-left: 3px solid var(--mark-line);
   background: color-mix(in oklab, var(--mark) 12%, var(--sheet));
   color: var(--ink-2);
   font-size: 14px;
@@ -1003,7 +1002,7 @@ button.sb-service:hover {
 }
 
 .file-title .mono {
-  font-size: 0.8em;
+  font-size: 16px;
 }
 
 /* Threads asked from a file's code: in the flow above it, not in a margin. */
@@ -1020,7 +1019,6 @@ button.sb-service:hover {
   position: relative;
   padding: 10px 14px 8px;
   border: 0;
-  border-left: 2px solid var(--line);
   border-radius: 0;
   background: color-mix(in oklab, var(--ink) 3%, transparent);
 }
@@ -1195,7 +1193,6 @@ button.sb-service:hover {
 
 .hist-turn[data-role="user"] {
   padding-left: 10px;
-  border-left: 2px solid var(--nib-line);
   color: var(--ink);
 }
 
@@ -1480,7 +1477,7 @@ button.sb-service:hover {
 }
 
 .block.is-changed {
-  border-left: 3px solid var(--area-5);
+  border-left: 3px solid var(--area-5); /* design: marks what changed, as a gutter does */
   padding-left: 12px;
   margin-left: -15px;
   background: color-mix(in srgb, var(--area-5) 6%, transparent);
@@ -1681,7 +1678,7 @@ button.sb-service:hover {
 }
 
 .sources li.is-changed {
-  box-shadow: inset 3px 0 0 var(--area-5);
+  box-shadow: inset 3px 0 0 var(--area-5); /* design: marks what changed, as a gutter does */
   padding-left: 8px;
 }
 
@@ -2473,7 +2470,7 @@ button.sb-service:hover {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  animation: tp-breathe 1.4s ease-in-out infinite;
+  animation: tp-breathe 1.4s ease-in-out infinite; /* design: work is going on */
 }
 @keyframes tp-breathe {
   50% {
@@ -2699,7 +2696,7 @@ code.md-file:hover {
 }
 
 .spin {
-  animation: rt-spin 1.1s linear infinite;
+  animation: rt-spin 1.1s linear infinite; /* design: work is going on */
 }
 @keyframes rt-spin {
   to {
@@ -2962,7 +2959,6 @@ code.md-file:hover {
   margin-top: 16px;
   padding: 12px 16px;
   border: 1px solid var(--line-soft);
-  border-left: 3px solid var(--nib);
   border-radius: var(--radius);
   background: var(--sheet);
   font-size: 13px;
@@ -3090,8 +3086,7 @@ code.md-file:hover {
   align-items: baseline;
   gap: 4px 8px;
   min-width: 0;
-  padding: 4px 6px 4px 12px;
-  border-left: 3px solid var(--nib);
+  padding: 4px 6px;
   border-radius: 6px;
   background: var(--nib-soft);
   font-size: 13px;
@@ -3132,7 +3127,7 @@ code.md-file:hover {
   min-width: 0;
   margin-right: 12px;
   padding-left: 10px;
-  border-left: 3px solid color-mix(in oklab, var(--nib) calc(10% + var(--age, 0) * 70%), transparent);
+  border-left: 3px solid color-mix(in oklab, var(--nib) calc(10% + var(--age, 0) * 70%), transparent); /* design: how old the line is */
   font-family: var(--font-sans, inherit);
   user-select: none;
   white-space: nowrap;
@@ -3191,7 +3186,7 @@ code.md-file:hover {
   border-radius: 50%;
   background: oklch(0.62 0.12 calc(var(--who) * 1deg));
   color: white;
-  font-size: 9px;
+  font-size: 9px; /* design: initials in a 16 px picture */
   font-weight: 600;
   letter-spacing: 0;
 }
@@ -4223,7 +4218,7 @@ code.md-file:hover {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 6px 4px 12px;
+  padding: 4px 6px;
   border-top: 1px solid var(--line);
   color: var(--muted-ink);
   font-size: 13px;
@@ -4558,7 +4553,7 @@ mark.match {
 
 .md-file blockquote {
   padding-left: 14px;
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--line); /* design: a quotation */
   color: var(--ink-2);
 }
 
@@ -4781,7 +4776,6 @@ mark.match {
   width: min(720px, 80vw);
   margin: 2px 0 6px;
   padding: 6px 10px 6px 12px;
-  border-left: 2px solid var(--nib);
   background: color-mix(in oklab, var(--nib) 7%, var(--code-bg));
   font-family: var(--font-sans);
 }
@@ -4990,8 +4984,8 @@ mark.match {
   /* A checkerboard shows which parts of the picture are transparent. */
   background-color: var(--code-bg);
   background-image:
-    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%),
-    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%);
+    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%), /* design: the squares behind a picture you can see through */
+    linear-gradient(45deg, var(--hover) 25%, transparent 25%, transparent 75%, var(--hover) 75%); /* design: the squares behind a picture you can see through */
   background-size: 16px 16px;
   background-position: 0 0, 8px 8px;
 }
@@ -5079,13 +5073,13 @@ mark.match {
 }
 
 ::highlight(codenib-find) {
-  background-color: color-mix(in oklab, #f5c542 38%, transparent);
+  background-color: color-mix(in oklab, var(--warn) 34%, transparent);
   color: inherit;
 }
 
 ::highlight(codenib-find-now) {
-  background-color: #f59e0b;
-  color: #111;
+  background-color: var(--warn);
+  color: var(--desk);
 }
 
 /* The path bar's parts can be chosen, quietly: a fill on hover only. */
@@ -5210,7 +5204,7 @@ mark.match {
 
 .doc-edit-kind[data-kind="gotcha"],
 .doc-edit-kind[data-kind="dead-end"] {
-  background: color-mix(in oklab, #e0a800 22%, var(--sheet));
+  background: color-mix(in oklab, var(--warn) 22%, var(--sheet));
 }
 
 .doc-edit-path {
@@ -5264,7 +5258,7 @@ mark.match {
 .doc-lesson-quote {
   display: block;
   padding-left: 10px;
-  border-left: 2px solid var(--line-soft);
+  border-left: 2px solid var(--line-soft); /* design: a quotation */
   color: var(--muted-ink);
 }
 

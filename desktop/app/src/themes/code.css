@@ -160,9 +160,9 @@ pre code,
 }
 
 .diff-row.is-add {
-  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--ok) 70%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--ok) 70%, transparent); /* design: the gutter of a diff */
 }
 
 .diff-row.is-del {
-  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--danger) 70%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--danger) 70%, transparent); /* design: the gutter of a diff */
 }

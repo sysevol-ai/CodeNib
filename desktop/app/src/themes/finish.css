@@ -55,8 +55,8 @@
 }
 
 :is(.app-sidebar, .cx) :is([data-sidebar="menu-button"], [data-sidebar="menu-sub-button"])[data-active="true"] {
-  background: #222427;
-  box-shadow: 0 0 0 100vmax #222427;
+  background: var(--plate);
+  box-shadow: 0 0 0 100vmax var(--plate);
   clip-path: inset(0 -100vmax);
   font-weight: 400;
 }
@@ -102,13 +102,13 @@
   position: absolute;
   inset: 0 auto auto 0;
   height: 100%;
-  border-left: 1px solid #3a3e44;
+  border-left: 1px solid var(--line-strong);
 }
 
 .sb-tree[data-turn]::after {
   width: 100%;
   height: 50%;
-  border-bottom: 1px solid #3a3e44;
+  border-bottom: 1px solid var(--line-strong);
   border-bottom-left-radius: 5px;
 }
 
@@ -118,7 +118,7 @@
   top: 23px;
   bottom: 0;
   left: calc(15.5px + var(--depth, 0) * 18px);
-  border-left: 1px solid #3a3e44;
+  border-left: 1px solid var(--line-strong);
 }
 
 /* How many hang there, which also folds the finished ones away. */
@@ -180,7 +180,7 @@
   position: absolute;
   inset: 0 auto 0 15px;
   width: var(--depth);
-  background: repeating-linear-gradient(to right, var(--line-soft) 0 1px, transparent 1px 12px);
+  background: repeating-linear-gradient(to right, var(--line-soft) 0 1px, transparent 1px 12px); /* design: the indent guides of the tree */
   pointer-events: none;
 }
 
@@ -218,7 +218,7 @@
 }
 
 .sb-update .is-turning {
-  animation: spin 1s linear infinite;
+  animation: spin 1s linear infinite; /* design: work is going on */
 }
 
 .sb-foot {
@@ -244,7 +244,7 @@
 .toolbar,
 .window-main > .toolbar {
   height: 36px;
-  background: #151719;
+  background: var(--well);
   border-bottom-color: var(--line-soft);
 }
 
@@ -316,13 +316,13 @@
 }
 
 [data-slot="button"][data-variant="default"] {
-  border: 1px solid #1b6a92;
+  border: 1px solid var(--primary-line);
   background: var(--primary);
   color: var(--primary-foreground);
 }
 
 [data-slot="button"][data-variant="default"]:hover {
-  background: #115679;
+  background: var(--primary-hover);
 }
 
 [data-slot="button"][data-variant="outline"] {
@@ -451,7 +451,7 @@
 
 .note-md code:not(pre code) {
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--hover);
 }
 
 code.md-file {
@@ -686,7 +686,7 @@ code.md-file {
 }
 
 .palette [cmdk-item][data-selected="true"] {
-  background: #222427;
+  background: var(--plate);
 }
 
 .rail-group h3,
@@ -1122,7 +1122,6 @@ input:is([type="radio"], [type="checkbox"]) {
   align-items: flex-start;
   gap: 8px;
   padding: 2px 0 2px 10px;
-  border-left: 2px solid var(--nib);
   color: var(--ink);
 }
 .rv-note.is-sent {
@@ -1525,7 +1524,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .agent-panel[data-wide] .ag-head {
   height: 36px;
   padding: 0 14px;
-  background: #151719;
+  background: var(--well);
   border-bottom-color: var(--line-soft);
 }
 
@@ -1880,7 +1879,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .ss-ring.is-full circle + circle {
-  stroke: var(--warn, #dec184);
+  stroke: var(--warn);
 }
 
 .ss-pop {
@@ -1977,7 +1976,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .ss-bar.is-full span {
-  background: var(--warn, #dec184);
+  background: var(--warn);
 }
 
 /* How many wait is never cut off by a long name before it. */
@@ -2338,7 +2337,7 @@ input:is([type="radio"], [type="checkbox"]) {
   border: 0;
   border-radius: 5px;
   background: rgb(0 0 0 / 0.65);
-  color: #fff;
+  color: var(--ink);
 }
 
 .pic-drop svg {
@@ -2510,7 +2509,7 @@ input:is([type="radio"], [type="checkbox"]) {
 .cm-editor .cm-who {
   width: 176px;
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: default;
 }
 
@@ -2545,11 +2544,11 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .cm-agent-line {
-  background: linear-gradient(var(--line), var(--line)) 1px 0 / 2px 100% no-repeat;
+  background: linear-gradient(var(--line), var(--line)) 1px 0 / 2px 100% no-repeat; /* design: a line 2 px wide in a wider place to press */
 }
 
 .cm-agent-line.is-thread {
-  background-image: linear-gradient(var(--nib), var(--nib));
+  background-image: linear-gradient(var(--nib), var(--nib)); /* design: as above */
   opacity: 0.75;
 }
 
@@ -2715,7 +2714,7 @@ input:is([type="radio"], [type="checkbox"]) {
   min-height: 0;
   width: 100%;
   border: 0;
-  background: #fff;
+  background: #fff; /* design: the web's own ground */
 }
 
 .is-resizing .web-frame {
@@ -2979,7 +2978,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .welcome h1 {
   gap: 10px;
-  font-size: 18px;
+  font-size: 22px;
   line-height: 26px;
   letter-spacing: -0.01em;
 }
@@ -3041,7 +3040,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .open-project [cmdk-item][data-selected="true"] {
-  background: #222427;
+  background: var(--plate);
 }
 
 .open-project [cmdk-item] svg {
@@ -3432,7 +3431,7 @@ input:is([type="radio"], [type="checkbox"]) {
   border-radius: 6px;
   background: var(--well);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
   color: var(--ink-2);
   white-space: pre-wrap;
@@ -3455,7 +3454,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .report-page h1 {
-  font-size: 20px;
+  font-size: 22px;
   line-height: 28px;
   letter-spacing: -0.01em;
 }

@@ -141,6 +141,7 @@ Domain rules live next to the code they govern and load on demand:
 | [`codenib/graph/CLAUDE.md`](../codenib/graph/CLAUDE.md) | CodeGraph (igraph), node/edge types, pickle schema versioning, C++ decoder parity |
 | [`codenib/dataset/CLAUDE.md`](../codenib/dataset/CLAUDE.md) | SWE-bench loading, ground-truth extraction, line conversion, test repos |
 | [`test/CLAUDE.md`](../test/CLAUDE.md) | pytest marker tiers, fixture caches, package-shadow gotcha |
+| [`desktop/CLAUDE.md`](../desktop/CLAUDE.md) | The desktop app; its design rules are in [`desktop/DESIGN.md`](../desktop/DESIGN.md) |
 
 When you edit code under one of these subtrees, follow its `CLAUDE.md` in
 addition to this file. If a rule changes, update the file nearest the code.

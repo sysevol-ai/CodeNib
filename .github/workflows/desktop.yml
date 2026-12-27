@@ -169,6 +169,9 @@ jobs:
           done
           codesign --verify --deep --strict "$CODENIB_APP_DIR/CodeNib.app"
 
+      - name: Check the styles against the design rules
+        run: python3 desktop/app/tools/design-check.py
+
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
       # repository with a changed worktree.

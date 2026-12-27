@@ -470,6 +470,7 @@ before editing the listed area:
 | `codenib/graph/` | `codenib/graph/CLAUDE.md` |
 | `codenib/dataset/` | `codenib/dataset/CLAUDE.md` |
 | `test/` | `test/CLAUDE.md` |
+| `desktop/` | `desktop/CLAUDE.md` and `desktop/DESIGN.md` |
 
 The project-wide Claude notes in `.claude/CLAUDE.md` are useful background, but
 do not rely on Codex discovering them automatically.

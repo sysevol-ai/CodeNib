@@ -11,6 +11,9 @@
   --muted-ink: #8a8e91;
   --line: #282b2e;
   --line-soft: #202325;
+  --line-strong: #3a3e44;
+  --faint: #6b7178;
+  --plate: #222427;
   --nib: #3db8f0;
   --nib-soft: rgba(61, 184, 240, 0.14);
   --nib-line: #3db8f0;
@@ -45,6 +48,8 @@
   --popover-foreground: #e2e4e6;
   --primary: #0d4766;
   --primary-foreground: #d9f2ff;
+  --primary-line: #1b6a92;
+  --primary-hover: #115679;
   --secondary: #15181a;
   --secondary-foreground: #e2e4e6;
   --muted: #15181a;

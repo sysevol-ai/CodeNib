@@ -74,7 +74,7 @@ button.cw-row:hover {
 }
 
 button.cw-row[aria-pressed="true"] {
-  background: #222427;
+  background: var(--plate);
 }
 
 .cw-name {
@@ -221,7 +221,7 @@ button.cw-row[aria-pressed="true"] {
   line-height: 18px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
-  background: #30343a;
+  background: var(--line-strong);
 }
 
 .cw-bar:empty {
@@ -276,7 +276,7 @@ button.cw-row[aria-pressed="true"] {
 
 .cw-held {
   z-index: 1;
-  border: solid #6b7178;
+  border: solid var(--faint);
   border-width: 1px 1px 0 0;
   border-top-right-radius: 4px;
 }
@@ -292,7 +292,7 @@ button.cw-row[aria-pressed="true"] {
   right: -4px;
   bottom: 0;
   border: 3.5px solid transparent;
-  border-top: 5px solid #6b7178;
+  border-top: 5px solid var(--faint);
   border-bottom: 0;
 }
 
@@ -300,7 +300,7 @@ button.cw-row[aria-pressed="true"] {
   top: 0;
   bottom: auto;
   border: 3.5px solid transparent;
-  border-bottom: 5px solid #6b7178;
+  border-bottom: 5px solid var(--faint);
   border-top: 0;
 }
 
@@ -326,7 +326,7 @@ button.cw-row[aria-pressed="true"] {
   left: 0;
   height: 2px;
   border-radius: 1px;
-  background: #4a4f56;
+  background: var(--line-strong);
 }
 
 .cw-joined {
