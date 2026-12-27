@@ -19,6 +19,10 @@ from codenib.graph.incremental.builder_patch import (
     rebuild_changed_files,
 )
 from codenib.graph.incremental.change_mgr import detect_changed_files
+from codenib.scip_interface.lsp_occurrence_index import (
+    SCIPOccurrence,
+    SCIPOccurrenceIndex,
+)
 from codenib.scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME, read_symbol_table
 from codenib.scip_interface.scip_indexer_python import SCIPPythonIndexer
 
@@ -268,6 +272,62 @@ def test_graph_without_a_symbol_table_is_handed_back(tmp_path):
             {"modified": ["a.py"]},
             symbol_table=tmp_path / SYMBOL_TABLE_NAME,
         )
+
+
+def _with_typescript(graph, encoding="UTF8"):
+    """The graph's positions, joined with those of a TypeScript file."""
+
+    known = graph.lsp_occurrence_index
+    symbol = "scip-typescript npm web 1.0.0 `cart.ts`/total()."
+    other = SCIPOccurrenceIndex(
+        [
+            SCIPOccurrence("web/cart.ts", 0, 16, 0, 21, symbol, 1),
+            SCIPOccurrence("web/cart.ts", 4, 2, 4, 7, symbol, 0),
+        ],
+        position_encoding=encoding,
+    )
+    graph.lsp_occurrence_index = SCIPOccurrenceIndex.combined([other, known])
+    return other.occurrences
+
+
+def test_the_positions_of_another_language_are_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    graph = _build(repo, tmp_path / "base")
+    others = _with_typescript(graph)
+
+    _commit(repo, EDITED, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    rebuild_changed_files(
+        graph, repo, changed, symbol_table=tmp_path / "base" / SYMBOL_TABLE_NAME
+    )
+
+    fresh = _build(repo, tmp_path / "fresh").lsp_occurrence_index
+    assert sorted(graph.lsp_occurrence_index.occurrences, key=repr) == sorted(
+        [*others, *fresh.occurrences], key=repr
+    )
+
+
+def test_positions_in_another_unit_are_handed_back(tmp_path, monkeypatch):
+    # Python's columns would be read in the other language's unit.
+    monkeypatch.setenv("CODENIB_PYTHON_GRAPH_PROVIDER", "pyrefly")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, BASE, "base")
+    graph = _build(repo, tmp_path / "base")
+    others = _with_typescript(graph, encoding="UTF16")
+
+    _commit(repo, EDITED, "edit")
+    changed = detect_changed_files(str(repo), "HEAD~1", "HEAD", extensions={".py"})
+    with pytest.raises(BuilderPatchUnavailable, match="another unit"):
+        rebuild_changed_files(
+            graph, repo, changed, symbol_table=tmp_path / "base" / SYMBOL_TABLE_NAME
+        )
+    assert list(graph.lsp_occurrence_index.occurrences) == list(others)
 
 
 def test_a_package_moved_away_leaves_no_empty_directory(tmp_path, monkeypatch):
