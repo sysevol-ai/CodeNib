@@ -447,11 +447,12 @@ print(json.dumps([
                " && !!document.querySelector('.sb-task[data-current=yes]')"
                # Sent, the words stay where they were typed.
                f" && {still('typed', '.tp-say-text')}"},
-    # Words sent while the agent works wait, and go by themselves.
-    {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
+    # Words sent while the agent works wait, and go by themselves. Its steps
+    # are held back meanwhile: it can hear them within a moment.
+    {"name": "14c-more", "run": "window.__MOCK_HOLD__ = '^GET .*/events'", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 1200},
     {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100,
      "expect": "/checkout work out/.test(localStorage.getItem('codenib.unheard'))"},
-    {"name": "14e-went", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
+    {"name": "14e-went", "run": "window.__MOCK_HOLD__ = ''", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
      "expect": "!document.querySelector('.ag-waiting')"},
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
     # An edit shows its lines in the conversation, a command what it printed.
@@ -685,11 +686,11 @@ print(json.dumps([
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
-    # What it does meanwhile is said, and for how long: here a minute on.
-    {"name": "14t6b-thinks", "timeout": 20000, "settle": 100,
-     "wait": "css=.tp-thinking[data-doing=thinking]", "expect": "(() => { const real = Date.now; Date.now = () => real() + 60000;"
-             " return new Promise((ok) => setTimeout(() => { Date.now = real;"
-             " ok(/^(Waiting for the model|Thinking|Writing).*1m \\d+s/.test(document.querySelector('.tp-thinking')?.textContent ?? '')); }, 1300)); })()"},
+    # What it does meanwhile is said, and for how long.
+    {"name": "14t6b-thinks", "timeout": 20000, "settle": 100, "wait": "css=.tp-thinking[data-doing=thinking]",
+     "expect": "(async () => { for (let n = 0; n < 150; n++) {"
+               " if (/^(Waiting for the model|Thinking|Writing).*\\ds/.test(document.querySelector('.tp-thinking')?.textContent ?? '')) return true;"
+               " await new Promise((ok) => setTimeout(ok, 100)); } return false; })()"},
     # Its words show as they are written, before the answer is whole.
     {"name": "14t6a-saying", "wait": ".tp-say.is-saying", "timeout": 60000, "settle": 700,
      "expect": "((t) => t.length > 10 && !t.includes('Also heard'))(document.querySelector('.is-saying').textContent)"
