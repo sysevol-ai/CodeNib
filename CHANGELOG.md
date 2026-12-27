@@ -198,9 +198,6 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
-- `codenib threads` no longer tells an agent that checks pass when they were
-  cancelled, skipped or still running. It says how many of each there are, and
-  names the ones that did not finish.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.

@@ -22,13 +22,7 @@ from pathlib import Path
 
 from .anchor import AnchorResolver, CodeAnchor, is_source_path
 from .defaults import DEFAULT_BUDGET, DEFAULT_CODE_BUDGET  # noqa: F401 - re-exported
-from .events import (
-    BODY_KINDS,
-    FAILED_CONCLUSIONS,
-    ThreadEvent,
-    ThreadHeader,
-    check_outcome,
-)
+from .events import BODY_KINDS, FAILED_CONCLUSIONS, ThreadEvent, ThreadHeader
 from .extract import Mention, clean_body, elide, failing_lines, mentions, paragraphs
 from .log_store import ThreadStore
 
@@ -111,15 +105,6 @@ class ThreadView:
         # are all kept: collapsing by name can hide the one that failed.
         last_sha = checks[-1].meta.get("sha")
         return [event for event in checks if event.meta.get("sha") == last_sha]
-
-    def checks_by_outcome(self) -> dict[str, list[ThreadEvent]]:
-        """The latest commit's checks by how they ended, see `check_outcome`."""
-
-        found: dict[str, list[ThreadEvent]] = {}
-        for check in self.latest_checks():
-            outcome = check_outcome(check.meta.get("conclusion"))
-            found.setdefault(outcome, []).append(check)
-        return found
 
 
 @dataclass
@@ -249,25 +234,6 @@ def _date(at: str) -> str:
     return at[:10]
 
 
-def _check_names(checks: list[ThreadEvent], most: int = 4) -> str:
-    names = ", ".join(str(c.meta.get("name") or "?") for c in checks[:most])
-    return names + (f" and {len(checks) - most} more" if len(checks) > most else "")
-
-
-def _besides_passing(checks: dict[str, list[ThreadEvent]]) -> str:
-    """The checks that say nothing about the change yet, or never will."""
-
-    said = ""
-    if checks.get("running"):
-        said += f", {len(checks['running'])} running"
-    if checks.get("did not finish"):
-        unfinished = checks["did not finish"]
-        said += f", {len(unfinished)} did not finish ({_check_names(unfinished)})"
-    if checks.get("skipped"):
-        said += f", {len(checks['skipped'])} skipped"
-    return said
-
-
 def _status_line(view: ThreadView) -> str:
     kind = "PR" if view.header.is_pr else "issue"
     opened = next((e for e in view.events if e.kind == "opened"), None)
@@ -279,17 +245,17 @@ def _status_line(view: ThreadView) -> str:
     labels = view.labels()
     if labels:
         parts.append("labels: " + ", ".join(labels[:6]))
-    checks = view.checks_by_outcome()
+    checks = view.latest_checks()
     if checks:
-        failed = checks.get("failed", [])
-        total = sum(len(group) for group in checks.values())
+        failed = [
+            c.meta.get("name", "?")
+            for c in checks
+            if c.meta.get("conclusion") in FAILED_CONCLUSIONS
+        ]
         parts.append(
-            (
-                f"CI: {len(failed)} failing ({_check_names(failed)})"
-                if failed
-                else f"CI: {total} checks, none failing"
-            )
-            + _besides_passing(checks)
+            f"CI: {len(failed)} failing ({', '.join(failed[:4])})"
+            if failed
+            else f"CI: {len(checks)} checks, none failing"
         )
     return " · ".join(parts)
 
@@ -514,16 +480,22 @@ def _ci_items(view: ThreadView, priority: float) -> list[_Item]:
     is named with its id, and never stands in for one whose log is here.
     """
 
-    checks = view.checks_by_outcome()
-    failed = checks.get("failed", [])
+    checks = view.latest_checks()
+    failed = [c for c in checks if c.meta.get("conclusion") in FAILED_CONCLUSIONS]
     if not failed:
         return []
     sha = str(failed[0].meta.get("sha", ""))[:8]
-    passing = len(checks.get("passed", []))
+    running = [
+        c
+        for c in checks
+        if c.meta.get("conclusion") in ("queued", "in_progress", "pending", "?")
+    ]
+    passing = len(checks) - len(failed) - len(running)
     groups, without_log = failure_groups(failed)
     summary = (
         f"Checks at {sha}: {len(failed)} failing, {passing} passing"
-        + f"{_besides_passing(checks)}."
+        + (f", {len(running)} running" if running else "")
+        + "."
     )
     if without_log:
         named = ", ".join(

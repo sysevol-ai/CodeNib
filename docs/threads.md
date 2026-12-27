@@ -28,8 +28,7 @@ agent removes most of those calls.
 One Markdown document, built by code alone:
 
 - **Status.** Open, closed or merged, labels, and the checks of the latest
-  commit. A check that was cancelled or never ran is named, not counted as
-  passing. These are computed from GitHub's own events.
+  commit. These are computed from GitHub's own events.
 - **Coverage.** One line that says whether everything people wrote is included
   in full, or how many posts were shortened or left out. An agent can then
   tell whether it still has to read the thread. The thread's own posts are
