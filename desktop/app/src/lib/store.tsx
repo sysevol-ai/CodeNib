@@ -1013,7 +1013,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   // A repository on a host whose CodeNib is older than this app fails in
-  // ways that do not say why ("Not Found" for files, no outline): check each
+  // many places, and what is there works as slowly as it did: check each
   // such host once, and say so once, with the update a click away.
   const warned = useRef(new Set<string>());
   const remoteHosts = [...new Set(repos.map((r) => hostOf(r.path)).filter((a): a is string => !!a))].join(",");
@@ -1030,7 +1030,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!h.outdated || warned.current.has(alias)) continue;
       warned.current.add(alias);
       toast.warning(`CodeNib on ${alias} is older than this app`, {
-        description: "Files, outlines and history there may not open until it is updated.",
+        description: "Until it is updated, projects there are slower, and what is new, such as the time machine, does not open.",
         duration: Infinity,
         action: {
           label: "Update",

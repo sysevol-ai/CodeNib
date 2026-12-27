@@ -268,7 +268,7 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
       stamp.current = "";
       // An older CodeNib keeps no events; anything else is a lost
       // connection, which the next tick retries from the same step.
-      if (generation.current === mine && /HTTP 404/.test(message(e))) {
+      if (generation.current === mine && /HTTP 404/.test(String(e))) {
         setMissing(true);
         setReading(false);
       } else if (generation.current === mine && shown.current.length) draw();

@@ -228,6 +228,11 @@ export interface CloneProgress {
   line: string;
 }
 
+/** A service on a host that answers 404 "Not Found", FastAPI's answer for a path
+ *  it does not have, runs a CodeNib older than this app. Whatever asked says
+ *  so, and where to update it. */
+const olderThere = (host: string) => `CodeNib on ${host} is older than this app and does not have this. Update it under Accounts → Hosts.`;
+
 /** One forwarded request. A 503 means CodeNib is re-reading a repository
  *  whose files changed under it; wait a moment and ask again, four times at most,
  *  so the person never sees the hiccup. */
@@ -237,6 +242,7 @@ async function askApi<T>(repo: string, method: string, path: string, body?: unkn
       return await invoke<T>("api", { repo, method, path, body: body ?? null });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
+      if (text === "HTTP 404: Not Found" && hostOf(repo)) throw new Error(`HTTP 404: ${olderThere(hostOf(repo)!)}`);
       if (attempt >= 4 || !text.startsWith("HTTP 503")) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
     }
@@ -350,18 +356,6 @@ export function pathOf(key: string): string {
 export function isBusy(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
   return text.startsWith("HTTP 503");
-}
-
-/** A failed call to a repository's service, said in plain words. A service on
- *  a host that answers 404 "Not Found" (FastAPI's answer for a path it does not
- *  have) runs a CodeNib older than this app: say that, and where to update it. */
-export function explain(repo: string, error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  const host = hostOf(repo);
-  if (host && text === "HTTP 404: Not Found") {
-    return `CodeNib on ${host} is older than this app. Update it under Accounts → Hosts.`;
-  }
-  return message(error);
 }
 
 /** An error message without the transport's prefix. */

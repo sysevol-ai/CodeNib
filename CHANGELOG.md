@@ -214,6 +214,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 - Stopping a thread before its agent is up stops it. It had no effect then, so
   the agent went on to do the whole of it; in a large repository or on another
   machine that is a while. The agent is told of it with your next message.
+- The Mac app asks to update CodeNib on hosts that lack the time machine or this
+  release's faster steps, and every screen that such a host cannot fill says so
+  instead of "Not Found". The time machine's icon shows while a project opens.
 - The Mac app's editor no longer draws a line beside the numbers in some files
   only. It marked what agents wrote, and nothing said so; the end of the
   cursor's line and the blame column (⇧⌘B) name who wrote it.

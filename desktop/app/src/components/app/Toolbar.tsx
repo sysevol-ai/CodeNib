@@ -3,7 +3,7 @@ import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
 import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
 import { changedPaths } from "@/lib/model";
-import { repoPath, useStore } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import { toChanges } from "@/lib/taskFiles";
 import { placeOf, WEB } from "@/lib/openFiles";
 import { useWebAddress } from "@/lib/webPage";
@@ -142,7 +142,7 @@ export function Toolbar({
           </div>
         )}
         {tools && <span ref={tools} className="toolbar-own" />}
-        {!own && repoPath(data[repo], "") && (
+        {!own && repo && (
           <IconButton
             label={view.kind === "replay" ? "Leave the time machine" : view.kind === "files" && view.file ? "Time machine: how this file came to be" : "Time machine: how the project came to be"}
             keys={"⇧⌘H"}
