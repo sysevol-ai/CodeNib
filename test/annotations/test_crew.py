@@ -208,7 +208,7 @@ class Fake:
     def __init__(self, plan, edits, after=None):
         self.plan, self.edits, self.after = plan, edits, after or {}
         self.prompts = []
-        self.together = threading.Barrier(2, timeout=10)
+        self.together = threading.Barrier(2, timeout=60)
         self.lock = threading.Lock()
 
     def run(

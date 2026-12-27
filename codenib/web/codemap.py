@@ -20,12 +20,15 @@ from __future__ import annotations
 import os
 import re
 from collections import deque
+from contextlib import nullcontext
 from functools import lru_cache
 from typing import (
     TYPE_CHECKING,
     Any,
     Callable,
+    ContextManager,
     Dict,
+    Iterable,
     List,
     Optional,
     Sequence,
@@ -231,6 +234,9 @@ def _resolve(graph: CodeGraph, symbol: str) -> Optional[str]:
     return best
 
 
+_FILES_PER_SESSION = 1000
+
+
 class _DerivedFiles:
     """Memoized "is this file derived rather than hand-written?" oracle.
 
@@ -283,6 +289,31 @@ class _DerivedFiles:
             cached = self._classify(file_path)
             self._cache[file_path] = cached
         return cached
+
+    def session(self) -> ContextManager[Any]:
+        """Read several files with one check of the repository.
+
+        Every read outside a session scans the whole repository before and
+        after it. A session does that once for all of its reads, and keeps
+        other readers waiting meanwhile: only reading belongs in one.
+        """
+        session = getattr(self._source_reader, "read_session", None)
+        return session() if callable(session) else nullcontext()
+
+    def learn(self, file_paths: Iterable[Any]) -> None:
+        """Classify many files at once, before they are asked for one by one."""
+        if self._source_reader is None:
+            return
+        paths = [
+            path
+            for path in dict.fromkeys(file_paths)
+            if isinstance(path, str) and path and path not in self._cache
+        ]
+        for start in range(0, len(paths), _FILES_PER_SESSION):
+            some = paths[start : start + _FILES_PER_SESSION]
+            with self.session():
+                found = {path: self._classify(path) for path in some}
+            self._cache.update(found)
 
     def _classify(self, file_path: str) -> bool:
         if is_declaration_file(file_path) or is_non_source_file(file_path):
@@ -478,12 +509,13 @@ def _default_seed(
     # ``name`` breaks ties last so the seed is stable across graph build order.
     tier.sort(key=lambda item: (-item[1], item[2], item[3]), reverse=True)
     best_penalized: Optional[str] = None
-    for _affinity, _private, _count, name, path in tier:
-        penalized = is_test_file(path) or _is_sidecar(path) or derived(path)
-        if not penalized:
-            return name
-        if best_penalized is None:
-            best_penalized = name
+    with getattr(derived, "session", nullcontext)():
+        for _affinity, _private, _count, name, path in tier:
+            penalized = is_test_file(path) or _is_sidecar(path) or derived(path)
+            if not penalized:
+                return name
+            if best_penalized is None:
+                best_penalized = name
     return best_penalized
 
 
@@ -636,11 +668,14 @@ def _enrich(
     """
     derived = derived or _DerivedFiles()
     derived_names: Set[str] = set()
+
+    def source_path(n: Dict[str, Any]) -> Any:
+        path = n.get("file")
+        return n.get("name") if not path and n.get("kind") == NODE_TYPE_FILE else path
+
+    derived.learn(source_path(n) for n in nodes)
     for n in nodes:
-        source_path = n.get("file")
-        if not source_path and n.get("kind") == NODE_TYPE_FILE:
-            source_path = n.get("name")
-        n["declaration"] = derived(source_path)
+        n["declaration"] = derived(source_path(n))
         if n["declaration"]:
             derived_names.add(n["name"])
     imp, comm, refcnt, entry = _score(graph, [n["name"] for n in nodes], derived_names)

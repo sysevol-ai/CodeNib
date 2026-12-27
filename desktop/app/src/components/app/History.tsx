@@ -34,10 +34,10 @@ function useMemory(repo: string, method: "GET" | "POST", rest: string | null, bo
   const key = JSON.stringify(body ?? null);
   // A GET answered before (this session, or on hover) shows at once and is
   // asked again quietly.
-  const kept = method === "GET" ? cachedHistory(path) : undefined;
+  const kept = method === "GET" ? cachedHistory(repo, path) : undefined;
   const [answer, setAnswer] = useState<MemoryAnswer | { status: "error"; error: string } | null>(kept ?? null);
   useEffect(() => {
-    const held = method === "GET" ? cachedHistory(path) : undefined;
+    const held = method === "GET" ? cachedHistory(repo, path) : undefined;
     setAnswer(held ?? null);
     if (!path) return;
     let live = true;
@@ -46,7 +46,7 @@ function useMemory(repo: string, method: "GET" | "POST", rest: string | null, bo
       call<MemoryAnswer>(repo, method, path, method === "POST" ? JSON.parse(key) : undefined)
         .then((a) => {
           if (!live) return;
-          if (method === "GET") rememberHistory(path, a);
+          if (method === "GET") rememberHistory(repo, path, a);
           setAnswer(a);
           if (a.status === "building") timer = setTimeout(ask, 2500);
         })

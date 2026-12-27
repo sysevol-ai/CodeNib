@@ -40,6 +40,7 @@ import shlex
 import subprocess
 import threading
 import time
+import zlib
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Optional
@@ -58,6 +59,8 @@ from ..annotations import (
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
+from ..annotations.doing import doing
+from ..annotations.doing import stamp as doing_stamp
 from ..annotations.edits import (
     apply_edit,
     fold_into,
@@ -1515,9 +1518,52 @@ async def search_task_steps(repo_id: str, request: Request, q: str = "") -> dict
     return await asyncio.to_thread(search)
 
 
+#: The longest one request for a task's steps is held until there is news, how
+#: often it looks, and when a mere count of words is news enough.
+EVENTS_WAIT = 20.0
+EVENTS_LOOK = 0.04
+EVENTS_COUNT = 1.0
+
+
+def _task_stamp(tasks: TaskStore, task_id: str) -> str:
+    """Differs once there is anything new to tell of a task: a step, more of
+    what its agent is saying, something else that it does, another status."""
+
+    marks = []
+    for path in (tasks.run_dir(task_id) / EVENTS_FILE, tasks.path(task_id)):
+        try:
+            told = path.stat()
+            marks.append(f"{told.st_size:x}.{told.st_mtime_ns:x}")
+        except OSError:
+            marks.append("")
+    now = f"{saying(task_id)}\0{doing_stamp(task_id)}".encode("utf-8", "replace")
+    return "-".join([*marks, f"{zlib.crc32(now):x}"])
+
+
+async def _news(request: Request, space: Space, task_id: str, seen: str, wait: float):
+    """Wait until a task's stamp is no longer ``seen``, for ``wait`` at most."""
+
+    tasks = TaskStore(space.repo, space.state)
+    leaving = getattr(request.app.state, "leaving", None)
+    start = time.monotonic()
+    count = (doing(task_id) or {}).get("tokens")
+    while _task_stamp(tasks, task_id) == seen:
+        waited = time.monotonic() - start
+        if waited >= min(wait, EVENTS_WAIT) or (leaving is not None and leaving()):
+            return
+        if waited >= EVENTS_COUNT and count != (doing(task_id) or {}).get("tokens"):
+            return
+        await asyncio.sleep(EVENTS_LOOK)
+
+
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/events")
 async def get_task_events(
-    repo_id: str, task_id: str, request: Request, after: int = 0
+    repo_id: str,
+    task_id: str,
+    request: Request,
+    after: int = 0,
+    wait: float = 0,
+    seen: str = "",
 ) -> dict:
     """What the agent did after event ``after``: files read and edited,
     commands run, what it said, and the person's follow-up messages.
@@ -1528,9 +1574,19 @@ async def get_task_events(
     once. ``done`` is true once the task stopped running and every event is
     out. ``saying`` is what the agent is in the middle of saying, not yet an
     event. A ``read`` or ``edit`` event lists the Wiki pages citing its file.
+    ``doing`` is what the agent does at this moment (``annotations.doing``).
+
+    With ``wait``, the answer has a ``stamp``; asked again with that as
+    ``seen``, it is held for that many seconds or until there is news, so a
+    reader learns of a step as it is taken without asking over and over.
     """
 
     space = await _space(request, repo_id)
+    if wait > 0 and seen:
+        try:
+            await _news(request, space, task_id, seen, wait)
+        except AnnotationError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     def read() -> dict:
         _recover(space.repo, space.state, space)
@@ -1538,6 +1594,9 @@ async def get_task_events(
         # The status first: events written before it ended are then all read.
         task = tasks.get(task_id)
         log_path = tasks.run_dir(task.id) / EVENTS_FILE
+        # Before all else is read: what comes meanwhile is news again.
+        mark = _task_stamp(tasks, task.id) if wait > 0 else ""
+        now = doing(task.id)
         # Before the events: words that end meanwhile are then among them.
         words = saying(task.id).strip()
         raw = EventLog(log_path).read(after=max(after, 0), limit=EVENTS_PAGE)
@@ -1573,6 +1632,8 @@ async def get_task_events(
             "more": more,
             "done": finished and not more,
             "status": task.status,
+            **({"stamp": mark} if mark else {}),
+            **({"doing": now} if now and not finished else {}),
         }
 
     try:
@@ -1858,7 +1919,9 @@ async def stop_task_run(repo_id: str, task_id: str, request: Request) -> dict:
 
     space = await _space(request, repo_id)
     try:
-        stopped = await asyncio.to_thread(stop_task, space.repo, task_id, space.state)
+        stopped = await asyncio.to_thread(
+            stop_task, space.repo, task_id, space.state, shared=space.hosted
+        )
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"stopped": stopped}

@@ -219,6 +219,13 @@
       // its documents come seconds later.
       const early = localStorage.getItem("codenib.mock-early");
       if (early && /\/wiki$/.test(path)) await new Promise((done) => setTimeout(done, 6000));
+      // window.__MOCK_HOLD__ = "POST .*/tasks$": what matches gets no answer
+      // until that is cleared, as from a project that is slow to answer.
+      const line = `${method} ${path}`;
+      if (window.__MOCK_HOLD__ && new RegExp(window.__MOCK_HOLD__).test(line)) {
+        (window.__HELD__ = window.__HELD__ || []).push(line);
+        while (window.__MOCK_HOLD__) await new Promise((done) => setTimeout(done, 100));
+      }
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,
         headers: { "Content-Type": "application/json", "X-CodeNib-Session": r.session },

@@ -329,16 +329,15 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 
 - While the agent works, ⌘↩ forks from its last whole turn, without what it is
   in the middle of. A fork starts after a turn's last reply, not after any step.
-- Subagents are one step each in the task; in Delta each is a subthread that
-  can be opened, and a review runs in a subthread of its own.
+- Subagents are listed under their task and open from there (2026-12-27), but
+  nothing can be written to one. In Delta a review runs in a subthread of its
+  own.
 - Files and the web page open as tabs, one at a time; Delta can split that
   area.
 - The sidebar groups by repository only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
-- Steps are asked for (every 0.5 s, 0.2 s while the agent talks), not pushed.
-
 - Cold start: the Python service still needs ~1.5 s (small checkout) to ~5 s
   (3,300 files) before notes, tasks and search answer; the window says what it
   waits for meanwhile. What is left is mostly the two full reads of the source,
@@ -376,7 +375,9 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - Search, who wrote each line, comments and the menu sit in the file's own tab
   row, for documents as for code. A document has one more: read it, or its source.
 - Who wrote each line has its own mark, a person beside lines, not Delta's
-  fingerprint.
+  fingerprint. As in Delta, it is shown at the cursor's line and in the blame
+  column only. The line in the margin beside agents' code is gone (2026-12-27):
+  a file had it or not by who wrote it, which read as a fault of the editor.
 - One paperclip takes pictures and any other file, in the same place on a new
   thread and in a later message; paste and drop work as before.
 - The web page is no browser in the title bar: ⌘K or a local address in the
@@ -481,3 +482,29 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   another thing of the same name; Rust misses the 40-odd commands named only in
   Tauri's `generate_handler!` macro. One config for the whole repository, as
   before, had found 11 of the 156 uses of `useStore`.
+
+### On another machine, and while one waits (2026-12-27)
+
+Prompted by a person trying the app with a project over SSH: files stayed on
+"Reading", states came late, and herdr felt faster.
+
+- **Where the time went.** Mostly not the network. The project map checked the
+  whole repository before and after each file it looked at, and held the only
+  interpreter for over nine minutes on 3,462 files. The file list waited for
+  the pages behind each file, and a thread's state for the check of the
+  documents. Every request also opened a new connection.
+- **Measured** in Chromium over a simulated link (80 ms round trip, 50 Mbit/s)
+  with that repository just opened, before and after: the file list more than
+  75 s and 1.4 s; a document 7.0 s and 2.4 s; a step reaches the window 0.1 to
+  0.6 s after it was logged. The version before never showed one in that run.
+  From sending a task to its first step takes 17 s in that worst case, since
+  the project is still being read; about 2 s of it is preparing the worktree.
+- **While one waits.** The last line names what the agent does, taken from what
+  Claude Code streams, with time and tokens. Delta shows thinking as blocks to
+  unfold; we show the state, and the text where the agent sends it.
+- **Subagents** stand under their thread in the sidebar, nested as they were
+  started, as Delta's subthreads do. At most eight are listed besides those at
+  work, and only while the thread works, waits for the person or is open.
+- Delta has no hosts over SSH to compare with. herdr sends a terminal's output
+  as it comes, which stays the lower bound.
+- Not measured on a Mac or over a real network, nor with a real agent.

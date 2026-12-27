@@ -526,6 +526,15 @@ def _tasks(repo: Path) -> List[Any]:
         return []
 
 
+def is_own_prompt(title: str) -> bool:
+    """Whether a session opens with CodeNib's instructions to an agent, which
+    Codex keeps as the first request, and so is no session of the person's."""
+
+    from ..annotations.prompt import OWN_SYSTEM_PROMPT, SYSTEM_PROMPT
+
+    return title.startswith((SYSTEM_PROMPT[:60], OWN_SYSTEM_PROMPT[:60]))
+
+
 # --- Public API -------------------------------------------------------------
 
 
@@ -544,6 +553,10 @@ def list_threads(repo: Path | str, *, now: Optional[float] = None) -> List[Threa
     # session there: it is listed once, as the task.
     task_sessions = {t.session for t in tasks if getattr(t, "session", "")}
     for task in tasks:
+        for left in (getattr(task, "others", None) or {}).values():
+            if isinstance(left, dict) and left.get("session"):
+                task_sessions.add(left["session"])
+    for task in tasks:
         if task.status in ("queued", "running"):
             continue
         thread = _task_thread(repo, task, light=True)
@@ -554,7 +567,9 @@ def list_threads(repo: Path | str, *, now: Optional[float] = None) -> List[Threa
         ("codex", _codex_files(repo)),
     ):
         for path in files:
-            if path.stem in task_sessions:
+            # Codex names a file by its start time, then the session's id.
+            session = path.stem[-36:] if source == "codex" else path.stem
+            if session in task_sessions:
                 continue
             try:
                 if path.stat().st_mtime < cutoff:
@@ -562,7 +577,9 @@ def list_threads(repo: Path | str, *, now: Optional[float] = None) -> List[Threa
             except OSError:
                 continue
             thread = _light(path, source, roots)
-            if thread is not None and thread.requests and not thread.parent:
+            if thread is None or is_own_prompt(thread.title):
+                continue  # a task's session whose task was deleted since
+            if thread.requests and not thread.parent:
                 found.append(thread)
     found.sort(key=lambda t: t.updated, reverse=True)
     return found[:MAX_LISTED]

@@ -2820,7 +2820,7 @@ class SymbolGraphBuilder:
             BuilderPatchUnavailable,
             rebuild_changed_files,
         )
-        from ..ls_router import _normalize_language_sequence
+        from ..ls_router import _normalize_language_sequence, merged_project_name
         from ..scip_interface.pyrefly_glean import SYMBOL_TABLE_NAME
         from ..scip_interface.pyrefly_provider import (
             PROJECT_CONFIGURATION_FILES,
@@ -2845,8 +2845,9 @@ class SymbolGraphBuilder:
         except ValueError:
             built = []
         # A build of several languages keeps each one's artifacts in
-        # graphs/<language>/ and publishes their merged graph without
-        # positions (see build_graph_for_languages_with_report).
+        # graphs/<language>/, names the project after each, and publishes their
+        # merged graph with their joined positions
+        # (see build_graph_for_languages_with_report).
         combined = len(built) > 1
         python_dir = (
             os.path.join(output_dir, "graphs", "python") if combined else output_dir
@@ -2898,11 +2899,13 @@ class SymbolGraphBuilder:
             failed_languages, failed_reports = retried
 
         start = time.monotonic()
+        project = os.path.basename(os.path.abspath(repo_path))
         kept_decoded: Dict[str, Any] = {}
         try:
+            if config.get("lsp_occurrence_artifact") is None:
+                # A full build publishes positions; a patch must keep them.
+                raise ValueError("the previous generation recorded no positions")
             if combined:
-                if config.get("lsp_occurrence_artifact") is not None:
-                    raise ValueError("a merged graph recorded positions")
                 # The other languages' decoded inputs are kept as they are, so
                 # they must still be the files their build consumed.
                 for language, record in dict(
@@ -2917,9 +2920,6 @@ class SymbolGraphBuilder:
                     if observed != {"size": record["size"], "sha256": record["sha256"]}:
                         raise ValueError(f"the decoded {language} index changed")
                     kept_decoded[language] = dict(record)
-            elif config.get("lsp_occurrence_artifact") is None:
-                # A full build publishes positions; a patch must keep them.
-                raise ValueError("the previous generation recorded no positions")
             graph = load_authenticated_graph_generation(
                 output_dir,
                 config.get("graph_artifact"),
@@ -2951,6 +2951,9 @@ class SymbolGraphBuilder:
                 symbol_table=symbol_table,
                 exclude_patterns=_selection_exclude_hints(
                     self.exclude_patterns, selected, repo_path
+                ),
+                project_name=(
+                    merged_project_name(project, "python") if combined else project
                 ),
             )
         except BuilderPatchUnavailable as exc:

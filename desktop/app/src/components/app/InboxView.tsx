@@ -1,4 +1,4 @@
-import { ChevronRight, Columns3, Copy, ExternalLink, List, MessageSquare, Search, Trash2 } from "lucide-react";
+import { ChevronRight, Columns3, Copy, ExternalLink, FileText, List, MessageSquare, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   waitingDrafts,
   type Annotation,
   type DocThread,
+  type DocUpdate,
   type Need,
   type Task,
   type TaskPlace,
@@ -97,8 +98,46 @@ function rowsOf(
   });
 }
 
+/** One proposal of edits to documents. */
+function DocRow({ repo, repoName, update }: { repo: string; repoName: string; update: DocUpdate }) {
+  const { go } = useStore();
+  const isFix = update.thread.source === "docs";
+  const files = [...new Set(update.edits.map((e) => e.path))].join(", ");
+  return (
+    <button type="button" className="task-row" onClick={() => go({ kind: "docupdate", repo, id: update.id })}>
+      <StatusMark
+        status={update.status === "needs_review" ? "needs" : update.status === "failed" ? "failed" : "working"}
+      />
+      <span className="task-main">
+        <span className="task-title">{update.thread.title}</span>
+        <span className="task-where">
+          <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
+            {update.status === "needs_review"
+              ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
+              : update.status === "working"
+                ? isFix
+                  ? "Fixing references"
+                  : "Reading the thread"
+                : "Did not finish"}
+          </span>
+          {/* A fix is titled by the one document it edits. */}
+          {[
+            repoName,
+            isFix ? "" : threadSource(update.thread.source),
+            update.status !== "needs_review" ? agentName(update.agent) : isFix ? "" : files,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </span>
+      <span className="task-age">{ago(update.thread.updated)}</span>
+      <ChevronRight className="task-chev" aria-hidden="true" />
+    </button>
+  );
+}
+
 export function InboxView() {
-  const { repos, projects, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
+  const { repos, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
@@ -129,10 +168,18 @@ export function InboxView() {
     .sort((a, b) => b.revision.created - a.revision.created);
   const waiting = proposals.filter((p) => p.revision.status === "needs_review").length;
   const docRepos = repos.filter((r) => data[r.path]?.docUpdates);
-  const docUpdates = docRepos
+  const everyDocUpdate = docRepos
     .flatMap((r) => data[r.path]!.docUpdates!.proposals.map((update) => ({ repo: r.path, repoName: r.name, update })))
     .filter((p) => p.update.status === "needs_review" || p.update.status === "working" || p.update.status === "failed")
     .sort((a, b) => b.update.created - a.update.created);
+  // A fix to a document that points at code that moved is housekeeping the
+  // person asked for: it waits in its own fold and is not counted as needing
+  // them. What a thread taught is.
+  const docUpdates = everyDocUpdate.filter((p) => p.update.thread.source !== "docs");
+  const docFixes = everyDocUpdate.filter((p) => p.update.thread.source === "docs");
+  const brokenDocs = docRepos.flatMap((r) =>
+    (data[r.path]!.docUpdates!.broken ?? []).map((doc) => ({ repo: r.path, repoName: r.name, doc })),
+  );
   const docsWaiting = docUpdates.filter((p) => p.update.status === "needs_review").length;
   const unread = docRepos.flatMap((r) =>
     data[r.path]!.docUpdates!.threads.filter((t) => t.state === "new").map((thread) => ({ repo: r.path, repoName: r.name, thread })),
@@ -147,7 +194,17 @@ export function InboxView() {
     try {
       await call(repo, "POST", path, { thread: thread.key, agent: taskAgent });
       toast(`${agentName(taskAgent)} is reading “${thread.title.slice(0, 50)}”`);
-      await refreshNotes(repo);
+      await refreshDocs(repo);
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  const fixDoc = async (repo: string, doc: string) => {
+    const path = repoPath(data[repo], "/doc-updates");
+    if (!path) return;
+    try {
+      await call(repo, "POST", path, { thread: `docs:${doc}`, agent: taskAgent });
+      await refreshDocs(repo);
     } catch (e) {
       toast.error(message(e));
     }
@@ -158,7 +215,7 @@ export function InboxView() {
       if (!path) continue;
       try {
         await call(r.path, "POST", path, { on });
-        await refreshNotes(r.path);
+        await refreshDocs(r.path);
       } catch (e) {
         toast.error(message(e));
       }
@@ -406,43 +463,43 @@ export function InboxView() {
                       }`}
                 </p>
               )}
-              {docUpdates.map(({ repo, repoName, update }) => (
-                <button
-                  key={update.id}
-                  type="button"
-                  className="task-row"
-                  onClick={() => go({ kind: "docupdate", repo, id: update.id })}
-                >
-                  <StatusMark
-                    status={update.status === "needs_review" ? "needs" : update.status === "failed" ? "failed" : "working"}
-                  />
-                  <span className="task-main">
-                    <span className="task-title">{update.thread.title}</span>
-                    <span className="task-where">
-                      <span className={update.status === "needs_review" ? "task-what is-needs" : "task-what"}>
-                        {update.status === "needs_review"
-                          ? `${update.edits.length} ${update.edits.length === 1 ? "edit" : "edits"} to review`
-                          : update.status === "working"
-                            ? update.thread.source === "docs"
-                              ? "Fixing references"
-                              : "Reading the thread"
-                            : "Did not finish"}
-                      </span>
-                      {repoName} · {threadSource(update.thread.source)} ·{" "}
-                      {update.status === "needs_review"
-                        ? [...new Set(update.edits.map((e) => e.path))].join(", ")
-                        : agentName(update.agent)}
-                    </span>
-                  </span>
-                  <span className="task-age">{ago(update.thread.updated)}</span>
-                  <ChevronRight className="task-chev" aria-hidden="true" />
-                </button>
+              {docUpdates.map((row) => (
+                <DocRow key={row.update.id} {...row} />
               ))}
               {docUpdates.length === 0 && (
                 <p className="inbox-empty">
                   When a thread with your agent ends, what it taught that the docs lack shows up here as edits to
                   review. Most threads teach nothing new.
                 </p>
+              )}
+              {docFixes.length + brokenDocs.length > 0 && (
+                <details className="inbox-more inbox-broken">
+                  <summary>
+                    <ChevronRight className="task-chev" aria-hidden="true" />
+                    {docFixes.length + brokenDocs.length}{" "}
+                    {docFixes.length + brokenDocs.length === 1 ? "document points" : "documents point"} at code that
+                    moved or is gone
+                  </summary>
+                  {docFixes.map((row) => (
+                    <DocRow key={row.update.id} {...row} />
+                  ))}
+                  {brokenDocs.map(({ repo, repoName, doc }) => (
+                    <div key={`${repo}:${doc.path}`} className="task-row doc-thread">
+                      <span className="status-mark" role="img" aria-label="Document">
+                        <FileText />
+                      </span>
+                      <span className="task-main">
+                        <span className="task-title">{doc.path}</span>
+                        <span className="task-where">
+                          {repoName} · {doc.references} {doc.references === 1 ? "reference" : "references"}
+                        </span>
+                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => void fixDoc(repo, doc.path)}>
+                        Fix
+                      </Button>
+                    </div>
+                  ))}
+                </details>
               )}
               {unread.length > 0 && (
                 <details className="inbox-more">
@@ -539,12 +596,12 @@ export function InboxView() {
  *  own view that shows them. */
 function TaskSteps({ row, onOpen, onPlace }: { row: Row; onOpen: () => void; onPlace: () => void }) {
   const { go, data } = useStore();
-  const { events, missing, running, saying } = useTaskEvents(row.repo, row.task.id);
+  const { events, missing, running, saying, doing } = useTaskEvents(row.repo, row.task.id);
   return (
     <div className="task-steps">
       <StepList
         className="inbox-steps"
-        events={events} saying={saying}
+        events={events} saying={saying} doing={doing}
         missing={missing}
         running={running}
         waiting={`${agentName(row.task.agent)} is reading the request`}

@@ -269,29 +269,35 @@ def _fixing_agent(monkeypatch: pytest.MonkeyPatch) -> list:
     return asked
 
 
-def test_with_no_thread_to_read_a_broken_document_is_fixed_once(
+def test_a_broken_document_is_listed_and_fixed_only_when_asked(
     client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked = _fixing_agent(monkeypatch)
     _broken_readme(repo)
-    client.get("/api/repos/r/doc-updates")
-    body = _settle(client)
+    body = client.get("/api/repos/r/doc-updates").json()
     for _ in range(200):  # the check runs in the background
-        if body["proposals"]:
+        if body["broken"]:
             break
         time.sleep(0.02)
-        body = _settle(client)
+        body = client.get("/api/repos/r/doc-updates").json()
+    assert body["broken"] == [{"path": "README.md", "title": "Demo", "references": 1}]
+    assert body["proposals"] == [] and asked == []  # finding it asks no agent
+
+    client.post("/api/repos/r/doc-updates", json={"thread": "docs:README.md"})
+    body = _settle(client)
     [fix] = body["proposals"]
+    assert body["broken"] == []
     assert fix["thread"]["source"] == "docs"
     assert fix["thread"]["key"] == "docs:README.md"
     assert fix["status"] == "needs_review"
     assert [b["text"] for b in fix["broken"]] == ["pkg/cache.py"]
     assert "`pkg/cache.py` (path)" in asked[0]
-    # Checked again later, the same document as it reads now is not.
+    # Checked again later, the same document as it reads now is not listed.
     monkeypatch.setattr(web_docs, "_docs_checked", {})
     client.get("/api/repos/r/doc-updates")
     time.sleep(0.3)
-    assert len(_settle(client)["proposals"]) == 1
+    body = _settle(client)
+    assert body["broken"] == [] and len(body["proposals"]) == 1
 
 
 def test_a_document_can_be_fixed_on_request(

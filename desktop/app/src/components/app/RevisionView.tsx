@@ -11,7 +11,7 @@ import { StatusMark } from "./StatusMark";
 /** A better paragraph the agent proposed from a comment: the paragraph as it
  *  is and as proposed, side by side, to accept into the page or discard. */
 export function RevisionView({ repo, id }: { repo: string; id: string }) {
-  const { data, call, refreshNotes, reload, go } = useStore();
+  const { data, call, refreshDocs, reload, go } = useStore();
   const d = data[repo];
   const revision = d?.revisions?.find((r) => r.id === id);
   const [busy, setBusy] = useState(false);
@@ -23,7 +23,7 @@ export function RevisionView({ repo, id }: { repo: string; id: string }) {
     setBusy(true);
     try {
       await call(repo, "POST", path);
-      await refreshNotes(repo);
+      await refreshDocs(repo);
       if (decision === "accept") {
         await reload(repo);
         toast("The page now has the new paragraph.");

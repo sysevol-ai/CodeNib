@@ -55,7 +55,8 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { ago, holdPlace, placeOf, recentThreads, type HeldPlace, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
+import { ago, holdPlace, placeOf, recentThreads, type HeldPlace, type Need, taskNeed, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
+import { listedSubagents, subagentNeed } from "@/lib/subagents";
 import { dropThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
@@ -164,6 +165,19 @@ function NewTag({ repo, thread, onClose }: { repo: string; thread: RecentThread;
  *  working or waiting for you is ever hidden. */
 const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
 
+/** The lines from a thread to what hangs under it. */
+function Tree({ lines }: { lines: boolean[] }) {
+  return lines.map((on, i) => (
+    <i
+      key={i}
+      className="sb-tree"
+      data-turn={i === lines.length - 1 ? "yes" : undefined}
+      data-on={on ? "yes" : undefined}
+      style={{ "--at": i } as CSSProperties}
+    />
+  ));
+}
+
 /** A repository's threads (its questions and changes) right under it, the
  *  way an agent workspace lists them: working or waiting for you first, then
  *  the latest; each opens its steps, changes and worktree. Before the service
@@ -215,18 +229,39 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   };
   const here = current ? top.find((t) => t.id === rootOf(current)) : undefined;
   if (here && !firsts.includes(here)) firsts.push(here);
+  // What the thread's agent handed on stands there too, before its forks.
+  const taskOf = (id: string | null) => d?.notes?.tasks.find((x) => x.id === id);
+  const opened = inRepo && view.kind === "task" ? view.inside : undefined;
+  // One of an earlier run is not listed: then its thread's row stands for it.
+  const inside = taskOf(current)?.subagents?.some((s) => s.call === opened) ? opened : undefined;
   // Subthreads stand in the order they were started, as a plan lists them.
   // Folding a thread puts away those that ended, never one still at work,
   // waiting for the person or in view.
   const lively = (t: RecentThread): boolean =>
     !ended(t) || t.id === current || (subs.get(t.id) ?? []).some(lively);
-  const rows: { t: RecentThread; tree: boolean[]; under: number }[] = [];
+  type Row = { t: RecentThread; tree: boolean[]; under: number; sub?: Subagent; need?: Need };
+  const rows: Row[] = [];
   // `tree` says, for each thread above, whether its line runs on past the row.
   const add = (t: RecentThread, tree: boolean[]) => {
     const under = [...(subs.get(t.id) ?? [])].sort((a, b) => a.id.localeCompare(b.id));
-    rows.push({ t, tree, under: under.length });
+    const task = taskOf(t.id);
+    const helpers = listedSubagents(task, t.need, t.id === current, t.id === current ? inside : undefined);
+    rows.push({ t, tree, under: under.length + helpers.length });
     if (tree.length >= 3) return;
-    const shown = marks.folded.includes(t.id) ? under.filter(lively) : under;
+    const isFolded = marks.folded.includes(t.id);
+    const shown = isFolded ? under.filter(lively) : under;
+    const works = (s: Subagent) => subagentNeed(s, task!) === "working" || s.call === inside;
+    const seen = isFolded ? helpers.filter(works) : helpers;
+    const calls = new Set(seen.map((s) => s.call));
+    const hang = (from: string | undefined, line: boolean[]) => {
+      const here = seen.filter((s) => (s.within && calls.has(s.within) ? s.within : undefined) === from);
+      here.forEach((s, i) => {
+        const more = i < here.length - 1 || (!from && shown.length > 0);
+        rows.push({ t, tree: [...line, more], under: 0, sub: s, need: subagentNeed(s, task!) });
+        if (line.length < 2) hang(s.call, [...line, more]);
+      });
+    };
+    hang(undefined, tree);
     shown.forEach((s, i) => add(s, [...tree, i < shown.length - 1]));
   };
   for (const t of firsts) add(t, []);
@@ -275,20 +310,43 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 showThread(repo.path, t.id);
                 go({ kind: "start", repo: repo.path });
               }}
-              title={t.text.trim() ? "Not sent yet" : "New thread"}
+              title={t.sending ? "Starting" : t.text.trim() ? "Not sent yet" : "New thread"}
             >
-              <PenLine />
+              {t.sending ? <StatusMark status="working" /> : <PenLine />}
               <span className="sb-task-name">{threadTitle(t)}</span>
             </SidebarMenuSubButton>
-            {t.text.trim() && (
+            {t.text.trim() && !t.sending && (
               <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => dropThread(repo.path, t.id)}>
                 <X />
               </button>
             )}
           </SidebarMenuSubItem>
         ))}
-      {rows.map(({ t, tree, under }) => {
+      {rows.map(({ t, tree, under, sub, need }) => {
         const depth = tree.length;
+        if (sub && need) {
+          const isOpen = current === t.id && inside === sub.call;
+          return (
+            <SidebarMenuSubItem key={`${t.id}/${sub.call}`}>
+              <SidebarMenuSubButton
+                isActive={isOpen}
+                onClick={() => go({ kind: "task", repo: repo.path, task: t.id, inside: sub.call })}
+                className="sb-task"
+                data-subagent={sub.call}
+                data-current={isOpen ? "yes" : undefined}
+                data-depth={depth}
+                data-ended={need === "working" ? undefined : "yes"}
+                style={{ "--depth": depth } as CSSProperties}
+                title={`${sub.name}\nSubagent of “${t.title}”`}
+              >
+                <StatusMark status={need} />
+                <Tree lines={tree} />
+                <span className="sb-task-name">{sub.name}</span>
+                <span className="sb-task-age">{ago(sub.at)}</span>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          );
+        }
         const isPinned = marks.pinned.includes(t.id);
         const isFolded = marks.folded.includes(t.id);
         return (
@@ -296,11 +354,12 @@ function RepoThreads({ repo }: { repo: RepoView }) {
             <ContextMenu>
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
-                  isActive={current === t.id}
+                  isActive={current === t.id && !inside}
                   onClick={() => go({ kind: "task", repo: repo.path, task: t.id })}
                   className="sb-task"
                   data-task={t.id}
-                  data-current={current === t.id ? "yes" : undefined}
+                  data-current={current === t.id && !inside ? "yes" : undefined}
+                  data-inside={current === t.id && inside ? "yes" : undefined}
                   data-repo={repo.path}
                   data-stale={live ? undefined : "yes"}
                   data-pinned={isPinned ? "yes" : undefined}
@@ -310,9 +369,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                   title={live ? t.title : `${t.title} (as last seen)`}
                 >
                   <StatusMark status={t.need} />
-                  {tree.map((on, i) => (
-                    <i key={i} className="sb-tree" data-turn={i === depth - 1 ? "yes" : undefined} data-on={on ? "yes" : undefined} style={{ "--at": i } as CSSProperties} />
-                  ))}
+                  <Tree lines={tree} />
                   <span className="sb-task-name">{t.title}</span>
                   {(marks.tags[t.id] ?? []).slice(0, 1).map((tag) => (
                     <span key={tag} className="sb-tag" title={(marks.tags[t.id] ?? []).map((x) => `#${x}`).join(" ")}>
@@ -363,8 +420,8 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 type="button"
                 className="sb-fold"
                 aria-expanded={!isFolded}
-                aria-label={`${isFolded ? "Show" : "Fold away"} the finished subthreads`}
-                title={`${under} ${under === 1 ? "subthread" : "subthreads"}`}
+                aria-label={`${isFolded ? "Show" : "Fold away"} what is finished under this thread`}
+                title={`${under} under this thread`}
                 onClick={() => fold(t.id)}
               >
                 {under}
@@ -538,7 +595,8 @@ export function AppSidebar() {
     const annotations = d?.notes?.annotations ?? [];
     const proposals =
       (d?.revisions ?? []).filter((r) => r.status === "needs_review").length +
-      (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review").length;
+      (d?.docUpdates?.proposals ?? []).filter((p) => p.status === "needs_review" && p.thread.source !== "docs")
+        .length;
     return (
       sum +
       proposals +

@@ -5,14 +5,12 @@ import { useSyncExternalStore } from "react";
 export interface CodeView {
   numbers: boolean;
   wrap: boolean;
-  /** A line in the margin beside what an agent wrote. */
-  agents: boolean;
   /** Who last changed each line, in a column. */
   blame: boolean;
 }
 
 const KEY = "codenib.code-view";
-const USUAL: CodeView = { numbers: true, wrap: false, agents: true, blame: false };
+const USUAL: CodeView = { numbers: true, wrap: false, blame: false };
 
 function read(): CodeView {
   try {
@@ -38,7 +36,6 @@ export function flipCodeView(what: keyof CodeView) {
 export const CODE_VIEW: { what: keyof CodeView; on: string; off: string; keys?: string }[] = [
   { what: "numbers", on: "Hide line numbers", off: "Show line numbers", keys: "⌘;" },
   { what: "wrap", on: "Stop wrapping lines", off: "Wrap long lines", keys: "⌥Z" },
-  { what: "agents", on: "Hide what agents wrote", off: "Mark what agents wrote" },
   { what: "blame", on: "Hide blame column", off: "Show blame column", keys: "⇧⌘B" },
 ];
 

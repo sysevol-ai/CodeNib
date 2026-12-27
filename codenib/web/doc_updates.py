@@ -13,10 +13,11 @@ when it went on for more requests after it was read. One thread is read at a
 time per repository, by the person's own agent, in the background; a
 reader a session's hook started (``wiki.doc_watch``) counts as that one.
 
-With no thread to read, the same call checks the repository's documents
-against the checkout, at most every ``DOC_CHECK_SECONDS``, and starts fixing
-the first document with references that no longer hold that was not
-proposed for as it reads now (``core.broken_docs``).
+The same call checks the repository's documents against the checkout, at
+most every ``DOC_CHECK_SECONDS``, and lists as ``broken`` those with
+references that no longer hold and no fix proposed for as they read now
+(``core.broken_docs``). The check asks no agent; a document is fixed when the
+person asks for it.
 
 The overview also counts, per lesson written, the later threads read on
 its code and those that hit it again (``core.lesson_outcomes``).
@@ -57,6 +58,8 @@ _reading: Dict[str, str] = {}
 _reading_lock = threading.Lock()
 #: repository folder -> when its documents were last checked.
 _docs_checked: Dict[str, float] = {}
+#: repository folder -> the documents that check found broken.
+_broken: Dict[str, List[Dict[str, Any]]] = {}
 
 
 class ReadIn(BaseModel):
@@ -147,9 +150,9 @@ def _start_fix(repo: Path, doc: Dict[str, Any], agent: str) -> Optional[Dict[str
     return proposal
 
 
-def _check_docs(repo: Path, agent: str) -> None:
-    """In the background, unless checked lately: fix the first broken
-    document not yet proposed for as it reads now."""
+def _check_docs(repo: Path) -> None:
+    """In the background, unless checked lately: find the documents with
+    references that no longer hold."""
 
     key = str(repo.resolve())
     now = time.time()
@@ -160,10 +163,7 @@ def _check_docs(repo: Path, agent: str) -> None:
 
     def work() -> None:
         try:
-            store = core.ProposalStore(repo)
-            doc = core.next_doc_fix(store, core.broken_docs(repo))
-            if doc is not None:
-                _start_fix(repo, doc, agent)
+            _broken[key] = core.broken_docs(repo)
         except Exception:  # noqa: BLE001 - checked again next time
             log.exception("could not check the documents of %s", repo)
 
@@ -202,6 +202,18 @@ def _settle_interrupted(
     return settled
 
 
+def _unfixed(repo: Path, seen: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The broken documents last found, but for those a fix was proposed for
+    as they read now, whatever became of it."""
+
+    return [
+        {"path": doc["path"], "title": doc["title"], "references": len(doc["broken"])}
+        for doc in _broken.get(str(repo.resolve()), [])
+        if (seen.get(core.doc_fix_key(doc["path"])) or {}).get("hash")
+        != doc.get("hash")
+    ]
+
+
 _next = doc_watch.next_thread
 
 
@@ -221,9 +233,12 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
                 except Exception:  # noqa: BLE001 - the list is still shown
                     log.exception("could not start reading %s", picked[0].key)
                 ledger = store.ledger()
-            elif agent:
-                _check_docs(repo, agent)
+        _check_docs(repo)
     proposals = _settle_interrupted(repo, store, store.list())
+    for proposal in proposals:
+        # One read before CodeNib's own sessions were left out of the list.
+        if trajectories.is_own_prompt(str(proposal["thread"].get("title") or "")):
+            proposal["thread"]["title"] = "A CodeNib thread"
     with _reading_lock:
         reading = _reading.get(str(repo.resolve()))
     seen = ledger.get("threads") or {}
@@ -256,6 +271,7 @@ def _overview(repo: Path, watch: bool) -> Dict[str, Any]:
         "proposals": proposals,
         "threads": shown,
         "lessons": lessons,
+        "broken": _unfixed(repo, seen),
     }
 
 
