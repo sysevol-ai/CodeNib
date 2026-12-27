@@ -250,8 +250,8 @@ Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
 
 Going to a definition, finding uses and *Why* read a symbol graph the app
 builds in the background when a project opens. Building it installs nothing
-into the project and runs none of its build scripts; a project with C or C++
-is the exception, since its graph needs a build, which runs in a copy.
+into the project and runs none of its build scripts. C and C++ are the
+exception: their graph needs a build, which runs in a copy.
 
 | Language | Needs on your Mac |
 |---|---|

@@ -606,3 +606,32 @@ def test_a_task_session_is_titled_by_the_request_not_its_context():
     assert _asked("Their question:\nWhy two adapters?") == "Why two adapters?"
     assert _asked("On the code a.py:3\n\nTheir message:\nRename it.") == "Rename it."
     assert _asked("Fix the flaky test") == "Fix the flaky test"
+
+
+def test_a_continued_session_is_titled_by_the_persons_own_words():
+    from types import SimpleNamespace
+
+    from codenib.memory.sessions import Turn
+    from codenib.web.repo_memory import _session_summary
+
+    def title(*said: str) -> str:
+        turns = [
+            turn
+            for text in said
+            for turn in (Turn("user", text), Turn("assistant", "ok"))
+        ]
+        entry = SimpleNamespace(
+            turns=turns,
+            key="s:1",
+            id="1",
+            started="",
+            title="",
+            source="/x/1.jsonl",
+            anchors=SimpleNamespace(files=set()),
+        )
+        return _session_summary(entry, {}, "")["title"]
+
+    handed = "[Continuing from a previous session]\n\nThe summary below was written by"
+    assert title(handed, "Make the button blue") == "Make the button blue"
+    # With nothing else said, the hand-over is better than no title.
+    assert title(handed).startswith("[Continuing from")

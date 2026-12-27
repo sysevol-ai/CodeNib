@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from .repo_memory import _agent, _asked, _clean, _clip, _line, _real
+from .repo_memory import NOT_SAID, _agent, _asked, _clean, _clip, _line, _real
 
 #: The person's words and the agent's last ones, as the window shows them.
 MAX_SAID = 1_600
@@ -42,11 +42,6 @@ MIN_CLAIMED = 0.15
 MAX_ASKS = 1_200
 
 _MADE_COMMIT = re.compile(r"\[[^\]\n\\]{1,120} ([0-9a-f]{7,12})\] ")
-_NOT_SAID = (
-    "[Request interrupted",
-    "This session is being continued from a previous conversation",
-    "Caveat: The messages below were generated",
-)
 
 
 @dataclass
@@ -126,7 +121,7 @@ def _said(text: str) -> str:
     """The person's own words in a user turn; "" when they said none."""
 
     text = _clean(_asked(text))
-    return "" if text.startswith(_NOT_SAID) else text
+    return "" if text.startswith(NOT_SAID) else text
 
 
 def _records(path: Path) -> Iterable[Tuple[str, dict]]:

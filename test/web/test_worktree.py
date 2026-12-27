@@ -215,6 +215,39 @@ def test_a_failed_optional_view_falls_back_and_keeps_following(
     assert "exit(0)" in follower.argv[-1]
 
 
+def test_a_change_during_the_run_does_not_give_up_the_optional_views(
+    repo: Path, tmp_path: Path
+) -> None:
+    """The first run fails because a file is written under it, as an agent
+    does; the next one is asked for everything again."""
+
+    order = tmp_path / "order"
+    once = (
+        "import pathlib, sys; "
+        f"pathlib.Path({str(order)!r}).open('a').write('all '); "
+        f"new = pathlib.Path({str(repo / 'agent.py')!r}); "
+        "late = new.exists(); new.write_text('x = 1'); sys.exit(0 if late else 1)"
+    )
+    follower = WorktreeFollower(
+        repo,
+        [sys.executable, "-c", once],
+        on_updated=lambda changed: None,
+        stale=True,
+        fallback_argv=[
+            sys.executable,
+            "-c",
+            f"open({str(order)!r}, 'a').write('search ')",
+        ],
+    )
+
+    follower.step()
+    assert follower.step() is True
+    assert order.read_text() == "all search "
+    follower.step()
+    assert follower.step() is True
+    assert order.read_text() == "all search all "
+
+
 def test_what_is_wanted_soonest_is_built_and_shown_first(
     repo: Path, tmp_path: Path
 ) -> None:

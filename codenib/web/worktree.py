@@ -67,7 +67,8 @@ class WorktreeFollower:
         self.argv = list(argv)
         #: Run and published once before ``argv``, for what is wanted soonest.
         self.first_argv = list(first_argv)
-        #: Run once instead when ``argv`` fails, and from then on.
+        #: Run instead when ``argv`` fails: from then on, or only this time if
+        #: files changed while it ran.
         self.fallback_argv = list(fallback_argv)
         self.on_updated = on_updated
         self.before_update = before_update
@@ -220,8 +221,13 @@ class WorktreeFollower:
                     "Indexing failed (exit %d); following without the optional views",
                     completed.returncode,
                 )
-                self.argv, self.fallback_argv = self.fallback_argv, []
-                completed = self._run(self.argv)
+                fallback = self.fallback_argv
+                # An index is not published when a file changed under it, as
+                # files do while an agent works. That says nothing about the
+                # next run, which that same change starts.
+                if self.tree() == current:
+                    self.argv, self.fallback_argv = fallback, []
+                completed = self._run(fallback)
             if completed.returncode != 0:
                 raise RuntimeError(
                     f"updating the index failed (exit {completed.returncode})"

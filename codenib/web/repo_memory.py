@@ -74,6 +74,15 @@ def _off() -> bool:
     )
 
 
+#: How a turn begins that a harness wrote in the person's place.
+NOT_SAID = (
+    "[Request interrupted",
+    "[Continuing from a previous session]",
+    "This session is being continued from a previous conversation",
+    "Caveat: The messages below were generated",
+)
+
+
 def _clean(text: str) -> str:
     """A turn's words without the wrappers a harness put around them."""
 
@@ -258,7 +267,9 @@ def _asked(prompt: str) -> str:
 
 def _session_summary(entry, where: Dict[str, str], source: str) -> Dict[str, Any]:
     turns = entry.turns
-    prompt = next((t.text for t in turns if t.role == "user" and _clean(t.text)), "")
+    asks = [t.text for t in turns if t.role == "user" and _clean(t.text)]
+    said = (text for text in asks if not _clean(text).startswith(NOT_SAID))
+    prompt = next(said, asks[0] if asks else "")
     last = next(
         (t.text for t in reversed(turns) if t.role == "assistant" and _clean(t.text)),
         "",

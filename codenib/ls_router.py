@@ -403,6 +403,7 @@ def build_graph_for_languages_with_report(
     allow_partial_index: bool = False,
     capture_artifact_receipts: bool = False,
     allow_project_preparation: bool = True,
+    allow_native_build: bool = False,
 ) -> GraphBuildResult:
     """Build a graph and report per-language availability.
 
@@ -418,6 +419,8 @@ def build_graph_for_languages_with_report(
     already built for other languages. ``allow_partial_index=True`` lets a
     supporting backend retain a parseable compiler prefix and reports that
     state separately from per-language availability.
+    ``allow_native_build=True`` lets C and C++ be built, in a copy, where
+    ``allow_project_preparation=False`` keeps every other language read-only.
     """
     if type(capture_artifact_receipts) is not bool:
         raise ValueError("capture_artifact_receipts must be a boolean")
@@ -453,6 +456,8 @@ def build_graph_for_languages_with_report(
             **indexer_kwargs,
         )
         language_pipeline_kwargs = dict(pipeline_kwargs)
+        if allow_native_build and language == "cpp":
+            language_pipeline_kwargs.pop("allow_project_preparation", None)
         if allow_partial_index and getattr(indexer, "supports_partial_index", False):
             language_pipeline_kwargs["allow_partial_index"] = True
         graph = indexer.run_pipeline(

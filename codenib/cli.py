@@ -638,6 +638,7 @@ def _prepare_index_compiler(
     embedding_endpoint: str | None = None,
     embedding_credential_env: str | None = None,
     allow_graph_project_preparation: bool = True,
+    allow_native_graph_build: bool = False,
     allow_partial_graph_languages: bool = True,
     language_selection: str | None = None,
 ) -> tuple[object, Path]:
@@ -668,6 +669,7 @@ def _prepare_index_compiler(
         embedding_credential_env=embedding_credential_env,
         allow_partial_graph_languages=allow_partial_graph_languages,
         allow_graph_project_preparation=allow_graph_project_preparation,
+        allow_native_graph_build=allow_native_graph_build,
         source_selection=source_selection,
     )
     compiler = IndexCompiler(
@@ -696,6 +698,7 @@ def index_repository(
     embedding_endpoint: str | None = None,
     embedding_credential_env: str | None = None,
     allow_graph_project_preparation: bool = True,
+    allow_native_graph_build: bool = False,
     allow_partial_graph_languages: bool = True,
     language_selection: str | None = None,
 ):
@@ -713,6 +716,7 @@ def index_repository(
         embedding_endpoint=embedding_endpoint,
         embedding_credential_env=embedding_credential_env,
         allow_graph_project_preparation=allow_graph_project_preparation,
+        allow_native_graph_build=allow_native_graph_build,
         allow_partial_graph_languages=allow_partial_graph_languages,
         language_selection=language_selection,
     )
@@ -802,7 +806,7 @@ def _run_index(
         "rebuild": args.rebuild,
     }
     if getattr(args, "read_only", False):
-        index_kwargs["allow_graph_project_preparation"] = False
+        index_kwargs.update(_READ_ONLY)
     if embedding_route is not None:
         index_kwargs.update(
             embedding_provider=embedding_route.provider,
@@ -2032,12 +2036,13 @@ def _graph_is_built(repo_path: Path) -> bool:
     return "symbol_graph" in _built_views(repo_path)
 
 
-def _reads_only(languages: Sequence[str]) -> bool:
-    """Whether opening a project may only read it: nothing installed into it,
-    and none of its build scripts run. C and C++ have no graph without a
-    build, which runs in a copy."""
-
-    return "cpp" not in languages
+#: Opening a project only reads it: nothing is installed into it, and none of
+#: its build scripts run. C and C++ have no graph without a build, which runs
+#: in a copy.
+_READ_ONLY = {
+    "allow_graph_project_preparation": False,
+    "allow_native_graph_build": True,
+}
 
 
 def _reindex_argv(
@@ -2048,9 +2053,7 @@ def _reindex_argv(
 ) -> list[str]:
     """The `codenib index` run that brings the Wiki's views up to date."""
 
-    argv = module_command("codenib", "index", str(repo_path))
-    if _reads_only(languages):
-        argv.append("--read-only")
+    argv = module_command("codenib", "index", str(repo_path), "--read-only")
     for view in views:
         argv += ["--view", view]
     for language in languages:
@@ -2271,7 +2274,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "views": [view for view in views if view not in deferred_views],
             "source_selection": resolved_selection.selection,
             "rebuild": args.rebuild,
-            "allow_graph_project_preparation": not _reads_only(languages),
+            **_READ_ONLY,
         }
         if build_embedding_route is not None:
             index_kwargs.update(
@@ -4169,7 +4172,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "build the symbol graph without installing the project's packages "
-            "or running its build"
+            "or running its build scripts; C and C++ are built in a copy"
         ),
     )
     _add_source_selection_arguments(index_parser)

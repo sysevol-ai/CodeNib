@@ -28,8 +28,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   uses inside a procedural macro are not seen.
 - `codenib index --read-only` builds the symbol graph without installing the
   project's packages or running its build scripts. `codenib wiki` and the Mac
-  app now open a project that way, except one with C or C++, whose graph needs a
-  build.
+  app now open a project that way. C and C++ have no graph without a build,
+  which runs in a copy.
 - A change can be reviewed by what the program does now (*What it does* on the
   review page): the thread's agent tells each behaviour, what it was before and
   whether you had asked for it, with the code under each. What no behaviour
@@ -184,6 +184,13 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- `codenib wiki` and the desktop app gave up the symbol graph until they were
+  started again when a file changed while it was built. They now build it with
+  the next change.
+- Opening a project that holds C or C++ installed the packages of its
+  TypeScript, and left out projects below its root. Only C and C++ are built.
+- A session handed over from an earlier one is titled by your own first words,
+  not by the note that opens it.
 - The board of a crew in the desktop app is a Gantt chart: a bar for each agent
   on one clock, an arrow from the part one had to wait for, and the one change
   they make under them. It drew a colour for each agent, crossing branches and

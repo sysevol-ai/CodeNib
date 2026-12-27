@@ -316,3 +316,33 @@ def test_nested_rust_is_exact_and_runs_nothing_of_the_project(tmp_path):
     # Nothing holds back what the environment of rustc would load.
     with pytest.raises(ValueError, match="no SCIP occurrence"):
         _uses(graph, "three/src/lib.rs", 0, 7)
+
+
+def test_c_beside_other_languages_leaves_them_read_only(tmp_path, monkeypatch):
+    """C has no graph without a build; TypeScript next to it still installs
+    nothing and is read with its own configs."""
+
+    from codenib import ls_router
+    from codenib.compiler.index_builders import SymbolGraphBuilder
+
+    seen = {}
+
+    class Indexer:
+        def __init__(self, *_, language, **__):
+            self.language = language
+
+        def run_pipeline(self, **options):
+            seen[self.language] = options.get("allow_project_preparation", True)
+
+    monkeypatch.setattr(ls_router, "LSIndexer", Indexer)
+    builder = SymbolGraphBuilder(
+        languages=["typescript", "rust", "cpp"],
+        allow_project_preparation=False,
+        allow_native_build=True,
+    )
+    options = builder._graph_build_options(str(tmp_path), builder.languages, [])
+    build_graph_for_languages_with_report(
+        tmp_path, tmp_path / "out", allow_partial=True, **options
+    )
+
+    assert seen == {"ts": False, "rust": False, "cpp": True}
