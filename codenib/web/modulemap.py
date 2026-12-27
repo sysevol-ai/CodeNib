@@ -557,6 +557,9 @@ def build_modulemap(
         if repo_commit or source_reader is not None
         else discover_entry_points(repo_dir)
     )
+    files = {path for _index, path, _is_symbol in _attributed_vertices(graph)}
+    known = {path for path in map(selected_source_path, files) if path is not None}
+    derived.learn(p for p in known if include_tests or not is_test_file(p))
     resolved = _resolve_granularity(
         graph,
         granularity,

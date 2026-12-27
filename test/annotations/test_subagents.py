@@ -166,6 +166,39 @@ def test_the_agents_last_words_wait_while_a_subagent_works(git_repo: Path) -> No
     assert kept == [("read", "s"), ("result", None)]
 
 
+def test_a_task_lists_the_subagents_of_its_run(git_repo: Path) -> None:
+    tasks = TaskStore(git_repo)
+    task = tasks.create([], "question", agent="claude-code")
+    log = EventLog(tasks.run_dir(task.id) / runner.EVENTS_FILE)
+    emit = runner._Emitter(tasks, task.id, log, [git_repo], "Claude Code")
+
+    def listed() -> List[Dict[str, Any]]:
+        return [
+            {k: v for k, v in each.items() if k not in ("at", "ended")}
+            for each in tasks.get(task.id).subagents
+        ]
+
+    for event in _read(
+        _call("s", "Agent", description="Find where prices round", prompt="…"),
+        _call("n", "Agent", "s", description="Read the tests", prompt="…"),
+        _call("b", "Bash", "s", command="ls"),
+        _came("b", "a.py", "s"),
+    ):
+        emit(event)
+    first = {"call": "s", "name": "Find where prices round"}
+    nested = {"call": "n", "name": "Read the tests", "within": "s"}
+    assert listed() == [first, nested]
+
+    for event in _read(
+        _call("n", "Agent", "s", description="Read the tests", prompt="…"),
+        _came("n", "There are none.", "s", is_error=False),
+    )[1:]:
+        emit(event)
+    emit({"kind": "out", "call": "s", "exit": 1, "output": "It broke."})
+    assert listed() == [{**first, "failed": True}, {**nested, "failed": False}]
+    assert all(each["ended"] for each in tasks.get(task.id).subagents)
+
+
 # --- Codex: each subagent is a thread of its own -------------------------------
 
 

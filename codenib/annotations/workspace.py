@@ -174,13 +174,23 @@ def _clone(source: Path, target: Path) -> bool:
 
     if sys.platform == "darwin":
         return sharing.clone_file(str(source), str(target))
-    done = subprocess.run(
-        ["cp", "-a", "--reflink=always", str(source), str(target)],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
+    return _cp(source, target, "--reflink=always")
+
+
+def _cp(source: Path, target: Path, *options: str) -> bool:
+    """Copy with GNU ``cp``, leaving nothing behind if it fails. Thousands of
+    files copied in Python compete with every request the service answers."""
+
+    try:
+        done = subprocess.run(
+            ["cp", "-a", *options, str(source), str(target)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return False
     if done.returncode != 0:
         _remove(target)
     return done.returncode == 0
@@ -235,12 +245,15 @@ def _bring(source: Path, target: Path) -> bool:
             return False
         shutil.copy2(source, target, follow_symlinks=False)
         return True
+    quick = sys.platform.startswith("linux")
     if source.name in _LINKABLE:
-        shutil.copytree(source, target, symlinks=True, copy_function=_linked)
+        if not (quick and _cp(source, target, "--link")):
+            shutil.copytree(source, target, symlinks=True, copy_function=_linked)
         return True
     if _size(source, MAX_COPY_BYTES) > MAX_COPY_BYTES:
         return False
-    shutil.copytree(source, target, symlinks=True)
+    if not (quick and _cp(source, target)):
+        shutil.copytree(source, target, symlinks=True)
     return True
 
 
@@ -248,6 +261,52 @@ def _is_checkout(path: Path) -> bool:
     """A folder that is a repository or a worktree of its own."""
 
     return (path / ".git").exists()
+
+
+#: How far down an ignored folder other checkouts are looked for.
+_DEPTH = 3
+
+
+def _holds_checkout(path: Path, depth: int = _DEPTH) -> bool:
+    """Whether a folder has another checkout in it, such as ``.claude`` with
+    its worktrees."""
+
+    if depth <= 0:
+        return False
+    made = [part for name in sorted(_MADE) for part in ("-o", "-name", name)][1:]
+    look = ["find", str(path), "-maxdepth", str(depth + 1)]
+    look += ["(", *made, ")", "-prune", "-o", "-name", ".git", "-print", "-quit"]
+    try:
+        done = subprocess.run(
+            look,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return True  # nobody looked: the folder is then brought one by one
+    return bool(done.stdout.strip())
+
+
+def _bring_around(source: Path, target: Path, depth: int = _DEPTH) -> bool:
+    """``_bring``, without the other checkouts in a folder: each can be as
+    large as this one, and a worktree's copy would share its index."""
+
+    if (
+        source.is_symlink()
+        or not source.is_dir()
+        or source.name in _MADE
+        or not _holds_checkout(source, depth)
+    ):
+        return _bring(source, target)
+    target.mkdir(parents=True, exist_ok=True)
+    whole = True
+    for child in sorted(source.iterdir()):
+        if child.name in _JUNK or _is_checkout(child):
+            continue
+        whole = _bring_around(child, target / child.name, depth - 1) and whole
+    return whole
 
 
 def _ignored(root: Path) -> List[str]:
@@ -374,7 +433,7 @@ def carry(checkout: Path, worktree: Path, run_dir: Path) -> List[str]:
             if _is_checkout(source) or worktree.is_relative_to(source):
                 continue
         try:
-            if not _bring(source, worktree / name):
+            if not _bring_around(source, worktree / name):
                 left.append(name)
             elif source.name in (".venv", "venv"):
                 _move_venv(worktree / name, checkout, worktree)

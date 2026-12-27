@@ -80,7 +80,7 @@ function LessonSince({ outcome, repo }: { outcome?: LessonOutcome; repo: string 
 /** What a finished thread taught, as edits to the repository's own docs:
  *  each with why it matters and where the thread shows it, to keep or drop. */
 export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
-  const { data, call, refreshNotes, reload, go } = useStore();
+  const { data, call, refreshDocs, reload, go } = useStore();
   const d = data[repo];
   const update = d?.docUpdates?.proposals.find((p) => p.id === id);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
@@ -97,7 +97,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
     setBusy(true);
     try {
       await call(repo, "POST", path, decision === "accept" ? { edits: kept } : undefined);
-      await refreshNotes(repo);
+      await refreshDocs(repo);
       if (decision === "accept") {
         await reload(repo);
         toast(`Updated ${files.length === 1 ? files[0] : `${files.length} files`}. Commit it with your work.`);
@@ -123,7 +123,7 @@ export function DocUpdateView({ repo, id }: { repo: string; id: string }) {
         agent: update.agent,
         from_request: update.thread.from_request ?? 0,
       });
-      await refreshNotes(repo);
+      await refreshDocs(repo);
       if (again?.id) go({ kind: "docupdate", repo, id: again.id });
     } catch (error) {
       toast.error(message(error));

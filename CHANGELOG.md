@@ -134,6 +134,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- The Mac app says what an agent is doing while you wait: waiting for the
+  model, thinking, reading a file, running a command, starting a subagent or
+  writing, with the time and tokens spent, as Claude Code does in a terminal.
+  Before the first step it says what is being prepared.
+- An agent's subagents are listed under its thread in the Mac app's sidebar
+  while the thread works, each with its state, and open from there.
+- The Mac app is quicker with a project on another machine. It keeps its
+  connections open and compressed, and the machine sends an agent's steps and
+  state as they happen instead of being asked every half second. The machine
+  needs this version of CodeNib too; with an older one the app asks as before.
 - A long conversation in the Mac app opens about three times faster, and
   follows a change of the window's width without a pause: only the steps near
   the window are laid out.
@@ -194,6 +204,38 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Doc updates no longer has your agent fix one document after another by itself.
+  The Inbox of the Mac app folds the documents that point at code that moved into
+  one line, and your agent fixes one when you press *Fix*. CodeNib's own Codex
+  sessions are no longer listed as yours.
+- Files, documents and thread states no longer wait behind the project map in a
+  large repository. Drawing it checked the whole repository twice for every
+  file, for minutes; it now checks once for all of them.
+- The Mac app's file list no longer waits for the pages that explain each file,
+  and a thread's state no longer waits for the check of the documents.
+- Documents of other worktrees and clones inside a project, and exact copies of
+  a document, are no longer listed as the project's own.
+- Stopping a thread before its agent is up stops it. It had no effect then, so
+  the agent went on to do the whole of it; in a large repository or on another
+  machine that is a while. The agent is told of it with your next message.
+- The Mac app asks to update CodeNib on hosts that lack the time machine or this
+  release's faster steps, and every screen that such a host cannot fill says so
+  instead of "Not Found". The time machine's icon shows while a project opens.
+- The Mac app's editor no longer draws a line beside the numbers in some files
+  only. It marked what agents wrote, and nothing said so; the end of the
+  cursor's line and the blame column (⇧⌘B) name who wrote it.
+- Two projects of the same name, such as a clone here and one on another machine,
+  no longer show each other's text of a file for a moment, or keep it in the
+  editor.
+- In a repository of several languages, an index update after Python edits
+  rebuilds only the files concerned again, and keeps the exact positions.
+- A new change no longer copies other worktrees and clones that lie in a folder
+  git ignores, and copying the rest does not slow down other requests.
+- One project that stops answering, such as one on another machine, no longer
+  holds up the rest of the Mac app: a new thread in another project once took
+  two minutes to start. A thread you send says at once that it is starting, and
+  cannot be sent twice meanwhile.
+- A long unsent thread stays on one line in the sidebar.
 - `codenib threads show` and `context` counted a check that was cancelled, went
   stale or waits for a person as passing, and skipped ones too. The status now
   names the checks that did not finish and counts those that are running,

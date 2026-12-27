@@ -275,6 +275,52 @@ def test_codenib_task_is_a_thread_and_hides_its_own_session(repo: Path) -> None:
     assert "In pkg/a.py, line 1." in trajectories.condense(thread)
 
 
+def test_codenibs_own_codex_sessions_are_not_the_persons(repo: Path) -> None:
+    from codenib.annotations.prompt import SYSTEM_PROMPT
+
+    folder = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "12" / "01"
+    folder.mkdir(parents=True)
+
+    def rollout(session: str, text: str) -> None:
+        message = {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+        }
+        (folder / f"rollout-2026-12-01T09-00-00-{session}.jsonl").write_text(
+            _lines(
+                [
+                    {
+                        "type": "session_meta",
+                        "timestamp": "2026-12-01T09:00:00Z",
+                        "payload": {"cwd": str(repo)},
+                    },
+                    {"type": "response_item", "payload": message},
+                ]
+            )
+        )
+
+    ran, left = (
+        "0" * 8 + "-1111-7111-8111-" + "1" * 12,
+        "0" * 8 + "-2222-7222-8222-" + "2" * 12,
+    )
+    tasks = TaskStore(repo)
+    task = tasks.create([], "question")
+    tasks.update(
+        task.id,
+        status="done",
+        finished="2026-12-01T12:00:00Z",
+        session="now-claude",
+        others={"codex": {"session": ran}},
+    )
+    rollout(ran, "Rename the flag")
+    rollout(left, SYSTEM_PROMPT)  # its task was deleted
+    rollout("0" * 8 + "-3333-7333-8333-" + "3" * 12, "Add a flag")
+
+    listed = trajectories.list_threads(repo, now=_now())
+    assert sorted(t.title for t in listed) == ["Add a flag", f"Task {task.id}"]
+
+
 def test_old_sessions_are_not_listed(repo: Path) -> None:
     path = _claude_session(repo, "old", [_person("hi", at="2026-01-01T00:00:00Z")])
     old = time.time() - (trajectories.MAX_AGE_DAYS + 5) * 86400

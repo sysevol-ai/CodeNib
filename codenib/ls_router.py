@@ -386,6 +386,16 @@ class LSIndexer:
         )
 
 
+def merged_project_name(project_name: str, language: str) -> str:
+    """What one language's build in a merged graph calls the project.
+
+    The name is part of every symbol, so a patch of that language's part must
+    build it under the same one.
+    """
+
+    return f"{project_name}-{language}"
+
+
 def build_graph_for_languages_with_report(
     project_root: Union[str, Path],
     output_dir: Union[str, Path],
@@ -519,7 +529,7 @@ def build_graph_for_languages_with_report(
     decoded_receipts: Dict[str, Dict[str, Any]] = {}
     for language in normalized:
         language_output = base_output / "graphs" / language
-        language_project = f"{pname}-{language}"
+        language_project = merged_project_name(pname, language)
         try:
             graph, generation_report, decoded_receipt, _graph_receipt = run_language(
                 language, language_output, language_project

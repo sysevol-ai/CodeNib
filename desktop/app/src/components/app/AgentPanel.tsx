@@ -92,7 +92,7 @@ export function AgentPanel({ repo, wide = false }: {
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
   const talk = talks[repo] ?? null;
-  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, talk ?? undefined);
+  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, talk ?? undefined);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === talk)?.key;
   const talkPlace = useMemo(() => ({ repo, task: talk ?? undefined, worktree: task?.worktree, at: talkAt }), [repo, talk, task?.worktree, talkAt]);
@@ -358,7 +358,7 @@ export function AgentPanel({ repo, wide = false }: {
           <StepList
             className={wide ? "tv-events ag-steps" : "ag-steps"}
             taskId={task.id}
-            events={shownEvents} saying={saying}
+            events={shownEvents} saying={saying} doing={doing}
             missing={missing}
             running={running}
             waiting={`${agentName(task.agent)} is reading`}

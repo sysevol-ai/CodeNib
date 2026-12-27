@@ -127,12 +127,23 @@ connection of its own. If that connection drops, the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
+Files, states and an agent's steps all come over that one connection. It is
+compressed and kept open, and the host sends each step as it happens. That
+needs the same version of CodeNib on the host as in the app: with an older one
+the app still works, but asks every half second, and says only that the agent is
+working.
+
 ## Tasks
 
 A repository opens on a box. Say what should change, or ask, and press Return;
 the agent decides which it is. The conversation opens in the middle of the
 window: your words, what the agent read, edited and ran, and its answer. The
 sidebar lists the repository's tasks, those that work or wait for you first.
+
+While the agent works, the last line says what it is doing: thinking, reading a
+file, running a command or writing, and for how long. Work it hands to a
+subagent is a line in the conversation, and is listed under the task in the
+sidebar while the task works or is open; click either to follow its steps.
 
 What you open from a conversation appears on its right. A path the agent names
 (`shop/pricing.py:17`) opens there at that line, ready to edit in the task's own
@@ -479,8 +490,7 @@ build the frontend (`npm --prefix app run build`), start
 `python app/tools/preview.py 8735` and run `node app/tools/check.mjs <out>
 '[{"path":"<repo>","name":"<name>","port":<port>,"session":"<key>"}]'`:
 `app/tools/bridge-mock.js` stands in for the app process and forwards `api`
-calls to that service, and the check opens each step in Chromium and WebKit,
-light and dark.
+calls to that service, and the check opens each step in Chromium and WebKit.
 
 ## Sign and notarize
 

@@ -1,4 +1,4 @@
-import type { TaskEvent } from "./model";
+import type { Need, Subagent, Task, TaskEvent } from "./model";
 
 // A subagent's steps stand in the task's log among the agent's own, each
 // marked `within` the call that started it. The conversation shows one line
@@ -21,6 +21,15 @@ export const ownSteps = (events: TaskEvent[]) =>
 export const runBegan = (own: TaskEvent[]) =>
   own.reduce((at, e) => (e.kind === "you" && !e.call && e.seq < Number.MAX_SAFE_INTEGER ? e.seq : at), 0);
 
+/** Since when the run under way goes on: the person's last message, or the
+ *  task's start. None between two runs, when the next one is about to begin. */
+export function runSince(events: TaskEvent[], started?: string): string | undefined {
+  const last = events[events.length - 1];
+  if (last && (last.kind === "result" || last.kind === "error")) return undefined;
+  const began = runBegan(events);
+  return (began && events.find((e) => e.seq === began)?.at) || started;
+}
+
 /** What the run under way waits for the person's word on. */
 export function openAsks(events: TaskEvent[]): string[] {
   const began = runBegan(events);
@@ -42,6 +51,25 @@ export function stepsWithin(events: TaskEvent[], call: string | undefined): Task
     steps.push(e.within === call ? { ...e, within: undefined } : e);
   }
   return steps;
+}
+
+/** How a subagent stands, by the thread that started it. */
+export const subagentNeed = (s: Subagent, task: Task): Need =>
+  s.ended ? (s.failed ? "failed" : "done") : task.status === "running" ? "working" : "failed";
+
+/** Subagents listed under a thread; the thread itself shows them all. */
+const LISTED = 8;
+
+/** The subagents to list under a thread: all of its last run while it works,
+ *  waits for the person or is open, and none once that was read. Those at work
+ *  and the one open always; of the finished, the latest. */
+export function listedSubagents(task: Task | undefined, need: Need, open: boolean, inside?: string): Subagent[] {
+  const all = task?.subagents ?? [];
+  if (!task || !all.length || !(open || need === "working" || need === "needs")) return [];
+  const must = all.filter((s) => s.call === inside || subagentNeed(s, task) === "working");
+  const rest = all.filter((s) => !must.includes(s));
+  const kept = new Set([...must, ...rest.slice(Math.min(rest.length, Math.max(0, must.length + rest.length - LISTED)))]);
+  return all.filter((s) => kept.has(s));
 }
 
 /** The agent's own call that a subagent's step goes back to. */
