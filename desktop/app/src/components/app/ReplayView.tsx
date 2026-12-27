@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LineField, type Spot } from "@/lib/lineField";
 import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
@@ -16,9 +16,43 @@ const STEP_MS = 1500;
 /** The room the story beside the field is given, as dragged. */
 const WIDE = "codenib.replay-width";
 
-const quiet = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 const day = (date: string) => new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+/** How wide words are, in Latin letters: a Chinese character takes two. */
+const wide = (words: string) => words.length + (words.match(/[\u2e80-\uffef]/g)?.length ?? 0);
+
+/** What led to a commit, or its subject. Long words are set smaller, and those
+ *  that still do not fit open over the field, which stays where it is. */
+function Title({ words, said, children }: { words: string; said: boolean; children: ReactNode }) {
+  const el = useRef<HTMLHeadingElement>(null);
+  const [cut, setCut] = useState(false);
+  const [whole, setWhole] = useState(false);
+  useLayoutEffect(() => {
+    const h = el.current;
+    if (!h) return;
+    const look = () => setCut((was) => (h.dataset.whole ? was : h.scrollHeight > h.clientHeight + 1));
+    const sizes = new ResizeObserver(look);
+    sizes.observe(h);
+    look();
+    return () => sizes.disconnect();
+  }, [words]);
+  const open = whole && cut;
+  return (
+    <div className="rp-told" data-whole={open || undefined}>
+      <h1 ref={el} className={cn("rp-title", said && "is-said")} data-long={wide(words) > 110 || undefined} data-whole={open || undefined}>
+        {words}
+      </h1>
+      <p className="rp-sub">
+        {children}
+        {cut && (
+          <button type="button" className="sb-link" aria-expanded={open} onClick={() => setWhole(!whole)}>
+            {open ? "Show less" : "Show all"}
+          </button>
+        )}
+      </p>
+    </div>
+  );
+}
 
 /**
  * The project's last commits, played back over all of its code at once, with
@@ -47,8 +81,11 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
         setStory(got);
         const followed = file ? got.files.findIndex((f) => f.path === file) : -1;
         setOnly(followed < 0 ? null : followed);
-        setStep(quiet() ? got.steps.length - 1 : 0);
-        setPlaying(!quiet() && got.steps.length > 1);
+        // It opens at rest on the project as it is; Play starts from the
+        // beginning.
+        const touched = followed < 0 ? [] : new LineField(got.files, got.steps).touching(followed);
+        setStep(touched[touched.length - 1] ?? Math.max(0, got.steps.length - 1));
+        setPlaying(false);
       })
       .catch((e) => live && setError(message(e)));
     // The conversations take longer to read, and it plays without them.
@@ -178,15 +215,14 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
     <section className="replay" aria-label="Time machine">
       <header className="rp-head">
         <div className="rp-words" key={shown.sha} data-moves={playing || undefined}>
-          <h1 className={cn("rp-title", said && "is-said")}>{said ? `“${said}”` : title}</h1>
-          <p className="rp-sub">
+          <Title words={said ? `“${said}”` : title} said={!!said}>
             {said ? <span>{title}</span> : kind && <span>{kind}</span>}
             <span>{shown.agent ?? shown.author}</span>
             <time dateTime={shown.date} title={new Date(shown.date).toLocaleString()}>
               {ago(shown.date)}
             </time>
             <Counts wrote={shown.wrote} gone={shown.gone} />
-          </p>
+          </Title>
         </div>
         {only !== null && (
           <span className="rp-only">

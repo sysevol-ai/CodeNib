@@ -80,6 +80,8 @@ NOT_SAID = (
     "[Continuing from a previous session]",
     "This session is being continued from a previous conversation",
     "Caveat: The messages below were generated",
+    "<agent-message",
+    "<task-notification",
 )
 
 
