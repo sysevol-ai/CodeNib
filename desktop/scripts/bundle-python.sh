@@ -50,6 +50,19 @@ PY="$TARGET/bin/python3.12"
 # checkout in the current folder from standing in for the installed CodeNib.
 "$PY" -P -m codenib.grammars
 
+# What reads a project's TypeScript exactly. It runs with the person's own
+# Node.js; without one, TypeScript is looked up by name.
+SCIP_TYPESCRIPT="$("$PY" -P -c 'from codenib.toolchains import SCIP_TYPESCRIPT_VERSION as v; print(v)')"
+npm install --silent --no-audit --no-fund --ignore-scripts --prefix "$TARGET/node-tools" \
+  "@sourcegraph/scip-typescript@$SCIP_TYPESCRIPT"
+rm -rf "$TARGET/node-tools/node_modules/.bin"
+mkdir -p "$TARGET/node-tools/bin"
+cat >"$TARGET/node-tools/bin/scip-typescript" <<'SH'
+#!/bin/sh
+exec node "$(dirname "$0")/../node_modules/@sourcegraph/scip-typescript/dist/src/main.js" "$@"
+SH
+chmod +x "$TARGET/node-tools/bin/scip-typescript"
+
 # The same CodeNib as a source package, which the app sends to an SSH host
 # to install or update CodeNib there: PyPI can be behind this build, and a
 # host older than the window lacks endpoints it calls. It carries the built

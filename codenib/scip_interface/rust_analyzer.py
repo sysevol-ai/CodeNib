@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
+from functools import lru_cache
 from pathlib import Path
 from typing import MutableMapping
 
@@ -39,8 +41,57 @@ def rust_analyzer_command(*args: str) -> list[str]:
         return [os.path.expanduser(executable), *args]
     toolchain = rust_toolchain()
     if toolchain and shutil.which("rustup"):
+        own = _own_rust_analyzer()
+        if own is not None:
+            return [own, *args]
         return ["rustup", "run", toolchain, "rust-analyzer", *args]
     return ["rust-analyzer", *args]
+
+
+@lru_cache(maxsize=1)
+def _find_own_rust_analyzer() -> str | None:
+    def which(*toolchain: str) -> str | None:
+        try:
+            done = subprocess.run(
+                ["rustup", "which", *toolchain, "rust-analyzer"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        path = done.stdout.strip()
+        return path if done.returncode == 0 and path else None
+
+    if which("--toolchain", DEFAULT_RUST_TOOLCHAIN):
+        return None
+    found = which()
+    if found:
+        return found
+    # rustup puts a ``rust-analyzer`` on PATH that only stands in for the one
+    # of a toolchain, and none has it.
+    other = shutil.which("rust-analyzer")
+    proxy = shutil.which("rustup")
+    if other and proxy and Path(other).parent != Path(proxy).parent:
+        return other
+    return None
+
+
+def _own_rust_analyzer() -> str | None:
+    """The rust-analyzer the person has, where the pinned release is not
+    installed; None to use the pinned one, or the one the environment names."""
+
+    if os.environ.get("CODENIB_RUST_TOOLCHAIN"):
+        return None
+    return _find_own_rust_analyzer()
+
+
+def pin_rust_toolchain(env: MutableMapping[str, str]) -> None:
+    """Have cargo and rustc come from the toolchain rust-analyzer does."""
+
+    explicit = os.environ.get(RUST_ANALYZER_ENV) or not shutil.which("rustup")
+    if explicit or _own_rust_analyzer() is None:
+        env["RUSTUP_TOOLCHAIN"] = rust_toolchain()
 
 
 def redirect_cargo_lockfile(

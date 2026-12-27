@@ -201,7 +201,10 @@ class SCIPRustGraphDecoder:
 
         cargo_toml_path = self.project_root / "Cargo.toml"
         if not cargo_toml_path.exists():
-            return set()
+            # Rust kept in a folder of the repository, or in several.
+            from .projects import cargo_packages
+
+            return cargo_packages(self.project_root)
 
         try:
             with open(cargo_toml_path, "rb") as f:

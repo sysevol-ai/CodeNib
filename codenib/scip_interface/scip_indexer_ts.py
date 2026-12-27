@@ -21,6 +21,7 @@ from typing import List, Optional, Union
 from ..log_utils import get_logger
 from ..paths import PROJECT_INSTALL_SENTINEL, repo_state_dir
 from ..profiler import Profiler
+from .projects import merge_indexes, nested_ts_configs, ts_sources
 from .scip_indexer_base import SCIPIndexerBase
 
 logger = get_logger("scip_ts_indexer")
@@ -186,6 +187,106 @@ class SCIPTypeScriptIndexer(SCIPIndexerBase):
         from .scip_decode_ts import SCIPTypeScriptGraphDecoder
 
         return SCIPTypeScriptGraphDecoder
+
+    def _generate_nested(self, configs: List[Path]) -> bool:
+        """Index each TypeScript project of the repository with its own config,
+        and then the files none of them takes in.
+
+        One config over the whole repository would lose every import written
+        with a project's own path alias. Nothing is written into the checkout.
+        """
+
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        made: List[Path] = []
+        parts = []
+
+        def index(name: str, projects: List[Path]) -> bool:
+            part = self.output_dir / f".part-{name}.scip"
+            made.append(part)
+            command = [_resolve_executable("scip-typescript"), "index"]
+            command += ["--cwd", str(self.project_root), "--output", str(part)]
+            command += [str(project) for project in projects]
+            try:
+                subprocess.run(
+                    command,
+                    check=True,
+                    cwd=self.project_root,
+                    capture_output=True,
+                    text=True,
+                )
+            except (OSError, subprocess.CalledProcessError) as error:
+                told = getattr(error, "stderr", "") or str(error)
+                logger.warning("Could not index TypeScript (%s): %s", name, told[-500:])
+                return False
+            if part.is_file():
+                parts.append((part, ""))
+            return True
+
+        def config(name: str, content: dict) -> Path:
+            path = self.output_dir / f".tsconfig.scip.{name}.json"
+            path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+            made.append(path)
+            return path
+
+        try:
+            projects = [
+                # scip-typescript knows only tsconfig.json by itself.
+                (
+                    config(f"js{number}", self._own_config(found))
+                    if found.name == "jsconfig.json"
+                    else found
+                )
+                for number, found in enumerate(configs)
+            ]
+            if not index("projects", projects):
+                # One broken config stops the run: leave out only that one.
+                for number, project in enumerate(projects):
+                    index(f"project{number}", [project])
+            covered = self._documents(parts)
+            left = sorted(ts_sources(self.project_root) - covered)
+            if left:
+                rest = {
+                    "compilerOptions": {
+                        "allowJs": True,
+                        "jsx": "preserve",
+                        "module": "esnext",
+                        "moduleResolution": "bundler",
+                        "target": "esnext",
+                        "skipLibCheck": True,
+                    },
+                    "files": [str(self.project_root / path) for path in left],
+                }
+                index("rest", [config("rest", rest)])
+            if not parts:
+                return False
+            return merge_indexes(parts, self.index_file) > 0
+        finally:
+            for path in made:
+                path.unlink(missing_ok=True)
+
+    @staticmethod
+    def _own_config(base: Path) -> dict:
+        folder = base.parent.resolve().as_posix()
+        return {
+            "extends": str(base.resolve()),
+            "compilerOptions": {"allowJs": True},
+            "include": [
+                f"{folder}/**/*.{suffix}"
+                for suffix in ("js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts")
+            ],
+            "exclude": [f"{folder}/**/node_modules"],
+        }
+
+    @staticmethod
+    def _documents(parts) -> set:
+        from .scip_pb2 import Index
+
+        found = set()
+        for path, _ in parts:
+            index = Index()
+            index.ParseFromString(path.read_bytes())
+            found.update(document.relative_path for document in index.documents)
+        return found
 
     def _install_dependencies(self, timeout_sec: int = 600) -> None:
         """
@@ -851,6 +952,7 @@ class SCIPTypeScriptIndexer(SCIPIndexerBase):
         pnpm_workspaces: bool = False,
         npm_workspaces: bool = False,
         patched_tsconfig: Optional[str] = None,
+        nested_configs: Optional[List[Path]] = None,
     ) -> bool:
         """
         Generate SCIP index for the TypeScript/JavaScript project.
@@ -862,10 +964,18 @@ class SCIPTypeScriptIndexer(SCIPIndexerBase):
             pnpm_workspaces: Enable pnpm workspaces support
             npm_workspaces: Enable npm workspaces support
             patched_tsconfig: Path to a patched tsconfig file to use
+            nested_configs: Index with each of these configs instead (see
+                ``_generate_nested``)
 
         Returns:
             bool: True if index generation was successful, False otherwise
         """
+        if nested_configs:
+            if not self._check_indexer_available():
+                return False
+            with self.profiler.section("generate_index"):
+                return self._generate_nested(nested_configs)
+
         # Guardrail: if no explicit ts/js config exists, force infer mode.
         has_tsconfig = (self.project_root / "tsconfig.json").exists()
         has_jsconfig = (self.project_root / "jsconfig.json").exists()
@@ -1000,7 +1110,16 @@ class SCIPTypeScriptIndexer(SCIPIndexerBase):
                     "Skipping project dependency installation for read-only "
                     "CodeGraph onboarding"
                 )
-                if self._read_only_config_needs_wrapper():
+                nested = nested_ts_configs(self.project_root)
+                if nested:
+                    # The root's own project comes last: a file belongs to the
+                    # config nearest it.
+                    for name in ("tsconfig.json", "jsconfig.json"):
+                        if (self.project_root / name).is_file():
+                            nested.append(self.project_root / name)
+                            break
+                    kwargs["nested_configs"] = nested
+                elif self._read_only_config_needs_wrapper():
                     read_only_tsconfig = self._create_read_only_tsconfig()
                     kwargs["patched_tsconfig"] = str(read_only_tsconfig)
                     kwargs["infer_tsconfig"] = False

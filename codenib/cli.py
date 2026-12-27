@@ -801,6 +801,8 @@ def _run_index(
         "source_selection": resolved_selection.selection,
         "rebuild": args.rebuild,
     }
+    if getattr(args, "read_only", False):
+        index_kwargs["allow_graph_project_preparation"] = False
     if embedding_route is not None:
         index_kwargs.update(
             embedding_provider=embedding_route.provider,
@@ -2030,6 +2032,14 @@ def _graph_is_built(repo_path: Path) -> bool:
     return "symbol_graph" in _built_views(repo_path)
 
 
+def _reads_only(languages: Sequence[str]) -> bool:
+    """Whether opening a project may only read it: nothing installed into it,
+    and none of its build scripts run. C and C++ have no graph without a
+    build, which runs in a copy."""
+
+    return "cpp" not in languages
+
+
 def _reindex_argv(
     repo_path: Path,
     views: Sequence[str],
@@ -2039,6 +2049,8 @@ def _reindex_argv(
     """The `codenib index` run that brings the Wiki's views up to date."""
 
     argv = module_command("codenib", "index", str(repo_path))
+    if _reads_only(languages):
+        argv.append("--read-only")
     for view in views:
         argv += ["--view", view]
     for language in languages:
@@ -2259,6 +2271,7 @@ def _run_wiki(args: argparse.Namespace) -> int:
             "views": [view for view in views if view not in deferred_views],
             "source_selection": resolved_selection.selection,
             "rebuild": args.rebuild,
+            "allow_graph_project_preparation": not _reads_only(languages),
         }
         if build_embedding_route is not None:
             index_kwargs.update(
@@ -4150,6 +4163,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--rebuild",
         action="store_true",
         help="force a clean rebuild even when an existing view is current",
+    )
+    index_parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help=(
+            "build the symbol graph without installing the project's packages "
+            "or running its build"
+        ),
     )
     _add_source_selection_arguments(index_parser)
     _add_embedding_route_arguments(index_parser)

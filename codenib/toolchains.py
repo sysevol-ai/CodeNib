@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Literal, Mapping, Sequence
@@ -232,6 +233,10 @@ def managed_bin_dirs(root: Path | None = None) -> tuple[Path, ...]:
         root / "python-tools" / "bin",
     ]
     directories.extend(sorted(root.glob("gradle-*/bin")))
+    # What the Mac app carries beside its own Python.
+    carried = Path(sys.prefix) / "node-tools" / "bin"
+    if carried.is_dir():
+        directories.append(carried)
     return tuple(directories)
 
 
