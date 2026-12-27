@@ -58,6 +58,8 @@ def _take(tree: Path, events, label: str = "pytest", **kwargs):
         "PYTHONPATH=. timeout 600 pytest -q tests",
         "PYTHONPATH=. pytest -q tests/test_a.py",
         "cd $PWD && PYTHONPATH=$PWD python3 -m pytest",
+        "export PYTHONPATH=$PWD && pytest -q tests",
+        "set -euo pipefail; source .venv/bin/activate && PYTHONPATH=. pytest -q",
     ],
 )
 def test_a_whole_passing_run_is_taken(tree: Path, command: str) -> None:
@@ -74,6 +76,15 @@ def test_a_whole_passing_run_is_taken(tree: Path, command: str) -> None:
         "PYTHONPATH=. pytest -q tests/test_a.py::test_one",
         "PYTHONPATH=. pytest -q --lf",
         "PYTHONPATH=. PYTEST_ADDOPTS=-x pytest -q",
+        f"export PYTEST_ADDOPTS='-k one'; {GOOD}",
+        f"PYTEST_ADDOPTS='-k one'; {GOOD}",
+        f"PYTEST_ADDOPTS+=' -x'; {GOOD}",
+        f"A=1 source ./dev.sh; {GOOD}",
+        f"if true; then export PYTEST_ADDOPTS=-x; fi; {GOOD}",
+        "export PYTHONPATH=/elsewhere; pytest -q",
+        "PYTHONPATH=.; pytest -q",  # not exported: pytest may not see it
+        f"source ./dev.sh && {GOOD}",
+        f"f() {{ export X=1; }}; f; {GOOD}",
         "pytest -q",  # may test the checkout, not the change
         "PYTHONPATH=/elsewhere pytest -q",
         f"cd /tmp && {GOOD}",
@@ -104,6 +115,9 @@ def test_only_the_last_run_on_the_files_as_they_are_counts(tree: Path) -> None:
     assert _take(tree, good + [{"seq": 3, "kind": "edit", "path": "a.py"}]) is None
     assert _take(tree, good + _ran("git stash", seq=3)) is None
     assert _take(tree, good + _ran("git diff --stat", seq=3))
+    # Some agents keep one shell for all their commands.
+    options = _ran("export PYTEST_ADDOPTS='-k one'", "")
+    assert _take(tree, options + _ran(GOOD, seq=3)) is None
     # The whole suite is wanted.
     assert _take(tree, _ran("PYTHONPATH=. pytest tests/test_a.py"), near=None) is None
     assert _take(tree, good, near=None)
@@ -121,6 +135,11 @@ def test_go_and_cargo_runs(tree: Path) -> None:
     assert _take(tree, _ran(run, go), "go test ./...")["summary"] == "2 packages ok"
     assert _take(tree, _ran(run, go + "FAIL\n"), "go test ./...") is None
     assert _take(tree, _ran("go test -run One ./...", go), "go test ./...") is None
+    for before in ("GOFLAGS+=' -run=One'", "go env -w GOFLAGS=-run=One"):
+        ran = _ran(f"{before}; go test ./...", go)
+        assert _take(tree, ran, "go test ./...") is None
+    ran = _ran("export GOFLAGS='-count=1'; go test ./...", go)
+    assert _take(tree, ran, "go test ./...")
     rust = "test result: ok. 3 passed; 0 failed; 0 ignored\n"
     assert _take(tree, _ran("cargo test", rust), "cargo test")
     bad = rust + "error: test failed, to rerun pass `--lib`\n"

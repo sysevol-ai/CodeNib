@@ -11,7 +11,8 @@ suite. Its run counts when it says the same as CodeNib's would:
   other selection, and its output ends in a pass;
 - every changed file is older than the run, and nothing was edited after it;
 - for Python, the worktree's source came first on ``PYTHONPATH``: without that
-  an editable install tests the person's checkout, not the change.
+  an editable install tests the person's checkout, not the change;
+- nothing before it changed the shell in a way that is not read here.
 
 Anything unclear about a command means CodeNib runs the tests itself.
 """
@@ -32,6 +33,26 @@ _MOVES = re.compile(r"(?:^|[\s;&|(])(?:cd|pushd)\s+([^\s;&|)]+)")
 _UNDOES = re.compile(
     r"\b(?:rm|mv|git\s+(?:checkout|restore|stash|reset|clean|apply|revert|switch"
     r"|merge|rebase|pull))\b"
+)
+#: Words a command may follow without being an argument of theirs.
+_OPENS = {
+    *("{", "!", "if", "then", "elif", "else", "while", "until", "do", "time"),
+    *("command", "builtin"),
+}
+#: Commands that change the shell the next command runs in.
+_CHANGES_SHELL = {
+    *(".", "source", "eval", "exec", "export", "unset", "set", "shopt", "alias"),
+    *("declare", "typeset", "local", "readonly", "read", "function"),
+}
+#: Settings of a shell that say when it stops, not what a test run does.
+_STOPS = re.compile(r"^(?:[-+][eux]*o?|errexit|nounset|pipefail|xtrace)$")
+#: What decides which tests run, or on which code.
+_DECIDES = {"PYTEST_ADDOPTS", "PYTHONPATH", "GOFLAGS"}
+#: Options for later runs. Some agents keep one shell for all their commands,
+#: and ``go env -w`` outlives any.
+_OPTIONS = re.compile(
+    r"\bPYTEST_ADDOPTS\+?="
+    r"|\bGOFLAGS\+?=(?!(?P<q>[\"']?)-count=1(?P=q)(?:[\s;&|)]|$))"
 )
 _PASSED = re.compile(r"^=*\s*(\d+ passed\b.*?)\s*=*$")
 _FAILED = re.compile(r"\b\d+ (?:failed|errors?)\b")
@@ -73,6 +94,40 @@ def _segments(command: str) -> Optional[List[List[str]]]:
         else:
             found[-1].append(word)
     return [part for part in found if part]
+
+
+def _exported(parts: Sequence[List[str]]) -> Optional[Dict[str, str]]:
+    """What these commands export to the next one. None when they change the
+    shell in a way that does not show here: ``source dev.sh`` may export
+    anything."""
+
+    env: Dict[str, str] = {}
+    for part in parts:
+        words = list(part)
+        while words and words[0] in _OPENS:
+            words.pop(0)
+        if "()" in words:  # a function: what it does shows where it is called
+            return None
+        given = [_ASSIGNMENT.match(word) for word in words]
+        if words and all(given):
+            # Exported only where the name already was.
+            if any(m and m.group(1) in _DECIDES for m in given):
+                return None
+            continue
+        while words and given[0]:
+            words, given = words[1:], given[1:]
+        if not words or words[0] not in _CHANGES_SHELL:
+            continue
+        rest, given = words[1:], given[1:]
+        if words[0] == "export" and rest and all(given):
+            env.update((m.group(1), m.group(2)) for m in given if m)
+        elif words[0] in (".", "source") and [Path(w).name for w in rest] == [
+            "activate"
+        ]:
+            continue  # a virtual environment's own
+        elif words[0] != "set" or not all(map(_STOPS.match, rest)):
+            return None
+    return env
 
 
 def _test_words(part: List[str], worktree: Path) -> Optional[Dict[str, Any]]:
@@ -230,20 +285,27 @@ def passing_run(
         parts = _segments(command)
         if not done or done.get("exit") or parts is None:
             return None
-        calls = [c for c in (_test_words(p, worktree) for p in parts) if c]
-        whole = [
-            c for c in calls if _is_whole_run(label, c, near, tier, source, worktree)
-        ]
+        whole = []
+        for at, part in enumerate(parts):
+            call = _test_words(part, worktree)
+            before = _exported(parts[:at]) if call else None
+            if call is None or before is None:
+                continue
+            call["env"] = {**before, **call["env"]}
+            if _is_whole_run(label, call, near, tier, source, worktree):
+                whole.append(call)
         tests = re.findall(r"\bpytest\b|\bgo test\b|\bcargo test\b", command)
         if len(whole) != 1 or len(tests) != 1:
             return None
         # A shell the agent moved elsewhere tests something else.
-        before = [
+        earlier = [
             str(e.get("command") or "")
             for e in events
             if e.get("kind") == "run" and e.get("seq", 0) <= event.get("seq", 0)
         ]
-        if any(_here(m, worktree) != root for c in before for m in _MOVES.findall(c)):
+        if any(_here(m, worktree) != root for c in earlier for m in _MOVES.findall(c)):
+            return None
+        if any(map(_OPTIONS.search, earlier)):
             return None
         output = plain(str(done.get("output") or ""))
         summary = _pass_line(label, output)
