@@ -193,7 +193,7 @@ function SessionRow({ session, onOpen }: { session: MemorySession; onOpen: () =>
         <div className="hist-body">
           {(session.excerpts ?? []).map((e) => (
             <p key={e.turn} className="hist-turn" data-role={e.role}>
-              <span className="hist-who">{e.role === "user" ? "Developer" : session.agent}</span>
+              <span className="hist-who">{e.role === "user" ? "You" : session.agent}</span>
               {e.text}
             </p>
           ))}
@@ -332,7 +332,7 @@ export function RecordDialog({ repo, recordKey, onClose }: { repo: string; recor
           {record?.kind === "session" &&
             record.conversation.map((t, i) => (
               <p key={i} className="hist-turn" data-role={t.role}>
-                <span className="hist-who">{t.role === "user" ? "Developer" : record.agent}</span>
+                <span className="hist-who">{t.role === "user" ? "You" : record.agent}</span>
                 {t.text}
               </p>
             ))}

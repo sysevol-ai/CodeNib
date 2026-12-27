@@ -1189,7 +1189,6 @@ button.sb-service:hover {
 }
 
 .hist-turn[data-role="user"] {
-  padding-left: 10px;
   color: var(--ink);
 }
 
