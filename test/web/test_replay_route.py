@@ -124,6 +124,43 @@ def test_a_commits_change_is_read_as_text(repo: Path) -> None:
     assert replay.written(repo, sha, "b.py")["files"] == []
 
 
+def test_every_file_of_a_commit_is_told_and_a_made_one_only_when_asked(
+    repo: Path,
+) -> None:
+    (repo / "pic.png").write_bytes(b"\x89PNG\0\1\2")
+    (repo / "uv.lock").write_text("made again\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "more")
+    sha = git(repo, "rev-parse", "HEAD")
+
+    files = {f["path"]: f for f in replay.written(repo, sha)["files"]}
+    assert files["pic.png"]["left"] == "binary"
+    lock = files["uv.lock"]
+    assert (lock["left"], lock["wrote"], lock["gone"], lock["hunks"]) == (
+        "made",
+        1,
+        50,
+        [],
+    )
+    alone = replay.written(repo, sha, "uv.lock")["files"][0]
+    assert "+made again" in alone["hunks"][0]["lines"]
+
+
+def test_a_long_change_does_not_keep_out_the_others(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(replay, "MAX_READ", 20)
+    (repo / "a_long.py").write_text("line\n" * 40)
+    (repo / "short.py").write_text("line\n" * 3)
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "more")
+    sha = git(repo, "rev-parse", "HEAD")
+
+    files = {f["path"]: f for f in replay.written(repo, sha)["files"]}
+    assert files["a_long.py"]["left"] == "long" and files["a_long.py"]["wrote"] == 40
+    assert len(files["short.py"]["hunks"][0]["lines"]) == 3
+
+
 def test_a_folder_without_commits_is_an_error_to_show(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     with pytest.raises(HTTPException) as told:

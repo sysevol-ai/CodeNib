@@ -309,7 +309,7 @@ export function OpenProjectDialog() {
   return (
     <Dialog open={adding !== null} onOpenChange={(o) => !o && !busy && setAdding(null)}>
       <DialogContent
-        className="add-dialog"
+        className="add-dialog open-dialog"
         showCloseButton={false}
         onCloseAutoFocus={(e) => {
           if (!opened.current) return;

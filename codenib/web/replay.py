@@ -18,7 +18,7 @@ import asyncio
 import re
 import subprocess
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any, Dict, List, Optional, Tuple
@@ -37,7 +37,9 @@ MAX_LINES = 20_000
 #: Lines written in all the steps; older steps than that are left out.
 MAX_WRITTEN = 400_000
 #: Lines of a commit's own change the window is given to read.
-MAX_READ = 3_000
+MAX_READ = 6_000
+#: And of one file asked for alone.
+MAX_READ_ONE = 20_000
 _TIMEOUT = 60.0
 _HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _SHA = re.compile(r"[0-9a-f]{7,40}")
@@ -272,26 +274,49 @@ def _before(root: Path, ref: str, paths: List[str]) -> Dict[str, Optional[str]]:
 
 
 def written(root: Path, sha: str, path: str = "") -> Dict[str, Any]:
-    """The change of one commit, to be read: its files' hunks."""
+    """The change of one commit, to be read: every file it touched, with how
+    much came and went, and its hunks. ``left`` says why a file has none here:
+    ``made`` by a tool, ``binary``, or ``long``; asked for alone, only a binary
+    one has none."""
 
-    patch = _git(
-        root,
-        "show",
-        "-m",
-        "--first-parent",
-        "--no-renames",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "-U2",
-        "--format=",
-        sha,
-        "--",
-        *([f":(literal){path}"] if path else []),
-    ).decode("utf-8", "replace")
+    def show(*how: str) -> str:
+        return _git(
+            root,
+            "show",
+            "-m",
+            "--first-parent",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            *how,
+            "--format=",
+            sha,
+            "--",
+            *([f":(literal){path}"] if path else []),
+        ).decode("utf-8", "replace")
+
     files: List[Dict[str, Any]] = []
-    old, left = "", MAX_READ
-    lines = patch.split("\n")
+    by: Dict[str, Dict[str, Any]] = {}
+    for row in show("--numstat", "-z").split("\0"):
+        came, _, rest = row.strip("\n").partition("\t")
+        went, _, name = rest.partition("\t")
+        if not name:
+            continue
+        file: Dict[str, Any] = {"path": name, "wrote": 0, "gone": 0, "hunks": []}
+        if came == "-":
+            file["left"] = "binary"
+        else:
+            file.update(wrote=int(came), gone=int(went))
+            if _MADE.search(name) and not path:
+                file["left"] = "made"
+        files.append(file)
+        by[name] = file
+
+    limit = MAX_READ_ONE if path else MAX_READ
+    old = ""
+    into: Optional[Dict[str, Any]] = None
+    lines = show("-U2", "-p").split("\n")
     at = 0
     while at < len(lines):
         line = lines[at]
@@ -299,8 +324,8 @@ def written(root: Path, sha: str, path: str = "") -> Dict[str, Any]:
         if line.startswith("--- "):
             old = _named(line)
         elif line.startswith("+++ "):
-            files.append({"path": _named(line) or old, "hunks": []})
-        elif files and (hunk := _HUNK.match(line)):
+            into = by.get(_named(line) or old)
+        elif hunk := _HUNK.match(line):
             gone, wrote = int(hunk[2] or 1), int(hunk[4] or 1)
             body: List[str] = []
             while at < len(lines) and (gone or wrote):
@@ -311,11 +336,91 @@ def written(root: Path, sha: str, path: str = "") -> Dict[str, Any]:
                 gone -= text[:1] != "+"
                 wrote -= text[:1] != "-"
                 body.append(text)
-            if left <= 0 or _MADE.search(files[-1]["path"]):
-                continue
-            files[-1]["hunks"].append({"line": int(hunk[3]), "lines": body[:left]})
-            left -= len(body)
-    return {"files": [f for f in files if f["hunks"]], "cut": left <= 0}
+            if into is not None and "left" not in into:
+                into["hunks"].append(
+                    {"line": int(hunk[3]), "was": int(hunk[1]), "lines": body}
+                )
+    # The smaller changes are sent whole before a long one takes the room.
+    for file in sorted(files, key=lambda f: sum(len(h["lines"]) for h in f["hunks"])):
+        size = sum(len(h["lines"]) for h in file["hunks"])
+        if size > limit:
+            file.update(hunks=[], left="long")
+        limit -= min(size, limit)
+    return {"files": files}
+
+
+def _added(root: Path, count: int) -> List[Tuple[str, Any, Any]]:
+    """The newest commits, oldest first, as ``(sha, when, lines added)``."""
+
+    from .replay_talks import line_keys, when
+
+    log = _git(
+        root,
+        "log",
+        "--first-parent",
+        "-m",
+        f"-n{count}",
+        "--no-renames",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        "-p",
+        "--format=%x1e%H%x1f%cI%x1f",
+        "HEAD",
+        "--",
+    ).decode("utf-8", "replace")
+    found = []
+    for entry in re.split(r"\x1e(?=[0-9a-f]{40}\x1f)", log)[1:]:
+        sha, date, patch = entry.split("\x1f", 2)
+        wrote, made = [], False
+        for line in patch.split("\n"):
+            if line.startswith("+++ "):
+                made = bool(_MADE.search(_named(line)))
+            elif line[:1] == "+" and not made:
+                wrote.append(line[1:])
+        found.append((sha, when(date), line_keys("\n".join(wrote))))
+    return found[::-1]
+
+
+def _placed(of: dict, listed: List[dict], place: Dict[int, int]) -> dict:
+    """What led to a commit, by the numbers of the talks and asks sent along."""
+
+    asks = [
+        [place[t], a - listed[t]["earlier"], lines]
+        for t, a, lines in of["asks"]
+        if t in place and 0 <= a - listed[t]["earlier"] < len(listed[t]["asks"])
+    ]
+    return {**of, "asks": asks}
+
+
+def talked(root: Path, count: int) -> Dict[str, Any]:
+    """What the person said to their agents while those commits were made, and
+    which words led to which commit (see ``replay_talks``)."""
+
+    from ..annotations.tasks import TaskStore
+    from . import replay_talks
+    from .repo_memory import _off
+
+    steps = _added(root, count)
+    if _off() or not steps:
+        return {"talks": [], "steps": {}}
+    common = _git(
+        root, "rev-parse", "--path-format=absolute", "--git-common-dir"
+    ).decode("utf-8", "replace")
+    tasks = TaskStore(Path(common.strip()).parent).list()
+    # What led to the first commit was said before it.
+    since = steps[0][1] - timedelta(days=2)
+    told = replay_talks.talks(root, [t.worktree for t in tasks if t.worktree], since)
+    ledger = replay_talks.led(steps, told)
+    threads = {task.session: task for task in tasks if task.session}
+    listed = [replay_talks.shown(t, threads.get(t.id), since) for t in told]
+    keep = [n for n, talk in enumerate(listed) if talk["asks"]]
+    place = {n: at for at, n in enumerate(keep)}
+    return {
+        "talks": [listed[n] for n in keep],
+        "steps": {sha: _placed(of, listed, place) for sha, of in ledger.items()},
+    }
 
 
 _kept: "OrderedDict[Tuple[str, str, int], Dict[str, Any]]" = OrderedDict()
@@ -347,6 +452,18 @@ async def replay(
 
     wiki_annotations._authorize(request)
     return await asyncio.to_thread(_story, _checkout(repo_id), steps)
+
+
+@router.get("/api/repos/{repo_id}/replay/talks")
+async def replay_talks_route(
+    repo_id: str,
+    request: Request,
+    steps: Annotated[int, Query(ge=1, le=MAX_STEPS)] = 120,
+) -> dict:
+    """The person's own conversations with their agents beside those commits."""
+
+    wiki_annotations._authorize(request)
+    return await asyncio.to_thread(talked, _checkout(repo_id), steps)
 
 
 @router.get("/api/repos/{repo_id}/replay/commit")

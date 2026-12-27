@@ -105,14 +105,18 @@ git_ -C "$TREE" commit -qam "Add TENOFF"
 CLAUDE_HOME="$WORK/claude"
 python3 - "$CLAUDE_HOME" "$REPO" "$TREE" <<'PY'
 import json, re, sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 home, repo, tree = sys.argv[1:]
-def write(checkout, sid, start, turns):
+def write(checkout, sid, start, turns, wrote=None):
     folder = Path(home) / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(Path(checkout).resolve()))
     folder.mkdir(parents=True, exist_ok=True)
     rows = [{"type": role, "sessionId": sid, "timestamp": start,
              "message": {"role": role, "content": [{"type": "text", "text": text}] if role == "assistant" else text}}
             for role, text in turns]
+    if wrote:
+        rows.append({"type": "assistant", "sessionId": sid, "timestamp": start, "message": {"role": "assistant",
+                     "content": [{"type": "tool_use", "name": "Write", "input": {"content": wrote}}]}})
     (folder / f"{sid}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 write(repo, "settle-half", "2026-10-02T09:00:00Z", [
     ("user", "Support says HALF should take fifty percent off. What does discount() in shop/pricing.py do today?"),
@@ -124,6 +128,12 @@ write(tree, "add-tenoff", "2026-10-20T15:30:00Z", [
     ("user", "Marketing wants a TENOFF code for ten percent off. Add it to discount() in shop/pricing.py."),
     ("assistant", "Added TENOFF beside HALF in discount(): it returns total * 0.9. HALF is unchanged, as settled earlier."),
 ])
+# And one, from just before the first commit, that wrote its documents.
+before = datetime.now(timezone.utc) - timedelta(minutes=5)
+write(repo, "write-docs", before.isoformat(), [
+    ("user", "Write down where prices and coupons live"),
+    ("assistant", "Both are in the README and the pricing page now."),
+], "\n".join((Path(repo) / f).read_text() for f in ("README.md", "docs/pricing.md", "shop/checkout.py", "shop/pricing.py")))
 PY
 
 # The service, on any free ports; its log carries the API port and the key.
@@ -327,7 +337,13 @@ print(json.dumps([
      # Every action ends at one edge, in line with its name.
      "expect": "(() => { const at = [...document.querySelectorAll('.acct-action > :last-child, .host-actions > :last-child')]"
                ".map((e) => e.getBoundingClientRect().right - (e.dataset.size === 'icon-sm' ? 8 : 0));"
-               " return at.length > 1 && Math.max(...at) - Math.min(...at) < 1; })()"},
+               " if (!(at.length > 1 && Math.max(...at) - Math.min(...at) < 1)) return false;"
+               # Nothing touches the window's edge, and its top stays put as rows load.
+               " const d = document.querySelector('.accounts-dialog'), r = d.getBoundingClientRect(),"
+               " head = d.querySelector('[data-slot=\"dialog-title\"]').getBoundingClientRect();"
+               " if (head.left - r.left < 20 || head.top - r.top < 16 || r.right - Math.max(...at) < 20) return false;"
+               " const more = document.createElement('div'); more.style.height = '40px'; d.append(more);"
+               " const top = d.getBoundingClientRect().top; more.remove(); return Math.abs(top - r.top) < 1; })()"},
     {"name": "7b-usage-on", "click": 'section[aria-label="Usage log"] [data-slot="switch"]',
      "wait": 'section[aria-label="Usage log"] [data-state="checked"]', "settle": 400,
      "expect": "window.__USAGE__.enabled === true"},
@@ -906,11 +922,19 @@ print(json.dumps([
     # The time machine: every line of the project, played commit by commit.
     {"name": "14y-replay", "press": "Meta+Shift+h", "wait": ".rp-title", "timeout": 20000, "settle": 900,
      "expect": "document.querySelector('.rp-field canvas').width > 300 && !document.querySelector('.agent-panel')"},
-    {"name": "14y1-end", "press": "End", "settle": 600,
-     "expect": "(() => { const i = document.querySelector('.rp-line input'); return i.value === i.max && !!document.querySelector('.rp-row code'); })()"},
-    {"name": "14y2-back", "press": "ArrowLeft", "settle": 300, "expect": "(() => { const i = document.querySelector('.rp-line input'); return +i.max === 0 || +i.value < +i.max; })()"},
-    {"name": "14y3-one", "run": "(() => { const f = document.querySelector('.rp-field'), r = f.getBoundingClientRect(); for (let x = 2; x < r.width; x += 6) { f.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + x, clientY: r.top + 28 })); } })()", "settle": 100},
-    {"name": "14y4-esc", "press": "Escape", "settle": 400, "expect": "!document.querySelector('.replay') || !document.querySelector('.rp-only')"},
+    # What the person had said comes first, in their own words, and then every
+    # file; a file can be followed, with each change to it.
+    {"name": "14y1-end", "press": "End", "wait": ".rp-talks i", "timeout": 20000, "settle": 600,
+     "expect": "(() => { const i = document.querySelector('.rp-line input'); return i.value === i.max && !!document.querySelector('.rp-story .diff-row'); })()"},
+    {"name": "14y2-start", "press": "Home", "wait": ".rp-story .rp-ask", "settle": 500,
+     "expect": "(() => { const s = document.querySelector('.rp-story'), b = s.getBoundingClientRect(); return /Write down where prices/.test(document.querySelector('.rp-title').textContent) && /Both are in the README/.test(s.textContent) && s.querySelectorAll('.rp-file').length >= 4 && s.scrollWidth <= s.clientWidth && b.right <= innerWidth + 1; })()"},
+    {"name": "14y3-session", "click": ".rp-ask >> text=Open the session", "wait": ".hist-dialog .hist-turn", "settle": 200},
+    {"name": "14y3a-closed", "press": "Escape", "settle": 300, "expect": "!!document.querySelector('.replay') && !document.querySelector('.hist-dialog')"},
+    {"name": "14y3b-one", "run": "(() => { const f = document.querySelector('.rp-field'), r = f.getBoundingClientRect(); f.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 5, clientY: r.top + 28 })); setTimeout(() => f.dispatchEvent(new MouseEvent('click', { bubbles: true })), 150); })()", "wait": ".rp-changes [data-open] .diff-row", "settle": 300,
+     "expect": "!!document.querySelector('.rp-chosen') && !document.querySelector('.rp-ask')"},
+    {"name": "14y4-esc", "press": "Escape", "settle": 400, "expect": "!!document.querySelector('.replay') && !document.querySelector('.rp-changes')"},
+    # Its icon leaves it for what was open before, and opens it again.
+    {"name": "14y5-left", "click": "[aria-label='Leave the time machine']", "settle": 400, "expect": "!document.querySelector('.replay') && !!document.querySelector('[aria-label^=\"Time machine\"]')"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
     {"name": "15-add", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300,

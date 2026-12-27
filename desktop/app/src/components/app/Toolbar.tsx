@@ -1,9 +1,9 @@
-import { ChevronDown, Globe, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
+import { ChevronDown, Globe, History, Maximize2, MessageSquare, Minimize2, PanelLeft, PanelRight, X } from "lucide-react";
 import type { Ref } from "react";
 import { showAgent, useAgent } from "@/lib/agent";
 import { toggleContext, toggleFocus, toggleSidebar, useContextShown, useSidebarShown } from "@/lib/panes";
 import { changedPaths } from "@/lib/model";
-import { useStore } from "@/lib/store";
+import { repoPath, useStore } from "@/lib/store";
 import { toChanges } from "@/lib/taskFiles";
 import { placeOf, WEB } from "@/lib/openFiles";
 import { useWebAddress } from "@/lib/webPage";
@@ -76,7 +76,7 @@ export function Toolbar({
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
 }) {
-  const { view, go, data } = useStore();
+  const { view, go, goBack, data } = useStore();
   const { open, talks } = useAgent();
   const sidebar = useSidebarShown();
   // A task's own screen, and the one that starts a task, are the conversation.
@@ -140,6 +140,20 @@ export function Toolbar({
           </div>
         )}
         {tools && <span ref={tools} className="toolbar-own" />}
+        {repoPath(data[repo], "") && (
+          <IconButton
+            label={view.kind === "replay" ? "Leave the time machine" : view.kind === "files" && view.file ? "Time machine: how this file came to be" : "Time machine: how the project came to be"}
+            keys={"⇧⌘H"}
+            className="pane-toggle"
+            on={view.kind === "replay"}
+            onClick={() => {
+              if (view.kind !== "replay") go({ kind: "replay", repo, ...(view.kind === "files" && view.file && view.file !== WEB ? { file: view.file } : {}) });
+              else if (!goBack()) go({ kind: "start", repo });
+            }}
+          >
+            <History />
+          </IconButton>
+        )}
         <IconButton
           label={focused ? "Leave focus mode" : "Focus mode: hide the panes"}
           keys={"⇧⌘\\"}

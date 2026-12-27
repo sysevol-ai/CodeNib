@@ -14,10 +14,22 @@ All notable user-facing changes are recorded here. CodeNib follows
 ### Added
 
 - The Mac app plays back how a project came to be (⇧⌘H, or *Time machine* in
-  ⌘K). Every line of the code is a stroke, bright when it is written and cooling
-  as other work follows; above it stand the words that asked for each commit,
-  beside it the code the commit wrote. One file can be followed by itself. It
-  covers the last 120 commits.
+  ⌘K, or its icon in the title bar). Every line of the code is a stroke, bright
+  when it is written and cooling as other work follows. The Claude Code and Codex
+  sessions on this machine stand on the same timeline: each commit shows what
+  you asked for, what the agent answered and every file it changed, matched by
+  the lines the agent wrote. A file can be followed by itself through each of
+  its changes. It covers the last 120 commits.
+- *Why*, *Used in* and going to a definition are exact in TypeScript, JavaScript
+  and Rust in the Mac app, as they were in Python, also where the code sits in
+  folders of the repository: each `tsconfig.json`, `jsconfig.json` and Cargo
+  workspace is indexed with its own settings. TypeScript needs Node.js, Rust
+  needs rust-analyzer; without them names are matched, and marked so. In Rust,
+  uses inside a procedural macro are not seen.
+- `codenib index --read-only` builds the symbol graph without installing the
+  project's packages or running its build scripts. `codenib wiki` and the Mac
+  app now open a project that way, except one with C or C++, whose graph needs a
+  build.
 - A change can be reviewed by what the program does now (*What it does* on the
   review page): the thread's agent tells each behaviour, what it was before and
   whether you had asked for it, with the code under each. What no behaviour

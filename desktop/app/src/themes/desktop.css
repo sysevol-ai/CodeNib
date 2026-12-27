@@ -370,9 +370,6 @@ body {
 /* ---------- add a repository ---------- */
 .add-dialog {
   max-width: 520px;
-  /* A dialog taller than the window scrolls inside it, never past its edges. */
-  max-height: calc(100vh - 32px);
-  overflow-y: auto;
   /* A long path is cut short; it never widens the dialog past its buttons. */
   grid-template-columns: minmax(0, 1fr);
 }
@@ -2154,11 +2151,18 @@ button.sb-service:hover {
   padding-right: 32px;
 }
 
-/* A dialog never runs past the window: it scrolls inside instead. */
+/* A dialog hangs from one height, so it grows downwards as its rows load and
+   what is read never moves. It never runs past the window: it scrolls inside. */
 [data-slot="dialog-content"] {
-  max-height: calc(100vh - 48px);
+  --dialog-top: clamp(24px, 10vh, 96px);
+  max-height: calc(100vh - var(--dialog-top) - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+[data-slot="dialog-content"]:not(.pic-whole, .outline-palette) {
+  top: var(--dialog-top);
+  translate: -50% 0;
 }
 
 .host-more {

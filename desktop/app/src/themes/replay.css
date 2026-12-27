@@ -80,15 +80,16 @@
 }
 
 .rp-stage {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--story-w, 46%);
   min-height: 0;
 }
 
 .rp-field {
   position: relative;
   min-width: 0;
-  margin: 0 28px;
+  margin: 0 20px 0 28px;
 }
 
 .rp-field canvas {
@@ -143,64 +144,251 @@
   white-space: nowrap;
 }
 
-.rp-lens {
-  display: none;
+/* The file followed is the one with a line around it. */
+.rp-chosen {
+  position: absolute;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  pointer-events: none;
 }
 
-.rp-lens-head {
+.rp-tip-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.rp-tip-by {
+  color: var(--muted-ink);
+}
+
+/* Beside the field: what was asked and answered, and what changed. */
+.rp-story {
+  overflow: auto;
+  min-width: 0;
+  padding: 0 28px 28px 20px;
+  overscroll-behavior: contain;
+}
+
+.rp-edge.side-edge {
+  inset: 0 calc(var(--story-w, 46%) - 4px) 0 auto;
+}
+
+.rp-ask {
+  max-width: 68ch;
+  margin-bottom: 20px;
+}
+
+.rp-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.rp-who > * {
+  flex: none;
+}
+
+.rp-story .sb-link {
+  margin-top: 0;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.rp-story .sb-link:hover {
+  color: var(--ink);
+}
+
+.rp-said,
+.rp-answer {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+}
+
+.rp-said {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-line-clamp: 8;
+}
+
+.rp-answer {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-line-clamp: 4;
+}
+
+:is(.rp-said, .rp-answer)[data-whole] {
+  display: block;
+}
+
+.rp-story .rp-more {
+  margin-top: 4px;
+}
+
+.rp-body {
+  max-width: 68ch;
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.rp-files {
+  margin: 0 0 4px;
+  color: var(--muted-ink);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.rp-file {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rp-file-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 24px;
-  color: var(--ink-2);
-  font-size: 13px;
+  height: 34px;
+  background: var(--desk);
 }
 
-.rp-code {
-  overflow: hidden;
-  padding: 0;
-  background: none;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 19px;
-  mask-image: linear-gradient(#000 78%, transparent);
-}
-
-.rp-row {
+.rp-file-name {
   display: flex;
-  white-space: pre;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  font-size: 13px;
+  text-align: left;
 }
 
-.rp-row[data-sign="del"] {
-  opacity: 0.55;
+.rp-file-name svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted-ink);
 }
 
-.rp-row[data-sign="gone"] em {
-  color: var(--del-fg);
-  font-family: var(--font-sans);
-  font-style: normal;
-  opacity: 0.8;
+.rp-file-name:disabled svg {
+  visibility: hidden;
 }
 
-.rp-row:not([data-sign]) {
+.rp-file[data-open] .rp-file-name svg {
+  transform: rotate(90deg);
+}
+
+/* The name is kept, and its folders give way. */
+.rp-file-head .mono {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.rp-folder {
+  overflow: hidden;
+  color: var(--muted-ink);
+  text-overflow: ellipsis;
+}
+
+.rp-left {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.rp-story .diff {
+  overflow: visible;
+  padding: 0 0 10px;
+  background: none;
+}
+
+/* Beside the field there is no room for a long line, so it is broken. */
+.rp-story :is(.diff, .diff code) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.rp-story .diff .diff-row {
+  grid-template-columns: 44px 16px minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  padding-right: 0;
+}
+
+.rp-story .diff .diff-t,
+.rp-story .diff .diff-t * {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.rp-changes {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rp-changes > li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.rp-change {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 0;
+  text-align: left;
+}
+
+.rp-change-words {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rp-change:hover .rp-change-words,
+.rp-changes > [data-open] .rp-change-words {
+  color: var(--ink);
+}
+
+.rp-change-title {
+  overflow: hidden;
+  flex: 0 1 auto !important;
+  text-overflow: ellipsis;
+}
+
+:is(.rp-story, .rp-change-in)[data-behind] {
   opacity: 0.5;
 }
 
-.rp-n {
-  flex: none;
-  width: 44px;
-  padding-right: 14px;
-  color: var(--muted-ink);
-  opacity: 0.7;
-  text-align: right;
-}
-
-.rp-row[data-sign="add"] .rp-n {
-  color: var(--nib);
-  opacity: 1;
-}
-
 .rp-none {
+  margin: 6px 0 10px;
   color: var(--muted-ink);
   font-size: 13px;
 }
@@ -234,7 +422,7 @@
 .rp-line {
   position: relative;
   flex: 1;
-  height: 68px;
+  min-width: 0;
 }
 
 .rp-bars {
@@ -310,6 +498,66 @@
   outline-offset: 4px;
 }
 
+/* The person's sessions, under the commits made in them. */
+.rp-talks {
+  position: relative;
+  height: 14px;
+}
+
+.rp-talks:first-of-type {
+  margin-top: 4px;
+}
+
+.rp-talks[data-over] {
+  cursor: pointer;
+}
+
+.rp-talk {
+  position: absolute;
+  top: 6px;
+  min-width: 2px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.rp-talks i {
+  position: absolute;
+  top: 4px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border: 1px solid var(--muted-ink);
+  border-radius: 50%;
+  background: var(--desk);
+}
+
+/* Filled where code came of the words. */
+.rp-talks i[data-led] {
+  background: var(--muted-ink);
+}
+
+.rp-talks i[data-now] {
+  z-index: 1;
+  border-color: var(--nib);
+  background: var(--nib);
+}
+
+.rp-talks i[data-over] {
+  z-index: 1;
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.rp-tip.is-said {
+  top: auto;
+  bottom: 16px;
+  transform: translateX(-12px);
+}
+
+.rp-tip.is-said[data-left] {
+  transform: translateX(calc(-100% + 12px));
+}
+
 .rp-days {
   position: relative;
   height: 20px;
@@ -323,31 +571,9 @@
   white-space: nowrap;
 }
 
-/* The code beside the field, where there is room for both. */
-@media (min-width: 1180px) {
-  .rp-stage {
-    grid-template-columns: minmax(0, 1fr) 400px;
-  }
-
-  .rp-lens {
-    display: block;
-    overflow: hidden;
-    padding-right: 28px;
-    transition: opacity 0.12s;
-  }
-
-  .rp-lens[data-behind] {
-    opacity: 0.35;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .rp-words[data-moves] {
     animation: rp-in 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
-  }
-
-  .rp-code[data-moves] .rp-row {
-    animation: rp-write 0.18s both;
   }
 }
 
@@ -355,17 +581,6 @@
   from {
     opacity: 0;
     transform: translateY(5px);
-  }
-}
-
-@keyframes rp-write {
-  from {
-    clip-path: inset(0 100% 0 0);
-    opacity: 0;
-  }
-
-  to {
-    clip-path: inset(0 0 0 0);
   }
 }
 

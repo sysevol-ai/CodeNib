@@ -467,3 +467,15 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
 - **Design rules** are in `desktop/DESIGN.md`, and `design-check.py` refuses
   gradients, glows, side bars, stray sizes and raw colours. Delta was not
   opened again for this round.
+- **The words beside the code** (time machine, second round). The first round
+  replayed git alone: long files were left out, and a file a commit had not
+  touched showed nothing. Now every changed file is listed, a chosen file shows
+  each of its own changes, and sessions stand on the timeline. On this branch,
+  162 requests of one session account for 79 of 120 commits, read in 1.3 s; the
+  rest came from other sessions and are left without a request.
+- **TypeScript and Rust exact.** Our own repository (355 TypeScript and
+  JavaScript files, 14 Rust) takes 39 s and 15 s in the background on Linux.
+  Of 300 sampled names in each, every use missed in TypeScript was a string or
+  another thing of the same name; Rust misses the 40-odd commands named only in
+  Tauri's `generate_handler!` macro. One config for the whole repository, as
+  before, had found 11 of the 156 uses of `useStore`.

@@ -220,7 +220,7 @@ export function CommandPalette() {
       title: "Back",
       icon: <ArrowLeft />,
       keys: ["⌘", "["],
-      run: goBack,
+      run: () => void goBack(),
     },
     {
       id: "forward",

@@ -1284,6 +1284,13 @@ mark.anchor.is-focus {
 
 /* ---------- dialogs ---------- */
 .add-dialog {
+  max-width: 560px !important;
+  padding: 24px;
+  gap: 16px;
+}
+
+/* Opening a project is one line and its list: they reach the edges. */
+.add-dialog.open-dialog {
   max-width: 640px !important;
   padding: 0;
   gap: 0;

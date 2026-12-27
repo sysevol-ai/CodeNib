@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/sidebar";
 import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
-import { agentName, ago, holdPlace, placeOf, recentThreads, type HeldPlace, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
+import { ago, holdPlace, placeOf, recentThreads, type HeldPlace, taskNeed, threadNeeds, type RecentThread, type Task } from "@/lib/model";
 import { dropThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
@@ -496,7 +496,7 @@ function showScrollbar(e: UIEvent<HTMLElement>) {
 }
 
 export function AppSidebar() {
-  const { repos, data, view, go, openAdd, setPalette, setup, agents, github, taskAgent, setAccountsOpen } =
+  const { repos, data, view, go, openAdd, setPalette, setup, agents, github, setAccountsOpen } =
     useStore();
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
@@ -512,15 +512,10 @@ export function AppSidebar() {
     );
   }, 0);
   const running = repos.filter((r) => r.status === "ready").length;
-  const agent = agents?.find((a) => a.id === taskAgent);
-  const agentLine = !agents
-    ? "Checking your agents…"
-    : agent?.installed && agent.signed_in
-      ? agentName(taskAgent)
-      : agents.some((a) => a.installed && a.signed_in)
-        ? `${agentName(taskAgent)} not ready`
-        : "No agent signed in";
-  const ready = !!(agent?.installed && agent.signed_in);
+  // Any signed-in agent can take any thread, so none is named here; the line
+  // speaks up only when there is none to work with.
+  const signedIn = (agents ?? []).filter((a) => a.installed && a.signed_in);
+  const stuck = agents !== null && signedIn.length === 0;
 
   return (
     <Sidebar collapsible="none" className="app-sidebar" onKeyDown={onTreeKey}>
@@ -597,11 +592,14 @@ export function AppSidebar() {
           <div>
             <div
               className="sb-service-sub is-line"
-              title={`${running} of ${repos.length} projects open. ${agentLine}${ready ? " signed in" : ""}${github?.signed_in ? `, GitHub ${github.login}` : ""}`}
+              title={[
+                `${running} of ${repos.length} projects open`,
+                ...signedIn.map((a) => `${a.name} signed in`),
+                ...(github?.signed_in ? [`GitHub ${github.login}`] : []),
+              ].join(" · ")}
             >
-              <span className="sb-dot" data-ok={ready ? "yes" : "no"} />
-              {agentLine}
-              {github?.signed_in ? ` · ${github.login}` : ""}
+              {stuck && <span className="sb-dot" data-ok="no" />}
+              {stuck ? "No agent signed in" : "Accounts"}
             </div>
             {!setup?.codenib && setup !== null && <div className="sb-service-sub is-failed">CodeNib not found</div>}
           </div>

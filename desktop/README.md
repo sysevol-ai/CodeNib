@@ -246,6 +246,35 @@ suggests one agent.
 
 Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
 
+## Exact names in Python, TypeScript and Rust
+
+Going to a definition, finding uses and *Why* read a symbol graph the app
+builds in the background when a project opens. Building it installs nothing
+into the project and runs none of its build scripts; a project with C or C++
+is the exception, since its graph needs a build, which runs in a copy.
+
+| Language | Needs on your Mac |
+|---|---|
+| Python | nothing more |
+| TypeScript, JavaScript | Node.js; the imports of packages resolve when `node_modules` is there |
+| Rust | rust-analyzer (`rustup component add rust-analyzer`) |
+
+Without the tool a language needs, names are matched in the text, and the app
+says *matched by name*. In Rust, uses written inside a procedural macro are not
+seen.
+
+## The time machine
+
+⇧⌘H, or its icon in the title bar, plays the last 120 commits: every line of
+the code is a stroke, bright when it is written. Under the timeline, each of
+your Claude Code and Codex sessions on this machine has a line with a dot for
+each thing you asked. Beside the picture stand the request a commit came from,
+the agent's answer and every file it changed. Choose a file to see each of its
+changes and what was asked for then.
+
+A request is tied to a commit by the lines the agent wrote after it. A commit
+nothing matches says so and shows its message alone.
+
 ## History: why the code is the way it is
 
 A file opened from **Files** lists, under *History*, the past agent sessions

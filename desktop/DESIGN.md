@@ -67,6 +67,8 @@ rest plain.
   a stroke, bright when written and cooling with age. The time machine and the
   review by behaviour are drawn with it. The lines themselves are the show;
   there is nothing behind or around them.
+- **The words beside the code**: the time machine lays your sessions with every
+  agent on the same line as the commits they led to.
 - **Why**: from any line to the words that asked for it.
 - **A change told by what the program does**, with what nobody asked for
   marked in amber.

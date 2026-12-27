@@ -224,8 +224,9 @@ interface Store {
   restart: (path: string) => Promise<void>;
   palette: Palette;
   setPalette: (palette: Palette) => void;
-  /** Back and forward through the views shown, as ⌘[ and ⌘] do. */
-  goBack: () => void;
+  /** Back and forward through the views shown, as ⌘[ and ⌘] do. Back says
+   *  whether there was one. */
+  goBack: () => boolean;
   goForward: () => void;
   /** Start a task in a repository, or in the one shown: its own screen, with
    *  the cursor in the box. */
@@ -380,10 +381,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const goBack = useCallback(() => {
     const prev = behind.current.pop();
-    if (!prev) return;
+    if (!prev) return false;
     markHistoryNav();
     if (viewRef.current) ahead.current.push(viewRef.current);
     show(prev);
+    return true;
   }, [show]);
   const goForward = useCallback(() => {
     const next = ahead.current.pop();

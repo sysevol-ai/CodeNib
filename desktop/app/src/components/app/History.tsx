@@ -297,7 +297,7 @@ export function CheckoutSessions({ repo, checkout, files }: { repo: string; chec
 }
 
 /** One past session, whole, as a conversation. */
-function RecordDialog({ repo, recordKey, onClose }: { repo: string; recordKey: string | null; onClose: () => void }) {
+export function RecordDialog({ repo, recordKey, onClose }: { repo: string; recordKey: string | null; onClose: () => void }) {
   const { data, call } = useStore();
   const [record, setRecord] = useState<MemoryRecord | null>(null);
   const [error, setError] = useState("");

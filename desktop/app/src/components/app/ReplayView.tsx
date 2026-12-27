@@ -1,67 +1,35 @@
-import { FileText, Pause, Play, RotateCcw, X } from "lucide-react";
+import { Pause, Play, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { languageFor, highlightLines } from "@/lib/highlight";
-import { LineField, type FieldFile, type FieldStep, type Spot } from "@/lib/lineField";
+import { LineField, type Spot } from "@/lib/lineField";
 import { ago } from "@/lib/model";
 import { message } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { askedFor, mainAsk, rowsOf, titled, type Mark, type Step, type Story, type Talks } from "@/lib/replay";
 import { IconButton } from "./IconButton";
-
-interface Step extends FieldStep {
-  sha: string;
-  date: string;
-  author: string;
-  subject: string;
-  body: string;
-  agent?: string;
-  task?: string;
-  /** What the person had asked for, when a thread made it. */
-  said?: string;
-  wrote: number;
-  gone: number;
-  files: number;
-}
-
-interface Story {
-  files: FieldFile[];
-  left_out: number;
-  steps: Step[];
-}
-
-interface Written {
-  files: { path: string; hunks: { line: number; lines: string[] }[] }[];
-  cut: boolean;
-}
+import { CommitStory, Counts, FileStory } from "./ReplayStory";
 
 /** Commits played, and how long one takes at each speed. */
 const STEPS = 120;
 const SPEEDS = [1, 2, 4] as const;
 const STEP_MS = 1500;
-/** Lines of a change shown beside the field. */
-const LENS_LINES = 60;
+/** The room the story beside the field is given, as dragged. */
+const WIDE = "codenib.replay-width";
 
 const quiet = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** "feat(desktop): draw…" as its kind and its words. */
-function titled(subject: string): { kind: string; words: string } {
-  const found = /^([a-z]+)(?:\(([^)]*)\))?!?:\s+(.*)$/.exec(subject);
-  if (!found) return { kind: "", words: subject };
-  return { kind: found[2] ? `${found[1]} · ${found[2]}` : found[1], words: found[3][0].toUpperCase() + found[3].slice(1) };
-}
 
 const day = (date: string) => new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 /**
- * The project's last commits, played back over all of its code at once. Each
- * strip is a file and each stroke a line; what a commit wrote is bright and
- * cools as later work comes.
+ * The project's last commits, played back over all of its code at once, with
+ * the words that led to each. Each strip is a file and each stroke a line; what
+ * a commit wrote is bright and cools as later work comes.
  */
 export function ReplayView({ repo, file }: { repo: string; file?: string }) {
-  const { data, call, go } = useStore();
+  const { data, call, go, goBack } = useStore();
   const base = repoPath(data[repo], "/replay");
   const [story, setStory] = useState<Story | null>(null);
+  const [talks, setTalks] = useState<Talks | null>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -83,6 +51,10 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
         setPlaying(!quiet() && got.steps.length > 1);
       })
       .catch((e) => live && setError(message(e)));
+    // The conversations take longer to read, and it plays without them.
+    call<Talks>(repo, "GET", `${base}/talks?steps=${STEPS}`)
+      .then((got) => live && setTalks(got))
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -95,6 +67,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
   const following = useCallback((from: number) => (stops ? stops.find((s) => s > from) : from < last ? from + 1 : undefined), [stops, last]);
   const before = useCallback((from: number) => (stops ? [...stops].reverse().find((s) => s < from) : from > 0 ? from - 1 : undefined), [stops]);
 
+  const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const now = useRef({ step, began: 0, only, speed });
   if (now.current.step !== step) now.current = { ...now.current, step, began: playing ? performance.now() : 0 };
@@ -151,7 +124,9 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
     if (!playing && following(step) === undefined) setStep(stops?.[0] ?? 0);
     setPlaying(!playing);
   }, [playing, following, step, stops]);
-  const leave = useCallback(() => go({ kind: "start", repo }), [go, repo]);
+  const leave = useCallback(() => {
+    if (!goBack()) go({ kind: "start", repo });
+  }, [go, goBack, repo]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -190,28 +165,27 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
       </div>
     );
   const { kind, words: title } = titled(shown.subject);
+  const asksOf = (n: number) => askedFor(talks, story.steps[n].sha);
+  const wordsOf = (n: number) => mainAsk(asksOf(n))?.ask.text ?? story.steps[n].said;
+  const asks = asksOf(step);
+  const said = wordsOf(step);
+  // The change a followed file has at this commit: its last, or its first.
+  const at = stops?.length ? ([...stops].reverse().find((n) => n <= step) ?? stops[0]) : undefined;
+  const strip = only !== null ? field.strips[only] : null;
   const pointed = over && field.at(over.file, step);
   const born = over && pointed ? pointed.born[over.line - 1] : -1;
   return (
     <section className="replay" aria-label="Time machine">
       <header className="rp-head">
         <div className="rp-words" key={shown.sha} data-moves={playing || undefined}>
-          <h1 className={cn("rp-title", shown.said && "is-said")}>{shown.said ? `“${shown.said}”` : title}</h1>
+          <h1 className={cn("rp-title", said && "is-said")}>{said ? `“${said}”` : title}</h1>
           <p className="rp-sub">
-            {shown.said ? <span>{title}</span> : kind && <span>{kind}</span>}
+            {said ? <span>{title}</span> : kind && <span>{kind}</span>}
             <span>{shown.agent ?? shown.author}</span>
             <time dateTime={shown.date} title={new Date(shown.date).toLocaleString()}>
               {ago(shown.date)}
             </time>
-            <span className="rp-count">
-              {shown.wrote > 0 && <span className="is-add">+{shown.wrote.toLocaleString()}</span>}{" "}
-              {shown.gone > 0 && <span className="is-del">−{shown.gone.toLocaleString()}</span>}
-            </span>
-            {shown.task && (
-              <button type="button" className="sb-link" onClick={() => go({ kind: "task", repo, task: shown.task! })}>
-                Open the thread
-              </button>
-            )}
+            <Counts wrote={shown.wrote} gone={shown.gone} />
           </p>
         </div>
         {only !== null && (
@@ -223,7 +197,7 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
           </span>
         )}
       </header>
-      <div className="rp-stage">
+      <div className="rp-stage" ref={stage}>
         <div
           className="rp-field"
           onPointerMove={(e) => {
@@ -246,17 +220,42 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
               <span className="mono">
                 {story.files[over.file].path}:{over.line}
               </span>
-              <span>{born >= 0 ? titled(story.steps[born].subject).words : "From before these commits"}</span>
+              <span className="rp-tip-words">
+                {born < 0 ? "From before these commits" : wordsOf(born) ? `“${wordsOf(born)}”` : titled(story.steps[born].subject).words}
+              </span>
+              {born >= 0 && (
+                <span className="rp-tip-by">
+                  {story.steps[born].agent ?? story.steps[born].author}, {ago(story.steps[born].date)}
+                </span>
+              )}
             </div>
           )}
+          {strip && strip.room > 0 && (
+            <span className="rp-chosen" aria-hidden="true" style={{ left: strip.x - 4, top: strip.y - 4, width: field.wide + 8, height: strip.room + 8 }} />
+          )}
         </div>
-        <Lens repo={repo} base={base} step={shown} path={only !== null ? story.files[only].path : undefined} moves={playing} />
+        <StoryEdge stage={stage} />
+        {only !== null && stops && at !== undefined ? (
+          <FileStory
+            repo={repo}
+            base={base}
+            path={story.files[only].path}
+            steps={story.steps}
+            stops={stops}
+            at={at}
+            step={step}
+            asksOf={asksOf}
+            onStep={jump}
+          />
+        ) : (
+          <CommitStory repo={repo} base={base} step={shown} asks={asks} said={!!said} />
+        )}
       </div>
       <footer className="rp-foot">
         <IconButton label={playing ? "Pause" : "Play"} keys="space" className="rp-play" onClick={toggle}>
           {playing ? <Pause /> : following(step) === undefined ? <RotateCcw /> : <Play />}
         </IconButton>
-        <Timeline steps={story.steps} step={step} stops={stops} onStep={jump} />
+        <Timeline steps={story.steps} talks={talks} step={step} stops={stops} onStep={jump} />
         <button
           type="button"
           className="rp-speed"
@@ -271,8 +270,11 @@ export function ReplayView({ repo, file }: { repo: string; file?: string }) {
   );
 }
 
-/** The commits side by side: what each wrote stands up, what it took hangs. */
-function Timeline({ steps, step, stops, onStep }: { steps: Step[]; step: number; stops: number[] | null; onStep: (to: number) => void }) {
+/** The commits side by side: what each wrote stands up, what it took hangs.
+ *  Under them a line for each session with an agent, and on it a mark for each
+ *  thing the person said. */
+function Timeline({ steps, talks, step, stops, onStep }: { steps: Step[]; talks: Talks | null; step: number; stops: number[] | null; onStep: (to: number) => void }) {
+  const rows = useMemo(() => rowsOf(talks, steps), [talks, steps]);
   const most = Math.max(...steps.map((s) => Math.max(s.wrote, s.gone)), 1);
   const tall = (n: number) => (n ? Math.max(5, Math.sqrt(n / most) * 100) : 0);
   const touched = stops && new Set(stops);
@@ -301,6 +303,9 @@ function Timeline({ steps, step, stops, onStep }: { steps: Step[]; step: number;
         aria-valuetext={steps[step].subject}
         onChange={(e) => onStep(Number(e.target.value))}
       />
+      {rows.map((row, i) => (
+        <Sessions key={i} row={row} count={steps.length} step={step} onStep={onStep} />
+      ))}
       <div className="rp-days" aria-hidden="true">
         {days.map((d) => (
           <span key={d.at} style={{ left: `${(d.at / steps.length) * 100}%` }}>
@@ -312,101 +317,106 @@ function Timeline({ steps, step, stops, onStep }: { steps: Step[]; step: number;
   );
 }
 
-const read = new Map<string, Promise<Written>>();
-
-/** The code itself as a commit wrote it: the largest part of its change, or
- *  what it did to the one file followed. */
-function Lens({ repo, base, step, path, moves }: { repo: string; base: string | null; step: Step; path?: string; moves: boolean }) {
-  const { call, go } = useStore();
-  const [got, setGot] = useState<{ sha: string; path?: string; of: Written } | null>(null);
-  useEffect(() => {
-    let live = true;
-    const key = `${repo} ${step.sha} ${path ?? ""}`;
-    // Drawn along quickly, only the one rested on is asked for.
-    const timer = window.setTimeout(
-      () => {
-        let asked = read.get(key);
-        if (!asked) {
-          asked = call<Written>(repo, "GET", `${base}/commit?sha=${step.sha}${path ? `&path=${encodeURIComponent(path)}` : ""}`);
-          read.set(key, asked);
-          asked.catch(() => read.delete(key));
-        }
-        asked.then((of) => live && setGot({ sha: step.sha, path, of })).catch(() => undefined);
-      },
-      read.has(key) ? 0 : 90,
-    );
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [repo, base, step.sha, path, call]);
-
-  const part = useMemo(() => {
-    let best: { path: string; line: number; lines: string[] } | null = null;
-    let most = -1;
-    for (const f of got?.of.files ?? [])
-      for (const h of f.hunks) {
-        const wrote = h.lines.filter((l) => l.startsWith("+") && l.trim().length > 1).length;
-        // Code before what was only written about it.
-        const size = wrote * (/\.(md|rst|txt|json|lock)$/.test(f.path) ? 0.1 : 1);
-        if (size > most) [most, best] = [size, { path: f.path, ...h }];
-      }
-    if (!best) return null;
-    // What it took out is told in one line where it stood; when it only took
-    // out, that is what there is to read.
-    const only = most <= 0;
-    const rows: { sign: string; text: string; n: number }[] = [];
-    let n = best.line;
-    let gone = 0;
-    const told = () => {
-      if (gone) rows.push({ sign: "gone", text: gone === 1 ? "1 line went" : `${gone} lines went`, n: 0 });
-      gone = 0;
-    };
-    for (const l of best.lines) {
-      if (l[0] === "-" && !only) {
-        gone++;
-        continue;
-      }
-      told();
-      rows.push({ sign: l[0], text: l.slice(1), n: l[0] === "-" ? 0 : n++ });
-      if (rows.length >= LENS_LINES) break;
-    }
-    told();
-    const code = highlightLines(rows.map((r) => (r.sign === "gone" ? "" : r.text)).join("\n"), languageFor(best.path));
-    return { ...best, rows: rows.map((r, i) => ({ ...r, html: code[i] ?? "" })) };
-  }, [got]);
-
-  const current = got?.sha === step.sha && got.path === path;
+/** What was said in the sessions of one row. */
+function Sessions({ row, count, step, onStep }: { row: ReturnType<typeof rowsOf>[number]; count: number; step: number; onStep: (to: number) => void }) {
+  const [over, setOver] = useState<Mark | null>(null);
+  const at = (x: number) => ((x + 0.5) / count) * 100;
+  // The nearest mark answers, so that none has to be hit.
+  const near = (e: React.PointerEvent | React.MouseEvent) => {
+    const { left, width } = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - left) / width) * count - 0.5;
+    let best: Mark | null = null;
+    for (const { marks } of row) for (const m of marks) if (!best || Math.abs(m.x - x) < Math.abs(best.x - x)) best = m;
+    return best && (Math.abs(best.x - x) / count) * width < 14 ? best : null;
+  };
   return (
-    <aside className="rp-lens" aria-label="What it wrote" data-behind={!current || undefined}>
-      {part ? (
-        <>
-          <div className="rp-lens-head">
-            <span className="mono" title={part.path}>
-              {part.path.split("/").pop()}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={`Open ${part.path}`}
-              title="Open the file as it is now"
-              onClick={() => go({ kind: "files", repo, page: "", file: part.path })}
-            >
-              <FileText />
-            </Button>
-          </div>
-          <div className="rp-code hljs" key={`${got!.sha} ${part.path}`} data-moves={moves || undefined}>
-            {part.rows.map((row, i) => (
-              <div key={i} className="rp-row" data-sign={row.sign === "+" ? "add" : row.sign === "-" ? "del" : row.sign === "gone" ? "gone" : undefined} style={{ animationDelay: `${Math.min(i, 40) * 14}ms` }}>
-                <span className="rp-n">{row.n || ""}</span>
-                {row.sign === "gone" ? <em>{row.text}</em> : <code dangerouslySetInnerHTML={{ __html: row.html || " " }} />}
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        got && current && <p className="rp-none">This commit wrote no text here.</p>
+    <div
+      className="rp-talks"
+      data-over={over ? "yes" : undefined}
+      onPointerMove={(e) => setOver(near(e))}
+      onPointerLeave={() => setOver(null)}
+      onClick={(e) => {
+        const mark = near(e);
+        if (mark) onStep(mark.led ?? Math.min(count - 1, Math.ceil(mark.x)));
+      }}
+    >
+      {row.map((line) => (
+        <span key={line.talk.key} className="rp-talk" style={{ left: `${at(line.from)}%`, width: `${((line.to - line.from) / count) * 100}%` }} />
+      ))}
+      {row.flatMap(({ marks }) =>
+        marks.map((m) => (
+          <i
+            key={`${m.talk.key} ${m.ask.at}`}
+            style={{ left: `${at(m.x)}%` }}
+            data-led={m.led !== undefined || undefined}
+            data-now={m.led === step || undefined}
+            data-over={m === over || undefined}
+          />
+        )),
       )}
-    </aside>
+      {over && (
+        <div className="rp-tip is-said" style={{ left: `${at(over.x)}%` }} data-left={over.x > count / 2 || undefined}>
+          <span className="rp-tip-words">“{over.ask.text}”</span>
+          <span className="rp-tip-by">
+            You to {over.talk.agent}, {ago(over.ask.at)}
+            {over.led === undefined && ". No commit came of it here"}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const storyWidth = () => Number(localStorage.getItem(WIDE)) || 0;
+
+/** The edge between the field and the story, to drag; a double click goes
+ *  back to the usual width. */
+function StoryEdge({ stage }: { stage: React.RefObject<HTMLDivElement | null> }) {
+  const from = useRef<{ x: number; width: number; most: number } | null>(null);
+  const apply = useCallback(
+    (width: number) => {
+      if (width) stage.current?.style.setProperty("--story-w", `${width}px`);
+      else stage.current?.style.removeProperty("--story-w");
+    },
+    [stage],
+  );
+  useLayoutEffect(() => apply(storyWidth()), [apply]);
+  const width = useRef(0);
+  const done = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!from.current) return;
+    from.current = null;
+    document.documentElement.classList.remove("is-resizing");
+    delete e.currentTarget.dataset.dragging;
+    if (width.current) localStorage.setItem(WIDE, String(width.current));
+  };
+  return (
+    <div
+      className="rp-edge side-edge"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Story width"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const all = stage.current!.getBoundingClientRect().width;
+        const now = stage.current!.querySelector(".rp-story")!.getBoundingClientRect().width;
+        from.current = { x: e.clientX, width: now, most: all - 180 };
+        width.current = 0;
+        document.documentElement.classList.add("is-resizing");
+        e.currentTarget.dataset.dragging = "yes";
+      }}
+      onPointerMove={(e) => {
+        if (!from.current) return;
+        const { x, width: was, most } = from.current;
+        width.current = Math.round(Math.max(320, Math.min(most, was + x - e.clientX)));
+        apply(width.current);
+      }}
+      onPointerUp={done}
+      onPointerCancel={done}
+      onDoubleClick={() => {
+        localStorage.removeItem(WIDE);
+        apply(0);
+      }}
+    />
   );
 }

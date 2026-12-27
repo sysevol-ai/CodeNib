@@ -408,7 +408,8 @@ function Shell() {
         go({ kind: view.kind === "task" ? "review" : "task", repo: view.repo, task: view.task });
       } else if (key === "h" && e.shiftKey && !e.altKey && "repo" in view) {
         e.preventDefault();
-        go(view.kind === "replay" ? { kind: "start", repo: view.repo } : { kind: "replay", repo: view.repo, ...(view.kind === "files" && view.file ? { file: view.file } : {}) });
+        if (view.kind !== "replay") go({ kind: "replay", repo: view.repo, ...(view.kind === "files" && view.file ? { file: view.file } : {}) });
+        else if (!goBack()) go({ kind: "start", repo: view.repo });
       } else if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });

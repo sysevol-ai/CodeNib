@@ -135,6 +135,11 @@ export class LineField {
     });
   }
 
+  /** How wide a strip is drawn. */
+  get wide() {
+    return this.column;
+  }
+
   /** The file as it was after *step*. */
   at(file: number, step: number): Version {
     const { versions } = this.strips[file];
@@ -276,7 +281,7 @@ export class LineField {
       const under = this.still.getContext("2d")!;
       under.clearRect(0, 0, this.still.width, this.still.height);
       for (let file = 0; file < this.strips.length; file++)
-        if (this.strips[file].room && !moving.has(file)) this.draw(under, file, step, only === null || only === file ? 1 : 0.3);
+        if (this.strips[file].room && !moving.has(file)) this.draw(under, file, step, only === null || only === file ? 1 : 0.35);
       this.stillOf = key;
     }
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -287,7 +292,7 @@ export class LineField {
     for (const [file] of this.steps[step].changes) {
       const s = this.strips[file];
       if (!s.room) continue;
-      const dim = only === null || only === file ? 1 : 0.3;
+      const dim = only === null || only === file ? 1 : 0.35;
       if (leaving > 0) {
         this.draw(ctx, file, step - 1, dim);
         const { gone } = this.at(file, step);
