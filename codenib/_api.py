@@ -17,7 +17,10 @@ from __future__ import annotations
 
 #: 1: the file editor, outline and names (files/raw, files/write,
 #: files/outline, nav/names), file history (memory/file), uncommitted
-#: changes and doc updates.
-API_LEVEL = 2
+#: changes and doc updates. 2: the time machine (replay), crews, what
+#: goes between machines. 3: a thread's steps as they are taken and what its
+#: agent does (events with ``wait``, ``doing``). 4: comments on the lines of a
+#: change, kept with the notes (``kind: comment``) and answered one by one.
+API_LEVEL = 4
 
 __all__ = ["API_LEVEL"]

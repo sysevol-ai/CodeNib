@@ -35,6 +35,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useL
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { type Doing, type DoingNow, doingLine, doingNow, doingShort, secondsSay, tokensSay } from "@/lib/doing";
 import { backend, message, type WriterId } from "@/lib/backend";
 import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
@@ -62,7 +63,7 @@ import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
 import { appStep, isAppStep, linkThreads, projectsNamed, threadNamed } from "@/lib/appSteps";
-import { isSubagent, openAsks, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
+import { isSubagent, openAsks, ownSteps, runBegan, runSince, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
 /** The message that tells a plan-first change to carry out its plan. */
@@ -183,11 +184,21 @@ interface EventsPage {
   more?: boolean;
   /** What the agent is in the middle of saying (newer CodeNib). */
   saying?: string;
+  /** What it does at this moment (newer CodeNib). */
+  doing?: Doing;
+  /** Asked again with this as `seen`, the answer is held until there is news
+   *  (newer CodeNib; an older one answers at once, and is asked by the clock). */
+  stamp?: string;
 }
 
-/** A task's steps, polled while it runs: what the agent read, edited, ran. */
+/** How long an answer may be held, in seconds; and how soon to ask again after
+ *  one that came, so that words which stream in do not ask without a pause. */
+const HOLD = 20;
+const PAUSE_MS = 60;
+
+/** A task's steps as it takes them: what the agent read, edited, ran. */
 export function useTaskEvents(repo: string, taskId: string | undefined) {
-  const { data, call } = useStore();
+  const { data, call, refreshNotes } = useStore();
   const d = data[repo];
   const task = taskId ? d?.notes?.tasks.find((t) => t.id.toUpperCase() === taskId.toUpperCase()) : undefined;
   const base = task ? repoPath(d, `/tasks/${task.id}`) : null;
@@ -196,6 +207,9 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   const [events, setEvents] = useState<TaskEvent[]>(() => readSteps.get(key) ?? []);
   const [missing, setMissing] = useState(false);
   const [saying, setSaying] = useState("");
+  const [doing, setDoing] = useState<DoingNow | null>(null);
+  const stamp = useRef("");
+  const again = useRef(0);
   // Nothing is known of the task's steps until the first answer.
   const [reading, setReading] = useState(() => !readSteps.has(key));
   const shown = useRef(events);
@@ -209,9 +223,12 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     if (!base || polling.current) return;
     polling.current = true;
     const mine = generation.current;
+    window.clearTimeout(again.current);
     // Drawing a long task takes longer than reading it: what is read back to
     // back shows at once, unless the connection is slow.
     let drawn = performance.now();
+    let ended = false;
+    let handed = false;
     const draw = () => {
       drawn = performance.now();
       setEvents(shown.current);
@@ -220,34 +237,47 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     };
     try {
       for (let page = 0; page < CATCH_UP; page++) {
-        const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}`);
+        const held = running ? `&wait=${HOLD}&seen=${page ? "" : encodeURIComponent(stamp.current)}` : "";
+        const r = await call<EventsPage>(repo, "GET", `${base}/events?after=${last.current}${held}`);
         if (generation.current !== mine) return; // another task is shown now
+        stamp.current = r.stamp ?? "";
         const fresh = r.events.filter((e) => e.seq > last.current);
         const tail = r.events.length ? r.events[r.events.length - 1].seq : last.current;
         last.current = Math.max(last.current, r.next ?? tail);
         if (fresh.length) {
           const from = shown.current[shown.current.length - 1]?.seq ?? 0;
           shown.current = [...shown.current, ...fresh.filter((e) => e.seq > from)];
+          handed ||= fresh.some((e) => isSubagent(e) || (e.kind === "out" && shown.current.some((s) => s.call === e.call && isSubagent(s))));
           if (taskId) wereHeard(repo, taskId, fresh.flatMap((e) => (e.kind === "you" && e.call ? [e.call] : [])));
         }
         setSaying(r.saying ?? "");
+        setDoing((was) => doingNow(r.doing, was));
         setMissing(false);
         // An older CodeNib sends no `more`; a full page meant there was.
         const more = r.more ?? r.events.length >= 500;
+        ended = r.done;
         if (!more || page === CATCH_UP - 1 || performance.now() - drawn > 1000) draw();
         if (!more) break;
       }
+      // It is over: the list of tasks tells how, and does so now. That list
+      // has its subagents too.
+      if (running && (ended || handed)) void refreshNotes(repo);
+      if (running && ended) return;
+      if (stamp.current) again.current = window.setTimeout(() => void ask.current(), PAUSE_MS);
     } catch (e) {
+      stamp.current = "";
       // An older CodeNib keeps no events; anything else is a lost
       // connection, which the next tick retries from the same step.
-      if (generation.current === mine && /HTTP 404/.test(message(e))) {
+      if (generation.current === mine && /HTTP 404/.test(String(e))) {
         setMissing(true);
         setReading(false);
       } else if (generation.current === mine && shown.current.length) draw();
     } finally {
       if (generation.current === mine) polling.current = false;
     }
-  }, [base, call, repo, key, taskId]);
+  }, [base, call, repo, key, taskId, running, refreshNotes]);
+  const ask = useRef(poll);
+  ask.current = poll;
 
   useEffect(() => {
     // Before the poll effect below, so another task starts from its own steps.
@@ -257,15 +287,23 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
     last.current = shown.current[shown.current.length - 1]?.seq ?? 0;
     setEvents(shown.current);
     setSaying("");
+    setDoing(null);
+    stamp.current = "";
     setReading(!readSteps.has(key));
     setMissing(false);
+    return () => {
+      // An answer still on its way must not ask again for a view that is gone.
+      generation.current += 1;
+      window.clearTimeout(again.current);
+    };
   }, [key]);
 
   const talking = !!saying;
   useEffect(() => {
     void poll();
-    // A step shows soon after the agent takes it; one request at a time, so a
-    // slow connection is asked no more often than it answers.
+    // An older CodeNib does not hold its answer: a step shows soon after the
+    // agent takes it. One request at a time, so a slow connection is asked no
+    // more often than it answers.
     const timer = window.setInterval(() => void poll(), !running ? 10000 : talking ? 200 : 500);
     return () => window.clearInterval(timer);
   }, [poll, running, talking]);
@@ -273,13 +311,14 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   // The steps tell of a question sooner than the list of tasks does.
   const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
   const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
-  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "" };
+  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
  *  agent does or says is a step, read below, and would only repeat here. */
-function workingOn(task: Task): string {
+function workingOn(task: Task, doing: DoingNow | null): string {
   const agent = agentName(task.agent);
+  if (doing) return `${agent} ${doingShort(doing)}`;
   return !task.progress || new RegExp(`^${agent}(: | ran | is (editing|reading|searching) )`).test(task.progress) ? `${agent} is working` : task.progress;
 }
 
@@ -501,7 +540,7 @@ function hunksOf(path: string, diff: string): { header: string; lines: string[];
 function lasted(from: string, to: string): string {
   const s = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
   if (!(s >= 1)) return "";
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+  return secondsSay(s);
 }
 
 /** One command or edit on a line of its own; opened, it shows what the
@@ -615,16 +654,23 @@ function QuietSteps({
       <ToolStep key={e.seq} e={e} result={results.get(e.seq)} live={live} />
     );
   if (steps.length === 1) return one(steps[0]);
+  // A command that still runs is not one it "ran": it has a line of its own.
+  const under = live ? steps.filter((e) => e.kind === "run" && e.call && !results.has(e.seq)) : [];
+  const over = under.length ? steps.filter((e) => !under.includes(e)) : steps;
+  if (over.length < 2) return <>{steps.map(one)}</>;
   const current = steps[steps.length - 1];
   return (
+    <>
     <div className="tp-group" data-open={open ? "yes" : "no"}>
       <button type="button" className="tp-group-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="tp-group-what">{saidOf(steps, results)}</span>
-        {live && !open && <span className="tp-group-live mono">{current.command ? pastSetup(current.command) : (current.path ?? current.text)}</span>}
+        <span className="tp-group-what">{saidOf(over, results)}</span>
+        {live && !open && !under.length && <span className="tp-group-live mono">{current.command ? pastSetup(current.command) : (current.path ?? current.text)}</span>}
         <ChevronRight className="tp-group-chev" aria-hidden="true" />
       </button>
-      {open && <div className="tp-group-steps">{steps.map(one)}</div>}
+      {open && <div className="tp-group-steps">{over.map(one)}</div>}
     </div>
+    {under.map(one)}
+    </>
   );
 }
 
@@ -878,6 +924,7 @@ const readTo = new Map<string, { top: number; end: boolean; width: number; step:
 export function StepList({
   events: all,
   saying = "",
+  doing = null,
   missing,
   running,
   onPage,
@@ -896,11 +943,15 @@ export function StepList({
   agent,
   onAnswer,
   seekIn = taskId,
+  inside: opened,
+  onInside,
 }: {
   /** Its subagents' steps among them: each opens as a list of its own. */
   events: TaskEvent[];
   /** What the agent is in the middle of saying. */
   saying?: string;
+  /** What it does at this moment, where CodeNib tells. */
+  doing?: DoingNow | null;
   missing: boolean;
   running: boolean;
   onPage: (page: string) => void;
@@ -931,10 +982,18 @@ export function StepList({
   onAnswer?: Answer;
   /** The task whose steps these are, for a subagent's list. */
   seekIn?: string;
+  /** The subagent whose steps show instead, where the screen keeps that; else
+   *  the list does. */
+  inside?: string | null;
+  onInside?: (call: string | null) => void;
 }) {
   const events = useMemo(() => ownSteps(all), [all]);
-  const [inside, setInside] = useState<string | null>(null);
-  useEffect(() => setInside(null), [taskId, seekIn]);
+  const [entered, setEntered] = useState<string | null>(null);
+  useEffect(() => setEntered(null), [taskId, seekIn]);
+  const inside = onInside ? (opened ?? null) : entered;
+  const enter = useRef(onInside);
+  enter.current = onInside;
+  const setInside = useCallback((call: string | null) => (enter.current ?? setEntered)(call), []);
   const listRef = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
   const back = useRef(readTo.get(taskId));
@@ -1337,33 +1396,17 @@ export function StepList({
   const lastStep = events[events.length - 1];
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
-  const sub = inside ? events.find((e) => e.call === inside && isSubagent(e)) : undefined;
+  // One line at the end says what goes on, for as long as something does; a
+  // question, or a connection that dropped, has a line of its own there.
+  const now = running && !asks && lastStep?.kind !== "wait" ? doing : null;
+  // One that another subagent started is opened inside that one's steps.
+  const isOwn = (call: string | null) => (call ? events.find((e) => e.call === call && isSubagent(e)) : undefined);
+  const sub = isOwn(inside) ?? (inside ? isOwn(startedBy(all, { within: inside } as TaskEvent)) : undefined);
   // What was sent along with the request is not yet a step of the agent's.
   const started = !!saying || events.some((e) => e.kind !== "given");
   return (
     <Subagents.Provider value={handedOut}>
     <Folding.Provider value={folding}>
-    {sub && (
-      <SubagentWork
-        key={sub.call}
-        over={listRef}
-        e={sub}
-        all={all}
-        result={results.get(sub.seq)}
-        running={running && sub.seq > began}
-        waits={asks}
-        agent={agent}
-        onAnswer={onAnswer}
-        className={className}
-        findFile={findFile}
-        seekIn={seekIn}
-        onPage={onPage}
-        onBack={() => {
-          setInside(null);
-          window.setTimeout(() => listRef.current?.querySelector<HTMLElement>(`.tp-handed[data-seq="${sub.seq}"]`)?.focus({ preventScroll: true }));
-        }}
-      />
-    )}
     {taskId && !sub && <RunningHead list={listRef} tell={tellHead} turns={heads} onGo={jump} />}
     <ol
       className={cn("tp-events", className)}
@@ -1413,8 +1456,8 @@ export function StepList({
       {rest(0)}
       {rows}
       {saying && <StepSaying text={saying} findFile={findFile} onGrow={follow} />}
-      {!started && reading && <li className="tp-empty late-in">Reading its steps…</li>}
-      {!started && !reading && (
+      {!started && !now && reading && <li className="tp-empty late-in">Reading its steps…</li>}
+      {!started && !now && !reading && (
         <li className="tp-empty">
           {running ? (
             <>
@@ -1431,14 +1474,39 @@ export function StepList({
           )}
         </li>
       )}
-      {running && started && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
+      {now && <DoingLine now={now} />}
+      {running && started && !now && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
         <li className="tp-thinking">
           Working
-          <Quiet since={events[events.length - 1].at} />
+          {runSince(events, events[0]?.at) && <Quiet since={events[events.length - 1].at} />}
         </li>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
+    {/* After the steps it lies over: it is placed by where they are. */}
+    {sub && (
+      <SubagentWork
+        key={sub.call}
+        over={listRef}
+        e={sub}
+        all={all}
+        result={results.get(sub.seq)}
+        running={running && sub.seq > began}
+        waits={asks}
+        agent={agent}
+        onAnswer={onAnswer}
+        className={className}
+        findFile={findFile}
+        seekIn={seekIn}
+        inside={inside === sub.call ? null : inside}
+        onInside={(call) => setInside(call ?? sub.call!)}
+        onPage={onPage}
+        onBack={() => {
+          setInside(null);
+          window.setTimeout(() => listRef.current?.querySelector<HTMLElement>(`.tp-handed[data-seq="${sub.seq}"]`)?.focus({ preventScroll: true }));
+        }}
+      />
+    )}
     </Folding.Provider>
     </Subagents.Provider>
   );
@@ -1457,6 +1525,8 @@ function SubagentWork({
   className,
   findFile,
   seekIn,
+  inside,
+  onInside,
   onPage,
   onBack,
 }: {
@@ -1471,6 +1541,8 @@ function SubagentWork({
   className?: string;
   findFile?: FindFile;
   seekIn: string;
+  inside: string | null;
+  onInside: (call: string | null) => void;
   onPage: (page: string) => void;
   onBack: () => void;
 }) {
@@ -1489,6 +1561,7 @@ function SubagentWork({
       over={over}
       name={subagentName(e)}
       waits={waits && !here}
+      front={!inside}
       onBack={onBack}
       about={
         <>
@@ -1508,11 +1581,42 @@ function SubagentWork({
         lead={e.text ? <SubagentAsked text={e.text} /> : undefined}
         findFile={findFile}
         seekIn={seekIn}
+        inside={inside}
+        onInside={onInside}
         onPage={onPage}
         agent={agent}
         onAnswer={onAnswer}
       />
     </SubagentView>
+  );
+}
+
+/** What CodeNib does before the agent hears the request, as its service says. */
+const preparing = (task: Task) =>
+  /^(Copying|Resuming)/.test(task.progress) ? task.progress : /^Starting/.test(task.progress) ? "Making its worktree" : null;
+
+/** What the agent does now, for how long, and how much it has written: always
+ *  the last line while it works, as in a terminal session. */
+function DoingLine({ now }: { now: DoingNow }) {
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    setClock(Date.now());
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [now.since]);
+  const { does, on, mono } = doingLine(now);
+  const s = Math.max(0, Math.floor((clock - now.since) / 1000));
+  const count = [s >= 1 && secondsSay(s), tokensSay(now.tokens)].filter(Boolean).join(" · ");
+  return (
+    <li className="tp-thinking" data-doing={now.what}>
+      <span className="tp-does">{does}</span>
+      {on && (
+        <span className={cn("tp-does-on", mono && "mono")} title={on}>
+          {on}
+        </span>
+      )}
+      {count && <span className="tp-does-for">{count}</span>}
+    </li>
   );
 }
 
@@ -1748,10 +1852,13 @@ export function TaskLine({ repo, taskId }: { repo: string; taskId: string }) {
 export function TaskView({
   repo,
   taskId,
+  inside,
   switcher,
 }: {
   repo: string;
   taskId: string;
+  /** The subagent whose steps are open, or null, where the view says so. */
+  inside?: string | null;
   /** Another way to see this task, chosen at the end of its first line. */
   switcher?: React.ReactNode;
 }) {
@@ -1759,7 +1866,7 @@ export function TaskView({
   const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running, reading, saying } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, taskId);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
@@ -2397,7 +2504,7 @@ export function TaskView({
           {task.asking?.length && running
             ? `${agentName(task.agent)} asks for your OK`
             : running
-            ? workingOn(task)
+            ? workingOn(task, doing)
             : task.error === STOPPED
               ? "Stopped"
               : task.joining === "waiting"
@@ -2413,10 +2520,10 @@ export function TaskView({
                   : need === "needs"
                     ? "Waiting for your review"
                     : task.status.replace("_", " ")}
-          {task.status === "running" && (
+          {task.status === "running" && runSince(events, task.started) && (
             <>
               {" · "}
-              <Elapsed since={task.started} />
+              <Elapsed since={runSince(events, task.started)} />
             </>
           )}
           {parentTask && (
@@ -2493,10 +2600,13 @@ export function TaskView({
           <StepList
             className="tv-events ag-steps"
             taskId={taskId}
-            events={shownEvents} saying={saying}
+            inside={inside}
+            onInside={inside === undefined ? undefined : (call) => go({ kind: "task", repo, task: taskId, ...(call ? { inside: call } : {}) })}
+            events={shownEvents} saying={saying} doing={doing}
             missing={missing}
             running={running}
-            waiting={`${agentName(task.agent)} is reading the request`}
+            waiting={preparing(task) ?? `${agentName(task.agent)} is reading the request`}
+            since={task.started}
             reading={reading}
             findFile={findFile}
             agent={task.agent}

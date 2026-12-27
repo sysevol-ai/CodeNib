@@ -166,6 +166,55 @@ def _inside_git_work_tree(root: Path) -> bool:
     return False
 
 
+def git_own_paths(root: str | os.PathLike[str]) -> frozenset[str] | None:
+    """Return the files under *root* that belong to its repository, relative
+    to it: those Git tracks and new ones it does not ignore.
+
+    What an ignored folder holds is left out, and so is another repository or
+    worktree kept inside this one. ``None`` when Git cannot tell: *root* is in
+    no work tree, or an enclosing repository ignores it.
+    """
+
+    root = Path(root)
+    if not _inside_git_work_tree(root):
+        return None
+    command = [
+        "git",
+        "-c",
+        "core.fsmonitor=false",
+        "-C",
+        os.fspath(root),
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=_git_environment(),
+            timeout=_GIT_IGNORED_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    # A repository inside this one is listed as its folder: "name/".
+    return (
+        frozenset(
+            os.fsdecode(record)
+            for record in completed.stdout.split(b"\0")
+            if record and not record.endswith(b"/")
+        )
+        or None
+    )
+
+
 def git_ignored_paths(root: str | os.PathLike[str]) -> tuple[str, ...]:
     """Return the untracked paths Git ignores under *root*, relative to it.
 

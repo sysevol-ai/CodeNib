@@ -252,7 +252,7 @@ function useGone(repo: string, task: string, listed: boolean, missing: boolean) 
   }, [missing, repo, task, refreshNotes, leaveThread]);
 }
 
-function TaskScreen({ repo, task }: { repo: string; task: string }) {
+function TaskScreen({ repo, task, inside }: { repo: string; task: string; inside?: string }) {
   const { repos, data, open, go } = useStore();
   const entry = repos.find((r) => r.path === repo);
   const notes = data[repo]?.notes;
@@ -287,7 +287,7 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
         </TaskTools.Provider>
       ) : (
         <TaskTools.Provider value={tools}>
-          <TaskView key={task} repo={repo} taskId={task} />
+          <TaskView key={task} repo={repo} taskId={task} inside={inside ?? null} />
         </TaskTools.Provider>
       )}
     </>
@@ -396,7 +396,7 @@ function Shell() {
         e.preventDefault();
         const rows = [...document.querySelectorAll<HTMLElement>(".sb-task[data-task]")];
         if (!rows.length) return;
-        const at = rows.findIndex((r) => r.dataset.current === "yes");
+        const at = rows.findIndex((r) => r.dataset.current === "yes" || r.dataset.inside === "yes");
         const step = key === "arrowdown" || e.code === "BracketRight" ? 1 : -1;
         const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length];
         go({ kind: "task", repo: next.dataset.repo ?? "", task: next.dataset.task ?? "" });
@@ -609,7 +609,7 @@ function Shell() {
               </>
             )}
             {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
-            {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
+            {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} inside={view.inside} />}
             {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (

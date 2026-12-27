@@ -227,6 +227,13 @@ impl Exec {
                 "ControlMaster=no",
                 "-o",
                 "ControlPath=none",
+                // What goes through is JSON and source: a tenth of its size.
+                "-o",
+                "Compression=yes",
+                // A person waits for each answer. Without a terminal SSH would
+                // mark it as bulk, which Wi-Fi sends after everything else.
+                "-o",
+                "IPQoS=af21",
                 "-L",
                 &format!("127.0.0.1:{local}:127.0.0.1:{remote}"),
                 "--",
@@ -1812,6 +1819,8 @@ mod tests {
         assert!(args.contains(&"ControlMaster=no".to_owned()));
         assert!(!args.iter().any(|a| a == "ControlMaster=auto"));
         assert!(args.contains(&"127.0.0.1:5000:127.0.0.1:6000".to_owned()));
+        assert!(args.contains(&"Compression=yes".to_owned()));
+        assert!(args.contains(&"IPQoS=af21".to_owned()));
         assert_eq!(args.last().map(String::as_str), Some("box"));
     }
 

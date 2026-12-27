@@ -261,3 +261,19 @@ def test_a_proposal_can_be_dropped_from_a_terminal(
     assert (repo / "CLAUDE.md").read_text() == RULES
     with pytest.raises(SystemExit, match="no proposal"):
         _docs(repo, "show", "0" * 20)
+
+
+def test_a_reader_started_on_its_own_fixes_no_document(
+    repo: Path, agent: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core.ProposalStore(repo).ledger()
+    monkeypatch.setattr(
+        core,
+        "broken_docs",
+        lambda where: [{"path": "CLAUDE.md", "hash": "h", "broken": []}],
+    )
+    monkeypatch.setenv(doc_watch.READER_ENV, "1")
+    assert doc_watch.read_one(repo, "claude-code") is None and agent == []
+    monkeypatch.delenv(doc_watch.READER_ENV)
+    made = doc_watch.read_one(repo, "claude-code")  # the person asked for it
+    assert made["thread"]["key"] == "docs:CLAUDE.md"

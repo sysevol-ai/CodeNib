@@ -45,6 +45,7 @@ from typing import (
     Optional,
     Protocol,
     Sequence,
+    Tuple,
 )
 from urllib.parse import unquote
 
@@ -581,6 +582,8 @@ class DocGrounder:
         self._generated_docs = (generated_docs or "").strip("/") or None
         self._repo_dir = (repo_dir or "").replace("\\", "/").rstrip("/")
         self._texts: "OrderedDict[str, Optional[str]]" = OrderedDict()
+        #: Where a file's text defines a name, with the text it was found in.
+        self._defined: "OrderedDict[Tuple[str, str], Tuple[str, Any]]" = OrderedDict()
         self._results: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
         self._lock = threading.Lock()
 
@@ -697,8 +700,22 @@ class DocGrounder:
         if found:
             return min(found, key=lambda item: item.get("line") or 0)
         text = self._text(file)
-        if text is None:
+        if text is None or member not in text:
             return None
+        # A project's documents name the same few commands over and over.
+        with self._lock:
+            kept = self._defined.get((file, member))
+        if kept is not None and kept[0] is text:
+            return kept[1] and dict(kept[1])
+        found_here = self._defined_in_text(file, member, text)
+        with self._lock:
+            self._defined[(file, member)] = (text, found_here)
+            while len(self._defined) > _TEXT_CACHE:
+                self._defined.popitem(last=False)
+        return found_here and dict(found_here)
+
+    @staticmethod
+    def _defined_in_text(file: str, member: str, text: str) -> Optional[Dict[str, Any]]:
         pattern = re.compile(
             r"^[ \t]*(?:async\s+def|def|class|fn|func|function|const|let|var|"
             r"type|struct|enum|trait|interface|pub\s+fn)\s+"

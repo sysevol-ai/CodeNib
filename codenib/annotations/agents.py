@@ -57,12 +57,13 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 from ..control import home
 from ..paths import repo_state_dir
 from . import pictures
 from .codex_live import PIECES, CodexTalk, exec_record
+from .doing import ClaudeDoing, CodexDoing
 from .events import ClaudeStream, CodexStream, OnEvent, is_api_error, parse_lines
 from .live_input import Talk, end_talk, start_talk
 from .person_env import bundled_bin, person_env
@@ -216,6 +217,9 @@ def work_hooks_settings() -> Optional[str]:
 _LIVE_RUNS: Dict[str, Tuple["subprocess.Popen[str]", threading.Event]] = {}
 # Runs waiting for the connection to come back, by working directory.
 _WAITING: Dict[str, threading.Event] = {}
+# Working directories whose next agent is not to start: the person stopped the
+# run while it was still being prepared.
+_NOT_TO_START: Set[str] = set()
 _LIVE_LOCK = threading.Lock()
 
 
@@ -235,6 +239,24 @@ def stop_agent(cwd: Path | str) -> bool:
     stopped.set()
     _end(process)
     return True
+
+
+def stop_before_start(cwd: Path | str) -> bool:
+    """Have the agent about to run in ``cwd`` end as stopped, without starting;
+    False when one is there already, for ``stop_agent`` to stop. The caller
+    takes this back with ``may_start`` once its run is over."""
+
+    key = str(Path(cwd).resolve())
+    with _LIVE_LOCK:
+        if key in _LIVE_RUNS or key in _WAITING:
+            return False
+        _NOT_TO_START.add(key)
+        return True
+
+
+def may_start(cwd: Path | str) -> None:
+    with _LIVE_LOCK:
+        _NOT_TO_START.discard(str(Path(cwd).resolve()))
 
 
 #: Seconds to wait before each time a run that lost its connection goes on.
@@ -544,28 +566,31 @@ def _stream(
 
     Returns the exit status, stdout, stderr and ``""``, ``"missing"`` (not
     installed), ``"timeout"`` (ended after ``timeout`` seconds) or
-    ``"stopped"`` (ended by ``stop_agent``).
+    ``"stopped"`` (ended by ``stop_agent``, or not to start).
     """
 
-    try:
-        process = subprocess.Popen(
-            list(argv),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(cwd),
-            env=env,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    except FileNotFoundError:
-        return None, "", "", "missing"
     timed_out = threading.Event()
     stopped = threading.Event()
     key = str(Path(cwd).resolve())
-    with _LIVE_LOCK:
-        _LIVE_RUNS[key] = (process, stopped)
+    try:
+        # Together, so that a stop either finds the process or keeps it away.
+        with _LIVE_LOCK:
+            if key in _NOT_TO_START:
+                return None, "", "", "stopped"
+            process = subprocess.Popen(
+                list(argv),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(cwd),
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            _LIVE_RUNS[key] = (process, stopped)
+    except FileNotFoundError:
+        return None, "", "", "missing"
 
     def kill() -> None:
         timed_out.set()
@@ -876,6 +901,7 @@ class _ProcessAgent:
         stream = ClaudeStream(outputs=session is not None)
         if resumes:
             _recall_plan(stream, log_dir, session_id, attempt)
+        now = ClaudeDoing()
         before = session_cost(log_dir, session_id) if session_id else 0.0
         seen = [False]
         timeout = self.change_timeout if edit else self.timeout
@@ -894,6 +920,7 @@ class _ProcessAgent:
                     ends = record.get("type") == "result"
                     answer = answer_of(_from_result(record)) if ends else ""
                     events += talk.follow(record, answer)
+                events += now(record)
                 for event in events:
                     if event["kind"] == "ask":
                         # Which subagent asks: only the step it asks for tells.
@@ -1258,11 +1285,11 @@ class Codex:
             )
             if live is not None:
                 return live
-        stream = CodexStream(outputs=session is not None)
+        stream, now = CodexStream(outputs=session is not None), CodexDoing()
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
-                for event in stream(record):
+                for event in [*stream(record), *now(record)]:
                     if on_event is not None:
                         on_event(event)
 
@@ -1390,7 +1417,7 @@ class Codex:
             **({"effort": self.effort} if self.effort else {}),
         }
         talk = CodexTalk(thread, turn, session)
-        stream = CodexStream(outputs=True)
+        stream, now = CodexStream(outputs=True), CodexDoing()
 
         def on_line(line: str) -> None:
             for record in parse_lines([line]):
@@ -1404,6 +1431,8 @@ class Codex:
                         steps = stream(exec_record(kind, item))
                         mark = {"within": within} if within else {}
                         events += [{**step, **mark} for step in steps]
+                if talk.within(record.get("params") or {}) == "":
+                    events += now(record)
                 for event in events:
                     if on_event is not None:
                         on_event(event)

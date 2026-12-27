@@ -3099,11 +3099,12 @@ async def wiki_page_boundary(repo_id: str, page_id: str) -> dict:
         )
 
 
-def _files_with_pages(repo_id: str, bundle) -> dict:
+def _files_with_pages(repo_id: str, bundle, cited_by: bool = True) -> dict:
     """The repository's files, each with the Wiki pages that cite it.
 
     The other half of the Wiki's mapping to code: a page cites lines of a
     file, and a file lists the pages (and line ranges) that talk about it.
+    Without ``cited_by`` no page is read, and the names come at once.
     """
 
     repo_dir = str(bundle.entry.repo_dir)
@@ -3119,7 +3120,7 @@ def _files_with_pages(repo_id: str, bundle) -> dict:
     visible = sorted(p for p in paths if repository_path_is_visible(p))[:20000]
     cited: dict[str, list] = {}
     try:
-        pages = _annotation_pages(repo_id)
+        pages = _annotation_pages(repo_id) if cited_by else []
     except Exception:  # noqa: BLE001 - files still list without pages
         pages = []
     for page in pages:
@@ -3144,10 +3145,14 @@ def _files_with_pages(repo_id: str, bundle) -> dict:
 async def list_repository_files(
     repo_id: str,
     at: str = "",
+    cited_by: bool = True,
     request: Request = None,  # type: ignore[assignment]
 ) -> dict:
     """The repository's files; with ``at``, those of another worktree or of a
-    branch (see ``annotations.places``), which no Wiki page cites."""
+    branch (see ``annotations.places``), which no Wiki page cites.
+
+    ``cited_by=false`` leaves the citing pages out: finding them reads every
+    page, which a reader of the names alone need not wait for."""
 
     if at:
         from ..annotations.places import PlaceError, files
@@ -3161,7 +3166,7 @@ async def list_repository_files(
         visible = [p for p in paths if repository_path_is_visible(p)][:20000]
         return {"files": [{"path": p, "cited_by": []} for p in visible]}
     with _pinned_bundle(repo_id) as bundle:
-        return await _run_pinned_thread(_files_with_pages, repo_id, bundle)
+        return await _run_pinned_thread(_files_with_pages, repo_id, bundle, cited_by)
 
 
 @app.get("/api/repos/{repo_id}/branches")
@@ -3839,9 +3844,13 @@ def main(argv: list[str] | None = None) -> None:
     """Run the ``codenib-web`` console entry point."""
     import uvicorn
 
+    from .standby import serve
+
     args = _parse_args(argv)
-    application = "codenib.web.app:app" if args.reload else app
-    uvicorn.run(application, host=args.host, port=args.port, reload=args.reload)
+    if args.reload:
+        uvicorn.run("codenib.web.app:app", host=args.host, port=args.port, reload=True)
+    else:
+        serve(app, args.host, args.port)
 
 
 if __name__ == "__main__":

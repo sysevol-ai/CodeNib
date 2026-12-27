@@ -333,21 +333,21 @@ def test_symbol_batch_checks_inventory_once_per_side_before_publication(
         builder = WikiBuilder(bundle)
         checks, reads = [], []
         verify = binding._verify_inventory
-        read_range = binding.read_line_range
+        read = binding.read_prefix
 
         def checked_inventory(_self, *args, **kwargs):
             checks.append(None)
             return verify(*args, **kwargs)
 
         def checked_read(_self, *args, **kwargs):
-            result = read_range(*args, **kwargs)
+            result = read(*args, **kwargs)
             reads.append(None)
-            if change_inventory and len(reads) == 20:
+            if change_inventory:
                 (tmp_path / "new.py").write_text("CHANGED = True\n")
             return result
 
         monkeypatch.setattr(type(binding), "_verify_inventory", checked_inventory)
-        monkeypatch.setattr(type(binding), "read_line_range", checked_read)
+        monkeypatch.setattr(type(binding), "read_prefix", checked_read)
         if change_inventory:
             with pytest.raises(RepositoryChangedError):
                 builder._symbols()
@@ -358,7 +358,8 @@ def test_symbol_batch_checks_inventory_once_per_side_before_publication(
             assert len(symbols) == 20
             assert symbols[-1].content == "def f19(): return 19"
             assert builder._symbols() is symbols
-        assert len(reads) == 20
+        # One read of the file, however many symbols it defines.
+        assert len(reads) == 1
         assert len(checks) == 2
 
 

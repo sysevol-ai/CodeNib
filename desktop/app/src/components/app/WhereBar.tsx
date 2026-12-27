@@ -16,10 +16,10 @@ import { agentProblem } from "./WikiView";
 
 /** With *box*, a choice leaves the words being written in focus, so Enter
  *  still sends them. */
-export function Pick({ icon, label, title, children, box }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode; box?: RefObject<HTMLElement | null> }) {
+export function Pick({ icon, label, title, children, box, disabled }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode; box?: RefObject<HTMLElement | null>; disabled?: boolean }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild disabled={disabled}>
         <button type="button" className="wb-pick" title={title}>
           {icon}
           <span className="wb-label">{label}</span>
@@ -74,8 +74,8 @@ export function AgentPick() {
 
 /** Where a task will run, said before it starts and changed in place: the
  *  machine and repository, the branch it starts from, and the Python if the person
- *  chose one. */
-export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string) => void }) {
+ *  chose one. Once *sent*, it stays where it was sent. */
+export function WhereBar({ repo, onRepo, sent }: { repo: string; onRepo: (path: string) => void; sent?: boolean }) {
   const { repos, projects, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" ? repoPath(data[repo], "/environment") : null;
@@ -108,6 +108,7 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
               {branch && <span className="wb-branch"> / {branch}</span>}
             </>
           }
+          disabled={sent}
           title={`Runs on ${here.alias ?? "this Mac"}: a change gets a new worktree that starts from ${branch || "here"}, with your uncommitted edits. Your own files stay as they are.`}
         >
           {hosts.map((host, i) => (

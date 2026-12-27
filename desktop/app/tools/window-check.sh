@@ -271,12 +271,13 @@ print(json.dumps([
     {"name": "1b-undo", "run": "Object.keys(localStorage).filter((k) => k.startsWith('codenib.draft')).forEach((k) => localStorage.removeItem(k))",
      "settle": 200},
     {"name": "1c-blame", "wait": ".cm-blame", "timeout": 20000, "settle": 300,
-     "expect": "document.querySelectorAll('.cm-gutter:not(.cm-agents)').length === 2"},
+     # Nothing beside the numbers but the fold arrows, whoever wrote the file.
+     "expect": "document.querySelectorAll('.cm-gutter').length === 2"},
     # Who wrote each line, in a column when asked for; and how code is shown.
     {"name": "1c1-column", "press": "Meta+Shift+B", "wait": ".cm-who-row > span", "settle": 300,
      "expect": "!document.querySelector('.cm-blame') && document.querySelector('.cm-who').getBoundingClientRect().left <= document.querySelector('.cm-lineNumbers').getBoundingClientRect().left"},
     {"name": "1c2-menu", "click": "[aria-label='More for this file']", "wait": "[role=menuitem] >> text=Hide blame column", "settle": 200,
-     "expect": "document.querySelectorAll('[role=menuitem]').length === 6 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
+     "expect": "document.querySelectorAll('[role=menuitem]').length === 5 && !!document.querySelector('.file-tabs .file-tools') && !document.querySelector('.toolbar [aria-label=\"Who wrote each line\"]')"},
     {"name": "1c3-off", "click": "[role=menuitem] >> text=Hide blame column", "settle": 300, "expect": "!document.querySelector('.cm-who')"},
     {"name": "1c4-plain", "press": "Meta+;", "settle": 200, "expect": "!document.querySelector('.cm-lineNumbers')"},
     {"name": "1c5-numbers", "press": "Meta+;", "settle": 200, "expect": "!!document.querySelector('.cm-lineNumbers')"},
@@ -428,18 +429,39 @@ print(json.dumps([
      "expect": "!!document.querySelector('[aria-label=\"Model: Haiku\"]') && !document.querySelector('[aria-label^=\"Effort\"]')"},
     {"name": "14a5-default", "type": "/model default", "press": "Enter", "settle": 200,
      "expect": "!!document.querySelector('[aria-label=\"Model: Default\"]') && !!document.querySelector('[aria-label=\"Effort: Effort\"]')"},
+    # A long unsent thread stays on one line in the sidebar.
+    {"name": "14a6-long", "type": "请先看看这个商店的结账流程，再说说折扣和小票应该怎么拆开，先不要改代码，只给出一个计划", "settle": 300,
+     "expect": "((r, n) => r.height <= 30 && n.clientHeight <= 24)(document.querySelector('.sb-unsent .sb-task').getBoundingClientRect(), document.querySelector('.sb-unsent .sb-task-name'))"},
+    {"name": "14a7-clear", "press": "ControlOrMeta+a", "settle": 50},
+    {"name": "14a8-cleared", "press": "Backspace", "settle": 100, "expect": "!document.querySelector('.start textarea').value"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100,
      "run": place("typed", ".start textarea")},
-    {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
+    # A project slow to answer: what was sent says so at once, also after a
+    # look elsewhere, and a second Enter does not send it twice.
+    {"name": "14a9-sent", "run": "window.__MOCK_HOLD__ = 'POST .*/tasks$'", "press": "Enter", "wait": ".nt-sent >> text=Starting the thread", "settle": 400,
+     "expect": "window.__HELD__.length === 1 && !!document.querySelector('.sb-unsent .status-mark.is-working')"
+               # It stays with the project it was sent to.
+               " && document.querySelector('.where-bar .wb-pick').disabled"},
+    {"name": "14a9a-away", "press": "Meta+i", "settle": 500, "expect": "!document.querySelector('.start textarea')"},
+    {"name": "14a9b-back", "click": ".sb-unsent .sb-task", "wait": ".nt-sent", "settle": 200},
+    {"name": "14a9c-again", "click": ".start textarea", "press": "Enter", "settle": 400, "expect": "window.__HELD__.length === 1 && !!document.querySelector('.nt-sent')"},
+    {"name": "14b-task", "run": "window.__MOCK_HOLD__ = ''", "wait": ".task-view .tp-say", "settle": 400,
      "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
                " && !!document.querySelector('.sb-task[data-current=yes]')"
                # Sent, the words stay where they were typed.
                f" && {still('typed', '.tp-say-text')}"},
-    # Words sent while the agent works wait, and go by themselves.
-    {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
+    # Words sent while the agent works wait, and go by themselves. Its steps
+    # are held back meanwhile: it can hear them within a moment.
+    {"name": "14c-more", "run": "window.__MOCK_HOLD__ = '^GET .*/events'", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 1200},
     {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100,
      "expect": "/checkout work out/.test(localStorage.getItem('codenib.unheard'))"},
-    {"name": "14e-went", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
+    # Its steps were asked for as the person left: once that is answered, no
+    # more are asked for until they are back.
+    {"name": "14d1-left", "press": "Meta+i", "settle": 300, "expect": "!document.querySelector('.task-view')"},
+    {"name": "14d2-quiet", "run": "window.__HELD__ = []; window.__MOCK_HOLD__ = ''; setTimeout(() => { window.__MOCK_HOLD__ = '^GET .*/events'; }, 300)", "settle": 3000,
+     "expect": "window.__HELD__.length === 0"},
+    {"name": "14d3-back", "click": ".app-sidebar li:not(.sb-unsent) > .sb-task", "wait": ".task-view .tp-say", "settle": 300, "expect": "window.__HELD__.length === 1"},
+    {"name": "14e-went", "run": "window.__MOCK_HOLD__ = ''", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
      "expect": "!document.querySelector('.ag-waiting')"},
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
     # An edit shows its lines in the conversation, a command what it printed.
@@ -673,15 +695,15 @@ print(json.dumps([
     {"name": "14t5-sent", "press": "Enter", "wait": "text=Read at the next step: Mention the tests too", "timeout": 20000, "settle": 100},
     {"name": "14t6-in", "wait": '.tp-say[data-kind="you"]:has-text("Mention the tests too")', "timeout": 60000, "settle": 100,
      "expect": "!document.querySelector('.ag-waiting') && !!document.querySelector('.tv-box .ag-send[aria-label=Stop]')"},
-    # A wait without a step says how long it has been, a minute on.
-    {"name": "14t6b-quiet", "timeout": 20000, "settle": 100,
-     "wait": "css=.tp-thinking", "expect": "(() => { const real = Date.now; Date.now = () => real() + 60000;"
-             " return new Promise((ok) => setTimeout(() => { Date.now = real;"
-             " ok(/no new step for 1:\\d\\d/.test(document.querySelector('.tp-thinking')?.textContent ?? '')); }, 1300)); })()"},
+    # What it does meanwhile is said, and for how long.
+    {"name": "14t6b-thinks", "timeout": 20000, "settle": 100, "wait": "css=.tp-thinking[data-doing=thinking]",
+     "expect": "(async () => { for (let n = 0; n < 150; n++) {"
+               " if (/^(Waiting for the model|Thinking|Writing).*\\ds/.test(document.querySelector('.tp-thinking')?.textContent ?? '')) return true;"
+               " await new Promise((ok) => setTimeout(ok, 100)); } return false; })()"},
     # Its words show as they are written, before the answer is whole.
     {"name": "14t6a-saying", "wait": ".tp-say.is-saying", "timeout": 60000, "settle": 700,
      "expect": "((t) => t.length > 10 && !t.includes('Also heard'))(document.querySelector('.is-saying').textContent)"
-               " && !document.querySelector('.tp-thinking')"},
+               " && /^Writing/.test(document.querySelector('.tp-thinking').textContent)"},
     {"name": "14t7-answered", "wait": "text=Also heard: Mention the tests too", "timeout": 60000, "settle": 1500,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you]').length === 4"},
     # Heard once: it is not sent again when the agent is done.
@@ -856,12 +878,17 @@ print(json.dumps([
     # Work handed to subagents: a line each, which opens all that one did.
     {"name": "14w1-subagents", "click": ".tv-box textarea", "type": "Have subagents look at where prices round", "settle": 100},
     {"name": "14w2-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},
+    # The sidebar lists them under their thread, at work as it is.
+    {"name": "14w2a-listed", "wait": ".app-sidebar [data-subagent] >> nth=1", "timeout": 20000, "settle": 100,
+     "expect": "[...document.querySelectorAll('.app-sidebar [data-subagent]')].some((x) => /Find where prices round/.test(x.textContent) && x.querySelector('.is-working'))"
+               " && /subagent/.test(document.querySelector('.tp-thinking[data-doing=subagent]')?.textContent ?? '')"},
     {"name": "14w3-inside", "click": ".tp-handed >> text=Find where prices round", "wait": ".sub-view .tp-handed", "timeout": 60000, "settle": 300,
      "expect": "/Working/.test(document.querySelector('.sub-about').textContent) && /Say which of them round/.test(document.querySelector('.sub-asked').textContent)"
                " && /I'll start with the prices/.test(document.querySelector('.sub-view').textContent)"
                " && !/notes agree/.test(document.querySelector('.sub-view').textContent)"
                " && (() => { const v = document.querySelector('.sub-view').getBoundingClientRect(), l = document.querySelector('.tv-log > .tp-events').getBoundingClientRect(); return Math.abs(v.top - l.top) < 1 && v.right <= document.querySelector('.tv-side').getBoundingClientRect().left + 1 && Math.abs(v.height - l.height) < 1; })()"},
-    {"name": "14w4-deeper", "click": ".sub-view .tp-handed", "wait": ".sub-view .sub-view >> text=ls test", "timeout": 60000, "settle": 300},
+    {"name": "14w4-deeper", "click": ".sub-view .tp-handed", "wait": ".sub-view .sub-view >> text=ls test", "timeout": 60000, "settle": 300,
+     "expect": "((x) => x.length === 1 && x[0].dataset.depth === '2' && /Read the tests/.test(x[0].textContent))([...document.querySelectorAll('.sb-task[data-current=yes]')])"},
     {"name": "14w5-up", "press": "Escape", "settle": 300,
      "expect": "document.querySelectorAll('.sub-view').length === 1"},
     {"name": "14w6-answered", "wait": ".sub-view >> text=Nothing rounds", "timeout": 60000, "settle": 1200,
@@ -870,6 +897,13 @@ print(json.dumps([
      "expect": "!document.querySelector('.sub-view') && document.activeElement.matches('.tp-handed')"},
     {"name": "14w8-rests", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
      "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-events')].pop().querySelectorAll('.tp-handed').length === 2 && !/Stopped/.test([...document.querySelectorAll('.tp-say')].pop().textContent)"},
+    # From the sidebar too, straight to one that another one started.
+    {"name": "14w8a-from-side", "click": ".app-sidebar [data-subagent][data-depth='2']", "wait": ".sub-view .sub-view", "settle": 300,
+     "expect": "((l) => [...document.querySelectorAll('.sub-view')].every((v) => Math.abs(v.getBoundingClientRect().width - l.getBoundingClientRect().width) < 1))(document.querySelector('.tv-log > .tp-events'))"
+               " && [...document.querySelectorAll('.app-sidebar [data-subagent]')].every((x) => x.querySelector('.is-done'))"},
+    {"name": "14w8b-up", "press": "Escape", "settle": 300, "expect": "document.querySelectorAll('.sub-view').length === 1"},
+    {"name": "14w8c-out", "press": "Escape", "settle": 300,
+     "expect": "!document.querySelector('.sub-view') && document.querySelectorAll('.sb-task[data-current=yes]').length === 1 && !document.querySelector('[data-subagent][data-current=yes]')"},
     # One cut off with its run stays so: the next turn does not bring it back.
     {"name": "14w9-again", "click": ".tv-box textarea", "type": "Have subagents slowly look once more", "settle": 100},
     {"name": "14w9a-at-work", "press": "Enter", "wait": ".tp-handed[data-live=yes] >> nth=1", "timeout": 60000, "settle": 300},
@@ -924,10 +958,10 @@ print(json.dumps([
     {"name": "14we0-beside", "run": "localStorage.setItem('codenib.agent-talks', JSON.stringify({" + json.dumps(repo).replace('"', "'") + ": '01AAAAAAAAAAAAAAAAAAAAAAAA'})); localStorage.setItem('codenib.last-view', JSON.stringify({kind: 'files', repo: " + json.dumps(repo).replace('"', "'") + ", page: '', file: 'shop/pricing.py'})); localStorage.setItem('codenib.agent-open', 'true'); location.reload()", "wait": ".file-tab", "timeout": 30000, "settle": 1500},
     {"name": "14we0a-close", "run": "(async () => { for (let b; (b = document.querySelector('.file-tab button[aria-label^=\"Close\"]')); ) { b.click(); await new Promise((r) => setTimeout(r, 300)); } })()", "wait": ".start textarea", "settle": 2500,
      "expect": "!/thread was deleted/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.agent-talks') || '')"},
-    # An answer from before a thread was started comes after the new list: the
-    # thread stays.
-    {"name": "14we1-late", "run": "(async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; await new Promise((ok) => setTimeout(ok, 3500)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
-     "settle": 22000, "expect": "document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && (([sub]) => sub.querySelector('.status-mark, svg').getBoundingClientRect().left > document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task:not([data-depth])').querySelector('.status-mark, svg').getBoundingClientRect().left + 8)(document.querySelectorAll('.app-sidebar .sb-task[data-depth]'))"},
+    # An answer from before a change comes after the list read since: the
+    # threads stay.
+    {"name": "14we1-late", "run": "window.__CHANGE__ = async () => { const row = (t) => [...document.querySelectorAll('.rt-row')].find((x) => x.textContent.trim().startsWith(t)); if (!row('pricing.py')) { row('shop').click(); await new Promise((ok) => setTimeout(ok, 400)); } row('pricing.py').click(); }; (async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (held && at(a)) window.__TOLD__++; if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; window.__TOLD__ = 0; window.__CHANGE__(); await new Promise((ok) => setTimeout(ok, 9000)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
+     "settle": 30000, "expect": "window.__TOLD__ > 0 && document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && (([sub]) => sub.querySelector('.status-mark, svg').getBoundingClientRect().left > document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task:not([data-depth])').querySelector('.status-mark, svg').getBoundingClientRect().left + 8)(document.querySelectorAll('.app-sidebar .sb-task[data-depth]'))"},
     {"name": "14we2-again", "run": "window.__late(); document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task').click()", "wait": ".tp-events .tp-fork", "settle": 500},
     # A subthread hangs from its thread by a line; folding that one keeps a
     # subthread which still waits for the person.
@@ -947,6 +981,14 @@ print(json.dumps([
      "expect": "((u) => u.host === 'github.com' && u.searchParams.get('template') === 'bug_report.yml' && /no rows/.test(u.searchParams.get('error')) && /0.1.0, macOS 15.1/.test(u.searchParams.get('environment')))(new URL(window.__OPENED__))"},
     {"name": "14wd2-again", "run": "Array.prototype.flatMap = window.__flat; [...document.querySelectorAll('.report-page button')].find((b) => /Try again/.test(b.textContent)).click()", "settle": 400,
      "expect": "!document.querySelector('.report-page') && /Needs you/.test(document.querySelector('.window-main').textContent)"},
+    # Documents that point at code that is gone are one closed line in the
+    # Inbox, not a list, and none is fixed before the person says so.
+    {"name": "14wd2a-docs", "run": "window.__api = window.__TAURI__.core.invoke; window.__ASKED__ = []; const fix = (n, dir) => ({ id: 'f' + n, agent: 'claude-code', status: 'needs_review', created: n, edits: [{ path: dir + '/README.md' }], dropped: [], thread: { key: 'docs:' + n, source: 'docs', id: dir, title: dir + '/README.md', started: '', updated: new Date().toISOString(), requests: 0 } }); window.__TAURI__.core.invoke = async (cmd, args, o) => { const got = await window.__api(cmd, args, o); if (/doc-updates$/.test((args || {}).path || '')) { window.__ASKED__.push(args.method); if (args.method === 'GET') { got.proposals = [fix(1, 'experiments/results/a-very-long-experiment-name'), fix(2, 'notes')]; got.broken = [{ path: 'docs/moved.md', title: 'Moved', references: 2 }]; } } return got; }",
+     "wait": ".inbox-broken", "timeout": 20000, "settle": 200,
+     "expect": "!document.querySelector('.inbox-broken').open && /3 documents point at code/.test(document.querySelector('.inbox-broken summary').textContent) && !window.__ASKED__.includes('POST')"},
+    {"name": "14wd2b-docs-open", "click": ".inbox-broken summary", "settle": 300,
+     "expect": "((rows) => rows.length === 3 && rows.every((r) => r.textContent.split('README.md').length <= 2) && /Fix$/.test(rows[2].textContent.trim()))([...document.querySelectorAll('.inbox-broken .task-row')])"},
+    {"name": "14wd2c-docs-end", "run": "window.__TAURI__.core.invoke = window.__api; document.querySelector('.inbox-broken').open = false", "settle": 100},
     {"name": "14wd3-report", "run": "window.__MENU__('report-problem')", "wait": ".report-dialog", "settle": 300, "expect": "/macOS 15.1/.test(document.querySelector('.report-dialog .report-text').textContent)"},
     {"name": "14wd4-back", "press": "Escape", "settle": 200, "run": "window.__MENU__('go-back')", "expect": "!document.querySelector('.report-dialog')"},
     # Several agents on one goal: the split is shown with its reasons, starts
@@ -962,7 +1004,11 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.cw-part[data-state=waiting]').length === 1 && document.querySelectorAll('.cw-now').length === 2"},
     {"name": "14x5-steer", "click": ".cw-part[data-state=running] >> text=Print a receipt", "wait": ".cw-box textarea", "settle": 200},
     {"name": "14x6-in", "wait": ".cw-part[data-state=in]", "timeout": 60000, "settle": 200},
-    {"name": "14x7-next", "wait": ".cw-part[data-state=running][title^='Show the saving']", "timeout": 60000, "settle": 6000},
+    {"name": "14x7-next", "wait": ".cw-part[data-state=running][title^='Show the saving']", "timeout": 60000, "settle": 200},
+    # What the window reads on a timer is not asked again before it is answered.
+    {"name": "14x7a-slow", "run": "window.__HELD__ = []; window.__MOCK_HOLD__ = '^GET .*/(annotations|revisions|doc-updates)$'", "settle": 6000,
+     "expect": "window.__HELD__.length > 0 && new Set(window.__HELD__).size === window.__HELD__.length"},
+    {"name": "14x7b-answered", "run": "window.__MOCK_HOLD__ = ''", "settle": 200},
     {"name": "14x8-whole", "wait": '.cw-main[data-state=in]', "timeout": 90000, "settle": 800,
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": ".cw-tabs >> text=Change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,

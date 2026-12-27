@@ -37,8 +37,9 @@ export type View =
   | { kind: "start"; repo: string }
   | { kind: "page"; repo: string; page: string; checkout?: string }
   | { kind: "review"; repo: string; task: string }
-  /** A task as its own screen: its steps, what it changed, how to end it. */
-  | { kind: "task"; repo: string; task: string }
+  /** A task as its own screen: its steps, what it changed, how to end it; or
+   *  the steps of one of its subagents, by the call that started it. */
+  | { kind: "task"; repo: string; task: string; inside?: string }
   | { kind: "revision"; repo: string; id: string }
   | { kind: "docupdate"; repo: string; id: string }
   /** The person's own edits in the checkout, not committed yet. */
@@ -195,6 +196,8 @@ interface Store {
   reload: (path: string) => Promise<void>;
   /** Ask for a project's threads again; whether they came. */
   refreshNotes: (path: string) => Promise<boolean>;
+  /** The edits proposed to the documents, after one was decided on. */
+  refreshDocs: (path: string) => Promise<void>;
   /** A thread that no longer exists: leave it for its project's start page. */
   leaveThread: (path: string, task: string) => void;
   /** Turn writing every page in the background on or off. */
@@ -450,25 +453,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return true;
     };
   }, []);
+  // Edits proposed to the documents, and what threads taught about them. To
+  // find those the service reads the documents and sessions, which takes
+  // seconds in a large repository: no thread's status waits for it.
+  const docsAt = useRef<Record<string, number>>({});
+  const refreshDocs = useCallback(
+    async (path: string) => {
+      const base = repoPath(dataRef.current[path], "");
+      if (!base) return;
+      docsAt.current[path] = Date.now();
+      await Promise.all([
+        backend
+          .api<{ revisions: Revision[] }>(path, "GET", `${base}/revisions`)
+          // One about a page this app does not show has nowhere to go.
+          .then((r) => patchData(path, { revisions: r.revisions.filter((x) => isDocPage(x.page)) }))
+          .catch(() => undefined),
+        backend
+          .api<DocUpdates>(path, "GET", `${base}/doc-updates`)
+          .then((docUpdates) => patchData(path, { docUpdates }))
+          .catch(() => undefined),
+      ]);
+    },
+    [patchData],
+  );
   const refreshNotes = useCallback(
     async (path: string) => {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
       if (!notesPath) return false;
       const isNewest = askThreads(path);
+      const reading = dataRef.current[path]?.docUpdates?.proposals.some((p) => p.status === "working");
+      if (Date.now() - (docsAt.current[path] ?? 0) > (reading ? 2000 : 15000)) void refreshDocs(path);
       try {
-        const [notes, revisions, docUpdates] = await Promise.all([
-          backend.api<NotesState>(path, "GET", notesPath),
-          backend
-            .api<{ revisions: Revision[] }>(path, "GET", notesPath.replace(/\/annotations$/, "/revisions"))
-            // One about a page this app does not show has nowhere to go.
-            .then((r) => r.revisions.filter((x) => isDocPage(x.page)))
-            .catch(() => undefined),
-          backend
-            .api<DocUpdates>(path, "GET", notesPath.replace(/\/annotations$/, "/doc-updates"))
-            .catch(() => undefined),
-        ]);
+        const notes = await backend.api<NotesState>(path, "GET", notesPath);
         if (!isNewest(notes.tasks)) return true;
-        patchData(path, { notes, ...(revisions ? { revisions } : {}), ...(docUpdates ? { docUpdates } : {}) });
+        patchData(path, { notes });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
         const key = JSON.stringify(recent);
@@ -482,7 +500,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [patchData, askThreads],
+    [patchData, askThreads, refreshDocs],
   );
 
   const refreshCheckouts = useCallback(async (repo: string) => {
@@ -545,21 +563,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           throw listed.error;
         }
         const tree = listed;
-        let fileAreas: FileAreas | null = null;
-        if (!map.available) {
-          const modules = await backend
-            .api<{ available: boolean; nodes: FileNode[]; edges: FileEdge[] }>(path, "GET", `${base}/modulemap`)
-            .catch(() => null);
-          if (modules?.available) fileAreas = deriveFileAreas(modules.nodes, modules.edges);
-        }
+        // Areas from the files, for a project whose pages name none. Reading
+        // every file takes a while, so they come after the project is shown.
+        const mapAreas = map.available ? map.areas : null;
+        const save = (fileAreas: FileAreas | null) => {
+          if (!tree.partial) saveSnapshot(path, { info, tree: tree.full, mapAreas, fileAreas });
+        };
         void refreshCheckouts(path);
         patchData(path, {
           info,
           tree: tree.full,
           treePartial: tree.partial,
           treeAt: Date.now(),
-          mapAreas: map.available ? map.areas : null,
-          fileAreas,
+          mapAreas,
+          ...(mapAreas ? { fileAreas: null } : {}),
           progress,
           progressAt: Date.now(),
           error: undefined,
@@ -569,7 +586,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...(dataRef.current[path]?.snapshot ? { files: undefined } : {}),
         });
         busyTries.current.delete(path);
-        if (!tree.partial) saveSnapshot(path, { info, tree: tree.full, mapAreas: map.available ? map.areas : null, fileAreas });
+        if (mapAreas) save(null);
+        else
+          void backend
+            .api<{ available: boolean; nodes: FileNode[]; edges: FileEdge[] }>(path, "GET", `${base}/modulemap`)
+            .catch(() => null)
+            .then((found) => {
+              const fileAreas = found?.available ? deriveFileAreas(found.nodes, found.edges) : null;
+              if (found) patchData(path, { fileAreas });
+              save(fileAreas ?? dataRef.current[path]?.fileAreas ?? null);
+            });
       } catch (error) {
         if (isBusy(error)) {
           // Still preparing (a cold open writes the Overview first): keep
@@ -591,7 +617,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const loadFiles = useCallback(
     async (path: string) => {
-      const filesPath = repoPath(dataRef.current[path], "/files");
+      // The names alone: which Wiki pages cite each file is not shown here,
+      // and to find out reads every page.
+      const filesPath = repoPath(dataRef.current[path], "/files?cited_by=false");
       if (!filesPath) return;
       try {
         const r = await backend.api<{ files: RepoFile[] }>(path, "GET", filesPath);
@@ -985,7 +1013,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   // A repository on a host whose CodeNib is older than this app fails in
-  // ways that do not say why ("Not Found" for files, no outline): check each
+  // many places, and what is there works as slowly as it did: check each
   // such host once, and say so once, with the update a click away.
   const warned = useRef(new Set<string>());
   const remoteHosts = [...new Set(repos.map((r) => hostOf(r.path)).filter((a): a is string => !!a))].join(",");
@@ -1002,7 +1030,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!h.outdated || warned.current.has(alias)) continue;
       warned.current.add(alias);
       toast.warning(`CodeNib on ${alias} is older than this app`, {
-        description: "Files, outlines and history there may not open until it is updated.",
+        description: "Until it is updated, projects there are slower, and what is new, such as the time machine, does not open.",
         duration: Infinity,
         action: {
           label: "Update",
@@ -1046,6 +1074,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      refreshDocs,
       leaveThread,
       setWriteAll,
       loadFiles,
@@ -1097,6 +1126,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      refreshDocs,
       leaveThread,
       setWriteAll,
       loadFiles,
