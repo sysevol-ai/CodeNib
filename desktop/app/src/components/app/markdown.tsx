@@ -4,7 +4,8 @@ import remarkGfm from "remark-gfm";
 import { backend } from "@/lib/backend";
 import { repoPath, useStore } from "@/lib/store";
 import { highlightLines } from "@/lib/highlight";
-import { isDocPage, type Page } from "@/lib/model";
+import { threadNamed } from "@/lib/appSteps";
+import { isDocPage, taskTitle, type Page } from "@/lib/model";
 import { checkoutOf, withPlace } from "@/lib/places";
 import { placeOf, WEB } from "@/lib/openFiles";
 import { ownAddress, showAddress } from "@/lib/webPage";
@@ -268,6 +269,26 @@ function OwnPage({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 
+/** A thread CodeNib names in its report: it opens, by its own title. */
+function ThreadLink({ project, id }: { project: string; id: string }) {
+  const { repos, data, go } = useStore();
+  const found = threadNamed(repos, data, project, id);
+  if (!found) return <code>{`${project}#${id}`}</code>;
+  return (
+    <a
+      href={`#thread-${id}`}
+      className="md-link"
+      title={taskTitle(found.task, data[found.repo.path]?.notes?.annotations ?? [])}
+      onClick={(e) => {
+        e.preventDefault();
+        go({ kind: "task", repo: found.repo.path, task: found.task.id });
+      }}
+    >
+      {`${project.split("/").pop()}#${id}`}
+    </a>
+  );
+}
+
 /** Words as Markdown: read again only when they, or what they are shown with,
  *  change. */
 export const Markdown = memo(function Markdown({
@@ -328,6 +349,8 @@ export const Markdown = memo(function Markdown({
           />
         );
       }
+      const thread = /^#thread-(.+)-([0-9a-z]{6})$/.exec(target);
+      if (thread) return <ThreadLink project={decodeURIComponent(thread[1])} id={thread[2]} />;
       const page = /^\?p=([^&#]+)/.exec(target)?.[1];
       // A link to a page only the online Wiki has says its words here.
       if (page && !isDocPage(decodeURIComponent(page))) return <>{children}</>;

@@ -79,6 +79,14 @@ class Task:
     base: str = ""
     #: The agent session a follow-up message continues; "" when none was saved.
     session: str = ""
+    #: What started it, where the person did not in the window.
+    by: str = ""
+    #: What each other agent of this thread left: ``{agent: {"session",
+    #: "heard"}}``, its own session and the last event it knows.
+    others: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #: The last event the agent knows, when another one worked after it; -1
+    #: once it has been told the rest.
+    heard_to: int = -1
     #: The pull request (or GitHub compare page) the change was sent to.
     pull_request: str = ""
     #: The change this one was forked from: it starts on that change's branch.

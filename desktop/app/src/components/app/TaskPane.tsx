@@ -7,6 +7,7 @@
 import {
   AlertTriangle,
   BookOpen,
+  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -17,19 +18,20 @@ import {
   GitMerge,
   GitPullRequest,
   Image as ImageIcon,
+  LoaderCircle,
   MessageSquare,
   Paperclip,
   PencilLine,
-  TerminalSquare,
+  Quote,
   Split,
+  TerminalSquare,
   Trash2,
   UserRound,
+  Waypoints,
   WifiOff,
-  LoaderCircle,
   X,
-  Quote,
 } from "lucide-react";
-import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -59,6 +61,7 @@ import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { keepSide, runOf, useSideScroll, type TaskSide } from "@/lib/taskSide";
+import { appStep, isAppStep, linkThreads, projectsNamed, threadNamed } from "@/lib/appSteps";
 import { isSubagent, openAsks, ownSteps, runBegan, startedBy, stepsWithin, subagentName } from "@/lib/subagents";
 import { keepChanges, openChanges, seesChanges, toFile } from "@/lib/taskFiles";
 
@@ -130,6 +133,7 @@ const ICONS: Record<TaskEvent["kind"], React.ReactNode> = {
   asked: <MessageSquare />,
   image: <ImageIcon />,
   letter: <MessageSquare />,
+  agent: <Bot />,
   sent: <MessageSquare />,
 };
 
@@ -148,6 +152,7 @@ const VERBS: Record<TaskEvent["kind"], string> = {
   asked: "Answered",
   image: "Looked at",
   letter: "Heard",
+  agent: "Took over",
   sent: "Wrote",
 };
 
@@ -668,6 +673,64 @@ function SubagentStep({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
   );
 }
 
+/** What CodeNib did for the person in a project: the thread it is about, how
+ *  that stands now, and the way into it. */
+function AppStepRow({ e, result }: { e: TaskEvent; result?: TaskEvent }) {
+  const { repos, data, go, refreshNotes } = useStore();
+  const step = useMemo(() => appStep(e, result), [e, result]);
+  const at = useContext(Subagents);
+  const live = !!at?.running && e.seq > at.began && !result;
+  // A thread just started in another project is not in this window yet.
+  const lost = step.refs
+    .filter((ref) => !threadNamed(repos, data, ref.project, ref.id))
+    .flatMap((ref) => projectsNamed(repos, ref.project))
+    .filter((repo) => repo.status === "ready")
+    .map((repo) => repo.path)
+    .join("\n");
+  useEffect(() => {
+    if (lost) for (const path of new Set(lost.split("\n"))) void refreshNotes(path);
+  }, [lost, refreshNotes]);
+  const failed = result?.exit ? step.said || "failed" : "";
+  const plain = (name: string, does: ReactNode, onOpen?: () => void) => (
+    <button key={name} type="button" className="tp-handed" data-seq={e.seq} data-live={live ? "yes" : "no"} disabled={!onOpen} onClick={onOpen}>
+      <Waypoints className="tp-handed-mark" aria-hidden="true" />
+      <span className="tp-app-verb">{step.verb}</span>
+      {does}
+      {failed && (
+        <span className="tp-handed-did" title={failed}>
+          {failed}
+        </span>
+      )}
+      {onOpen && <ChevronRight className="tp-group-chev" aria-hidden="true" />}
+    </button>
+  );
+  const threads = step.refs.map((ref) => ({ ref, found: threadNamed(repos, data, ref.project, ref.id) }));
+  if (!threads.length) {
+    const what = step.tool === "start_thread" ? step.given.request : step.tool === "open_project" ? step.given.folder : "";
+    return plain(e.command!, what ? <span className="tp-handed-name">{what}</span> : null);
+  }
+  return (
+    <>
+      {threads.map(({ ref, found }) => {
+        if (!found) return plain(ref.id, <span className="tp-handed-name mono">{`${ref.project}#${ref.id}`}</span>);
+        const { repo, task } = found;
+        const annotations = data[repo.path]?.notes?.annotations ?? [];
+        return plain(
+          ref.id,
+          <>
+            <span className="tp-handed-name">{taskTitle(task, annotations)}</span>
+            <span className="tp-handed-did">
+              {agentName(step.tool === "hand_over_thread" && /codex/i.test(step.given.agent ?? "") ? "codex" : task.agent)} in {repo.name.split("/").pop()}
+            </span>
+            <StatusMark status={taskNeed(task, annotations)} />
+          </>,
+          () => go({ kind: "task", repo: repo.path, task: task.id }),
+        );
+      })}
+    </>
+  );
+}
+
 /** Where a task's page puts its actions: the title bar above it. */
 export const TaskTools = createContext<HTMLElement | null>(null);
 
@@ -688,7 +751,7 @@ const ToolSteps = memo(function ToolSteps({
   const rows: TaskEvent[][] = [];
   for (const e of tools) {
     const last = rows[rows.length - 1];
-    const alone = (s: TaskEvent) => s.kind === "edit" || isSubagent(s);
+    const alone = (s: TaskEvent) => s.kind === "edit" || isSubagent(s) || isAppStep(s);
     if (last && !alone(e) && !alone(last[0])) last.push(e);
     else rows.push([e]);
   }
@@ -697,6 +760,8 @@ const ToolSteps = memo(function ToolSteps({
       {rows.map((row, i) =>
         isSubagent(row[0]) ? (
           <SubagentStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} />
+        ) : isAppStep(row[0]) ? (
+          <AppStepRow key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} />
         ) : row[0].kind === "edit" ? (
           <ToolStep key={row[0].seq} e={row[0]} result={results.get(row[0].seq)} live={live} />
         ) : (
@@ -739,12 +804,13 @@ const StepSay = memo(function StepSay({
     <li className="tp-say" data-kind={e.kind} data-turn={e.kind === "you" ? e.seq : undefined}>
       {e.kind === "you" && <FoldMark turn={e.seq} />}
       {e.kind === "you" && <span className="tp-say-who">You</span>}
+      {e.kind === "you" && e.name && <span className="tp-say-by">sent through {e.name === "codenib app" ? "CodeNib" : e.name}</span>}
       {about && <span className="ag-about mono">{about}</span>}
       {e.kind === "error" && <span className="tp-say-who">Failed</span>}
       {e.kind === "result" && <span className="tp-say-who">Done</span>}
       {e.kind === "text" || e.kind === "result" ? (
         <div className="tp-say-text note-md">
-          <Markdown text={text} findFile={findFile} />
+          <Markdown text={linkThreads(text)} findFile={findFile} />
         </div>
       ) : e.kind === "you" ? (
         <Said text={text} />
@@ -1233,6 +1299,11 @@ export function StepList({
           live={running && i === items.length - 1}
           ended={i === items.length - 1 || isError(items[i + 1])}
         />
+      ) : item.one.kind === "agent" ? (
+        <li key={item.one.seq} className="tp-took-over">
+          <Bot aria-hidden="true" />
+          {item.one.text} goes on from here
+        </li>
       ) : item.one.kind === "letter" || item.one.kind === "sent" ? (
         <StepLetter key={item.one.seq} e={item.one} findFile={findFile} />
       ) : ["text", "you", "error", "result"].includes(item.one.kind) ? (
@@ -1763,7 +1834,8 @@ export function TaskView({
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
     events.filter((e) => e.kind === "edit").length,
   );
-  const context = useContextShown();
+  const own = !!repos.find((r) => r.path === repo)?.home;
+  const context = useContextShown() && !own;
   // What changed in a file shows beside the steps, so the work stays in view.
   const [shown, setShown] = useState<string | null>(() => openChanges(taskId)?.shown ?? null);
   // Files opened stay open as tabs over the pane, as in an editor.
@@ -2367,7 +2439,7 @@ export function TaskView({
           </span>
         )}
         <span className="tv-by">
-          <span className="tv-by-agent">{agentName(task.agent)}</span>
+          {settings.setAgent ? null : <span className="tv-by-agent">{agentName(task.agent)}</span>}
           <SettingPicks repo={repo} settings={settings} plain />
         </span>
         {where && (
@@ -2779,7 +2851,7 @@ export function TaskView({
                   <GitFork />
                 </Button>
               )}
-              {checkout && (
+              {checkout && !own && (
                 <Button
                   size="icon-xs"
                   variant="ghost"

@@ -5,6 +5,7 @@
   const repos = (window.__MOCK_REPOS__ || []).map((r) => ({
     path: r.path,
     name: r.name,
+    home: !!r.home,
     id: r.id || null,
     analysis: true,
     generate: false,
@@ -38,6 +39,7 @@
   const view = (r) => ({
     path: r.path,
     name: r.remote || r.name,
+    home: !!r.home,
     id: r.id || null,
     host: r.path.startsWith("/") ? "This Mac" : r.path.split(":")[0],
     alias: r.path.startsWith("/") ? null : r.path.split(":")[0],
@@ -119,6 +121,12 @@
     setup_status: () => ({ codenib: "/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12", version: "codenib 0.2.7", bundled: true, herdr: window.__MOCK_HERDR__ ?? "/opt/homebrew/bin/herdr" }),
     open_in_herdr: () => null,
     repositories: () => repos.map(view),
+    // window.__MOCK_HOME__ = { path, port, session }: the app's own project.
+    open_home: () => {
+      let own = repos.find((r) => r.home);
+      if (!own) repos.push((own = { ...window.__MOCK_HOME__, name: "CodeNib", home: true, status: "ready", error: "", line: "" }));
+      return view(own);
+    },
     shows_repository: () => null,
     launch_repository: () => window.__MOCK_OPEN_REPO__ ?? null,
     pick_folder: () => window.__MOCK_PICK__ || null,

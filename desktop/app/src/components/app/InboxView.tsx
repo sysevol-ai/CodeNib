@@ -98,7 +98,7 @@ function rowsOf(
 }
 
 export function InboxView() {
-  const { repos, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
+  const { repos, projects, data, go, checkouts, call, reload, refreshNotes, taskAgent } = useStore();
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
   const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
@@ -277,7 +277,7 @@ export function InboxView() {
             ? ""
             : rows.length === 0
             ? "Ask about a paragraph or request a change on any page; your agent's answers and changes land here."
-            : `Tasks from ${repos.length === 1 ? "your project" : `your ${repos.length} projects`} on this Mac, newest first.`}
+            : `Tasks from ${projects.length === 1 ? "your project" : `your ${projects.length} projects`} on this Mac, newest first.`}
         </p>
 
         {(everyRow.length > 0 || find) && (

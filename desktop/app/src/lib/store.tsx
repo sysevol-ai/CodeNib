@@ -201,6 +201,10 @@ interface Store {
   setWriteAll: (path: string, on: boolean) => Promise<void>;
   loadFiles: (path: string) => Promise<void>;
   call: <T>(path: string, method: string, apiPath: string, body?: unknown) => Promise<T>;
+  /** The person's own projects, without the app's own. */
+  projects: RepoView[];
+  /** Go to where the person tells CodeNib itself what to do. */
+  askCodeNib: () => Promise<void>;
   /** The add-a-repository dialog, when it is open. */
   adding: Adding | null;
   setAdding: (adding: Adding | null) => void;
@@ -696,6 +700,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void listen<string>("codenib://checkouts", (repo) => {
       void refreshCheckouts(repo);
     }).then((u) => (stop ? u() : unlisten.push(u)));
+    // Another program had a project opened (`codenib app open`).
+    void listen<string>("codenib://projects", (path) => {
+      void refreshRepos().then((list) => {
+        if (list.find((r) => r.path === path)?.status === "ready") void reload(path);
+      });
+    }).then((u) => (stop ? u() : unlisten.push(u)));
     void listen<Progress>("codenib://progress", ({ repo, line }) => {
       setLines((all) => ({ ...all, [repo]: [...(all[repo] ?? []), line].slice(-LINES) }));
     }).then((u) => (stop ? u() : unlisten.push(u)));
@@ -703,7 +713,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       stop = true;
       unlisten.forEach((u) => u());
     };
-  }, [reload, refreshCheckouts]);
+  }, [reload, refreshCheckouts, refreshRepos]);
 
   // Worktrees come and go outside the app: check again when the window
   // comes back, and keep the shown checkout's changes fresh.
@@ -821,21 +831,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const openAdd = useCallback(() => setAdding({ tab: "find", input: "" }), []);
 
+  const projects = useMemo(() => repos.filter((r) => !r.home), [repos]);
+
   const startTask = useCallback(
     (repo?: string) => {
       const now = viewRef.current;
       const path =
         repo ??
         (now && "repo" in now ? now.repo : undefined) ??
-        (repos.find((r) => r.status === "ready") ?? repos[0])?.path;
+        (projects.find((r) => r.status === "ready") ?? projects[0])?.path;
       if (!path) return openAdd();
       open(path);
       newThread(path);
       if (now?.kind === "start" && now.repo === path) window.dispatchEvent(new Event("codenib:focus-box"));
       else go({ kind: "start", repo: path });
     },
-    [repos, open, openAdd, go],
+    [projects, open, openAdd, go],
   );
+
+  const askCodeNib = useCallback(async () => {
+    try {
+      let home = repos.find((r) => r.home);
+      if (home) open(home.path);
+      else {
+        const made = await backend.openHome();
+        // As it stands now: it may have come up while it was being made.
+        home = (await refreshRepos()).find((r) => r.path === made.path) ?? made;
+        if (home.status === "ready") void reload(home.path);
+      }
+      go({ kind: "start", repo: home.path });
+      window.dispatchEvent(new Event("codenib:focus-box"));
+    } catch (error) {
+      toast.error(message(error));
+    }
+  }, [repos, open, go, refreshRepos, reload]);
 
   const refreshAccounts = useCallback(async () => {
     await Promise.all([
@@ -1008,6 +1037,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setNewWorktree,
       refreshRepos,
       repos,
+      projects,
+      askCodeNib,
       data,
       lines,
       view,
@@ -1057,6 +1088,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       newWorktree,
       refreshRepos,
       repos,
+      projects,
+      askCodeNib,
       data,
       lines,
       view,

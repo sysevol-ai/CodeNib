@@ -50,11 +50,14 @@ AGENT = textwrap.dedent(
         asked = asked.split("\\n\\n---\\n\\n", 1)[1]
     if asked.startswith("Message from another thread"):  # not that one's title
         asked = asked.split("):", 1)[1]
+    if "The person now says:" in asked:
+        asked = asked.split("The person now says:", 1)[1]
     lines = re.findall(r"RUN: (.*)", asked)
     if lines:
         subprocess.run(["bash", "-c", lines[0]], check=False)
     if codex:
-        emit(type="thread.started", thread_id="th-" + uuid.uuid4().hex)
+        kept = [a for a in argv if a.startswith("th-")]
+        emit(type="thread.started", thread_id=(kept or ["th-" + uuid.uuid4().hex])[0])
         emit(type="item.completed", item={"id": "m", "type": "agent_message",
              "text": "Codex is done."})
         emit(type="turn.completed", usage={"input_tokens": 1, "output_tokens": 1})
@@ -392,6 +395,63 @@ def test_another_kind_of_agent_takes_over_with_the_conversation(shop: Shop) -> N
     shop.post(f"/tasks/{first}/messages", {"text": "Look. RUN: true"})
     shop.rest(first)
     assert shop.turns(first)[2]["prompt"].count("merged into your worktree") == 3
+
+
+def _hand(shop: Shop, thread: str, agent: str, text: str) -> str:
+    """Another agent goes on with the thread; what it was told."""
+
+    shop.post(f"/tasks/{thread}/settings", {"agent": agent})
+    shop.post(f"/tasks/{thread}/messages", {"text": text})
+    shop.rest(thread)
+    return shop.turns(thread)[-1]["prompt"]
+
+
+def test_agents_take_turns_in_one_thread_and_hear_only_what_they_missed(
+    shop: Shop,
+) -> None:
+    one = shop.start("Prices are in cents. RUN: echo four >> list.txt")
+    shop.rest(one)
+    claude = shop.task(one).session
+
+    told = _hand(shop, one, "codex", "Use euros. RUN: echo five >> list.txt")
+    assert shop.turns(one)[-1]["codex"]
+    assert "You are Codex, and take this thread over" in told
+    assert told.index("Prices are in cents.") < told.index("The person now says:")
+    # What it is asked now is said once, not also as something said before.
+    assert told.count("Use euros.") == 1
+    task = shop.task(one)
+    codex = task.session
+    assert codex.startswith("th-") and task.others["claude-code"]["session"] == claude
+    # The same files: nothing was forked or merged.
+    assert (Path(task.worktree) / "list.txt").read_text().endswith("four\nfive\n")
+
+    shop.post(f"/tasks/{one}/messages", {"text": "Round them. RUN: true"})
+    shop.rest(one)
+    assert "take this thread over" not in shop.turns(one)[-1]["prompt"]
+
+    told = _hand(shop, one, "claude-code", "Now the docs. RUN: true")
+    assert shop.task(one).session == claude  # it goes on in its own session
+    assert "Use euros." in told and "Round them." in told
+    assert "Prices are in cents." not in told  # that one it heard itself
+    told = _hand(shop, one, "codex", "Check it. RUN: true")
+    assert shop.task(one).session == codex
+    assert "Now the docs." in told and "Round them." not in told
+    marks = EventLog(TaskStore(shop.repo).run_dir(one) / EVENTS_FILE).read()
+    names = [e["text"] for e in marks if e["kind"] == "agent"]
+    assert names == ["Codex", "Claude Code", "Codex"]
+
+
+def test_choosing_another_agent_and_back_changes_nothing(shop: Shop) -> None:
+    one = shop.start("Start. RUN: echo four >> list.txt")
+    shop.rest(one)
+    before = shop.task(one)
+    shop.post(f"/tasks/{one}/settings", {"agent": "codex"})
+    shop.post(f"/tasks/{one}/settings", {"agent": "claude-code"})
+    after = shop.task(one)
+    assert after.session == before.session and after.agent == "claude-code"
+    shop.post(f"/tasks/{one}/messages", {"text": "Go on. RUN: true"})
+    shop.rest(one)
+    assert "went on with this thread" not in shop.turns(one)[-1]["prompt"]
 
 
 def _conflict(shop: Shop, settle: str, parked: bool = False) -> tuple:

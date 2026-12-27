@@ -1,4 +1,18 @@
-import { ChevronRight, ChevronsUpDown, FileDiff, Inbox, MoreHorizontal, PenLine, Pin, Plus, RotateCw, Search, UserRound, X } from "lucide-react";
+import {
+  ChevronRight,
+  ChevronsUpDown,
+  FileDiff,
+  Inbox,
+  MoreHorizontal,
+  PenLine,
+  Pin,
+  Plus,
+  RotateCw,
+  Search,
+  UserRound,
+  Waypoints,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -250,7 +264,7 @@ function RepoThreads({ repo }: { repo: RepoView }) {
     <>
       {threads.list
         // One nothing was typed in is there while it is open.
-        .filter((t) => t.text.trim() || (writing && t.id === threads.on))
+        .filter((t) => t.text.trim() || (!repo.home && writing && t.id === threads.on))
         .map((t) => (
           <SidebarMenuSubItem key={t.id} className="sb-unsent">
             <SidebarMenuSubButton
@@ -395,6 +409,27 @@ function RepoUncommitted({ repo }: { repo: RepoView }) {
   );
 }
 
+/** Where the person tells CodeNib itself what to do; its conversations stand
+ *  below it, as threads do below their project. */
+function AskCodeNib() {
+  const { repos, view, askCodeNib, startTask } = useStore();
+  const home = repos.find((r) => r.home);
+  const here = !!home && "repo" in view && view.repo === home.path;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton isActive={here && view.kind === "start"} data-current={here && view.kind === "start" ? "yes" : undefined} onClick={() => (home && here ? startTask(home.path) : void askCodeNib())} title="Have CodeNib run threads in your projects">
+        <Waypoints />
+        <span>Ask CodeNib</span>
+      </SidebarMenuButton>
+      {home && (
+        <SidebarMenuSub className="sb-sub sb-home">
+          <RepoThreads repo={home} />
+        </SidebarMenuSub>
+      )}
+    </SidebarMenuItem>
+  );
+}
+
 function RepoTree({ repo }: { repo: RepoView }) {
   const { data, view, go, open, restart, startTask } = useStore();
   const d = data[repo.path];
@@ -496,7 +531,7 @@ function showScrollbar(e: UIEvent<HTMLElement>) {
 }
 
 export function AppSidebar() {
-  const { repos, data, view, go, openAdd, setPalette, setup, agents, github, setAccountsOpen } =
+  const { repos, projects, data, view, go, openAdd, setPalette, setup, agents, github, setAccountsOpen } =
     useStore();
   const needs = repos.reduce((sum, repo) => {
     const d = data[repo.path];
@@ -511,7 +546,7 @@ export function AppSidebar() {
       (d?.notes?.tasks ?? []).filter((t) => taskNeed(t, annotations) === "needs").length
     );
   }, 0);
-  const running = repos.filter((r) => r.status === "ready").length;
+  const running = projects.filter((r) => r.status === "ready").length;
   // Any signed-in agent can take any thread, so none is named here; the line
   // speaks up only when there is none to work with.
   const signedIn = (agents ?? []).filter((a) => a.installed && a.signed_in);
@@ -559,6 +594,7 @@ export function AppSidebar() {
               )}
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <AskCodeNib />
         </SidebarMenu>
       </SidebarHeader>
 
@@ -566,7 +602,7 @@ export function AppSidebar() {
         <SidebarGroup>
           <SidebarGroupLabel className="sb-label">Projects</SidebarGroupLabel>
           <SidebarMenu>
-            {repos.map((repo) => (
+            {projects.map((repo) => (
               <RepoTree key={repo.path} repo={repo} />
             ))}
             <SidebarMenuItem>
@@ -593,7 +629,7 @@ export function AppSidebar() {
             <div
               className="sb-service-sub is-line"
               title={[
-                `${running} of ${repos.length} projects open`,
+                `${running} of ${projects.length} projects open`,
                 ...signedIn.map((a) => `${a.name} signed in`),
                 ...(github?.signed_in ? [`GitHub ${github.login}`] : []),
               ].join(" · ")}

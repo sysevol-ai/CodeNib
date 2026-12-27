@@ -33,6 +33,8 @@ export interface RepoView {
   path: string;
   name: string;
   /** The repository's identity (normalised origin, else first commit). */
+  /** The app's own: where the person talks to CodeNib itself. */
+  home?: boolean;
   id: string | null;
   /** "This Mac" or the host's alias, for the Wiki source. */
   host: string;
@@ -252,6 +254,8 @@ export interface UsageStatus {
 export const backend = {
   setup: () => invoke<Setup>("setup_status"),
   repositories: () => invoke<RepoView[]>("repositories"),
+  /** The place to talk to CodeNib itself, made on first use. */
+  openHome: () => invoke<RepoView>("open_home"),
   /** Tell the app which repository is shown, to start it first next time. */
   showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),

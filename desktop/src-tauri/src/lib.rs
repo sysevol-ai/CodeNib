@@ -11,6 +11,7 @@
 mod accounts;
 mod checkouts;
 mod github;
+mod outside;
 mod terminal_env;
 mod update;
 mod usage;
@@ -137,6 +138,8 @@ struct State {
 struct RepoView {
     path: String,
     name: String,
+    /// The app's own repository, where the person talks to CodeNib itself.
+    home: bool,
     id: Option<String>,
     /// "This Mac" or the host's alias, for the Wiki source.
     host: String,
@@ -484,12 +487,15 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
     let host = workbench::parse_key(&config.path)
         .map(|l| l.host)
         .unwrap_or(workbench::Host::Local);
+    let home = outside::is_home(&config.path);
     RepoView {
         path: config.path.clone(),
-        name: config
-            .remote
-            .clone()
-            .unwrap_or_else(|| repo_name(&config.path)),
+        home,
+        name: match &config.remote {
+            _ if home => "CodeNib".to_owned(),
+            Some(remote) => remote.clone(),
+            None => repo_name(&config.path),
+        },
         id: config.id.clone(),
         host: host.label(),
         alias: host.alias().map(str::to_owned),
@@ -1882,6 +1888,7 @@ pub fn run() {
             fill_identities(app.handle().clone());
             sweep_orphaned_services(app.handle());
             start_first(app.handle(), &saved);
+            outside::listen(app.handle().clone());
             launched("the window is being made");
             if let Err(error) = add_repository_menu(app.handle()) {
                 eprintln!("CodeNib: could not add the File menu items: {error}");
@@ -1904,6 +1911,7 @@ pub fn run() {
             launch_repository,
             shows_repository,
             repositories,
+            outside::open_home,
             pick_folder,
             add_repository,
             remove_repository,

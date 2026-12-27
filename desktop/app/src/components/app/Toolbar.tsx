@@ -76,7 +76,7 @@ export function Toolbar({
   tools?: Ref<HTMLSpanElement>;
   trail?: Ref<HTMLSpanElement>;
 }) {
-  const { view, go, goBack, data } = useStore();
+  const { view, go, goBack, data, repos } = useStore();
   const { open, talks } = useAgent();
   const sidebar = useSidebarShown();
   // A task's own screen, and the one that starts a task, are the conversation.
@@ -89,7 +89,9 @@ export function Toolbar({
   // A file the task changed can be seen as its changes instead.
   const changed =
     beside && view.kind === "files" && changedPaths(data[repo]?.notes?.tasks?.find((t) => t.id === beside)).includes(view.file ?? "");
-  const hasContext = ["start", "page", "files", "task", "review"].includes(view.kind);
+  // The app's own project has no docs, files or history to show.
+  const own = !!repos.find((r) => r.path === repo)?.home;
+  const hasContext = !own && ["start", "page", "files", "task", "review"].includes(view.kind);
   const context = useContextShown();
   // A task's page is served from its own worktree.
   const its = view.kind === "task" ? data[repo]?.notes?.tasks?.find((t) => t.id === view.task)?.worktree : undefined;
@@ -140,7 +142,7 @@ export function Toolbar({
           </div>
         )}
         {tools && <span ref={tools} className="toolbar-own" />}
-        {repoPath(data[repo], "") && (
+        {!own && repoPath(data[repo], "") && (
           <IconButton
             label={view.kind === "replay" ? "Leave the time machine" : view.kind === "files" && view.file ? "Time machine: how this file came to be" : "Time machine: how the project came to be"}
             keys={"⇧⌘H"}

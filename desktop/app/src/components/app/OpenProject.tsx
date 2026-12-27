@@ -47,7 +47,7 @@ const ADDRESS = /^\s*(https?:\/\/(www\.)?github\.com\/|github\.com\/|git@github\
  *  repository on GitHub, or a checkout on another machine. What is chosen
  *  opens at once. Everything CodeNib prepares for it happens afterwards. */
 export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBusy?: (busy: boolean) => void }) {
-  const { adding, setAdding, addRepository, repos, go, open, github, setAccountsOpen } = useStore();
+  const { adding, setAdding, addRepository, projects: repos, go, open, github, setAccountsOpen } = useStore();
   const [input, setInput] = useState(adding?.tab === "find" ? adding.input : "");
   const [host, setHost] = useState<{ host: string; path: string } | null>(null);
   const [busy, setBusyNow] = useState("");

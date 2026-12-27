@@ -10,7 +10,7 @@ import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
-import { SettingPicks, useNextSettings } from "./ModelPick";
+import { SettingPicks, useNextSettings, WRITERS } from "./ModelPick";
 import { bring, siblings } from "@/lib/machines";
 import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
@@ -18,7 +18,6 @@ import { agentProblem } from "./WikiView";
 import { usePastedPictures } from "./Pictures";
 import { dropThread, moveThread, useNewThreads, writeThread } from "@/lib/newThreads";
 
-const WRITERS: WriterId[] = ["claude-code", "codex"];
 
 /** A command the repository keeps in .claude/commands. */
 interface RepoCommand {
@@ -70,6 +69,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   /** The machine a fork goes to: this project there, open or a clone to open. */
   const [there, setThere] = useState(here);
   const host = repos.find((r) => r.path === here)?.host ?? "";
+  /** Said to CodeNib itself, which has others do the work. */
+  const home = !!repos.find((r) => r.path === here)?.home;
   const machines = fork
     ? [
         { path: here, host, open: true },
@@ -128,7 +129,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
-  const settings = useNextSettings(taskAgent, !crew);
+  const settings = useNextSettings(taskAgent, !crew && !home);
   const pics = usePastedPictures({ repo: here, text, setText });
   const { words, setWords } = pics;
   const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
@@ -222,6 +223,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           placeholder={
             parent
               ? "What should the fork do next? Type @ to point at a file."
+              : home
+                ? "Say what you want done, in which project, and by whom. CodeNib starts the threads and follows them."
               : crew
                 ? "State a goal. One agent splits it, CodeNib checks the split against the code, and you say go."
                 : `Ask, or say what to change. Type @ to point at a file, / for commands.`
@@ -259,11 +262,12 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           over what was said there and every change made.
         </p>
       )}
+      {home && !text.trim() && <HomeExamples onPick={(words) => { setText(words); box.current?.focus(); }} />}
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
       <div className="composer-row">
-        {!fork && (
+        {!fork && !home && (
           <WhereBar
             repo={here}
             onRepo={(path) => {
@@ -313,7 +317,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               <SettingPicks repo={here} settings={settings} />
             </>
           )}
-          {!fork && (
+          {!fork && !home && (
             <button
               type="button"
               className="crew-pick"
@@ -351,6 +355,29 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         </button>
       </div>
     </div>
+  );
+}
+
+/** What can be said to CodeNib, in the person's own projects. */
+function HomeExamples({ onPick }: { onPick: (words: string) => void }) {
+  const { projects } = useStore();
+  const name = (i: number) => projects[i % projects.length]?.name.split("/").pop();
+  if (!projects.length) return <p className="nt-crew-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
+  const examples = [
+    `In ${name(0)}, have Claude fix the failing tests, then let Codex review the change.`,
+    `Ask Claude and Codex the same in ${name(0)}: where would a new contributor get stuck? Compare their answers.`,
+    projects.length > 1 ? `Update the README of ${name(0)} and ${name(1)}, one thread each.` : `Which threads in ${name(0)} wait for me, and for what?`,
+  ];
+  return (
+    <ul className="nt-examples">
+      {examples.map((words) => (
+        <li key={words}>
+          <button type="button" onClick={() => onPick(words)}>
+            {words}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

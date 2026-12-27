@@ -20,6 +20,7 @@ import {
   SquarePen,
   SquareTerminal,
   UserRound,
+  Waypoints,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -104,6 +105,8 @@ export function CommandPalette() {
     setPalette,
     view,
     repos,
+    projects,
+    askCodeNib,
     data,
     go,
     goBack,
@@ -307,6 +310,13 @@ export function CommandPalette() {
       run: () => setShortcutsOpen(true),
     },
     {
+      id: "ask-codenib",
+      title: "Ask CodeNib…",
+      words: "agent orchestrate threads projects claude codex assistant",
+      icon: <Waypoints />,
+      run: () => void askCodeNib(),
+    },
+    {
       id: "add",
       title: "Open a project…",
       words: "folder open github clone host ssh",
@@ -322,7 +332,7 @@ export function CommandPalette() {
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),
     },
-    ...repos
+    ...projects
       .filter((r) => r.path !== here)
       .map((r) => ({
         id: `repo:${r.path}`,

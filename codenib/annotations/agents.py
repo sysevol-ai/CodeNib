@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
+from ..control import home
 from ..paths import repo_state_dir
 from . import pictures
 from .codex_live import PIECES, CodexTalk, exec_record
@@ -971,11 +972,16 @@ class ClaudeCode(_ProcessAgent):
         self.project = False
         #: Its ``CLAUDE.md``, for a repository they have not trusted there.
         self.notes = ""
+        #: It is CodeNib itself: it has the app's tools (``control/home.py``).
+        self.runs_app = False
         #: Folders outside its worktree it may read without asking: what the
         #: person added to their messages.
         self.given: Tuple[Path, ...] = ()
 
     def _tools(self, edit: bool) -> str:
+        if self.runs_app:
+            # The work is done in the projects' own threads, not from here.
+            return READ_TOOLS + (OWN_TOOLS if self.trusted else "")
         if edit:
             tools = CODE_TOOLS if task_shell() else EDIT_TOOLS
         elif self.trusted and task_shell():
@@ -1036,6 +1042,9 @@ class ClaudeCode(_ProcessAgent):
         for folder in self.given:
             # A rule and not --add-dir, which would let it change them too.
             argv += ["--allowedTools", f"Read(/{folder}/**)"]
+        if self.runs_app:
+            argv += ["--mcp-config", json.dumps(home.claude_config())]
+            argv += ["--allowedTools", f"mcp__{home.SERVER}"]
         if self.model:
             argv += ["--model", self.model]
         if self.effort:
@@ -1088,6 +1097,8 @@ def work_for(agent: Any, checkout: Path, repo: Optional[Path] = None) -> None:
     repository its messages are kept with, where ``checkout`` is another
     worktree of it."""
 
+    if isinstance(agent, (ClaudeCode, Codex)):
+        agent.runs_app = home.is_home(repo or checkout)
     if isinstance(agent, ClaudeCode):
         agent.trusted = True
         kept = repo_state_dir(repo or checkout)
@@ -1181,6 +1192,8 @@ class Codex:
         self.plan = plan
         self.timeout = timeout
         self.change_timeout = change_timeout
+        #: It is CodeNib itself: it has the app's tools (``control/home.py``).
+        self.runs_app = False
 
     def run(
         self,
@@ -1281,6 +1294,8 @@ class Codex:
                     json.dumps(strict_schema(schema)), encoding="utf-8"
                 )
                 argv += ["--output-schema", str(schema_file)]
+            if self.runs_app:
+                argv += home.codex_config()
             if self.model:
                 argv += ["--model", self.model]
             if self.effort:
@@ -1387,7 +1402,11 @@ class Codex:
         silent.start()
         try:
             code, stdout, stderr, failure = _stream(
-                [command, "app-server"],
+                [
+                    command,
+                    "app-server",
+                    *(home.codex_config() if self.runs_app else []),
+                ],
                 prompt=prompt,
                 cwd=cwd,
                 env=env,

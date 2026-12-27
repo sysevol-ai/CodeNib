@@ -4908,6 +4908,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_guard_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
 
+    from .control.cli import add_app_parser
+
+    add_app_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
+
     from .threads.cli import add_threads_parser
 
     add_threads_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)

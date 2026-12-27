@@ -272,7 +272,7 @@ export function threadNeeds(inbox: ThreadsInbox | undefined): number {
 export interface TaskEvent {
   seq: number;
   at: string;
-  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image" | "letter" | "sent";
+  kind: "read" | "edit" | "run" | "text" | "result" | "error" | "you" | "given" | "wait" | "out" | "ask" | "asked" | "image" | "letter" | "sent" | "agent";
   /** A picture the agent looked at, by its name in the task's folder. */
   picture?: string;
   path?: string;

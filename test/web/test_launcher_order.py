@@ -44,6 +44,8 @@ def test_the_frontend_starts_while_the_api_loads(
     monkeypatch.setattr(launcher, "_wait_for_http", wait)
     monkeypatch.setattr(launcher, "_stop", lambda _process: None)
     monkeypatch.setattr(launcher, "_stop_on_sigterm", lambda: None)
+    monkeypatch.setattr(launcher, "_repository_slug", lambda _path: "calc")
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
     local = LocalWiki(
         repo_path=tmp_path,
         manifest_path=tmp_path / "manifest.json",

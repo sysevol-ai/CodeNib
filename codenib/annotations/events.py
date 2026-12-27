@@ -24,6 +24,7 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``error``: a run ended with this error (``text``);
 - ``you``: the person sent this message (``text``); with a ``call``, the id
   of a message the agent heard while it worked;
+- ``agent``: another agent (``text``) goes on with the thread from here;
 - ``wait``: the connection to the model dropped or was refused, and the agent
   is trying again (``text`` says so);
 - ``ask``: it waits for the person to allow a tool (``text``): the
@@ -63,6 +64,7 @@ EVENTS_FILE = "events.jsonl"
 #: The first line of a ``text`` event that is the agent's to-do list.
 PLAN_PREFIX = "To do:"
 EVENT_KINDS = (
+    "agent",
     "read",
     "edit",
     "run",
@@ -337,6 +339,19 @@ def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
     return {"kind": "run", "command": f"subagent: {line}", "text": prompt.strip()}
 
 
+def connector_event(server: str, tool: str, data: Any) -> Dict[str, Any]:
+    """The step that calls a tool of an MCP server."""
+
+    data = data if isinstance(data, dict) else {}
+    words = [
+        f"{key}: {value if isinstance(value, str) else json.dumps(value)}"
+        for key, value in data.items()
+        if value not in ("", None, False)
+    ]
+    step = {"kind": "run", "command": f"{server}: {tool}"}
+    return {**step, "text": "\n".join(words)} if words else step
+
+
 def _report(result: Any, said: str) -> str:
     """What a subagent answered, without what Claude Code tells its model
     around it."""
@@ -365,6 +380,9 @@ def _claude_tool(name: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if name in ("Agent", "Task") and (data.get("description") or data.get("prompt")):
         what = str(data.get("description") or data.get("prompt") or "").strip()
         return subagent_event(what, str(data.get("prompt") or ""))
+    if name.startswith("mcp__") and name.count("__") >= 2:
+        _, server, tool = name.split("__", 2)
+        return connector_event(server, tool, data)
     # StructuredOutput carries the final result, which the runner records;
     # the to-do tools are turned into a checklist by ``ClaudeStream``.
     return None
@@ -832,6 +850,8 @@ class CodexStream:
                     }
                 )
             return events
+        if item_type in ("mcp_tool_call", "mcpToolCall") and item.get("tool"):
+            return self._connector(kind, item)
         if kind != "item.completed":
             return []
         if item_type == "file_change":
@@ -850,6 +870,38 @@ class CodexStream:
                 return []  # about Codex's own set-up; its output file has it
             return [{"kind": "error", "text": str(item["message"])}]
         return []
+
+    def _connector(self, kind: Any, item: Dict[str, Any]) -> List[Dict[str, Any]]:
+        ident = str(item.get("id") or "")
+        events: List[Dict[str, Any]] = []
+        if ident not in self._shown:
+            self._shown.add(ident)
+            step = connector_event(
+                str(item.get("server") or "tool"),
+                str(item["tool"]),
+                item.get("arguments"),
+            )
+            events.append({**step, "call": ident} if self.outputs else step)
+        if self.outputs and kind == "item.completed":
+            failed = bool(item.get("error")) or item.get("status") == "failed"
+            events.append(
+                {
+                    "kind": "out",
+                    "call": ident,
+                    "output": _connector_said(item),
+                    "exit": 1 if failed else 0,
+                }
+            )
+        return events
+
+
+def _connector_said(item: Dict[str, Any]) -> str:
+    error = item.get("error")
+    if error:
+        return str(error.get("message") if isinstance(error, dict) else error)
+    result = item.get("result")
+    content = result.get("content") if isinstance(result, dict) else None
+    return _result_text(content).rstrip() if content else ""
 
 
 def parse_lines(lines: Iterable[str]) -> Iterable[Dict[str, Any]]:

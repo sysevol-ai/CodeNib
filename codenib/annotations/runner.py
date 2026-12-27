@@ -48,6 +48,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
+from ..control import home
 from . import context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
@@ -224,10 +225,19 @@ def _keep_out_of_parent(tasks: TaskStore, task: Task, agent: Any) -> None:
         agent.keep_out = folder
 
 
-def _said_so_far(repo: Path, parent: str, state: Optional[Path], until: str) -> str:
+def _said_so_far(
+    repo: Path,
+    parent: str,
+    state: Optional[Path],
+    until: str,
+    *,
+    since: int = 0,
+    before: Optional[int] = None,
+) -> str:
     """The parent's conversation for an agent that cannot take it over, such
     as Codex after Claude Code: what the person said and the answers, without
-    the steps between. The latest is kept whole for longest."""
+    the steps between. The latest is kept whole for longest. With ``since``,
+    only what came after that event."""
 
     tasks = TaskStore(repo, state)
     source = tasks.get(parent)
@@ -237,7 +247,11 @@ def _said_so_far(repo: Path, parent: str, state: Optional[Path], until: str) -> 
     room = MAX_HANDED_OVER
     for event in reversed(log_.read(limit=100_000)):
         kind, text = event.get("kind"), str(event.get("text") or "").strip()
+        if event["seq"] <= since:
+            break
         if last and event["seq"] > int(last) or not text:
+            continue
+        if before is not None and event["seq"] >= before:
             continue
         if kind not in ("you", "result", "letter"):
             continue
@@ -1407,6 +1421,8 @@ def own_system(agent: Agent) -> str:
 
     if not getattr(agent, "trusted", False):
         return SYSTEM_PROMPT
+    if getattr(agent, "runs_app", False):
+        return home.SYSTEM_PROMPT
     return OWN_SYSTEM_PROMPT + page_tool()
 
 
@@ -1849,7 +1865,7 @@ def run_task(
                 session=session,
                 on_event=emit,
                 cwd=cwd,
-                system=OWN_SYSTEM_PROMPT + page_tool() if plain else SYSTEM_PROMPT,
+                system=own_system(agent) if plain else SYSTEM_PROMPT,
                 schema=None if plain else RESULT_SCHEMA,
                 edit=edit,
                 log_dir=run_dir,
@@ -2103,7 +2119,7 @@ def _reopens(store: AnnotationStore, task: Task) -> bool:
         (task.status == "done" or (task.status == "failed" and task.error == STOPPED))
         and not task.worktree
         and not task.diff
-        and bool(task.session)
+        and (bool(task.session) or task.heard_to >= 0)
         and _only_asked(store, task)
     )
 
@@ -2144,6 +2160,7 @@ def start_follow_up(
     shared: bool = False,
     go: bool = False,
     by_letter: bool = False,
+    by: str = "",
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
@@ -2174,14 +2191,16 @@ def start_follow_up(
             raise AnnotationError(
                 "this task's worktree is gone; send the request as a new task"
             )
-        if not task.session and not task.away:
+        if not task.session and not task.away and task.heard_to < 0:
             raise AnnotationError("this task has no saved agent session to continue")
         if task.status == "needs_review" and task.diff.get("accepted"):
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
         if text:
-            EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append("you", text=text)
+            EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append(
+                "you", text=text, name=by or None
+            )
         away = task.away
         if away and text and not away.get("words") and not task.joining:
             away = {**away, "words": text[:2_000]}
@@ -2414,7 +2433,10 @@ def follow_up(
         tasks.update(task.id, progress=f"{label} is reading your message")
         given = context.for_message(repo, worktree, text) if text else context.Given()
         _say_given(emit, given)
-        command = _runs_commands(agent) and is_command(text)
+        caught_up = _caught_up(repo, task, state, label, bool(text))
+        if caught_up:
+            emit({"kind": "agent", "text": label})
+        command = _runs_commands(agent) and is_command(text) and not caught_up
         # Another agent's words never reach one that judges a go-ahead.
         mail = (
             []
@@ -2430,9 +2452,10 @@ def follow_up(
         bare = bool(getattr(agent, "trusted", False))
 
         session = task.session
-        if not session:  # it came from another machine: this is its first here
+        if not session:  # from another machine or agent: this is its first here
             command = False
-            intro = travel.brought_note(repo, task) + intro
+            if task.away:
+                intro = travel.brought_note(repo, task) + intro
             if getattr(agent, "session_flags", False):
                 fresh = str(uuid.uuid4())
                 session = f"{NEW_SESSION}{fresh}"
@@ -2459,7 +2482,7 @@ def follow_up(
         else:
             told = follow_up_prompt(text, plain=bare) if text else ""
             told = "\n\n---\n\n".join(part for part in (told, news) if part)
-            prompt = intro + told + more + (hint if text else "")
+            prompt = intro + caught_up + told + more + (hint if text else "")
             prompt += letters.directory(repo, task) if text else ""
             run = turn(agent, prompt, session)
         if task.planning and not command and says_go(run.text) and not run.error:
@@ -2560,7 +2583,7 @@ def follow_up(
             error=run.error,
             diff=diff,
             usage=add_usage(task.usage, run.usage),
-            session=run.session or task.session,
+            **_kept(task, run),
             turns=turns,
             finished=utc_now(),
             progress="",
@@ -2576,6 +2599,18 @@ def follow_up(
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
+
+
+def _kept(task: Task, run: AgentRun) -> Dict[str, Any]:
+    """The session a turn leaves. One that took the thread over and could not
+    start has none, and is told everything again next time."""
+
+    kept = bool(run.session) and (
+        task.agent != "claude-code" or saved_conversation(run.session)
+    )
+    if task.heard_to >= 0 and run.error and not kept:
+        return {"session": task.session}
+    return {"session": run.session or task.session, "heard_to": -1}
 
 
 def steer_task(
@@ -2649,6 +2684,99 @@ def answer_ask(
         asking = [each for each in tasks.get(task_id).asking if each != ident]
         tasks.update(task_id, asking=asking)
     return True
+
+
+def first_request(repo: Path, task: Task, state: Optional[Path] = None) -> str:
+    """What a thread was started with; its log begins after that."""
+
+    store = AnnotationStore(repo, state)
+    texts = []
+    for annotation_id in task.inputs[:1]:
+        try:
+            texts.append(store.get(annotation_id).text.strip()[:4_000])
+        except AnnotationError:
+            continue
+    return "\n\n".join(texts)
+
+
+def _caught_up(
+    repo: Path, task: Task, state: Optional[Path], label: str, asked: bool
+) -> str:
+    """What an agent that takes a thread over has not heard: all of the
+    conversation, or what followed its own last turn in it. ``asked``: the
+    last thing the person said is what it is about to be given."""
+
+    if task.heard_to < 0:
+        return ""
+    before = None
+    if asked:
+        log_ = EventLog(TaskStore(repo, state).run_dir(task.id) / EVENTS_FILE)
+        said = [e["seq"] for e in log_.read(limit=100_000) if e.get("kind") == "you"]
+        before = said[-1] if said else None
+    told = _said_so_far(repo, task.id, state, "", since=task.heard_to, before=before)
+    if not task.heard_to:
+        first = first_request(repo, task, state)
+        told = "\n\n".join(p for p in (first and f"**The person:** {first}", told) if p)
+    if not told:
+        return ""
+    if task.heard_to:
+        head = (
+            "Another agent went on with this thread after your last turn. This is "
+            "what was said since, and its work is in this worktree: read a file "
+            "again before you edit it."
+        )
+    else:
+        head = (
+            f"You are {label}, and take this thread over from another agent, in "
+            "the same worktree, where its work is as it left it (see `git log` and "
+            "`git status`). This is what was said so far."
+        )
+    now = "The person now says:\n\n" if asked else ""
+    return f"{head}\n\n{told}\n\n---\n\n{now}"
+
+
+def hand_over(
+    repo: Path, task_id: str, agent: str, state: Optional[Path] = None
+) -> Task:
+    """Let another agent go on with a thread, in the same worktree.
+
+    Each agent keeps a session of its own and the place up to which it knows
+    the conversation, so one that comes back resumes and is told only what it
+    missed. Nothing runs until the next message.
+    """
+
+    store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
+    with tasks.lock:
+        task = tasks.get(task_id)
+        if agent == task.agent:
+            return task
+        if task.kind != "change":
+            raise AnnotationError("only a change can go to another agent")
+        if task.status in ("queued", "running"):
+            raise AnnotationError("the agent is still working; stop it or let it end")
+        if task.planning:
+            raise AnnotationError("its plan waits for the person's go-ahead first")
+        if task.crew and task.stage:
+            raise AnnotationError("a crew's lead keeps its agent")
+        if own_worktree(repo, task) is None and not _reopens(store, task):
+            raise AnnotationError("this thread's worktree is gone")
+        others = dict(task.others)
+        mark = EventLog(tasks.run_dir(task.id) / EVENTS_FILE).last()
+        # One that never had its turn knows no more than before.
+        known = mark if task.heard_to < 0 else task.heard_to
+        if task.session:
+            others[task.agent] = {"session": task.session, "heard": known}
+        back = others.pop(agent, {})
+        return tasks.update(
+            task.id,
+            agent=agent,
+            model="",
+            effort="",
+            mode="" if agent == "codex" else task.mode,
+            session=str(back.get("session") or ""),
+            heard_to=int(back.get("heard") or 0),
+            others=others,
+        )
 
 
 def set_task(

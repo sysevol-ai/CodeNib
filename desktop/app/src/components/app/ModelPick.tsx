@@ -1,4 +1,4 @@
-import { Brain, Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, Sparkle } from "lucide-react";
+import { Bot, Brain, Check, ChevronDown, ChevronRight, ShieldAlert, ShieldCheck, Sparkle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -9,8 +9,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useOffers, type AgentModel } from "@/lib/agentOffers";
 import { message, type WriterId } from "@/lib/backend";
-import type { Task } from "@/lib/model";
+import { agentName, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
+import { agentProblem } from "./WikiView";
 import {
   COMMON_EFFORTS,
   EFFORTS,
@@ -26,6 +27,8 @@ import {
   useTaskModel,
 } from "@/lib/taskModel";
 
+export const WRITERS: WriterId[] = ["claude-code", "codex"];
+
 /** What an agent runs with, and how to change it. */
 export interface Settings {
   agent: WriterId;
@@ -35,6 +38,8 @@ export interface Settings {
   /** Whether a mode means anything: it does for a change. */
   modes: boolean;
   set: (change: { model?: string; effort?: string; mode?: string }) => void;
+  /** Have the other agent go on with the thread, where it can. */
+  setAgent?: (agent: WriterId) => void;
 }
 
 /** What the next new task runs with, kept on this Mac. */
@@ -55,15 +60,35 @@ export function useNextSettings(agent: WriterId, modes = true): Settings {
 
 /** What a task's next turn runs with. */
 export function useTaskSettings(repo: string, task: Task | undefined, fallback: Settings): Settings {
-  const { data, call, refreshNotes } = useStore();
+  const { repos, data, call, refreshNotes, agents, setAccountsOpen } = useStore();
   if (!task) return fallback;
+  const rests = task.kind === "change" && task.status !== "running" && task.status !== "queued";
+  const planning = task.mode === "plan" && !task.approved;
+  const send = async (change: object) => {
+    const path = repoPath(data[repo], `/tasks/${task.id}/settings`);
+    if (!path) return;
+    await call(repo, "POST", path, change);
+    await refreshNotes(repo);
+  };
   return {
+    setAgent:
+      rests && !planning && !(task.crew && task.stage)
+        ? (agent) => {
+            const problem = agentProblem(agents, agent);
+            if (problem) {
+              setAccountsOpen(true);
+              toast.error(problem);
+              return;
+            }
+            void send({ agent }).catch((e) => toast.error(message(e)));
+          }
+        : undefined,
     agent: (task.agent ?? "claude-code") as WriterId,
     model: task.model ?? "",
     effort: task.effort ?? "",
     // A plan the person agreed to is over: its agent works as usual.
     mode: task.mode === "plan" && task.approved ? "" : (task.mode ?? ""),
-    modes: task.kind === "change",
+    modes: task.kind === "change" && !repos.find((r) => r.path === repo)?.home,
     set: (change) => {
       const path = repoPath(data[repo], `/tasks/${task.id}/settings`);
       if (!path) return;
@@ -134,7 +159,7 @@ function Choice({ on, label, says, onPick }: { on: boolean; label: string; says?
 /** The model, how hard it thinks and what it may do unasked: one quiet
  *  button each, whose list says what each choice means. */
 export function SettingPicks({ repo, settings, plain = false }: { repo: string; settings: Settings; plain?: boolean }) {
-  const { agent, model, effort, mode, modes, set } = settings;
+  const { agent, model, effort, mode, modes, set, setAgent } = settings;
   const listed = useOffers(repo, agent)?.models;
   const [older, setOlder] = useState(false);
   const models = modelsOf(agent, listed);
@@ -143,6 +168,19 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
   const icon = (what: ReactNode) => (plain ? null : what);
   return (
     <span className="model-picks">
+      {setAgent && (
+        <Pick name="Agent" title="Who goes on with this thread" icon={icon(<Bot />)} label={agentName(agent)}>
+          {WRITERS.map((id) => (
+            <Choice
+              key={id}
+              on={id === agent}
+              label={agentName(id)}
+              says={id === agent ? "Goes on in its own session" : "Takes over in the same files, and is told what it has not heard"}
+              onPick={() => id !== agent && setAgent(id)}
+            />
+          ))}
+        </Pick>
+      )}
       {modes && (
         <Pick
           name="Mode"

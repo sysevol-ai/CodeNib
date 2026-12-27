@@ -79,6 +79,7 @@ from ..annotations.runner import (
     dispatch,
     drop_worktree,
     follow_up,
+    hand_over,
     kept_patch,
     not_joined,
     own_worktree,
@@ -1781,25 +1782,36 @@ class SettingsIn(BaseModel):
     )
     effort: Optional[str] = Field(default=None, max_length=32)
     mode: Optional[Mode] = None
+    #: Another agent goes on with the thread.
+    agent: Optional[str] = Field(default=None, max_length=32)
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/settings")
 async def set_task_route(
     repo_id: str, task_id: str, body: SettingsIn, request: Request
 ) -> dict:
-    """Change the model, the effort or the mode of a task's next turn."""
+    """Change the agent, the model, the effort or the mode of its next turn."""
 
     space = await _space(request, repo_id)
     _local_only(space)
 
     def change() -> dict:
         task = TaskStore(space.repo, space.state).get(task_id)
+        if body.agent and body.agent != task.agent:
+            if body.agent not in AGENTS:
+                raise HTTPException(
+                    status_code=422, detail=f"No adapter for {body.agent!r} yet"
+                )
+            try:
+                task = hand_over(space.repo, task_id, body.agent, space.state)
+            except AnnotationError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
         if body.effort and body.effort not in EFFORTS.get(task.agent, ()):
             raise HTTPException(
                 status_code=422, detail=f"{task.agent} takes no effort {body.effort!r}"
             )
         _check_mode(task.agent, body.mode or "")
-        changes = body.model_dump(exclude_none=True)
+        changes = body.model_dump(exclude_none=True, exclude={"agent"})
         return set_task(space.repo, task_id, space.state, **changes).to_json()
 
     try:

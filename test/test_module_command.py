@@ -62,6 +62,8 @@ def test_the_api_server_is_not_told_to_look_in_the_project(
     monkeypatch.setattr(launcher, "_wait_for_http", lambda *_a, **_k: None)
     monkeypatch.setattr(launcher, "_stop", lambda _process: None)
     monkeypatch.setattr(launcher, "_stop_on_sigterm", lambda: None)
+    monkeypatch.setattr(launcher, "_repository_slug", lambda _path: "calc")
+    monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
     launcher.launch_local_wiki(
         LocalWiki(
             repo_path=tmp_path,

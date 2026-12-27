@@ -507,7 +507,7 @@ function Shell() {
   }, [openAdd, openFromGitHub, startTask, setPalette, go, goBack, goForward, setShortcutsOpen, agentOpen, toggleTaskPane]);
 
   // Fetch the repository's documents while idle, so opening one is instant.
-  const { data, call } = useStore();
+  const { data, call, repos } = useStore();
   const warmRepo = "repo" in view ? view.repo : undefined;
   const warmTree = warmRepo ? data[warmRepo]?.tree : undefined;
   const warmId = warmRepo ? data[warmRepo]?.info?.id : undefined;
@@ -548,7 +548,8 @@ function Shell() {
     return () => window.removeEventListener("keydown", back);
   }, [under, go]);
   // The docs and files stand on the right while there is room left to read in.
-  const hasContext = view.kind === "start" || view.kind === "page" || view.kind === "files" || view.kind === "review";
+  const own = "repo" in view && !!repos.find((r) => r.path === view.repo)?.home;
+  const hasContext = !own && (view.kind === "start" || view.kind === "page" || view.kind === "files" || view.kind === "review");
   // Where there is not, asking for them puts the sidebar away meanwhile: the
   // window's panes stand side by side and none covers another.
   const changesOpen = useChangesOpen();

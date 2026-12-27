@@ -3504,3 +3504,57 @@ input:is([type="radio"], [type="checkbox"]) {
   font-size: 14px;
   line-height: 22px;
 }
+
+/* ---- CodeNib as an agent -------------------------------------------------- */
+
+/* What can be said to it, until something is typed. */
+.nt-examples {
+  max-width: 836px;
+  margin: 8px 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.nt-examples button {
+  width: 100%;
+  padding: 4px 0;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  color: var(--muted-ink);
+}
+
+.nt-examples button:hover {
+  color: var(--ink);
+}
+
+/* What it did in a project: the verb is quiet, the thread is the link. */
+.tp-app-verb {
+  flex: none;
+}
+
+.tp-handed > .status-mark {
+  flex: none;
+}
+
+.tp-say-by {
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+/* Another agent goes on in the same thread. */
+.tp-took-over {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.tp-took-over svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}

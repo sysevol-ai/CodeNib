@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Optional
 
 from .._module_command import module_command
-from .local import LocalWiki
+from ..control import services
+from .local import LocalWiki, _repository_slug
 from .ports import validate_local_wiki_ports
 from .tokens import TOKEN_ENV as ANNOTATION_TOKEN_ENV
 
@@ -334,13 +335,18 @@ def launch_local_wiki(
     backend_env = dict(env)
     if session:
         backend_env[ANNOTATION_TOKEN_ENV] = session
+        # Other programs of the same user get a key of their own that opens
+        # less; the session's is never written down.
+        backend_env[services.KEY_ENV] = control = secrets.token_urlsafe(24)
     env.pop(ANNOTATION_TOKEN_ENV, None)
+    env.pop(services.KEY_ENV, None)
     # The frontend opens on the repositories served here, not the hosted
     # landing; the source frontend's dev server reads this variable.
     env["CODENIB_LOCAL_WIKI"] = "1"
 
     backend: subprocess.Popen | None = None
     frontend_process: subprocess.Popen | None = None
+    announced: Path | None = None
     _stop_on_sigterm()
     try:
         if _serve_with(standby, api_host, api_port, backend_env):
@@ -402,6 +408,19 @@ def launch_local_wiki(
             flush=True,
         )
 
+        if session:
+            with contextlib.suppress(OSError):
+                announced = services.announce(
+                    services.Service(
+                        path=str(local.repo_path),
+                        name=_repository_slug(local.repo_path),
+                        repo_id=local.repo_id,
+                        api=f"http://{_loopback_host(api_host)}:{api_port}",
+                        key=control,
+                        pid=os.getpid(),
+                    )
+                )
+
         public_url = f"http://{_loopback_host(frontend_host)}:{frontend_port}"
         _wait_for_http(public_url, frontend_process)
         repo_url = f"{public_url}/{local.repo_id}"
@@ -445,6 +464,8 @@ def launch_local_wiki(
                 return frontend_status or 1
             time.sleep(0.5)
     finally:
+        if announced is not None:
+            announced.unlink(missing_ok=True)
         _stop(frontend_process)
         _stop(backend)
 

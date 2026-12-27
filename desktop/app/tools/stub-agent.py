@@ -14,6 +14,7 @@ says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
 import json
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -347,6 +348,40 @@ def main() -> int:
         "total_cost_usd": 0.03,
         "num_turns": 4,
     }
+    if "mcp__codenib" in " ".join(argv):
+        # CodeNib itself: it has a thread do the work, through the app's own
+        # command line, as its tools do.
+        server = json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]
+        run = server["codenib"]
+        base = [run["command"], *run["args"][:-1]]
+
+        def app(does, given, *args):
+            name = f"mcp__codenib__{does}"
+            say({"type": "tool_use", "id": does, "name": name, "input": given})
+            done = subprocess.run(
+                [*base, *args],
+                env={**os.environ, **run["env"]},
+                capture_output=True,
+                text=True,
+            )
+            said = done.stdout or done.stderr
+            came(does, json.dumps({"result": said}), said, bool(done.returncode))
+            return said
+
+        write("I'll have Claude Code look into it in shop.")
+        ask = "What does HALF do at the till?"
+        said = app("start_thread", {"request": ask, "project": "shop"}, "start", ask)
+        ref = re.search(r"[\w./-]+#[0-9a-z]{6}", said)[0]
+        app("wait_for_threads", {"threads": [ref]}, "wait", ref)
+        answer = (
+            f"It is answered in {ref}: `HALF` takes half off. Nothing waits for you."
+        )
+        write(answer)
+        asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
+        results = [{"annotation": i, "answer": answer, "files": []} for i in asked]
+        done = {"type": "result", "subtype": "success", "result": answer, **spent}
+        emit({**done, "is_error": False, "structured_output": {"results": results}})
+        return 0
     if '"parts"' in schema:
         say(
             text("I'll read what a sale touches."), tool("Read", file_path=str(pricing))

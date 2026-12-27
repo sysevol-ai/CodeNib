@@ -246,6 +246,53 @@ suggests one agent.
 
 Up to three agents work at once; set `CODENIB_TASK_PARALLEL` to change it.
 
+## Ask CodeNib
+
+**Ask CodeNib** in the sidebar is for work that spans projects or agents. Say it
+in one sentence: "In shop, have Claude fix the failing tests, then let Codex
+review the change." CodeNib starts the threads, follows them, passes on what one
+found to the other, and reports. It runs on Claude Code or Codex, as any thread
+does, and counts against that plan.
+
+- **Each step is a way in.** The conversation shows every thread it started,
+  who works in it and whether it waits for you. Click one to open it.
+- **You keep the last word.** CodeNib cannot merge a change, allow a permission
+  or agree to a plan. It says which threads wait for you.
+- **It changes no code itself.** The work happens in the projects' own threads,
+  each in its own worktree.
+
+### Another agent in the same thread
+
+When a thread rests, choose the other agent in the bar below it. It goes on in
+the same files and is told what was said that it has not heard. Going back
+works the same way: Claude Code and Codex each keep their own session, and hear
+only what they missed.
+
+### From a terminal, or from your own agent
+
+`codenib app` does the same from outside the window. A thread is named
+`<project>#<id>`:
+
+```bash
+alias codenib="/Applications/CodeNib.app/Contents/Resources/python/bin/python3.12 -m codenib"
+codenib app open ~/code/shop
+codenib app start -p shop "Fix the failing tests"
+codenib app wait shop#7r049t
+codenib app hand-over shop#7r049t codex "Review this change; edit nothing"
+codenib app read shop#7r049t
+```
+
+To give the same tools to an agent you run yourself, add them as an MCP server:
+
+```bash
+claude mcp add codenib-app -- /Applications/CodeNib.app/Contents/Resources/python/bin/python3.12 -m codenib app mcp
+codex mcp add codenib-app -- /Applications/CodeNib.app/Contents/Resources/python/bin/python3.12 -m codenib app mcp
+```
+
+It works with the projects open on this Mac; projects on an SSH host are not
+listed. Only programs running as you can use it, and at most 40 threads can be
+started in an hour in one project.
+
 ## Exact names in Python, TypeScript and Rust
 
 Going to a definition, finding uses and *Why* read a symbol graph the app

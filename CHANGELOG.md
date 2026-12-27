@@ -13,6 +13,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- *Ask CodeNib* in the Mac app: say what you want done, in which project and by
+  whom, and CodeNib starts the threads in your projects, follows them, hands
+  work from Claude Code to Codex or back, and reports. It cannot merge a change,
+  allow a permission or agree to a plan.
+- `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
+  any agent as MCP tools: open a project, start, read, message, hand over and
+  stop threads.
+- A resting thread can go on with the other agent, chosen in the bar below it.
+  It works in the same files and is told what it has not heard; each agent
+  keeps its own session for when it comes back.
 - The Mac app plays back how a project came to be (⇧⌘H, or *Time machine* in
   ⌘K, or its icon in the title bar). Every line of the code is a stroke, bright
   when it is written and cooling as other work follows. The Claude Code and Codex
@@ -184,6 +194,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The desktop app's time machine opens at rest on the project as it is, and
+  plays when asked. A long request or subject is set smaller, and all of it can
+  be read. What a subagent reported no longer stands there as your words.
 - The desktop app no longer names a Python under every new thread. It finds the
   project's own by itself, and names one only where you chose it: with ⌘K, or
   from tests that could not run for want of a package.

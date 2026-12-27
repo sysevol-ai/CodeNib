@@ -76,7 +76,7 @@ export function AgentPick() {
  *  machine and repository, the branch it starts from, and the Python if the person
  *  chose one. */
 export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string) => void }) {
-  const { repos, data, checkouts, call } = useStore();
+  const { repos, projects, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" ? repoPath(data[repo], "/environment") : null;
   const { chosen } = useChoosing();
@@ -95,7 +95,7 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path, chosen]);
   const branch = (checkouts[repo] ?? []).find((c) => c.kind === "source")?.branch;
-  const hosts = [...new Set(repos.map((r) => r.host))];
+  const hosts = [...new Set(projects.map((r) => r.host))];
   const using = env?.chosen ? env.pythons.find((p) => p.id === env.chosen) : undefined;
   return (
     <div className="where-bar" role="group" aria-label="Where it runs">
@@ -114,7 +114,7 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
             <div key={host}>
               {i > 0 && <DropdownMenuSeparator />}
               <DropdownMenuLabel>{host}</DropdownMenuLabel>
-              {repos
+              {projects
                 .filter((r) => r.host === host)
                 .map((r) => (
                   <Choice key={r.path} on={r.path === repo} label={r.name} onPick={() => r.path !== repo && onRepo(r.path)} />

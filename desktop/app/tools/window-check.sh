@@ -131,7 +131,7 @@ write(tree, "add-tenoff", "2026-10-20T15:30:00Z", [
 # And one, from just before the first commit, that wrote its documents.
 before = datetime.now(timezone.utc) - timedelta(minutes=5)
 write(repo, "write-docs", before.isoformat(), [
-    ("user", "Write down where prices and coupons live"),
+    ("user", "Write down where prices and coupons live, for people who join later and for the ones at the till, so that nobody has to ask in the channel again"),
     ("assistant", "Both are in the README and the pricing page now."),
 ], "\n".join((Path(repo) / f).read_text() for f in ("README.md", "docs/pricing.md", "shop/checkout.py", "shop/pricing.py")))
 PY
@@ -141,9 +141,9 @@ PY
 mkdir -p "$WORK/bin"
 cp "$HERE/stub-agent.py" "$WORK/bin/claude"
 LOG="$WORK/wiki.log"
-PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state" \
-  CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" \
-  "${CODENIB[@]}" wiki "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
+SERVE=(env PATH="$WORK/bin:$PATH" STUB_AGENT_PAUSE=0.8 CLAUDE_CONFIG_DIR="$CLAUDE_HOME" CODENIB_HOME="$WORK/state"
+  CODENIB_TASK_WORKTREES="$WORK/task-worktrees" CODENIB_WEB_FRONTEND_DIR="$WORK/front" "${CODENIB[@]}" wiki)
+"${SERVE[@]}" "$REPO" --no-open --port 0 --api-port 0 --preset fast >"$LOG" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 180); do
@@ -154,6 +154,25 @@ done
 API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$LOG" | grep -o '[0-9]*$' | head -1)"
 KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$LOG" | head -1 | cut -d= -f2)"
 [[ -n "$API" && -n "$KEY" ]] || { cat "$LOG"; echo "no API port or session key" >&2; exit 1; }
+
+# The app's own project, where the person talks to CodeNib itself.
+OWN="$WORK/state/home"
+OWN_LOG="$WORK/home.log"
+mkdir -p "$OWN"
+printf '# CodeNib\n' > "$OWN/README.md"
+git_ -C "$OWN" init -q
+git_ -C "$OWN" add README.md
+git_ -C "$OWN" commit -qm Start
+"${SERVE[@]}" "$OWN" --no-open --port 0 --api-port 0 --preset fast >"$OWN_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$OWN_LOG" && break
+  kill -0 "${PIDS[1]}" 2>/dev/null || { cat "$OWN_LOG"; echo "the app's own service exited early" >&2; exit 1; }
+  sleep 1
+done
+OWN_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$OWN_LOG" | grep -o '[0-9]*$' | head -1)"
+OWN_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$OWN_LOG" | head -1 | cut -d= -f2)"
 
 # What the app process would answer for checkouts, changes and hosts.
 python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
@@ -189,6 +208,8 @@ with open(out, "w") as handle:
                                                     "Downloads", ".config", "srv")]}
     handle.write(f"window.__MOCK_FOLDERS__ = {json.dumps(folders)};\n")
 PY
+
+printf 'window.__MOCK_HOME__ = {"path": "%s", "port": %s, "session": "%s"};\n' "$OWN" "$OWN_API" "$OWN_KEY" >> "$WORK/mock-extra.js"
 
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 (cd "$APP_DIR" && exec python3 tools/preview.py "$PORT") >"$WORK/preview.log" 2>&1 &
@@ -937,15 +958,16 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": ".cw-tabs >> text=Change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
      "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-name')].map((x) => x.textContent).join() === 'checkout.py,pricing.py,receipt.py'"},
-    # The time machine: every line of the project, played commit by commit.
+    # The time machine: every line of the project, commit by commit. It opens
+    # at rest on the project as it is, and plays when asked to.
     {"name": "14y-replay", "press": "Meta+Shift+h", "wait": ".rp-title", "timeout": 20000, "settle": 900,
-     "expect": "document.querySelector('.rp-field canvas').width > 300 && !document.querySelector('.agent-panel')"},
+     "expect": "document.querySelector('.rp-field canvas').width > 300 && !document.querySelector('.agent-panel') && (() => { const i = document.querySelector('.rp-line input'); return i.value === i.max && !!document.querySelector('.rp-play[aria-label^=Play]'); })()"},
     # What the person had said comes first, in their own words, and then every
     # file; a file can be followed, with each change to it.
     {"name": "14y1-end", "press": "End", "wait": ".rp-talks i", "timeout": 20000, "settle": 600,
      "expect": "(() => { const i = document.querySelector('.rp-line input'); return i.value === i.max && !!document.querySelector('.rp-story .diff-row'); })()"},
     {"name": "14y2-start", "press": "Home", "wait": ".rp-story .rp-ask", "settle": 500,
-     "expect": "(() => { const s = document.querySelector('.rp-story'), b = s.getBoundingClientRect(); return /Write down where prices/.test(document.querySelector('.rp-title').textContent) && /Both are in the README/.test(s.textContent) && s.querySelectorAll('.rp-file').length >= 4 && s.scrollWidth <= s.clientWidth && b.right <= innerWidth + 1; })()"},
+     "expect": "(() => { const s = document.querySelector('.rp-story'), b = s.getBoundingClientRect(); return /Write down where prices/.test(document.querySelector('.rp-title').textContent) && document.querySelector('.rp-title').scrollHeight <= document.querySelector('.rp-title').clientHeight + 1 && /Both are in the README/.test(s.textContent) && s.querySelectorAll('.rp-file').length >= 4 && s.scrollWidth <= s.clientWidth && b.right <= innerWidth + 1; })()"},
     {"name": "14y3-session", "click": ".rp-ask >> text=Open the session", "wait": ".hist-dialog .hist-turn", "settle": 200},
     {"name": "14y3a-closed", "press": "Escape", "settle": 300, "expect": "!!document.querySelector('.replay') && !document.querySelector('.hist-dialog')"},
     {"name": "14y3b-one", "run": "(() => { const f = document.querySelector('.rp-field'), r = f.getBoundingClientRect(); f.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 5, clientY: r.top + 28 })); setTimeout(() => f.dispatchEvent(new MouseEvent('click', { bubbles: true })), 150); })()", "wait": ".rp-changes [data-open] .diff-row", "settle": 300,
@@ -977,6 +999,14 @@ print(json.dumps([
     {"name": "15h-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
     {"name": "15i-same", "type": "/Users/me/code/tools", "press": "Enter", "wait": ".start textarea", "settle": 600,
      "expect": "!document.querySelector('.add-dialog') && document.querySelector('.app-sidebar').textContent.split('tools').length === 2"},
+    # CodeNib itself: told what to do, it has a thread do it in a project, and
+    # its own conversation leads there.
+    {"name": "17-ask", "click": '.app-sidebar >> text="Ask CodeNib"', "wait": ".nt-examples button >> nth=2", "timeout": 30000, "settle": 500,
+     "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.crew-pick') && !document.querySelector('.where-bar') && !document.querySelector('.app-sidebar .sb-home button[title*=Finder]') && ![...document.querySelectorAll('.nt-examples button')].some((b) => /home/.test(b.textContent))"},
+    {"name": "17a-told", "type": "Find out what HALF does in shop", "press": "Enter", "wait": '.tp-handed:has-text("What does HALF do") .is-needs', "timeout": 60000, "settle": 300},
+    {"name": "17b-report", "wait": '.tp-say .md-link:has-text("shop#")', "timeout": 60000, "settle": 1200,
+     "expect": "[...document.querySelectorAll('.tp-handed')].length === 2 && [...document.querySelectorAll('.tp-handed')].every((r) => r.scrollWidth <= r.clientWidth + 1 && /Claude Code in shop/.test(r.textContent)) && /Find out what HALF/.test(document.querySelector('.sb-home').textContent)"},
+    {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
 ]))
 PY
 STEPS="$(cat "$WORK/steps.json")"
