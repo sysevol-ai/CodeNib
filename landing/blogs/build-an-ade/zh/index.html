@@ -1,0 +1,521 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 CodeNib Contributors
+SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>从零造一个 ADE — CodeNib</title>
+  <meta name="description" content="从 73 行代码开始，做出一个让 agent 写代码、由你做决定的开发环境：需要哪些组件，每一步怎么取舍。">
+  <meta name="author" content="CodeNib Team">
+  <meta property="og:title" content="从零造一个 ADE">
+  <meta property="og:description" content="从 73 行代码开始，做出一个让 agent 写代码、由你做决定的开发环境：需要哪些组件，每一步怎么取舍。">
+  <meta property="og:image" content="https://codenib.ai/assets/blogs/build-an-ade.png">
+  <meta property="og:image:width" content="1600">
+  <meta property="og:image:height" content="840">
+  <meta property="og:image:alt" content="CodeNib 窗口：左边是任务，中间是对话和改动，右边是目录和改过的文件。">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta property="og:url" content="https://codenib.ai/blogs/build-an-ade/zh/">
+  <meta property="article:published_time" content="2026-12-27T20:00:00Z">
+  <meta property="article:modified_time" content="2026-12-27T20:00:00Z">
+  <meta property="article:section" content="Coding agents">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="从零造一个 ADE">
+  <meta name="twitter:description" content="从 73 行代码开始，做出一个让 agent 写代码、由你做决定的开发环境：需要哪些组件，每一步怎么取舍。">
+  <meta name="twitter:image" content="https://codenib.ai/assets/blogs/build-an-ade.png">
+  <meta name="twitter:image:alt" content="CodeNib 窗口：左边是任务，中间是对话和改动，右边是目录和改过的文件。">
+  <link rel="canonical" href="https://codenib.ai/blogs/build-an-ade/zh/">
+  <link rel="alternate" hreflang="en" href="https://codenib.ai/blogs/build-an-ade/">
+  <link rel="alternate" hreflang="zh-CN" href="https://codenib.ai/blogs/build-an-ade/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://codenib.ai/blogs/build-an-ade/">
+  <link rel="icon" href="/assets/codenib-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/blogs.css">
+  <link rel="stylesheet" href="/assets/blogs/post.css">
+  <link rel="stylesheet" href="/assets/blogs/build-an-ade.css">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "从零造一个 ADE",
+  "description": "从 73 行代码开始，做出一个让 agent 写代码、由你做决定的开发环境：需要哪些组件，每一步怎么取舍。",
+  "image": "https://codenib.ai/assets/blogs/build-an-ade.png",
+  "datePublished": "2026-12-27T20:00:00Z",
+  "dateModified": "2026-12-27T20:00:00Z",
+  "inLanguage": "zh-CN",
+  "mainEntityOfPage": "https://codenib.ai/blogs/build-an-ade/zh/",
+  "author": {
+    "@type": "Organization",
+    "name": "CodeNib Team",
+    "url": "https://codenib.ai/"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "CodeNib",
+    "url": "https://codenib.ai/",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://codenib.ai/assets/codenib-icon.svg"
+    }
+  }
+}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到正文</a>
+  <header class="site-header">
+    <div class="wrap nav">
+      <a class="brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-logo-dark.svg" alt="CodeNib"></a>
+      <a class="nav-link" href="/blogs/" aria-current="page">Blog</a>
+      <a class="nav-link nav-docs" href="https://docs.codenib.ai/">Docs</a>
+      <a class="nav-link" href="https://demo.codenib.ai/">Demo</a>
+      <a class="nav-link nav-github" href="https://github.com/sysevol-ai/CodeNib" aria-label="Source on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <article class="page" aria-labelledby="article-title">
+      <nav class="toc" aria-label="本页目录"><ol>
+        <li><a href="#s1">同一个循环，不同的重心</a></li>
+        <li><a href="#s2">先看全貌：需要哪些组件</a></li>
+        <li><a href="#s3">第 0 步：73 行，先把循环跑起来</a></li>
+        <li><a href="#s4">第 1 步：接 agent。自己写，还是用现成的</a></li>
+        <li><a href="#s5">第 2 步：后端存什么，存在哪</a></li>
+        <li><a href="#s6">第 3 步：给每个任务一份独立的代码</a></li>
+        <li><a href="#s7">第 4 步：后台服务</a></li>
+        <li><a href="#s8">第 5 步：窗口用什么画</a></li>
+        <li><a href="#s9">第 6 步：对话界面</a></li>
+        <li><a href="#s10">第 7 步：编辑器</a></li>
+        <li><a href="#s11">第 8 步：让它真的懂代码</a></li>
+        <li><a href="#s12">第 9 步：审阅和合并</a></li>
+        <li><a href="#s13">第 10 步：从一个 agent 到很多个</a></li>
+        <li><a href="#s14">自己动手，按这个顺序</a></li>
+        <li><a href="#s15">未来：每个领域都会有自己的 ADE</a></li>
+        <li><a href="#s16">最后</a></li>
+      </ol></nav>
+      <a class="back" href="/blogs/"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>全部文章</a>
+      <h1 id="article-title">从零造一个 ADE</h1>
+      <p class="deck">从 73 行代码开始，做出一个让 agent 写代码、由你做决定的开发环境：需要哪些组件，每一步怎么取舍。</p>
+      <p class="byline"><span>CodeNib Team</span><time datetime="2026-12-27">2026 年 12 月 27 日</time><span>约 30 分钟</span><a href="/blogs/build-an-ade/" hreflang="en" lang="en">Read in English</a><a href="https://github.com/sysevol-ai/CodeNib/tree/main/desktop">代码在 GitHub</a></p>
+
+<p>ADE（agentic development environment）是以 agent 为主角的开发环境。在 IDE 里，你写代码，工具帮你；在 ADE 里，agent 写代码，你负责提要求、看过程、做决定。</p>
+<p>所以它的核心不是编辑器，而是这个循环：</p>
+<p><strong>说一句话 → 给 agent 一份独立的代码 → 看它干活 → 看它改了什么 → 合并或退回。</strong></p>
+<p>这篇文章从 73 行能跑的代码开始，把这个循环一步步长成一个完整的桌面应用：CodeNib。每一步都讲为什么需要它、有哪些做法、我们怎么取舍，以及哪些地方是改了几次才对的。最后一节讲我们为什么相信，<strong>以后每个领域都会有自己的 ADE。</strong></p>
+
+<h2 id="s1">同一个循环，不同的重心</h2>
+<p>现在的 ADE 看起来很像：左边一列任务，中间一段对话，每个任务一份代码。真正的差别在于，它们各自认为什么最重要。</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>产品</th><th>最看重什么</th><th>因此怎么造</th></tr></thead>
+<tbody>
+<tr><td><a href="https://delta.dev/docs/concepts/worktrees">Delta</a></td><td>多人和 agent 一起改</td><td>代码和对话都进自己的同步数据库</td></tr>
+<tr><td><a href="https://github.com/LodyAI/Lody">Lody</a></td><td>多设备、团队交接</td><td>每台机器跑一个常驻服务，状态在设备间同步</td></tr>
+<tr><td><a href="https://github.com/getpaseo/paseo">Paseo</a></td><td>从任何地方指挥自己的机器</td><td>一个常驻服务，桌面、手机、网页、命令行都是它的客户端</td></tr>
+<tr><td><a href="https://herdr.dev/core/">herdr</a></td><td>什么 agent 都能跑</td><td>做好终端这一层，关掉窗口程序也不停</td></tr>
+<tr><td>CodeNib</td><td>看懂 agent 改了什么、为什么改</td><td>把代码、对话和 git 历史连在一起，记录都留在自己的机器上</td></tr>
+</tbody></table></div>
+<p>先想清楚自己的重心，后面的选择就有了依据。我们的是最后一行：<strong>agent 写得越快，人越需要跟得上。</strong> 所以下面你会看到，我们在存储、副本和代码理解上花的力气最多。</p>
+
+<h2 id="s2">先看全貌：需要哪些组件</h2>
+<figure><div class="arch"><div class="lay"><b>Window</b><span>Conversation, editor, review, command palette. React + CodeMirror</span></div><div class="lay" data-by="calls inside the app"><b>Shell</b><span>Windows and menus, starting services, keeping keys, SSH, updates. Rust + Tauri</span></div><div class="lay" data-by="HTTP on this machine only, or an SSH tunnel"><b>Background service, one per project</b><span>Runs tasks, drives agents, keeps the log, runs tests, answers code navigation. Python</span></div><div class="two"><div class="lay" data-by=""><b>Agent process</b><span>The Claude Code or Codex you installed yourself</span></div><div class="lay"><b>On disk</b><span>A worktree and an event log for each task, and the code index</span></div></div></div><figcaption>CodeNib 的四层。每一层都可以单独换掉。</figcaption></figure>
+<p>代码量大致是这样：窗口约 3.1 万行 TypeScript 和 1.35 万行样式，外壳约 8 千行 Rust，后台约 4.8 万行 Python（包括代码 Wiki 和会话记忆）。</p>
+<p>写之前很多人会以为难点在编辑器。实际上，<strong>最费工夫的是对话界面、任务的生命周期，和让 agent 的环境跟你的终端一样。</strong></p>
+
+<h2 id="s3">第 0 步：73 行，先把循环跑起来</h2>
+<p>别从界面开始。下面这个脚本已经是一个 ADE：它给每个任务一份独立的代码，驱动真的 Claude Code，记下每一步，能看改动，能合并。需要 Python 3 和已登录的 Claude Code。</p>
+<pre class="excerpt scroll-y" tabindex="0">"""最小的 ADE：一句话 → 独立副本 → agent 干活 → 看过程 → 看改动 → 合并。"""
+import json, subprocess, sys, time, uuid
+from pathlib import Path
+
+repo = Path(sys.argv[1]).resolve()
+name = "task-" + uuid.uuid4().hex[:6]
+tree = repo.parent / f"{repo.name}-{name}"
+log = (repo.parent / f"{repo.name}-{name}.jsonl").open("a", encoding="utf-8")
+session = ""
+
+
+def git(*args, cwd=tree):
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(done.stderr)
+    return done.stdout
+
+
+def record(kind, **data):
+    """所有事情只记一处：界面、恢复、统计都从这份日志里来。"""
+    log.write(json.dumps({"at": time.time(), "kind": kind, **data}, ensure_ascii=False) + "\n")
+    log.flush()
+    print(f"[{kind}]", str(next(iter(data.values()), ""))[:400])
+
+
+def events(line):
+    """把 Claude Code 的格式翻成自己的几种事件。换一个 agent 只改这里。"""
+    if line.get("type") == "assistant":
+        for part in line["message"]["content"]:
+            if part["type"] == "text":
+                yield "text", {"text": part["text"]}
+            elif part["type"] == "tool_use":
+                what = part["input"]
+                yield part["name"].lower(), {"what": what.get("command") or what.get("file_path") or str(what)}
+    elif line.get("type") == "result":
+        yield "done", {"ok": not line.get("is_error"), "cost": line.get("total_cost_usd")}
+
+
+def say(words):
+    """一轮对话。--resume 让下一句接着同一个会话。"""
+    global session
+    record("you", text=words)
+    argv = ["claude", "-p", "--output-format", "stream-json", "--verbose",
+            "--permission-mode", "acceptEdits", "--allowedTools", "Bash(python3 *)"]
+    if session:
+        argv += ["--resume", session]
+    run = subprocess.Popen(argv, cwd=tree, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    run.stdin.write(words)
+    run.stdin.close()
+    for raw in run.stdout:
+        line = json.loads(raw)
+        session = line.get("session_id") or session
+        for kind, data in events(line):
+            record(kind, **data)
+    run.wait()
+    git("add", "-A")
+    if git("status", "--porcelain"):
+        git("commit", "-qm", words.splitlines()[0][:70])
+
+
+git("worktree", "add", "-q", "-b", name, str(tree), cwd=repo)
+base = git("rev-parse", "HEAD").strip()
+print("直接输入要做的事；/diff 看改动，/merge 合并，/quit 离开")
+for words in map(str.strip, sys.stdin):
+    if words == "/diff":
+        print(git("diff", base))
+    elif words == "/merge":
+        print(git("merge", "--no-edit", name, cwd=repo))
+        break
+    elif words == "/quit":
+        break
+    elif words:
+        say(words)</pre>
+<p>我们在一个只有两个文件的小项目上跑它，过程是这样（有删减）：</p>
+<pre class="excerpt scroll-y" tabindex="0">$ python3 mini_ade.py demo
+[you]  满 10 件打九折，补上测试并运行它
+[bash] cat shop.py; echo ----; cat test_shop.py
+[bash] cat &gt; shop.py &lt;&lt;'EOF' ...
+[text] 现在买 10 件及以上会打九折，测试已补上并运行通过
+[done] True
+[you]  刚才改了哪个函数？只回答函数名
+[text] `price`
+[done] True
+/diff
+/merge</pre>
+<p>第二句它还记得前面的对话，靠的是 <code>--resume</code>。但第一次合并就出了个小事故：<strong><code>__pycache__</code> 里的缓存文件也被合进了主分支</strong>，因为这个小项目没写 <code>.gitignore</code>，而脚本用的是 <code>git add -A</code>。</p>
+<p>这就是造 ADE 的常态：循环很快就能跑通，剩下的时间都在处理这类事。后面每一节，都是在补这 73 行的一个缺口。</p>
+
+<h2 id="s4">第 1 步：接 agent。自己写，还是用现成的</h2>
+<p>让模型干活的那层程序，通常叫 harness：它决定给模型什么工具、什么上下文、什么时候停。第一个大决定就是要不要自己写。</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>做法</th><th>好处</th><th>代价</th></tr></thead>
+<tbody>
+<tr><td>自己写循环，直接调模型 API</td><td>完全可控</td><td>找代码、改文件、压缩上下文、重试、子 agent 都得自己做，还要一直追</td></tr>
+<tr><td>在终端里跑 agent</td><td>什么 agent 都能接</td><td>界面拿到的是字符，不是“改了哪个文件”这样的结构</td></tr>
+<tr><td>用它的结构化接口</td><td>每一步都有结构，还能插话、批权限</td><td>每个 agent 都要写适配</td></tr>
+</tbody></table></div>
+<p><strong>我们选第三种，不写自己的循环。</strong> Claude Code 和 Codex 的团队每天都在改进这一层，我们追不上，用户也想用自己已经付费的账号。</p>
+<p>接多少种 agent，也是一道选择题：</p>
+<ul>
+<li><strong>herdr</strong> 和 <a href="https://github.com/stablyai/orca">Orca</a> 在终端层接，能在终端里跑的都能接。</li>
+<li><strong>Paseo</strong> 给 Claude、Codex、OpenCode 等常用的各写一套，其余通过 ACP 接。ACP 是一种 agent 和界面之间的通用协议。</li>
+<li><strong>Lody</strong> 内置 11 种，也支持任何兼容 ACP 的 agent。</li>
+<li><a href="https://delta.dev/docs/cli/build-a-plugin">Delta</a> 开放插件，让 agent 把每一步按序号交上来。</li>
+<li><strong>CodeNib</strong> 只接 Claude Code 和 Codex。</li>
+</ul>
+<p>接得少，不等于别人接得浅。干活时插话、批准权限、点进子 agent 看过程，上面几家大多也有，<strong>这些已经是 ADE 的基本功。</strong></p>
+<p>我们只接两种，是因为有些事得跟着每个 agent 自己的会话格式走：读懂它在 CodeNib 之外留下的历史，从某一轮接着往下。多接一种，就多一份要长期维护的适配。人手有限时，我们宁可少接，把这两种跟紧。代价很直接：你如果用别的 agent，现在就用不了 CodeNib。</p>
+<h3>分清谁管什么</h3>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>交给 agent</th><th>ADE 来做</th><th>故意不做</th></tr></thead>
+<tbody>
+<tr><td>找代码、改代码、跑命令</td><td>准备代码副本和运行环境</td><td>自己写一套 agent 循环</td></tr>
+<tr><td>决定做到什么程度算完</td><td>记录每一步，断了能接上</td><td>替它挑好该看哪些文件</td></tr>
+<tr><td>压缩上下文、派子 agent</td><td>把你的插话和批准送到</td><td>用很长的系统提示词教它写代码</td></tr>
+<tr><td>审一遍改动</td><td>展示改动，合并或退回</td><td>自己再造一个审查器</td></tr>
+</tbody></table></div>
+<p>右边那一列最重要。<strong>凡是 agent 自己会做、而且越做越好的事，就直接用。</strong> 把精力放在它做不到的地方：它看不见你的界面，不知道另一个 agent 在干什么，也不能替你做决定。</p>
+<p>系统提示词因此很短，只说它从自己的处境里看不出来的事：你在一份副本里；没提交的改动也在；做要求的事，不多做；除非被要求，不用提交。</p>
+<h3>几个绕不开的细节</h3>
+<ul>
+<li><strong>插话。</strong> agent 干活时你想补一句。Claude Code 用流式输入运行时会一直读标准输入，写进去的话在下一步就能听到。难点是“听到了没有”：我们让它把收到的消息原样打印回来，没打印之前，这句话还能撤回。</li>
+<li><strong>权限。</strong> 它想运行一条命令、需要你点头时，问题要出现在对话里，并写清楚是哪条命令、改哪几行。如果是子 agent 在问，还要写明是哪一个。任务停了，没回答的问题也要跟着作废。</li>
+<li><strong>断线。</strong> Claude Code 自己会重试。它放弃之后，我们再隔 5、20、60 秒接着原来的会话继续。</li>
+<li><strong>换 agent。</strong> Claude Code 和 Codex 读不了对方的会话。换人时，文件原样留着，再把说过的话讲给新来的听。</li>
+</ul>
+<figure class="shot"><img width="1336" height="940" loading="lazy" src="/assets/blogs/build-an-ade/ask.webp" alt="对话里的权限请求，列出要改的行和三个选择"><figcaption>权限问题就出现在对话里，写明要改哪几行。你可以只同意这一次，也可以同意同类操作。</figcaption></figure>
+
+<h2 id="s5">第 2 步：后端存什么，存在哪</h2>
+<p>ADE 的后端，本质上是在保管四样东西。它们的性质完全不同，所以不该塞进同一个地方：</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>东西</th><th>例子</th><th>存在哪</th><th>为什么</th></tr></thead>
+<tbody>
+<tr><td>代码的每个状态</td><td>第 3 轮结束时的文件</td><td>git 的提交和引用</td><td>git 本来就擅长，还自动去重</td></tr>
+<tr><td>发生过什么</td><td>你说的话、命令、diff</td><td>每个任务一份只追加的日志</td><td>只会变长，不会被改</td></tr>
+<tr><td>现在怎么样</td><td>运行中、等你审阅</td><td>每个任务一个小 JSON 文件</td><td>很小，整个替换最简单</td></tr>
+<tr><td>能重新算出来的</td><td>代码关系图、搜索索引</td><td>单独的缓存目录</td><td>丢了就重建，不需要备份</td></tr>
+</tbody></table></div>
+<p>agent 自己的会话记录留在它原来的地方，我们只记会话编号。这样你在终端里照样能 <code>claude --resume</code> 接着聊。</p>
+<p>落到磁盘上是这样：</p>
+<pre class="excerpt scroll-y" tabindex="0">你的仓库/.codenib/tasks/&lt;任务&gt;.json      任务的状态
+~/.codenib/repositories/&lt;项目&gt;/          事件日志、代码索引
+~/CodeNib/worktrees/&lt;项目&gt;/&lt;任务&gt;/       任务自己的代码
+仓库的 .git 里 refs/codenib/...          每一轮结束时的代码</pre>
+<h3>日志：一次记下，到处使用</h3>
+<p>脚本里的 <code>record()</code> 看着不起眼，却是最值得早做对的一处。一条事件长这样：</p>
+<pre class="excerpt scroll-y" tabindex="0">{"seq": 3, "at": "2026-11-30T10:00:00Z", "kind": "edit", "path": "calc.py"}</pre>
+<p>对话、子 agent 页面、甘特图都从同一份日志画出来，不会互相矛盾。几条规则：</p>
+<ul>
+<li><strong>先翻译，再存。</strong> 日志里只有我们自己定义的十几种事件。界面不认识 Claude Code 或 Codex 的格式，所以换 agent 不用改界面。</li>
+<li><strong>序号就是进度。</strong> 窗口说“我看到第 120 条了”，服务只给后面的。断线重连也是这一句话。</li>
+<li><strong>有新的才返回。</strong> 起初窗口每隔半秒问一次，步骤总是慢半拍。后来让请求先挂着，有新的一步立刻返回。</li>
+<li><strong>写到一半崩了也能读。</strong> 坏掉的那行跳过，前面的都还在。状态文件则先写到临时文件，再整个换上去，所以不会读到半份。</li>
+</ul>
+<h3>每一轮都能回去</h3>
+<p>每轮结束，我们把当时的代码存成一个提交，用一个隐藏的 git 引用留住它，同时记下 agent 会话里对应的那条消息。</p>
+<p>于是可以<strong>从任意一次回复分叉</strong>：代码回到那一刻，Claude Code 的记忆也停在那一刻。只回退代码不回退对话，agent 会以为自己改过的东西还在；只回退对话则正好相反。两样必须一起存。</p>
+<p>Delta 的分叉也会把代码和对话一起带回去。按 Lody 和 Orca 目前的文档，从较早的一轮分叉时，回去的是对话，代码仍是现在的。这样更简单，适合“换个问法”；想“退回去重做”，就需要两样都回去。我们目前只在 Claude Code 上做到了这一点，Codex 的分叉带的是代码和说过的话。</p>
+<h3>要不要用数据库</h3>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>做法</th><th>谁在用</th><th>适合</th></tr></thead>
+<tbody>
+<tr><td>同步数据库</td><td>Delta 的 DeltaDB；Lody 的公开代码里用的是 Loro，一种能自动合并的数据结构</td><td>多人、多设备同时写</td></tr>
+<tr><td>本机 SQLite</td><td><a href="https://github.com/getpaseo/paseo/blob/main/docs/data-model.md">Paseo</a>，任务、时间线、消息队列都在一个库里</td><td>很多客户端查询，任务数量大</td></tr>
+<tr><td>文件加 git</td><td>CodeNib</td><td>数据属于一个人，要看得见、带得走</td></tr>
+</tbody></table></div>
+<p>我们选文件，是因为有个好处别的方案很难给：<strong>用户能直接看懂自己的数据，删掉 CodeNib 也不会丢代码。</strong> 出了问题，打开一个文本文件就能查，agent 也能查。</p>
+<p>代价是跨任务搜索要逐个读日志，也没有现成的事务。如果你要做团队版，或者一个服务要管上万个任务，应该直接从 SQLite 或同步数据库开始。</p>
+<p>无论选哪种，都要守住一条：<strong>一个任务同一时刻只能有一个在跑。</strong> 我们早期漏了这一点，两次启动会互相删掉对方的文件。Delta 的回执机制值得学：如果这一轮已被别人接管，写入会被明确拒绝。</p>
+
+<h2 id="s6">第 3 步：给每个任务一份独立的代码</h2>
+<p>让 agent 直接改你正在用的目录，两个任务就会打架，你也分不清哪些是它改的。所以每个任务要有自己的副本。</p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>做法</th><th>谁在用</th><th>特点</th></tr></thead>
+<tbody>
+<tr><td>git worktree</td><td>Orca、Lody、Paseo、CodeNib</td><td>现成、简单，和 git 完全兼容</td></tr>
+<tr><td>自己管理副本</td><td>Delta</td><td>不受“一个分支只能挂一个 worktree”的限制，但要自己做同步</td></tr>
+<tr><td>容器</td><td>云端 agent 常用</td><td>隔离最强，但环境要重新搭</td></tr>
+</tbody></table></div>
+<p>选 worktree 之后，真正的麻烦才开始：<strong><code>git worktree add</code> 只给你上一次提交的文件</strong>。没提交的改动、<code>.env</code>、<code>node_modules</code>、虚拟环境、子模块，全都没有。agent 在你的终端里能跑通的测试，在这里就会失败。</p>
+<p>我们的做法是让副本和你的目录一模一样：</p>
+<ol>
+<li>把没提交的改动存成一个不挂在任何分支上的临时提交，任务从那里开始。这样最后的 diff 只有 agent 的改动。</li>
+<li>被 git 忽略的文件也带过来。在支持写时复制的文件系统上（macOS 的 APFS、Linux 的 XFS 和 Btrfs），复制几乎不占空间，改到哪块才真的多一份。</li>
+<li>agent 改了被忽略的文件，也列进审阅里，否则你永远不会知道。</li>
+</ol>
+<p>写时复制很值得做。在 XFS 上，给 CodeNib 自己的仓库开一个新任务，占用从 164 MB 降到 18.5 MB。</p>
+<p><strong>新任务从哪里开始，是各家差别最大的地方之一：</strong></p>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>产品</th><th>没提交的改动</th><th>被忽略的文件</th></tr></thead>
+<tbody>
+<tr><td><a href="https://delta.dev/docs/concepts/worktrees">Delta</a></td><td>不带</td><td>你列出的文件链接到共享位置，另有准备脚本</td></tr>
+<tr><td><a href="https://orca.dev/docs/model/worktrees">Orca</a></td><td>从干净的副本开始</td><td>你列出要复制或共享的</td></tr>
+<tr><td><a href="https://paseo.sh/docs/worktrees">Paseo</a></td><td>文档没写</td><td>你列出要复制的，另有准备脚本</td></tr>
+<tr><td><a href="https://lody.ai/docs/worktrees/">Lody</a></td><td>文档没写</td><td>用准备脚本重新生成</td></tr>
+<tr><td>CodeNib</td><td>带上</td><td>默认带上，不用列</td></tr>
+</tbody></table></div>
+<p>干净的副本更可预测，适合团队。我们选“和你眼前的一样”，因为人常常是改到一半才想起叫 agent 帮忙。代价是 <code>.env</code> 这样的文件也会进到每个副本里；文件系统不支持写时复制时，还会多占空间。</p>
+<h3>环境：最容易被低估的一项</h3>
+<p>我们的早期版本常被抱怨“同样的命令，终端里能跑，这里就报错”。原因是从 Dock 启动的应用，拿不到你在 <code>.zshrc</code> 里设置的 <code>PATH</code> 和代理。于是 agent 会用错 Python，或者连不上网络。</p>
+<p>现在的规则是：<strong>agent 应该得到你在终端里会得到的环境。</strong> 先用项目自己的 <code>.venv</code>，绝不用应用自带的 Python，再把网络设置补回来。这件事做对了没人注意，做错了，用户会觉得整个产品都不可靠。</p>
+
+<h2 id="s7">第 4 步：后台服务</h2>
+<p>窗口关了，任务不该停。所以驱动 agent 的程序要独立于窗口。</p>
+<p>Paseo 和 Lody 是每台机器一个常驻服务，手机和网页都连它，适合从各处指挥。我们给每个项目起一个服务，只听本机，密钥由外壳保管。这样一个项目出错不会拖垮别的，项目在远程机器上时也是同一套：在那台机器上跑服务，本机通过 SSH 隧道连过去。Mac 睡着了，远程的任务照样在跑。</p>
+<p>代价是冷启动：服务要先读一遍代码才能回答问题。我们的办法是<strong>先让人能用，再把索引补上</strong>。打开一个 2000 个文件的项目，原来要等 47 秒，后来把搜索和代码关系图放到后台建，12 秒就能开始干活。</p>
+<p>一个服务一个项目，还不等于互不影响。所有项目原本共用一个线程池，窗口又会不断询问状态。有一个项目不回应，它的请求就越积越多，最后占满线程池，发给别的项目的消息要等几分钟。现在有三条规矩：</p>
+<ul>
+<li>每个项目限制同时进行的读取数。</li>
+<li>同一个问题没回来之前，不重复问。</li>
+<li>你发出的操作不排在读取后面。</li>
+</ul>
+
+<h2 id="s8">第 5 步：窗口用什么画</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>技术</th><th>谁在用</th><th>取舍</th></tr></thead>
+<tbody>
+<tr><td>自己写 GPU 界面</td><td><a href="https://zed.dev/blog/videogame">Zed 的 GPUI</a></td><td>目标是 120 FPS，最顺滑；所有控件都要自己来</td></tr>
+<tr><td>Electron</td><td>Orca、Lody、Paseo</td><td>自带浏览器，各平台一致，生态最全；体积大</td></tr>
+<tr><td>Tauri</td><td>CodeNib</td><td><a href="https://v2.tauri.app/start/">用系统自带的网页引擎</a>，外壳很小；要适应各系统引擎的差异</td></tr>
+</tbody></table></div>
+<p>我们选 Tauri，因为 ADE 里大半是富文本：对话、Markdown、diff、图片、图表。这些正是网页擅长的，迭代也快。放弃的是打字和滚动大文件时的极限手感。</p>
+<p>如果你的产品核心是编辑器，选择很可能相反。Zed 当年就是因为<a href="https://zed.dev/blog/videogame">别的办法达不到想要的性能</a>，才自己写了界面框架。</p>
+<p><strong>网页界面顺不顺，关键在于少画。</strong> 我们一度以为慢是因为没用 GPU 界面，量了才知道，时间大多花在等数据和画看不见的东西上：</p>
+<ul>
+<li>一段 150 个问题、4500 步的对话，只画屏幕附近的部分，打开从 3.1 秒降到 1.1 秒。</li>
+<li>一个 78 个文件的审阅页，滚到哪里画到哪里，打开从 4.9 秒降到 0.2 秒。</li>
+<li>拖动分栏时，只重排靠近屏幕的内容，松手后再排其余的。</li>
+</ul>
+<p>（以上都在 Linux 上测得。）</p>
+
+<h2 id="s9">第 6 步：对话界面</h2>
+<p>这是用户待得最久的地方。CodeNib 最早是代码 Wiki，任务挤在文件右边一条。后来反过来：打开项目就是一个输入框，对话占满中间，文件在旁边按需出现。</p>
+<p>我们也试过发光、渐变和色条，最后都拿掉了，只留下一条原则：<strong>对话是一篇文档，不是一叠卡片。</strong></p>
+<ul>
+<li>你的话和 agent 的话排成一列正文，少用边框。</li>
+<li>连续的读取和命令折成一行，如“读了 4 个文件，运行了 2 条命令”。改动始终露出来，因为那才是你要看的。</li>
+<li>命令带着结果，改动带着 diff，就在发生的位置。</li>
+<li>最后一行一直说它此刻在做什么、做了多久。没有这一行，用户三十秒后就会以为它死了。</li>
+<li>正文边写边出，但不能抢滚动条。你往上翻时，页面必须停在你看的地方。</li>
+<li>长对话要有目录，按你问过的问题跳转。</li>
+</ul>
+<figure class="shot wide"><img width="2480" height="1600" loading="lazy" src="/assets/blogs/build-an-ade/talk.webp" alt="CodeNib 窗口：左边是任务，中间是对话和改动，右边是目录、改过的文件和谁在用它们"><figcaption>同一个“满 10 件打九折”，在 CodeNib 里的第三轮。读取和命令折成一行，改动露在外面，右边是问题目录和受影响的代码。</figcaption></figure>
+<p>输入框也不只是输入框：<code>@</code> 引用文件，<code>/</code> 运行命令，能贴图片和文件，草稿不会丢。</p>
+<p>这些原则要写成文件，能自动检查的就让程序查。因为改界面的往往也是 agent，不写下来，下一个 agent 又会把特效加回来。</p>
+
+<h2 id="s10">第 7 步：编辑器</h2>
+<p>在 ADE 里，编辑器从主角变成配角，但不能没有。你会想打开 agent 提到的那一行，顺手改两个字，跳到定义看一眼。</p>
+<p>别自己写编辑器。网页技术里主要有两个选择：Monaco 是 VS Code 的编辑器，功能完整，Orca 用它；<a href="https://codemirror.net/docs/guide/">CodeMirror 6</a> 是一组可以自由拼装的零件，只画看得见的部分。我们选后者，因为要往里面加很多自己的东西：在某一行上留言给 agent，显示这行是谁写的，标出 agent 正在改的地方。</p>
+<p>有一个坑几乎人人会遇到：<strong>滚得快，会看到没上色的代码。</strong> 编辑器只提前分析一小段语法。我们改成打开文件后，就在后台一小片一小片地分析完整个文件。快速滚动 9 千到 4 万行的文件，原来 90 帧里有 56 到 82 帧没颜色，现在一帧都没有。</p>
+
+<h2 id="s11">第 8 步：让它真的懂代码</h2>
+<p>做到这里，你已经有了一个能用的 ADE。这一步决定它能不能帮人<strong>看懂</strong>。这也是 CodeNib 的出发点：我们先有代码索引，后有桌面应用。</p>
+<h3>代码关系图</h3>
+<p>文本搜索能找到同一个名字，关系图能告诉你，这个 <code>price</code> 是不是那个 <code>price</code>。有了它，界面可以回答：这个函数在哪定义，谁在用，哪些文档提到它。</p>
+<p>难点是代码一直在变。每个任务都有自己的副本，agent 几秒就改一次。所以要分两档：先按名字立刻给一个答案，约 30 毫秒；再从旧的图出发，只处理变了的文件，补上精确结果。没算好之前，界面会写明这是“按名字匹配”。</p>
+<h3>从代码回到原话</h3>
+<p>选中一段代码，按 ⌘Y，可以看到它是为哪句话写的、那次对话还说了什么、现在谁在用它、哪些文档提到它。</p>
+<figure class="shot"><img width="1100" height="904" loading="lazy" src="/assets/blogs/build-an-ade/why.webp" alt="从一行代码打开的卡片：为哪句话写的、谁在用、哪些文档提到"><figcaption>从第 5 行出发：为哪句话写的，谁在用，哪份文档可能旧了。这里的关系图还没算好，所以老实写着 matched by name。</figcaption></figure>
+<p>做法是把三种记录按代码对齐：git 知道哪次提交写了这一行，会话记录知道那次提交前后你说了什么，关系图知道谁依赖它。Claude Code 和 Codex 的会话都算，在 CodeNib 之外跑的也算。</p>
+<p>Delta 的 <a href="https://delta.dev/docs/agents/agent-blame">Agent Blame</a> 也能从一行代码跳回对话，它靠的是把每一次编辑都记进数据库。我们从 git 和已有的会话里推出来，所以装上之前的历史也能查；代价是对不上的时候只能给出提交：我们自己最近的 120 个提交里，有 79 个能对上原话。</p>
+<h3>让过去的对话帮到下一次</h3>
+<p>同一份对齐后的记录也可以给 agent 用。它要改某个函数时，先看到以前关于这个函数的决定。在我们的一组 49 个任务的测试里，平均每个任务需要纠正的次数，从 1.24 次降到 0.07 次；普通的文本检索能降到 0.16 次，两者的差距还不能算确定。真正起作用的是<strong>开工前就看到当时的决定</strong>；按代码对齐，则让给 agent 的内容更短，花费低 24%。</p>
+<h3>只提醒，不代劳</h3>
+<p>知道得多，就容易管得多。我们曾让 CodeNib 自动修过期的文档，结果收件箱被塞满，还花了用户的额度。现在它只列出确实指错了地方的引用，你点了才修。</p>
+
+<h2 id="s12">第 9 步：审阅和合并</h2>
+<p>agent 说“做完了”，才轮到你最重要的工作。这里分两件事。</p>
+<p><strong>找问题，直接用现成的。</strong> Claude Code 有 <code>/code-review</code>，<a href="https://learn.chatgpt.com/docs/code-review">Codex 有 <code>/review</code></a>。新开一个会话，把你当初的要求和改动一起给它，就够好了。别忘了附上原始要求，不然它只能判断代码对不对，看不出有没有多做。</p>
+<p><strong>让人看得快，这才是 ADE 该做的：</strong></p>
+<ul>
+<li>按文件看 diff，看过的可以折起来。之后如果又被改了，再自动打开。</li>
+<li>在某一行写意见，攒好几条，一次发给 agent。它的回答就出现在那条意见下面。</li>
+<li>能看“整个改动”，也能只看“上一轮”。</li>
+<li>能接受一部分，退回另一部分。</li>
+<li>从任何一段改动，跳回写它的那一步。</li>
+</ul>
+<figure class="shot"><img width="1336" height="1080" loading="lazy" src="/assets/blogs/build-an-ade/review.webp" alt="审阅页，每个文件一张卡片，每段改动可以接受或退回"><figcaption>每个文件可以标记看过，每一段都能单独接受、退回或留言。</figcaption></figure>
+<p>测试也有取舍。agent 自己会跑测试，ADE 再跑一遍就是重复等待。我们的规则是：如果它最后一步就在最终的文件上跑过相关测试，而且通过了，就采用那次结果，并注明是谁跑的；否则由我们来跑。</p>
+<p>合并保持最普通的样子：每个任务是一个 git 分支，合并就是 <code>git merge</code>。用户哪天不想用你的产品了，代码和历史都还在。</p>
+
+<h2 id="s13">第 10 步：从一个 agent 到很多个</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>形式</th><th>怎么工作</th><th>什么时候用</th></tr></thead>
+<tbody>
+<tr><td>子 agent</td><td>agent 自己派出去，在同一份代码里，做完汇报</td><td>分头查资料、读代码</td></tr>
+<tr><td>分叉</td><td>从某一句话复制出一个新任务，代码也回到那一刻</td><td>想试另一种做法</td></tr>
+<tr><td>互相写信</td><td>一个任务给另一个留言，对方下一步就能看到</td><td>两件事有交集</td></tr>
+<tr><td>分工</td><td>把目标拆成几块，各有副本，最后合成一个改动</td><td>几块确实互不相干</td></tr>
+</tbody></table></div>
+<p>换人接手几乎是标配：Lody 可以把同一个对话交给另一个 agent，Paseo 可以把任务连同背景转过去，我们也可以。更值得想的是，<strong>好几个 agent 同时干活时，谁来防止它们互相踩到。</strong></p>
+<p>几个设计决定：</p>
+<ul>
+<li><strong>写信用文件。</strong> agent 往约定的位置写一个文件，我们负责送达。任何能写文件的 agent 都能用，不需要专门的协议。</li>
+<li><strong>限制来回次数。</strong> 两个 agent 能一直客气下去。没有人插话时，8 封信之后就停。</li>
+<li><strong>让它们知道彼此在做什么。</strong> 第 6 步的截图里就有一个例子：CodeNib 只告诉了它还有哪些任务在进行，它就自己绕开了：“另一个任务刚提交了紧挨着的那一行，我不动它。”</li>
+<li><strong>信不等于批准。</strong> 对方会被告知，这是另一个 agent 说的，不是你同意了什么。</li>
+<li><strong>冲突交给写它的人。</strong> 合并冲突时，让写了那一部分的 agent 来解决，因为只有它知道自己为什么这么写。</li>
+<li><strong>先看依赖，再分工。</strong> 关系图在这里又派上用场：两块要改同一个函数，就并成一块；一块要用另一块的代码，就排在它后面，并指出是哪一行。拆不开，就建议只用一个 agent。</li>
+</ul>
+<figure class="shot wide"><img width="1936" height="564" loading="lazy" src="/assets/blogs/build-an-ade/crew.webp" alt="四个 agent 的甘特图，前三个并行，第四个等它们"><figcaption>一次真实的分工：前三块同时做，第四块等它们，一共 4 分 09 秒。菱形是合入的时刻，箭头表示在等谁。</figcaption></figure>
+<p>拆不开就别拆，我们测过代价。在 103 道修代码的题上，一个 agent 解出 59%，一组 agent 只解出约 52%，花费还更高。这些题每道都是一件事，本来就不适合分工，所以它说明的是：<strong>一件事拆给很多 agent，不会让它们更聪明。</strong> 只有当手上真有几件互不相干的事，多个 agent 才能省下时间。</p>
+<p>最后，ADE 自己也应该能被 agent 使用。我们把“开项目、开任务、转交、查看进度”做成命令行和 MCP 工具，于是你可以用一句话让一个 agent 去安排别的 agent。但它<strong>不能合并、不能批权限、不能替你同意计划</strong>。</p>
+
+<h2 id="s14">自己动手，按这个顺序</h2>
+<div class="tbl scroll-y"><table class="res words">
+<thead><tr><th>阶段</th><th>做什么</th><th>做到什么算完</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>上面的 73 行</td><td>你自己愿意用它改一个真的小 bug</td></tr>
+<tr><td>2</td><td>副本带上没提交的改动和环境</td><td>终端里能过的测试，在副本里也能过</td></tr>
+<tr><td>3</td><td>日志、每轮的代码、后台服务</td><td>关掉窗口再打开，什么都没丢</td></tr>
+<tr><td>4</td><td>对话界面</td><td>不用回终端，就知道它在干什么</td></tr>
+<tr><td>5</td><td>审阅和合并</td><td>你敢合并它写的代码</td></tr>
+<tr><td>6</td><td>插话、权限、断线继续</td><td>能放心离开十分钟</td></tr>
+<tr><td>7</td><td>编辑器和跳转</td><td>顺手的小修改不用开别的软件</td></tr>
+<tr><td>8</td><td>代码关系图、从代码回到原话</td><td>三周后还说得清这段代码为什么在</td></tr>
+<tr><td>9</td><td>多个 agent、远程机器</td><td>第一次真的需要时再做</td></tr>
+</tbody></table></div>
+
+<h2 id="s15">未来：每个领域都会有自己的 ADE</h2>
+<p>先看一张设想图。三个窗口的骨架完全一样：你说一句话，agent 去做，拿出证据，等你点头。</p>
+<figure><div class="wins">
+<div class="win"><h4>Software</h4><p class="q">“10% off from 10 items on”</p><div class="ev"><code class="del">- return n * unit</code><code class="add">+ total = n * unit</code><code class="add">+ if n >= 10: total *= 0.9</code><small>12 tests passed</small></div><p class="gate">Waiting for you: <strong>merge</strong></p></div>
+<div class="win"><h4>GPU development</h4><p class="q">“Make this operator faster, without more error”</p><div class="ev"><div class="rk"><i>Compute</i><b style="width:38%"></b><em>38%</em></div><div class="rk"><i>L1</i><b style="width:46%"></b><em>46%</em></div><div class="rk"><i>L2</i><b style="width:71%"></b><em>71%</em></div><div class="rk hot"><i>Memory</i><b style="width:94%"></b><em>94%</em></div><small>Memory bandwidth is the limit; line 42 reads the same block twice</small></div><p class="gate">Waiting for you: <strong>pick a version, or spend 2 more card-hours</strong></p></div>
+<div class="win"><h4>Biology</h4><p class="q">“Does this treatment really work?”</p><div class="ev"><svg viewBox="0 0 200 96" role="img" aria-label="Points of a control and a treated group; the treated group is higher"><line x1="14" y1="80" x2="190" y2="80"/><circle cx="51" cy="62" r="3.5"/><circle cx="64" cy="55" r="3.5"/><circle cx="57" cy="66" r="3.5"/><circle cx="70" cy="58" r="3.5"/><circle cx="60" cy="50" r="3.5"/><circle cx="131" cy="34" r="3.5"/><circle cx="144" cy="42" r="3.5"/><circle cx="137" cy="25" r="3.5"/><circle cx="150" cy="48" r="3.5"/><circle cx="140" cy="30" r="3.5"/><text x="60" y="93">control</text><text x="140" y="93">treated</text></svg><small>Third analysis tried; the first two are kept</small></div><p class="gate">Waiting for you: <strong>approve the next experiment</strong></p></div>
+</div><figcaption>同一个循环，三个领域。设想图，数字是编的。</figcaption></figure>
+<p><strong>但中间那块，没有一处能通用。</strong> 软件看 diff，GPU 看数据在芯片里怎么走、堵在哪，生物看实验数据。下面等你点头的事也不同：合并错了可以撤销，算力花掉了退不回来，样本用掉了就没有了。</p>
+<p>IDE 时代不需要分得这么细。编辑器只管写字，换个领域装个插件就行。ADE 管的是从一句话到一个可信结果的全过程，而“可信”在每个领域的意思都不一样。</p>
+<p>过去，为一个小领域造一套专用环境太贵。现在 agent 能写掉其中大部分代码，这笔账就变了。<strong>我们认为，接下来是定制 ADE 的时代。</strong></p>
+<h3>一个 GPU 工程师的下午</h3>
+<p>她说：“把这个算子在这款显卡上再快一点，误差不能变大。”</p>
+<p>软件工程师的第一反应是看代码，她要看的是<strong>数据在芯片里怎么走</strong>。数据从显存出发，经过 L2、L1，进到寄存器，最后才到计算单元。每一段都有自己的容量和带宽，最堵的那一段决定了速度。</p>
+<p>所以窗口中间是一张这样的通路图，每一段用掉了多少，一眼能看到。上面那张设想图里，计算单元只忙了 38%，显存带宽已经用到 94%。这时再怎么优化计算都没用，要做的是少读显存。图旁边直接指到代码：第 42 行把同一块数据读了两遍。</p>
+<p>有了这个判断，agent 才开始改，而且每个版本都要说清<strong>想改变通路上的哪一段</strong>：合并两次读取，换一种数据排列，把一块数据留在共享内存里。编译放在普通机器上，测量才去占卡。先验对错，再反复测快慢。</p>
+<p>最后才轮到比较。每个版本旁边写着快了多少、瓶颈移到了哪里。有时显存不堵了，变成 L2 堵，下一轮就从那里开始。换一代架构，缓存大小和带宽都变了，同样的改法可能完全不管用，所以结论必须连着显卡型号一起存。</p>
+<p>软件 ADE 缺的是四样东西：</p>
+<ul>
+<li><strong>懂硬件的视图。</strong> 性能分析工具早就能采到这些数据，但它们是给人单独打开的。ADE 要把它们和代码行、对话、每个版本连在一起，agent 也要能读。</li>
+<li><strong>能按型号借卡的云环境。</strong> 只在测量时占用，用完归还，花了多少随时看得见。</li>
+<li><strong>给环境也记版本。</strong> 驱动、编译器、依赖变了，同一份代码就是另一个结果。</li>
+<li><strong>给每个版本记两个名字。</strong> 一个记来历：从谁改来、想改变什么，用来回答“哪个想法有用”。一个记内容：代码和环境一样，就不用再编译一次。</li>
+</ul>
+<h3>一个生物学家的一周</h3>
+<p>他问：“这种处理真的有效吗？”</p>
+<p>这里最大的危险不是代码写错，而是 <strong>agent 太能干</strong>。它一小时能试五十种分析方法，总有一种会显得“有效”。</p>
+<p>所以这个 ADE 最重要的功能，可能是一条规矩：<strong>先写下怎样才算有效，锁住，再去看数据。</strong> 试过的每一种方法都留着，结论旁边写明“这是第几次尝试”。</p>
+<p>中间的界面是图像、序列和蛋白结构。点图上的一个点，能一路追到那个样本、那段代码、当时的那个假设。这正是第 8 步“从代码回到原话”，只是起点从一行代码变成了一个数据点。</p>
+<p>等结果站得住，agent 可以起草下一轮实验方案。但动用样本和仪器的那一步，永远由人按下。</p>
+<h3>再往外想</h3>
+<p>照着同样的问题问下去，每个领域都会长出不一样的东西：</p>
+<ul>
+<li><strong>芯片设计：</strong> 一次验证要跑一整夜，ADE 要会安排哪些先跑。</li>
+<li><strong>机器人：</strong> 先在仿真里试，仿真和真机差多少，本身就是要看的证据。</li>
+<li><strong>数据分析：</strong> 证据是一张能追到每一行原始数据的报表。</li>
+<li><strong>游戏：</strong> “好不好玩”没有测试能回答，窗口中间应该就是能玩的游戏。</li>
+</ul>
+<h3>底座只造一次</h3>
+<p>骨架既然一样，就不必每次从零开始。前面十步里，接 agent、日志、分叉、对话、远程、从结果追回原话，都可以共用。每个领域只需要回答四个问题。写成文件，也许就是这样：</p>
+<pre class="excerpt scroll-y" tabindex="0"># 设想，目前还不存在
+环境:  一张指定型号的显卡，锁定驱动和编译器版本
+证据:  误差不超过基准；重复 20 次，比较中位数
+视图:  数据通路和瓶颈，指到代码行；各版本对比
+关口:  合并；单个任务超过 5 卡时</pre>
+<p>真正难写的不是格式，而是第二行。<strong>怎么算做对了，只有这个领域的人知道。</strong> 所以定制 ADE 最好的作者，不是做工具的人，而是每天做这件事的人。</p>
+<h3>当几十个 agent 同时在场</h3>
+<p>今天的办法是一人一个分支，做完再合。人和 agent 一多，就会有大量时间花在等待和合并上。</p>
+<p>CRDT 是一种能让许多人同时修改、最后自动变成同一份的数据结构。<a href="https://zed.dev/blog/introducing-deltadb">Delta 的 DeltaDB</a> 已经把它用在代码副本上，不同机器上的人和 agent 可以同时改同一批文件。它很可能成为多人 ADE 的底座。</p>
+<p>不过，<strong>内容一致不等于意思一致。</strong> 一个 agent 改了函数的参数，另一个同时在别处按旧写法调用，文字上毫无冲突，程序却坏了。GPU 上也一样：两个各自变快的改动，合起来可能更慢。</p>
+<p>所以在“自动合并文字”之上，还要有一层“检查合起来还对不对”：知道谁依赖谁，合并后重新取一次证据，出问题时找回当初的两个意图。同步会变成基础设施，<strong>理解才是每个 ADE 要自己做好的部分。</strong></p>
+
+<h2 id="s16">最后</h2>
+<p><strong>agent 会做的，直接用；agent 做不到的，才是你的产品。</strong></p>
+<p>它不知道你的领域里什么叫“对”，不知道你什么时候改了主意，也不该替你按下最后的确认。模型会越来越强，agent 会换了一个又一个，但<strong>事情为什么变成今天这样，只有你的环境能记住。</strong></p>
+<p>通用的 agent 会越来越像，真正不同的，是你为自己的工作造的那个环境。从 73 行开始就行。</p>
+<details><summary>资料和数字的来源</summary><ul><li>别家的做法来自 2026 年 12 月 27 日各自的官方页面和公开仓库。Electron 和 Monaco 见 Orca 的 package.json，Lody 的 Electron 和 Loro 见它的公开代码。Paseo 当时的版本是 0.22.4。除注明外，我们没有逐个实测。</li><li>73 行脚本用 Claude Code 2.1.358 在 Linux 上跑通，只作演示：没有处理断线、权限提问和同时运行。</li><li>“103 个任务”是我们用 DeepSWE 题目做的一次封闭测试：多 agent 51.5%，加上实时冲突提醒 53.4%，单个 agent 59%。</li><li>“49 个任务”是我们在 sde-bench 上的封闭测试，比较的是带会话记忆和不带记忆的同一个 agent。</li><li>“未来”一节是我们的判断，不是已有功能。DeltaDB 的说法来自 Zed 的博客。</li><li>截图来自真的 Claude Code 在小项目上的运行，中英两版共用英文截图，界面用 Linux 上的浏览器打开，所以状态栏里的“This Mac”只是固定文字。</li><li>其余数字来自 CodeNib 开发时的测量，机器和项目不同，结果会不一样。</li></ul></details>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <a class="footer-brand" href="/" aria-label="CodeNib home"><img src="/assets/codenib-icon.svg" alt=""><span>codenib.ai</span></a>
+      <a href="/blogs/">Blog</a>
+      <a href="https://docs.codenib.ai/">Docs</a>
+      <a href="https://demo.codenib.ai/">Demo</a>
+      <a href="https://github.com/sysevol-ai/CodeNib">GitHub</a>
+      <span>© 2026 CodeNib</span>
+    </div>
+  </footer>
+  <script src="/assets/blogs/post.js" defer></script>
+</body>
+</html>
