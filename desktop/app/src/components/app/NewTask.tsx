@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { backend, message, type WriterId } from "@/lib/backend";
+import { backend, message, type RepoView, type WriterId } from "@/lib/backend";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -107,7 +107,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const [held, setHeld] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const d = data[here];
-  const ready = repos.find((r) => r.path === here)?.status === "ready" && !!d?.info && !!d.notes;
+  const project = repos.find((r) => r.path === here);
+  const ready = project?.status === "ready" && !project.no_git && !!d?.info && !!d.notes;
   // A fork: a new change that starts on this change's branch.
   const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
 
@@ -280,7 +281,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
-      {(busy || held) && !fork && (
+      {!fork && project && <FolderNote project={project} held={held} />}
+      {(busy || (held && !project?.no_git)) && !fork && (
         <p className="nt-sent" role="status">
           <LoaderCircle className="status-spin" />
           {busy ? "Sent. Starting the thread…" : "Sends once the project is open"}
@@ -375,6 +377,50 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           <ArrowUp />
         </button>
       </div>
+    </div>
+  );
+}
+
+/** What stands between agents and the folder this project was opened on, and
+ *  the one step that settles it. */
+function FolderNote({ project, held }: { project: RepoView; held: boolean }) {
+  const { startGit, addRepository } = useStore();
+  const [busy, setBusy] = useState(false);
+  const settle = async (step: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await step();
+    } catch (error) {
+      toast.error(message(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const top = project.part_of;
+  if (!project.no_git && !top) return null;
+  return (
+    <div className="nt-folder" role="note">
+      <p>
+        {top
+          ? `This is a folder of ${top.split("/").pop()}. Agents work on all of ${top.split("/").pop()} and start at its top, not here.`
+          : "Git does not keep this folder yet. Agents work on a copy that git makes, so they cannot start without it."}
+        {held && !top && " What you wrote goes once git is started."}
+      </p>
+      {top ? (
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void settle(() => addRepository(top))}>
+          Open {top.split("/").pop()}
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          title="Runs git init here. No file changes and nothing is committed."
+          onClick={() => void settle(() => startGit(project.path)).then(() => window.dispatchEvent(new Event("codenib:focus-box")))}
+        >
+          {busy ? "Starting…" : "Start git here"}
+        </Button>
+      )}
     </div>
   );
 }

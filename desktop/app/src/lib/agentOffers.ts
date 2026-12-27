@@ -37,10 +37,12 @@ const NONE: Offers = { commands: [], models: [] };
 const asked = new Map<string, Promise<Offers>>();
 const known = new Map<string, Offers>();
 
-/** The agent's offers for this repository; null while they are asked for. */
+/** The agent's offers for this repository; null while they are asked for. None
+ *  in a folder without git, where no agent works yet. */
 export function useOffers(repo: string, agent: WriterId, wanted = true): Offers | null {
-  const { data, call } = useStore();
-  const path = repoPath(data[repo], `/agent-commands?agent=${agent}`);
+  const { data, call, repos } = useStore();
+  const gitless = !!repos.find((r) => r.path === repo)?.no_git;
+  const path = gitless ? null : repoPath(data[repo], `/agent-commands?agent=${agent}`);
   const key = `${repo}\0${agent}`;
   const [found, setFound] = useState<{ key: string; offers: Offers } | null>(null);
   useEffect(() => {
@@ -60,5 +62,6 @@ export function useOffers(repo: string, agent: WriterId, wanted = true): Offers 
       live = false;
     };
   }, [wanted, path, repo, key, call]);
+  if (gitless) return NONE;
   return known.get(key) ?? (found?.key === key ? found.offers : null);
 }

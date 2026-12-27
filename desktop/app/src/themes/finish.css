@@ -778,7 +778,7 @@ input:is([type="radio"], [type="checkbox"]) {
   padding: 0;
 }
 
-.start :is(.nt-crew-note, .start-opening) {
+.start :is(.nt-crew-note, .nt-folder, .start-opening) {
   max-width: 836px;
   margin-left: 24px;
 }

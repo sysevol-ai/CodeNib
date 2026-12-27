@@ -475,21 +475,152 @@ pub fn identity(exec: &Exec, location: &Location) -> String {
     format!("path:{}", location.key())
 }
 
-/// The top of the working tree a folder is in.
-pub fn toplevel(exec: &Exec, location: &Location) -> Result<String, String> {
-    exec.git(
-        &location.host,
-        &location.path,
-        &["rev-parse", "--show-toplevel"],
+/// What git says of a folder that is opened as a project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InGit {
+    /// It is the top of a working tree.
+    Top,
+    /// It is a folder of the working tree with this top.
+    Part(String),
+    /// Git keeps nothing of it: it is in no repository, or only in one that
+    /// leaves it out or that is the person's whole home folder.
+    Nowhere,
+}
+
+const IN_GIT_MARK: &str = "@@codenib-git";
+
+/// A POSIX shell script that says which [`InGit`] a folder is. It names the
+/// top by the path the person came by (`~/code`, not the disk it links to).
+fn in_git_script(path: &str) -> String {
+    format!(
+        r#"LC_ALL=C; export LC_ALL
+cd {path} || exit 1
+echo '{mark}'
+up=$(git rev-parse --show-cdup) || exit 1
+top=$(git rev-parse --show-toplevel) || exit 1
+if [ -z "$up" ]; then echo top; exit 0; fi
+if git check-ignore -q . || [ "$top" = "$(cd && pwd -P)" ]; then echo nowhere; exit 0; fi
+if cd "$up" && [ "$(pwd -P)" = "$top" ]; then top=$(pwd); fi
+printf 'part %s\n' "$top"
+"#,
+        path = quote(path),
+        mark = IN_GIT_MARK,
     )
-    .map(|text| text.trim().to_owned())
-    .and_then(|top| {
-        if top.is_empty() {
-            Err("not a git repository".to_owned())
-        } else {
-            Ok(top)
+}
+
+/// Which [`InGit`] a folder is. On this Mac git is asked only when there is a
+/// repository somewhere around it.
+pub fn in_git(exec: &Exec, location: &Location) -> Result<InGit, String> {
+    if location.host == Host::Local {
+        let folder = real_folder(Path::new(&location.path));
+        if folder.join(".git").exists() {
+            return Ok(InGit::Top);
         }
-    })
+        if !folder.ancestors().any(|up| up.join(".git").exists()) {
+            return Ok(InGit::Nowhere);
+        }
+    }
+    parse_in_git(&exec.run(
+        &location.host,
+        None,
+        "sh",
+        &["-c", &in_git_script(&location.path)],
+    )?)
+}
+
+/// What [`in_git_script`] said.
+fn parse_in_git(ran: &Ran) -> Result<InGit, String> {
+    if !ran.ok {
+        // "(or any of the parent directories)": not a `.git` file whose
+        // repository is gone, which another `git init` would not mend.
+        if ran.err.contains("not a git repository (or any") {
+            return Ok(InGit::Nowhere);
+        }
+        return Err(first_line(&ran.err).unwrap_or_else(|| "git did not answer".to_owned()));
+    }
+    // A login shell may print before the script does.
+    let mut lines = ran.out.lines().skip_while(|line| *line != IN_GIT_MARK);
+    lines.next();
+    match lines
+        .next()
+        .map(|line| line.split_once(' ').unwrap_or((line, "")))
+    {
+        Some(("top", _)) => Ok(InGit::Top),
+        Some(("nowhere", _)) => Ok(InGit::Nowhere),
+        Some(("part", top)) if !top.is_empty() => Ok(InGit::Part(top.to_owned())),
+        _ => Err("git did not answer".to_owned()),
+    }
+}
+
+/// The folder a project is opened on when a person chose `chosen`: the whole
+/// repository rather than a folder of it, since an agent works on a copy of
+/// the whole. A folder on a host must be in git.
+pub fn project_folder(exec: &Exec, chosen: &Location) -> Result<Location, String> {
+    let there = |error: String| format!("{} on {}: {error}", chosen.path, chosen.host.label());
+    match (in_git(exec, chosen), &chosen.host) {
+        (Ok(InGit::Part(top)), host) => Ok(Location {
+            host: host.clone(),
+            path: top,
+        }),
+        (Ok(InGit::Nowhere), Host::Ssh(_)) => Err(there(
+            "this folder has no git of its own. Run `git init` in it, then open it".to_owned(),
+        )),
+        (Err(error), Host::Ssh(_)) => Err(there(error)),
+        // This Mac's files can be read all the same.
+        (_, _) => Ok(chosen.clone()),
+    }
+}
+
+/// What a folder without a `.gitignore` most likely does not want in git: keys,
+/// and what a package manager can fetch again.
+const LEFT_OUT: &str = ".env
+.env.local
+node_modules/
+.venv/
+venv/
+__pycache__/
+.DS_Store
+";
+
+/// Have git keep a folder of this Mac, so that an agent can work on a copy of
+/// it. No file of it is changed and nothing is committed. Without a
+/// `.gitignore`, what [`LEFT_OUT`] names is left out by the repository's own
+/// `info/exclude`.
+pub fn start_git(exec: &Exec, folder: &Path, home: &Path) -> Result<(), String> {
+    let folder = real_folder(folder);
+    if real_folder(home).starts_with(&folder) {
+        return Err(
+            "Your home folder is in here, with everything in it. Open the folder of one project instead"
+                .to_owned(),
+        );
+    }
+    let at = Location {
+        host: Host::Local,
+        path: folder.display().to_string(),
+    };
+    if in_git(exec, &at)? != InGit::Nowhere {
+        return Ok(());
+    }
+    exec.git(&at.host, &at.path, &["init", "-q"])?;
+    if !folder.join(".gitignore").exists() {
+        use std::io::Write;
+        let info = folder.join(".git/info");
+        std::fs::create_dir_all(&info)
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(info.join("exclude"))
+            })
+            .and_then(|mut file| {
+                write!(
+                    file,
+                    "# Left out by CodeNib; a .gitignore can say more.\n{LEFT_OUT}"
+                )
+            })
+            .map_err(|error| format!("Git was started, but not told what to leave out: {error}"))?;
+    }
+    Ok(())
 }
 
 // ---- Worktrees -------------------------------------------------------------
@@ -1406,6 +1537,159 @@ mod tests {
         let _ = std::fs::remove_dir_all(&real);
     }
 
+    fn here(path: &Path) -> Location {
+        Location {
+            host: Host::Local,
+            path: path.display().to_string(),
+        }
+    }
+
+    #[test]
+    fn a_folder_of_a_repository_opens_the_whole_of_it() {
+        let root = real_folder(&temp_dir("part"));
+        let repo = root.join("mono");
+        std::fs::create_dir_all(repo.join("it's/pkg")).unwrap();
+        std::fs::create_dir_all(repo.join("build/out")).unwrap();
+        std::fs::create_dir_all(root.join("plain")).unwrap();
+        sh(&repo, "git init -q -b main && echo build/ > .gitignore && echo a > a && git add . && git commit -qm one");
+        let exec = exec();
+        let top = repo.display().to_string();
+        let opened = |folder: &Path| project_folder(&exec, &here(folder)).unwrap().path;
+
+        assert_eq!(in_git(&exec, &here(&repo)), Ok(InGit::Top));
+        assert_eq!(opened(&repo), top);
+        let inner = repo.join("it's/pkg");
+        assert_eq!(in_git(&exec, &here(&inner)), Ok(InGit::Part(top.clone())));
+        assert_eq!(opened(&inner), top);
+        // A worktree is a checkout of its own, and so is its folder.
+        let tree = root.join("tree");
+        sh(
+            &repo,
+            "git worktree add -q -b other ../tree && mkdir ../tree/sub",
+        );
+        assert_eq!(in_git(&exec, &here(&tree)), Ok(InGit::Top));
+        assert_eq!(opened(&tree.join("sub")), tree.display().to_string());
+        // Git keeps nothing of these: they open as they are.
+        for folder in [repo.join("build/out"), root.join("plain")] {
+            assert_eq!(in_git(&exec, &here(&folder)), Ok(InGit::Nowhere));
+            assert_eq!(opened(&folder), folder.display().to_string());
+        }
+        #[cfg(unix)]
+        {
+            // By a link to the repository its name is kept; a link into it
+            // has no name for the top but git's.
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&repo, &link).unwrap();
+            assert_eq!(opened(&link.join("it's/pkg")), link.display().to_string());
+            let deep = root.join("it's");
+            std::os::unix::fs::symlink(repo.join("it's"), &deep).unwrap();
+            assert_eq!(opened(&deep.join("pkg")), top);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_home_folder_in_git_is_no_project_for_what_is_in_it() {
+        let home = real_folder(&temp_dir("dotfiles"));
+        std::fs::create_dir_all(home.join("code/x")).unwrap();
+        sh(&home, "git init -q -b main");
+        let ask = |folder: &Path, home: &Path| {
+            let ran = finish(
+                {
+                    let mut command = Command::new("sh");
+                    command
+                        .args(["-c", &in_git_script(&folder.display().to_string())])
+                        .env("HOME", home);
+                    command
+                },
+                Duration::from_secs(20),
+            );
+            parse_in_git(&ran.unwrap())
+        };
+        assert_eq!(ask(&home.join("code/x"), &home), Ok(InGit::Nowhere));
+        assert_eq!(ask(&home, &home), Ok(InGit::Top));
+        assert_eq!(
+            ask(&home.join("code/x"), Path::new("/")),
+            Ok(InGit::Part(home.display().to_string()))
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_a_profile_prints_is_not_gits_answer() {
+        let said = |ok, out: &str, err: &str| {
+            parse_in_git(&Ran {
+                ok,
+                out: out.to_owned(),
+                err: err.to_owned(),
+            })
+        };
+        assert_eq!(
+            said(true, "top\n@@codenib-git\npart /srv/a b\n", ""),
+            Ok(InGit::Part("/srv/a b".to_owned()))
+        );
+        assert!(said(true, "Welcome!\n", "").is_err());
+        assert_eq!(
+            said(
+                false,
+                "",
+                "hi\nfatal: not a git repository (or any of the parent directories): .git\n"
+            ),
+            Ok(InGit::Nowhere)
+        );
+        // A worktree whose repository was moved away is not an empty folder.
+        assert!(said(
+            false,
+            "",
+            "fatal: not a git repository: /gone/.git/worktrees/x\n"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn git_is_started_in_a_folder_without_touching_its_files() {
+        let home = real_folder(&temp_dir("start"));
+        let folder = home.join("notes");
+        std::fs::create_dir_all(folder.join("node_modules/x")).unwrap();
+        for file in ["a.py", ".env", "node_modules/x/i.js"] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let exec = exec();
+        start_git(&exec, &folder, &home).unwrap();
+        assert_eq!(in_git(&exec, &here(&folder)), Ok(InGit::Top));
+        let seen = |folder: &Path| {
+            let out = exec
+                .git(
+                    &Host::Local,
+                    &folder.display().to_string(),
+                    &["status", "--short"],
+                )
+                .unwrap();
+            out.lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&folder), ["?? a.py"]);
+        assert!(!folder.join(".gitignore").exists());
+        // Asked twice, it says no more; with a `.gitignore`, that decides.
+        let exclude = std::fs::read_to_string(folder.join(".git/info/exclude")).unwrap();
+        start_git(&exec, &folder, &home).unwrap();
+        assert_eq!(
+            exclude,
+            std::fs::read_to_string(folder.join(".git/info/exclude")).unwrap()
+        );
+        let own = home.join("own");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(own.join(".env"), "x").unwrap();
+        start_git(&exec, &own, &home).unwrap();
+        assert_eq!(seen(&own), ["?? .env", "?? .gitignore"]);
+        // Never over everything a person has.
+        for all in [home.as_path(), home.parent().unwrap()] {
+            assert!(start_git(&exec, all, &home).is_err());
+            assert!(!all.join(".git").exists());
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[test]
     fn quotes_for_a_posix_shell() {
         assert_eq!(quote("a b"), "'a b'");
@@ -1691,6 +1975,22 @@ mod tests {
             path: dir.display().to_string(),
         };
         assert!(identity(&exec, &there).starts_with("root:"));
+        // A folder of it opens the whole; one that git does not keep does not
+        // open, nor does one that is not there.
+        let on_host = |path: String| Location {
+            host: host.clone(),
+            path,
+        };
+        std::fs::create_dir_all(dir.join("in side")).unwrap();
+        let part = on_host(format!("{}/in side", there.path));
+        assert_eq!(project_folder(&exec, &part), Ok(there.clone()));
+        assert_eq!(project_folder(&exec, &there), Ok(there.clone()));
+        let plain = temp_dir("ssh-plain");
+        let refused = project_folder(&exec, &on_host(plain.display().to_string())).unwrap_err();
+        assert!(refused.contains("Run `git init` in it"), "{refused}");
+        assert!(project_folder(&exec, &on_host("/no/such".to_owned())).is_err());
+        let _ = std::fs::remove_dir_all(&plain);
+
         let tree = format!("{}-wt", dir.display());
         add_worktree(&exec, &there, &tree, "feat/ssh", None).unwrap();
         assert_eq!(worktrees(&exec, &there).unwrap().len(), 2);

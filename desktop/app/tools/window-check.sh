@@ -174,6 +174,22 @@ done
 OWN_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$OWN_LOG" | grep -o '[0-9]*$' | head -1)"
 OWN_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$OWN_LOG" | head -1 | cut -d= -f2)"
 
+# A folder that git keeps nothing of, opened further down.
+NOTES="$WORK/notes"
+NOTES_LOG="$WORK/notes.log"
+mkdir -p "$NOTES"
+printf '# Notes\n\nThings to remember.\n' > "$NOTES/README.md"
+"${SERVE[@]}" "$NOTES" --no-open --port 0 --api-port 0 --preset fast >"$NOTES_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$NOTES_LOG" && break
+  kill -0 "${PIDS[2]}" 2>/dev/null || { cat "$NOTES_LOG"; echo "the service of a folder without git exited early" >&2; exit 1; }
+  sleep 1
+done
+NOTES_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$NOTES_LOG" | grep -o '[0-9]*$' | head -1)"
+NOTES_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$NOTES_LOG" | head -1 | cut -d= -f2)"
+
 # What the app process would answer for checkouts, changes and hosts.
 python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
 import json, subprocess, sys
@@ -211,16 +227,19 @@ PY
 
 printf 'window.__MOCK_HOME__ = {"path": "%s", "port": %s, "session": "%s"};\n' "$OWN" "$OWN_API" "$OWN_KEY" >> "$WORK/mock-extra.js"
 
+printf 'window.__MOCK_SERVICES__ = {"%s": {"port": %s, "session": "%s", "no_git": true}};\n' "$NOTES" "$NOTES_API" "$NOTES_KEY" >> "$WORK/mock-extra.js"
+printf 'window.__MOCK_PARTS__ = {"%s": "%s"};\n' "$REPO/docs" "$REPO" >> "$WORK/mock-extra.js"
+
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-(cd "$APP_DIR" && exec python3 tools/preview.py "$PORT") >"$WORK/preview.log" 2>&1 &
+(cd "$APP_DIR" && PREVIEW_NO_GIT="$NOTES" exec python3 tools/preview.py "$PORT") >"$WORK/preview.log" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 30); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.5; done
 
 # Through a file: the bash of macOS (3.2) misreads quotes inside "$(... <<PY)".
-python3 - "$REPO" "$TREE" > "$WORK/steps.json" <<'PY'
+python3 - "$REPO" "$TREE" "$NOTES" > "$WORK/steps.json" <<'PY'
 import json, sys
-repo, tree = sys.argv[1:]
+repo, tree, notes = sys.argv[1:]
 code = "(document.querySelector('.file-editor .cm-content')?.textContent || '')"
 # Where words stand and how they are set, kept to compare after a step: the
 # first line's top and left inside its padding, its size and weight.
@@ -1045,6 +1064,19 @@ print(json.dumps([
     {"name": "15h-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
     {"name": "15i-same", "type": "/Users/me/code/tools", "press": "Enter", "wait": ".start textarea", "settle": 600,
      "expect": "!document.querySelector('.add-dialog') && document.querySelector('.app-sidebar').textContent.split('tools').length === 2"},
+    # A folder of a project opens the project, and says so.
+    {"name": "15j-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
+    {"name": "15k-part", "type": f"{repo}/docs", "press": "Enter", "wait": "[data-sonner-toast] >> text=docs is a folder of shop, so shop is open.", "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && /New thread in example.shop/.test(document.querySelector('.start h1').textContent) && !document.querySelector('.nt-folder')"},
+    # One that git does not keep says what an agent lacks. What is sent waits,
+    # and goes once git is started there.
+    {"name": "15l-again", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300},
+    {"name": "15m-no-git", "type": notes, "press": "Enter", "wait": ".nt-folder button >> text=Start git here", "timeout": 30000, "settle": 600,
+     "expect": "document.activeElement.matches('.start textarea') && /Git does not keep this folder yet/.test(document.querySelector('.nt-folder').textContent)"},
+    {"name": "15n-waits", "type": "Add a line to the README", "press": "Enter", "settle": 1500,
+     "expect": "/What you wrote goes once git is started/.test(document.querySelector('.nt-folder').textContent) && !document.querySelector('.nt-sent')"},
+    {"name": "15o-goes", "click": ".nt-folder button", "wait": ".tp-events", "timeout": 30000, "settle": 1500,
+     "expect": "/Add a line to the README/.test(document.querySelector('.tp-events').textContent) && !document.querySelector('.nt-folder')"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
     # its own conversation leads there. A mode chosen for changes is not for it:
     # Plan would have it start nothing.

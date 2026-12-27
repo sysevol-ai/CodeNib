@@ -158,6 +158,11 @@ struct RepoView {
     generate: bool,
     writer: Option<String>,
     remote: Option<String>,
+    /// A folder git keeps nothing of: an agent has no copy to work on.
+    no_git: bool,
+    /// For a project saved on a folder of a repository: the repository's top,
+    /// which is where agents work.
+    part_of: Option<String>,
     status: Status,
     error: String,
     /// The latest line the service printed while starting.
@@ -171,6 +176,8 @@ struct Added {
     project: RepoView,
     /// The folder, when it is another checkout of a project already here.
     joined: Option<String>,
+    /// The folder, when it is part of the repository that was opened instead.
+    part: Option<String>,
 }
 
 impl Added {
@@ -178,6 +185,7 @@ impl Added {
         Self {
             project,
             joined: None,
+            part: None,
         }
     }
 }
@@ -490,7 +498,23 @@ fn save_repos(app: &AppHandle, repos: &[RepoConfig]) {
     }
 }
 
+/// Where in git a project of this Mac is; None for one on a host, which was
+/// asked when it was added, and for one git cannot answer for.
+fn in_git(path: &str) -> Option<workbench::InGit> {
+    workbench::parse_key(path)
+        .filter(|at| at.host == workbench::Host::Local)
+        .and_then(|at| workbench::in_git(&checkouts::exec(), &at).ok())
+}
+
 fn view(state: &State, config: &RepoConfig) -> RepoView {
+    // Only of a project in use: another's disk may be away.
+    let in_use = state
+        .backends
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&config.path)
+        .is_some_and(|b| b.status != Status::Stopped);
+    let in_git = in_use.then(|| in_git(&config.path)).flatten();
     let backends = state.backends.lock().unwrap_or_else(|e| e.into_inner());
     let backend = backends.get(&config.path);
     let writer = config.writer().map(str::to_owned);
@@ -513,6 +537,11 @@ fn view(state: &State, config: &RepoConfig) -> RepoView {
         generate: writer.is_some(),
         writer,
         remote: config.remote.clone(),
+        no_git: in_git == Some(workbench::InGit::Nowhere),
+        part_of: match in_git {
+            Some(workbench::InGit::Part(top)) => Some(top),
+            _ => None,
+        },
         status: backend.map_or(Status::Stopped, |b| b.status),
         error: backend.map(|b| b.error.clone()).unwrap_or_default(),
         line: backend
@@ -982,8 +1011,9 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 /// Add a repository by one of its checkouts: a folder on this Mac or
-/// `alias:/path` on a host. A checkout of a repository already in CodeNib
-/// joins that repository (one Wiki per repository) instead of adding another.
+/// `alias:/path` on a host. A folder of a repository opens the repository. A
+/// checkout of a repository already in CodeNib joins that repository (one Wiki
+/// per repository) instead of adding another.
 #[tauri::command]
 async fn add_repository(
     app: AppHandle,
@@ -1004,49 +1034,54 @@ async fn add_repository(
                 .to_owned(),
         ),
     };
-    let key = at.key();
     // Already here, perhaps by another path to the same folder: nothing to
     // add, and its threads go on. It is started when it was not running.
-    let saved = {
-        let state = app.state::<State>();
-        let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
-        repos
-            .iter()
-            .find(|repo| workbench::same_checkout(&repo.path, &key))
-            .cloned()
-    };
-    if let (Some(saved), None) = (saved, writer.as_ref()) {
-        start_backend(&app, &saved)?;
-        return Ok(Added::project(view(&app.state::<State>(), &saved)));
-    }
-    let probe = at.clone();
-    let id = tauri::async_runtime::spawn_blocking(move || {
-        let exec = checkouts::exec();
-        if probe.host != workbench::Host::Local {
-            // A host's folder must be a checkout that answers.
-            workbench::toplevel(&exec, &probe)
-                .map_err(|error| format!("{} on {}: {error}", probe.path, probe.host.label()))?;
+    let asked = at.key();
+    if writer.is_none() {
+        if let Some(added) = reopen(&app, &asked)? {
+            return Ok(added);
         }
-        Ok::<_, String>(workbench::identity(&exec, &probe))
+    }
+    let at = tauri::async_runtime::spawn_blocking(move || {
+        workbench::project_folder(&checkouts::exec(), &at)
     })
     .await
     .map_err(|e| e.to_string())??;
+    let key = at.key();
+    let part = (key != asked).then_some(asked);
+    if part.is_some() && writer.is_none() {
+        if let Some(added) = reopen(&app, &key)? {
+            return Ok(Added { part, ..added });
+        }
+    }
+    let probe = at.clone();
+    let id = tauri::async_runtime::spawn_blocking(move || {
+        workbench::identity(&checkouts::exec(), &probe)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let remote = match &at.host {
         workbench::Host::Local => github::origin_slug(Path::new(&at.path), &search_path()),
         workbench::Host::Ssh(_) => workbench::github_slug(&id),
     };
-    let existing = {
+    let alike: Vec<RepoConfig> = {
         let state = app.state::<State>();
         let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
         repos
             .iter()
-            .find(|repo| {
+            .filter(|repo| {
                 !workbench::same_checkout(&repo.path, &key)
                     && !id.starts_with("path:")
                     && repo.id.as_deref() == Some(id.as_str())
             })
             .cloned()
+            .collect()
     };
+    // The whole repository does not join a project saved on a folder of it,
+    // which earlier versions made.
+    let existing = alike
+        .into_iter()
+        .find(|repo| !matches!(in_git(&repo.path), Some(workbench::InGit::Part(_))));
     if let Some(mut existing) = existing {
         let listed = {
             let config = existing.clone();
@@ -1072,6 +1107,7 @@ async fn add_repository(
         return Ok(Added {
             project: view(&app.state::<State>(), &existing),
             joined: Some(key),
+            part,
         });
     }
     let config = RepoConfig {
@@ -1098,7 +1134,42 @@ async fn add_repository(
                 .await;
     }
     start_backend(&app, &config)?;
-    Ok(Added::project(view(&app.state::<State>(), &config)))
+    Ok(Added {
+        part,
+        ..Added::project(view(&app.state::<State>(), &config))
+    })
+}
+
+/// The project saved on this checkout, started when it was not running.
+fn reopen(app: &AppHandle, key: &str) -> Result<Option<Added>, String> {
+    let state = app.state::<State>();
+    let saved = {
+        let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+        repos
+            .iter()
+            .find(|repo| workbench::same_checkout(&repo.path, key))
+            .cloned()
+    };
+    let Some(saved) = saved else { return Ok(None) };
+    start_backend(app, &saved)?;
+    Ok(Some(Added::project(view(&state, &saved))))
+}
+
+/// Have git keep a project's folder, so that agents can work on a copy of it.
+#[tauri::command]
+async fn start_git(app: AppHandle, path: String) -> Result<RepoView, String> {
+    let config = find_repo(&app, &path)?;
+    if is_remote(&config.path) {
+        return Err("Run `git init` in the folder on its own machine".to_owned());
+    }
+    let folder = PathBuf::from(&config.path);
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        workbench::start_git(&checkouts::exec(), &folder, &home)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(view(&app.state::<State>(), &config))
 }
 
 /// Run threads in another clone of a project, such as one on a host: it gets
@@ -1994,6 +2065,7 @@ pub fn run() {
             outside::open_home,
             pick_folder,
             add_repository,
+            start_git,
             remove_repository,
             start_repository,
             restart_repository,

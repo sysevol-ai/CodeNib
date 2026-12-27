@@ -140,7 +140,7 @@ export function InboxView() {
   const { repos, projects, data, go, checkouts, call, reload, refreshDocs, taskAgent } = useStore();
   // A running repository whose tasks have not arrived yet: say nothing
   // rather than "nothing".
-  const loading = repos.some((r) => r.status === "ready" && !data[r.path]?.notes);
+  const loading = repos.some((r) => r.status === "ready" && !r.no_git && !data[r.path]?.notes);
   useMarksVersion();
   const tagsOf = (r: Row) => readMarks(r.repo).tags[r.task.id] ?? [];
   const [tag, setTag] = useState<string | null>(null);
