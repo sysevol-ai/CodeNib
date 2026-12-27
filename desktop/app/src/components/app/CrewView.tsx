@@ -1,17 +1,16 @@
-// Several agents on one goal, on one clock: a track for each shows what it
-// read, ran and edited and when, where it left the change and where it joined
-// it again. The order comes from the code (codenib/annotations/crew_plan.py),
+// Several agents on one goal, on one clock: a line for each shows when it
+// worked and when it edited, and the last row the one change they make. The order comes from the code (codenib/annotations/crew_plan.py),
 // so each wait can name the line it is for.
 
 import { useAnswer } from "./AskCard";
-import { ArrowRight, GitMerge, Play, RotateCw, Square, UserRound, X } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { GitMerge, Play, RotateCw, Square, UserRound, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { message, type WriterId } from "@/lib/backend";
-import { clock, short, useCrew, working, type Crew, type CrewLink, type CrewPart, type Mark } from "@/lib/crew";
+import { clock, short, useCrew, working, type Crew, type CrewLink, type CrewPart } from "@/lib/crew";
 import { hearsAtOnce, sendLater, takeBack, useWaiting, workingHint } from "@/lib/followUp";
-import { agentName, taskNeed, type Task } from "@/lib/model";
+import { agentName, taskNeed, type Need, type Task } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Composer } from "./Composer";
@@ -44,9 +43,6 @@ function Words({ text }: { text: string }) {
   );
 }
 
-const hue = (index: number) => `var(--area-${(index % 5) + 1})`;
-const two = (n: number) => String(n).padStart(2, "0");
-
 /** The service's clock, kept running between two answers. */
 function useNow(crew: Crew, live: boolean): number {
   const at = useRef({ server: 0, here: 0 });
@@ -66,32 +62,36 @@ function useNow(crew: Crew, live: boolean): number {
   return live ? at.current.server + (performance.now() - at.current.here) : server;
 }
 
-const ROW = 58;
-const TOP = 26;
+/** A row of the chart and the bar in it, as crew.css draws them. */
+const ROW = 32;
+const BAR = 18;
 const STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600];
+const MARK: Partial<Record<CrewPart["state"], Need>> = {
+  running: "working",
+  joining: "working",
+  fixing: "working",
+  in: "done",
+  failed: "failed",
+};
 
-/** The strokes of a track: a read is a hair, a command a line, an edit a
- *  block as tall as what it changed. */
-function Strokes({ marks, x, y, end }: { marks: Mark[]; x: (at: string) => number; y: number; end: number }) {
-  // Steps of one second stand side by side, not on top of each other.
-  const seen = new Map<string, number>();
-  return marks.map((m, i) => {
-    const nth = seen.get(m.at) ?? 0;
-    seen.set(m.at, nth + 1);
-    const left = Math.min(x(m.at) + 5 + nth * 4, end - 4);
-    const tall = m.kind === "edit" ? 8 + Math.min(16, Math.log2(1 + m.lines) * 2.6) : m.kind === "run" ? 12 : 6;
-    return (
-      <rect key={i} className="cw-stroke" data-kind={m.kind} x={left} y={y - tall / 2} width={m.kind === "edit" ? 3 : 1.5} height={tall} rx={0.75}>
-        <title>{`${m.kind} ${m.what}${m.lines ? `, ${m.lines} lines` : ""}`}</title>
-      </rect>
-    );
-  });
+/** "1, 2 and 3". */
+const listed = (ns: number[]) => (ns.length < 2 ? ns.join("") : `${ns.slice(0, -1).join(", ")} and ${ns[ns.length - 1]}`);
+
+/** Lines added and taken away, a side with none left out. */
+function Count({ files }: { files: { added: number; deleted: number }[] }) {
+  const added = files.reduce((n, f) => n + f.added, 0);
+  const deleted = files.reduce((n, f) => n + f.deleted, 0);
+  return (
+    <span className="cw-count mono">
+      {added > 0 && <span className="is-add">+{added}</span>}
+      {deleted > 0 && <span className="is-del">−{deleted}</span>}
+    </span>
+  );
 }
 
-/** Every agent on a track of its own, on one clock: it leaves the change it
- *  starts from, works, and joins it again. One that waits for another leaves
- *  only after that one is in, as its branch does. Before the start the same
- *  picture shows the order instead of the time. */
+/** A Gantt chart: a bar for each agent on one clock, an arrow from the part
+ *  one had to wait for, and under them the change they join. Before the start
+ *  the same rows show the order instead of the time. */
 function Tracks({
   crew,
   lead,
@@ -107,17 +107,6 @@ function Tracks({
   left: Set<string>;
   setLeft: (ids: Set<string>) => void;
 }) {
-  const lane = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = lane.current;
-    if (!el) return;
-    const see = () => setWidth(el.clientWidth);
-    see();
-    const watch = new ResizeObserver(see);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
   const planning = lead.stage === "planning";
   const choosing = lead.stage === "ready";
   const live = !!lead.stage && !choosing;
@@ -127,79 +116,138 @@ function Tracks({
   const passed = Math.max(0, (last - zero) / 1000);
   // Room ahead while there is work ahead.
   const span = live ? Math.max(20, passed * 1.18) : Math.max(5, passed);
-  const pad = 14;
-  const inner = Math.max(0, width - pad - 44);
-  const at = (ms: number) => pad + (Math.max(0, ms - zero) / 1000 / span) * inner;
+  /** How far along the lane a moment is, in percent. */
+  const at = (ms: number) => Math.min(100, (Math.max(0, ms - zero) / 1000 / span) * 100);
   const x = (iso: string) => at(Date.parse(iso));
   const waves = Math.max(1, ...crew.parts.map((p) => p.wave + 1));
-  const wide = inner / waves;
-  const rows = crew.parts.length;
-  const main = TOP + ROW / 2;
-  const mid = (i: number) => TOP + ROW * (i + 1) + ROW / 2;
-  const height = TOP + ROW * (rows + 1);
-  const step = STEPS.find((s) => (s / span) * inner > 64) ?? 3600;
-  const grid = choosing ? [] : Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => i * step);
-  const nowX = at(last);
-  const whole =
-    (!lead.stage && (lead.status === "failed" ? lead.error : lead.checks?.summary)) || crew.summary || crew.goal;
-  // Lines that leave or join at one moment run side by side, the lower track's
-  // outside, so each can be followed.
-  const joinX = new Map<string, number>();
-  const leaveX = new Map<string, number>();
-  crew.parts.forEach((p, i) => {
-    if (!p.run?.started) return;
-    const later = crew.parts.slice(i + 1).filter((q) => q.run?.started === p.run?.started).length;
-    // It starts from the change as it is then: after all that had joined.
-    const start = p.run.started;
-    const based = Math.max(0, ...crew.parts.filter((q) => q.joined && q.joined <= start).map((q) => (joinX.get(q.id) ?? 0) + 10));
-    leaveX.set(p.id, Math.max(x(p.run.started), based) + later * 5);
-    if (!p.joined) return;
-    const before = crew.parts.slice(0, i).filter((q) => q.joined === p.joined).length;
-    joinX.set(p.id, Math.max(x(p.joined), x(p.run.finished || crew.now)) + 12 + before * 11);
+  const step = STEPS.find((s) => span / s <= 5) ?? 3600;
+  const ticks = choosing ? [] : Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => i * step);
+  const number = (id: string) => crew.parts.findIndex((p) => p.id === id) + 1;
+  // Each part's bar, from and to, in percent; a planned one stands in its turn.
+  const bars = crew.parts.map((p) => {
+    if (choosing) return { from: (p.wave / waves) * 100, to: ((p.wave + 1) / waves) * 100 };
+    if (!p.run?.started) return null;
+    const from = x(p.run.started);
+    return { from, to: Math.max(from, working(p) || !p.run.finished ? at(last) : x(p.run.finished)) };
   });
-  /** From the main line down to a track, and back. */
-  const leave = (a: number, y: number) => `M${a},${main} V${y - 8} Q${a},${y} ${a + 8},${y}`;
-  const join = (a: number, b: number, y: number) => `M${a},${y} H${Math.max(a, b - 8)} Q${b},${y} ${b},${y - 8} V${main}`;
+  // Of all a part waits for, the one that was in last held it: one arrow each.
+  const held = crew.parts.flatMap((p, i) => {
+    const mine = bars[i];
+    if (!mine) return [];
+    const before = crew.links
+      .filter((l) => l.to === p.id && l.kind !== "beside")
+      .map((l) => number(l.from) - 1)
+      .filter((k) => k >= 0 && bars[k] && bars[k]!.to <= mine.from + 0.5)
+      .sort((a, b) => bars[b]!.to - bars[a]!.to || b - a)[0];
+    return before === undefined ? [] : [{ i, before, from: bars[before]!.to, to: mine.from }];
+  });
+  const whole = lead.stage
+    ? choosing
+      ? crew.summary
+      : ""
+    : lead.status === "failed"
+      ? lead.error
+      : lead.checks?.summary || crew.summary;
   return (
-    <div className="cw-tracks" style={{ gridAutoRows: ROW }} data-stage={lead.stage || "done"}>
-      <div className="cw-axis" style={{ height: TOP }}>
-        <span>{choosing ? "Planned order" : planning ? "Planning" : "Agents"}</span>
-        {!choosing && (
-          <span className="cw-key" aria-hidden="true">
-            <i data-kind="read" /> read <i data-kind="run" /> run <i data-kind="edit" /> edit
-          </span>
-        )}
+    <div className="cw-tracks" data-stage={lead.stage || "done"}>
+      <div className="cw-row cw-axis">
+        <span className="cw-name">{choosing ? "In this order" : planning ? "Planning" : "Agents"}</span>
+        <span className="cw-lane" aria-hidden="true">
+          {ticks.map((s) => (
+            <span key={s} className="cw-time" style={{ left: `${at(zero + s * 1000)}%` }}>
+              {clock(s)}
+            </span>
+          ))}
+        </span>
       </div>
-      <button type="button" className="cw-row cw-main" data-node={WHOLE} data-state={live ? "live" : crew.finished ? (lead.status === "failed" ? "failed" : "in") : "waiting"} aria-pressed={picked === WHOLE} onClick={() => onPick(WHOLE)}>
-        <GitMerge aria-hidden="true" />
-        <span className="cw-title">The change</span>
-        <span className="cw-says">{whole}</span>
-      </button>
+      <div className="cw-chart" aria-hidden="true">
+        {ticks.map((s) => (
+          <i key={s} className="cw-grid" style={{ left: `${at(zero + s * 1000)}%` }} />
+        ))}
+        {held.map((h) => (
+          <i
+            key={h.i}
+            className={cn("cw-held", h.before > h.i && "is-up", (left.has(crew.parts[h.i].id) || left.has(crew.parts[h.before].id)) && "is-left")}
+            style={{
+              // From the end of the one bar to just inside the start of the other.
+              left: `calc(${h.from}% - ${choosing ? 8 : 0}px)`,
+              width: `calc(${Math.max(0, h.to - h.from)}% + ${choosing ? 17 : 9}px)`,
+              top: Math.min(h.i, h.before) * ROW + ROW / 2 + (h.before > h.i ? BAR / 2 : 0),
+              height: Math.abs(h.i - h.before) * ROW - BAR / 2,
+            }}
+          />
+        ))}
+      </div>
       {crew.parts.map((p, i) => {
-        const files = p.run?.files ?? [];
-        const added = files.reduce((n, f) => n + f.added, 0);
-        const deleted = files.reduce((n, f) => n + f.deleted, 0);
-        const wait = crew.links.find((l) => l.to === p.id && l.kind !== "beside");
-        const first = crew.parts.findIndex((q) => q.id === wait?.from);
+        const run = p.run?.started ? p.run : undefined;
+        const on = working(p);
+        const waits = [...new Set(crew.links.filter((l) => l.to === p.id && l.kind !== "beside").map((l) => number(l.from)))].sort((a, b) => a - b);
         const says =
-          p.state === "waiting" && wait && first >= 0
-            ? `after ${two(first + 1)}: ${wait.why}`
-            : p.note || (working(p) ? (p.run?.progress || "Starting").replace(/^[^:]{1,20}: /, "") : [...p.files, ...p.creates].join(", ") || p.text);
+          p.state === "waiting"
+            ? waits.length > 0
+              ? `after ${listed(waits)}`
+              : ""
+            : p.state === "in"
+              ? ""
+              : on
+                ? p.state === "running"
+                  ? (p.run?.progress || "Starting").replace(/^[^:]{1,20}: /, "")
+                  : SAID[p.state]
+                : [SAID[p.state], p.note].filter(Boolean).join(". ");
+        const { from, to } = bars[i] ?? { from: 0, to: 0 };
+        const took = run && clock(Math.max(0, ((on || !run.finished ? last : Date.parse(run.finished)) - Date.parse(run.started)) / 1000));
+        // Inside its bar when there is room for it.
+        const inside = to - from > 14;
+        const edits = run?.marks.filter((m) => m.kind === "edit") ?? [];
+        const names = p.symbols.length ? p.symbols.map((s) => s.split(":").pop()) : [...p.files, ...p.creates].map((f) => f.split("/").pop());
+        const mark = MARK[p.state];
         return (
-          <div key={p.id} className={cn("cw-row-box", left.has(p.id) && "is-left")} style={{ "--hue": hue(i) } as React.CSSProperties}>
-            <button type="button" className="cw-row cw-part" data-node={p.id} data-state={p.state} aria-pressed={picked === p.id} onClick={() => onPick(p.id)} title={p.title}>
-              <span className="cw-num mono">{two(i + 1)}</span>
-              <span className="cw-title">{p.title}</span>
-              <span className="cw-count mono">
-                {added + deleted > 0 && (
+          <div key={p.id} className={cn("cw-row-box", left.has(p.id) && "is-left")}>
+            <button
+              type="button"
+              className="cw-row cw-part"
+              data-node={p.id}
+              data-state={p.state}
+              aria-pressed={picked === p.id}
+              onClick={() => onPick(p.id)}
+              title={[p.title, [...p.files, ...p.creates].join(", ")].filter(Boolean).join("\n")}
+            >
+              <span className="cw-name">
+                {mark ? <StatusMark status={mark} /> : <i className="cw-idle" />}
+                <span className="cw-num">{i + 1}</span>
+                <span className="cw-title">{p.title}</span>
+                <span className="cw-says">
+                  <Words text={says} />
+                </span>
+                <Count files={p.run?.files ?? []} />
+              </span>
+              <span className="cw-lane">
+                {choosing && (
+                  <span className="cw-bar is-planned" style={{ left: `${from}%`, width: `calc(${to - from}% - 8px)` }}>
+                    {names.join(", ")}
+                  </span>
+                )}
+                {!choosing && run && (
                   <>
-                    <span className="is-add">+{added}</span> <span className="is-del">−{deleted}</span>
+                    <span className="cw-bar" style={{ left: `${from}%`, width: `${to - from}%` }}>
+                      {inside && took}
+                    </span>
+                    {edits.map((m, k) => (
+                      <i key={k} className="cw-edit" style={{ left: `${Math.min(to, x(m.at))}%` }} />
+                    ))}
+                    {on && <i className="cw-now" style={{ left: `${to}%` }} />}
+                    {crew.alerts
+                      .filter((a) => a.told === p.id)
+                      .map((a, k) => (
+                        <i key={k} className="cw-met" title={`Both edited ${a.path}:${a.line}`} style={{ left: `${x(a.at)}%` }} />
+                      ))}
+                    {!inside && (
+                      <span className="cw-took" style={{ left: `${to}%` }}>
+                        {took}
+                      </span>
+                    )}
                   </>
                 )}
-              </span>
-              <span className="cw-says">
-                {!["waiting", "running", "in"].includes(p.state) && <b>{SAID[p.state]}. </b>}
-                <Words text={says} />
               </span>
             </button>
             {choosing && (
@@ -221,85 +269,29 @@ function Tracks({
           </div>
         );
       })}
-      <div className="cw-lane" ref={lane} style={{ gridRow: `1 / span ${rows + 2}` }}>
-        {width > 0 && (
-          <svg width={width} height={height} role="img" aria-label="When each agent worked, and when its part joined the change">
-            {grid.map((s) => (
-              <g key={s}>
-                <line className="cw-grid" x1={at(zero + s * 1000)} x2={at(zero + s * 1000)} y1={TOP} y2={height} />
-                <text className="cw-time" x={at(zero + s * 1000) + 4} y={17}>
-                  {clock(s)}
-                </text>
-              </g>
-            ))}
-            {[-1, ...crew.parts.keys()].map((i) => (
-              <rect
-                key={i}
-                className="cw-hit"
-                data-on={picked === (i < 0 ? WHOLE : crew.parts[i].id)}
-                x={0}
-                y={TOP + ROW * (i + 1)}
-                width={width}
-                height={ROW}
-                onClick={() => onPick(i < 0 ? WHOLE : crew.parts[i].id)}
-              />
-            ))}
-            <line className="cw-trunk" data-live={live} x1={pad} x2={choosing ? width - pad : Math.max(nowX, ...joinX.values()) + (live ? 0 : 12)} y1={main} y2={main} />
-            {planning && <Strokes marks={crew.planning.marks} x={x} y={main} end={nowX} />}
-            {crew.parts.map((p, i) => {
-              const y = mid(i);
-              const color = { "--hue": hue(i) } as React.CSSProperties;
-              if (choosing) {
-                const row = crew.parts.filter((q) => q.wave === p.wave);
-                const nth = row.indexOf(p);
-                const start = pad + p.wave * wide + 12;
-                const a = start + (row.length - 1 - nth) * 5;
-                const b = start + wide - 30 - row.length * 11;
-                const c = b + 12 + nth * 11;
-                const names = p.symbols.length ? p.symbols.map((s) => s.split(":").pop()) : [...p.files, ...p.creates].map((f) => f.split("/").pop());
-                return (
-                  <g key={p.id} style={color} className={cn("cw-run is-planned", left.has(p.id) && "is-left")}>
-                    <path className="cw-branch" d={leave(a, y)} />
-                    <path className="cw-branch" d={join(b, c, y)} />
-                    <circle className="cw-joined" cx={c} cy={main} r={4} />
-                    <rect className="cw-bar" x={start + row.length * 5 + 8} y={y - 14} width={Math.max(0, b - start - row.length * 5 - 8)} height={28} rx={3} />
-                    <path className="cw-branch" d={`M${a + 8},${y} H${start + row.length * 5 + 8}`} />
-                    <svg x={start + row.length * 5 + 18} y={y - 14} width={Math.max(0, b - start - row.length * 5 - 28)} height={28}>
-                      <text className="cw-names" x={0} y={18.5}>
-                        {names.join("  ")}
-                      </text>
-                    </svg>
-                  </g>
-                );
-              }
-              if (!p.run?.started) return null;
-              const on = working(p);
-              const a = leaveX.get(p.id) ?? 0;
-              const b = Math.max(a + 14, on || !p.run.finished ? nowX : x(p.run.finished));
-              const joined = joinX.get(p.id);
-              return (
-                <g key={p.id} style={color} className="cw-run" data-state={p.state}>
-                  <path className="cw-branch" d={leave(a, y)} />
-                  {joined && <path className="cw-branch" d={join(b, Math.max(b + 8, joined), y)} />}
-                  <rect className="cw-bar" x={a + 8} y={y - 14} width={Math.max(4, b - a - 8)} height={28} rx={3} />
-                  <Strokes marks={p.run.marks} x={(iso) => Math.max(a + 6, x(iso) + 8)} y={y} end={b} />
-                  {on && <line className="cw-now" x1={b} x2={b} y1={y - 17} y2={y + 17} />}
-                  {joined && <circle className="cw-joined" cx={Math.max(b + 8, joined)} cy={main} r={4} />}
-                </g>
-              );
-            })}
-            {crew.alerts.map((a, k) => {
-              const i = crew.parts.findIndex((p) => p.id === a.told);
-              return i < 0 || choosing ? null : (
-                <g key={k} className="cw-met">
-                  <circle cx={x(a.at)} cy={mid(i) - 20} r={4} />
-                  <title>{`Both edited ${a.path}:${a.line}`}</title>
-                </g>
-              );
-            })}
-          </svg>
-        )}
-      </div>
+      <button
+        type="button"
+        className="cw-row cw-main"
+        data-node={WHOLE}
+        data-state={live ? "live" : crew.finished ? (lead.status === "failed" ? "failed" : "in") : "waiting"}
+        aria-pressed={picked === WHOLE}
+        onClick={() => onPick(WHOLE)}
+        title={whole}
+      >
+        <span className="cw-name">
+          <GitMerge aria-hidden="true" />
+          <span className="cw-title">{planning ? "Reading the code" : "The change"}</span>
+          {/* How long the tests took, and which ran, is told with the steps. */}
+          <span className="cw-says">{whole.replace(/ in [\d.]+ ?s\b.*$/, "")}</span>
+          {!lead.stage && <Count files={lead.diff?.files ?? []} />}
+        </span>
+        <span className="cw-lane">
+          {!choosing && <span className="cw-trunk" style={{ width: `${at(last)}%` }} />}
+          {planning && <i className="cw-now" style={{ left: `${at(last)}%` }} />}
+          {!choosing &&
+            crew.parts.map((p, i) => p.joined && <i key={p.id} className="cw-joined" title={`${i + 1} joined`} style={{ left: `${x(p.joined)}%` }} />)}
+        </span>
+      </button>
     </div>
   );
 }
@@ -308,26 +300,15 @@ function Tracks({
 function Figures({ crew }: { crew: Crew }) {
   const { usage, agent_seconds: agents, wall_seconds: wall } = crew.measured;
   const tokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
-  const cells: { label: string; value: string; title: string }[] = [
-    { label: "in", value: `${crew.parts.filter((p) => p.state === "in").length}/${crew.parts.length}`, title: "Parts joined into the one change" },
-    { label: "", value: clock(wall), title: "Since the crew started" },
-    {
-      label: "side by side",
-      value: wall > 0 && agents > 0 ? `${(agents / wall).toFixed(1)}×` : "",
-      title: "The agents' working time together, over the time that passed. It is not how much sooner the work is done: one agent would have done it differently.",
-    },
-    { label: "tokens", value: tokens ? short(tokens) : "", title: "Read and written by every agent, planning included" },
-    { label: "", value: usage.cost_usd ? `$${usage.cost_usd.toFixed(2)}` : "", title: "As the agents report it" },
+  const more = [
+    `${crew.parts.filter((p) => p.state === "in").length} of ${crew.parts.length} parts in`,
+    tokens ? `${short(tokens)} tokens read and written, planning included` : "",
+    wall > 0 && agents > 0 ? `${clock(agents)} of agents' work in ${clock(wall)}` : "",
   ];
   return (
-    <span className="cw-figures">
-      {cells
-        .filter((c) => c.value)
-        .map((c) => (
-          <span key={c.title} title={c.title}>
-            <b className="mono">{c.value}</b> {c.label}
-          </span>
-        ))}
+    <span className="cw-figures" title={more.filter(Boolean).join("\n")}>
+      <span>{clock(wall)}</span>
+      {!!usage.cost_usd && <span>${usage.cost_usd.toFixed(2)}</span>}
     </span>
   );
 }
@@ -336,19 +317,14 @@ function Figures({ crew }: { crew: Crew }) {
  *  part, the code it changes and what uses it. Each line names its place. */
 function Facts({ crew, part }: { crew: Crew; part?: CrewPart }) {
   const index = (id: string) => crew.parts.findIndex((p) => p.id === id);
-  const Tag = ({ id }: { id: string }) => (
-    <span className="cw-tag mono" style={{ "--hue": hue(index(id)) } as React.CSSProperties} title={crew.parts[index(id)]?.title}>
-      {two(index(id) + 1)}
-    </span>
-  );
-  const pair = (l: CrewLink) => (
-    <span className="cw-pair">
-      <Tag id={l.from} />
-      {l.kind === "beside" ? <span className="cw-dim">beside</span> : <ArrowRight aria-label="before" />}
-      <Tag id={l.to} />
-    </span>
-  );
-  const links = crew.links.filter((l) => !part || l.from === part.id || l.to === part.id);
+  const mine = crew.links.filter((l) => !part || l.from === part.id || l.to === part.id);
+  // Several waits of one part for one reason are said once.
+  const links: { to: string; from: number[]; kind: CrewLink["kind"]; why: string }[] = [];
+  for (const l of mine) {
+    const same = links.find((g) => g.to === l.to && g.why === l.why && g.kind === l.kind);
+    if (same) same.from.push(index(l.from) + 1);
+    else links.push({ to: l.to, from: [index(l.from) + 1], kind: l.kind, why: l.why });
+  }
   const alerts = crew.alerts.filter((a) => !part || a.parts.includes(part.id));
   const held = new Set(part?.places.map((p) => p.path));
   return (
@@ -401,26 +377,26 @@ function Facts({ crew, part }: { crew: Crew; part?: CrewPart }) {
       <ul className="cw-links">
         {alerts.map((a, i) => (
           <li key={`a${i}`} data-kind="alert">
-            <span className="cw-pair">
-              <Tag id={a.parts[0]} />
-              <span>met</span>
-              <Tag id={a.parts[1]} />
-            </span>
             <span>
-              both edited{" "}
+              {listed(a.parts.map((id) => index(id) + 1))} both edited{" "}
               <code className="mono">
                 {a.path}:{a.line}
               </code>
-              {a.told ? `; ${two(index(a.told) + 1)} was told` : ""}
+              {a.told ? `; ${index(a.told) + 1} was told` : ""}
             </span>
           </li>
         ))}
         {links.map((l) => (
-          <li key={`${l.from}-${l.to}`}>
-            {pair(l)}
-            <span>
-              <Words text={l.why} />
-            </span>
+          <li key={`${l.from}-${l.to}-${l.kind}`}>
+            <b>
+              {index(l.to) + 1} {l.kind === "beside" ? "beside" : "after"} {listed(l.from)}
+            </b>
+            {/* The plan's own order has no line of code to name. */}
+            {l.kind !== "after" && (
+              <span>
+                <Words text={l.why} />
+              </span>
+            )}
           </li>
         ))}
         {!part &&
@@ -603,11 +579,6 @@ export function CrewView({ repo, lead }: { repo: string; lead: Task }) {
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("retry")} title="Run the parts that are not in once more, on top of those that are">
               <RotateCw />
               Try {lost.length === 1 ? "it" : `${lost.length} parts`} again
-            </Button>
-          )}
-          {!stage && lead.status === "needs_review" && (
-            <Button size="sm" onClick={() => setTab("change")}>
-              Look at the change
             </Button>
           )}
         </span>

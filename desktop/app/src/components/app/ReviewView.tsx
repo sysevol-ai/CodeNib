@@ -392,7 +392,7 @@ export function ReviewView({
               </button>
               <span className="rv-sum">
                 <span className="is-add">+{file.own.reduce((n, h) => n + h.added, 0)}</span>{" "}
-                <span className="is-del">−{file.own.reduce((n, h) => n + h.deleted, 0)}</span>
+                {file.own.some((h) => h.deleted) && <span className="is-del">−{file.own.reduce((n, h) => n + h.deleted, 0)}</span>}
               </span>
               <label className="rv-seen">
                 <input type="checkbox" checked={done} onChange={(e) => see(file, e.target.checked)} />

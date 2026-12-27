@@ -875,9 +875,9 @@ print(json.dumps([
     {"name": "14x-crew", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".crew-pick", "settle": 500},
     {"name": "14x1-goal", "click": ".crew-pick", "type": "Add a TENOFF code, show the saving at checkout, and print receipts", "settle": 200,
      "expect": "document.activeElement.matches('.start textarea')"},
-    {"name": "14x2-planning", "press": "Enter", "wait": ".cw-tracks[data-stage=planning] .cw-lane svg", "timeout": 20000, "settle": 900},
+    {"name": "14x2-planning", "press": "Enter", "wait": ".cw-tracks[data-stage=planning] .cw-now", "timeout": 20000, "settle": 900},
     {"name": "14x3-plan", "wait": ".cw-tracks[data-stage=ready] .cw-bar >> nth=2", "timeout": 60000, "settle": 700,
-     "expect": "(() => { const at = [...document.querySelectorAll('.cw-bar')].map((x) => +x.getAttribute('x'));"
+     "expect": "(() => { const at = [...document.querySelectorAll('.cw-bar')].map((x) => Math.round(x.getBoundingClientRect().left));"
                " return at[0] === at[1] && at[2] > at[0] && /checkout uses discount/.test(document.querySelector('.cw-facts').textContent); })()"},
     {"name": "14x4-at-work", "click": "text=Start 3 agents", "wait": '.cw-part[data-state=running] >> nth=1', "timeout": 30000, "settle": 6000,
      "expect": "document.querySelectorAll('.cw-part[data-state=waiting]').length === 1 && document.querySelectorAll('.cw-now').length === 2"},
@@ -886,7 +886,7 @@ print(json.dumps([
     {"name": "14x7-next", "wait": ".cw-part[data-state=running][title^='Show the saving']", "timeout": 60000, "settle": 6000},
     {"name": "14x8-whole", "wait": '.cw-main[data-state=in]', "timeout": 90000, "settle": 800,
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
-    {"name": "14x9-change", "click": "text=Look at the change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
+    {"name": "14x9-change", "click": ".cw-tabs >> text=Change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
      "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-name')].map((x) => x.textContent).join() === 'checkout.py,pricing.py,receipt.py'"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.

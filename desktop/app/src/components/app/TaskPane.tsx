@@ -528,7 +528,8 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
         )}
         {(added > 0 || removed > 0) && (
           <span className="tp-tool-count">
-            <span className="is-add">+{added}</span> <span className="is-del">−{removed}</span>
+            {(added > 0 || !removed) && <span className="is-add">+{added}</span>}{" "}
+            {removed > 0 && <span className="is-del">−{removed}</span>}
           </span>
         )}
         {took && <span className="tp-tool-took">{took}</span>}
@@ -2350,7 +2351,7 @@ export function TaskView({
         {ownFiles.length > 0 && (
           <span className="tv-sum" title={`${plural(ownFiles.length, "file", "files")} changed`}>
             <span className="is-add">+{ownFiles.reduce((n, f) => n + f.added, 0)}</span>{" "}
-            <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>
+            {ownFiles.some((f) => f.deleted) && <span className="is-del">−{ownFiles.reduce((n, f) => n + f.deleted, 0)}</span>}
           </span>
         )}
         <span className="tv-by">

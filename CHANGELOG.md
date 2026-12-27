@@ -160,6 +160,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The board of a crew in the desktop app is a Gantt chart: a bar for each agent
+  on one clock, an arrow from the part one had to wait for, and the one change
+  they make under them. It drew a colour for each agent, crossing branches and
+  a key to three kinds of stroke.
 - Subthreads in the desktop app's sidebar hang from their thread as a tree, in
   the order they were started. They stood level with it, with the line drawn
   through their marks. The finished ones can be folded away.
