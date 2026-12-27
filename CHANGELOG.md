@@ -213,6 +213,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   a document, are no longer listed as the project's own.
 - A new change no longer copies other worktrees and clones that lie in a folder
   git ignores, and copying the rest does not slow down other requests.
+- One project that stops answering, such as one on another machine, no longer
+  holds up the rest of the Mac app: a new thread in another project once took
+  two minutes to start. A thread you send says at once that it is starting, and
+  cannot be sent twice meanwhile.
+- A long unsent thread stays on one line in the sidebar.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.

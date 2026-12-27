@@ -243,28 +243,31 @@ async function askApi<T>(repo: string, method: string, path: string, body?: unkn
   }
 }
 
-/** Reads under way, by what they read; and how often each repository was
- *  written to, since a read from before a change does not tell of it. */
-const asked = new Map<string, Promise<unknown>>();
-const written = new Map<string, number>();
-const wrote = (repo: string) => written.set(repo, (written.get(repo) ?? 0) + 1);
+// What is being read now, and how often each project was told something. The
+// window reads on timers: were each asked again while the last answer is on its
+// way, one slow project would hold every connection the app has, and a message
+// to any other would wait behind them.
+const reading = new Map<string, { after: number; answer: Promise<unknown> }>();
+const changes = new Map<string, number>();
 
-/** Several views ask for the same thing as they open: the file list, a file's
- *  outline. Over SSH each of them would wait its turn, so one answer serves
- *  all who ask before it comes. */
+/** One forwarded request; the same read asked twice at once goes out once. A
+ *  read never joins one from before a change, which may not know of it. */
 function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
+  const after = changes.get(repo) ?? 0;
   if (method !== "GET") {
-    wrote(repo);
-    return askApi<T>(repo, method, path, body).finally(() => wrote(repo));
+    const changed = () => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
+    const answer = askApi<T>(repo, method, path, body);
+    void answer.then(changed, changed);
+    return answer;
   }
-  // A thread's state changes by itself, and a newer question must be able to
-  // overtake one that is stuck.
-  if (path.endsWith("/annotations")) return askApi<T>(repo, method, path, body);
-  const key = `${repo}\0${written.get(repo) ?? 0}\0${path}`;
-  const under = asked.get(key);
-  if (under) return under as Promise<T>;
-  const answer = askApi<T>(repo, method, path, body).finally(() => asked.delete(key));
-  asked.set(key, answer);
+  const key = `${repo}\0${path}`;
+  const same = reading.get(key);
+  if (same?.after === after) return same.answer as Promise<T>;
+  const answer = askApi<T>(repo, method, path);
+  const entry = { after, answer };
+  reading.set(key, entry);
+  const over = () => void (reading.get(key) === entry && reading.delete(key));
+  void answer.then(over, over);
   return answer;
 }
 

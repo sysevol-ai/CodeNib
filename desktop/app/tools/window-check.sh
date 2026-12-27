@@ -428,9 +428,21 @@ print(json.dumps([
      "expect": "!!document.querySelector('[aria-label=\"Model: Haiku\"]') && !document.querySelector('[aria-label^=\"Effort\"]')"},
     {"name": "14a5-default", "type": "/model default", "press": "Enter", "settle": 200,
      "expect": "!!document.querySelector('[aria-label=\"Model: Default\"]') && !!document.querySelector('[aria-label=\"Effort: Effort\"]')"},
+    # A long unsent thread stays on one line in the sidebar.
+    {"name": "14a6-long", "type": "请先看看这个商店的结账流程，再说说折扣和小票应该怎么拆开，先不要改代码，只给出一个计划", "settle": 300,
+     "expect": "((r, n) => r.height <= 30 && n.clientHeight <= 24)(document.querySelector('.sb-unsent .sb-task').getBoundingClientRect(), document.querySelector('.sb-unsent .sb-task-name'))"},
+    {"name": "14a7-clear", "press": "ControlOrMeta+a", "settle": 50},
+    {"name": "14a8-cleared", "press": "Backspace", "settle": 100, "expect": "!document.querySelector('.start textarea').value"},
     {"name": "14a-type", "type": "Please add SPRING for the spring sale", "settle": 100,
      "run": place("typed", ".start textarea")},
-    {"name": "14b-task", "press": "Enter", "wait": ".task-view .tp-say", "settle": 400,
+    # A project slow to answer: what was sent says so at once, also after a
+    # look elsewhere, and a second Enter does not send it twice.
+    {"name": "14a9-sent", "run": "window.__MOCK_HOLD__ = 'POST .*/tasks$'", "press": "Enter", "wait": ".nt-sent >> text=Starting the thread", "settle": 400,
+     "expect": "window.__HELD__.length === 1 && !!document.querySelector('.sb-unsent .status-mark.is-working')"},
+    {"name": "14a9a-away", "press": "Meta+i", "settle": 500, "expect": "!document.querySelector('.start textarea')"},
+    {"name": "14a9b-back", "click": ".sb-unsent .sb-task", "wait": ".nt-sent", "settle": 200},
+    {"name": "14a9c-again", "click": ".start textarea", "press": "Enter", "settle": 400, "expect": "window.__HELD__.length === 1 && !!document.querySelector('.nt-sent')"},
+    {"name": "14b-task", "run": "window.__MOCK_HOLD__ = ''", "wait": ".task-view .tp-say", "settle": 400,
      "expect": "document.activeElement.matches('.tv-box textarea') && document.querySelector('.tp-say').textContent.includes('SPRING')"
                " && !!document.querySelector('.sb-task[data-current=yes]')"
                # Sent, the words stay where they were typed.
@@ -927,10 +939,10 @@ print(json.dumps([
     {"name": "14we0-beside", "run": "localStorage.setItem('codenib.agent-talks', JSON.stringify({" + json.dumps(repo).replace('"', "'") + ": '01AAAAAAAAAAAAAAAAAAAAAAAA'})); localStorage.setItem('codenib.last-view', JSON.stringify({kind: 'files', repo: " + json.dumps(repo).replace('"', "'") + ", page: '', file: 'shop/pricing.py'})); localStorage.setItem('codenib.agent-open', 'true'); location.reload()", "wait": ".file-tab", "timeout": 30000, "settle": 1500},
     {"name": "14we0a-close", "run": "(async () => { for (let b; (b = document.querySelector('.file-tab button[aria-label^=\"Close\"]')); ) { b.click(); await new Promise((r) => setTimeout(r, 300)); } })()", "wait": ".start textarea", "settle": 2500,
      "expect": "!/thread was deleted/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.agent-talks') || '')"},
-    # An answer from before a thread was started comes after the new list: the
-    # thread stays.
-    {"name": "14we1-late", "run": "(async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; await new Promise((ok) => setTimeout(ok, 3500)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
-     "settle": 22000, "expect": "document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && (([sub]) => sub.querySelector('.status-mark, svg').getBoundingClientRect().left > document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task:not([data-depth])').querySelector('.status-mark, svg').getBoundingClientRect().left + 8)(document.querySelectorAll('.app-sidebar .sb-task[data-depth]'))"},
+    # An answer from before a change comes after the list read since: the
+    # threads stay.
+    {"name": "14we1-late", "run": "window.__CHANGE__ = async () => { const row = (t) => [...document.querySelectorAll('.rt-row')].find((x) => x.textContent.trim().startsWith(t)); if (!row('pricing.py')) { row('shop').click(); await new Promise((ok) => setTimeout(ok, 400)); } row('pricing.py').click(); }; (async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (held && at(a)) window.__TOLD__++; if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; window.__TOLD__ = 0; window.__CHANGE__(); await new Promise((ok) => setTimeout(ok, 9000)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
+     "settle": 30000, "expect": "window.__TOLD__ > 0 && document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && (([sub]) => sub.querySelector('.status-mark, svg').getBoundingClientRect().left > document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task:not([data-depth])').querySelector('.status-mark, svg').getBoundingClientRect().left + 8)(document.querySelectorAll('.app-sidebar .sb-task[data-depth]'))"},
     {"name": "14we2-again", "run": "window.__late(); document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task').click()", "wait": ".tp-events .tp-fork", "settle": 500},
     # A subthread hangs from its thread by a line; folding that one keeps a
     # subthread which still waits for the person.
@@ -965,7 +977,11 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.cw-part[data-state=waiting]').length === 1 && document.querySelectorAll('.cw-now').length === 2"},
     {"name": "14x5-steer", "click": ".cw-part[data-state=running] >> text=Print a receipt", "wait": ".cw-box textarea", "settle": 200},
     {"name": "14x6-in", "wait": ".cw-part[data-state=in]", "timeout": 60000, "settle": 200},
-    {"name": "14x7-next", "wait": ".cw-part[data-state=running][title^='Show the saving']", "timeout": 60000, "settle": 6000},
+    {"name": "14x7-next", "wait": ".cw-part[data-state=running][title^='Show the saving']", "timeout": 60000, "settle": 200},
+    # What the window reads on a timer is not asked again before it is answered.
+    {"name": "14x7a-slow", "run": "window.__HELD__ = []; window.__MOCK_HOLD__ = '^GET .*/(annotations|revisions|doc-updates)$'", "settle": 6000,
+     "expect": "window.__HELD__.length > 0 && new Set(window.__HELD__).size === window.__HELD__.length"},
+    {"name": "14x7b-answered", "run": "window.__MOCK_HOLD__ = ''", "settle": 200},
     {"name": "14x8-whole", "wait": '.cw-main[data-state=in]', "timeout": 90000, "settle": 800,
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": ".cw-tabs >> text=Change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
