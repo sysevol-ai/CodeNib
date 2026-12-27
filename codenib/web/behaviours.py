@@ -52,7 +52,7 @@ asked: true when the person asked for this, or it plainly has to be so for what 
 parts: every part of the diff, by its number, that makes this so, its tests and documents too. Each part belongs to at least one behaviour.
 try: how the person can see it for themselves in one step; empty when there is no simple way.
 
-Say only what the diff shows. Write in the language of the person's request."""
+Say only what the diff shows. Write in the language of the person's request."""  # noqa: B950 - a prompt, one paragraph a line
 
 SCHEMA: Dict[str, Any] = {
     "type": "object",
