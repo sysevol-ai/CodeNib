@@ -36,6 +36,8 @@ thread, and comments typed anywhere (transcript, file, diff) go to the agent.
 | Inbox | Popover, Unread/All | Full view, list/board, expandable rows | Close (CodeNib's is richer) |
 | Overview | Searchable list of all threads with filters | Inbox: find box, tag filters, list or board | Close |
 | Sharing | Cloud: share, invite, org, runners | Peers over ssh | Different model |
+| Another agent in a thread | A thread can be switched to another agent, Codex among them | Chosen in the bar below a resting thread: each agent keeps its session, model and permissions, and is told what it missed | Even |
+| Threads from outside | `delta thread` creates, forks, sends to, reads, searches, archives and watches threads; agents use it to message each other | `codenib app` and its MCP tools open a project, and start, read, wait for, tell, hand over and stop threads; *Ask CodeNib* does it from one sentence. They cannot merge, allow a permission or agree to a plan | No search, archive or live watch from outside |
 
 ## What only CodeNib has (keep)
 

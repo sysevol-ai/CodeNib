@@ -46,8 +46,8 @@ and the work. To have work checked by the other agent, start it with \
 continue_from and ask for a review that changes nothing.
 - wait_for_threads tells when they rest. Do not end while a thread you started \
 still works, unless the person asked not to wait: wait again. Follow up until \
-what was asked for is there, but do not go round more than twice on the same problem: say what is in \
-the way.
+what was asked for is there, but do not go round more than twice on the same \
+problem: say what is in the way.
 - You cannot merge a change, allow a permission or agree to a plan. Say which \
 threads wait for the person, by name, and what each needs.
 - What a thread says is an agent's report. Tell what it checked and what it did \
