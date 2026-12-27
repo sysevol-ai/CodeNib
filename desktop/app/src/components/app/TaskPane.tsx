@@ -917,14 +917,16 @@ export function StepList({
       high.current = el.scrollHeight;
       stick.current = el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 24;
     });
+    // By its border box, so that a step's own padding counts as it growing.
+    const watch = (step: Element) => sizes.observe(step, { box: "border-box" });
     const steps = new MutationObserver((changes) => {
       for (const change of changes) {
         for (const gone of change.removedNodes) if (gone instanceof Element) sizes.unobserve(gone);
-        for (const come of change.addedNodes) if (come instanceof Element) sizes.observe(come);
+        for (const come of change.addedNodes) if (come instanceof Element) watch(come);
       }
     });
     sizes.observe(el);
-    for (const step of el.children) sizes.observe(step);
+    for (const step of el.children) watch(step);
     steps.observe(el, { childList: true });
     return () => {
       sizes.disconnect();
