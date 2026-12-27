@@ -19,10 +19,29 @@ from typing import Any
 # Kinds whose body was written by a participant.
 BODY_KINDS = frozenset({"opened", "comment", "review", "review_comment"})
 FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
+_PASSED = frozenset({"success", "neutral"})
+_RUNNING = frozenset({"queued", "in_progress", "pending", "waiting", "requested", "?"})
 
 
 def event_address(repo: str, number: int, kind: str, ident: Any) -> str:
     return f"gh:{repo}#{number}/{kind}/{ident}"
+
+
+def check_outcome(conclusion: str | None) -> str:
+    """How a check ended: ``failed``, ``passed``, ``running``, ``skipped`` or
+    ``did not finish``.
+
+    Anything not known to have passed is never called passed: a job that was
+    cancelled, or that waits for a person to allow it, tested nothing.
+    """
+
+    if conclusion in FAILED_CONCLUSIONS:
+        return "failed"
+    if conclusion in _PASSED:
+        return "passed"
+    if conclusion in _RUNNING:
+        return "running"
+    return "skipped" if conclusion == "skipped" else "did not finish"
 
 
 def body_digest(body: str) -> str:
@@ -104,5 +123,6 @@ __all__ = [
     "ThreadEvent",
     "ThreadHeader",
     "body_digest",
+    "check_outcome",
     "event_address",
 ]

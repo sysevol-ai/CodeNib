@@ -389,6 +389,42 @@ def test_jobs_sharing_a_name_are_all_checked(store):
     assert "error: matrix leg a" in text
 
 
+def _checks(store, sha, *conclusions):
+    store.append(
+        9,
+        [
+            _event(9, "check", 80 + n, f"2026-01-03T03:00:0{n}Z", bot=True,
+                   name=f"job-{n}", conclusion=conclusion, sha=sha, log="error: x")
+            for n, conclusion in enumerate(conclusions)
+        ],
+    )  # fmt: skip
+    return build_packet(load_bundle(store, 9)).text
+
+
+def test_only_checks_that_passed_are_called_passing(store):
+    text = _checks(
+        store, "aaa11111", "failure", "success", "cancelled", "skipped", "waiting"
+    )
+    assert "CI: 1 failing (job-0), 1 running, 1 did not finish (job-2)" in text
+    assert (
+        "Checks at aaa11111: 1 failing, 1 passing, 1 running, "
+        "1 did not finish (job-2), 1 skipped." in text
+    )
+
+
+def test_a_check_that_never_ran_is_named_when_nothing_failed(store):
+    text = _checks(store, "bbb22222", "success", "cancelled", "action_required")
+    said = "CI: 3 checks, none failing, 2 did not finish (job-1, job-2)"
+    assert said in text and "Failing CI" not in text
+    # The issue it closes shows the same about the linked pull request.
+    assert said in build_packet(load_bundle(store, 7)).text
+
+
+def test_a_green_pull_request_is_still_said_in_few_words(store):
+    text = _checks(store, "ccc33333", "success", "neutral")
+    assert "CI: 2 checks, none failing ·" in text
+
+
 def _linked_store(tmp_path):
     """#812 links an issue (#790) whose bug report is its oldest post, and the
     pull request (#801) that fixed it."""

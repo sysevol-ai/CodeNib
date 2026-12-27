@@ -22,7 +22,7 @@ from html import escape
 from typing import Any, Callable
 from urllib.parse import quote, urlsplit
 
-from .events import FAILED_CONCLUSIONS, ThreadEvent
+from .events import ThreadEvent
 from .github_source import GitHubClient, _closing_refs, _login, fetch_thread
 from .page_text import attr, link, render
 from .serve import ThreadView, failure_groups, linked_numbers
@@ -39,8 +39,6 @@ _HUNK_TAIL = 4
 # In a longer change, the lines shown open above a review comment.
 _LINES_ABOVE = 8
 _MAX_LISTED = 40
-_RUNNING = frozenset({"queued", "in_progress", "pending", "waiting", "requested", "?"})
-_PASSED = frozenset({"success", "neutral"})
 _VERDICTS = {
     "approved": "approved this",
     "changes_requested": "asked for changes",
@@ -323,36 +321,15 @@ def _verdicts(view: ThreadView) -> dict[str, list[str]]:
     return found
 
 
-def _checks(view: ThreadView) -> dict[str, list[ThreadEvent]]:
-    """The latest commit's checks by how they ended. A check that was cancelled
-    or that waits for a person did not pass, and is said so."""
-
-    found: dict[str, list[ThreadEvent]] = {}
-    for check in view.latest_checks():
-        conclusion = check.meta.get("conclusion")
-        if conclusion in FAILED_CONCLUSIONS:
-            name = "failed"
-        elif conclusion in _RUNNING:
-            name = "still running"
-        elif conclusion in _PASSED:
-            name = "passed"
-        elif conclusion == "skipped":
-            name = "skipped"
-        else:
-            name = "did not finish"
-        found.setdefault(name, []).append(check)
-    return found
-
-
 def _checks_line(view: ThreadView) -> str:
-    checks = _checks(view)
+    checks = view.checks_by_outcome()
     if not checks:
         return "None reported on the latest commit"
     parts = []
-    for name in ("failed", "did not finish", "still running", "passed", "skipped"):
+    for name in ("failed", "did not finish", "running", "passed", "skipped"):
         group = checks.get(name, [])
         if group:
-            said = f"{len(group)} {name}"
+            said = f"{len(group)} {'still running' if name == 'running' else name}"
             if name in ("failed", "did not finish"):
                 named = _names([str(c.meta.get("name") or "?") for c in group])
                 tone = "bad" if name == "failed" else "warn"
@@ -664,7 +641,7 @@ def _changes(page: ThreadPage) -> str:
 
 
 def _failures(page: ThreadPage) -> str:
-    failed = _checks(page.view).get("failed", [])
+    failed = page.view.checks_by_outcome().get("failed", [])
     groups, without_log = failure_groups(failed)
     out = []
     for group in groups:
