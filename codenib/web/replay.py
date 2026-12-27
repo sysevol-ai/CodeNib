@@ -69,10 +69,17 @@ def shape(line: str) -> str:
     return _DIGITS[min(indent, 88)] + _DIGITS[min(len(text), 88)]
 
 
+#: More of a person's git settings that would change what is read here: hunks
+#: joined over the lines between them, and a first commit without its change.
+_PLAIN_LOG = ("-c", "diff.interHunkContext=0", "-c", "log.showRoot=true")
+
+
 def _git(root: Path, *args: str) -> bytes:
+    from ..annotations.runner import _PLAIN
+
     try:
         done = subprocess.run(
-            ["git", "-C", str(root), "-c", "core.quotepath=off", *args],
+            ["git", "-C", str(root), *_PLAIN, *_PLAIN_LOG, *args],
             capture_output=True,
             timeout=_TIMEOUT,
         )
@@ -231,7 +238,7 @@ def story(root: Path, count: int) -> Dict[str, Any]:
     before = _before(root, first, drawn)
     drawn = [path for path in drawn if before.get(path) is not None]
     place = {path: n for n, path in enumerate(drawn)}
-    for step, files in zip(steps, patches):
+    for step, files in zip(steps, patches, strict=True):
         del step["parent"]
         step["changes"] = [[place[p], hunks] for p, hunks in files if p in place]
         step["wrote"] = sum(len(h[2]) // 2 for _, hunks in files for h in hunks)

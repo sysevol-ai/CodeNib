@@ -88,6 +88,23 @@ def test_played_forward_every_step_is_what_git_has(repo: Path, count: int) -> No
             assert was == shapes(repo, step["sha"], path), (step["subject"], path)
 
 
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("diff.noprefix", "true"),
+        ("diff.mnemonicPrefix", "true"),
+        ("diff.interHunkContext", "3"),
+        ("log.showRoot", "false"),
+    ],
+)
+def test_a_persons_git_settings_change_nothing(repo: Path, setting: tuple) -> None:
+    sha = git(repo, "rev-parse", "HEAD~1")
+    plain = replay.story(repo, 50), replay.written(repo, sha)
+    git(repo, "config", *setting)
+
+    assert (replay.story(repo, 50), replay.written(repo, sha)) == plain
+
+
 def test_a_step_says_what_it_wrote_and_leaves_out_made_files(repo: Path) -> None:
     told = replay.story(repo, 50)
     second = told["steps"][1]
