@@ -448,3 +448,22 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   restart would stop.
 - Tried so far on Linux with a stand-in, and by unit tests. The check of the
   signature runs in the signed macOS build; a whole update needs a release.
+
+### A character of our own (2026-12-27)
+
+- **Kept promises, tried and not built.** The idea: draw rules from what the
+  person asked for, and warn when a later change breaks one. The bar was set
+  before the run: 80% of warnings right, and at least five real breaks. On this
+  branch's own 114 commits, 285 rules gave five warnings: one real, one meant,
+  three wrong (two judges, blind to each other, agreed on all). It also missed
+  a break we knew of. The one real break is fixed.
+- **Time machine** (⇧⌘H). Our own 120 commits, 365 files and about 195,000
+  lines load in 0.7 s and play at 60 frames a second (Chromium on Linux, not
+  measured on a Mac). A test plays every step forward and compares it with git.
+- **Review by behaviour.** Tried with Claude Code on four of our own commits:
+  10 to 29 s and $0.03 to $0.26 each. It found a limit lowered from 340 to 320
+  pixels that the commit did not mention. What was *asked for* is the model's
+  judgement; the lines it was not given are counted by us.
+- **Design rules** are in `desktop/DESIGN.md`, and `design-check.py` refuses
+  gradients, glows, side bars, stray sizes and raw colours. Delta was not
+  opened again for this round.

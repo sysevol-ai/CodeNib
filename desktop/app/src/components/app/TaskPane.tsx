@@ -884,14 +884,18 @@ export function StepList({
    *  what is drawn before that must not take them back. */
   const put = useRef(0);
   const moved = useRef(-Infinity);
-  const byHand = () => {
+  /** The same, but for a wheel that turns down: that one leaves no end. */
+  const movedUp = useRef(-Infinity);
+  const byHand = (up = true) => {
     moved.current = performance.now();
+    if (up) movedUp.current = moved.current;
   };
   const justMoved = useCallback(() => performance.now() - moved.current < 400, []);
+  const justLeft = useCallback(() => performance.now() - movedUp.current < 400, []);
   const toEnd = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
-    if (justMoved() && el.scrollTop < put.current - 1 && el.scrollHeight >= high.current) {
+    if (justLeft() && el.scrollTop < put.current - 1 && el.scrollHeight >= high.current) {
       stick.current = false;
       return;
     }
@@ -1300,8 +1304,8 @@ export function StepList({
         const at = ev.target as Element;
         if (ev.currentTarget.contains(at) && at.closest("[aria-expanded], summary") && !at.closest(".tv-box")) stick.current = false;
       }}
-      onWheel={byHand}
-      onTouchMove={byHand}
+      onWheel={(ev) => byHand(ev.deltaY < 0)}
+      onTouchMove={() => byHand()}
       onKeyDown={(ev) => {
         if (["ArrowUp", "PageUp", "Home"].includes(ev.key) && !(ev.target as Element).matches("textarea, input")) byHand();
       }}
@@ -1316,7 +1320,7 @@ export function StepList({
         const end = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         // Steps that fold pull the list up before what follows them has grown:
         // that scroll is not the person's. Theirs counts even as steps grow.
-        if (!end && stick.current && el.scrollHeight !== high.current && !justMoved()) return toEnd();
+        if (!end && stick.current && el.scrollHeight !== high.current && !justLeft()) return toEnd();
         high.current = el.scrollHeight;
         stick.current = end;
         if (!taskId) return;

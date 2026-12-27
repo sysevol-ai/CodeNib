@@ -78,9 +78,9 @@ from ..wiki.store import WikiGenerationBusyError
 from ..wiki.story import derive_story_from_markdown
 from ..wiki.visual_ir import page_visual_contract_report
 from . import annotations as wiki_annotations
-from . import crews, doc_updates
+from . import behaviours, crews, doc_updates
 from . import overlay as wiki_overlay
-from . import repo_memory, threads_inbox, walk_narration, wiki_revise
+from . import replay, repo_memory, threads_inbox, walk_narration, wiki_revise
 from .card_summary import card_summary
 from .config import load_config
 from .experience import router as experience_router
@@ -376,11 +376,14 @@ async def _rebind_changed_repository(request: Request, exc: RepositoryChangedErr
 app.include_router(visitor_wiki_router)
 app.include_router(experience_router)
 app.include_router(share_router)
+# Before the tasks' own routes, one of which takes any last word as a decision.
+app.include_router(behaviours.router)
 app.include_router(wiki_annotations.router)
 app.include_router(crews.router)
 app.include_router(wiki_overlay.router)
 app.include_router(threads_inbox.router)
 app.include_router(repo_memory.router)
+app.include_router(replay.router)
 app.include_router(walk_narration.router)
 app.include_router(wiki_revise.router)
 app.include_router(doc_updates.router)

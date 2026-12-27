@@ -20,6 +20,7 @@ import { ForkDialog } from "@/components/app/NewTask";
 import { StartScreen } from "@/components/app/StartView";
 import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
+import { ReplayView } from "@/components/app/ReplayView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
@@ -219,11 +220,14 @@ function PageScreen({
 }
 
 /** A thread the list does not have: it was deleted, or the list is behind.
- *  Look once more, and only then leave its page. */
-function useGone(repo: string, task: string, missing: boolean) {
+ *  Look once more, and only then leave its page. That is told only when it
+ *  went while the person had it before them. */
+function useGone(repo: string, task: string, listed: boolean, missing: boolean) {
   const { refreshNotes, leaveThread } = useStore();
   const still = useRef(missing);
   still.current = missing;
+  const had = useRef("");
+  if (listed) had.current = task;
   useEffect(() => {
     if (!missing) return;
     let left = false;
@@ -235,7 +239,7 @@ function useGone(repo: string, task: string, missing: boolean) {
       timer = window.setTimeout(() => {
         if (!still.current) return;
         if (!came) return void look();
-        toast("That thread was deleted");
+        if (had.current === task) toast("This thread was deleted");
         leaveThread(repo, task);
       }, came ? 50 : 2000);
     };
@@ -263,7 +267,7 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
     if (needsStart) open(repo);
   }, [needsStart, open, repo]);
   const missing = entry?.status === "ready" && !!notes && !shown;
-  useGone(repo, task, missing);
+  useGone(repo, task, !!shown, missing);
   if (!entry) return <Welcome />;
   const bar = <Toolbar parts={[entry.name, title]} tools={setTools} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />;
   if (entry.status !== "ready" || !notes || missing)
@@ -294,8 +298,9 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const entry = repos.find((r) => r.path === repo);
   const notes = data[repo]?.notes;
-  const missing = entry?.status === "ready" && !!notes && !notes.tasks.some((t) => t.id === task);
-  useGone(repo, task, missing);
+  const listed = !!notes?.tasks.some((t) => t.id === task);
+  const missing = entry?.status === "ready" && !!notes && !listed;
+  useGone(repo, task, listed, missing);
   if (!entry) return <Welcome />;
   if (entry.status !== "ready" || !notes || missing)
     return (
@@ -331,6 +336,18 @@ function UncommittedScreen({ repo }: { repo: string }) {
       <ScrollArea className="main-scroll">
         <UncommittedView repo={repo} />
       </ScrollArea>
+    </>
+  );
+}
+
+function ReplayScreen({ repo, file }: { repo: string; file?: string }) {
+  const { repos, data, go } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Time machine"]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />
+      {entry.status === "ready" && data[repo]?.info ? <ReplayView key={file ?? ""} repo={repo} file={file} /> : <Opening repo={entry} />}
     </>
   );
 }
@@ -389,6 +406,9 @@ function Shell() {
         // The task and the review of its change, by Delta's own key.
         e.preventDefault();
         go({ kind: view.kind === "task" ? "review" : "task", repo: view.repo, task: view.task });
+      } else if (key === "h" && e.shiftKey && !e.altKey && "repo" in view) {
+        e.preventDefault();
+        go(view.kind === "replay" ? { kind: "start", repo: view.repo } : { kind: "replay", repo: view.repo, ...(view.kind === "files" && view.file ? { file: view.file } : {}) });
       } else if (key === "k") {
         e.preventDefault();
         setPalette({ open: !palette.open });
@@ -502,7 +522,7 @@ function Shell() {
   const sidebar = useSidebarWidth();
   const talks = useAgent().talks;
   // A review is read on its own; the conversation is a key away.
-  const besideTask = agentOpen && "repo" in view && !["task", "start", "review"].includes(view.kind);
+  const besideTask = agentOpen && "repo" in view && !["task", "start", "review", "replay"].includes(view.kind);
   // Opened from a conversation, a file or a page lies over its right side and
   // the conversation stays as it was. With none open before, the task is a
   // pane beside what is read.
@@ -587,6 +607,7 @@ function Shell() {
             )}
             {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
             {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} />}
+            {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
               <>

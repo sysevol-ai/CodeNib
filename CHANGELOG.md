@@ -13,6 +13,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- The Mac app plays back how a project came to be (⇧⌘H, or *Time machine* in
+  ⌘K). Every line of the code is a stroke, bright when it is written and cooling
+  as other work follows; above it stand the words that asked for each commit,
+  beside it the code the commit wrote. One file can be followed by itself. It
+  covers the last 120 commits.
+- A change can be reviewed by what the program does now (*What it does* on the
+  review page): the thread's agent tells each behaviour, what it was before and
+  whether you had asked for it, with the code under each. What no behaviour
+  covers is counted and named. It is one more question to the agent and counts
+  against your plan.
 - Repository memory hands an agent the past sessions and commits about the code
   its task names, when the task arrives and when it opens that code. Sessions
   come from Claude Code's own transcripts for every worktree of the

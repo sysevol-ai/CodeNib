@@ -8,6 +8,7 @@ import {
   FileText,
   FolderGit2,
   Globe,
+  History,
   Inbox,
   Keyboard,
   ListTree,
@@ -263,6 +264,18 @@ export function CommandPalette() {
               const its = view.kind === "task" ? tasks.find((t) => t.id === view.task)?.worktree : undefined;
               go({ kind: "files", repo: here, page: "", file: WEB, checkout: its ? checkoutOf(here, its) : checkout });
             },
+          },
+        ]
+      : []),
+    ...(here
+      ? [
+          {
+            id: "replay",
+            title: view.kind === "files" && view.file ? "Play back this file" : "Time machine: play back the project",
+            words: "history commits replay timeline git evolution",
+            icon: <History />,
+            keys: ["⇧", "⌘", "H"],
+            run: () => go({ kind: "replay", repo: here, ...(view.kind === "files" && view.file ? { file: view.file } : {}) }),
           },
         ]
       : []),

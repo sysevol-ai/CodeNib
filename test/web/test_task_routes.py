@@ -875,3 +875,35 @@ def test_a_file_of_a_message_may_be_as_large_as_it_says(client: TestClient) -> N
     other = {routes.HEADER: "someone else"}
     big = client.post(path, json={"name": "x", "data": data}, headers=other)
     assert big.status_code == 413
+
+
+def test_a_change_is_told_once_by_what_the_program_does(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codenib.web import behaviours
+
+    asked = []
+
+    def ask(agent: str, text: str) -> dict:
+        asked.append(text)
+        one = {"now": "add adds.", "before": "It took away.", "kind": "fixed"}
+        return {"behaviours": [{**one, "asked": True, "parts": [1], "try": ""}]}
+
+    monkeypatch.setattr(behaviours, "_ask", ask)
+    task = _run(client)
+    path = f"/api/repos/calc/tasks/{task['id']}/behaviours"
+
+    before = client.get(path).json()
+    assert before["state"] == "none"
+    assert before["field"]["files"][0]["path"] == "calc.py"
+    for _ in range(200):
+        told = client.post(path).json()
+        if told["state"] != "reading":
+            break
+        time.sleep(0.02)
+    assert told["state"] == "ready"
+    assert [b["now"] for b in told["behaviours"]] == ["add adds."]
+    # The person's words go with the change, and the answer is kept.
+    assert len(asked) == 1 and "Make add add." in asked[0]
+    assert client.get(path).json()["state"] == "ready"
+    assert client.get("/api/repos/calc/tasks/none/behaviours").status_code == 404

@@ -452,6 +452,13 @@ print(json.dumps([
      "expect": "/Half a thought/.test(document.querySelector('.rv-note-text').textContent) && !!document.querySelector('.rv-note textarea')"},
     {"name": "14f1j-esc", "press": "Escape", "settle": 200, "expect": "!document.querySelector('.rv-note textarea') && !!document.querySelector('.rv-page, .review-page')"},
     {"name": "14f1k-clean", "click": ".rv-note-x", "settle": 200, "expect": "!document.querySelector('.rv-note')"},
+    # The same change by what the program does now: told by the agent once, with
+    # what nobody asked for marked, and its code under each.
+    {"name": "14f1l-does", "click": ".rv-by >> text=What it does", "wait": ".bh-one >> nth=1", "timeout": 30000, "settle": 1800,
+     "expect": "/1 of them you did not ask for/.test(document.querySelector('.bh-sum').textContent) && document.querySelectorAll('.bh-besides').length === 1 && !document.querySelector('.rv-file')"},
+    {"name": "14f1m-code", "click": ".bh-head >> nth=1", "wait": ".bh-code .hunk-why", "settle": 300,
+     "expect": "/small letters/.test(document.querySelector('.bh-try').textContent) && [...document.querySelectorAll('.bh-code button')].find((b) => /Leave this out/.test(b.textContent)).disabled"},
+    {"name": "14f1n-files", "click": ".rv-by >> text=Files", "wait": ".rv-file .hunk-why", "settle": 200, "expect": "!document.querySelector('.bh')"},
     {"name": "14f2-wrote", "click": ".hunk-why", "wait": ".tp-tool[data-kind=edit][data-sought=yes]", "timeout": 20000, "settle": 300,
      "expect": "!!document.querySelector('[data-sought=yes] .diff-row.is-add')"},
     # A path the agent names opens in the editor, on its line, beside the
@@ -692,6 +699,9 @@ print(json.dumps([
      "run": "window.__off = () => { const l = document.querySelector('.tv-events'); return l.scrollHeight - l.scrollTop - l.clientHeight; };"
             " document.querySelector('.tv-tail').style.paddingBottom = '140px'", "settle": 200,
      "expect": "window.__off() < 24"},
+    # A wheel turned down at the end does not leave it.
+    {"name": "14t8ie1-down", "run": "(() => { const l = document.querySelector('.tv-events'), t = document.querySelector('.tv-tail'); l.dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true })); t.style.paddingBottom = '20px'; void l.scrollHeight; requestAnimationFrame(() => (t.style.paddingBottom = '200px')); })()", "settle": 200,
+     "expect": "window.__off() < 24"},
     # Someone reading further up is left there, also when the page is drawn
     # again before their scroll is told: a key in the box draws it.
     {"name": "14t8if-up", "run": "(() => { const l = document.querySelector('.tv-events'), b = document.querySelector('.tv-box textarea');"
@@ -842,9 +852,14 @@ print(json.dumps([
     {"name": "14wc2-ready", "click": ".sb-update", "wait": ".sb-update >> text=Restart to update", "settle": 200, "expect": "!window.__RESTARTED__"},
     {"name": "14wc3-restart", "click": ".sb-update", "settle": 200, "expect": "window.__RESTARTED__ === true"},
     # A thread deleted since the window was last open: its project's start page
-    # opens in its place, and Back does not lead to it.
+    # opens in its place, without a word, and Back does not lead to it.
     {"name": "14we-deleted", "local": {"kind": "task", "repo": repo, "task": "01AAAAAAAAAAAAAAAAAAAAAAAA"}, "reload": True, "wait": ".start textarea", "settle": 500,
-     "expect": "/That thread was deleted/.test(document.body.textContent) && !/no longer here/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.last-view'))"},
+     "expect": "!/thread was deleted/.test(document.body.textContent) && !/no longer here/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.last-view'))"},
+    # It was the one beside the files too: closing the last file does not lead
+    # back to it either.
+    {"name": "14we0-beside", "run": "localStorage.setItem('codenib.agent-talks', JSON.stringify({" + json.dumps(repo).replace('"', "'") + ": '01AAAAAAAAAAAAAAAAAAAAAAAA'})); localStorage.setItem('codenib.last-view', JSON.stringify({kind: 'files', repo: " + json.dumps(repo).replace('"', "'") + ", page: '', file: 'shop/pricing.py'})); localStorage.setItem('codenib.agent-open', 'true'); location.reload()", "wait": ".file-tab", "timeout": 30000, "settle": 1500},
+    {"name": "14we0a-close", "run": "(async () => { for (let b; (b = document.querySelector('.file-tab button[aria-label^=\"Close\"]')); ) { b.click(); await new Promise((r) => setTimeout(r, 300)); } })()", "wait": ".start textarea", "settle": 2500,
+     "expect": "!/thread was deleted/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.agent-talks') || '')"},
     # An answer from before a thread was started comes after the new list: the
     # thread stays.
     {"name": "14we1-late", "run": "(async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; await new Promise((ok) => setTimeout(ok, 3500)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
@@ -888,6 +903,14 @@ print(json.dumps([
      "expect": "document.querySelectorAll('.cw-part[data-state=in]').length === 3 && document.querySelectorAll('.cw-joined').length === 3"},
     {"name": "14x9-change", "click": ".cw-tabs >> text=Change", "wait": ".tv-side .tv-file >> nth=2", "timeout": 20000, "settle": 600,
      "expect": "[...document.querySelectorAll('.tv-side > .tv-files:first-child .tv-name')].map((x) => x.textContent).join() === 'checkout.py,pricing.py,receipt.py'"},
+    # The time machine: every line of the project, played commit by commit.
+    {"name": "14y-replay", "press": "Meta+Shift+h", "wait": ".rp-title", "timeout": 20000, "settle": 900,
+     "expect": "document.querySelector('.rp-field canvas').width > 300 && !document.querySelector('.agent-panel')"},
+    {"name": "14y1-end", "press": "End", "settle": 600,
+     "expect": "(() => { const i = document.querySelector('.rp-line input'); return i.value === i.max && !!document.querySelector('.rp-row code'); })()"},
+    {"name": "14y2-back", "press": "ArrowLeft", "settle": 300, "expect": "(() => { const i = document.querySelector('.rp-line input'); return +i.max === 0 || +i.value < +i.max; })()"},
+    {"name": "14y3-one", "run": "(() => { const f = document.querySelector('.rp-field'), r = f.getBoundingClientRect(); for (let x = 2; x < r.width; x += 6) { f.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + x, clientY: r.top + 28 })); } })()", "settle": 100},
+    {"name": "14y4-esc", "press": "Escape", "settle": 400, "expect": "!document.querySelector('.replay') || !document.querySelector('.rp-only')"},
     # A long path leaves the dialog's buttons in place, and a repository just
     # added takes what is typed next.
     {"name": "15-add", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300,

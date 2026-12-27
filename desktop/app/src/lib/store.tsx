@@ -23,7 +23,7 @@ import {
 import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
 import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
-import { showAgent, talkTo } from "./agent";
+import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
 import { newThread } from "./newThreads";
@@ -43,6 +43,8 @@ export type View =
   | { kind: "docupdate"; repo: string; id: string }
   /** The person's own edits in the checkout, not committed yet. */
   | { kind: "uncommitted"; repo: string }
+  /** The project's commits played back; one file followed when it is named. */
+  | { kind: "replay"; repo: string; file?: string }
   /** The repository's files, as a mode of the page the person came from. */
   | { kind: "files"; repo: string; page: string; file?: string; checkout?: string; line?: number }
   /** The repository's architecture (the page is where the person came from). */
@@ -420,6 +422,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const gone = (v: View) => "task" in v && v.repo === path && v.task === task;
       behind.current = behind.current.filter((v) => !gone(v));
       ahead.current = ahead.current.filter((v) => !gone(v));
+      if (agentState().talks[path] === task) talkTo(path, null);
       const now = viewRef.current;
       if (now && gone(now)) show({ kind: "start", repo: path });
     },
@@ -433,9 +436,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const told = useRef<Record<string, number>>({});
   const askThreads = useCallback((path: string) => {
     const turn = (asked.current[path] = (asked.current[path] ?? 0) + 1);
-    return () => {
+    const at = Date.now();
+    return (tasks: { id: string }[]) => {
       if (turn < (told.current[path] ?? 0)) return false;
       told.current[path] = turn;
+      dropDeletedTalk(path, tasks, at);
       return true;
     };
   }, []);
@@ -456,7 +461,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .api<DocUpdates>(path, "GET", notesPath.replace(/\/annotations$/, "/doc-updates"))
             .catch(() => undefined),
         ]);
-        if (!isNewest()) return true;
+        if (!isNewest(notes.tasks)) return true;
         patchData(path, { notes, ...(revisions ? { revisions } : {}), ...(docUpdates ? { docUpdates } : {}) });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
@@ -512,7 +517,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const isNewest = askThreads(path);
         const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
         void askNotes.then((notes) => {
-          if (notes && isNewest()) patchData(path, { info, notes });
+          if (notes && isNewest(notes.tasks)) patchData(path, { info, notes });
         });
         const [listed, , map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`).then(

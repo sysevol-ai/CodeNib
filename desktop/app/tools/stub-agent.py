@@ -259,6 +259,25 @@ def main() -> int:
         prompt = sys.stdin.read()
     parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
     prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
+    schema = argv[argv.index("--json-schema") + 1] if "--json-schema" in argv else ""
+    if '"behaviours"' in schema:
+        # What a change does, as the review shows it: one thing asked for, and
+        # one that came along with it.
+        parts = [int(n) for n in re.findall(r"^\[part (\d+)\]", prompt, re.M)]
+        told = {"kind": "new", "asked": True, "before": "", "parts": parts, "try": ""}
+        besides = {
+            "now": "A code is matched only when it is written in capitals.",
+            "before": "Any spelling was taken.",
+            "kind": "changed",
+            "asked": False,
+            "parts": parts[:1],
+            "try": "Pay with the code in small letters.",
+        }
+        named = "The new code takes ten percent off the total."
+        done = {"type": "result", "subtype": "success", "result": "", "usage": {}}
+        answer = {"behaviours": [{**told, "now": named}, besides]}
+        print(json.dumps({**done, "structured_output": answer}))
+        return 0
     heard = []
     # Asked to take its time, a turn is still running when it is interrupted.
     pause = PAUSE * (8 if "slowly" in prompt else 1)
@@ -328,7 +347,7 @@ def main() -> int:
         "total_cost_usd": 0.03,
         "num_turns": 4,
     }
-    if "--json-schema" in argv and '"parts"' in argv[argv.index("--json-schema") + 1]:
+    if '"parts"' in schema:
         say(
             text("I'll read what a sale touches."), tool("Read", file_path=str(pricing))
         )
