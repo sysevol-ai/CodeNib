@@ -72,6 +72,44 @@ codenib threads context 812               # write THREAD_CONTEXT.md for an agent
 The first call fetches the thread and the threads it links to. Pass `--sync`
 to fetch again.
 
+### Send a pull request to a person
+
+Someone who was not in the thread, and may have no GitHub account, can read
+all of it from one file:
+
+```bash
+codenib threads page https://github.com/owner/repo/pull/812
+```
+
+This writes `repo-pr-812.html`. Mail it, attach it to a message or open it
+offline: it runs no script and loads nothing. It needs no clone, and a number
+is enough inside one.
+
+The page starts with where the pull request stands: who approved it or asked
+for changes, which checks failed, and how many review comments have no reply.
+Then come the description, the lines around each failure, the change with every
+review comment under the line it is about, and what people said. Bots' posts are
+there too, folded away. An issue works the same way, with the pull requests that
+close it.
+
+It shows the thread as it was when you made it. Run the command again for a
+newer one. The file holds the code and the comments, so send one from a private
+repository only to people who may read them; the page is marked as private.
+
+??? note "What the page leaves out"
+    - Whether a review comment was marked resolved. The page says which have no
+      reply.
+    - Images and attachments, which are links.
+    - Linked threads after the first eight, which are counted.
+    - Diff lines past 1,500 in one file or 8,000 in all. Files with review
+      comments come first, and a link leads to the rest.
+    - Code from your clone. For the code a thread points at, use
+      `codenib threads show`.
+
+    For GitHub Enterprise, pass `--api-url`. A link to a host that the API
+    address does not serve is refused, so your token never goes to a host only
+    because a link names it.
+
 ### Before an agent starts
 
 Run `codenib threads context` from whatever starts your agent, and point the

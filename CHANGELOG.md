@@ -13,6 +13,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- `codenib threads page LINK` writes a pull request or an issue as one HTML file
+  to send to someone who was not there: where it stands, why, what fails, the
+  change with each review comment under its line, and what was said. The file
+  needs no account, runs no script and loads nothing.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,

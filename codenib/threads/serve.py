@@ -437,24 +437,16 @@ def _failure_signature(lines: str) -> set[str]:
     return signature
 
 
-def _ci_items(view: ThreadView, priority: float) -> list[_Item]:
-    """The checks of the latest commit: a count, then each distinct failure.
+def failure_groups(
+    failed: list[ThreadEvent],
+) -> tuple[list[dict], list[ThreadEvent]]:
+    """Failed checks whose logs say the same thing, as one group each.
 
-    Jobs that fail alike are shown once. A failed job whose log was not fetched
-    is named with its id, and never stands in for one whose log is here.
+    A group has the ``event`` whose log is shown, its failing ``lines`` and the
+    names of the jobs that failed the ``same`` way. Checks without a log come
+    second.
     """
 
-    checks = view.latest_checks()
-    failed = [c for c in checks if c.meta.get("conclusion") in FAILED_CONCLUSIONS]
-    if not failed:
-        return []
-    sha = str(failed[0].meta.get("sha", ""))[:8]
-    running = [
-        c
-        for c in checks
-        if c.meta.get("conclusion") in ("queued", "in_progress", "pending", "?")
-    ]
-    passing = len(checks) - len(failed) - len(running)
     groups: list[dict] = []
     without_log: list[ThreadEvent] = []
     for event in failed:
@@ -478,6 +470,28 @@ def _ci_items(view: ThreadView, priority: float) -> list[_Item]:
             groups.append(
                 {"event": event, "lines": lines, "signature": signature, "same": []}
             )
+    return groups, without_log
+
+
+def _ci_items(view: ThreadView, priority: float) -> list[_Item]:
+    """The checks of the latest commit: a count, then each distinct failure.
+
+    Jobs that fail alike are shown once. A failed job whose log was not fetched
+    is named with its id, and never stands in for one whose log is here.
+    """
+
+    checks = view.latest_checks()
+    failed = [c for c in checks if c.meta.get("conclusion") in FAILED_CONCLUSIONS]
+    if not failed:
+        return []
+    sha = str(failed[0].meta.get("sha", ""))[:8]
+    running = [
+        c
+        for c in checks
+        if c.meta.get("conclusion") in ("queued", "in_progress", "pending", "?")
+    ]
+    passing = len(checks) - len(failed) - len(running)
+    groups, without_log = failure_groups(failed)
     summary = (
         f"Checks at {sha}: {len(failed)} failing, {passing} passing"
         + (f", {len(running)} running" if running else "")
@@ -972,6 +986,7 @@ __all__ = [
     "ThreadView",
     "build_packet",
     "count_tokens",
+    "failure_groups",
     "linked_numbers",
     "load_bundle",
     "render_raw",
