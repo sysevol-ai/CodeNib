@@ -1118,8 +1118,12 @@ def test_a_command_leaves_out_going_to_where_it_is(tmp_path):
 
 
 def git(repo: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
     done = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+        ["git", "-C", str(repo), *who, *args],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return done.stdout.strip()
 
