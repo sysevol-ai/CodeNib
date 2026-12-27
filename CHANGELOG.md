@@ -134,6 +134,16 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Changed
 
+- The Mac app says what an agent is doing while you wait: waiting for the
+  model, thinking, reading a file, running a command, starting a subagent or
+  writing, with the time and tokens spent, as Claude Code does in a terminal.
+  Before the first step it says what is being prepared.
+- An agent's subagents are listed under its thread in the Mac app's sidebar
+  while the thread works, each with its state, and open from there.
+- The Mac app is quicker with a project on another machine. It keeps its
+  connections open and compressed, and the machine sends an agent's steps and
+  state as they happen instead of being asked every half second. The machine
+  needs this version of CodeNib too; with an older one the app asks as before.
 - A long conversation in the Mac app opens about three times faster, and
   follows a change of the window's width without a pause: only the steps near
   the window are laid out.
@@ -194,6 +204,15 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Files, documents and thread states no longer wait behind the project map in a
+  large repository. Drawing it checked the whole repository twice for every
+  file, for minutes; it now checks once for all of them.
+- The Mac app's file list no longer waits for the pages that explain each file,
+  and a thread's state no longer waits for the check of the documents.
+- Documents of other worktrees and clones inside a project, and exact copies of
+  a document, are no longer listed as the project's own.
+- A new change no longer copies other worktrees and clones that lie in a folder
+  git ignores, and copying the rest does not slow down other requests.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.
