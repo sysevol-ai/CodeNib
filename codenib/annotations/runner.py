@@ -2740,9 +2740,10 @@ def hand_over(
 ) -> Task:
     """Let another agent go on with a thread, in the same worktree.
 
-    Each agent keeps a session of its own and the place up to which it knows
-    the conversation, so one that comes back resumes and is told only what it
-    missed. Nothing runs until the next message.
+    Each agent keeps a session of its own, what the person had it run with,
+    and the place up to which it knows the conversation, so one that comes back
+    resumes and is told only what it missed. Nothing runs until the next
+    message.
     """
 
     store, tasks = AnnotationStore(repo, state), TaskStore(repo, state)
@@ -2764,15 +2765,21 @@ def hand_over(
         mark = EventLog(tasks.run_dir(task.id) / EVENTS_FILE).last()
         # One that never had its turn knows no more than before.
         known = mark if task.heard_to < 0 else task.heard_to
-        if task.session:
-            others[task.agent] = {"session": task.session, "heard": known}
+        others[task.agent] = {
+            "session": task.session,
+            "heard": known if task.session else 0,
+            "model": task.model,
+            "effort": task.effort,
+            # An agreed plan is over, and is not asked for again.
+            "mode": "" if task.mode == "plan" else task.mode,
+        }
         back = others.pop(agent, {})
         return tasks.update(
             task.id,
             agent=agent,
-            model="",
-            effort="",
-            mode="" if agent == "codex" else task.mode,
+            model=str(back.get("model") or ""),
+            effort=str(back.get("effort") or ""),
+            mode=str(back.get("mode") or ""),
             session=str(back.get("session") or ""),
             heard_to=int(back.get("heard") or 0),
             others=others,

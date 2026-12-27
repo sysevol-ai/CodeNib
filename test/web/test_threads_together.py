@@ -444,11 +444,15 @@ def test_agents_take_turns_in_one_thread_and_hear_only_what_they_missed(
 def test_choosing_another_agent_and_back_changes_nothing(shop: Shop) -> None:
     one = shop.start("Start. RUN: echo four >> list.txt")
     shop.rest(one)
+    chosen = {"mode": "manual", "model": "haiku", "effort": "low"}
+    shop.post(f"/tasks/{one}/settings", chosen)
     before = shop.task(one)
     shop.post(f"/tasks/{one}/settings", {"agent": "codex"})
+    assert not shop.task(one).mode and not shop.task(one).model
     shop.post(f"/tasks/{one}/settings", {"agent": "claude-code"})
     after = shop.task(one)
     assert after.session == before.session and after.agent == "claude-code"
+    assert {name: getattr(after, name) for name in chosen} == chosen
     shop.post(f"/tasks/{one}/messages", {"text": "Go on. RUN: true"})
     shop.rest(one)
     assert "went on with this thread" not in shop.turns(one)[-1]["prompt"]

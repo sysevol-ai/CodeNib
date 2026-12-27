@@ -187,10 +187,12 @@ def _shown(service: Service, t: Dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+def _at(ident: str) -> str:
+    return f"/threads/{urllib.parse.quote(ident, safe='')}"
+
+
 def _get(service: Service, ident: str, since: int = 0) -> Dict[str, Any]:
-    return _call(
-        service, f"/threads/{urllib.parse.quote(ident, safe='')}?since={since}"
-    )
+    return _call(service, f"{_at(ident)}?since={since}")
 
 
 def read(thread: str, project: str = "", *, since: int = 0) -> str:
@@ -222,7 +224,7 @@ def wait(
             break
         time.sleep(1.0)
     lines = []
-    for (service, t), rests in zip(states, rest):
+    for (service, t), rests in zip(states, rest, strict=True):
         lines.append(_line(service, t))
         answers = [s["text"] for s in t["said"] if s["who"] == "agent"]
         if rests and answers:
@@ -234,19 +236,19 @@ def wait(
 
 def send(thread: str, text: str, project: str = "") -> str:
     service, ident = split(thread, project)
-    told = _call(service, f"/threads/{ident}/messages", {"text": text})
+    told = _call(service, f"{_at(ident)}/messages", {"text": text})
     return f"Told {_line(service, told)}"
 
 
 def hand_over(thread: str, agent: str, text: str, project: str = "") -> str:
     service, ident = split(thread, project)
     told = _call(
-        service, f"/threads/{ident}/messages", {"text": text, "agent": agent_id(agent)}
+        service, f"{_at(ident)}/messages", {"text": text, "agent": agent_id(agent)}
     )
     return f"Handed over: {_line(service, told)}"
 
 
 def stop(thread: str, project: str = "") -> str:
     service, ident = split(thread, project)
-    ended = _call(service, f"/threads/{ident}/stop", post=True)
+    ended = _call(service, f"{_at(ident)}/stop", post=True)
     return f"{'Stopped' if ended['stopped'] else 'Not working'}: {_ref(service, ended)}"

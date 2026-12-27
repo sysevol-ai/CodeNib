@@ -82,7 +82,8 @@ class Task:
     #: What started it, where the person did not in the window.
     by: str = ""
     #: What each other agent of this thread left: ``{agent: {"session",
-    #: "heard"}}``, its own session and the last event it knows.
+    #: "heard", "model", "effort", "mode"}}``, its own session, the last event
+    #: it knows, and what the person had it run with.
     others: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     #: The last event the agent knows, when another one worked after it; -1
     #: once it has been told the rest.

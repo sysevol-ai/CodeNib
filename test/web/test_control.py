@@ -205,3 +205,35 @@ def test_the_tools_say_what_the_command_line_says(served: Shop) -> None:
 
     with pytest.raises(ToolError, match="nothing"):
         asyncio.run(call("read_thread", thread="nothing#000000"))
+
+
+def test_a_plan_is_not_carried_out_in_a_thread_started_from_it(served: Shop) -> None:
+    one = _named(client.start("Plan it. RUN: true", plan=True))
+    client.wait([one], timeout=30)
+    with pytest.raises(ControlError, match="waits for the person"):
+        client.start("Go ahead. RUN: echo four >> list.txt", parent=one)
+    # Another agent may still say what it thinks of the plan.
+    other = _named(client.start("Judge it. RUN: true", parent=one, plan=True))
+    assert f"from #{one.split('#')[1]}" in client.wait([other], timeout=30)
+
+
+def test_a_thread_that_asks_the_person_goes_on_asking(served: Shop) -> None:
+    one = _named(client.start("Add. RUN: echo four >> list.txt"))
+    client.wait([one], timeout=30)
+    whole = _whole_id(served, one)
+    served.post(f"/tasks/{whole}/settings", {"mode": "manual"})
+    # Codex asks nobody, so only the person may put it in here.
+    with pytest.raises(ControlError, match="asks the person"):
+        client.hand_over(one, "codex", "Go on. RUN: true")
+    assert served.task(whole).agent == "claude-code"
+    assert served.task(whole).mode == "manual"
+    fork = _named(client.start("On. RUN: true", parent=one))
+    client.wait([fork], timeout=30)
+    assert served.task(_whole_id(served, fork)).mode == "manual"
+
+
+def test_a_thread_is_named_with_any_words(served: Shop) -> None:
+    with pytest.raises(ControlError, match="no thread"):
+        client.send("t/shop#no such", "hi")
+    with pytest.raises(ControlError, match="no thread"):
+        client.stop("t/shop#no such")

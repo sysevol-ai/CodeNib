@@ -257,7 +257,8 @@ does, and counts against that plan.
 - **Each step is a way in.** The conversation shows every thread it started,
   who works in it and whether it waits for you. Click one to open it.
 - **You keep the last word.** CodeNib cannot merge a change, allow a permission
-  or agree to a plan. It says which threads wait for you.
+  or agree to a plan. It says which threads wait for you. It leaves a thread
+  that asks before it acts with its agent; only you can hand that one over.
 - **It changes no code itself.** The work happens in the projects' own threads,
   each in its own worktree.
 
@@ -265,8 +266,8 @@ does, and counts against that plan.
 
 When a thread rests, choose the other agent in the bar below it. It goes on in
 the same files and is told what was said that it has not heard. Going back
-works the same way: Claude Code and Codex each keep their own session, and hear
-only what they missed.
+works the same way: Claude Code and Codex each keep their own session, model and
+permissions, and hear only what they missed.
 
 ### From a terminal, or from your own agent
 

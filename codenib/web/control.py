@@ -26,7 +26,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..annotations import letters
-from ..annotations.agents import AGENTS, EFFORTS, detect_agents
+from ..annotations.agents import AGENTS, ASKS, EFFORTS, detect_agents
 from ..annotations.events import EVENTS_FILE, EventLog
 from ..annotations.model import AnnotationError, AnnotationStore
 from ..annotations.runner import (
@@ -213,7 +213,17 @@ async def start(repo_id: str, body: StartIn, request: Request) -> dict:
     def begin() -> dict:
         _check_agent(body.agent, body.effort)
         wiki._recover(space.repo, None, space)
-        parent = _found(space.repo, body.parent).id if body.parent else ""
+        source = _found(space.repo, body.parent) if body.parent else None
+        mode: str = body.mode
+        if source is not None and source.planning and mode != "plan":
+            # A fork knows the plan, and would carry it out.
+            raise HTTPException(
+                status_code=409,
+                detail="Its plan waits for the person, who answers in the app; "
+                "until then only a thread that plans first can go on from it",
+            )
+        if source is not None and source.mode in ASKS and body.agent == source.agent:
+            mode = mode or source.mode
         with _starts_lock:
             now = time.monotonic()
             while _starts and now - _starts[0] > 3600:
@@ -226,17 +236,17 @@ async def start(repo_id: str, body: StartIn, request: Request) -> dict:
                 )
             _starts.append(now)
         note = AnnotationStore(space.repo).create(
-            kind="change" if parent else "request", text=body.text, on={}
+            kind="change" if source else "request", text=body.text, on={}
         )
         task = dispatch(
             space.repo,
             [note.id],
             agent=body.agent,
             wait=True,
-            parent=parent,
+            parent=source.id if source else "",
             model=body.model,
             effort=body.effort,
-            mode=body.mode,
+            mode=mode,
         )
         task = TaskStore(space.repo).update(task.id, by=BY)
         wiki._launch(space, task.id, wiki._agent_of(task))
@@ -287,6 +297,13 @@ async def tell(repo_id: str, name: str, body: TellIn, request: Request) -> dict:
             )
         if body.agent and body.agent != task.agent:
             _check_agent(body.agent, "")
+            if task.mode in ASKS:
+                # The other agent would do unasked what this one asks for.
+                raise HTTPException(
+                    status_code=409,
+                    detail="It asks the person before it acts, and another agent "
+                    "would not; the person can hand it over in the app",
+                )
             task = hand_over(repo, task.id, body.agent)
         if task.status in ("queued", "running"):
             return _while_working(repo, task, body.text)
