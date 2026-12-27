@@ -372,8 +372,19 @@ print(json.dumps([
     {"name": "14-start", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "timeout": 60000,
      "settle": 1000, "expect": "document.activeElement.matches('.start textarea') && !document.querySelector('.app-sidebar .rt-file')"},
     # The start page says where a task will run, before it does.
-    {"name": "14a0-where", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 20000, "settle": 200,
-     "expect": "/Python/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
+    # Its Python is found without a word, and named only where one was chosen.
+    {"name": "14a0-where", "wait": ".where-bar .wb-pick", "timeout": 20000, "settle": 1500,
+     "expect": "!/Python|venv/.test(document.querySelector('.where-bar').textContent) && document.activeElement.matches('.start textarea')"},
+    {"name": "14a0p-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
+    {"name": "14a0p1-palette", "type": "Choose the Python", "wait": "[cmdk-item] >> text=Choose the Python for commands", "timeout": 15000, "settle": 300},
+    {"name": "14a0p2-python", "press": "Enter", "wait": ".py-row >> nth=1", "timeout": 15000, "settle": 300,
+     "expect": "document.activeElement === document.querySelector('.py-row[aria-pressed=true]') && document.querySelector('.py-dialog').scrollWidth <= document.querySelector('.py-dialog').clientWidth"},
+    {"name": "14a0p3-chosen", "click": ".py-row >> nth=-1", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 15000, "settle": 300,
+     "expect": "!document.querySelector('.py-dialog')"},
+    {"name": "14a0p4-again", "click": ".where-bar .wb-pick >> nth=1", "wait": ".py-row[aria-pressed=true]", "timeout": 15000, "settle": 200},
+    {"name": "14a0p5-automatic", "click": ".py-row >> nth=0", "wait": ".where-bar", "settle": 1200,
+     "expect": "document.querySelectorAll('.where-bar .wb-pick').length === 1"},
+    {"name": "14a0p6-box", "click": ".start textarea", "wait": ".start textarea", "settle": 100},
     # "/" lists all the agent has, in groups, with what each takes and does.
     # A file goes along from the first message: beside the words, not in the bar.
     {"name": "14a0b-file", "run": """(() => {

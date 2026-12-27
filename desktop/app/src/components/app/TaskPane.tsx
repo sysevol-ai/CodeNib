@@ -53,6 +53,7 @@ import {
   type Task,
   type TaskEvent,
 } from "@/lib/model";
+import { choosePython, wantsPython } from "@/lib/environment";
 import { splitAbout } from "@/lib/agent";
 import { useContextShown, setChangesOpen, useContextPane } from "@/lib/panes";
 import { checkoutOf, mergeTarget, placeName } from "@/lib/places";
@@ -1486,7 +1487,7 @@ const rerun = new Set<string>();
 const isUnrun = (checks: Task["checks"]) =>
   checks?.status === "error" && /pytest is not installed for this Python/.test(checks.summary ?? "");
 
-export function Checks({ checks, onAgain }: { checks: NonNullable<Task["checks"]>; onAgain?: () => Promise<void> }) {
+export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["checks"]>; onAgain?: () => Promise<void>; repo?: string }) {
   const [open, setOpen] = useState(false);
   const [again, setAgain] = useState(false);
   if (!checks.status || checks.status === "none") return null;
@@ -1521,6 +1522,11 @@ export function Checks({ checks, onAgain }: { checks: NonNullable<Task["checks"]
           }}
         >
           Run again
+        </button>
+      )}
+      {!ok && repo && wantsPython(checks) && (
+        <button type="button" className="tp-checks-again" onClick={() => choosePython(repo)}>
+          Choose Python
         </button>
       )}
       {open && checks.output && <pre className="tp-checks-out">{checks.output}</pre>}
@@ -2438,7 +2444,7 @@ export function TaskView({
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
               <>
-                {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} />}
+                {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
                 {!running && task.status === "needs_review" && (
                   <Impact
                     places={reach}

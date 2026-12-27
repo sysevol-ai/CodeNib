@@ -184,6 +184,9 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The desktop app no longer names a Python under every new thread. It finds the
+  project's own by itself, and names one only where you chose it: with ⌘K, or
+  from tests that could not run for want of a package.
 - A message that waited for a busy agent in the desktop app was lost when the
   app quit. It is back in that thread's box the next time.
 - **Why** said that nothing uses a function that only a macro names, such as a

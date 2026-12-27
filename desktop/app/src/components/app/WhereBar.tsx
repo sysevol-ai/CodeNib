@@ -1,6 +1,5 @@
 import { Bot, Check, ChevronDown, Laptop, Server, SquareTerminal } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
-import { toast } from "sonner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,29 +8,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { message, type WriterId } from "@/lib/backend";
+import type { WriterId } from "@/lib/backend";
+import { choosePython, pythonName, useChoosing, type Environment } from "@/lib/environment";
 import { agentName } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { agentProblem } from "./WikiView";
-
-interface Python {
-  id: string;
-  name: string;
-  version: string;
-}
-
-/** What a task started in the repository runs in. */
-interface Environment {
-  /** The one in use, by its id in `pythons`. */
-  python: string;
-  /** The one the person chose; "" when CodeNib found it. */
-  chosen: string;
-  pythons: Python[];
-  /** Whether the project has Python in it; absent from an older CodeNib. */
-  uses_python?: boolean;
-  /** Where the proxy comes from; "" without one. */
-  proxy: string;
-}
 
 /** With *box*, a choice leaves the words being written in focus, so Enter
  *  still sends them. */
@@ -70,8 +51,6 @@ export function Choice({ on, label, detail, onPick, disabled }: { on: boolean; l
   );
 }
 
-const pythonName = (p: Python) => (p.version ? `${p.name} · ${p.version}` : p.name);
-
 /** The agent that does a new task. */
 export function AgentPick() {
   const { agents, taskAgent, setTaskAgent } = useStore();
@@ -94,11 +73,13 @@ export function AgentPick() {
 }
 
 /** Where a task will run, said before it starts and changed in place: the
- *  machine and repository, the branch it starts from and the Python it finds. */
+ *  machine and repository, the branch it starts from, and the Python if the person
+ *  chose one. */
 export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string) => void }) {
   const { repos, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" ? repoPath(data[repo], "/environment") : null;
+  const { chosen } = useChoosing();
   const [env, setEnv] = useState<Environment | null>(null);
   useEffect(() => {
     setEnv(null);
@@ -112,16 +93,10 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, path]);
-  const choose = (python: string) => {
-    if (!path) return;
-    call<Environment>(repo, "POST", path, { python })
-      .then(setEnv)
-      .catch((e) => toast.error(message(e)));
-  };
+  }, [repo, path, chosen]);
   const branch = (checkouts[repo] ?? []).find((c) => c.kind === "source")?.branch;
   const hosts = [...new Set(repos.map((r) => r.host))];
-  const using = env?.pythons.find((p) => p.id === env.python);
+  const using = env?.chosen ? env.pythons.find((p) => p.id === env.chosen) : undefined;
   return (
     <div className="where-bar" role="group" aria-label="Where it runs">
       {here && (
@@ -148,20 +123,16 @@ export function WhereBar({ repo, onRepo }: { repo: string; onRepo: (path: string
           ))}
         </Pick>
       )}
-      {env && env.uses_python !== false && env.pythons.length > 0 && (
-        <Pick
-          icon={<SquareTerminal />}
-          label={using ? pythonName(using) : "Environment"}
-          title={`The Python the agent's commands and tests run on${env.proxy ? `. Proxy from ${env.proxy}` : ""}`}
+      {using && (
+        <button
+          type="button"
+          className="wb-pick"
+          title={`The Python you chose for commands and tests here${env?.proxy ? `. Proxy from ${env.proxy}` : ""}`}
+          onClick={() => choosePython(repo)}
         >
-          <DropdownMenuLabel>Python for commands and tests</DropdownMenuLabel>
-          <Choice on={!env.chosen} label="Automatic" detail={env.pythons.some((p) => /^\.?venv$/.test(p.name)) ? "the project's own" : "no .venv in the project yet"} onPick={() => choose("")} />
-          {env.pythons.map((p) => (
-            <Choice key={p.id} on={env.chosen === p.id} label={p.name} detail={p.version} onPick={() => choose(p.id)} />
-          ))}
-          <DropdownMenuSeparator />
-          <p className="wb-note">{env.proxy ? `Proxy from ${env.proxy}` : "No proxy set"}</p>
-        </Pick>
+          <SquareTerminal />
+          <span className="wb-label">{pythonName(using)}</span>
+        </button>
       )}
     </div>
   );

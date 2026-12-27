@@ -9,6 +9,7 @@ import { PaneEdge, fileWidth, sideWidth } from "@/components/app/PaneEdge";
 import { Guard, ReportDialog } from "@/components/app/Report";
 import { AppSidebar } from "@/components/app/AppSidebar";
 import { SidebarResizer } from "@/components/app/SidebarResizer";
+import { PythonDialog } from "@/components/app/PythonDialog";
 import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/app/Checkouts";
 import { CrewView } from "@/components/app/CrewView";
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
@@ -658,6 +659,7 @@ export default function App() {
           <OpenProjectDialog />
           <NewWorktreeDialog />
           <AccountsDialog />
+          <PythonDialog />
           <ReportDialog />
           <Toaster position="bottom-right" />
         </TooltipProvider>

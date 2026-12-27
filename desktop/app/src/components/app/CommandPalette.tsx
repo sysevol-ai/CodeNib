@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Plus,
   SquarePen,
+  SquareTerminal,
   UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -31,6 +32,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
+import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar } from "@/lib/panes";
@@ -276,6 +278,17 @@ export function CommandPalette() {
             icon: <History />,
             keys: ["⇧", "⌘", "H"],
             run: () => go({ kind: "replay", repo: here, ...(view.kind === "files" && view.file ? { file: view.file } : {}) }),
+          },
+        ]
+      : []),
+    ...(here && paths.some(isPython)
+      ? [
+          {
+            id: "python",
+            title: "Choose the Python for commands and tests…",
+            words: "environment venv conda interpreter",
+            icon: <SquareTerminal />,
+            run: () => choosePython(here),
           },
         ]
       : []),

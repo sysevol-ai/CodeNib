@@ -623,6 +623,47 @@ code.md-file {
   padding: 4px 8px;
 }
 
+.py-list {
+  display: flex;
+  flex-direction: column;
+  margin: 12px -8px 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.py-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.py-row:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+
+.py-row .wb-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.py-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.py-dialog > .wb-note {
+  padding: 12px 0 0;
+  font-size: 13px;
+}
+
 .ag-diff {
   padding: 6px 0;
   border: 0;
