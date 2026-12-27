@@ -2934,6 +2934,11 @@ async def origin_of_lines(
             found = view.lookup(path, symbol.line, column) if view and spot else None
             alone = by_name is None or len(by_name["definitions"]) < 2
             answer["uses"] = code_origin.uses(found or by_name, path, symbol)
+            if found and alone and not answer["uses"]["total"]:
+                # An index sees no use made by a macro or by a text, as a
+                # command registered in one: do not say there is none.
+                named = code_origin.uses(by_name, path, symbol)
+                answer["uses"] = named if named["total"] else answer["uses"]
             answer["uses"]["column"] = column
             answer["sessions"], answer["reading"] = code_origin.sessions(
                 Path(place.repo), path, symbol.name

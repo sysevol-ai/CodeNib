@@ -184,6 +184,10 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A message that waited for a busy agent in the desktop app was lost when the
+  app quit. It is back in that thread's box the next time.
+- **Why** said that nothing uses a function that only a macro names, such as a
+  Tauri command. It now looks for the name, and says so.
 - `codenib wiki` and the desktop app gave up the symbol graph until they were
   started again when a file changed while it was built. They now build it with
   the next change.

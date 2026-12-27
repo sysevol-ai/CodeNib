@@ -405,7 +405,8 @@ print(json.dumps([
                f" && {still('typed', '.tp-say-text')}"},
     # Words sent while the agent works wait, and go by themselves.
     {"name": "14c-more", "click": ".tv-box textarea", "type": "How does checkout work out the total?", "settle": 100},
-    {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100},
+    {"name": "14d-queued", "press": "Enter", "wait": ".ag-waiting", "settle": 100,
+     "expect": "/checkout work out/.test(localStorage.getItem('codenib.unheard'))"},
     {"name": "14e-went", "wait": '.tp-say[data-kind="you"] >> nth=1', "timeout": 60000, "settle": 300,
      "expect": "!document.querySelector('.ag-waiting')"},
     {"name": "14f-answered", "wait": "text=halves the total", "timeout": 60000, "settle": 2500},
@@ -867,6 +868,12 @@ print(json.dumps([
     {"name": "14wc1-found", "run": "window.__UPDATE__ = { version: '0.9.0', page: 'https://github.com', installs: true }; window.__MENU__('check-updates')", "wait": ".sb-update >> text=Update to 0.9.0", "settle": 300},
     {"name": "14wc2-ready", "click": ".sb-update", "wait": ".sb-update >> text=Restart to update", "settle": 200, "expect": "!window.__RESTARTED__"},
     {"name": "14wc3-restart", "click": ".sb-update", "settle": 200, "expect": "window.__RESTARTED__ === true"},
+    # What waited for an agent when the app quit is in that thread's box again.
+    {"name": "14wd-thread", "click": ".sb-task >> nth=0", "wait": ".tv-box textarea", "settle": 400},
+    {"name": "14wd1-quit", "run": "localStorage.setItem('codenib.unheard', JSON.stringify([[JSON.parse(localStorage.getItem('codenib.last-view')).task, 'Kept for later']])); location.reload()",
+     "wait": ".tv-box textarea", "timeout": 30000, "settle": 800,
+     "expect": "document.querySelector('.tv-box textarea').value === 'Kept for later' && !localStorage.getItem('codenib.unheard')"},
+    {"name": "14wd2-clear", "run": "localStorage.removeItem('codenib.unsent')", "wait": ".tv-box textarea"},
     # A thread deleted since the window was last open: its project's start page
     # opens in its place, without a word, and Back does not lead to it.
     {"name": "14we-deleted", "local": {"kind": "task", "repo": repo, "task": "01AAAAAAAAAAAAAAAAAAAAAAAA"}, "reload": True, "wait": ".start textarea", "settle": 500,

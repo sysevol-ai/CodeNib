@@ -537,6 +537,22 @@ def test_lines_say_what_was_asked_what_uses_them_and_which_docs_describe_them(
         "What should discount() in shop/pricing.py do with HALF?"
     ]
 
+    # An index that sees no use, as of a command only a macro names: the name
+    # is looked for, and the answer says it was found that way.
+    class Index:
+        def lookup(self, *_) -> dict:
+            return {"precision": "exact", "definitions": [], "references": {}}
+
+    with monkeypatch.context() as patch:
+        patch.setattr(web_app, "_nav_view", lambda *_: (Index(), False))
+        used = origin(at, at)["uses"]
+        assert used["precision"] == "name" and used["total"] == 2
+        (repo / "shop" / "alone.py").write_text("def nobody(x):\n    return x\n")
+        pricing = "shop/alone.py"
+        used = origin(1, 1)["uses"]
+        assert used["precision"] == "exact" and used["total"] == 0
+        pricing = "shop/pricing.py"
+
     # Another definition of the name: whose uses they are is not guessed.
     (repo / "shop" / "old.py").write_text("def discount(x):\n    return x\n")
     told = origin(at, at)

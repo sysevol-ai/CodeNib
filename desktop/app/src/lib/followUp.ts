@@ -48,17 +48,35 @@ export interface Draft {
 /** Drafts by task: the box in a task's own screen and the one beside a file
  *  are the same box, and leaving a task keeps what was typed. */
 const UNSENT = "codenib.unsent";
+/** What waited for an agent when the app was closed: it goes back to the box. */
+const UNHEARD = "codenib.unheard";
 /** As many as are kept for the next time the app opens. */
 const KEPT = 50;
 const drafts = new Map<string, Draft>(savedDrafts());
 
 function savedDrafts(): [string, Draft][] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(UNSENT) ?? "[]");
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
+  const read = (key: string) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  };
+  const saved = new Map<string, Draft>(read(UNSENT));
+  const unheard: [string, string][] = read(UNHEARD);
+  if (!unheard.length) return [...saved];
+  for (const [task, text] of unheard) {
+    const had = saved.get(task);
+    saved.set(task, { text: [text, had?.text].filter(Boolean).join("\n\n"), quote: had?.quote ?? "" });
   }
+  try {
+    localStorage.setItem(UNSENT, JSON.stringify([...saved].slice(-KEPT)));
+    localStorage.removeItem(UNHEARD);
+  } catch {
+    // They are in the box at least until the window closes.
+  }
+  return [...saved];
 }
 
 export function draftOf(task: string | null | undefined): Draft {
@@ -104,6 +122,11 @@ const heard = new Set<() => void>();
 
 function set(next: Waiting[]) {
   waiting = next;
+  try {
+    localStorage.setItem(UNHEARD, JSON.stringify(waiting.map((w) => [w.task, w.text])));
+  } catch {
+    // They wait for as long as the window is open.
+  }
   heard.forEach((f) => f());
 }
 
