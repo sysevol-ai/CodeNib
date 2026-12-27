@@ -207,6 +207,10 @@
         window.__MOCK_BUSY__--;
         throw "HTTP 503: This Wiki page is still being prepared. Retrying shortly.";
       }
+      // While a project opens, its threads are listed before one is started and
+      // its documents come seconds later.
+      const early = localStorage.getItem("codenib.mock-early");
+      if (early && /\/wiki$/.test(path)) await new Promise((done) => setTimeout(done, 6000));
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,
         headers: { "Content-Type": "application/json", "X-CodeNib-Session": r.session },
@@ -221,6 +225,10 @@
         throw `HTTP ${response.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`;
       }
       const answer = text ? JSON.parse(text) : null;
+      if (early && method === "GET" && /\/annotations$/.test(path) && !window.__EARLY__) {
+        window.__EARLY__ = true;
+        return { ...answer, tasks: [] };
+      }
       if (Array.isArray(answer?.tasks))
         taskTrees[repo] = Object.fromEntries(answer.tasks.filter((t) => t.worktree && t.branch).map((t) => [t.id, t]));
       return answer;

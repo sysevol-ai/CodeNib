@@ -160,6 +160,13 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Subthreads in the desktop app's sidebar hang from their thread as a tree, in
+  the order they were started. They stood level with it, with the line drawn
+  through their marks. The finished ones can be folded away.
+- The desktop app no longer stays on an empty "This task is no longer here."
+  page. A thread that was deleted opens its project's start page instead, and a
+  thread started while its project was still opening is no longer dropped from
+  the list by an older answer.
 - An error in one part of the Mac app no longer empties the whole window: that
   part says so and can be tried again or reported.
 - A conversation in the Mac app stays at its end when a turn finishes. The

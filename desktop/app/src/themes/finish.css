@@ -77,6 +77,83 @@
   overflow: visible;
 }
 
+/* A subthread hangs from the thread it came from: a line comes down from that
+   one's mark and turns to each, and ends at the last. */
+:is(.app-sidebar, .cx) .sb-task[data-depth] {
+  padding-left: calc(8px + var(--depth, 1) * 18px);
+}
+
+:is(.app-sidebar, .cx) .sb-task[data-ended]:not([data-active="true"], :hover) {
+  color: var(--ink-2);
+}
+
+.sb-tree {
+  position: absolute;
+  top: 0;
+  left: calc(15.5px + var(--at) * 18px);
+  width: 9px;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sb-tree[data-on]::before,
+.sb-tree[data-turn]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: 100%;
+  border-left: 1px solid #3a3e44;
+}
+
+.sb-tree[data-turn]::after {
+  width: 100%;
+  height: 50%;
+  border-bottom: 1px solid #3a3e44;
+  border-bottom-left-radius: 5px;
+}
+
+[data-under][data-open] > .sb-task::after {
+  content: "";
+  position: absolute;
+  top: 23px;
+  bottom: 0;
+  left: calc(15.5px + var(--depth, 0) * 18px);
+  border-left: 1px solid #3a3e44;
+}
+
+/* How many hang there, which also folds the finished ones away. */
+[data-under] > .sb-task {
+  padding-right: 38px !important;
+}
+
+.sb-fold {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 4px;
+  color: var(--muted-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-fold:hover {
+  color: var(--ink);
+}
+
+.sb-fold svg {
+  width: 12px;
+  height: 12px;
+}
+
+.sb-fold[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
 :is(.app-sidebar, .cx) .sb-quiet {
   color: var(--ink-2);
 }
@@ -763,6 +840,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* A long name fades out; how old it is shows on asking. */
 .sb-task-name {
+  text-overflow: clip;
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 

@@ -30,7 +30,7 @@ async function audit(page, label) {
       const cs = getComputedStyle(el);
       const fs = parseFloat(cs.fontSize);
       if (fs < 12.5 && !el.closest("[data-sonner-toast],.code-n,kbd,[data-slot=kbd]")) issues.push(`small text ${fs}px: ${el.textContent.trim().slice(0, 30)}`);
-      if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
+      if (cs.overflow === "hidden" && cs.textOverflow !== "ellipsis" && !/gradient/.test(cs.maskImage || cs.webkitMaskImage || "") && el.scrollWidth > el.clientWidth + 2 && cs.whiteSpace === "nowrap")
         issues.push(`clipped: ${el.textContent.trim().slice(0, 30)}`);
     }
     // A pane that only cuts off what is too wide can still be scrolled by the

@@ -1868,7 +1868,7 @@ export function TaskView({
     if (sideNow.current) keepSide(taskId, sideNow.current);
   });
   const sideScroll = useSideScroll(repo);
-  if (!task) return <p className="empty-wait">This task is no longer here.</p>;
+  if (!task) return null; // its screen looks for it again, or leaves
   const need = taskNeed(task, annotations);
   // Where a question was asked, to go back to it.
   const place = taskPlace(task, annotations);

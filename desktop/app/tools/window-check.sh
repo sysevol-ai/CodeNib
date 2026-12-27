@@ -841,6 +841,24 @@ print(json.dumps([
     {"name": "14wc1-found", "run": "window.__UPDATE__ = { version: '0.9.0', page: 'https://github.com', installs: true }; window.__MENU__('check-updates')", "wait": ".sb-update >> text=Update to 0.9.0", "settle": 300},
     {"name": "14wc2-ready", "click": ".sb-update", "wait": ".sb-update >> text=Restart to update", "settle": 200, "expect": "!window.__RESTARTED__"},
     {"name": "14wc3-restart", "click": ".sb-update", "settle": 200, "expect": "window.__RESTARTED__ === true"},
+    # A thread deleted since the window was last open: its project's start page
+    # opens in its place, and Back does not lead to it.
+    {"name": "14we-deleted", "local": {"kind": "task", "repo": repo, "task": "01AAAAAAAAAAAAAAAAAAAAAAAA"}, "reload": True, "wait": ".start textarea", "settle": 500,
+     "expect": "/That thread was deleted/.test(document.body.textContent) && !/no longer here/.test(document.body.textContent) && !/01AAAA/.test(localStorage.getItem('codenib.last-view'))"},
+    # An answer from before a thread was started comes after the new list: the
+    # thread stays.
+    {"name": "14we1-late", "run": "(async () => { const c = window.__TAURI__.core, real = c.invoke; const at = (a) => a && a.method === 'GET' && /\\/annotations$/.test(a.path); let held; c.invoke = async (cmd, a) => { const r = await real(cmd, a); if (cmd === 'api' && at(a) && !held) { held = true; const now = Date.now; Date.now = () => now() + 16000; window.__now = () => { Date.now = now; }; await new Promise((ok) => setTimeout(ok, 3500)); return { ...r, tasks: [] }; } return r; }; window.__late = () => { c.invoke = real; window.__now(); }; })()",
+     "settle": 22000, "expect": "document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && (([sub]) => sub.querySelector('.status-mark, svg').getBoundingClientRect().left > document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task:not([data-depth])').querySelector('.status-mark, svg').getBoundingClientRect().left + 8)(document.querySelectorAll('.app-sidebar .sb-task[data-depth]'))"},
+    {"name": "14we2-again", "run": "window.__late(); document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task').click()", "wait": ".tp-events .tp-fork", "settle": 500},
+    # A subthread hangs from its thread by a line; folding that one keeps a
+    # subthread which still waits for the person.
+    {"name": "14we2a-tree", "expect": "!!document.querySelector('.sb-task[data-depth] .sb-tree[data-turn]') && document.querySelectorAll('.sb-fold').length === 1"},
+    {"name": "14we2b-fold", "click": ".sb-fold", "settle": 200, "expect": "document.querySelector('.sb-fold').getAttribute('aria-expanded') === 'false' && !!document.querySelector('.sb-task[data-depth]')"},
+    {"name": "14we2c-open", "click": ".sb-fold", "settle": 200, "expect": "document.querySelector('.sb-fold').getAttribute('aria-expanded') === 'true'"},
+    # A thread started while its project still opens stays when the rest comes.
+    {"name": "14we3-early", "run": "localStorage.setItem('codenib.mock-early', '1'); location.reload()", "wait": ".app-sidebar li:not(.sb-unsent) > .sb-task", "timeout": 30000, "settle": 9000,
+     "expect": "window.__EARLY__ && document.querySelectorAll('.app-sidebar li:not(.sb-unsent) > .sb-task').length > 0 && !document.querySelector('.opening')"},
+    {"name": "14we4-usual", "run": "localStorage.removeItem('codenib.mock-early'); location.reload()", "wait": ".tp-events .tp-fork", "timeout": 30000, "settle": 500},
     # An error in one page leaves the rest of the window standing. The report
     # is shown in full, without the home folder's name, before GitHub opens.
     {"name": "14wd-broken", "run": "window.__flat = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0] && this[0].alias !== undefined) throw new Error('no rows in /Users/me/code'); return window.__flat.apply(this, a); }; window.__MENU__('inbox')",

@@ -191,7 +191,10 @@ interface Store {
   go: (view: View, from?: View) => void;
   open: (path: string) => void;
   reload: (path: string) => Promise<void>;
-  refreshNotes: (path: string) => Promise<void>;
+  /** Ask for a project's threads again; whether they came. */
+  refreshNotes: (path: string) => Promise<boolean>;
+  /** A thread that no longer exists: leave it for its project's start page. */
+  leaveThread: (path: string, task: string) => void;
   /** Turn writing every page in the background on or off. */
   setWriteAll: (path: string, on: boolean) => Promise<void>;
   loadFiles: (path: string) => Promise<void>;
@@ -412,10 +415,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [patchData],
   );
 
+  const leaveThread = useCallback(
+    (path: string, task: string) => {
+      const gone = (v: View) => "task" in v && v.repo === path && v.task === task;
+      behind.current = behind.current.filter((v) => !gone(v));
+      ahead.current = ahead.current.filter((v) => !gone(v));
+      const now = viewRef.current;
+      if (now && gone(now)) show({ kind: "start", repo: path });
+    },
+    [show],
+  );
+
+  // How many times each project's threads were asked for, and which of those
+  // answers is shown. Answers can overtake each other: one asked for before a
+  // thread was started must not take it off the list again.
+  const asked = useRef<Record<string, number>>({});
+  const told = useRef<Record<string, number>>({});
+  const askThreads = useCallback((path: string) => {
+    const turn = (asked.current[path] = (asked.current[path] ?? 0) + 1);
+    return () => {
+      if (turn < (told.current[path] ?? 0)) return false;
+      told.current[path] = turn;
+      return true;
+    };
+  }, []);
   const refreshNotes = useCallback(
     async (path: string) => {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
-      if (!notesPath) return;
+      if (!notesPath) return false;
+      const isNewest = askThreads(path);
       try {
         const [notes, revisions, docUpdates] = await Promise.all([
           backend.api<NotesState>(path, "GET", notesPath),
@@ -428,6 +456,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .api<DocUpdates>(path, "GET", notesPath.replace(/\/annotations$/, "/doc-updates"))
             .catch(() => undefined),
         ]);
+        if (!isNewest()) return true;
         patchData(path, { notes, ...(revisions ? { revisions } : {}), ...(docUpdates ? { docUpdates } : {}) });
         // The threads, as the sidebar lists them, for the next launch.
         const recent = recentThreads(notes).slice(0, RECENT_KEPT);
@@ -436,11 +465,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           savedRecent.current[path] = key;
           saveSnapshot(path, { recent });
         }
+        return true;
       } catch {
         // The next poll tries again.
+        return false;
       }
     },
-    [patchData],
+    [patchData, askThreads],
   );
 
   const refreshCheckouts = useCallback(async (repo: string) => {
@@ -476,12 +507,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           patchData(path, { info, tree: cached, treePartial: true, treeAt: Date.now(), error: undefined });
         }
         const early = cached && (cached.pages.length || cached.docs?.length) ? cached : shown;
-        // Its tasks come at once too; placing its documents can take a while.
+        // Its tasks come at once too, and are shown at once: placing its
+        // documents can take a while, and more can be started meanwhile.
+        const isNewest = askThreads(path);
         const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
         void askNotes.then((notes) => {
-          if (notes && !dataRef.current[path]?.notes) patchData(path, { info, notes });
+          if (notes && isNewest()) patchData(path, { info, notes });
         });
-        const [listed, notes, map, progress] = await Promise.all([
+        const [listed, , map, progress] = await Promise.all([
           backend.api<Tree>(path, "GET", `${base}/wiki`).then(
             (full) => ({ full, partial: false }),
             // Still preparing: show what is cached, or keep it opening.
@@ -497,8 +530,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           // Its questions and answers still reach the Inbox meanwhile. While
           // it is only busy, keep its info too: reviews and the notes poll
           // need the repository's id. (Until it has a tree, open() reloads it.)
-          if (isBusy(listed.error)) patchData(path, notes ? { info, notes } : { info });
-          else if (notes) patchData(path, { notes });
+          if (isBusy(listed.error)) patchData(path, { info });
           throw listed.error;
         }
         const tree = listed;
@@ -515,7 +547,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           tree: tree.full,
           treePartial: tree.partial,
           treeAt: Date.now(),
-          notes,
           mapAreas: map.available ? map.areas : null,
           fileAreas,
           progress,
@@ -543,7 +574,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loading.current.delete(path);
       }
     },
-    [patchData, refreshCheckouts],
+    [patchData, refreshCheckouts, askThreads],
   );
   reloadRef.current = reload;
 
@@ -977,6 +1008,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      leaveThread,
       setWriteAll,
       loadFiles,
       call,
@@ -1025,6 +1057,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       open,
       reload,
       refreshNotes,
+      leaveThread,
       setWriteAll,
       loadFiles,
       call,

@@ -201,12 +201,23 @@ function RepoThreads({ repo }: { repo: RepoView }) {
   };
   const here = current ? top.find((t) => t.id === rootOf(current)) : undefined;
   if (here && !firsts.includes(here)) firsts.push(here);
-  const rows: { t: RecentThread; depth: number }[] = [];
-  const add = (t: RecentThread, depth: number) => {
-    rows.push({ t, depth });
-    if (depth < 3) for (const s of subs.get(t.id) ?? []) add(s, depth + 1);
+  // Subthreads stand in the order they were started, as a plan lists them.
+  // Folding a thread puts away those that ended, never one still at work,
+  // waiting for the person or in view.
+  const lively = (t: RecentThread): boolean =>
+    !ended(t) || t.id === current || (subs.get(t.id) ?? []).some(lively);
+  const rows: { t: RecentThread; tree: boolean[]; under: number }[] = [];
+  // `tree` says, for each thread above, whether its line runs on past the row.
+  const add = (t: RecentThread, tree: boolean[]) => {
+    const under = [...(subs.get(t.id) ?? [])].sort((a, b) => a.id.localeCompare(b.id));
+    rows.push({ t, tree, under: under.length });
+    if (tree.length >= 3) return;
+    const shown = marks.folded.includes(t.id) ? under.filter(lively) : under;
+    shown.forEach((s, i) => add(s, [...tree, i < shown.length - 1]));
   };
-  for (const t of firsts) add(t, 0);
+  for (const t of firsts) add(t, []);
+  const fold = (id: string) =>
+    change((m) => ({ ...m, folded: m.folded.includes(id) ? m.folded.filter((x) => x !== id) : [...m.folded, id] }));
   const archive = (t: RecentThread) => {
     change((m) => ({ ...m, pinned: m.pinned.filter((x) => x !== t.id), archived: [...m.archived, t.id] }));
     toast("Archived; it stays in the Inbox", {
@@ -262,10 +273,12 @@ function RepoThreads({ repo }: { repo: RepoView }) {
             )}
           </SidebarMenuSubItem>
         ))}
-      {rows.map(({ t, depth }) => {
+      {rows.map(({ t, tree, under }) => {
+        const depth = tree.length;
         const isPinned = marks.pinned.includes(t.id);
+        const isFolded = marks.folded.includes(t.id);
         return (
-          <SidebarMenuSubItem key={t.id}>
+          <SidebarMenuSubItem key={t.id} data-under={under || undefined} data-open={under && !isFolded ? "yes" : undefined}>
             <ContextMenu>
               <ContextMenuTrigger asChild>
                 <SidebarMenuSubButton
@@ -278,10 +291,14 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                   data-stale={live ? undefined : "yes"}
                   data-pinned={isPinned ? "yes" : undefined}
                   data-depth={depth || undefined}
+                  data-ended={depth && ended(t) ? "yes" : undefined}
                   style={depth ? ({ "--depth": depth } as CSSProperties) : undefined}
                   title={live ? t.title : `${t.title} (as last seen)`}
                 >
                   <StatusMark status={t.need} />
+                  {tree.map((on, i) => (
+                    <i key={i} className="sb-tree" data-turn={i === depth - 1 ? "yes" : undefined} data-on={on ? "yes" : undefined} style={{ "--at": i } as CSSProperties} />
+                  ))}
                   <span className="sb-task-name">{t.title}</span>
                   {(marks.tags[t.id] ?? []).slice(0, 1).map((tag) => (
                     <span key={tag} className="sb-tag" title={(marks.tags[t.id] ?? []).map((x) => `#${x}`).join(" ")}>
@@ -327,6 +344,19 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 </ContextMenuSub>
               </ContextMenuContent>
             </ContextMenu>
+            {under > 0 && (
+              <button
+                type="button"
+                className="sb-fold"
+                aria-expanded={!isFolded}
+                aria-label={`${isFolded ? "Show" : "Fold away"} the finished subthreads`}
+                title={`${under} ${under === 1 ? "subthread" : "subthreads"}`}
+                onClick={() => fold(t.id)}
+              >
+                {under}
+                <ChevronRight />
+              </button>
+            )}
           </SidebarMenuSubItem>
         );
       })}

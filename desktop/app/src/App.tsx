@@ -218,6 +218,35 @@ function PageScreen({
   );
 }
 
+/** A thread the list does not have: it was deleted, or the list is behind.
+ *  Look once more, and only then leave its page. */
+function useGone(repo: string, task: string, missing: boolean) {
+  const { refreshNotes, leaveThread } = useStore();
+  const still = useRef(missing);
+  still.current = missing;
+  useEffect(() => {
+    if (!missing) return;
+    let left = false;
+    let timer = 0;
+    const look = async () => {
+      const came = await refreshNotes(repo);
+      if (left) return;
+      // The new list is drawn first.
+      timer = window.setTimeout(() => {
+        if (!still.current) return;
+        if (!came) return void look();
+        toast("That thread was deleted");
+        leaveThread(repo, task);
+      }, came ? 50 : 2000);
+    };
+    void look();
+    return () => {
+      left = true;
+      window.clearTimeout(timer);
+    };
+  }, [missing, repo, task, refreshNotes, leaveThread]);
+}
+
 function TaskScreen({ repo, task }: { repo: string; task: string }) {
   const { repos, data, open, go } = useStore();
   const entry = repos.find((r) => r.path === repo);
@@ -233,9 +262,11 @@ function TaskScreen({ repo, task }: { repo: string; task: string }) {
   useEffect(() => {
     if (needsStart) open(repo);
   }, [needsStart, open, repo]);
+  const missing = entry?.status === "ready" && !!notes && !shown;
+  useGone(repo, task, missing);
   if (!entry) return <Welcome />;
   const bar = <Toolbar parts={[entry.name, title]} tools={setTools} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />;
-  if (entry.status !== "ready" || !notes)
+  if (entry.status !== "ready" || !notes || missing)
     return (
       <>
         {bar}
@@ -262,8 +293,11 @@ function ReviewScreen({ repo, task }: { repo: string; task: string }) {
   const { repos, data } = useStore();
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const entry = repos.find((r) => r.path === repo);
+  const notes = data[repo]?.notes;
+  const missing = entry?.status === "ready" && !!notes && !notes.tasks.some((t) => t.id === task);
+  useGone(repo, task, missing);
   if (!entry) return <Welcome />;
-  if (entry.status !== "ready" || !data[repo]?.notes)
+  if (entry.status !== "ready" || !notes || missing)
     return (
       <>
         <Toolbar parts={[entry.name]} />
