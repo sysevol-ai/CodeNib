@@ -263,6 +263,9 @@ does, and counts against that plan.
   that asks before it acts with its agent; only you can hand that one over.
 - **It changes no code itself.** The work happens in the projects' own threads,
   each in its own worktree.
+- **Its threads do not ask first.** They run in Auto, even if you chose Manual or
+  Accept edits for the threads you start yourself. A thread that goes on from one
+  that asks keeps asking.
 
 ### Another agent in the same thread
 
