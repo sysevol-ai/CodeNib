@@ -147,6 +147,8 @@ def test_a_goal_and_what_its_last_check_said(tmp_path, monkeypatch):
     assert info.take({"type": "active_goal", "value": None})
     info.save(run, 1)
     assert goal() is None  # cleared before it was met
-    write({**new, "sentinel": True}, {**new, "met": True, "reason": "all pass"})
+    # Longer than the last one: a conversation only grows, and one of the same
+    # size written within a clock tick reads as unchanged.
+    write({**new, "sentinel": True}, {**new, "met": True, "reason": "all of them pass"})
     assert goal()["met"] is True
     assert session_view(run, "claude-code", tmp_path, "../x")["goal"] is None
