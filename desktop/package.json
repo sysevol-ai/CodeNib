@@ -1,7 +1,7 @@
 {
   "name": "codenib-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0-beta.1",
   "description": "CodeNib for macOS: open a repository and read its Wiki in a native window.",
   "scripts": {
     "tauri": "tauri",

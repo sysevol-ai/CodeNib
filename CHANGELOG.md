@@ -71,6 +71,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   notarized by Apple; a copy that is not signed so opens the release page
   instead.
   *Check for Updates…* in the app's menu looks at once.
+  Someone who runs a beta is offered the next one, and the finished version when
+  it is out.
 - *Report a Problem…* in the Mac app's Help menu opens a filled-in form on
   GitHub, and shows first what it holds. It is public once you submit it.
 - Code in the Mac app can be read by its names: hovering one shows its

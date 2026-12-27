@@ -10,6 +10,7 @@
 //! installed. A copy signed by no developer has no signature to compare with,
 //! so there the release page is opened instead. Such copies hear of
 //! pre-releases too: a release that is not notarized is always marked as one.
+//! So does a beta (`1.0.0-beta.2`), until the version it led to is out.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -36,16 +37,23 @@ pub struct Found {
     sums: String,
 }
 
-fn numbers(version: &str) -> Option<[u64; 3]> {
+/// A version, in the order versions come: `1.0.0-beta.2` is after
+/// `1.0.0-beta.1` and before `1.0.0`, whose last number is the highest.
+fn numbers(version: &str) -> Option<[u64; 4]> {
+    let (version, beta) = match version.split_once('-') {
+        Some((version, name)) => (version, name.strip_prefix("beta.")?.parse().ok()?),
+        None => (version, u64::MAX),
+    };
     let mut parts = version.split('.').map(|part| part.parse().ok());
-    let found = [parts.next()??, parts.next()??, parts.next()??];
+    let found = [parts.next()??, parts.next()??, parts.next()??, beta];
     parts.next().is_none().then_some(found)
 }
 
 /// The newest release of the app that is newer than `current`; a pre-release
-/// only if `early`. The Python package's releases are in the same list.
+/// only if `early` or if `current` is a beta itself. The Python package's releases are in the same list.
 pub fn newest(releases: &Value, current: &str, early: bool) -> Option<Found> {
     let current = numbers(current)?;
+    let early = early || current[3] != u64::MAX;
     releases
         .as_array()?
         .iter()
@@ -327,6 +335,29 @@ mod tests {
         // Without a developer's signature every release is a pre-release.
         assert_eq!(newest(&list, "0.10.0", true).unwrap().version, "0.11.0");
         assert_eq!(newest(&list, "0.11.0", true), None);
+    }
+
+    #[test]
+    fn a_beta_leads_to_the_next_and_then_to_the_version() {
+        let mut list = vec![
+            release("desktop-v0.9.0", false),
+            release("desktop-v1.0.0-beta.2", true),
+            release("desktop-v1.0.0-beta.10", true),
+            release("desktop-v1.0.0-rc", true),
+        ];
+        let found = |list: &[Value], current| {
+            newest(&json!(list), current, false).map(|found| found.version)
+        };
+        assert_eq!(
+            found(&list, "1.0.0-beta.1").as_deref(),
+            Some("1.0.0-beta.10")
+        );
+        assert_eq!(found(&list, "1.0.0-beta.10"), None);
+        // Who runs a finished version is not offered a beta.
+        assert_eq!(found(&list, "0.9.0"), None);
+        list.push(release("desktop-v1.0.0", false));
+        assert_eq!(found(&list, "1.0.0-beta.10").as_deref(), Some("1.0.0"));
+        assert_eq!(found(&list, "1.0.0"), None);
     }
 
     #[test]

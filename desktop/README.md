@@ -483,7 +483,9 @@ git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
 The **Desktop app** workflow checks that the tag names that version, builds,
 signs and notarizes the app (with the secrets above), and creates the release
 **CodeNib for macOS 0.1.0** with `CodeNib-0.1.0-macos-apple-silicon.dmg` and
-its checksum. A desktop release is never marked as the repository's latest
+its checksum. A version such as `1.0.0-beta.1` is
+marked as a pre-release: the app offers it to those who run a beta already, and
+offers `1.0.0` to everyone. A desktop release is never marked as the repository's latest
 release, which stays the Python package's. Without the Apple secrets the build
 is signed ad hoc, and the release is marked as a pre-release that says how to
 open it.

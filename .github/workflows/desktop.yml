@@ -305,12 +305,15 @@ jobs:
           mv dist/*.dmg "$DMG"
           (cd dist && sha256sum "$(basename "$DMG")" > SHA256SUMS)
           FLAGS=(--latest=false)
+          if [[ "$VERSION" == *-beta.* ]]; then
+            FLAGS+=(--prerelease)
+          fi
           if [[ "$NOTARIZED" == "true" ]]; then
             NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. Open the disk image and drag CodeNib to Applications."
           else
             # Without the Apple secrets the build is signed ad hoc: say so,
             # and keep it a pre-release.
-            FLAGS+=(--prerelease)
+            [[ "$VERSION" == *-beta.* ]] || FLAGS+=(--prerelease)
             NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. This build is not notarized: open it once, then choose Open Anyway in System Settings, then Privacy & Security."
           fi
           gh release create "$GITHUB_REF_NAME" "$DMG" dist/SHA256SUMS \
