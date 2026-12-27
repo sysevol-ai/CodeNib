@@ -23,6 +23,7 @@ class FakeGitHub:
         self.rate_limit_once = False
         self.extra_comments: list[dict] = []
         self.check_conclusion = "failure"
+        self.extra_checks: list[dict] = []
         self.updated: list[int] = []
         # What a listing of open threads returns, and comments posted to it.
         self.open_threads: list[dict] = []
@@ -94,6 +95,7 @@ class FakeGitHub:
                  "completed_at": "2026-01-03T01:00:00Z", "app": {"slug": "actions"}},
                 {"id": 501, "name": "lint", "conclusion": "success",
                  "completed_at": "2026-01-03T01:00:01Z", "app": {"slug": "actions"}},
+                *self.extra_checks,
             ]}  # fmt: skip
         if path == f"{prefix}/pulls":
             return [{"number": 9, "title": "Handle empty config", "user": user,
