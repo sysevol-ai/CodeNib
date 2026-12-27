@@ -121,7 +121,7 @@ export interface Page {
   written_at?: string;
 }
 
-export type AnnotationKind = "question" | "change" | "request" | "note" | "answer" | "summary";
+export type AnnotationKind = "question" | "change" | "request" | "note" | "comment" | "answer" | "summary";
 
 export interface Anchor {
   page?: string;
@@ -134,6 +134,8 @@ export interface Anchor {
   end_line?: number;
   /** The worktree or branch it was asked in; absent for the Wiki's checkout. */
   at?: string;
+  /** For a comment on a line of a change: as it leaves the line, or one it removed. */
+  side?: "new" | "old";
 }
 
 export interface Annotation {

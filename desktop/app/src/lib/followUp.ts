@@ -5,6 +5,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { message } from "./backend";
+import { agentHas } from "./lineComments";
 import { STOPPED, takesMessages, taskInput, taskTitle, threadRoot, type NotesState, type Task } from "./model";
 import { repoPath, useStore, type RepoData } from "./store";
 
@@ -13,13 +14,22 @@ type Call = <T>(repo: string, method: string, path: string, body?: unknown) => P
 /** Send *text* to the agent of *task*. A change goes on in its own session and
  *  worktree; where those are gone (it was merged, or was only a question) the
  *  words are asked again on its thread, by a task that gets to read it.
- *  Resolves to the task that carries on. */
-export async function followUp(call: Call, d: RepoData | undefined, repo: string, task: Task, text: string): Promise<string> {
+ *  Resolves to the task that carries on. `comments`: those on lines of the
+ *  change that the text is made of, by id. */
+export async function followUp(
+  call: Call,
+  d: RepoData | undefined,
+  repo: string,
+  task: Task,
+  text: string,
+  comments: string[] = [],
+): Promise<string> {
   const annotations = d?.notes?.annotations ?? [];
   const messages = repoPath(d, `/tasks/${task.id}/messages`);
   if (!messages) throw new Error("This project is not open yet");
   if (takesMessages(task, annotations)) {
-    await call(repo, "POST", messages, { text });
+    await call(repo, "POST", messages, { text, ...(comments.length ? { comments } : {}) });
+    agentHas(comments);
     return task.id;
   }
   const first = taskInput(task, annotations);
@@ -102,6 +112,9 @@ interface Part {
   id: string;
   text: string;
   state: "new" | "sending" | "sent" | "later";
+  /** The comments on lines of the change it is made of. They are among the
+   *  notes: when it does not go after all, they are to be sent there again. */
+  comments?: string[];
 }
 
 /** Words written while the agent worked, not heard yet. `now`: the agent is
@@ -123,7 +136,8 @@ const heard = new Set<() => void>();
 function set(next: Waiting[]) {
   waiting = next;
   try {
-    localStorage.setItem(UNHEARD, JSON.stringify(waiting.map((w) => [w.task, w.text])));
+    const words = waiting.map((w) => [w.task, wordsOf(typed(w.parts))]);
+    localStorage.setItem(UNHEARD, JSON.stringify(words.filter(([, text]) => text)));
   } catch {
     // They wait for as long as the window is open.
   }
@@ -144,6 +158,9 @@ const is = (w: Waiting, repo: string, task: string) => w.repo === repo && w.task
 const waitingFor = (repo: string, task: string) => waiting.find((w) => is(w, repo, task));
 
 const wordsOf = (parts: Part[]) => parts.map((p) => p.text).join("\n\n");
+/** What was written in the box, which has to be given back there. */
+const typed = (parts: Part[]) => parts.filter((p) => !p.comments);
+const commentsIn = (parts: Part[]) => parts.flatMap((p) => p.comments ?? []);
 
 /** Change what waits for a task; with no part left, nothing does. */
 function change(repo: string, task: string, to: (w: Waiting) => Partial<Waiting>) {
@@ -167,15 +184,17 @@ export function useWaiting(repo: string, task: string | undefined): Waiting | un
 
 /** Say this to a working agent: at its next step where it can listen, else
  *  once it is done; after what already waits. */
-export function sendLater(repo: string, task: string, text: string) {
-  const part: Part = { id: crypto.randomUUID(), text, state: "new" };
+export function sendLater(repo: string, task: string, text: string, comments?: string[]) {
+  const part: Part = { id: crypto.randomUUID(), text, state: "new", comments };
   if (!waitingFor(repo, task)) set([...waiting, { repo, task, parts: [], text: "", sent: false }]);
   change(repo, task, (w) => ({ parts: [...w.parts, part] }));
 }
 
 /** The agent heard these: they are part of the conversation now. */
 export function wereHeard(repo: string, task: string, ids: string[]) {
-  if (waitingFor(repo, task)?.parts.some((p) => ids.includes(p.id)))
+  const parts = waitingFor(repo, task)?.parts.filter((p) => ids.includes(p.id)) ?? [];
+  agentHas(commentsIn(parts));
+  if (parts.length)
     change(repo, task, (w) => ({ parts: w.parts.filter((p) => !ids.includes(p.id)) }));
 }
 
@@ -187,7 +206,8 @@ export async function sendNow(call: Call, d: RepoData | undefined, repo: string,
   if (path) await call(repo, "POST", path);
 }
 
-/** Take back what waits, to edit it: the words the agent will not hear. */
+/** Take back what waits, to edit it: the words the agent will not hear.
+ *  Comments go back to their lines instead. */
 export async function takeBack(call: Call, d: RepoData | undefined, repo: string, task: string): Promise<string> {
   const was = waitingFor(repo, task);
   if (!was) return "";
@@ -204,8 +224,10 @@ export async function takeBack(call: Call, d: RepoData | undefined, repo: string
       }
     }),
   );
-  if (kept.includes(undefined)) toast.info("The agent has already read it");
-  return wordsOf(kept.filter((p) => p !== undefined));
+  const left = kept.filter((p) => p !== undefined);
+  if (left.length < kept.length) toast.info("The agent has already read it");
+  else if (typed(left).length < left.length) toast.info("The comments are on their lines again, not sent");
+  return wordsOf(typed(left));
 }
 
 /** Whether a task's agent hears messages while it works. */
@@ -249,7 +271,7 @@ async function steer(call: Call, d: RepoData | undefined, w: Waiting, part: Part
   setPart(w.repo, w.task, part.id, "sending");
   let status = "later";
   try {
-    status = (await call<{ status: string }>(w.repo, "POST", path, { id: part.id, text: part.text })).status;
+    status = (await call<{ status: string }>(w.repo, "POST", path, { id: part.id, text: part.text, comments: part.comments })).status;
   } catch (e) {
     // An older CodeNib cannot; anything else is a lost connection.
     if (!/HTTP 40[45]/.test(message(e))) status = "soon";
@@ -280,11 +302,11 @@ export function WaitingMessages() {
       const task = rested(w, d?.notes);
       if (!task) continue;
       if (isMoot(w, task)) {
-        change(w.repo, w.task, () => ({ now: false, failed: true }));
+        change(w.repo, w.task, () => ({ now: false, failed: true, parts: typed(w.parts) }));
         return;
       }
       set(waiting.filter((x) => x !== w));
-      void followUp(call, d, w.repo, task, w.text)
+      void followUp(call, d, w.repo, task, w.text, commentsIn(w.parts))
         .then(async (next) => {
           await Promise.all([refreshNotes(w.repo), refreshCheckouts(w.repo)]);
           const { view } = now.current;
@@ -292,7 +314,8 @@ export function WaitingMessages() {
             go({ kind: "task", repo: w.repo, task: next });
         })
         .catch((e) => {
-          set([...waiting, { ...w, now: false, failed: true }]);
+          const parts = typed(w.parts);
+          if (parts.length) set([...waiting, { ...w, parts, text: wordsOf(parts), now: false, failed: true }]);
           toast.error(`Not sent to “${taskTitle(task, d?.notes?.annotations ?? [])}”: ${message(e)}`);
         });
       return;

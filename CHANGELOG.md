@@ -194,6 +194,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- In the desktop app, the answer to a comment on a line a change removed no
+  longer lands under the added line next to it. Each answer goes back to the
+  comment it is for, instead of being matched by file and line number. Comments
+  and answers are now saved in `.codenib/notes/`, where they were kept in one
+  window before, and a comment the agent did not get to can be sent again.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.

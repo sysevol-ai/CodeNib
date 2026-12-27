@@ -51,6 +51,7 @@ from ..annotations import (
     AnnotationError,
     AnnotationStore,
     TaskStore,
+    comments,
     letters,
     pictures,
     travel,
@@ -66,7 +67,7 @@ from ..annotations.edits import (
     save_page,
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
-from ..annotations.model import HUMAN_KINDS
+from ..annotations.model import COMMENT_KIND, HUMAN_KINDS
 from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
 from ..annotations.reach import reach
@@ -389,13 +390,16 @@ def _recover_locked(repo: Path, state: Optional[Path], space: Optional[Space]) -
                     store.update(annotation_id, status="failed")
             except AnnotationError:
                 pass
+        comments.give_back(store, task.id)
 
 
 class AnnotationIn(BaseModel):
-    kind: Literal["question", "change", "request", "note"]
+    kind: Literal["question", "change", "request", "note", "comment"]
     text: str = Field(min_length=1, max_length=20_000)
     on: Dict[str, Any] = Field(default_factory=dict)
     reply_to: Optional[str] = None
+    # The change a comment is on; nothing else takes one.
+    task: Optional[str] = None
 
 
 class AnnotationPatch(BaseModel):
@@ -443,10 +447,12 @@ def _state(space: Space, page: Optional[str]) -> Dict[str, Any]:
     repo = space.repo
     _recover(repo, space.state, space)
     store, tasks = AnnotationStore(repo, space.state), TaskStore(repo, space.state)
+    # Tasks first: what one is said to have heard or done is then in what is
+    # read of its annotations, never the other way round.
+    recent = tasks.list()
     # Code moves under its annotations; follow it before showing them.
     annotations = follow(store, store.list(page), _anchor_cache)
     task_ids = {a.task for a in annotations if a.task}
-    recent = tasks.list()
     shown = [t for t in recent if page is None or t.id in task_ids][-20:]
     active = tasks.active()
     if active is not None and active not in shown:
@@ -501,6 +507,14 @@ async def create_annotation(repo_id: str, body: AnnotationIn, request: Request) 
             raise AnnotationError(
                 f"This browser has {HOSTED_MAX_ANNOTATIONS} annotations on this "
                 "Wiki; resolve or delete some first"
+            )
+        if body.kind == COMMENT_KIND:
+            if space.hosted:
+                raise AnnotationError(
+                    "Comments on a change need the Wiki on your machine"
+                )
+            return comments.write(
+                repo, body.task or "", body.text, body.on, space.state
             )
         on = dict(body.on)
         state = ""
@@ -560,6 +574,8 @@ async def update_annotation(
             raise AnnotationError("an agent's annotation can only be resolved")
         if ("text" in changes or "kind" in changes) and current.status == "dispatched":
             raise AnnotationError("this annotation is in a running task")
+        if "kind" in changes and current.kind == COMMENT_KIND:
+            raise AnnotationError("a comment on a change stays one")
         return store.update(annotation_id, **changes).to_json()
 
     try:
@@ -1696,6 +1712,8 @@ class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
     # The person pressed "Carry out the plan": nothing is left to judge.
     go: bool = False
+    # The comments on lines of the change that the text is made of, by id.
+    comments: List[str] = Field(default_factory=list, max_length=200)
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/messages")
@@ -1722,7 +1740,12 @@ async def send_task_message(
             _running.add(task_id)
         try:
             task = start_follow_up(
-                space.repo, task_id, body.text, state=space.state, go=body.go
+                space.repo,
+                task_id,
+                body.text,
+                state=space.state,
+                go=body.go,
+                asked=body.comments,
             )
         except AnnotationError as exc:
             _not_started(space.repo, task_id, space.state)
@@ -1739,6 +1762,7 @@ async def send_task_message(
 class SteerIn(BaseModel):
     id: str = Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
     text: str = Field(min_length=1, max_length=20_000)
+    comments: List[str] = Field(default_factory=list, max_length=200)
 
 
 @router.post("/api/repos/{repo_id}/tasks/{task_id}/steer")
@@ -1753,7 +1777,13 @@ async def steer_task_run(
         return {"status": "later"}
     try:
         status = await asyncio.to_thread(
-            steer_task, space.repo, task_id, body.id, body.text, space.state
+            steer_task,
+            space.repo,
+            task_id,
+            body.id,
+            body.text,
+            space.state,
+            body.comments,
         )
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

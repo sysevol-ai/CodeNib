@@ -7,7 +7,8 @@
 The service starts it as it starts Claude Code (``CODENIB_CLAUDE_EXECUTABLE``)
 and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
 follow-ups are the product's own; only the thinking is canned. A message sent
-while it works is printed back at its next step, and named in its answer. A request that
+while it works is printed back at its next step, and named in its answer; comments
+on lines of a change are answered one by one, by their marks. A request that
 says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
 """
 
@@ -122,6 +123,13 @@ PARTS = {
         '"""Receipts."""\n\n\ndef receipt(items):\n    return "\\n".join(items)\n',
     ),
 }
+
+
+def answers_to(told):
+    """An answer to each comment a message holds, as its note asks for them."""
+
+    marks = re.findall(r"^(\[c:\w+\]) on (\S+?)(?:,.*)?$", told, re.M)
+    return "\n\n".join(f"{mark}\nThis is about `{where}`." for mark, where in marks)
 
 
 def pursue(session, condition, emit):
@@ -502,10 +510,16 @@ def main() -> int:
         answer = EXPLAINED
     time.sleep(pause)
     hear()
+    replies = answers_to("\n".join([prompt, *heard]))
+    if answers_to(prompt):
+        answer = "I looked at each line."
     if heard:
-        answer += "\n\nAlso heard: " + "; ".join(heard)
-        if answer.startswith("Added") and "?" in heard[-1]:
+        said = [re.split(r"\n\nTh(?:is|ese) (?:is|are) .*comment", h)[0] for h in heard]
+        answer += "\n\nAlso heard: " + "; ".join(said)
+        if answer.startswith("Added") and "?" in said[-1]:
             answer += "\n\n" + EXPLAINED
+    if replies:
+        answer += "\n\n" + replies
     write(answer)
     asked = re.findall(r"^## Annotation ([0-9A-Z]{26})", prompt, flags=re.M)
     emit(

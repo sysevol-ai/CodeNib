@@ -240,7 +240,7 @@ them with your team, or add `.codenib/` to `.gitignore` to keep them local.
 
 | Path | Holds |
 | --- | --- |
-| `.codenib/notes/<id>.md` | One annotation or answer, in the same format as [change guard](guard.md) notes |
+| `.codenib/notes/<id>.md` | One annotation, comment on a change, or answer, in the same format as [change guard](guard.md) notes |
 | `.codenib/tasks/<id>.json` | One task: its annotations, status, changed files, token use, and for a change its worktree folder, branch, base commit and agent session |
 | `.codenib/wiki/<page>.md` | A page you edited, or one an answer was added to |
 

@@ -53,15 +53,24 @@ HUMAN_KINDS = ("question", "change", "request", "note")
 #: What the agent writes back: an answer to a question, or the summary of a
 #: change it made.
 AGENT_KINDS = ("answer", "summary")
-ANNOTATION_KINDS = HUMAN_KINDS + AGENT_KINDS
+#: What a person writes on a line of a change under review; see ``comments``.
+COMMENT_KIND = "comment"
+ANNOTATION_KINDS = HUMAN_KINDS + (COMMENT_KIND,) + AGENT_KINDS
 #: Kinds the guard skips: they are conversation, not facts about the code.
-CONVERSATION_KINDS = ("question", "change", "request", "answer", "summary")
+CONVERSATION_KINDS = (
+    "question",
+    "change",
+    "request",
+    COMMENT_KIND,
+    "answer",
+    "summary",
+)
 
 STATUSES = (
     "draft",  # written, not sent
     "open",  # a note or an agent result that stands
     "dispatched",  # sent in a task that has not finished
-    "answered",  # a question, or a request that needed no change, with an answer
+    "answered",  # a question, a comment or a request without a change, answered
     "needs_review",  # a change whose diff waits for the person
     "applied",  # a change whose diff the person accepted
     "rejected",  # a change whose diff the person rejected
@@ -100,6 +109,7 @@ _ON_TEXT_KEYS = {
     "after": 600,  # the lines below it
     "scope": 20,  # "page": the annotation is about the whole page
     "at": 4096,  # another worktree or branch it was asked in (see places.py)
+    "side": 3,  # a line of a change: "new" or "old" (see comments.py)
 }
 MAX_TEXT = 20_000
 

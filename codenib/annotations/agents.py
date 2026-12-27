@@ -334,6 +334,21 @@ def answer_of(run: AgentRun) -> str:
         return text
 
 
+def said_in(run: AgentRun) -> List[str]:
+    """Every answer of a run, oldest first: one that heard a message as it
+    finished answers again."""
+
+    parts = []
+    for structured in (*run.earlier, run.structured):
+        for item in (structured or {}).get("results") or []:
+            if isinstance(item, dict):
+                parts.append(str(item.get("answer") or ""))
+    parts += run.earlier_text
+    if not parts or run.structured is None:
+        parts.append(answer_of(run))
+    return [text for text in parts if text.strip()]
+
+
 class Agent(Protocol):
     """What the runner needs from an agent.
 
