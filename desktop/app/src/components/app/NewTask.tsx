@@ -12,12 +12,13 @@ import { cn } from "@/lib/utils";
 import { taskMode } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings, WRITERS } from "./ModelPick";
-import { bring, siblings, useAgentsAt, worksThere, type Machine } from "@/lib/machines";
+import { bring, machinesFor, projectsOnce, siblings, useAgentsAt, worksThere, type Machine } from "@/lib/machines";
 import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
-import { HostAgentNote, MachineNote, stuck, usualFolder } from "./Machine";
+import { aboutProject, HostAgentNote, MachineNote, stuck, usualFolder } from "./Machine";
+import type { ProjectChoice } from "./ProjectPick";
 import { usePastedPictures } from "./Pictures";
-import { aimThread, chooseThread, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread } from "@/lib/newThreads";
+import { aimThread, chooseThread, comingProject, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread, type Place } from "@/lib/newThreads";
 import { forgetPlacing, isGoing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
 
@@ -27,7 +28,7 @@ import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoComm
  *  starts from that change instead of the repository; else its words are those
  *  of the unsent *thread*, which keeps them while the person reads elsewhere. */
 export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo: string; fork?: string; thread?: string; onCancel?: () => void }) {
-  const { repos, data, checkouts, open, refreshRepos, call, go, refreshNotes, loadFiles, taskAgent, setAccountsOpen } = useStore();
+  const { repos, projects, hosts, data, checkouts, open, addRepository, refreshRepos, call, go, refreshNotes, loadFiles, taskAgent, setAccountsOpen } = useStore();
   const unsent = useNewThreads(here).list.find((t) => t.id === thread);
   const [forkText, setForkText] = useState("");
   const text = fork ? forkText : (unsent?.text ?? "");
@@ -95,41 +96,92 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const ready = canStart(project, d);
   const sendThread = useSendThread();
 
-  // The machine it runs on, when that one does not have the project yet.
+  // The machine it runs on, when that one does not have the project yet; and
+  // the project, when that is not in the app yet.
   const to = unsent?.to;
+  const about = project && aboutProject(project, to);
+  const coming = comingProject(to) !== null;
   const placing = usePlacing(thread);
   const placeProject = usePlaceProject();
-  const place = async (copying = false) => {
-    const target = theThread(here, thread)?.to;
+  /** The thread stands in *from* now, and goes on to where it is to run. */
+  const place = async (from: string, copying = false) => {
+    const target = theThread(from, thread)?.to;
     if (!target) return;
-    const path = await placeProject(thread, { repo: here }, target, copying);
-    if (!path) return;
+    const { slug, fresh } = target;
+    const there = await placeProject(thread, slug ? { slug } : fresh ? { fresh } : { repo: from }, target, copying);
+    if (there) arrive(from, there);
+  };
+  const arrive = (from: string, there: RepoView, next?: Place) => {
     // Someone reading elsewhere by now is not pulled away.
     const waits = onScreen.has(thread);
-    worksThere(project?.id, path);
-    moveThread(here, path, thread);
-    if (waits) go({ kind: "start", repo: path });
+    if (!next) worksThere(there.id, there.path);
+    moveThread(from, there.path, thread, next);
+    if (waits) go({ kind: "start", repo: there.path });
+  };
+  /** That machine cannot read a project that is only on GitHub: this Mac gets
+   *  it, and sends its copy there. */
+  const placeByMac = async () => {
+    const target = theThread(here, thread)?.to;
+    if (!target?.slug) return;
+    const { alias, folder, slug } = target;
+    const mac = await placeProject(thread, { slug }, { alias: "", folder: `~/CodeNib/${slug}` });
+    if (!mac) return;
+    arrive(here, mac, { alias, folder });
+    await place(mac.path, true);
+  };
+  const showAt = async (m: Machine) => {
+    if (m.via) {
+      await backend.openClone(m.via, m.key!);
+      await refreshRepos();
+    }
+    if (m.key === here) return aimThread(here, thread, undefined);
+    moveThread(here, m.key!, thread);
+    go({ kind: "start", repo: m.key! });
   };
   const onMachine = async (m: Machine) => {
-    if (!project || isGoing(thread)) return;
+    if (!about || isGoing(thread)) return;
     forgetPlacing(thread);
     if (!m.key) {
-      aimThread(here, thread, { alias: m.alias, folder: to?.alias === m.alias ? to.folder : usualFolder(project) });
+      const { slug, fresh } = to ?? {};
+      aimThread(here, thread, { alias: m.alias, folder: to?.alias === m.alias ? to.folder : usualFolder(about), slug, fresh });
       return;
     }
     try {
-      if (m.via) {
-        await backend.openClone(m.via, m.key);
-        await refreshRepos();
-      }
-      aimThread(here, thread, undefined);
-      worksThere(project.id, m.key);
-      if (m.key === here) return;
-      moveThread(here, m.key, thread);
-      go({ kind: "start", repo: m.key });
+      await showAt(m);
+      worksThere(about.id, m.key);
     } catch (error) {
       toast.error(message(error));
     }
+  };
+  // Another project keeps the machine that is shown, if it can be there.
+  const at = to ? to.alias : (project?.alias ?? "");
+  const along = async (work: () => Promise<void>) => {
+    if (isGoing(thread)) return;
+    forgetPlacing(thread);
+    try {
+      await work();
+    } catch (error) {
+      toast.error(message(error));
+    }
+  };
+  const choose: ProjectChoice = {
+    onProject: ({ repo }) =>
+      void along(async () => {
+        const on = machinesFor(repos, hosts, repo.path).filter((m) => m.key);
+        await showAt(on.find((m) => m.alias === at) ?? on.find((m) => m.key === repo.path)!);
+      }),
+    onSlug: (slug) => {
+      const known = projectsOnce(projects, here).find(({ all }) => all.some((r) => r.remote?.toLowerCase() === slug.toLowerCase()));
+      if (known) return choose.onProject(known);
+      void along(async () => aimThread(here, thread, { alias: at, folder: usualFolder({ name: slug, remote: slug }), slug }));
+    },
+    onFresh: (name) => void along(async () => aimThread(here, thread, { alias: at, folder: usualFolder({ name, remote: null }), fresh: true })),
+    onFolder: (path) => void along(() => addRepository(path, { repo: here, id: thread })),
+    onPickFolder: () =>
+      void along(async () => {
+        const path = await backend.pickFolder();
+        if (path) await addRepository(path, { repo: here, id: thread });
+      }),
   };
   // A fork: a new change that starts on this change's branch.
   const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
@@ -175,14 +227,14 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     : next;
   const pics = usePastedPictures({ repo: here, kept: unsent?.kept, text, setText });
   const { words, setWords } = pics;
-  const menu = useComposerMenu({ repo: here, agent, text: words, setText: setWords, box, settings, extra: commands });
+  const menu = useComposerMenu({ repo: here, away: coming, agent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
     // One that waits is sent once; what stopped on its way is tried again.
     if (busy || (held && (!to || isGoing(thread)))) return;
     if (pics.busy) return pics.whenHere(() => void sendNow.current());
     if (!text.trim()) return;
-    if (to && (!project || stuck(project, repos, to.alias))) return;
+    if (to && !coming && (!project || stuck(project, repos, to.alias))) return;
     const problem = (fork ? takers : [agent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
       // What to do about one on a host stands under the box.
@@ -194,7 +246,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       const by = own ?? chosenFor(agent, crew);
       if (to || !ready || (unsent && filesAway(unsent).length)) holdThread(here, thread, by);
       else void sendThread(here, thread, by);
-      if (to && !isGoing(thread)) void place();
+      if (to && !isGoing(thread)) void place(here);
       return;
     }
     const base = repoPath(data[here], "");
@@ -293,9 +345,9 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
       {!fork && project && !to && <FolderNote project={project} held={held} />}
-      {project && to && (
+      {about && to && (
         <MachineNote
-          project={project}
+          project={about}
           to={to}
           placing={placing}
           held={held}
@@ -304,7 +356,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             // What went wrong was about the folder it had.
             if (placing?.state === "failed") forgetPlacing(thread);
           }}
-          onPlace={(copying) => void place(copying)}
+          onPlace={(copying) => void place(here, copying)}
+          onMacFirst={to.slug ? () => void placeByMac() : undefined}
           onStop={() => {
             unholdThread(here, thread);
             stopPlacing(thread);
@@ -325,12 +378,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             to={to}
             box={box}
             sent={busy || placing?.state === "going"}
-            onRepo={(path) => {
-              // The words go along to the repository they turn out to be about.
-              forgetPlacing(thread);
-              moveThread(here, path, thread);
-              go({ kind: "start", repo: path });
-            }}
+            choose={choose}
             onMachine={(m) => void onMachine(m)}
           />
         )}

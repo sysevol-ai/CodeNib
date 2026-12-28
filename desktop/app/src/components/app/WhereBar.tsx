@@ -1,4 +1,4 @@
-import { Bot, Check, ChevronDown, Folder, SquareTerminal } from "lucide-react";
+import { Bot, Check, ChevronDown, SquareTerminal } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import {
   DropdownMenu,
@@ -9,11 +9,12 @@ import {
 import type { WriterId } from "@/lib/backend";
 import { choosePython, pythonName, useChoosing, type Environment } from "@/lib/environment";
 import { agentProblem } from "@/lib/agentProblem";
-import { projectsOnce, THIS_MAC, useAgentsAt, type Machine } from "@/lib/machines";
+import { useAgentsAt, type Machine } from "@/lib/machines";
 import { agentName } from "@/lib/model";
-import type { Place } from "@/lib/newThreads";
+import { comingProject, type Place } from "@/lib/newThreads";
 import { repoPath, useStore } from "@/lib/store";
 import { MachinePick } from "./Machine";
+import { ProjectPick, type ProjectChoice } from "./ProjectPick";
 
 /** With *box*, a choice leaves the words being written in focus, so Enter
  *  still sends them. */
@@ -81,24 +82,25 @@ export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?
 
 /** Where a task will run, said before it starts and changed in place: the
  *  project with the branch it starts from, the machine, and the Python if the
- *  person chose one. *to* is a machine that does not have the project yet.
- *  Once *sent*, it stays where it was sent. */
+ *  person chose one. *to* is a machine that does not have the project yet, or
+ *  a project that is not in the app yet. Once *sent*, it stays where it was
+ *  sent. */
 export function WhereBar({
   repo,
   to,
-  onRepo,
+  choose,
   onMachine,
   box,
   sent,
 }: {
   repo: string;
   to?: Place;
-  onRepo: (path: string) => void;
+  choose: ProjectChoice;
   onMachine: (machine: Machine) => void;
   box?: RefObject<HTMLElement | null>;
   sent?: boolean;
 }) {
-  const { repos, projects, data, checkouts, call } = useStore();
+  const { repos, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" && !here.no_git ? repoPath(data[repo], "/environment") : null;
   const { chosen } = useChoosing();
@@ -117,16 +119,17 @@ export function WhereBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path, chosen]);
   const branch = (checkouts[repo] ?? []).find((c) => c.kind === "source")?.branch;
-  const listed = projectsOnce(projects, repo);
   const using = env?.chosen ? env.pythons.find((p) => p.id === env.chosen) : undefined;
   return (
     <div className="where-bar" role="group" aria-label="Where it runs">
       {here && (
-        <Pick
-          icon={<Folder />}
+        <ProjectPick
+          repo={repo}
+          to={to}
+          {...choose}
           label={
             <>
-              {here.name.split("/").pop()}
+              {(comingProject(to) ?? here.name).split("/").pop()}
               {branch && !to && <span className="wb-branch"> / {branch}</span>}
             </>
           }
@@ -137,17 +140,7 @@ export function WhereBar({
               ? "The project it is about"
               : `A change gets a new worktree that starts from ${branch || "here"}, with your uncommitted edits. Your own files stay as they are.`
           }
-        >
-          {listed.map(({ repo: r, on }) => (
-            <Choice
-              key={r.path}
-              on={r.path === repo}
-              label={r.name}
-              detail={on.length > 1 || on[0] !== THIS_MAC ? on.join(", ") : undefined}
-              onPick={() => r.path !== repo && onRepo(r.path)}
-            />
-          ))}
-        </Pick>
+        />
       )}
       {here && <MachinePick repo={repo} to={to} onMachine={onMachine} box={box} disabled={sent} />}
       {using && !to && (

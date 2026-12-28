@@ -42,11 +42,10 @@ export interface Machine {
 }
 
 /** The machines a project can run on: where it is, then this Mac and the
- *  hosts in use that do not have it. */
+ *  hosts in use that do not have it. One that is not in the app is nowhere. */
 export function machinesFor(repos: RepoView[], hosts: HostView[], path: string): Machine[] {
   const here = repos.find((r) => r.path === path);
-  if (!here) return [];
-  const all: Machine[] = [here, ...repos.filter((r) => r !== here && here.id && r.id === here.id)].map((r) => ({
+  const all: Machine[] = (here ? [here, ...repos.filter((r) => r !== here && here.id && r.id === here.id)] : []).map((r) => ({
     alias: r.alias ?? "",
     name: r.host,
     key: r.path,
@@ -67,13 +66,30 @@ export function machinesFor(repos: RepoView[], hosts: HostView[], path: string):
 
 /** Each project once, whatever machines it is open on: as the one in use, else
  *  where the person last worked on it, else its first. */
-export function projectsOnce(projects: RepoView[], using: string): { repo: RepoView; on: string[] }[] {
+export function projectsOnce(projects: RepoView[], using: string): Once[] {
   const groups = new Map<string, RepoView[]>();
   for (const r of projects) groups.set(r.id ?? r.path, [...(groups.get(r.id ?? r.path) ?? []), r]);
   return [...groups.entries()].map(([id, all]) => {
     const last = lastUsed()[id];
-    return { repo: all.find((r) => r.path === using) ?? all.find((r) => r.path === last) ?? all[0], on: [...new Set(all.map((r) => r.host))] };
+    return { repo: all.find((r) => r.path === using) ?? all.find((r) => r.path === last) ?? all[0], on: [...new Set([...all.map((r) => r.host), ...all.flatMap((r) => r.clones).map((c) => hostOf(c) ?? THIS_MAC)])], all };
   });
+}
+
+export interface Once {
+  repo: RepoView;
+  /** The machines that have it, by name. */
+  on: string[];
+  /** As what it is open, on one or several of them. */
+  all: RepoView[];
+}
+
+/** The latest a person worked on, first; one with no thread stays in its place
+ *  after those that have some. */
+export function byRecency(projects: Once[], data: Data): Once[] {
+  const at = (r: RepoView) =>
+    (data[r.path]?.notes?.tasks.map((t) => t.started || t.created) ?? data[r.path]?.recent?.map((t) => t.at) ?? []).reduce((a, b) => (b > a ? b : a), "");
+  const last = new Map(projects.map((p) => [p, p.all.map(at).reduce((a, b) => (b > a ? b : a), "")]));
+  return [...projects].sort((a, b) => last.get(b)!.localeCompare(last.get(a)!));
 }
 
 const LAST = "codenib.machine-of";

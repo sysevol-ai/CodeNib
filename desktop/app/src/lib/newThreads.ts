@@ -35,7 +35,16 @@ export interface Chosen {
 export interface Place {
   alias: string;
   folder: string;
+  /** It is about another project than the one it stands under, which is not in
+   *  the app yet: one on GitHub, as owner/repo… */
+  slug?: string;
+  /** …or a new, empty one, named as its folder is. */
+  fresh?: boolean;
 }
+
+/** The project a thread is about that is not in the app yet, by its name. */
+export const comingProject = (to: Place | undefined): string | null =>
+  to?.slug ?? (to?.fresh ? to.folder.trim().replace(/\/+$/, "").split("/").pop() || "New project" : null);
 
 /** `list` is newest first; `on` is the one its project's start page shows. */
 interface Threads {
@@ -43,13 +52,19 @@ interface Threads {
   on: string;
 }
 
+/** The one that a project's start page is about instead of the project. */
+export const comingAt = ({ list, on }: Threads) => comingProject(list.find((t) => t.id === on)?.to);
+
+/** The latest that is about the project it stands under. */
+const firstOwn = (list: NewThread[]) => list.find((t) => !comingProject(t.to))?.id ?? "";
+
 const KEY = "codenib.new-threads";
 const NONE: Threads = { list: [], on: "" };
 
 function read(): Record<string, Threads> {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, NewThread[]>;
-    return Object.fromEntries(Object.entries(kept).map(([repo, list]) => [repo, { list, on: list[0]?.id ?? "" }]));
+    return Object.fromEntries(Object.entries(kept).map(([repo, list]) => [repo, { list, on: firstOwn(list) }]));
   } catch {
     return {};
   }
@@ -80,16 +95,24 @@ export const useAllNewThreads = () => useSyncExternalStore(listen, () => all);
 /** A blank thread to write in: the one there is, or one more. */
 export function newThread(repo: string) {
   const { list } = of(repo);
-  const blank = list.find((t) => !filled(t)) ?? { id: crypto.randomUUID(), text: "" };
-  put(repo, { list: [blank, ...list.filter((t) => t !== blank)], on: blank.id });
+  const blank = list.find((t) => !filled(t) && !comingProject(t.to)) ?? { id: crypto.randomUUID(), text: "" };
+  put(repo, { list: [blank, ...list.filter(filled)], on: blank.id });
 }
 
 /** The start page is shown: it needs a thread to be about. */
 export function someThread(repo: string) {
   const { list, on } = of(repo);
   if (list.some((t) => t.id === on)) return;
-  if (list.length) put(repo, { list, on: list[0].id });
+  const own = firstOwn(list);
+  if (own) put(repo, { list, on: own });
   else newThread(repo);
+}
+
+/** The person goes to the project itself: not to a thread that stands under it
+ *  and is about one still to come. */
+export function ownThread(repo: string) {
+  const { list, on } = of(repo);
+  if (comingAt({ list, on })) put(repo, { list: list.filter(filled), on: "" });
 }
 
 export const showThread = (repo: string, id: string) => put(repo, { ...of(repo), on: id });
@@ -132,18 +155,19 @@ export const onScreen = new Set<string>();
 export function dropThread(repo: string, id: string) {
   const { list, on } = of(repo);
   const left = list.filter((t) => t.id !== id);
-  put(repo, { list: left, on: on === id ? (left[0]?.id ?? "") : on });
+  put(repo, { list: left, on: on === id ? firstOwn(left) : on });
 }
 
 /** Its words turn out to be about another project, or are to run on another
- *  machine: they go to that project. */
-export function moveThread(from: string, to: string, id: string) {
+ *  machine: they go to that project, and from there on to *next*. */
+export function moveThread(from: string, to: string, id: string, next?: Place) {
   const { list } = of(from);
   const moved = list.find((t) => t.id === id);
-  if (!moved || from === to) return;
+  if (!moved) return;
+  if (from === to) return aimThread(from, id, next);
   dropThread(from, id);
   const keepers = splitPictures(moved.text).paths.map((p) => [p, moved.kept?.[p] ?? from]);
-  const there = { ...moved, to: undefined, kept: Object.fromEntries(keepers.filter(([, keeper]) => keeper !== to)) };
+  const there = { ...moved, to: next, kept: Object.fromEntries(keepers.filter(([, keeper]) => keeper !== to)) };
   put(to, { list: [there, ...of(to).list.filter(filled)], on: id });
 }
 

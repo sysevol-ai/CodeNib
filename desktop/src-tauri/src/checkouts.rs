@@ -955,7 +955,8 @@ fn same_project(app: &AppHandle, id: &str) -> Vec<RepoConfig> {
 /// Put a project on a machine that does not have it, and open it there. The
 /// machine clones it into `folder` with its own access or, with `copy`, gets
 /// the copy that is on this Mac. A folder that holds the project already is
-/// used as it is. No `alias` means this Mac.
+/// used as it is. No `alias` means this Mac. `fresh` asks for a new, empty
+/// project in place of one that is somewhere.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn place_project(
@@ -966,6 +967,7 @@ pub async fn place_project(
     repo: Option<String>,
     slug: Option<String>,
     copy: bool,
+    fresh: bool,
 ) -> Result<PlacedView, String> {
     let host = match alias {
         Some(alias) if !workbench::valid_alias(&alias) => {
@@ -994,6 +996,8 @@ pub async fn place_project(
             (id, Some(at))
         }
         (None, Some(slug)) => (format!("github.com/{}", slug.to_ascii_lowercase()), None),
+        // It is no other project: a folder that holds one is not taken for it.
+        (None, None) if fresh => (String::new(), None),
         (None, None) => return Err("There is no project to put there".to_owned()),
     };
     if id.starts_with("path:") {
@@ -1027,15 +1031,18 @@ pub async fn place_project(
             placing::Spot::Taken(path) => return Ok(placing::Placed::There(path)),
             placing::Spot::Free(folder) => folder,
         };
+        let mut progress = |progress| {
+            let run = run.clone();
+            let _ = events.emit("codenib://placing", PlaceProgress { run, progress });
+        };
+        if project.is_empty() {
+            return placing::begin(&exec, &wanted, &folder, &stop, &mut progress);
+        }
         let origin = from.and_then(|at| {
             let ask = ["config", "--get", "remote.origin.url"];
             exec.git(&at.host, &at.path, &ask).ok()
         });
         let urls = placing::sources(&project, origin.as_deref());
-        let mut progress = |progress| {
-            let run = run.clone();
-            let _ = events.emit("codenib://placing", PlaceProgress { run, progress });
-        };
         if copy || urls.is_empty() {
             let here = here.ok_or("This Mac has no copy of it to send")?;
             return placing::copy(&exec, &here, &wanted, &folder, &stop, &mut progress);

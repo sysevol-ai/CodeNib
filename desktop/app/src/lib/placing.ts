@@ -3,16 +3,18 @@
 // that asked for it.
 
 import { useSyncExternalStore } from "react";
-import { backend, listen, message, type PlaceProgress } from "./backend";
+import { backend, listen, message, type PlaceProgress, type RepoView } from "./backend";
 import type { Place } from "./newThreads";
 import { useStore } from "./store";
 
-export type Placing =
+/** `alias` is the machine it goes to; none is this Mac. */
+export type Placing = { alias: string } & (
   /** `copying`: this Mac sends its copy; else the machine clones it. */
   | { state: "going"; step: "install" | PlaceProgress["step"]; percent: number | null; copying: boolean }
   /** The machine cannot read it, or cannot reach where it comes from. */
   | { state: "refused"; why: "access" | "network"; copy: boolean }
-  | { state: "failed"; error: string; copying: boolean };
+  | { state: "failed"; error: string; copying: boolean }
+);
 
 let all: Record<string, Placing | undefined> = {};
 const heard = new Set<() => void>();
@@ -53,15 +55,17 @@ export function stopPlacing(run: string) {
 }
 
 /** Puts a project on a machine: CodeNib first, where it is missing, then the
- *  project. Gives its path in the app, or nothing when it did not get there. */
+ *  project, by its path in the app or its name on GitHub, or a new, empty one.
+ *  Gives it as it is there, or nothing when it did not get there. */
 export function usePlaceProject() {
   const { hosts, probeHost, updateHost, refreshRepos, refreshHosts } = useStore();
-  return async (run: string, what: { repo?: string; slug?: string }, to: Place, copying = false): Promise<string | null> => {
+  return async (run: string, what: { repo?: string; slug?: string; fresh?: boolean }, to: Place, copying = false): Promise<RepoView | null> => {
     if (isGoing(run)) return null;
     follow();
     const mine = nextTry(run);
     const stopped = () => tries.get(run) !== mine;
-    const going = (step: "install" | "connect") => put(run, { state: "going", step, percent: null, copying });
+    const { alias } = to;
+    const going = (step: "install" | "connect") => put(run, { state: "going", alias, step, percent: null, copying });
     going("connect");
     try {
       if (to.alias) {
@@ -86,17 +90,18 @@ export function usePlaceProject() {
         repo: what.repo ?? null,
         slug: what.slug ?? null,
         copy: copying,
+        fresh: !!what.fresh,
       });
       if (placed.project) {
         await refreshRepos();
         void refreshHosts();
       }
       if (stopped()) return null;
-      put(run, placed.refused ? { state: "refused", why: placed.refused, copy: placed.copy } : undefined);
-      return placed.project?.path ?? null;
+      put(run, placed.refused ? { state: "refused", alias, why: placed.refused, copy: placed.copy } : undefined);
+      return placed.project;
     } catch (error) {
       // One the person stopped has nothing more to say.
-      if (!stopped()) put(run, { state: "failed", error: message(error), copying });
+      if (!stopped()) put(run, { state: "failed", alias, error: message(error), copying });
       return null;
     }
   };

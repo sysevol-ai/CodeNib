@@ -26,7 +26,7 @@ import { isDocPage, recentThreads, type DocUpdates, type NotesState, type Recent
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
-import { newThread } from "./newThreads";
+import { moveThread, newThread } from "./newThreads";
 
 /** `checkout`: another checkout of the repository (a key) or a branch
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
@@ -216,7 +216,8 @@ interface Store {
   openFromGitHub: (input?: string) => void;
   /** Add a repository: the one dialog, on the tab used last. */
   openAdd: () => void;
-  addRepository: (path: string) => Promise<void>;
+  /** Open a project, with the unsent *thread* that is about it. */
+  addRepository: (path: string, thread?: { repo: string; id: string }) => Promise<void>;
   /** Have git keep a project's folder, so that agents can work in it. */
   startGit: (path: string) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
@@ -953,7 +954,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refreshAccounts]);
 
   const addRepository = useCallback(
-    async (path: string) => {
+    async (path: string, thread?: { repo: string; id: string }) => {
       // Saved under a path of its own: `~/x` is typed, /Users/me/x is saved.
       const { joined, part, ...added } = await backend.add(path);
       if (part) {
@@ -961,6 +962,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         toast(`${part.split("/").pop()} is a folder of ${whole}, so ${whole} is open.`, {
           description: "Agents work on the whole project.",
         });
+      }
+      if (joined && thread) {
+        // Another checkout of it, for a thread to run in: a clone does as a
+        // project of its own. A worktree does not, and its project stands in.
+        const there = await backend.openClone(added.path, joined).catch(() => added);
+        await refreshRepos();
+        void refreshCheckouts(added.path);
+        moveThread(thread.repo, there.path, thread.id);
+        go({ kind: "start", repo: there.path });
+        return;
       }
       if (joined) {
         // Another checkout of a repository already here: one Wiki, so it
@@ -983,9 +994,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return next;
         });
       }
+      if (thread) moveThread(thread.repo, added.path, thread.id);
       go({ kind: "start", repo: added.path });
     },
-    [go, refreshCheckouts],
+    [go, refreshCheckouts, refreshRepos],
   );
 
   const startGit = useCallback(

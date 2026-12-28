@@ -14,18 +14,26 @@ import { Input } from "@/components/ui/input";
 import { backend, message, type HostView, type RepoView, type WriterId } from "@/lib/backend";
 import { agentsAt, machinesFor, THIS_MAC, type Machine } from "@/lib/machines";
 import { agentName } from "@/lib/model";
-import type { Place } from "@/lib/newThreads";
+import { comingProject, type Place } from "@/lib/newThreads";
 import type { Placing } from "@/lib/placing";
 import { useStore } from "@/lib/store";
 import { Choice, Pick } from "./WhereBar";
 
 /** A folder as the person would type it. */
 const short = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
-const lastName = (repo: RepoView) => repo.name.split("/").pop() ?? repo.name;
+const lastName = (repo: { name: string }) => repo.name.split("/").pop() ?? repo.name;
 
 /** Where a project goes on a machine that does not have it, unless the person
  *  says otherwise: where this Mac puts the ones it clones. */
-export const usualFolder = (repo: RepoView) => `~/CodeNib/${repo.remote ?? lastName(repo)}`;
+export const usualFolder = (repo: Pick<RepoView, "name" | "remote">) => `~/CodeNib/${repo.remote ?? lastName(repo)}`;
+
+/** What a thread is about: the project it stands under, or the one that *to*
+ *  names, which is in no folder that the app knows. */
+export function aboutProject(here: RepoView, to: Place | undefined): RepoView {
+  const name = comingProject(to);
+  if (!to || name === null) return here;
+  return { ...here, path: "", name, remote: to.slug ?? null, id: to.slug ? `github.com/${to.slug.toLowerCase()}` : null, clones: [], no_git: false, part_of: null };
+}
 
 /** Where the project comes from, as people call it; "" when only a copy of
  *  this one can be made, null when there is nothing to copy yet. */
@@ -50,17 +58,18 @@ export function stuck(repo: RepoView, repos: RepoView[], alias: string): string 
 
 /** The machines a thread can run on, in the bar beside its project. */
 export function MachinePick({ repo, to, onMachine, box, disabled }: { repo: string; to?: Place; onMachine: (machine: Machine) => void; box?: RefObject<HTMLElement | null>; disabled?: boolean }) {
-  const { repos, hosts, refreshHosts, probeHost } = useStore();
+  const { repos, hosts, refreshHosts, probeHost, refreshRepos } = useStore();
   const here = repos.find((r) => r.path === repo);
   if (!here) return null;
-  const machines = machinesFor(repos, hosts, repo);
+  const about = aboutProject(here, to);
+  const machines = machinesFor(repos, hosts, about.path);
   if (to && !machines.some((m) => m.alias === to.alias)) machines.push({ alias: to.alias, name: to.alias });
   const others = hosts.filter((h) => !h.added && h.alias !== to?.alias && !machines.some((m) => m.alias === h.alias));
   const at = to ? to.alias : (here.alias ?? "");
   const detail = (m: Machine) => {
     const host = hosts.find((h) => h.alias === m.alias);
     if (host?.probed && !host.reachable) return "offline";
-    return m.folder ? short(m.folder) : "not there yet";
+    return m.folder ? short(m.folder) : to?.fresh ? undefined : "not there yet";
   };
   return (
     <Pick
@@ -71,10 +80,12 @@ export function MachinePick({ repo, to, onMachine, box, disabled }: { repo: stri
       disabled={disabled}
       onOpen={() => {
         void refreshHosts();
+        // It had nothing to put elsewhere when it was opened; it may by now.
+        if (about.id?.startsWith("path:")) void backend.identify(repo).then(refreshRepos, () => undefined);
         for (const m of machines) if (m.alias && !hosts.find((h) => h.alias === m.alias)?.probed) void probeHost(m.alias);
       }}
     >
-      <DropdownMenuLabel>Run {lastName(here)} on</DropdownMenuLabel>
+      <DropdownMenuLabel>Run {lastName(about)} on</DropdownMenuLabel>
       {machines.map((m) => (
         <Choice key={m.key ?? m.alias} on={to ? m.alias === to.alias && !m.key : m.key === repo} label={m.name} detail={detail(m)} onPick={() => onMachine(m)} />
       ))}
@@ -108,7 +119,7 @@ function Note({ children, actions, status }: { children: ReactNode; actions?: Re
 }
 
 /** What putting the project on the chosen machine takes, how far it is, and
- *  why it did not get there. */
+ *  why it did not get there. *onMacFirst* gets it on this Mac, to copy it. */
 export function MachineNote({
   project,
   to,
@@ -116,6 +127,7 @@ export function MachineNote({
   held,
   onFolder,
   onPlace,
+  onMacFirst,
   onStop,
 }: {
   project: RepoView;
@@ -124,11 +136,13 @@ export function MachineNote({
   held: boolean;
   onFolder: (folder: string) => void;
   onPlace: (copying?: boolean) => void;
+  onMacFirst?: () => void;
   onStop: () => void;
 }) {
-  const { repos, hosts, probeHost } = useStore();
+  const { repos, hosts, probeHost, github } = useStore();
   const name = lastName(project);
-  const place = to.alias || THIS_MAC;
+  // What is on its way may first go to this Mac.
+  const place = (placing ?? to).alias || THIS_MAC;
   const from = comesFrom(project);
   const host = hosts.find((h) => h.alias === to.alias);
   const waits = held && " What you wrote sends as soon as it is there.";
@@ -140,7 +154,7 @@ export function MachineNote({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [to.alias, probeHost]);
 
-  const never = stuck(project, repos, to.alias);
+  const never = to.fresh ? null : stuck(project, repos, to.alias);
   if (never)
     return (
       <Note>
@@ -160,7 +174,7 @@ export function MachineNote({
         <p className="nt-going">
           <LoaderCircle className="status-spin" />
           <span>
-            {howFar(placing, name, place)}
+            {howFar(placing, name, to.fresh)}
             {waits}
           </span>
         </p>
@@ -190,20 +204,38 @@ export function MachineNote({
           <p>{to.alias && from === "GitHub" ? "Your GitHub sign-in stays on this Mac." : "Edits you did not commit stay here."}</p>
         </Note>
       );
+    // One of the person's own that is only on GitHub: their sign-in here can
+    // read it, and the copy it gets goes on from here.
+    const macFirst = onMacFirst && placing.alias && github?.signed_in;
     return (
-      <Note actions={again()}>
+      <Note
+        actions={
+          <>
+            {macFirst && (
+              <Button size="sm" onClick={onMacFirst}>
+                Send it from this Mac
+              </Button>
+            )}
+            {again()}
+          </>
+        }
+      >
         <p>
           {cannot}{" "}
-          {placing.why === "network"
-            ? "Check its connection."
-            : to.alias
-              ? "Give that machine access of its own, for example with gh auth login there."
-              : "Sign in under Accounts."}
+          {macFirst
+            ? "This Mac can clone it with your sign-in and send that copy there over SSH."
+            : placing.why === "network"
+              ? "Check its connection."
+              : placing.alias
+                ? "Give that machine access of its own, for example with gh auth login there."
+                : "Sign in under Accounts."}
         </p>
+        {macFirst && <p>Your GitHub sign-in stays on this Mac.</p>}
       </Note>
     );
   }
 
+  const copies = !from && !to.fresh;
   const folder = (go: ReactNode) => (
     <div className="nt-where">
       <label htmlFor="nt-folder-there">Folder</label>
@@ -217,7 +249,7 @@ export function MachineNote({
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
           e.preventDefault();
-          onPlace(!from);
+          onPlace(copies);
         }}
       />
       {go}
@@ -251,23 +283,35 @@ export function MachineNote({
         <p>{host.reachable ? `Git is not installed on ${place}. Install it there first.` : (host.error ?? `${place} did not answer.`)}</p>
       </Note>
     );
-  const puts = from ? `clones it there from ${from}` : "copies it there from this Mac";
+  const puts = to.fresh ? "creates it there" : from ? `clones it there from ${from}` : "copies it there from this Mac";
   const missing = host && (!host.version || host.outdated);
+  const first = missing ? `${host.version ? "updates" : "installs"} CodeNib there, which takes a few minutes, and ${puts}` : `${puts} first`;
+  if (to.fresh)
+    return (
+      <Note>
+        <p>
+          {name} is a new, empty project on {place}. Sending {first}.
+        </p>
+        {folder(again(false, missing ? "Prepare it now" : "Create now"))}
+      </Note>
+    );
   return (
     <Note>
       <p>
-        {name} is not on {place} yet. Sending {missing ? `${host.version ? "updates" : "installs"} CodeNib there, which takes a few minutes, and ${puts}` : `${puts} first`}
+        {name} is not on {place} yet. Sending {first}
         {from ? `, with ${to.alias ? "that machine's own access" : "your sign-in here"}` : ""}.
       </p>
-      {folder(again(!from, missing ? "Prepare it now" : from ? "Clone now" : "Copy now"))}
+      {folder(again(copies, missing ? "Prepare it now" : from ? "Clone now" : "Copy now"))}
       <p>Already there? Type its folder, and that copy is used as it is.</p>
     </Note>
   );
 }
 
 /** How far a project is on its way to a machine. */
-export function howFar(placing: Extract<Placing, { state: "going" }>, name: string, place: string): string {
+export function howFar(placing: Extract<Placing, { state: "going" }>, name: string, fresh?: boolean): string {
+  const place = placing.alias || THIS_MAC;
   if (placing.step === "install") return `Installing CodeNib on ${place}. This takes a few minutes.`;
+  if (fresh) return `Creating ${name} on ${place}…`;
   const doing = `${placing.copying ? "Copying" : "Cloning"} ${name} to ${place}`;
   if (placing.step === "unpack") return `${doing}: unpacking.`;
   return placing.percent === null ? `${doing}…` : `${doing}: ${placing.percent}%.`;

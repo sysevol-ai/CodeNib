@@ -13,6 +13,9 @@
 //! word from this Mac before it moves it, so one that was stopped in its last
 //! moment does not turn up either.
 //!
+//! A project that is not anywhere yet starts here too: an empty folder that git
+//! keeps, made in the same way.
+//!
 //! Plain `git` and `ssh`, like `workbench`, so it is tested on its own.
 
 use std::collections::VecDeque;
@@ -590,6 +593,48 @@ pub fn clone(
         }
     }
     Ok(refused)
+}
+
+// ---- A new project --------------------------------------------------------------
+
+/// Its first branch is named as the person's git names one, else `main`, as
+/// where projects are published does. Nothing is committed.
+fn begin_script(folder: &str) -> String {
+    format!(
+        r#"{start}branch=$(git config --get init.defaultBranch || echo main)
+git -c init.defaultBranch="$branch" init -q "$made" >&2 || exit 1
+mkdir -p "$made/.git/info" && printf %s {left_out} >>"$made/.git/info/exclude" || exit 71
+exec 3<&0 </dev/null
+{end}"#,
+        start = made_beside(folder),
+        left_out = quote(&workbench::left_out()),
+        end = moved_there(),
+    )
+}
+
+/// Start an empty project in `folder`.
+pub fn begin(
+    exec: &Exec,
+    host: &Host,
+    folder: &str,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Placed, String> {
+    progress(Progress {
+        step: Step::Connect,
+        percent: None,
+    });
+    let mut talk = Talk::start(exec.command(host, None, "sh", &["-c", &begin_script(folder)]))?;
+    let input = talk.input.take().ok_or("could not write to ssh")?;
+    let heard = talk.until_there(input, stop, None, progress);
+    let code = talk.end();
+    match heard {
+        Heard::Said(said) => Ok(Placed::There(
+            said.strip_prefix("there ").unwrap_or(folder).to_owned(),
+        )),
+        Heard::Stopped => Ok(Placed::Stopped),
+        _ => Err(failed(host, folder, code, &talk.told())),
+    }
 }
 
 // ---- This Mac sends its copy ---------------------------------------------------
@@ -1182,6 +1227,82 @@ echo three >> "a file.txt"; git commit -qam three; echo four >> "a file.txt""#,
         assert!(!to.exists());
         assert!(!dir.join("made").exists() || leftovers(&dir.join("made")).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An empty project that git keeps, in a folder nothing was in.
+    fn check_new(exec: &Exec, host: &Host, dir: &Path) {
+        let folder = dir.join("new projects/it's notes");
+        let typed = folder.display().to_string();
+        let Spot::Free(free) = look(exec, host, &typed, "").unwrap() else {
+            panic!("nothing is there yet");
+        };
+        let made = begin(exec, host, &free, &running(), &mut |_| ()).unwrap();
+        assert_eq!(made, Placed::There(typed.clone()));
+        assert_eq!(leftovers(folder.parent().unwrap()), Vec::<String>::new());
+        assert_eq!(sh(&folder, "ls -A"), ".git");
+        assert_eq!(sh(&folder, "git status --porcelain"), "");
+        assert!(sh(&folder, "git rev-parse -q --verify HEAD || echo none") == "none");
+        // Keys are left out from the start.
+        sh(&folder, "echo KEY=1 > .env; echo hi > a.txt");
+        assert_eq!(sh(&folder, "git status --porcelain"), "?? a.txt");
+        // A second one is not made where the first is.
+        let error = look(exec, host, &typed, "").unwrap_err();
+        assert!(error.contains("holds another project"), "{error}");
+        std::fs::write(dir.join("a file"), "x").unwrap();
+        let inside_a_file = dir.join("a file/new").display().to_string();
+        let error = begin(exec, host, &inside_a_file, &running(), &mut |_| ()).unwrap_err();
+        assert!(error.contains("cannot be made on"), "{error}");
+    }
+
+    #[test]
+    fn a_new_project_starts_empty() {
+        let dir = temp("new");
+        let exec = exec(&dir);
+        check_new(&exec, &Host::Local, &dir.join("mac"));
+        check_new(&exec, &Host::Ssh("box".to_owned()), &dir.join("box"));
+        // Stopped before it is there, it is not there.
+        let folder = dir.join("stopped").display().to_string();
+        let made = begin(
+            &exec,
+            &Host::Local,
+            &folder,
+            &AtomicBool::new(true),
+            &mut |_| (),
+        );
+        assert_eq!(made.unwrap(), Placed::Stopped);
+        assert!(!Path::new(&folder).exists());
+        assert_eq!(leftovers(&dir), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_projects_branch_is_named_as_the_person_names_one() {
+        let dir = temp("branch");
+        let exec = exec(&dir);
+        let branch = |name: &str, config: &str| {
+            let home = dir.join(name);
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(home.join(".gitconfig"), config).unwrap();
+            let folder = home.join("p");
+            let mut command = exec.command(
+                &Host::Local,
+                None,
+                "sh",
+                &["-c", &begin_script(&folder.display().to_string())],
+            );
+            command
+                .env("HOME", &home)
+                .env_remove("XDG_CONFIG_HOME")
+                .env("GIT_CONFIG_NOSYSTEM", "1");
+            let mut talk = Talk::start(command).unwrap();
+            let input = talk.input.take().unwrap();
+            talk.until_there(input, &running(), None, &mut |_| ());
+            talk.end();
+            sh(&folder, "git symbolic-ref --short HEAD")
+        };
+        assert_eq!(branch("plain", ""), "main");
+        assert_eq!(branch("own", "[init]\n\tdefaultBranch = trunk\n"), "trunk");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

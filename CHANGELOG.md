@@ -26,6 +26,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   clones with its own access, or gets this Mac's copy over SSH when it has none;
   your GitHub sign-in stays on the Mac. *Open a project* can clone a GitHub
   project to a host too.
+- The project of a new thread in the Mac app is chosen in the bar under it, from
+  wherever it is: the ones in CodeNib, your GitHub repositories, a pasted
+  address, a folder here or on a host. *Start from scratch* makes a new, empty
+  one. A GitHub project, or a new one, is put on the chosen machine when you
+  send, and what you wrote goes along.
 - A resting thread can go on with the other agent, chosen in the bar below it.
   It works in the same files and is told what it has not heard; each agent
   keeps its own session for when it comes back.
