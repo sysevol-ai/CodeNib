@@ -208,8 +208,13 @@ to that point, code included. With Claude Code the fork also remembers the
 conversation up to there. Finish it like any change, or merge it back into the
 task it came from.
 
-In the review (⇧⌘R), click a line's number to comment on it. Comments stay on
-their lines while you read on, and go to the agent together.
+In the review (⇧⌘R), click a line's number to comment on it, also on a line the
+change removed. Comments stay on their lines while you read on, and go to the
+agent together. Each answer comes back under the line you asked about. If the
+agent stops before it answers one, that comment waits to be sent again.
+
+Comments and answers are saved in the repository, in `.codenib/notes/`. Commit
+that folder to have them on another machine or show them to someone else.
 
 | Keys | |
 | --- | --- |

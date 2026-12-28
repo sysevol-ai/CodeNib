@@ -738,10 +738,19 @@ print(json.dumps([
      "expect": "Math.abs(document.querySelector('.review-title').getBoundingClientRect().left - window.__col) < 2"},
     {"name": "14t8e-comment", "click": ".diff-row.is-add .diff-n-pick", "wait": ".rv-note textarea", "settle": 100},
     {"name": "14t8f-type", "click": ".rv-note textarea", "type": "Is this ten percent?", "settle": 100},
-    {"name": "14t8g-sent", "press": "Meta+Enter", "wait": ".rv-note.is-sent", "timeout": 20000, "settle": 300,
+    # Kept, it is among the repository's notes: opened anew, the window has it.
+    {"name": "14t8f1-kept", "press": "Enter", "wait": ".rv-send", "settle": 1500,
+     "expect": "!Object.keys(localStorage).some((k) => k.startsWith('codenib.lines:'))"},
+    {"name": "14t8f2-second", "click": ".diff-row.is-add .diff-n-pick >> nth=1", "wait": ".rv-note textarea", "settle": 100},
+    {"name": "14t8f3-type", "click": ".rv-note textarea", "type": "And this?", "settle": 100},
+    {"name": "14t8g-sent", "press": "Meta+Enter", "wait": ".rv-note.is-sent >> nth=1", "timeout": 20000, "settle": 300,
      "expect": "!document.querySelector('.rv-send')"},
+    # Each answer comes back under the line it is about, without its mark.
+    {"name": "14t8g1-answered", "wait": ".rv-answer >> nth=1", "timeout": 60000, "settle": 300,
+     "expect": "((notes) => notes.length === 2 && notes.every((n) => n.querySelector('.rv-answer').textContent.trim() === 'This is about shop/pricing.py:'"
+               " + n.closest('.rv-notes').previousElementSibling.querySelector('.diff-n-pick').textContent.trim() + '.'))([...document.querySelectorAll('.rv-note')])"},
     {"name": "14t8h-task", "press": "Meta+Shift+r", "wait": '.tp-say[data-kind="you"]:has-text("Is this ten percent?")', "timeout": 60000, "settle": 300,
-     "expect": "/shop.pricing.py:\\d+/.test([...document.querySelectorAll('.tp-say[data-kind=you]')].pop().textContent)"},
+     "expect": "/shop.pricing.py:\\d+/.test([...document.querySelectorAll('.tp-say[data-kind=you]')].pop().textContent) && !/\\[c:/.test(document.querySelector('.tv-events').textContent)"},
     {"name": "14t8i-rests", "wait": ".tv-box .ag-send[aria-label=Send]", "timeout": 60000, "settle": 300},
     # Words sent with a picture that turns out not to be one stay in the box.
     {"name": "14t8i0-words", "click": ".tv-box textarea", "type": "Does the till agree?", "settle": 100},
