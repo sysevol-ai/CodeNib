@@ -510,7 +510,11 @@ def _retry_text(record: Dict[str, Any]) -> str:
         why = "Connection lost"
     attempt, most = record.get("attempt"), record.get("max_retries")
     count = f" ({attempt} of {most})" if attempt and most else ""
-    return f"{why}; trying again{count}"
+    # A long wait is named: the window leaves a first try out once it is over,
+    # unless it says so.
+    delay = record.get("retry_delay_ms")
+    long = isinstance(delay, (int, float)) and delay > _PASSING
+    return f"{why}; trying again{f' in {delay / 1000:.0f}s' if long else ''}{count}"
 
 
 _EXIT = re.compile(r"\A(?:Error: )?Exit code (\d+)\n?")
@@ -621,6 +625,8 @@ class ClaudeStream:
         #: The words of the block being written, as they come.
         self._words: List[str] = []
         self._clocks = time.time(), time.monotonic()
+        #: Seconds slept since the model was last heard, not told yet.
+        self._asleep = 0.0
 
     def _slept(self) -> float:
         """Seconds this computer slept since the last record: only the clock on
@@ -688,6 +694,12 @@ class ClaudeStream:
         if not isinstance(record, dict):
             return []
         slept = self._slept()
+        # A subagent or a notice may be heard first after a sleep. Only the
+        # model's own words end it; those that came with it may be older.
+        heard = record.get("type") in ("assistant", "stream_event")
+        if heard and not record.get("parent_tool_use_id") and not is_api_error(record):
+            self._asleep = 0.0
+        self._asleep += slept
         session = record.get("session_id")
         if isinstance(session, str) and session:
             self.session = session
@@ -708,7 +720,8 @@ class ClaudeStream:
         if record.get("type") == "stream_event":
             return self._partial(record.get("event"))
         if record.get("type") == "system" and record.get("subtype") == "api_retry":
-            if slept > _ASLEEP:
+            if self._asleep > _ASLEEP:
+                self._asleep = 0.0
                 return [{"kind": "wait", "text": ASLEEP}]
             if passes(record):
                 return []

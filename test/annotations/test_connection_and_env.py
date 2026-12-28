@@ -93,6 +93,10 @@ def test_a_drop_that_the_first_new_try_mends_is_not_told():
     ):
         assert [e["kind"] for e in ClaudeStream()(longer)] == ["wait"]
         assert ClaudeDoing()(longer)[0]["what"] == "retrying"
+    # The window leaves out "(1 of 10)" once it is over, but not a long wait.
+    assert ClaudeStream()({**first, "retry_delay_ms": 60_000}) == [
+        {"kind": "wait", "text": "Connection lost; trying again in 60s (1 of 10)"}
+    ]
 
 
 def test_a_computer_that_slept_did_not_lose_its_network(monkeypatch):
@@ -109,6 +113,31 @@ def test_a_computer_that_slept_did_not_lose_its_network(monkeypatch):
     # A long wait while awake is none.
     clocks.update(time=2_510.0, monotonic=660.0)
     assert stream(first) == []
+
+
+def test_a_sleep_is_told_whatever_is_heard_first_after_it(monkeypatch):
+    clocks = {"time": 1_000.0, "monotonic": 50.0}
+    for name in clocks:
+        monkeypatch.setattr(events.time, name, lambda name=name: clocks[name])
+    first = {**RETRY, "attempt": 1, "retry_delay_ms": 598.2}
+    notice = {"type": "system", "subtype": "task_progress", "tool_use_id": "t1"}
+    beside = {**_said("Still reading."), "parent_tool_use_id": "t1"}
+    words = {"type": "stream_event", "event": {"type": "message_start"}}
+
+    def after_a_sleep(*heard: dict) -> list:
+        stream = ClaudeStream()
+        clocks["time"] += 900
+        for record in heard:
+            stream(record)
+        return stream(first)
+
+    slept = [{"kind": "wait", "text": ASLEEP}]
+    assert after_a_sleep(notice) == after_a_sleep(beside, notice) == slept
+    # What the model said just before the sleep may be read just after it.
+    assert after_a_sleep(words) == slept
+    # Once the model has answered since, a drop has another cause.
+    assert after_a_sleep(notice, words) == []
+    assert after_a_sleep(notice, _said("I go on.")) == []
 
 
 @pytest.mark.parametrize("kept", [True, False])
