@@ -213,6 +213,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- In the desktop app, the answer to a comment on a line a change removed no
+  longer lands under the added line next to it. Each answer goes back to the
+  comment it is for, instead of being matched by file and line number. Comments
+  and answers are now saved in `.codenib/notes/`, where they were kept in one
+  window before, and a comment the agent did not get to can be sent again.
 - The Mac app no longer reports a lost connection for a drop that the agent's
   first new try mends, and takes the line back as soon as the agent goes on
   instead of at its next step. It says when the computer was asleep rather than

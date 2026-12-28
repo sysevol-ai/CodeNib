@@ -234,6 +234,93 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     assert again.status_code == 409
 
 
+ANSWERS_BY_MARK = textwrap.dedent(
+    """
+    import json, re, sys
+    asked = re.findall(r"^(\\[c:\\w+\\]) on (.+)$", sys.stdin.read(), flags=re.M)
+    said = "\\n\\n".join(f"{mark}\\nAbout {place}" for mark, place in asked)
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "s-1",
+        "result": said}))
+    """
+)
+
+
+def _changed(client: TestClient) -> str:
+    """A finished change's address."""
+
+    request = {"kind": "change", "text": "Make add add.", "on": {"page": "math"}}
+    made = client.post("/api/repos/calc/annotations", json=request).json()
+    body = {"annotations": [made["id"]]}
+    task = client.post("/api/repos/calc/tasks", json=body).json()["id"]
+    assert _wait(client, task)["status"] == "needs_review"
+    return task
+
+
+def _comment(client: TestClient, task: str, text: str, **on):
+    return client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "comment", "text": text, "task": task, "on": on},
+    )
+
+
+def test_comments_on_a_change_are_answered_one_by_one(
+    client: TestClient, repo: Path, tmp_path: Path
+) -> None:
+    task = _changed(client)
+    new = {"path": "calc.py", "side": "new", "start_line": 2}
+    added = _comment(client, task, "Why?", quote="    return a + b", **new).json()
+    removed = _comment(
+        client, task, "Keep it.", path="calc.py", side="old", quote="    return a - b"
+    ).json()
+    ids = [added["id"], removed["id"]]
+    assert {added["status"], removed["status"]} == {"draft"}
+    for id_ in ids:
+        assert (repo / ".codenib" / "notes" / f"{id_}.md").is_file()
+
+    (tmp_path / "agent.py").write_text(ANSWERS_BY_MARK)
+    url = f"/api/repos/calc/tasks/{task}/messages"
+    # What is no comment on this change starts nothing.
+    asked = client.get(f"/api/repos/calc/tasks/{task}").json()["inputs"]
+    wrong = client.post(url, json={"text": "Look.", "comments": asked})
+    assert wrong.status_code in (400, 409), wrong.text
+    sent = client.post(url, json={"text": "Why? Keep it.", "comments": ids})
+    assert sent.status_code == 200, sent.text
+    assert _wait(client, task)["status"] == "needs_review"
+    notes = client.get("/api/repos/calc/annotations").json()["annotations"]
+    said = {n["reply_to"]: n["text"] for n in notes if n["kind"] == "answer"}
+    assert "calc.py:2" in said[ids[0]] and "removed" not in said[ids[0]]
+    assert "removed" in said[ids[1]]
+    assert {n["status"] for n in notes if n["id"] in ids} == {"answered"}
+
+
+def test_a_comment_needs_a_change_and_stays_one(client: TestClient) -> None:
+    line = {"path": "calc.py", "side": "old", "quote": "    return a - b"}
+    assert _comment(client, "none", "Why?", **line).status_code == 400
+    task = _changed(client)
+    assert _comment(client, task, "Why?", quote="x").status_code == 400
+    made = _comment(client, task, "Why?", **line).json()
+    url = f"/api/repos/calc/annotations/{made['id']}"
+    assert client.patch(url, json={"kind": "change"}).status_code == 400
+    assert client.patch(url, json={"text": "Why so?"}).json()["text"] == "Why so?"
+    assert client.delete(url).json() == {"deleted": made["id"]}
+
+
+def test_a_restart_gives_unanswered_comments_back(
+    client: TestClient, repo: Path, monkeypatch
+) -> None:
+    from codenib.annotations import AnnotationStore, TaskStore
+
+    task = _changed(client)
+    line = {"path": "calc.py", "side": "old", "quote": "    return a - b"}
+    made = _comment(client, task, "Why?", **line).json()
+    # The agent had it when the service stopped, and cannot be resumed.
+    AnnotationStore(repo).update(made["id"], status="dispatched")
+    TaskStore(repo).update(task, status="running")
+    monkeypatch.setattr(routes, "_resumable", lambda *_: False)
+    notes = client.get("/api/repos/calc/annotations").json()["annotations"]
+    assert [n["status"] for n in notes if n["id"] == made["id"]] == ["failed"]
+
+
 def test_a_tasks_settings_and_what_it_asks(client: TestClient, repo: Path) -> None:
     change = client.post(
         "/api/repos/calc/annotations",
