@@ -138,6 +138,10 @@ look at something else meanwhile. You can change the folder first; if the
 project is already in the one you name, that copy is used as it is. If CodeNib
 is missing on that host, it is installed first.
 
+The thread runs with the agent, model and mode its bar had when you sent it.
+Files you added go along; if one cannot be sent over, the thread does not
+start, and sending again tries it again.
+
 The host clones the project itself, with its own access to GitHub or to
 wherever the project comes from. If it has none, you can send this Mac's copy
 over SSH instead: the committed files with their history, not your uncommitted
