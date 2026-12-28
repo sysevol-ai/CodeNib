@@ -236,6 +236,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   two minutes to start. A thread you send says at once that it is starting, and
   cannot be sent twice meanwhile.
 - A long unsent thread stays on one line in the sidebar.
+- `codenib threads show` and `context` counted a check that was cancelled, went
+  stale or waits for a person as passing, and skipped ones too. The status now
+  names the checks that did not finish and counts those that are running,
+  neutral or skipped. Such a check still does not wake an agent.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.
