@@ -217,6 +217,8 @@ interface Store {
   /** Add a repository: the one dialog, on the tab used last. */
   openAdd: () => void;
   addRepository: (path: string) => Promise<void>;
+  /** Have git keep a project's folder, so that agents can work in it. */
+  startGit: (path: string) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
   github: GitHubStatus | null;
@@ -457,10 +459,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // find those the service reads the documents and sessions, which takes
   // seconds in a large repository: no thread's status waits for it.
   const docsAt = useRef<Record<string, number>>({});
+  /** Threads and proposals need git: without it there is nothing to ask for. */
+  const gitless = useCallback((path: string) => !!reposRef.current.find((r) => r.path === path)?.no_git, []);
   const refreshDocs = useCallback(
     async (path: string) => {
       const base = repoPath(dataRef.current[path], "");
-      if (!base) return;
+      if (!base || gitless(path)) return;
       docsAt.current[path] = Date.now();
       await Promise.all([
         backend
@@ -474,12 +478,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .catch(() => undefined),
       ]);
     },
-    [patchData],
+    [patchData, gitless],
   );
   const refreshNotes = useCallback(
     async (path: string) => {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
-      if (!notesPath) return false;
+      if (!notesPath || gitless(path)) return false;
       const isNewest = askThreads(path);
       const reading = dataRef.current[path]?.docUpdates?.proposals.some((p) => p.status === "working");
       if (Date.now() - (docsAt.current[path] ?? 0) > (reading ? 2000 : 15000)) void refreshDocs(path);
@@ -500,7 +504,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [patchData, askThreads, refreshDocs],
+    [patchData, askThreads, refreshDocs, gitless],
   );
 
   const refreshCheckouts = useCallback(async (repo: string) => {
@@ -539,7 +543,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Its tasks come at once too, and are shown at once: placing its
         // documents can take a while, and more can be started meanwhile.
         const isNewest = askThreads(path);
-        const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
+        const askNotes = gitless(path)
+          ? Promise.resolve(undefined)
+          : backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
         void askNotes.then((notes) => {
           if (notes && isNewest(notes.tasks)) patchData(path, { info, notes });
         });
@@ -611,7 +617,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loading.current.delete(path);
       }
     },
-    [patchData, refreshCheckouts, askThreads],
+    [patchData, refreshCheckouts, askThreads, gitless],
   );
   reloadRef.current = reload;
 
@@ -948,7 +954,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const addRepository = useCallback(
     async (path: string) => {
       // Saved under a path of its own: `~/x` is typed, /Users/me/x is saved.
-      const { joined, ...added } = await backend.add(path);
+      const { joined, part, ...added } = await backend.add(path);
+      if (part) {
+        const whole = added.name.split("/").pop();
+        toast(`${part.split("/").pop()} is a folder of ${whole}, so ${whole} is open.`, {
+          description: "Agents work on the whole project.",
+        });
+      }
       if (joined) {
         // Another checkout of a repository already here: one Wiki, so it
         // joins that repository and opens on its changes.
@@ -973,6 +985,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       go({ kind: "start", repo: added.path });
     },
     [go, refreshCheckouts],
+  );
+
+  const startGit = useCallback(
+    async (path: string) => {
+      const kept = await backend.startGit(path);
+      const now = reposRef.current.map((r) => (r.path === path ? kept : r));
+      // At once, not with the next render: its threads are asked for here.
+      reposRef.current = now;
+      setRepos(now);
+      await refreshNotes(path);
+    },
+    [refreshNotes],
   );
 
   const removeRepository = useCallback(
@@ -1084,6 +1108,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openFromGitHub,
       openAdd,
       addRepository,
+      startGit,
       agents,
       github,
       setGithub,
@@ -1135,6 +1160,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openFromGitHub,
       openAdd,
       addRepository,
+      startGit,
       agents,
       github,
       refreshAccounts,

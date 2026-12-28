@@ -75,7 +75,8 @@ export function refreshUncommitted(repo: string, at = "") {
 export function useUncommitted(repo: string, at = ""): Uncommitted | null {
   const { data, call, repos } = useStore();
   const d = data[repo];
-  const ready = repos.find((r) => r.path === repo)?.status === "ready";
+  const project = repos.find((r) => r.path === repo);
+  const ready = project?.status === "ready" && !project.no_git;
   const path = ready ? repoPath(d, withPlace("/uncommitted", at)) : null;
   const key = `${repo}\0${at}`;
   const now = useSyncExternalStore(subscribe, () => known.get(key) ?? null);

@@ -17,6 +17,8 @@
     line: "",
     port: r.port,
     session: r.session,
+    no_git: !!r.no_git,
+    part_of: r.part_of || null,
     startDelayMs: r.startDelayMs || 0,
   }));
   const handlers = {};
@@ -48,6 +50,8 @@
     generate: !!r.writer,
     writer: r.writer || null,
     remote: r.remote || null,
+    no_git: !!r.no_git,
+    part_of: r.part_of || null,
     status: r.status,
     error: r.error,
     line: r.line,
@@ -133,14 +137,36 @@
     start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     add_repository: ({ path: typed }) => {
-      const path = typed.replace(/^~(?=\/)/, "/Users/me");
+      const asked = typed.replace(/^~(?=\/)/, "/Users/me");
+      // window.__MOCK_PARTS__ = { folder: top }: a folder of a repository.
+      const path = (window.__MOCK_PARTS__ || {})[asked] || asked;
+      const part = path === asked ? null : asked;
       const known = repos.find((r) => r.path === path);
-      if (known) return { ...view(known), joined: null };
+      if (known) return { ...view(known), joined: null, part };
       const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
+      // window.__MOCK_SERVICES__ = { path: {port, session, no_git} }: real
+      // services of projects that are not open yet.
+      const service = (window.__MOCK_SERVICES__ || {})[path];
+      if (service) {
+        Object.assign(added, service);
+        setTimeout(() => {
+          added.status = "ready";
+          emit("codenib://status", view(added));
+        }, 200);
+        return { ...view(added), joined: null, part };
+      }
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
-      return { ...view(added), joined: null };
+      return { ...view(added), joined: null, part };
+    },
+    // The folder is a real one, so git is really started in it.
+    start_git: async ({ path }) => {
+      const answer = await fetch("/__start-git", { method: "POST" });
+      if (!answer.ok) throw "git did not start";
+      const kept = repos.find((r) => r.path === path);
+      kept.no_git = false;
+      return view(kept);
     },
     remove_repository: ({ path }) => {
       const i = repos.findIndex((r) => r.path === path);

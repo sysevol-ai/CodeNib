@@ -209,6 +209,13 @@ All notable user-facing changes are recorded here. CodeNib follows
   comment it is for, instead of being matched by file and line number. Comments
   and answers are now saved in `.codenib/notes/`, where they were kept in one
   window before, and a comment the agent did not get to can be sent again.
+- A folder without git no longer holds what you send in the Mac app forever. The
+  box says that agents need git and starts it there when you press *Start git
+  here*, and what you wrote then goes. No file changes and nothing is committed.
+- Choosing a folder inside a repository in the Mac app opens the repository. It
+  used to open as a project of its own, while agents worked at the top of the
+  repository and new files landed there. A project already saved that way offers
+  to open the repository.
 - Doc updates no longer has your agent fix one document after another by itself.
   The Inbox of the Mac app folds the documents that point at code that moved into
   one line, and your agent fixes one when you press *Fix*. CodeNib's own Codex
@@ -241,6 +248,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   two minutes to start. A thread you send says at once that it is starting, and
   cannot be sent twice meanwhile.
 - A long unsent thread stays on one line in the sidebar.
+- `codenib threads show` and `context` counted a check that was cancelled, went
+  stale or waits for a person as passing, and skipped ones too. The status now
+  names the checks that did not finish and counts those that are running,
+  neutral or skipped. Such a check still does not wake an agent.
 - The desktop app's time machine opens at rest on the project as it is, and
   plays when asked. A long request or subject is set smaller, and all of it can
   be read. What a subagent reported no longer stands there as your words.

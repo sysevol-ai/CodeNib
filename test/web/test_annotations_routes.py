@@ -139,6 +139,28 @@ def test_a_wrong_token_or_a_foreign_host_is_refused(repo: Path, monkeypatch) -> 
     assert not (repo / ".codenib").exists()
 
 
+def test_git_started_under_the_service_is_all_a_folder_without_it_needs(
+    client: TestClient, repo: Path, tmp_path: Path
+) -> None:
+    (repo / ".git").rename(tmp_path / "git-of-the-repo")
+    refused = client.get("/api/repos/calc/annotations")
+    assert refused.status_code == 409
+    assert "git init" in refused.json()["detail"]
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    request = client.post(
+        "/api/repos/calc/annotations", json={"kind": "request", "text": "Fix add"}
+    )
+    assert request.status_code == 200, request.text
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [request.json()["id"]]}
+    )
+    assert task.status_code == 200, task.text
+    done = _wait(client, task.json()["id"])
+    assert done["status"] == "needs_review", done["error"]
+    assert [f["path"] for f in done["diff"]["files"]] == ["calc.py"]
+
+
 def test_question_round_trip(client: TestClient, repo: Path) -> None:
     created = client.post(
         "/api/repos/calc/annotations",

@@ -46,6 +46,11 @@ export interface RepoView {
   writer: WriterId | null;
   /** The GitHub repository the folder was cloned from, as owner/repo. */
   remote: string | null;
+  /** A folder git keeps nothing of: an agent has no copy to work on. */
+  no_git: boolean;
+  /** For a project saved on a folder of a repository, as earlier versions
+   *  could: the repository's top, which is where agents work. */
+  part_of: string | null;
   status: RepoStatus;
   error: string;
   line: string;
@@ -294,8 +299,12 @@ export const backend = {
   showsRepository: (path: string | null) => invoke<void>("shows_repository", { path }).catch(() => undefined),
   launchRepository: () => invoke<string | null>("launch_repository").catch(() => null),
   pickFolder: () => invoke<string | null>("pick_folder"),
+  /** `joined` and `part` name the folder asked for, when it is another
+   *  checkout of the project, or a folder in the one that opened instead. */
   add: (path: string) =>
-    invoke<RepoView & { joined: string | null }>("add_repository", { path, writer: null }),
+    invoke<RepoView & { joined: string | null; part: string | null }>("add_repository", { path, writer: null }),
+  /** Have git keep a project's folder; its files stay as they are. */
+  startGit: (path: string) => invoke<RepoView>("start_git", { path }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),

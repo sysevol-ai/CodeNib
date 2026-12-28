@@ -87,6 +87,19 @@ and `https://github.com/a/b` are the same repository), or, without one, by
 its first commit. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
 
+A project is a whole repository, since an agent works on a copy of all of it.
+Choose a folder inside one and the repository opens, with a line that says so.
+A project that an earlier version saved on such a folder says it too and offers
+to open the repository; its threads and notes stay where they are.
+
+A folder on this Mac that git does not keep opens as well, to read. Agents need
+git for their copy, so the box offers **Start git here**: it runs `git init` in
+the folder, changes no file and commits nothing. Without a `.gitignore`, the
+usual keys and installed packages (`.env`, `node_modules/`, `.venv/` and the
+like) are left out, by the repository's own `.git/info/exclude`. A folder that a
+repository ignores, or that only your home folder's repository contains, counts
+as one without git.
+
 Choose a checkout to read the Wiki as it applies to that checkout. A line under
 the title bar says how many files it changed since it branched from the Wiki's
 commit and which pages explain that code; paragraphs and sources citing a changed line are
@@ -115,7 +128,8 @@ such as a virtual environment's, enter it instead.
 To open a repository on a host, choose **Open a project**, then **Another
 machine**, pick the host, then the checkout's folder: the field starts at your
 home folder on the host and lists the folders that complete what you type,
-with git checkouts marked; arrow keys and Return pick one. The app uses
+with git checkouts marked; arrow keys and Return pick one. A folder without
+git does not open there: run `git init` in it first. The app uses
 your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
 asks for a password; one shared connection per host serves every command.
 

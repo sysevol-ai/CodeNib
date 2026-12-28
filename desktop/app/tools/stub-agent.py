@@ -410,7 +410,8 @@ def main() -> int:
 
         write("I'll have Claude Code look into it in shop.")
         ask = "What does HALF do at the till?"
-        said = app("start_thread", {"request": ask, "project": "shop"}, "start", ask)
+        given = {"request": ask, "project": "shop"}
+        said = app("start_thread", given, "start", "--project", "shop", ask)
         ref = re.search(r"[\w./-]+#[0-9a-z]{6}", said)[0]
         app("wait_for_threads", {"threads": [ref]}, "wait", ref)
         answer = (

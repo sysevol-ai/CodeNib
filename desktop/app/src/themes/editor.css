@@ -1027,6 +1027,20 @@
   color: var(--muted-ink);
 }
 
+.nt-folder {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted-ink);
+}
+
+.nt-folder p {
+  margin: 0;
+  max-width: 68ch;
+}
+
 .nt-state {
   font-size: 13px;
   color: var(--muted-ink);
