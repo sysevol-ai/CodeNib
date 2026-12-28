@@ -20,7 +20,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from .events import SUBAGENT, _claude_tool, command_event
+from .events import SUBAGENT, _claude_tool, command_event, passes
 
 #: - ``waiting``: the model was asked and has not begun to answer;
 #: - ``thinking``: it reasons (``text``: about what, when the agent says so);
@@ -31,7 +31,8 @@ from .events import SUBAGENT, _claude_tool, command_event
 #: - ``running``: a command (``command``);
 #: - ``subagent``: work it handed on (``text``: what for);
 #: - ``tool``: another tool (``text``: which);
-#: - ``compacting``: it shortens a long conversation to go on with.
+#: - ``compacting``: it shortens a long conversation to go on with;
+#: - ``retrying``: the model could not be reached, and it asks again.
 KINDS = (
     "waiting",
     "thinking",
@@ -44,6 +45,7 @@ KINDS = (
     "subagent",
     "tool",
     "compacting",
+    "retrying",
 )
 #: The file of an edit still being written, from the start of its JSON.
 _FILE = re.compile(r'"(?:file|notebook)_path"\s*:\s*"((?:[^"\\]|\\.)+)"')
@@ -179,6 +181,8 @@ class ClaudeDoing(_Doing):
             return self._partial(event) if isinstance(event, dict) else []
         if kind == "system" and subtype == "init":
             return self._next()
+        if kind == "system" and subtype == "api_retry":
+            return [] if passes(record) else self._tell({"what": "retrying"})
         if kind == "system" and subtype == "status":
             if record.get("status") == "compacting":
                 return self._tell({"what": "compacting"})
@@ -291,6 +295,8 @@ class CodexDoing(_Doing):
             self._open.clear()
             self._told = {}
             return [{"kind": "doing", "what": ""}]
+        if kind == "error" and params.get("willRetry"):
+            return self._tell({"what": "retrying"})
         if kind == "thread.tokenUsage.updated":
             self._spent(params.get("tokenUsage"))
             return self._again()

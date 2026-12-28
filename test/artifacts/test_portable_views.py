@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import gc
 import importlib
 import inspect
 import json
@@ -1190,6 +1191,9 @@ def test_portable_validator_closes_anchored_descriptors(tmp_path: Path) -> None:
         view_type="bm25",
         view_config={},
     )
+    # Files that earlier tests in this process left to the garbage collector
+    # must not close between the two counts.
+    gc.collect()
     before = len(list(Path("/proc/self/fd").iterdir()))
 
     for _ in range(20):

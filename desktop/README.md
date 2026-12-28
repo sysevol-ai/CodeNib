@@ -139,7 +139,9 @@ A Wiki source on a host runs `codenib wiki --port 0 --api-port 0` there,
 detached from the SSH session, so it keeps working, and its tasks keep
 running, while this Mac sleeps. The app reads the service's address from its
 log (under `~/.codenib/app/` on the host) and forwards a local port to it on a
-connection of its own. If that connection drops, the repository says so and
+connection of its own. If that connection drops, the app opens it again by
+itself, at once when this Mac wakes from sleep. The host's name says that it is
+reconnecting; after half an hour without success the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
@@ -160,6 +162,13 @@ While the agent works, the last line says what it is doing: thinking, reading a
 file, running a command or writing, and for how long. Work it hands to a
 subagent is a line in the conversation, and is listed under the task in the
 sidebar while the task works or is open; click either to follow its steps.
+
+An agent on this Mac keeps it from falling asleep by itself until it is done,
+also while it waits for your answer; the screen may still go dark. Closing the
+lid still puts the Mac to sleep, and the agent goes on when it wakes. Set
+`CODENIB_KEEP_AWAKE=0` to let the Mac sleep as usual. When the connection to the
+model drops, Claude Code and Codex try again by themselves; the conversation
+says so only when that takes more than a moment.
 
 What you open from a conversation appears on its right. A path the agent names
 (`shop/pricing.py:17`) opens there at that line, ready to edit in the task's own
