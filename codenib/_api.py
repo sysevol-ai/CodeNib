@@ -19,8 +19,10 @@ from __future__ import annotations
 #: files/outline, nav/names), file history (memory/file), uncommitted
 #: changes and doc updates. 2: the time machine (replay), crews, what
 #: goes between machines. 3: a thread's steps as they are taken and what its
-#: agent does (events with ``wait``, ``doing``). 4: comments on the lines of a
-#: change, kept with the notes (``kind: comment``) and answered one by one.
-API_LEVEL = 4
+#: agent does (events with ``wait``, ``doing``). 4: ``doing`` tells that the
+#: agent tries to reach the model again, and a drop mended at once is no step.
+#: 5: comments on the lines of a change, kept with the notes
+#: (``kind: comment``) and answered one by one.
+API_LEVEL = 5
 
 __all__ = ["API_LEVEL"]

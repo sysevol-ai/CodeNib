@@ -514,3 +514,24 @@ Prompted by a person trying the app with a project over SSH: files stayed on
 - Delta has no hosts over SSH to compare with. herdr sends a terminal's output
   as it comes, which stays the lower bound.
 - Not measured on a Mac or over a real network, nor with a real agent.
+
+### Lost connections (2026-12-28)
+
+Prompted by a person who saw "Connection lost" many times on a Mac.
+
+- **Two causes.** Overnight the Mac slept, and each short wake cut the agent's
+  connection to the model: about 20 lines in four hours, each within a second of
+  a wake in the Mac's power log. Awake, a connection dropped now and then and
+  the first new try, half a second later, got through. Why those drop is not
+  known; the network was fine when looked at.
+- **What was wrong here.** Nothing kept the Mac awake. A drop of half a second
+  was told like an outage, and the line stayed, spinner and all, until the
+  agent's next step, also while it was thinking again.
+- **Now.** The Mac stays awake while an agent works on it, as Delta does by
+  default (*Keep Computer Awake*). Delta has a switch in its settings and stops
+  when its last window closes; we have an environment variable, and stop with
+  the agent. A drop the first new try mends is not told; a longer one is, until
+  the agent goes on. A sleep is called one.
+- **On another machine**, the app asks the host for an answer right after a
+  wake and opens a dead connection again, instead of waiting for SSH to notice.
+- Not yet seen on a Mac: a night with the new version.

@@ -140,6 +140,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   Before the first step it says what is being prepared.
 - An agent's subagents are listed under its thread in the Mac app's sidebar
   while the thread works, each with its state, and open from there.
+- A Mac no longer falls asleep by itself while an agent works on it, which cut
+  the agent's connection each time. The screen may still go dark, and closing
+  the lid still puts it to sleep. `CODENIB_KEEP_AWAKE=0` turns this off.
 - The Mac app is quicker with a project on another machine. It keeps its
   connections open and compressed, and the machine sends an agent's steps and
   state as they happen instead of being asked every half second. The machine
@@ -209,6 +212,15 @@ All notable user-facing changes are recorded here. CodeNib follows
   comment it is for, instead of being matched by file and line number. Comments
   and answers are now saved in `.codenib/notes/`, where they were kept in one
   window before, and a comment the agent did not get to can be sent again.
+- The Mac app no longer reports a lost connection for a drop that the agent's
+  first new try mends, and takes the line back as soon as the agent goes on
+  instead of at its next step. It says when the computer was asleep rather than
+  that the connection was lost.
+- The Mac app looks at its connection to another machine as soon as the Mac
+  wakes, and opens a dead one again. It could take 45 seconds to notice before.
+- A click in the Mac app counts for the button you pressed, also when the page
+  moves in that moment, as a conversation does while its agent writes. It was
+  lost before.
 - A folder without git no longer holds what you send in the Mac app forever. The
   box says that agents need git and starts it there when you press *Start git
   here*, and what you wrote then goes. No file changes and nothing is committed.

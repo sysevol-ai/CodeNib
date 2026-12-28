@@ -489,7 +489,7 @@ def main() -> int:
     code = re.search(r"\badd ([A-Z]{3,})\b", prompt, re.IGNORECASE)
     if "dropped" in prompt:
         # The connection to the model drops, and Claude Code tries again.
-        for attempt in (1, 2):
+        for attempt in (1, 2, 3):
             time.sleep(pause)
             emit(
                 {
@@ -497,10 +497,12 @@ def main() -> int:
                     "subtype": "api_retry",
                     "attempt": attempt,
                     "max_retries": 10,
+                    "retry_delay_ms": 600 * attempt,
                     "error_status": None,
                 }
             )
-        time.sleep(pause * 2)
+        time.sleep(pause)
+        think(pause * 4)
     if code and os.environ.get("CODENIB_TASK_EDIT") == "1":
         name = code.group(1).upper()
         body = pricing.read_text()

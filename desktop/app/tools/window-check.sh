@@ -780,6 +780,11 @@ print(json.dumps([
     {"name": "14t8i5-saw", "wait": "text=I see 1 picture", "timeout": 60000, "settle": 1200},
     {"name": "14t8i6-whole", "click": ".tp-looked .pic-open", "wait": ".pic-whole img", "settle": 300},
     {"name": "14t8i7-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.pic-whole') && !!document.querySelector('.task-view')"},
+    # The conversation moves while the picture is pressed: that is a click still.
+    {"name": "14t8i7a-held", "hold": [".tp-looked .pic-open", "window.__at = document.querySelector('.tp-looked .pic-open').getBoundingClientRect(); document.querySelector('.tv-tail').style.paddingBottom = '140px'"],
+     "wait": ".pic-whole img", "settle": 300,
+     "expect": "window.__at.top - document.querySelector('.tp-looked .pic-open').getBoundingClientRect().top > window.__at.height / 2"},
+    {"name": "14t8i7b-back", "press": "Escape", "settle": 300, "run": "document.querySelector('.tv-tail').style.paddingBottom = ''", "expect": "!document.querySelector('.pic-whole')"},
     # A goal stands in the panel beside the task, with what its last check said.
     {"name": "14t8i8-goal", "click": ".tv-box textarea", "type": "/goal every test passes and the totals are rounded to cents", "settle": 100},
     {"name": "14t8i9-set", "press": "Enter", "wait": ".tv-goal >> text=One test still fails", "timeout": 60000, "settle": 300,
@@ -890,8 +895,11 @@ print(json.dumps([
     {"name": "14t11d-not", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.new-task')"},
     {"name": "14u-dropped", "click": ".tv-box textarea", "type": "What if the line is dropped?", "settle": 100},
     {"name": "14v-waits", "press": "Enter", "wait": ".tp-wait[data-live=yes]", "timeout": 60000, "settle": 100,
-     "expect": "/Connection lost; trying again/.test(document.querySelector('.tp-wait').textContent)"},
-    {"name": "14w-went-on", "wait": ".tp-wait[data-live=no]", "timeout": 60000, "settle": 2500,
+     "expect": "/Connection lost; trying again .[23] of 10/.test(document.querySelector('.tp-wait').textContent)"},
+    # Back again, it thinks: the line above it no longer says that it is away.
+    {"name": "14v1-is-back", "wait": ".tp-thinking[data-doing=thinking]", "timeout": 60000, "settle": 0,
+     "expect": "document.querySelector('.tp-wait').dataset.live === 'no' && /carried on by itself/.test(document.querySelector('.tp-wait').textContent)"},
+    {"name": "14w-went-on", "wait": ".tp-events[data-live=no] .tp-wait[data-live=no]", "timeout": 60000, "settle": 2500,
      "expect": "/carried on by itself/.test(document.querySelector('.tp-wait').textContent)"
                " && document.querySelectorAll('.tp-wait').length === 1 && !document.querySelector('.tp-say[data-kind=error]')"},
     # Work handed to subagents: a line each, which opens all that one did.
