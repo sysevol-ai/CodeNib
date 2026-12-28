@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -29,7 +29,7 @@ const REMOTE_START: Duration = Duration::from_secs(45 * 60);
 /// host whose `codenib --api-level` prints less, or nothing (CodeNib from
 /// before the flag), lacks endpoints the window calls: the Hosts list says so
 /// and offers to update it. Raise both together.
-pub const CODENIB_API: u32 = 3;
+pub const CODENIB_API: u32 = 4;
 
 /// A host the person added, as it is saved between launches.
 #[derive(Clone, Serialize, Deserialize)]
@@ -1090,12 +1090,45 @@ fn with_backend<T>(
         .map(act)
 }
 
+/// How long this Mac slept since the two clocks were read: only the one on the
+/// wall goes on meanwhile.
+fn slept(wall: SystemTime, steady: Instant) -> Duration {
+    let wall = wall.elapsed().unwrap_or_default();
+    wall.saturating_sub(steady.elapsed())
+}
+
+/// Whether the service still answers through its forward.
+fn answers(local: u16, within: Duration) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", local)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(within));
+    let asked = stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
+    asked.is_ok() && matches!(stream.read(&mut [0; 16]), Ok(n) if n > 0)
+}
+
+/// A sleep of this Mac after which its connections are looked at.
+const ASLEEP: Duration = Duration::from_secs(10);
+
 /// Keep the forward to a host open. When the connection drops, open it again
 /// on the same local port, so the window stays as it is; only the machine's
 /// name says that it is reconnecting (`Ready`, with an `error`).
 fn watch_tunnel(app: AppHandle, key: String, alias: String, generation: u64, remote: u16) {
     loop {
+        let clocks = (SystemTime::now(), Instant::now());
         thread::sleep(Duration::from_secs(1));
+        if slept(clocks.0, clocks.1) > ASLEEP {
+            // A connection seldom outlives a sleep, and `ssh` takes 45 s to
+            // see that it is gone: ask, and drop it when nothing comes back.
+            let port = with_backend(&app, &key, generation, |b| b.api_port);
+            if port.is_some_and(|port| !answers(port, Duration::from_secs(4))) {
+                with_backend(&app, &key, generation, |b| {
+                    b.tunnel.as_mut().map(|tunnel| tunnel.kill())
+                });
+                exec().hang_up(&alias);
+            }
+        }
         // None: stopped, or started anew by someone else.
         let Some(ended) = with_backend(&app, &key, generation, |backend| {
             let tunnel = backend.tunnel.as_mut()?;
@@ -1411,6 +1444,38 @@ mod tests {
         println!("{}", last_lines(&ran));
         assert!(installed(&ran), "{}", ran.err);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn tells_a_sleep_from_a_wait() {
+        let (wall, steady) = (SystemTime::now(), Instant::now());
+        assert!(slept(wall, steady) < Duration::from_secs(1));
+        // An hour on the wall, of which the Mac was awake for a moment.
+        let hour = Duration::from_secs(3600);
+        assert!(slept(wall - hour, steady) > hour - Duration::from_secs(1));
+        // The clock on the wall was set back.
+        assert_eq!(slept(wall + hour, steady), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_forward_without_its_host_does_not_answer() {
+        use std::io::{Read, Write};
+        let soon = Duration::from_millis(300);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // As `ssh` does once its host is out of reach: it takes the
+        // connection, and nothing comes back.
+        assert!(!answers(port, soon));
+        let served = thread::spawn(move || {
+            for stream in listener.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 64]);
+                let _ = stream.write_all(b"HTTP/1.0 200 OK\r\n\r\n");
+            }
+        });
+        assert!(answers(port, Duration::from_secs(5)));
+        served.join().unwrap();
+        assert!(!answers(port, soon));
     }
 
     #[test]

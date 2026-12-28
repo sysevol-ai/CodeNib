@@ -134,6 +134,15 @@ for (const name of engines) {
         if (step.back) await page.mouse.move(x, y, { steps: 4 });
         await page.mouse.up();
       }
+      // hold: pressed on the first, let go once the script has moved the page.
+      if (step.hold) {
+        const box = await page.locator(step.hold[0]).first().boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.evaluate(step.hold[1]);
+        await page.waitForTimeout(120);
+        await page.mouse.up();
+      }
       if (step.rightclick) await page.locator(step.rightclick).first().click({ button: "right" });
       // run: a script to run in the page first, e.g. to select some text.
       if (step.run) await page.evaluate(step.run);

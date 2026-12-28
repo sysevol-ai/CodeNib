@@ -242,6 +242,24 @@ impl Exec {
         command
     }
 
+    /// End the shared connection to a host, so that the next command opens
+    /// one of its own: for when it is known to be dead before `ssh` knows.
+    pub fn hang_up(&self, alias: &str) {
+        let mut command = Command::new("ssh");
+        command
+            .env("PATH", &self.search)
+            .args(&self.ssh_options)
+            .args([
+                "-o",
+                &format!("ControlPath={}/%C", self.control_dir.display()),
+                "-O",
+                "exit",
+                "--",
+                alias,
+            ]);
+        let _ = finish(command, Duration::from_secs(5));
+    }
+
     fn prepare_control_dir(&self) {
         let _ = std::fs::create_dir_all(&self.control_dir);
         #[cfg(unix)]
@@ -2004,6 +2022,14 @@ mod tests {
         assert_eq!(found.files, vec!["x.py"]);
         assert!(found.patch.contains("@@ -2 +2 @@"));
         remove_worktree(&exec, &there, &tree, true).unwrap();
+
+        // The shared connection ends when told to, and the next command
+        // opens another.
+        let sockets = || std::fs::read_dir(&exec.control_dir).unwrap().count();
+        assert_eq!(sockets(), 1);
+        exec.hang_up(&alias);
+        assert_eq!(sockets(), 0);
+        assert!(identity(&exec, &there).starts_with("root:"));
 
         // A Wiki started there, found again, forwarded, and stopped.
         if let Ok(program) = std::env::var("CODENIB_TEST_REMOTE_CODENIB") {

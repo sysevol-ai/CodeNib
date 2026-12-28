@@ -2341,9 +2341,13 @@ mod tests {
 
     #[test]
     fn a_free_port_can_be_bound() {
-        let first = free_port().unwrap();
-        assert!(first > 0);
-        TcpListener::bind(("127.0.0.1", first)).unwrap();
+        // Another program, or a test beside this one, may take a port before
+        // it is bound here: one of a few has to be free still.
+        let bound = (0..5).any(|_| {
+            let port = free_port().unwrap();
+            port > 0 && TcpListener::bind(("127.0.0.1", port)).is_ok()
+        });
+        assert!(bound);
     }
 
     #[test]

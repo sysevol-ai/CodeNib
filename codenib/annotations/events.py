@@ -25,8 +25,9 @@ Each line of ``<run dir>/events.jsonl`` is one event::
 - ``you``: the person sent this message (``text``); with a ``call``, the id
   of a message the agent heard while it worked;
 - ``agent``: another agent (``text``) goes on with the thread from here;
-- ``wait``: the connection to the model dropped or was refused, and the agent
-  is trying again (``text`` says so);
+- ``wait``: the connection to the model stayed away or was refused, and the
+  agent is trying again, or the computer was asleep meanwhile (``text`` says
+  so). A drop that the first new try mends is not told of;
 - ``ask``: it waits for the person to allow a tool (``text``): the
   ``command``, or the ``path`` and the ``diff``; ``call`` names the request;
 - ``asked``: how the ``ask`` with the same ``call`` ended (``text``:
@@ -55,6 +56,7 @@ import os
 import re
 import shlex
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
@@ -471,6 +473,29 @@ def is_api_error(record: Dict[str, Any]) -> bool:
     return bool(record.get("is_api_error_message") or record.get("isApiErrorMessage"))
 
 
+#: Seconds a computer sleeps before the person is told that it did.
+_ASLEEP = 20.0
+ASLEEP = "This computer was asleep; trying again"
+#: Milliseconds before the first new try up to which a drop is a passing one.
+_PASSING = 5_000
+
+
+def passes(record: Dict[str, Any]) -> bool:
+    """Whether an ``api_retry`` is the first after a drop, and comes at once.
+
+    Connections drop now and then, mostly one left open between two requests,
+    and the first new try nearly always gets through.
+    """
+
+    delay = record.get("retry_delay_ms")
+    return (
+        record.get("attempt") == 1
+        and record.get("error_status") is None
+        and isinstance(delay, (int, float))
+        and delay <= _PASSING
+    )
+
+
 def _retry_text(record: Dict[str, Any]) -> str:
     """What an ``api_retry`` record says, for the person."""
 
@@ -485,7 +510,11 @@ def _retry_text(record: Dict[str, Any]) -> str:
         why = "Connection lost"
     attempt, most = record.get("attempt"), record.get("max_retries")
     count = f" ({attempt} of {most})" if attempt and most else ""
-    return f"{why}; trying again{count}"
+    # A long wait is named: the window leaves a first try out once it is over,
+    # unless it says so.
+    delay = record.get("retry_delay_ms")
+    long = isinstance(delay, (int, float)) and delay > _PASSING
+    return f"{why}; trying again{f' in {delay / 1000:.0f}s' if long else ''}{count}"
 
 
 _EXIT = re.compile(r"\A(?:Error: )?Exit code (\d+)\n?")
@@ -595,6 +624,17 @@ class ClaudeStream:
         self._reads: Dict[str, str] = {}
         #: The words of the block being written, as they come.
         self._words: List[str] = []
+        self._clocks = time.time(), time.monotonic()
+        #: Seconds slept since the model was last heard, not told yet.
+        self._asleep = 0.0
+
+    def _slept(self) -> float:
+        """Seconds this computer slept since the last record: only the clock on
+        the wall goes on meanwhile."""
+
+        wall, steady = self._clocks
+        self._clocks = time.time(), time.monotonic()
+        return (self._clocks[0] - wall) - (self._clocks[1] - steady)
 
     def _partial(self, event: Any) -> List[Dict[str, Any]]:
         """A ``saying`` event with the words so far of an unfinished block."""
@@ -653,6 +693,13 @@ class ClaudeStream:
     def __call__(self, record: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(record, dict):
             return []
+        slept = self._slept()
+        # A subagent or a notice may be heard first after a sleep. Only the
+        # model's own words end it; those that came with it may be older.
+        heard = record.get("type") in ("assistant", "stream_event")
+        if heard and not record.get("parent_tool_use_id") and not is_api_error(record):
+            self._asleep = 0.0
+        self._asleep += slept
         session = record.get("session_id")
         if isinstance(session, str) and session:
             self.session = session
@@ -673,6 +720,11 @@ class ClaudeStream:
         if record.get("type") == "stream_event":
             return self._partial(record.get("event"))
         if record.get("type") == "system" and record.get("subtype") == "api_retry":
+            if self._asleep > _ASLEEP:
+                self._asleep = 0.0
+                return [{"kind": "wait", "text": ASLEEP}]
+            if passes(record):
+                return []
             return [{"kind": "wait", "text": _retry_text(record)}]
         if (
             record.get("type") == "user"
@@ -680,8 +732,7 @@ class ClaudeStream:
             and "cut off mid-stream" in json.dumps(record.get("message"))
         ):
             # Claude Code asks the model to go on from where the reply broke.
-            text = "Connection lost mid-reply; picking up where it stopped"
-            return [{"kind": "wait", "text": text}]
+            return []
         if record.get("type") == "user":
             return self._results(record)
         if record.get("type") != "assistant" or is_api_error(record):
