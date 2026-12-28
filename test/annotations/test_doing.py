@@ -293,8 +293,9 @@ def test_a_tasks_state_tells_of_a_lost_connection_only_while_it_is(
     emit = _Emitter(tasks, task.id, log, [git_repo], "Claude Code")
     lost = "Connection lost; trying again (2 of 10)"
     emit({"kind": "wait", "text": lost})
-    emit({"kind": "doing", "what": "retrying"})
-    assert tasks.get(task.id).progress == lost
+    for what in ("retrying", "waiting"):  # the model has not answered yet
+        emit({"kind": "doing", "what": what})
+        assert tasks.get(task.id).progress == lost
     # It thinks again: that is no step, and may take minutes.
     emit({"kind": "doing", "what": "thinking"})
     assert tasks.get(task.id).progress == "Claude Code is working"

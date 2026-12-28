@@ -1687,7 +1687,7 @@ class _Emitter:
         event = relativize(event, self.roots)
         if event.get("kind") == "doing":
             set_doing(self.task_id, event)
-            if self.away and event.get("what") not in ("", "retrying"):
+            if self.away and event.get("what") not in ("", "retrying", "waiting"):
                 # It has its connection back, before its next step says so.
                 self.away = False
                 self.tasks.update(self.task_id, progress=f"{self.label} is working")
