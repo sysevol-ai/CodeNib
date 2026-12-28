@@ -213,6 +213,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   that the connection was lost.
 - The Mac app looks at its connection to another machine as soon as the Mac
   wakes, and opens a dead one again. It could take 45 seconds to notice before.
+- A click in the Mac app counts for the button you pressed, also when the page
+  moves in that moment, as a conversation does while its agent writes. It was
+  lost before.
 - A folder without git no longer holds what you send in the Mac app forever. The
   box says that agents need git and starts it there when you press *Start git
   here*, and what you wrote then goes. No file changes and nothing is committed.
