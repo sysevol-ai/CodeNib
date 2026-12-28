@@ -52,21 +52,26 @@ export function Choice({ on, label, detail, onPick, disabled }: { on: boolean; l
   );
 }
 
-/** The agent that does a new task in *repo*, or on the machine *alias*. */
-export function AgentPick({ repo, alias }: { repo: string; alias?: string }) {
+/** The agent that does a new task in *repo*, or on the machine *alias*. A
+ *  thread that has its own names it as *agent*, and is told of another. */
+export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?: string; agent?: WriterId; onPick?: (id: WriterId) => void }) {
   const { taskAgent, setTaskAgent } = useStore();
+  const chosen = agent ?? taskAgent;
   const agents = useAgentsAt(repo, alias);
   return (
-    <Pick icon={<Bot />} label={agentName(taskAgent)} title="The agent that does it">
+    <Pick icon={<Bot />} label={agentName(chosen)} title="The agent that does it">
       {(["claude-code", "codex"] as WriterId[]).map((id) => {
         const problem = agentProblem(agents, id);
         return (
           <Choice
             key={id}
-            on={taskAgent === id}
+            on={chosen === id}
             label={agentName(id)}
             detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
-            onPick={() => setTaskAgent(id)}
+            onPick={() => {
+              setTaskAgent(id);
+              onPick?.(id);
+            }}
           />
         );
       })}

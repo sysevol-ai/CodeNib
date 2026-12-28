@@ -1137,10 +1137,13 @@ print(json.dumps([
      "expect": "/What you wrote sends as soon as it is there/.test(document.querySelector('.nt-going').textContent) && document.querySelector('.where-bar .wb-pick').disabled && window.__PLACED__.copy"},
     # The person reads something else meanwhile, and stays there: the thread
     # starts on that machine all the same.
+    # What is chosen elsewhere by then is for other threads.
+    {"name": "16e1-chosen", "run": "localStorage.setItem('codenib.task-mode', 'plan'); localStorage.setItem('codenib.task-model:claude-code', 'haiku')", "settle": 50},
     {"name": "16f-elsewhere", "click": "text=Inbox", "wait": ".app-sidebar .sb-task:not(.sb-unsent *):has-text('Say in the README')", "timeout": 30000, "settle": 800,
      "expect": "!document.querySelector('.start textarea') && !document.querySelector('.sb-unsent') && !document.querySelector('.tp-events')"},
     {"name": "16g-there", "click": ".app-sidebar .sb-task:has-text('Say in the README')", "wait": ".tp-events", "timeout": 30000, "settle": 800,
-     "expect": "/Say in the README where coupons live/.test(document.querySelector('.tp-events').textContent)"},
+     "expect": "/Say in the README where coupons live/.test(document.querySelector('.tp-events').textContent) && !!document.querySelector('[aria-label=\"Mode: Auto\"]') && !!document.querySelector('[aria-label=\"Model: Default\"]')"},
+    {"name": "16g1-usual", "run": "localStorage.removeItem('codenib.task-mode'); localStorage.removeItem('codenib.task-model:claude-code')", "settle": 50},
     # A project is listed once, with the machines it is on; and the next thread
     # of this one starts there too.
     {"name": "16h-next", "press": "Meta+n", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 15000, "settle": 800,
@@ -1148,6 +1151,35 @@ print(json.dumps([
     {"name": "16h1-once", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-menu [role=menuitem]", "settle": 300,
      "expect": "((t) => t.length === 1 && /This Mac, gpu-01/.test(t[0]))([...document.querySelectorAll('.wb-menu [role=menuitem]')].map((x) => x.textContent).filter((t) => /shop/.test(t)))"},
     {"name": "16h2-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.wb-menu')"},
+    # A picture that does not get to the other machine stays with the words, and
+    # sending tries again: the thread never starts without it.
+    {"name": "16h3-picture", "click": ".start textarea", "type": "Does the till agree with the coupons?", "run": """(async () => {
+        const c = Object.assign(document.createElement('canvas'), { width: 640, height: 400 }), g = c.getContext('2d');
+        g.fillStyle = '#20314a'; g.fillRect(0, 0, 640, 400); g.fillStyle = '#fff'; g.font = '48px sans-serif'; g.fillText('Total 90.00', 60, 200);
+        const file = new File([await new Promise((ok) => c.toBlob(ok))], 'till.png', { type: 'image/png' });
+        const data = new DataTransfer(); data.items.add(file);
+        document.querySelector('.start textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".start .pics.is-draft .pic-open img", "timeout": 20000, "settle": 300},
+    {"name": "16h4-machines", "run": "window.__MOCK_FAIL__ = 'POST .*/pictures$'", "click": ".where-bar .wb-pick >> nth=1", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
+    {"name": "16h5-lost", "click": "[role=menuitem] >> text=This Mac", "wait": "[data-sonner-toast] >> text=The files with your words did not go along", "timeout": 20000, "settle": 600,
+     "expect": "!!document.querySelector('.start .pics.is-draft .pic-open img') && window.__FAILED__ === 1"},
+    {"name": "16h6-again", "click": ".start textarea", "press": "Enter", "settle": 1500,
+     "expect": "window.__FAILED__ === 2 && document.querySelector('.start textarea').value === 'Does the till agree with the coupons?' && !!document.querySelector('.start .pics.is-draft .pic-open img')"},
+    # One added meanwhile is kept where the thread is by now. Its bar has what
+    # was chosen when it was sent, whatever is chosen for others since.
+    {"name": "16h7-more", "run": """(async () => {
+        delete window.__MOCK_FAIL__;
+        localStorage.setItem('codenib.task-mode', 'plan');
+        const c = Object.assign(document.createElement('canvas'), { width: 320, height: 200 }), g = c.getContext('2d');
+        g.fillStyle = '#4a3120'; g.fillRect(0, 0, 320, 200);
+        const file = new File([await new Promise((ok) => c.toBlob(ok))], 'receipt.png', { type: 'image/png' });
+        const data = new DataTransfer(); data.items.add(file);
+        document.querySelector('.start textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".start .pics.is-draft .pic:nth-child(2) img", "timeout": 20000, "settle": 300,
+     "expect": "document.querySelectorAll('.start .pics.is-draft .pic-open img').length === 2 && !!document.querySelector('.start [aria-label=\"Mode: Auto\"]')"},
+    {"name": "16h8-sent", "click": ".start textarea", "press": "Enter", "wait": '.tp-say[data-kind="you"]:has-text("Does the till agree with the coupons?") .pic-open img', "timeout": 30000, "settle": 800,
+     "expect": "document.querySelectorAll('.tp-say[data-kind=you] .pic-open img').length === 2"},
+    {"name": "16h9-usual", "run": "localStorage.removeItem('codenib.task-mode')", "settle": 50},
     # A machine not in use yet, without CodeNib, whose agent is not signed in.
     {"name": "16i-lab", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
     {"name": "16j-more", "click": ".where-bar .wb-pick >> nth=1", "wait": ".wb-more", "settle": 200},

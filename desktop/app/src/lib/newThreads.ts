@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { addedName, splitPictures, wordsOnly } from "./pictures";
+import type { WriterId } from "./backend";
+import { addedName, joinPictures, splitPictures, wordsOnly } from "./pictures";
 
 // Threads not sent yet. Each stands in the sidebar under its project from the
 // moment it is made, as the ones that ran do, and keeps the words typed in it
@@ -11,13 +12,24 @@ export interface NewThread {
   /** It was sent and its thread is being made: it is not sent again. */
   sending?: boolean;
   /** It was sent before it could start: it goes once its project is open. */
-  held?: { crew: boolean };
+  held?: boolean;
+  /** What it runs with, as chosen when it was first sent. Until then it is what
+   *  the next thread runs with, which is chosen for all of them. */
+  by?: Chosen;
   /** The machine it is to run on, which does not have the project yet. No
    *  alias is this Mac; `folder` is where the project goes there. */
   to?: Place;
-  /** The project whose service keeps the files its words name, when that is
-   *  not the one the thread is in. */
-  kept?: string;
+  /** The files its words name that another project's service still keeps: that
+   *  project, by the file's path. */
+  kept?: Record<string, string>;
+}
+
+export interface Chosen {
+  agent: WriterId;
+  model: string;
+  effort: string;
+  mode: string;
+  crew: boolean;
 }
 
 export interface Place {
@@ -51,7 +63,7 @@ const filled = (t: NewThread) => !!t.text.trim();
 
 function put(repo: string, next: Threads) {
   all = { ...all, [repo]: next };
-  const kept = Object.entries(all).flatMap(([path, { list }]) => (list.some(filled) ? [[path, list.filter(filled).map(({ id, text, to, kept }) => ({ id, text, to, kept }))]] : []));
+  const kept = Object.entries(all).flatMap(([path, { list }]) => (list.some(filled) ? [[path, list.filter(filled).map(({ id, text, by, to, kept }) => ({ id, text, by, to, kept }))]] : []));
   localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
   heard.forEach((tell) => tell());
 }
@@ -93,10 +105,23 @@ function change(repo: string, id: string, what: Partial<NewThread>) {
 }
 
 export const sendingThread = (repo: string, id: string, sending: boolean) => change(repo, id, { sending });
-export const holdThread = (repo: string, id: string, held: NewThread["held"]) => change(repo, id, { held });
+/** It goes as soon as it can, by what was chosen for it. */
+export const holdThread = (repo: string, id: string, by: Chosen) => change(repo, id, { held: true, by });
+/** It waits no longer, and keeps what was chosen for it. */
+export const unholdThread = (repo: string, id: string) => change(repo, id, { held: false });
+export const chooseThread = (repo: string, id: string, by: Chosen) => change(repo, id, { by });
 export const aimThread = (repo: string, id: string, to: Place | undefined) => change(repo, id, { to });
-/** The files its words name are kept by its own project now. */
-export const settleThread = (repo: string, id: string, text: string) => change(repo, id, { text, kept: undefined });
+/** The files its words name that are not with its own project yet. */
+export const filesAway = (t: NewThread) => splitPictures(t.text).paths.filter((p) => t.kept?.[p]);
+/** A file its words name is with its own project now, at *there*. Its words are
+ *  read as they are by now: the person may have gone on writing. */
+export function settleFile(repo: string, id: string, file: string, there: string) {
+  const thread = theThread(repo, id);
+  if (!thread) return;
+  const { words, paths } = splitPictures(thread.text);
+  const { [file]: _, ...kept } = thread.kept ?? {};
+  change(repo, id, { text: joinPictures(words, paths.map((p) => (p === file ? there : p))), kept });
+}
 export const theThread = (repo: string, id: string) => of(repo).list.find((t) => t.id === id);
 
 /** The unsent threads on screen: once sent, the person is taken to its page
@@ -117,8 +142,8 @@ export function moveThread(from: string, to: string, id: string) {
   const moved = list.find((t) => t.id === id);
   if (!moved || from === to) return;
   dropThread(from, id);
-  const kept = moved.kept ?? (splitPictures(moved.text).paths.length ? from : undefined);
-  const there = { ...moved, to: undefined, kept: kept === to ? undefined : kept };
+  const keepers = splitPictures(moved.text).paths.map((p) => [p, moved.kept?.[p] ?? from]);
+  const there = { ...moved, to: undefined, kept: Object.fromEntries(keepers.filter(([, keeper]) => keeper !== to)) };
   put(to, { list: [there, ...of(to).list.filter(filled)], on: id });
 }
 

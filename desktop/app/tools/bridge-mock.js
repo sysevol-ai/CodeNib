@@ -297,6 +297,12 @@
         (window.__HELD__ = window.__HELD__ || []).push(line);
         while (window.__MOCK_HOLD__) await new Promise((done) => setTimeout(done, 100));
       }
+      // window.__MOCK_FAIL__ = "POST .*/pictures$": what matches is lost on its
+      // way, as when a machine's connection drops.
+      if (window.__MOCK_FAIL__ && new RegExp(window.__MOCK_FAIL__).test(line)) {
+        window.__FAILED__ = (window.__FAILED__ || 0) + 1;
+        throw "The connection was lost";
+      }
       const response = await fetch(`/__proxy/${r.port}${path}`, {
         method,
         headers: { "Content-Type": "application/json", "X-CodeNib-Session": r.session },

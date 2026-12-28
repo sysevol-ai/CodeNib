@@ -17,9 +17,9 @@ import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { HostAgentNote, MachineNote, stuck, usualFolder } from "./Machine";
 import { usePastedPictures } from "./Pictures";
-import { aimThread, holdThread, moveThread, onScreen, theThread, useNewThreads, writeThread } from "@/lib/newThreads";
+import { aimThread, chooseThread, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread } from "@/lib/newThreads";
 import { forgetPlacing, isGoing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
-import { canStart, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
+import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
 
 /** The box a task starts from, not tied to a page or to lines of a file: a
  *  change runs in a worktree of its own, a question just answers. Typing @
@@ -46,9 +46,10 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   /** Sent while its project was still opening, or on its way to a machine: it
    *  goes once that is done, also when the person looks elsewhere by then. */
   const held = !!unsent?.held;
-  const setHeld = (on: boolean) => {
-    if (!fork && on !== held) holdThread(here, thread, on ? { crew } : undefined);
-  };
+  /** Once sent it has its own choices: those made elsewhere since are not for
+   *  it, and those made in its bar are. */
+  const own = fork ? undefined : unsent?.by;
+  const agent = own?.agent ?? taskAgent;
   useEffect(() => {
     onScreen.add(thread);
     return () => void onScreen.delete(thread);
@@ -86,7 +87,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const opening = there !== here && !data[there]?.info;
   const agents = useAgentsAt(there, unsent?.to?.alias);
   /** Several agents: the goal is split first, and starts on a go. */
-  const [crew, setCrew] = useState(false);
+  const [crewNext, setCrewNext] = useState(false);
+  const crew = own?.crew ?? crewNext;
   const box = useRef<HTMLTextAreaElement>(null);
   const d = data[here];
   const project = repos.find((r) => r.path === here);
@@ -158,10 +160,22 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
-  const settings = useNextSettings(taskAgent, !crew && !home);
+  const next = useNextSettings(agent, !crew && !home);
+  const settings = own
+    ? {
+        ...next,
+        model: own.model,
+        effort: own.effort,
+        mode: own.mode,
+        set: (change: Parameters<typeof next.set>[0]) => {
+          next.set(change);
+          chooseThread(here, thread, { ...own, ...change, mode: change.mode === undefined ? own.mode : taskMode(agent) });
+        },
+      }
+    : next;
   const pics = usePastedPictures({ repo: here, kept: unsent?.kept, text, setText });
   const { words, setWords } = pics;
-  const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
+  const menu = useComposerMenu({ repo: here, agent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
     // One that waits is sent once; what stopped on its way is tried again.
@@ -169,7 +183,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     if (pics.busy) return pics.whenHere(() => void sendNow.current());
     if (!text.trim()) return;
     if (to && (!project || stuck(project, repos, to.alias))) return;
-    const problem = (fork ? takers : [taskAgent]).map((id) => agentProblem(agents, id)).find(Boolean);
+    const problem = (fork ? takers : [agent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
       // What to do about one on a host stands under the box.
       if (fork || !(to ? to.alias : project?.alias)) setAccountsOpen(true);
@@ -177,8 +191,9 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       return;
     }
     if (!fork) {
-      if (to || !ready || unsent?.kept) setHeld(true);
-      else void sendThread(here, thread, crew);
+      const by = own ?? chosenFor(agent, crew);
+      if (to || !ready || (unsent && filesAway(unsent).length)) holdThread(here, thread, by);
+      else void sendThread(here, thread, by);
       if (to && !isGoing(thread)) void place();
       return;
     }
@@ -243,7 +258,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           onChange={(e) => {
             setWords(e.target.value);
             menu.track(e);
-            setHeld(false);
+            if (held) unholdThread(here, thread);
           }}
           onSelect={menu.track}
           onKeyDown={(e) => {
@@ -291,12 +306,12 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           }}
           onPlace={(copying) => void place(copying)}
           onStop={() => {
-            setHeld(false);
+            unholdThread(here, thread);
             stopPlacing(thread);
           }}
         />
       )}
-      {!fork && !home && !placing && <HostAgentNote alias={to ? to.alias : (project?.alias ?? "")} agent={taskAgent} />}
+      {!fork && !home && !placing && <HostAgentNote alias={to ? to.alias : (project?.alias ?? "")} agent={agent} />}
       {(busy || (held && !to && !project?.no_git)) && !fork && (
         <p className="nt-sent" role="status">
           <LoaderCircle className="status-spin" />
@@ -355,7 +370,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             </>
           ) : (
             <>
-              <AgentPick repo={here} alias={to?.alias} />
+              <AgentPick repo={here} alias={to?.alias} agent={agent} onPick={(id) => own && chooseThread(here, thread, chosenFor(id, crew))} />
               <SettingPicks repo={here} settings={settings} />
             </>
           )}
@@ -365,7 +380,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               className="crew-pick"
               aria-pressed={crew}
               onClick={() => {
-                setCrew((on) => !on);
+                setCrewNext(!crew);
+                if (own) chooseThread(here, thread, { ...own, crew: !crew });
                 box.current?.focus();
               }}
               title="Several agents: the goal is split into parts that run side by side where the code allows it"

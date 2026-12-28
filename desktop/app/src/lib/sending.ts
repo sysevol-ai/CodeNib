@@ -7,8 +7,8 @@ import { backend, message, type RepoView, type WriterId } from "./backend";
 import { agentsAt } from "./machines";
 import { agentProblem } from "./agentProblem";
 import type { Annotation, Task } from "./model";
-import { dropThread, holdThread, onScreen, sendingThread, settleThread, theThread, useAllNewThreads } from "./newThreads";
-import { joinPictures, keepAlong, splitPictures } from "./pictures";
+import { dropThread, filesAway, onScreen, sendingThread, settleFile, theThread, unholdThread, useAllNewThreads, type Chosen } from "./newThreads";
+import { keepAlong } from "./pictures";
 import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
 
@@ -39,23 +39,27 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
 /** What an agent's thread runs with, as the person set it. */
 export const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
 
+/** What the next new thread runs with. */
+export const chosenFor = (id: WriterId, crew: boolean): Chosen => ({ ...runBy(id), mode: taskMode(id), crew });
+
 /** A thread can start in it: its service answers, and git keeps its folder. */
 export const canStart = (project: RepoView | undefined, d: RepoData | undefined) =>
   project?.status === "ready" && !project.no_git && !!d?.info && !!d.notes;
 
-/** Sends an unsent thread of a project that is open. */
+/** Sends an unsent thread of a project that is open, by what was chosen when
+ *  the person sent it. */
 export function useSendThread() {
   const store = useStore();
   const now = useRef(store);
   now.current = store;
-  return useRef(async (repo: string, id: string, crew: boolean) => {
-    const { repos, data, call, agents, hosts, taskAgent, setAccountsOpen, refreshNotes, go } = now.current;
+  return useRef(async (repo: string, id: string, { crew, mode, ...how }: Chosen) => {
+    const { repos, data, call, agents, hosts, setAccountsOpen, refreshNotes, go } = now.current;
     const thread = theThread(repo, id);
     const project = repos.find((r) => r.path === repo);
     const base = repoPath(data[repo], "");
     if (!thread || thread.sending || !project || !base) return;
-    holdThread(repo, id, undefined);
-    const problem = agentProblem(agentsAt(agents, hosts, project.alias ?? ""), taskAgent);
+    unholdThread(repo, id);
+    const problem = agentProblem(agentsAt(agents, hosts, project.alias ?? ""), how.agent);
     if (problem) {
       if (!project.alias) setAccountsOpen(true);
       toast.error(problem);
@@ -72,7 +76,6 @@ export function useSendThread() {
         text: expandCommand(thread.text, commands),
         on: {},
       });
-      const how = runBy(taskAgent);
       const task = crew
         ? await call<Task>(repo, "POST", `${base}/crews`, { annotation: note.id, ...how })
         : await call<Task>(repo, "POST", `${base}/tasks`, {
@@ -80,7 +83,7 @@ export function useSendThread() {
             ...how,
             // CodeNib itself changes nothing: a mode chosen for changes, such as
             // Plan, would hold it back where no bar shows it.
-            mode: project.home ? "" : taskMode(taskAgent),
+            mode: project.home ? "" : mode,
             separate: true,
           });
       // The task's own screen reads it from the notes: have them first.
@@ -103,32 +106,36 @@ export function WaitingThreads() {
   const threads = useAllNewThreads();
   const send = useSendThread();
   const moving = useRef(new Set<string>());
+  // Its files did not go along: they are tried again when the person sends it.
+  const failed = useRef(new Set<string>());
   useEffect(() => {
     for (const [repo, { list }] of Object.entries(threads)) {
       if (!canStart(repos.find((r) => r.path === repo), data[repo])) continue;
       for (const t of list) {
-        if (t.sending || t.to || moving.current.has(t.id)) continue;
-        if (!t.kept) {
-          if (t.held) void send(repo, t.id, t.held.crew);
+        const key = `${repo}\0${t.id}`;
+        if (t.sending || t.to || moving.current.has(key)) continue;
+        const [file] = filesAway(t);
+        if (!file) {
+          if (t.held && t.by) void send(repo, t.id, t.by);
           continue;
         }
-        const from = t.kept;
-        // The project that has them is opened by the person, if at all.
+        if (failed.current.has(key) && !t.held) continue;
+        const from = t.kept![file];
+        // The project that has it is opened by the person, if at all.
         if (!data[from]?.info) continue;
-        moving.current.add(t.id);
-        const { paths } = splitPictures(t.text);
-        void keepAlong(backend.api, data, from, repo, paths)
-          .then((there) => {
-            moving.current.delete(t.id);
-            // As it reads by now: the person may have gone on writing.
-            const { words, paths: still } = splitPictures(theThread(repo, t.id)?.text ?? "");
-            settleThread(repo, t.id, joinPictures(words, still.map((p) => there[paths.indexOf(p)] ?? p)));
+        moving.current.add(key);
+        failed.current.delete(key);
+        // One at a time: each that is there makes this run again for the next.
+        void keepAlong(backend.api, data, from, repo, [file])
+          .then(([there]) => {
+            moving.current.delete(key);
+            settleFile(repo, t.id, file, there);
           })
           .catch((error) => {
-            moving.current.delete(t.id);
-            holdThread(repo, t.id, undefined);
-            settleThread(repo, t.id, theThread(repo, t.id)?.text ?? t.text);
-            toast.error("The files with your words did not go along", { description: message(error) });
+            moving.current.delete(key);
+            failed.current.add(key);
+            unholdThread(repo, t.id);
+            toast.error("The files with your words did not go along. Send to try again.", { description: message(error) });
           });
       }
     }
