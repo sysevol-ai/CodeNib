@@ -1518,6 +1518,8 @@ class _Emitter:
         self.roots, self.label = list(roots), label
         self.held: Optional[Dict[str, Any]] = None
         self.last = 0.0
+        #: Whether the task's state still tells of a lost connection.
+        self.away = False
         #: The subagents this run started; see ``Task.subagents``.
         self.subagents: List[Dict[str, Any]] = []
         #: The tree the turn starts from, and each edited file as last seen:
@@ -1685,6 +1687,10 @@ class _Emitter:
         event = relativize(event, self.roots)
         if event.get("kind") == "doing":
             set_doing(self.task_id, event)
+            if self.away and event.get("what") not in ("", "retrying"):
+                # It has its connection back, before its next step says so.
+                self.away = False
+                self.tasks.update(self.task_id, progress=f"{self.label} is working")
             return
         if event.get("kind") == "saying":
             self.flush()
@@ -1717,6 +1723,7 @@ class _Emitter:
         progress = _describe(event, self.label)
         if progress and (event.get("kind") == "wait" or now - self.last >= 0.25):
             self.last = now
+            self.away = event.get("kind") == "wait"
             self.tasks.update(self.task_id, progress=progress)
 
 

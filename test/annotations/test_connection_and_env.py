@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import agents, checks, person_env
+from codenib.annotations import agents, checks, events, person_env
 from codenib.annotations.agents import (
     STOPPED,
     ClaudeCode,
@@ -25,7 +25,9 @@ from codenib.annotations.agents import (
     parse_claude_stream,
     stop_agent,
 )
+from codenib.annotations.doing import ClaudeDoing
 from codenib.annotations.events import (
+    ASLEEP,
     MAX_OUTPUT,
     ClaudeStream,
     CodexStream,
@@ -74,9 +76,65 @@ def test_retries_are_told_and_api_errors_are_not_the_agents_words():
     assert stream({**RETRY, "error_status": 529})[0]["text"].startswith(
         "Claude is not answering (529)"
     )
-    assert stream(resumed)[0]["kind"] == "wait"
+    assert stream(resumed) == []  # it goes on in the same breath
     assert stream(API_ERROR) == []
     assert stream(_said(ANSWER)) == [{"kind": "text", "text": ANSWER}]
+
+
+def test_a_drop_that_the_first_new_try_mends_is_not_told():
+    first = {**RETRY, "attempt": 1, "retry_delay_ms": 598.2}
+
+    assert ClaudeStream()(first) == ClaudeDoing()(first) == []
+    # What takes longer, or was refused, is.
+    for longer in (
+        {**first, "attempt": 2, "retry_delay_ms": 1_200},
+        {**first, "retry_delay_ms": 60_000},
+        {**first, "error_status": 529},
+    ):
+        assert [e["kind"] for e in ClaudeStream()(longer)] == ["wait"]
+        assert ClaudeDoing()(longer)[0]["what"] == "retrying"
+
+
+def test_a_computer_that_slept_did_not_lose_its_network(monkeypatch):
+    clocks = {"time": 1_000.0, "monotonic": 50.0}
+    for name in clocks:
+        monkeypatch.setattr(events.time, name, lambda name=name: clocks[name])
+    stream = ClaudeStream()
+    stream(_said("I look first."))
+    first = {**RETRY, "attempt": 1, "retry_delay_ms": 598.2}
+
+    # A quarter of an hour on the wall, of which it was awake for ten seconds.
+    clocks.update(time=1_910.0, monotonic=60.0)
+    assert stream(first) == [{"kind": "wait", "text": ASLEEP}]
+    # A long wait while awake is none.
+    clocks.update(time=2_510.0, monotonic=660.0)
+    assert stream(first) == []
+
+
+@pytest.mark.parametrize("kept", [True, False])
+def test_an_agent_at_work_keeps_a_mac_awake(tmp_path, monkeypatch, kept):
+    caffeinate = tmp_path / "caffeinate"
+    caffeinate.write_text("#!/bin/sh\nexec sleep 60\n", encoding="utf-8")
+    caffeinate.chmod(0o755)
+    monkeypatch.setattr(agents, "CAFFEINATE", str(caffeinate))
+    monkeypatch.setattr(agents.sys, "platform", "darwin")
+    monkeypatch.setenv(agents.KEEP_AWAKE, "" if kept else "0")
+    held = []
+    keep = agents._keep_awake
+
+    def keep_awake(pid):
+        held.append((pid, keep(pid)))
+        return held[-1][1]
+
+    monkeypatch.setattr(agents, "_keep_awake", keep_awake)
+    assert _run(_agent(tmp_path, failures=0), tmp_path, []).text == ANSWER
+
+    ((pid, process),) = held
+    if not kept:
+        assert process is None
+        return
+    assert process.args == [str(caffeinate), "-i", "-w", str(pid)]
+    assert process.returncode is not None  # it sleeps again once the work is done
 
 
 def test_an_answer_marked_as_an_error_is_still_the_answer():

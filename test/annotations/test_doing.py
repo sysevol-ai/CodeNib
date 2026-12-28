@@ -201,6 +201,16 @@ def test_a_call_whose_result_is_not_told_ends_with_the_next_request() -> None:
     assert told == ["subagent Look", "waiting"]
 
 
+def test_codex_says_that_it_tries_again() -> None:
+    lost = {"error": {"message": "Reconnecting... 2/5"}, "willRetry": True}
+    records = [
+        {"method": "turn/started"},
+        {"method": "error", "params": lost},
+        {"method": "item/agentMessage/delta", "params": {"delta": "Half"}},
+    ]
+    assert _told(CodexDoing(), records) == ["waiting", "retrying", "writing"]
+
+
 def test_codex_says_what_it_thinks_about() -> None:
     def thinks(delta: str) -> Dict[str, Any]:
         params = {"delta": delta}
@@ -267,3 +277,25 @@ def test_the_log_never_holds_it(git_repo: Path) -> None:
     assert log.read() == [] and emit.held is not None
     emit.end()
     assert doing(task.id) is None
+
+
+def test_a_tasks_state_tells_of_a_lost_connection_only_while_it_is(
+    git_repo: Path,
+) -> None:
+    from codenib.annotations import AnnotationStore
+    from codenib.annotations.events import EVENTS_FILE, EventLog
+    from codenib.annotations.runner import _Emitter, dispatch
+    from codenib.annotations.tasks import TaskStore
+
+    note = AnnotationStore(git_repo).create(kind="change", text="x", on={})
+    task, tasks = dispatch(git_repo, [note.id]), TaskStore(git_repo)
+    log = EventLog(tasks.run_dir(task.id) / EVENTS_FILE)
+    emit = _Emitter(tasks, task.id, log, [git_repo], "Claude Code")
+    lost = "Connection lost; trying again (2 of 10)"
+    emit({"kind": "wait", "text": lost})
+    emit({"kind": "doing", "what": "retrying"})
+    assert tasks.get(task.id).progress == lost
+    # It thinks again: that is no step, and may take minutes.
+    emit({"kind": "doing", "what": "thinking"})
+    assert tasks.get(task.id).progress == "Claude Code is working"
+    emit.end()

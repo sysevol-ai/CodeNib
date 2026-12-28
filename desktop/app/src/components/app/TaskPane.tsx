@@ -35,7 +35,7 @@ import { createContext, Fragment, memo, useCallback, useContext, useEffect, useL
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { type Doing, type DoingNow, doingLine, doingNow, doingShort, secondsSay, tokensSay } from "@/lib/doing";
+import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
 import { backend, message, type WriterId } from "@/lib/backend";
 import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
@@ -473,12 +473,21 @@ function Command({ text }: { text: string }) {
   return <Coloured className="mono hljs tp-command" html={html} />;
 }
 
-/** The connection dropped: said while it lasts, and in passing afterwards. */
+/** The connection dropped: said while it lasts, and in passing afterwards. One
+ *  that was back at once leaves nothing to read. */
 function StepWait({ e, live, ended }: { e: TaskEvent; live: boolean; ended: boolean }) {
+  if (!live && !ended && passedAtOnce(e.text)) return null;
+  const asleep = /was asleep/.test(e.text ?? "");
   return (
     <li className="tp-wait" data-live={live ? "yes" : "no"} role={live ? "status" : undefined}>
       {live ? <LoaderCircle className="spin" aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
-      <span>{live || ended ? e.text : "The connection dropped for a moment; it carried on by itself"}</span>
+      <span>
+        {live || ended
+          ? e.text
+          : asleep
+            ? "This computer was asleep for a while; the agent carried on when it woke"
+            : "The connection dropped for a moment; it carried on by itself"}
+      </span>
     </li>
   );
 }
@@ -1227,6 +1236,7 @@ export function StepList({
     if (stick.current) toEnd();
   }, [toEnd]);
   const items = useMemo(() => groupSteps(events), [events]);
+  const offline = stillAway(doing);
   const results = useMemo(() => resultsOf(events), [events]);
   const answers = useMemo(() => answersOf(events), [events]);
   // What a folded turn keeps in sight: its answer, and what went wrong or
@@ -1355,8 +1365,8 @@ export function StepList({
         <StepWait
           key={item.one.seq}
           e={item.one}
-          live={running && i === items.length - 1}
-          ended={i === items.length - 1 || isError(items[i + 1])}
+          live={running && offline && i === items.length - 1}
+          ended={(!running && i === items.length - 1) || isError(items[i + 1])}
         />
       ) : item.one.kind === "agent" ? (
         <li key={item.one.seq} className="tp-took-over">
@@ -1380,7 +1390,7 @@ export function StepList({
       return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, results, answers, away, folding, plan, ends, running, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
+  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1397,8 +1407,9 @@ export function StepList({
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
   // One line at the end says what goes on, for as long as something does; a
-  // question, or a connection that dropped, has a line of its own there.
-  const now = running && !asks && lastStep?.kind !== "wait" ? doing : null;
+  // question, or a connection that is still away, has a line of its own there.
+  const waits = lastStep?.kind === "wait" && offline;
+  const now = running && !asks && !waits ? doing : null;
   // One that another subagent started is opened inside that one's steps.
   const isOwn = (call: string | null) => (call ? events.find((e) => e.call === call && isSubagent(e)) : undefined);
   const sub = isOwn(inside) ?? (inside ? isOwn(startedBy(all, { within: inside } as TaskEvent)) : undefined);
@@ -1475,7 +1486,7 @@ export function StepList({
         </li>
       )}
       {now && <DoingLine now={now} />}
-      {running && started && !now && !saying && !busyStep && !asks && events[events.length - 1].kind !== "wait" && (
+      {running && started && !now && !saying && !busyStep && !asks && !waits && (
         <li className="tp-thinking">
           Working
           {runSince(events, events[0]?.at) && <Quiet since={events[events.length - 1].at} />}

@@ -52,6 +52,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import uuid
@@ -536,6 +537,32 @@ def add_usage(total: Dict[str, Any], run: Dict[str, Any]) -> Dict[str, Any]:
     return merged
 
 
+#: Set to ``0``, a Mac may fall asleep while an agent works on it.
+KEEP_AWAKE = "CODENIB_KEEP_AWAKE"
+CAFFEINATE = "/usr/bin/caffeinate"
+
+
+def _keep_awake(pid: int) -> "Optional[subprocess.Popen[bytes]]":
+    """Keep this Mac from falling asleep by itself until ``pid`` ends.
+
+    Left alone, a Mac sleeps a minute after its screen goes dark, and an
+    agent at work loses its connection each time. The screen may still go
+    dark, and closing the lid still puts it to sleep.
+    """
+
+    if sys.platform != "darwin" or os.environ.get(KEEP_AWAKE, "").strip() == "0":
+        return None
+    try:
+        return subprocess.Popen(
+            [CAFFEINATE, "-i", "-w", str(pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:  # the agent works all the same
+        return None
+
+
 def _stream(
     argv: Sequence[str],
     *,
@@ -599,6 +626,7 @@ def _stream(
         except OSError:  # it exited before reading all of it
             pass
 
+    awake = _keep_awake(process.pid)
     timer = threading.Timer(timeout, kill)
     timer.daemon = True
     helpers = [
@@ -627,6 +655,9 @@ def _stream(
         if process.poll() is None:
             process.kill()
             process.wait()
+        if awake is not None:
+            awake.terminate()
+            awake.wait()
         if talk is not None:
             talk.close()
         for helper in helpers:
