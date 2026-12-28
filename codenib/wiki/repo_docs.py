@@ -32,6 +32,7 @@ from urllib.parse import quote, urlencode
 
 import yaml
 
+from ..repository_filters import git_own_paths
 from .doc_formats import front_matter_end, to_markdown, wiki_links_to_markdown
 
 PREFIX = "doc--"
@@ -368,9 +369,28 @@ def _well_known(root: Path) -> List[Path]:
     return found
 
 
-def _walk_dirs(root: Path, *, skip_docs: bool):
-    """Directories below *root* a person keeps documents in, depth-bounded."""
+def _walk_dirs(root: Path, own: Optional[frozenset], *, skip_docs: bool):
+    """Directories below *root* a person keeps documents in, depth-bounded:
+    of its *own* files where Git told them, else of what is on disk."""
 
+    def kept(name: str, depth: int) -> bool:
+        return (
+            not name.startswith(".")
+            and name not in _SKIP_PARTS
+            and not (skip_docs and depth == 0 and name in DOC_DIRS)
+        )
+
+    if own is not None:
+        folders: Dict[tuple, List[str]] = {}
+        for path in own:
+            *parents, name = path.split("/")
+            if len(parents) <= _PACKAGE_DEPTH and all(
+                kept(part, depth) for depth, part in enumerate(parents)
+            ):
+                folders.setdefault(tuple(parents), []).append(name)
+        for parts in sorted(folders):
+            yield root.joinpath(*parts), Path(*parts), folders[parts]
+        return
     visited = 0
     for current, dirs, files in os.walk(root):
         relative = Path(current).relative_to(root)
@@ -378,9 +398,8 @@ def _walk_dirs(root: Path, *, skip_docs: bool):
         dirs[:] = sorted(
             d
             for d in dirs
-            if not d.startswith(".")
-            and d not in _SKIP_PARTS
-            and not (skip_docs and depth == 0 and d in DOC_DIRS)
+            # A folder with a ``.git`` of its own is another checkout.
+            if kept(d, depth) and not os.path.lexists(os.path.join(current, d, ".git"))
         )
         if depth >= _PACKAGE_DEPTH:
             dirs[:] = []
@@ -390,11 +409,11 @@ def _walk_dirs(root: Path, *, skip_docs: bool):
         yield Path(current), relative, files
 
 
-def _package_readmes(root: Path) -> List[Path]:
+def _package_readmes(root: Path, own: Optional[frozenset]) -> List[Path]:
     """READMEs of source packages: a directory with code or a package manifest."""
 
     found: List[Path] = []
-    for current, relative, files in _walk_dirs(root, skip_docs=True):
+    for current, relative, files in _walk_dirs(root, own, skip_docs=True):
         if not relative.parts or any(
             part.lower() in _NOT_PACKAGES for part in relative.parts
         ):
@@ -413,9 +432,15 @@ def _package_readmes(root: Path) -> List[Path]:
 
 def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
     """The README first, then the docs in nav order, the root guides, the
-    other docs by path, and last the source packages' READMEs."""
+    other docs by path, and last the source packages' READMEs.
+
+    Only the repository's own files count (see ``git_own_paths``): a worktree,
+    a clone or an installed tool kept in an ignored folder is not about it.
+    A document kept twice, word for word, is listed where it comes first.
+    """
 
     root = Path(repo_dir)
+    own = git_own_paths(root)
     found: List[Path] = []
     readme = next((root / n for n in README_NAMES if (root / n).is_file()), None)
     if readme is not None:
@@ -424,12 +449,17 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
         directory = root / name
         if not directory.is_dir():
             continue
-        for path in sorted(directory.rglob("*")):
+        inside = (
+            directory.rglob("*")
+            if own is None
+            else (root / path for path in own if path.startswith(f"{name}/"))
+        )
+        for path in sorted(inside):
             if _document_file(path, root):
                 found.append(path)
     guides = _well_known(root)
     found.extend(path for path in guides if path not in found)
-    packages = _package_readmes(root)
+    packages = _package_readmes(root, own)
     found.extend(path for path in packages if path not in found)
     nav = _mkdocs_nav(root)
     order = {path: index for index, path in enumerate(nav)}
@@ -460,6 +490,7 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
 
     docs: List[RepoDoc] = []
     seen = set()
+    texts = set()
     records = 0
     for path in sorted(found, key=rank):
         if len(docs) >= limit:
@@ -477,6 +508,9 @@ def find_docs(repo_dir: Path | str, *, limit: int = MAX_DOCS) -> List[RepoDoc]:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+        if rel not in order and text.strip() and text in texts:
+            continue
+        texts.add(text)
         title = nav.get(rel) or _title(path, text, root=root)
         docs.append(RepoDoc(id=page_id, title=title[:120], path=rel))
     return docs
@@ -499,7 +533,8 @@ def find_conventions(
     ):
         if candidate.is_file():
             paths.append(candidate)
-    for current, relative, files in _walk_dirs(root, skip_docs=False):
+    own = git_own_paths(root)
+    for current, relative, files in _walk_dirs(root, own, skip_docs=False):
         if not relative.parts:
             continue
         for name in sorted(files):

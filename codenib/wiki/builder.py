@@ -16,7 +16,7 @@ import os
 import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from ..repository_source_selection import RepositorySourceSelection
 from ..repository_summary import read_bound_repository_summary, read_repository_summary
@@ -189,6 +189,8 @@ class WikiBuilder:
                 "manifest-selected Wiki requires an authenticated source reader"
             )
         self._symbols_cache: Optional[tuple] = None
+        # (the symbols they were made from, the symbols by area).
+        self._modules_cache: Optional[tuple] = None
         self._project_summary_cache: Optional[str] = None
 
     def _key(self, page_id: str) -> str:
@@ -272,23 +274,55 @@ class WikiBuilder:
             self._symbols_cache = symbols
         return self._symbols_cache
 
+    def _bound_lines(
+        self,
+        source_path: str,
+        start_line: int,
+        stop_line: int,
+        cache: Dict[object, Any],
+    ) -> tuple[str, ...]:
+        """Lines ``start_line`` up to ``stop_line`` (0-based) of a bound file.
+
+        Every read authenticates the whole file, so a file is read once for
+        all its symbols: reading it again for each took minutes on a large
+        repository. Only the latest file is kept.
+        """
+
+        if source_path not in cache:
+            cache.clear()
+            payload = self._source_reader.read_prefix(
+                source_path, max_bytes=_MAX_BOUND_SOURCE_BYTES + 1
+            )
+            cache[source_path] = (
+                payload.splitlines(keepends=True)
+                if len(payload) <= _MAX_BOUND_SOURCE_BYTES
+                else None
+            )
+        held = cache[source_path]
+        if held is not None:
+            wanted = b"".join(held[start_line:stop_line])
+        else:
+            wanted = self._source_reader.read_line_range(
+                source_path,
+                start_line=start_line + 1,
+                end_line=stop_line,
+                max_bytes=_MAX_BOUND_SOURCE_BYTES,
+            )
+        return tuple(wanted.decode("utf-8", errors="replace").splitlines())
+
     def _source_excerpt(
         self,
         file: str,
         start_line: int,
         end_line: int,
         fallback: str,
-        cache: Dict[object, Optional[tuple[str, ...]]],
+        cache: Dict[object, Any],
     ) -> str:
         """Read a bounded indexed span from the current repository checkout."""
 
         if self._source_reader is not None:
-            relative = self._source_reader.captured_relative_path(file)
-            if relative is None:
-                raise ValueError(
-                    "indexed source path is absent from the authenticated repository"
-                )
-            source_path = relative
+            # Already the captured path (see _hydrate_symbols).
+            source_path = file
         else:
             repo_root = os.path.realpath(self._entry.repo_dir)
             source_path = os.path.realpath(os.path.join(repo_root, file))
@@ -305,18 +339,7 @@ class WikiBuilder:
                 max(start_line + 1, end_line + 1),
                 start_line + _MAX_SNIPPET_LINES,
             )
-            cache_key = (source_path, start_line, stop_line)
-            if cache_key not in cache:
-                payload = self._source_reader.read_line_range(
-                    source_path,
-                    start_line=start_line + 1,
-                    end_line=stop_line,
-                    max_bytes=_MAX_BOUND_SOURCE_BYTES,
-                )
-                cache[cache_key] = tuple(
-                    payload.decode("utf-8", errors="replace").splitlines()
-                )
-            lines = cache[cache_key]
+            lines = self._bound_lines(source_path, start_line, stop_line, cache)
             if not lines:
                 raise ValueError(
                     "indexed source range is absent from the authenticated file"
@@ -402,44 +425,58 @@ class WikiBuilder:
             return self._hydrate_symbols(raw, prefix)
 
     def _hydrate_symbols(self, raw: list, prefix: str) -> tuple:
-        source_cache: Dict[object, Optional[tuple[str, ...]]] = {}
-        syms = []
-        for f, name, symbol_type, start, end, content in raw:
+        source_cache: Dict[object, Any] = {}
+        captured: Dict[str, str] = {}
+        syms: List[Optional[Symbol]] = [None] * len(raw)
+        # File by file, so each is read once; they are given back in order.
+        for at in sorted(range(len(raw)), key=lambda i: raw[i][0]):
+            f, name, symbol_type, start, end, content = raw[at]
             if self._source_reader is not None:
-                relative_file = self._source_reader.captured_relative_path(f)
-                if relative_file is None:
-                    raise ValueError(
-                        "indexed source path is absent from the authenticated repository"
-                    )
+                if f not in captured:
+                    relative = self._source_reader.captured_relative_path(f)
+                    if relative is None:
+                        raise ValueError(
+                            "indexed source path is absent from the "
+                            "authenticated repository"
+                        )
+                    captured[f] = relative
+                relative_file = captured[f]
             else:
                 relative_file = (
                     f[len(prefix) :]
                     if prefix and f.startswith(prefix)
                     else f.lstrip("/")
                 )
-            syms.append(
-                Symbol(
-                    file=relative_file,
-                    name=name,
-                    type=symbol_type,
-                    start_line=start,
-                    end_line=end,
-                    content=self._source_excerpt(
-                        relative_file,
-                        start,
-                        end,
-                        content,
-                        source_cache,
-                    ),
-                )
+            syms[at] = Symbol(
+                file=relative_file,
+                name=name,
+                type=symbol_type,
+                start_line=start,
+                end_line=end,
+                content=self._source_excerpt(
+                    relative_file,
+                    start,
+                    end,
+                    content,
+                    source_cache,
+                ),
             )
         return tuple(syms)
 
     def _modules(self) -> Dict[str, List[Symbol]]:
-        groups: Dict[str, List[Symbol]] = {}
-        for s in self._symbols():
-            groups.setdefault(_top_module(s.file), []).append(s)
-        return groups
+        """The symbols by area, grouped once: every page asks for them."""
+
+        symbols = self._symbols()
+        known = self._modules_cache
+        if known is None or known[0] is not symbols:
+            groups: Dict[str, List[Symbol]] = {}
+            areas: Dict[str, str] = {}
+            for s in symbols:
+                if s.file not in areas:
+                    areas[s.file] = _top_module(s.file)
+                groups.setdefault(areas[s.file], []).append(s)
+            known = self._modules_cache = (symbols, groups)
+        return known[1]
 
     def _ranked_modules(self) -> List[str]:
         groups = self._modules()

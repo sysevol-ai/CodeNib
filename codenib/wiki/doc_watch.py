@@ -153,9 +153,12 @@ def _docs_due(store: "core.ProposalStore", now: float) -> bool:
 def read_one(
     repo: Path, agent: str, ended: Iterable[str] = ()
 ) -> Optional[Dict[str, Any]]:
-    """Read the next finished thread, or with none fix the first document
-    that no longer holds; the proposal, or None when there was nothing to
-    read or another reader is at work. The caller holds no reader lock."""
+    """Read the next finished thread; the proposal, or None when there was
+    nothing to read or another reader is at work. With no thread, a person who
+    asked for this read themselves gets the first document that no longer
+    holds fixed. A reader started on its own does not: a repository can hold
+    many such documents, and each fix uses the person's agent. The caller
+    holds no reader lock."""
 
     from . import doc_updates as core
     from . import trajectories
@@ -176,7 +179,7 @@ def read_one(
             full = trajectories.load(repo, thread.key) or thread
             proposal = core.begin(store, full, agent, start)
             return core.finish(store, dict(proposal), full)
-        if not _docs_due(store, now):
+        if os.environ.get(READER_ENV) or not _docs_due(store, now):
             return None
         doc = core.next_doc_fix(store, core.broken_docs(repo))
         if doc is None:

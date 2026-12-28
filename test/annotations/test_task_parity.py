@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib.annotations import workspace
 from codenib.annotations.agents import (
     ClaudeCode,
     CommandAgent,
@@ -277,6 +278,26 @@ def test_a_fork_whose_ignored_file_does_not_fit_stays_as_it_is(home: Path) -> No
     assert (mine / ".env").read_text() == "A=3\n"
     assert (theirs / ".env").read_text() == "A=2\n" and not (theirs / "b").exists()
     assert TaskStore(repo).get(fork.id).status == "needs_review"
+
+
+def test_other_checkouts_in_an_ignored_folder_stay_where_they_are(
+    home: Path,
+) -> None:
+    repo = _repo(
+        home / "repo",
+        "echo '/kept/' > .gitignore",
+        "mkdir -p kept/trees && echo one > kept/notes.txt && echo two > kept/trees/a"
+        " && git worktree add -q --detach kept/trees/other && git init -q kept/clone",
+    )
+    worktree = home / "worktree"
+    _sh(repo, f"git worktree add -q --detach {worktree}")
+
+    assert workspace.carry(repo, worktree, home / "run") == []
+
+    assert (worktree / "kept/notes.txt").read_text() == "one\n"
+    assert (worktree / "kept/trees/a").read_text() == "two\n"
+    assert not (worktree / "kept/trees/other").exists()
+    assert not (worktree / "kept/clone").exists()
 
 
 def test_ignored_files_reach_a_repository_with_no_commits(home: Path) -> None:

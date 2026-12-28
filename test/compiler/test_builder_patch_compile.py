@@ -116,6 +116,10 @@ def _surface(graph):
     return vertices, edges
 
 
+def _positions(graph):
+    return sorted(graph.lsp_occurrence_index.occurrences, key=repr)
+
+
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setenv("CODENIB_HOME", str(tmp_path / "home"))
@@ -342,7 +346,8 @@ def test_a_changed_project_configuration_is_rebuilt(repo, monkeypatch, config):
 
 
 # A graph of Python and C: the compiler builds each language apart and
-# publishes their merged graph, without positions.
+# publishes their merged graph. clangd records no positions, so the ones it
+# holds are Python's.
 NATIVE = {
     "native/sum.c": "int sum(int a, int b) { return a + b; }\n",
     "native/main.c": textwrap.dedent("""\
@@ -386,7 +391,6 @@ def test_the_python_part_of_a_merged_graph_is_patched(repo, monkeypatch):
         for language, record in first.metadata["scip_decoded_artifacts"].items()
         if language != "python"
     }
-    assert entry.metadata["lsp_occurrence_artifact"] is None
     patched = load_authenticated_graph_artifact(entry)
     # The merged build's own Python graph described the previous commit.
     assert not (Path(entry.path) / "graphs/python/graph.pkl").exists()
@@ -396,6 +400,7 @@ def test_the_python_part_of_a_merged_graph_is_patched(repo, monkeypatch):
     assert fresh_entry.metadata["update_mode"] == "full_rebuild"
     assert "native/sum.c" in set(fresh.graph.vs["name"])
     assert _surface(patched) == _surface(fresh)
+    assert _positions(patched) == _positions(fresh)
 
 
 @needs_clangd
@@ -438,7 +443,9 @@ def test_a_merged_graph_that_left_a_language_out_is_patched(repo, monkeypatch):
 
     fresh_entry = _index(repo, BOTH, allow_partial_graph_languages=True, rebuild=True)
     assert fresh_entry.metadata["update_mode"] == "full_rebuild"
-    assert _surface(patched) == _surface(load_authenticated_graph_artifact(fresh_entry))
+    fresh = load_authenticated_graph_artifact(fresh_entry)
+    assert _surface(patched) == _surface(fresh)
+    assert _positions(patched) == _positions(fresh)
 
 
 @needs_clangd

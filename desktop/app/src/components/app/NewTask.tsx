@@ -1,4 +1,4 @@
-import { ArrowUp, Bot, Laptop, Network, Server } from "lucide-react";
+import { ArrowUp, Bot, Laptop, LoaderCircle, Network, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
 import { usePastedPictures } from "./Pictures";
-import { dropThread, moveThread, useNewThreads, writeThread } from "@/lib/newThreads";
+import { dropThread, moveThread, onScreen, sendingThread, useNewThreads, writeThread } from "@/lib/newThreads";
 
 
 /** A command the repository keeps in .claude/commands. */
@@ -61,7 +61,15 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     if (fork) setForkText(now.current);
     else writeThread(here, thread, now.current);
   };
-  const [busy, setBusy] = useState(false);
+  const [forking, setForking] = useState(false);
+  // Kept with the thread: a person who looks elsewhere meanwhile comes back to
+  // one on its way, not to words that seem unsent.
+  const busy = fork ? forking : !!threads.list.find((t) => t.id === thread)?.sending;
+  const setBusy = (on: boolean) => (fork ? setForking(on) : sendingThread(here, thread, on));
+  useEffect(() => {
+    onScreen.add(thread);
+    return () => void onScreen.delete(thread);
+  }, [thread]);
   /** Agents that each get a fork of their own. */
   const [takers, setTakers] = useState<WriterId[]>([taskAgent]);
   const takes = (id: WriterId, on: boolean) =>
@@ -197,8 +205,10 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       // The task's own screen reads it from the notes: have them first.
       await refreshNotes(here);
       onCancel?.();
-      go({ kind: "task", repo: here, task: task.id });
-      if (!fork) dropThread(here, thread);
+      // Someone reading elsewhere by now is not pulled away.
+      const waits = onScreen.has(thread);
+      dropThread(here, thread);
+      if (waits) go({ kind: "task", repo: here, task: task.id });
     } catch (error) {
       toast.error(message(error));
     } finally {
@@ -222,6 +232,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           autoFocus
           rows={fork ? 5 : 4}
           value={words}
+          readOnly={busy}
           onPaste={pics.onPaste}
           placeholder={
             parent
@@ -269,10 +280,17 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
+      {(busy || held) && !fork && (
+        <p className="nt-sent" role="status">
+          <LoaderCircle className="status-spin" />
+          {busy ? "Sent. Starting the thread…" : "Sends once the project is open"}
+        </p>
+      )}
       <div className="composer-row">
         {!fork && !home && (
           <WhereBar
             repo={here}
+            sent={busy}
             onRepo={(path) => {
               // The words go along to the repository they turn out to be about.
               moveThread(here, path, thread);
@@ -341,9 +359,9 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             Cancel
           </Button>
         )}
-        {(busy || held) && (
+        {busy && fork && (
           <span className="nt-state" role="status">
-            {busy ? "Starting…" : "Sends once it opens"}
+            Starting…
           </span>
         )}
         <button

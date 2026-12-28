@@ -28,7 +28,9 @@ agent removes most of those calls.
 One Markdown document, built by code alone:
 
 - **Status.** Open, closed or merged, labels, and the checks of the latest
-  commit. These are computed from GitHub's own events.
+  commit. A check that was cancelled, went stale or waits for a person is named
+  as one that did not finish, not counted as passing. These are computed from
+  GitHub's own events.
 - **Coverage.** One line that says whether everything people wrote is included
   in full, or how many posts were shortened or left out. An agent can then
   tell whether it still has to read the thread. The thread's own posts are
@@ -39,8 +41,8 @@ One Markdown document, built by code alone:
 - **Code locations.** Paths, stack frames, review positions and symbol names
   from the thread, resolved to files, symbols and line ranges at a commit, with
   the source of the symbols that matter most.
-- **Failing CI.** How many checks fail and pass, then the lines around each
-  error. Jobs that fail the same way appear once.
+- **Failing CI.** How many checks fail, pass, did not finish or were skipped,
+  then the lines around each error. Jobs that fail the same way appear once.
 - **Also in progress on this code.** Open pull requests, outside this thread,
   that change the same symbols or source files. An agent working one thread
   cannot otherwise see that someone else is changing the same function.

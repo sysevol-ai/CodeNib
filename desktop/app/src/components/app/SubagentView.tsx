@@ -25,6 +25,7 @@ export function SubagentView({
   name,
   about,
   waits,
+  front,
   onBack,
   children,
 }: {
@@ -33,6 +34,8 @@ export function SubagentView({
   about: ReactNode;
   /** The agent waits for the person's word, back in the conversation. */
   waits: boolean;
+  /** No subagent of its own is open over it. */
+  front: boolean;
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -50,7 +53,9 @@ export function SubagentView({
   const back = useRef(onBack);
   back.current = onBack;
   useEffect(() => {
-    own.current?.focus({ preventScroll: true });
+    if (front) own.current?.focus({ preventScroll: true });
+  }, [front]);
+  useEffect(() => {
     // Before anything else hears it: the same key stops the agent.
     const press = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !own.current || own.current.querySelector(".sub-view")) return;

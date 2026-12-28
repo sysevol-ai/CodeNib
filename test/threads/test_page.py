@@ -260,6 +260,20 @@ def test_a_cancelled_check_is_not_counted_as_passed(page):
     assert "What fails" not in html
 
 
+def test_only_a_check_that_succeeded_is_counted_as_passed(page):
+    page.github.check_conclusion = "success"
+    page.github.extra_checks = [
+        {"id": 510 + n, "name": name, "status": status, "conclusion": conclusion,
+         "started_at": "2026-01-03T01:00:02Z", "app": {"slug": "actions"}}
+        for n, (name, status, conclusion) in enumerate([
+            ("scan", "completed", "neutral"),
+            ("publish", "completed", "skipped"),
+            ("docs", "waiting", None),
+        ])
+    ]  # fmt: skip
+    assert "1 still running, 2 passed, 1 neutral, 1 skipped" in page()
+
+
 def test_a_private_repository_is_marked(page):
     def private(found):
         repo = {"full_name": "Acme/Widget", "private": True}

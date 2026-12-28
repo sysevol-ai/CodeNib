@@ -258,6 +258,8 @@ def main() -> int:
         threading.Thread(target=listen, daemon=True).start()
     else:
         prompt = sys.stdin.read()
+    # What was said before only tells it; it does what is said now.
+    prompt = prompt.split("The person now says:\n\n")[-1]
     parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
     prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
     schema = argv[argv.index("--json-schema") + 1] if "--json-schema" in argv else ""
@@ -299,24 +301,54 @@ def main() -> int:
             heard.append(record["message"]["content"][0]["text"])
             emit({**record, "isReplay": True})
 
-    def say(*blocks):
-        time.sleep(pause)
+    def stream(**event):
+        """A piece of a message as it comes, for those who ask for them."""
+        if "--include-partial-messages" in argv:
+            emit({"type": "stream_event", "event": event})
+
+    def begin(kind, **block):
+        stream(type="content_block_start", content_block={"type": kind, **block})
+
+    def think(seconds):
+        """Wait for the model, then think, as before anything it says."""
+        emit({"type": "system", "subtype": "status", "status": "requesting"})
+        time.sleep(seconds / 5)
+        stream(type="message_start")
+        begin("thinking")
+        for _ in range(4):
+            time.sleep(seconds / 5)
+            delta = {"type": "thinking_delta", "thinking": "The price first. " * 6}
+            stream(type="content_block_delta", delta=delta)
+
+    def say(*blocks, thought=False):
+        if not thought:
+            think(pause)
         hear()
+        for block in blocks:
+            if block["type"] == "tool_use":
+                begin("tool_use", name=block["name"])
+                told = {
+                    "type": "input_json_delta",
+                    "partial_json": json.dumps(block["input"]),
+                }
+                stream(type="content_block_delta", delta=told)
         usage = {"input_tokens": 2, "cache_read_input_tokens": 48_000}
         message = {"content": list(blocks), "usage": usage}
         emit({"type": "assistant", "message": message})
+        stream(type="message_delta", usage={"output_tokens": 180})
+        stream(type="message_stop")
 
     def write(words):
         """Say it a few words at a time, as the model writes."""
         if "--include-partial-messages" in argv:
-            start = {"type": "content_block_start"}
-            emit({"type": "stream_event", "event": start})
+            think(pause)
+            begin("text")
             for piece in re.findall(r"\S+\s*\S*\s*", words):
                 delta = {"type": "text_delta", "text": piece}
                 event = {"type": "content_block_delta", "delta": delta}
                 emit({"type": "stream_event", "event": event})
                 time.sleep(pause / 30)
-        say(text(words))
+        say(text(words), thought="--include-partial-messages" in argv)
 
     def came(ident, content, result, failed=False):
         """A call's result, as Claude Code records it."""

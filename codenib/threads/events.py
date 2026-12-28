@@ -18,7 +18,26 @@ from typing import Any
 
 # Kinds whose body was written by a participant.
 BODY_KINDS = frozenset({"opened", "comment", "review", "review_comment"})
+# The conclusions that wake an agent and whose logs are fetched. To tell a reader
+# how a check ended, use ``check_outcome``, which knows the others too.
 FAILED_CONCLUSIONS = frozenset({"failure", "timed_out", "startup_failure"})
+_RUNNING = frozenset({"queued", "in_progress", "pending", "waiting", "requested", "?"})
+_SETTLED = {"success": "passed", "neutral": "neutral", "skipped": "skipped"}
+
+
+def check_outcome(conclusion: str | None) -> str:
+    """How a check ended, from its conclusion, or its status while it has none.
+
+    Only ``success`` is ``passed``. A check that was cancelled, went stale or
+    waits for a person ``did not finish``. So does one with a conclusion that is
+    not known here, because it must not be taken for a pass.
+    """
+
+    if conclusion in FAILED_CONCLUSIONS:
+        return "failed"
+    if not conclusion or conclusion in _RUNNING:
+        return "still running"
+    return _SETTLED.get(conclusion, "did not finish")
 
 
 def event_address(repo: str, number: int, kind: str, ident: Any) -> str:
@@ -104,5 +123,6 @@ __all__ = [
     "ThreadEvent",
     "ThreadHeader",
     "body_digest",
+    "check_outcome",
     "event_address",
 ]

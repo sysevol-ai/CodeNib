@@ -477,6 +477,7 @@ def _rebuilt_part(
     symbol_table: Path,
     exclude_patterns: Optional[list],
     links: Optional[dict[str, str]] = None,
+    project_name: Optional[str] = None,
 ) -> CodeGraph:
     """What the graph's builder makes of ``present`` alone; changes nothing.
 
@@ -495,6 +496,7 @@ def _rebuilt_part(
         exclude_patterns=exclude_patterns,
     ).run_pipeline(
         output_file=str(output_dir / "graph.pkl"),
+        project_name=project_name,
         skip_level=None,
         report_profile=False,
         only_files=[*present, *linked],
@@ -505,11 +507,19 @@ def _rebuilt_part(
         raise BuilderPatchUnavailable(
             "the graph builder could not check the changed files alone"
         )
-    if getattr(graph, "lsp_occurrence_index", None) is not None and (
-        getattr(part, "lsp_occurrence_index", None) is None
-    ):
+    positions = getattr(graph, "lsp_occurrence_index", None)
+    rebuilt = getattr(part, "lsp_occurrence_index", None)
+    if positions is not None and rebuilt is None:
         raise BuilderPatchUnavailable(
             "the rebuilt files came without the positions the graph serves"
+        )
+    # A graph of several languages counts columns as its first language does,
+    # and left Python's positions out if Python counts otherwise.
+    if positions is not None and (
+        rebuilt.position_encoding != positions.position_encoding
+    ):
+        raise BuilderPatchUnavailable(
+            "the graph's positions count columns in another unit"
         )
     return part
 
@@ -522,13 +532,15 @@ def rebuild_changed_files(
     symbol_table: str | Path,
     exclude_patterns: Optional[list] = None,
     follow_dependents: bool = True,
+    project_name: Optional[str] = None,
 ) -> dict:
     """Replace the changed Python files' part of ``graph`` in place.
 
     ``changed_files`` is what ``change_mgr.detect_changed_files`` returns, and
     the checkout at ``project_root`` holds the target commit. ``symbol_table``
     is the file the graph's build wrote beside it; it is updated so the next
-    patch can follow this one. Returns counts.
+    patch can follow this one. ``project_name`` is what that build called the
+    project, by default the checkout's folder name. Returns counts.
 
     Raises :class:`BuilderPatchUnavailable`, leaving the graph and the symbol
     table untouched, when the builder cannot check the files alone.
@@ -622,6 +634,7 @@ def rebuild_changed_files(
                 symbol_table=symbol_table,
                 exclude_patterns=exclude_patterns,
                 links=links,
+                project_name=project_name,
             )
             table = output / SYMBOL_TABLE_NAME
             return part, table, _read_table(table)

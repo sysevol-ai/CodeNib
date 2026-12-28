@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from codenib.wiki.repo_docs import (
@@ -54,6 +55,79 @@ def test_readme_first_then_mkdocs_nav_then_paths(tmp_path: Path) -> None:
         ("doc--docs-zeta", "Zeta", "docs/zeta.md"),
     ]
     assert all(is_doc_id(d.id) for d in docs) and not is_doc_id("overview")
+
+
+def _git(root: Path, *args: str) -> None:
+    who = ("-c", "user.name=a", "-c", "user.email=a@b.invalid")
+    command = ["git", "-C", str(root), *who, *args]
+    subprocess.run(command, check=True, capture_output=True)
+
+
+def _files(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def _project(root: Path) -> Path:
+    files = {
+        "README.md": "# Widget\n",
+        ".gitignore": "/worktrees/\n/tools/\n",
+        "docs/guide.md": "# Guide\n",
+        "baselines/README.md": "# Baselines\n",
+        "baselines/run.py": "x = 1\n",
+        "baselines/AGENTS.md": "Keep it short.\n",
+    }
+    root.mkdir()
+    _files(root, files)
+    return root
+
+
+def test_only_the_repositorys_own_documents_are_listed(tmp_path: Path) -> None:
+    root = _project(tmp_path / "w")
+    _git(root, "init", "-q")
+    _git(root, "add", ".")
+    _git(root, "commit", "-qm", "x")
+    # Copies of the project inside it: a worktree Git ignores and one it does not.
+    _git(root, "worktree", "add", "-q", "-b", "a", "worktrees/a")
+    _git(root, "worktree", "add", "-q", "-b", "b", "other")
+    _files(root / "worktrees/a", {"baselines/README.md": "# Baselines, changed\n"})
+    _files(root / "other", {"baselines/README.md": "# Baselines, too\n"})
+    # A tool installed there, and a clone kept among the documents.
+    _files(root, {"tools/npm/README.md": "# npm\n", "tools/npm/package.json": "{}"})
+    _git(root, "clone", "-q", ".", "docs/clone")
+    # New documents count before they are committed.
+    _files(root, {"extra/README.md": "# Extra\n", "extra/a.py": ""})
+
+    listed = [doc.path for doc in find_docs(root)]
+    assert listed == [
+        "README.md",
+        "docs/guide.md",
+        "baselines/README.md",
+        "extra/README.md",
+    ]
+    assert [c["path"] for c in find_conventions(root)] == ["baselines/AGENTS.md"]
+
+
+def test_without_git_another_checkout_is_still_left_out(tmp_path: Path) -> None:
+    root = _project(tmp_path / "w")
+    copy = _project(root / "copy")
+    _files(copy, {".git": "gitdir: elsewhere\n", "a.py": ""})
+    listed = [doc.path for doc in find_docs(root)]
+    assert listed == ["README.md", "docs/guide.md", "baselines/README.md"]
+
+
+def test_a_document_kept_twice_is_listed_once(tmp_path: Path) -> None:
+    root = _project(tmp_path / "w")
+    same = (root / "baselines/README.md").read_text()
+    _files(root, {"runs/one/README.md": same, "runs/one/a.py": ""})
+    _files(root, {"runs/two/README.md": "# Baselines\n\nOf run two.\n"})
+    _files(root, {"runs/two/a.py": ""})
+    assert [(d.title, d.path) for d in find_docs(root)][2:] == [
+        ("Baselines", "baselines/README.md"),
+        ("Baselines", "runs/two/README.md"),
+    ]
 
 
 def test_pages_drop_html_keep_pictures_and_link_documents(tmp_path: Path) -> None:

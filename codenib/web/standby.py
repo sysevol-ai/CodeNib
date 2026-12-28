@@ -16,11 +16,27 @@ from __future__ import annotations
 import json
 import os
 import sys
+from typing import Any
+
+#: Seconds an idle connection stays open. The app keeps a few to a host over
+#: SSH, where a new one costs a round trip before anything is asked.
+KEEP_ALIVE = 90
+
+
+def serve(app: Any, host: str, port: int) -> None:
+    """Serve until told to stop; a request that waits for news ends then."""
+
+    import uvicorn
+
+    config = uvicorn.Config(app, host=host, port=port, timeout_keep_alive=KEEP_ALIVE)
+    server = uvicorn.Server(config)
+    app.state.leaving = lambda: server.should_exit
+    server.run()
 
 
 def main() -> int:
     try:
-        import uvicorn
+        import uvicorn  # noqa: F401 - loaded now, used once there is an address
 
         from codenib.web.app import app
 
@@ -36,7 +52,7 @@ def main() -> int:
         return 130
     os.environ.clear()
     os.environ.update(given["env"])
-    uvicorn.run(app, host=given["host"], port=given["port"])
+    serve(app, given["host"], given["port"])
     return 0
 
 

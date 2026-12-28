@@ -22,7 +22,13 @@ from pathlib import Path
 
 from .anchor import AnchorResolver, CodeAnchor, is_source_path
 from .defaults import DEFAULT_BUDGET, DEFAULT_CODE_BUDGET  # noqa: F401 - re-exported
-from .events import BODY_KINDS, FAILED_CONCLUSIONS, ThreadEvent, ThreadHeader
+from .events import (
+    BODY_KINDS,
+    FAILED_CONCLUSIONS,
+    ThreadEvent,
+    ThreadHeader,
+    check_outcome,
+)
 from .extract import Mention, clean_body, elide, failing_lines, mentions, paragraphs
 from .log_store import ThreadStore
 
@@ -105,6 +111,15 @@ class ThreadView:
         # are all kept: collapsing by name can hide the one that failed.
         last_sha = checks[-1].meta.get("sha")
         return [event for event in checks if event.meta.get("sha") == last_sha]
+
+    def checks_by_outcome(self) -> dict[str, list[ThreadEvent]]:
+        """The latest commit's checks, grouped by :func:`check_outcome`."""
+
+        found: dict[str, list[ThreadEvent]] = {}
+        for check in self.latest_checks():
+            outcome = check_outcome(check.meta.get("conclusion"))
+            found.setdefault(outcome, []).append(check)
+        return found
 
 
 @dataclass
@@ -234,6 +249,46 @@ def _date(at: str) -> str:
     return at[:10]
 
 
+def _listed(names: list[str], cap: int) -> str:
+    more = f" and {len(names) - cap} more" if len(names) > cap else ""
+    return ", ".join(names[:cap]) + more
+
+
+def _ended(check: ThreadEvent) -> str:
+    """A conclusion in words: ``cancelled``, ``action required``."""
+
+    return str(check.meta.get("conclusion")).replace("_", " ")
+
+
+def _other_counts(checks: dict[str, list[ThreadEvent]]) -> list[str]:
+    """Counts of the checks that neither failed, passed nor were cut short."""
+
+    named = (
+        ("still running", "running"),
+        ("neutral", "neutral"),
+        ("skipped", "skipped"),
+    )
+    return [f"{len(checks[key])} {word}" for key, word in named if checks.get(key)]
+
+
+def _ci_status(view: ThreadView) -> str:
+    """The latest commit's checks in one line. Every check that did not pass is
+    named or counted, so that only passing ones go without mention."""
+
+    checks = view.checks_by_outcome()
+    failed = checks.get("failed", [])
+    if failed:
+        names = [c.meta.get("name", "?") for c in failed]
+        said = [f"{len(failed)} failing ({_listed(names, 4)})"]
+    else:
+        said = [f"{sum(map(len, checks.values()))} checks, none failing"]
+    unfinished = checks.get("did not finish", [])
+    if unfinished:
+        names = [f"{c.meta.get('name', '?')}: {_ended(c)}" for c in unfinished]
+        said.append(f"{len(unfinished)} did not finish ({_listed(names, 4)})")
+    return "CI: " + ", ".join(said + _other_counts(checks))
+
+
 def _status_line(view: ThreadView) -> str:
     kind = "PR" if view.header.is_pr else "issue"
     opened = next((e for e in view.events if e.kind == "opened"), None)
@@ -245,18 +300,8 @@ def _status_line(view: ThreadView) -> str:
     labels = view.labels()
     if labels:
         parts.append("labels: " + ", ".join(labels[:6]))
-    checks = view.latest_checks()
-    if checks:
-        failed = [
-            c.meta.get("name", "?")
-            for c in checks
-            if c.meta.get("conclusion") in FAILED_CONCLUSIONS
-        ]
-        parts.append(
-            f"CI: {len(failed)} failing ({', '.join(failed[:4])})"
-            if failed
-            else f"CI: {len(checks)} checks, none failing"
-        )
+    if view.latest_checks():
+        parts.append(_ci_status(view))
     return " · ".join(parts)
 
 
@@ -480,28 +525,28 @@ def _ci_items(view: ThreadView, priority: float) -> list[_Item]:
     is named with its id, and never stands in for one whose log is here.
     """
 
-    checks = view.latest_checks()
-    failed = [c for c in checks if c.meta.get("conclusion") in FAILED_CONCLUSIONS]
+    checks = view.checks_by_outcome()
+    failed = checks.get("failed", [])
     if not failed:
-        return []
+        return []  # the status line names what did not finish
     sha = str(failed[0].meta.get("sha", ""))[:8]
-    running = [
-        c
-        for c in checks
-        if c.meta.get("conclusion") in ("queued", "in_progress", "pending", "?")
-    ]
-    passing = len(checks) - len(failed) - len(running)
+    unfinished = checks.get("did not finish", [])
     groups, without_log = failure_groups(failed)
-    summary = (
-        f"Checks at {sha}: {len(failed)} failing, {passing} passing"
-        + (f", {len(running)} running" if running else "")
-        + "."
-    )
+    counts = [f"{len(failed)} failing", f"{len(checks.get('passed', []))} passing"]
+    if unfinished:
+        counts.append(f"{len(unfinished)} did not finish")
+    summary = f"Checks at {sha}: {', '.join(counts + _other_counts(checks))}."
     if without_log:
         named = ", ".join(
             f"{e.meta.get('name')} [{short(e.address)}]" for e in without_log[:8]
         )
         summary += f" Failed, log not stored: {named}."
+    if unfinished:
+        names = [
+            f"{c.meta.get('name', '?')} ({_ended(c)}) [{short(c.address)}]"
+            for c in unfinished
+        ]
+        summary += f" Did not finish: {_listed(names, 8)}."
     items = [_Item("Failing CI", priority, (view.number, ""), summary)]
     for group in groups:
         event = group["event"]
@@ -797,6 +842,19 @@ def _coverage(bundle: Bundle, kept: list[_Item], omitted: dict[str, int]) -> str
         return f"{n} {'is' if n == 1 else 'are'} shortened"
 
     left_out = f"left out: bot comments ({bots}), quoted replies, passing CI"
+    # The status line names this thread's own unfinished checks and is never
+    # cut. A linked thread's are named in its header, which the budget can drop.
+    headers = {i.order[0] for i in kept if i.section == "Linked threads"}
+    unnamed = sum(
+        len(view.checks_by_outcome().get("did not finish", []))
+        for view in bundle.linked
+        if view.number not in headers
+    )
+    if unnamed:
+        left_out += (
+            f" and, for budget, {unnamed} {'check' if unnamed == 1 else 'checks'} "
+            f"of linked threads that did not finish"
+        )
     if not (own_short or own_dropped or linked_short or linked_dropped):
         return (
             f"Coverage: complete. Everything people wrote in these threads "

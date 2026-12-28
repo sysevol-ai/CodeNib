@@ -213,6 +213,14 @@ class EventLog:
     def read(self, after: int = 0, limit: int = 500) -> List[Dict[str, Any]]:
         """Events with ``seq`` greater than ``after``, oldest first."""
 
+        # A task is asked of many times a second, mostly with nothing new.
+        known = _NEXT.get(str(self.path))
+        if known is not None and after >= known[1] - 1:
+            try:
+                if self.path.stat().st_size == known[0]:
+                    return []
+            except FileNotFoundError:
+                return []
         found = [r for r in self._records() if r["seq"] > after]
         return found[: max(limit, 0)]
 
@@ -332,11 +340,15 @@ _CLAUDE_EDIT = {
 }
 
 
+#: What the command of a step that hands work to a subagent starts with.
+SUBAGENT = "subagent: "
+
+
 def subagent_event(what: str, prompt: str = "") -> Dict[str, Any]:
     """The step that hands work to a subagent."""
 
     line = (what.strip().splitlines() or [""])[0][:200]
-    return {"kind": "run", "command": f"subagent: {line}", "text": prompt.strip()}
+    return {"kind": "run", "command": f"{SUBAGENT}{line}", "text": prompt.strip()}
 
 
 def connector_event(server: str, tool: str, data: Any) -> Dict[str, Any]:
