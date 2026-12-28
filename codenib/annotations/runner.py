@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from ..control import home
-from . import context, letters, pictures, previews, sharing, travel, workspace
+from . import comments, context, letters, pictures, previews, sharing, travel, workspace
 from .agents import (
     NEW_SESSION,
     STOPPED,
@@ -61,6 +61,7 @@ from .agents import (
     carry_cost,
     may_start,
     new_session_id,
+    said_in,
     saved_conversation,
     session_cost,
     stop_agent,
@@ -1528,6 +1529,8 @@ class _Emitter:
         self._seen: Dict[str, str] = {}
         #: Tool calls that wrote a message to another thread: shown as that.
         self._writing: Set[str] = set()
+        #: What the log shows for the mark of a comment, "" for no mark at all.
+        self._named: Dict[str, str] = {}
         self.drop_asks()  # of a run cut off with the service
 
     def drop_asks(self) -> None:
@@ -1600,6 +1603,10 @@ class _Emitter:
         )
         if event.get("kind") == "letter" and event.get("call"):
             letters.given(self.tasks.repo, self.task_id, [str(event["call"])])
+        if event.get("kind") == "you" and event.get("comments"):
+            # Before it counts as heard, or they would seem unsent for a moment.
+            store = AnnotationStore(self.tasks.repo, self.tasks.state)
+            comments.reached(store, self.task_id, event["comments"])
         if event.get("kind") == "you" and event.get("call"):
             heard = self.tasks.get(self.task_id).heard
             self.tasks.update(
@@ -1692,6 +1699,8 @@ class _Emitter:
                 self.away = False
                 self.tasks.update(self.task_id, progress=f"{self.label} is working")
             return
+        if event.get("kind") in ("text", "result", "saying") and event.get("text"):
+            event = {**event, "text": self._readable(event)}
         if event.get("kind") == "saying":
             self.flush()
             set_saying(self.task_id, str(event.get("text") or ""))
@@ -1717,6 +1726,18 @@ class _Emitter:
         else:
             self._write(event)
         self._tell(event)
+
+    def _readable(self, event: Dict[str, Any]) -> str:
+        """An event's words, with the place of a comment for its mark."""
+
+        text = str(event["text"])
+        new = set(comments.marks_in(text)) - set(self._named)
+        if new:
+            store = AnnotationStore(self.tasks.repo, self.tasks.state)
+            found = comments.names(comments.of_task(store, self.task_id))
+            self._named.update({key: found.get(key, "") for key in new})
+        named = {key: name for key, name in self._named.items() if name}
+        return comments.readable(text, named, unfinished=event["kind"] == "saying")
 
     def _tell(self, event: Dict[str, Any]) -> None:
         now = time.monotonic()
@@ -1762,6 +1783,30 @@ def _record_end(emit: Optional[_Emitter], run: AgentRun) -> None:
         emit.end()
     except Exception:  # noqa: BLE001 - the log is a view, the task goes on
         log.exception("could not record the end of a run")
+
+
+def _settle_comments(
+    tasks: TaskStore,
+    task_id: str,
+    texts: Sequence[str],
+    error: str,
+    message: str = "",
+) -> None:
+    """Store an ended run's answers to the comments it had."""
+
+    store = AnnotationStore(tasks.repo, tasks.state)
+    try:
+        comments.settle(store, task_id, texts, error=error, message=message)
+    except Exception:  # noqa: BLE001 - the conversation has the answers too
+        log.exception("could not store the answers to comments on %s", task_id)
+        _give_back_comments(store, task_id)
+
+
+def _give_back_comments(store: AnnotationStore, task_id: str) -> None:
+    try:
+        comments.give_back(store, task_id)
+    except Exception:  # noqa: BLE001 - the task still has to end
+        log.exception("could not give back the comments on %s", task_id)
 
 
 def run_task(
@@ -1854,6 +1899,7 @@ def run_task(
         results: Dict[str, Dict[str, Any]] = {}
         usage: Dict[str, Any] = dict(task.usage)  # a crew's planning, if any
         last_error = ""
+        said: List[str] = []
         pending = list(inputs)
         for attempt in (1, 2):
             note = ""
@@ -1966,6 +2012,7 @@ def run_task(
             _record_end(emit, run)
             usage = add_usage(usage, run.usage)
             last_error = run.error
+            said += said_in(run)
             results.update(_match_all(run, pending))
             if (
                 (command or plain)
@@ -1976,9 +2023,9 @@ def run_task(
                 # A command's own output (``/context``, a bare ``/goal``) is
                 # its answer; asking again would only repeat it. A failed run
                 # keeps its error in ``text`` too, so it is not an answer.
-                said = [t for t in (*run.earlier_text, run.text.strip()) if t]
+                words = [t for t in (*run.earlier_text, run.text.strip()) if t]
                 results[pending[0].id] = {
-                    "answer": "\n\n".join(said)
+                    "answer": "\n\n".join(words)
                     or "The agent finished without saying anything."
                 }
             pending = [a for a in inputs if a.id not in results]
@@ -1986,6 +2033,8 @@ def run_task(
                 # A run the person stopped is not tried again, nor one that
                 # already waited for its connection several times.
                 break
+        if keep:
+            _settle_comments(tasks, task.id, said, last_error)
         if names_session and (session or "").startswith(NEW_SESSION):
             # Nobody has heard the request yet: the next turn is told it.
             tasks.update(task.id, heard_to=0)
@@ -2049,6 +2098,7 @@ def run_task(
                 tasks.update(task.id, turns=turns)
 
         written: List[str] = []
+        named = comments.names(comments.of_task(store, task.id)) if keep else {}
         for annotation in inputs:
             result = results.get(annotation.id)
             if result is None:
@@ -2059,7 +2109,9 @@ def run_task(
             )
             reply = store.create(
                 kind="answer" if answers else "summary",
-                text=_with_fix(str(result["answer"]).strip(), answers, fixes),
+                text=comments.readable(
+                    _with_fix(str(result["answer"]).strip(), answers, fixes), named
+                ),
                 on=annotation.on,
                 author="agent",
                 status="open",
@@ -2141,6 +2193,7 @@ def run_task(
                 store.update(annotation_id, status="failed")
             except AnnotationError:
                 pass
+        _give_back_comments(store, task.id)
         cleared = {}
         if edit and (shared or not made or not _has_changes(worktree, base)):
             _remove_worktree(repo, worktree, shared)
@@ -2235,6 +2288,7 @@ def start_follow_up(
     go: bool = False,
     by_letter: bool = False,
     by: str = "",
+    asked: Sequence[str] = (),
 ) -> Task:
     """Check a message can go to the task's agent; record it; mark it running.
 
@@ -2242,6 +2296,7 @@ def start_follow_up(
     session, and that is not running takes a message. Run ``follow_up`` next.
     ``go``: the person told the agent to carry out its plan. ``by_letter``:
     other threads' messages carry it on, and the person said nothing.
+    ``asked``: the comments the message is made of, by id.
     """
 
     if shared:
@@ -2271,6 +2326,7 @@ def start_follow_up(
             raise AnnotationError(
                 "part of this change is already applied; finish its review first"
             )
+        comments.reached(store, task.id, asked)
         if text:
             EventLog(tasks.run_dir(task.id) / EVENTS_FILE).append(
                 "you", text=text, name=by or None
@@ -2364,6 +2420,7 @@ def _check_and_fix(
             log_dir=tasks.run_dir(task_id),
         )
         _record_end(emit, run)
+        _settle_comments(tasks, task_id, said_in(run), run.error)
         usage = add_usage(usage, run.usage)
         session = run.session or session
         message = run.message or message
@@ -2522,7 +2579,9 @@ def follow_up(
         for letter in mail:
             emit(letter.event())
         news = letters.prompt_of(mail)
-        more = f"\n\n{given.text}" if given.text else ""
+        # Those it was sent with, or, resumed after a restart, still has.
+        notes = comments.note_for(comments.under_way(store, task.id))
+        more = "".join(f"\n\n{part}" for part in (notes, given.text) if part)
         hint = test_hint(worktree, repo, run_dir)
         intro = parking.lost_note(worktree, run_dir) + lead_note(repo, task)
         bare = bool(getattr(agent, "trusted", False))
@@ -2588,6 +2647,9 @@ def follow_up(
             run.usage = add_usage(judged.usage, run.usage)
             run.session = run.session or judged.session
         _record_end(emit, run)
+        # With nothing else said to it meanwhile, its reply answers the message.
+        alone = tasks.get(task.id).heard == task.heard and not mail
+        _settle_comments(tasks, task.id, said_in(run), run.error, text if alone else "")
         left = _index_of(worktree)
         if run.error != STOPPED and _has_changes(worktree, base):
             # Only a turn that changed files is sent back to its tests: an
@@ -2681,6 +2743,7 @@ def follow_up(
                 emit({"kind": "error", "text": message})
             except Exception:  # noqa: BLE001 - the task still has to end
                 pass
+        _give_back_comments(store, task.id)
         return tasks.update(
             task.id, status="failed", error=message, finished=utc_now(), progress=""
         )
@@ -2718,12 +2781,14 @@ def steer_task(
     ident: str,
     text: str,
     state: Optional[Path] = None,
+    asked: Sequence[str] = (),
 ) -> str:
     """Say something to the agent of a change while it works.
 
     ``sent``: it hears it at its next step, and ``ident`` is then in the
     task's ``heard``. ``soon``: nobody listens just now (it is starting, or
-    its tests run). ``later``: this waits until the agent is done.
+    its tests run). ``later``: this waits until the agent is done. ``asked``:
+    the comments the message is made of; the agent has them once it hears it.
     """
 
     task = TaskStore(repo, state).get(task_id)
@@ -2742,8 +2807,14 @@ def steer_task(
     if worktree is None or talk is None:
         return "soon"
     given = context.for_message(repo, worktree, text)
-    prompt = f"{text.strip()}\n\n{given.text}" if given.text else text.strip()
-    return "sent" if talk.say(ident, text.strip(), prompt, given.said) else "soon"
+    text = text.strip()
+    going = comments.sendable(AnnotationStore(repo, state), task.id, asked)
+    parts = (text, comments.note_for(going), given.text)
+    prompt = "\n\n".join(part for part in parts if part)
+    event = {"kind": "you", "text": text, "call": ident}
+    if going:
+        event["comments"] = [comment.id for comment in going]
+    return "sent" if talk.say(ident, text, prompt, given.said, event) else "soon"
 
 
 def take_back(

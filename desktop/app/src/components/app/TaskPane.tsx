@@ -1939,7 +1939,7 @@ export function TaskView({
     // An edit is told when it starts and, by its result, when it is made.
     events.filter((e) => e.kind === "edit" || e.kind === "out").length,
   );
-  const notes = useLineNotes({ repo, task, hunks, steps: events });
+  const notes = useLineNotes({ repo, task, hunks, beside: true });
   const findFile = useFindFile(repo, files?.map((f) => f.path));
   const trail = useMemo(() => trailOf(events, files?.filter((f) => !f.pulled) ?? null, running), [events, files, running]);
   const reach = useReach(

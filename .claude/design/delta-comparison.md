@@ -476,6 +476,12 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   each of its own changes, and sessions stand on the timeline. On this branch,
   162 requests of one session account for 79 of 120 commits, read in 1.3 s; the
   rest came from other sessions and are left without a request.
+- **Answers go back by comment, not by line.** Items 87 and 95 matched the reply
+  to the comments by file and line number. A removed line has none, so its
+  answer landed under the added line beside it. A comment is now a note in
+  `.codenib/notes/` with an id; the agent opens each answer with the comment's
+  mark (`[c:XXXXXX]`), and the answer is saved as that note's reply. The marks
+  do not show in the conversation. A reply without one is not guessed at.
 - **TypeScript and Rust exact.** Our own repository (355 TypeScript and
   JavaScript files, 14 Rust) takes 39 s and 15 s in the background on Linux.
   Of 300 sampled names in each, every use missed in TypeScript was a string or

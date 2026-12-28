@@ -1,35 +1,58 @@
-// Comments written on the lines of a change, on this Mac. Each stays on its
-// line until it is deleted: first to be sent, then as what was asked there.
+// Comments on the lines of a change. They are kept with the repository's
+// notes, so every window and agent finds them, and each has the agent's answer
+// as its reply. This Mac keeps only what the service has not taken yet.
 
 import { useSyncExternalStore } from "react";
-import type { TaskEvent } from "./model";
+import type { Annotation } from "./model";
 
-export interface LineComment {
-  id: string;
+type Call = <T>(repo: string, method: string, path: string, body?: unknown) => Promise<T>;
+
+interface Line {
   path: string;
   /** The line's number on the new side; empty for a removed line. */
   n: string;
   sign: string;
   /** The line itself: it is found again by its words once the code moves. */
   line: string;
+}
+
+/** One written here. `saved`: its id among the notes, once it has one. `sent`:
+ *  its words went to the agent though the service, an older one, took no note. */
+export interface Kept extends Line {
+  id: string;
   words: string;
+  saved?: string;
   sent?: boolean;
 }
 
-type Line = Pick<LineComment, "path" | "n" | "sign" | "line">;
+export interface LineComment extends Line {
+  id: string;
+  words: string;
+  /** `failed`: the agent had it, and ended before it answered. */
+  state: "draft" | "failed" | "sent" | "answered";
+  /** What the agent answered; absent where its reply did not set it apart. */
+  answer?: string;
+  /** Not among the notes yet. */
+  local?: boolean;
+}
+
+/** Whether it waits for the person to send it. */
+export const toSend = (c: LineComment) => c.state === "draft" || c.state === "failed";
 
 const KEY = "codenib.lines:";
-const NONE: LineComment[] = [];
-const kept = new Map<string, LineComment[]>();
+/** As much of a line as a note keeps. */
+const MOST = 2000;
+const NONE: Kept[] = [];
+const kept = new Map<string, Kept[]>();
 const heard = new Set<() => void>();
 
-function read(task: string): LineComment[] {
+function read(task: string): Kept[] {
   const id = task.toUpperCase();
   if (!kept.has(id)) {
     let found = NONE;
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(KEY + id) ?? "[]");
-      if (Array.isArray(saved) && saved.length) found = saved as LineComment[];
+      if (Array.isArray(saved) && saved.length) found = saved as Kept[];
     } catch {
       // None to show, then.
     }
@@ -38,7 +61,7 @@ function read(task: string): LineComment[] {
   return kept.get(id)!;
 }
 
-function write(task: string, next: LineComment[]) {
+function write(task: string, next: Kept[]) {
   const id = task.toUpperCase();
   kept.set(id, next.length ? next : NONE);
   try {
@@ -50,7 +73,7 @@ function write(task: string, next: LineComment[]) {
   heard.forEach((f) => f());
 }
 
-export function useLineComments(task: string): LineComment[] {
+export function useKeptComments(task: string): Kept[] {
   return useSyncExternalStore(
     (f) => {
       heard.add(f);
@@ -60,19 +83,107 @@ export function useLineComments(task: string): LineComment[] {
   );
 }
 
-export function addComment(task: string, on: Line, words: string): LineComment {
+export function keepComment(task: string, on: Line, words: string): Kept {
   const { path, n, sign, line } = on;
   const made = { id: crypto.randomUUID(), path, n, sign, line, words };
   write(task, [...read(task), made]);
   return made;
 }
 
-export function dropComment(task: string, id: string) {
-  write(task, read(task).filter((c) => c.id !== id));
+/** Forget what was kept here of these, by either of their ids. */
+export function dropKept(task: string, ids: string[]) {
+  const left = read(task).filter((c) => !ids.includes(c.id) && !(c.saved && ids.includes(c.saved)));
+  if (left.length < read(task).length) write(task, left);
 }
 
-export function markSent(task: string, ids: string[], sent = true) {
-  write(task, read(task).map((c) => (ids.includes(c.id) ? { ...c, sent } : c)));
+/** Their words went to the agent, and no note says so. */
+export function markSent(task: string, ids: string[]) {
+  write(task, read(task).map((c) => (ids.includes(c.id) ? { ...c, sent: true } : c)));
+}
+
+const saving = new Map<string, Promise<string>>();
+
+/** Put one with the repository's notes; resolves to its id there. Asking twice
+ *  saves it once. `path`: where the service keeps the notes. */
+export function saveComment(call: Call, repo: string, path: string, task: string, id: string): Promise<string> {
+  const c = read(task).find((x) => x.id === id);
+  const had = saving.get(id) ?? (c?.saved ? Promise.resolve(c.saved) : undefined);
+  if (had) return had;
+  if (!c) return Promise.reject(new Error("The comment is gone"));
+  const removed = c.sign === "-";
+  const on = { path: c.path, side: removed ? "old" : "new", quote: c.line, ...(removed ? {} : { start_line: Number(c.n) }) };
+  const made = call<{ id: string }>(repo, "POST", path, { kind: "comment", text: c.words, task, on }).then(
+    (note) => {
+      if (read(task).some((x) => x.id === id))
+        write(task, read(task).map((x) => (x.id === id ? { ...x, saved: note.id } : x)));
+      // Deleted here meanwhile.
+      else void call(repo, "DELETE", `${path}/${note.id}`).catch(() => undefined);
+      return note.id;
+    },
+    (e: unknown) => {
+      saving.delete(id); // to be tried again
+      throw e;
+    },
+  );
+  saving.set(id, made);
+  return made;
+}
+
+/** Comments an agent has had since the notes were last read. */
+const reached = new Set<string>();
+
+export function agentHas(ids: string[]) {
+  ids.forEach((id) => reached.add(id));
+}
+
+/** A change's comments, oldest first: those among the notes, with the answer
+ *  to each, then those only here. `going`: on their way to the agent. */
+export function commentsOf(
+  task: string,
+  annotations: Annotation[],
+  here: Kept[],
+  going: ReadonlySet<string>,
+  working: boolean,
+): LineComment[] {
+  const notes = annotations.filter((a) => a.kind === "comment" && a.task === task);
+  const answers = new Map<string, string>();
+  for (const a of annotations)
+    if (a.author === "agent" && a.reply_to) answers.set(a.reply_to, [answers.get(a.reply_to), a.text].filter(Boolean).join("\n\n"));
+  const saved = notes
+    .filter((a) => a.status !== "resolved")
+    .map((a): LineComment => {
+      const removed = a.on.side === "old";
+      const waits = a.status === "draft" || a.status === "failed";
+      return {
+        id: a.id,
+        path: a.on.path ?? "",
+        n: removed ? "" : String(a.on.start_line ?? ""),
+        sign: removed ? "-" : " ",
+        line: a.on.quote ?? "",
+        words: a.text,
+        state:
+          going.has(a.id) || (a.status === "draft" && reached.has(a.id))
+            ? "sent"
+            : waits
+              ? (a.status as "draft" | "failed")
+              : a.status === "dispatched"
+                ? "sent"
+                : "answered",
+        answer: answers.get(a.id),
+      };
+    });
+  const known = new Set(notes.map((a) => a.id));
+  const only = here
+    .filter((c) => !c.saved || !known.has(c.saved))
+    .map(
+      ({ saved: note, sent, ...c }): LineComment => ({
+        ...c,
+        id: note ?? c.id,
+        local: !note,
+        state: sent && !working ? "answered" : sent || going.has(c.id) || (note && (going.has(note) || reached.has(note))) ? "sent" : "draft",
+      }),
+    );
+  return [...saved, ...only];
 }
 
 /** Which row of a file's change each comment stands under: the same words,
@@ -83,7 +194,7 @@ export function placeComments(comments: LineComment[], rows: (Omit<Line, "path">
     let best: string | undefined;
     let away = Infinity;
     for (const row of rows) {
-      if (row.line !== c.line || (row.sign === "-") !== (c.sign === "-")) continue;
+      if (row.line.slice(0, MOST) !== c.line.slice(0, MOST) || (row.sign === "-") !== (c.sign === "-")) continue;
       const distance = Math.abs(Number(row.n || 0) - Number(c.n || 0));
       if (distance < away) [best, away] = [row.key, distance];
     }
@@ -103,53 +214,8 @@ export function numbered(header: string, lines: string[]) {
   });
 }
 
-/** What the agent is told: each line, then what was said of it. */
-export function commentsMessage(comments: LineComment[]): string {
-  const all = comments.map(asked).join("\n\n");
-  return comments.length > 1 ? `${all}\n\nAnswer each one, under its file and line on a line of its own.` : all;
-}
-
-const asked = (c: LineComment) => `> ${c.n ? `${c.path}:${c.n}` : `${c.path} (removed)`}  ${c.line.trim()}\n${c.words}`;
-
-/** What the agent answered to one comment: its own part of the reply, or
- *  "" where the reply does not tell the comments apart. */
-export interface Answer {
-  text: string;
-}
-
-const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** The answers to the comments sent, by comment. One the agent has not
- *  finished with has none yet. */
-export function answersOf(events: TaskEvent[], comments: LineComment[], running: boolean): Map<string, Answer> {
-  const answers = new Map<string, Answer>();
-  const sent = comments.filter((c) => c.sent);
-  const asks = events.flatMap((e, i) => (e.kind === "you" ? [i] : []));
-  asks.forEach((at, k) => {
-    const told = events[at].text ?? "";
-    const here = sent.filter((c) => told.includes(asked(c)));
-    if (!here.length || (running && k === asks.length - 1)) return;
-    const said = events.slice(at + 1, asks[k + 1]).filter((e) => (e.kind === "text" || e.kind === "result") && e.text?.trim());
-    const reply = said[said.length - 1]?.text?.trim();
-    if (!reply) return;
-    // Other words went with it, or other comments: only a part is its answer.
-    const alone = here.length === 1 && told.trim() === asked(here[0]);
-    if (alone) return void answers.set(here[0].id, { text: reply });
-    const lines = reply.split("\n");
-    const starts: { line: number; of: string; rest: string }[] = [];
-    const places = new Set([...told.matchAll(/^> (\S+:\d+) {2}/gm)].map((m) => m[1]));
-    lines.forEach((line, i) => {
-      for (const of of places) {
-        const found = line.match(new RegExp(`^[\\s#>*\\-\\d.\`\\[]*${escaped(of)}(?!\\d)[\\s\`*:)\\]\u2014\u2013-]*(.*)$`));
-        if (found) return void starts.push({ line: i, of, rest: found[1] });
-      }
-    });
-    for (const c of here) {
-      const mine = starts.flatMap((s, i) =>
-        s.of === `${c.path}:${c.n}` ? [[s.rest, ...lines.slice(s.line + 1, starts[i + 1]?.line)].join("\n").trim()] : [],
-      );
-      answers.set(c.id, { text: mine.filter(Boolean).join("\n\n") });
-    }
-  });
-  return answers;
+/** What the agent is told, and the conversation shows: each line, then what was
+ *  said of it. The service adds how to answer them one by one. */
+export function commentsMessage(comments: Pick<LineComment, "path" | "n" | "line" | "words">[]): string {
+  return comments.map((c) => `> ${c.n ? `${c.path}:${c.n}` : `${c.path} (removed)`}  ${c.line.trim()}\n${c.words}`).join("\n\n");
 }
