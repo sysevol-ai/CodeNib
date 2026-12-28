@@ -1550,9 +1550,15 @@ def _task_stamp(tasks: TaskStore, task_id: str) -> str:
     for path in (tasks.run_dir(task_id) / EVENTS_FILE, tasks.path(task_id)):
         try:
             told = path.stat()
-            marks.append(f"{told.st_size:x}.{told.st_mtime_ns:x}")
         except OSError:
             marks.append("")
+            continue
+        mark = f"{told.st_size:x}"
+        # The steps are only ever added to. Their file's time moves a moment
+        # before its size does, when the new step cannot be read yet.
+        if path.name != EVENTS_FILE:
+            mark += f".{told.st_mtime_ns:x}"
+        marks.append(mark)
     now = f"{saying(task_id)}\0{doing_stamp(task_id)}".encode("utf-8", "replace")
     return "-".join([*marks, f"{zlib.crc32(now):x}"])
 
