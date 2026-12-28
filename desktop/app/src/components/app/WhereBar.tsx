@@ -78,7 +78,7 @@ export function AgentPick() {
 export function WhereBar({ repo, onRepo, sent }: { repo: string; onRepo: (path: string) => void; sent?: boolean }) {
   const { repos, projects, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
-  const path = here?.status === "ready" ? repoPath(data[repo], "/environment") : null;
+  const path = here?.status === "ready" && !here.no_git ? repoPath(data[repo], "/environment") : null;
   const { chosen } = useChoosing();
   const [env, setEnv] = useState<Environment | null>(null);
   useEffect(() => {

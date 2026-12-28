@@ -204,6 +204,13 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A folder without git no longer holds what you send in the Mac app forever. The
+  box says that agents need git and starts it there when you press *Start git
+  here*, and what you wrote then goes. No file changes and nothing is committed.
+- Choosing a folder inside a repository in the Mac app opens the repository. It
+  used to open as a project of its own, while agents worked at the top of the
+  repository and new files landed there. A project already saved that way offers
+  to open the repository.
 - Doc updates no longer has your agent fix one document after another by itself.
   The Inbox of the Mac app folds the documents that point at code that moved into
   one line, and your agent fixes one when you press *Fix*. CodeNib's own Codex

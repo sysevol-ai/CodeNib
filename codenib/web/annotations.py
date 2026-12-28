@@ -293,7 +293,8 @@ def _repo(repo_id: str) -> tuple:
     if probe.returncode != 0:
         raise HTTPException(
             status_code=409,
-            detail="Annotations need the repository to be a git checkout",
+            detail="Agents work on a copy that git makes: run `git init` in this "
+            "folder first",
         )
     return path, str(name or repo_id)
 
