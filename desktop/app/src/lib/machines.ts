@@ -3,9 +3,9 @@
 // them, and a thread's work from one to another.
 
 import { useEffect, useRef } from "react";
-import { backend, type RepoView, type WriterId } from "./backend";
-import { taskTitle, type NotesState, type Task } from "./model";
-import { repoPath, type RepoData } from "./store";
+import { backend, hostOf, pathOf, type AgentStatus, type HostView, type RepoView, type WriterId } from "./backend";
+import { agentName, taskTitle, type NotesState, type Task } from "./model";
+import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
 
 type Data = Record<string, RepoData>;
@@ -24,6 +24,85 @@ export function siblings(repos: RepoView[], path: string): RepoView[] {
   const here = repos.find((r) => r.path === path);
   if (!here?.id) return [];
   return repos.filter((r) => r.path !== path && r.id === here.id && r.host !== here.host);
+}
+
+export const THIS_MAC = "This Mac";
+
+/** One machine that a project can be worked on. */
+export interface Machine {
+  /** The SSH alias; none for this Mac. */
+  alias: string;
+  name: string;
+  /** The project there, as this app names it; none where it is not. */
+  key?: string;
+  /** Its folder there. */
+  folder?: string;
+  /** The project in the app that knows this copy, when it is not open yet. */
+  via?: string;
+}
+
+/** The machines a project can run on: where it is, then this Mac and the
+ *  hosts in use that do not have it. */
+export function machinesFor(repos: RepoView[], hosts: HostView[], path: string): Machine[] {
+  const here = repos.find((r) => r.path === path);
+  if (!here) return [];
+  const all: Machine[] = [here, ...repos.filter((r) => r !== here && here.id && r.id === here.id)].map((r) => ({
+    alias: r.alias ?? "",
+    name: r.host,
+    key: r.path,
+    folder: pathOf(r.path),
+  }));
+  const open = new Set(all.map((m) => m.alias));
+  for (const { key: via } of [...all])
+    for (const clone of repos.find((r) => r.path === via)?.clones ?? []) {
+      const alias = hostOf(clone) ?? "";
+      if (open.has(alias) || all.some((m) => m.key === clone)) continue;
+      all.push({ alias, name: alias || THIS_MAC, key: clone, folder: pathOf(clone), via });
+    }
+  for (const alias of ["", ...hosts.filter((h) => h.added).map((h) => h.alias)])
+    if (!all.some((m) => m.alias === alias)) all.push({ alias, name: alias || THIS_MAC });
+  const place = (m: Machine) => (m.alias ? 1 + hosts.findIndex((h) => h.alias === m.alias) || hosts.length + 1 : 0);
+  return all.sort((a, b) => place(a) - place(b));
+}
+
+/** Each project once, whatever machines it is open on: as the one in use, else
+ *  where the person last worked on it, else its first. */
+export function projectsOnce(projects: RepoView[], using: string): { repo: RepoView; on: string[] }[] {
+  const groups = new Map<string, RepoView[]>();
+  for (const r of projects) groups.set(r.id ?? r.path, [...(groups.get(r.id ?? r.path) ?? []), r]);
+  return [...groups.entries()].map(([id, all]) => {
+    const last = lastUsed()[id];
+    return { repo: all.find((r) => r.path === using) ?? all.find((r) => r.path === last) ?? all[0], on: [...new Set(all.map((r) => r.host))] };
+  });
+}
+
+const LAST = "codenib.machine-of";
+function lastUsed(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+/** The person works on this project there from now on. */
+export function worksThere(id: string | null | undefined, path: string) {
+  if (id) localStorage.setItem(LAST, JSON.stringify({ ...lastUsed(), [id]: path }));
+}
+
+/** The agents of the machine a project is on, or of *alias*; null until that
+ *  machine was asked. */
+export function useAgentsAt(repo: string, alias?: string): AgentStatus[] | null {
+  const { agents, hosts } = useStore();
+  return agentsAt(agents, hosts, alias ?? hostOf(repo) ?? "");
+}
+
+export function agentsAt(agents: AgentStatus[] | null, hosts: HostView[], alias: string): AgentStatus[] | null {
+  if (!alias) return agents;
+  const host = hosts.find((h) => h.alias === alias);
+  if (!host?.probed || !host.reachable) return null;
+  return host.agents
+    .filter((a) => !a.problem)
+    .map((a) => ({ ...a, name: agentName(a.id), detail: a.detail, path: null, install: "", docs: "", host: alias }));
 }
 
 /** The thread that `<machine>--<end of its id>` names, seen from *path*. */

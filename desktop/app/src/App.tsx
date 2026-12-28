@@ -14,6 +14,7 @@ import { CheckoutBanner, NewWorktreeDialog, checkoutLabel } from "@/components/a
 import { CrewView } from "@/components/app/CrewView";
 import { TaskLine, TaskTools, TaskView } from "@/components/app/TaskPane";
 import { WaitingMessages } from "@/lib/followUp";
+import { WaitingThreads } from "@/lib/sending";
 import { taskTitle } from "@/lib/model";
 import { CommandPalette } from "@/components/app/CommandPalette";
 import { OutlinePalette } from "@/components/app/OutlinePalette";
@@ -655,6 +656,7 @@ export default function App() {
           <CommandPalette />
           <OutlinePalette />
           <WaitingMessages />
+          <WaitingThreads />
           <ForkDialog />
           <ShortcutsDialog />
           <OpenProjectDialog />

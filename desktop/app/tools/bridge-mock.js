@@ -17,6 +17,7 @@
     line: "",
     port: r.port,
     session: r.session,
+    clones: r.clones || [],
     no_git: !!r.no_git,
     part_of: r.part_of || null,
     startDelayMs: r.startDelayMs || 0,
@@ -78,6 +79,20 @@
   const hosts = window.__MOCK_HOSTS__ || [];
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
   const taskTrees = {};
+  // Open a project just added: with a real service, if there is one for it.
+  const serve = (added) => {
+    // window.__MOCK_SERVICES__ = { path: {port, session, no_git} }: real
+    // services of projects that are not open yet.
+    const service = (window.__MOCK_SERVICES__ || {})[added.path];
+    if (!service) return false;
+    Object.assign(added, service);
+    setTimeout(() => {
+      added.status = "ready";
+      emit("codenib://status", view(added));
+    }, 200);
+    return true;
+  };
+  const placing = {};
   const commands = {
     // With the worktrees of its tasks, as `git worktree list` would have them.
     checkouts: ({ repo }) => [
@@ -110,7 +125,11 @@
       if (h) h.added = false;
       return hosts;
     },
-    install_on_host: () => null,
+    install_codenib_on_host: async ({ alias }) => {
+      await new Promise((r) => setTimeout(r, 400));
+      Object.assign(hosts.find((h) => h.alias === alias), { version: "codenib 0.2.7", outdated: false });
+      return { ok: true, log: "", from_app: true };
+    },
     // Folders on a host, as the listing script would answer: the subfolders
     // of the typed path's parent whose names start with its last part.
     list_host_folders: ({ dir }) => {
@@ -145,21 +164,47 @@
       if (known) return { ...view(known), joined: null, part };
       const added = { path, name: path.split("/").pop(), generate: false, status: "starting", error: "", line: "Auto preset: graph" };
       repos.push(added);
-      // window.__MOCK_SERVICES__ = { path: {port, session, no_git} }: real
-      // services of projects that are not open yet.
-      const service = (window.__MOCK_SERVICES__ || {})[path];
-      if (service) {
-        Object.assign(added, service);
-        setTimeout(() => {
-          added.status = "ready";
-          emit("codenib://status", view(added));
-        }, 200);
-        return { ...view(added), joined: null, part };
-      }
+      if (serve(added)) return { ...view(added), joined: null, part };
       setTimeout(() => emit("codenib://progress", { repo: path, line: "Views:" }), 200);
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
       return { ...view(added), joined: null, part };
     },
+    open_clone: ({ repo, clone }) => {
+      const main = repos.find((r) => r.path === repo);
+      let there = repos.find((r) => r.path === clone);
+      if (!there) {
+        repos.push((there = { path: clone, name: main.name, id: main.id, remote: main.remote, status: "starting", error: "", line: "" }));
+        serve(there);
+      }
+      return view(there);
+    },
+    // window.__MOCK_REFUSED__ = "access" | "network": the machine cannot
+    // clone it. window.__MOCK_PLACE_MS__: how long each step takes.
+    place_project: async ({ run, alias, folder, repo, slug, copy }) => {
+      const mine = (placing[run] = { on: true });
+      const main = repos.find((r) => r.path === repo) || { name: slug.split("/").pop(), id: `github.com/${slug.toLowerCase()}`, remote: slug, clones: [] };
+      const ended = (project, refused = null) => ({ project, refused, copy: !!repo && repo.startsWith("/") });
+      window.__PLACED__ = { alias, folder, repo, slug, copy };
+      for (const [step, percent] of [["connect", null], ["receive", 12], ["receive", 62], ["receive", 100], ["unpack", null]]) {
+        emit("codenib://placing", { run, step, percent });
+        await new Promise((r) => setTimeout(r, window.__MOCK_PLACE_MS__ || 150));
+        if (!mine.on) return ended(null);
+        if (!copy && window.__MOCK_REFUSED__) return ended(null, window.__MOCK_REFUSED__);
+      }
+      if (folder.includes("/full")) throw `${folder} on ${alias} has other files in it. Choose another folder`;
+      const at = folder.replace(/^~(?=\/)/, alias ? "/home/dev" : "/Users/me");
+      const clone = alias ? `${alias}:${at}` : at;
+      const host = hosts.find((h) => h.alias === alias);
+      if (host) host.added = true;
+      main.clones = [...(main.clones || []), clone];
+      if (repo) return ended(commands.open_clone({ repo, clone }));
+      const there = { ...main, path: clone, clones: [], status: "starting", error: "", line: "" };
+      repos.push(there);
+      serve(there);
+      return ended(view(there));
+    },
+    stop_placing: ({ run }) => (placing[run] && (placing[run].on = false)) || null,
+    agent_on_host: (asked) => (window.__ON_HOST__ = asked) && null,
     // The folder is a real one, so git is really started in it.
     start_git: async ({ path }) => {
       const answer = await fetch("/__start-git", { method: "POST" });

@@ -125,6 +125,29 @@ Codex is installed and signed in there. **Install CodeNib** opens Terminal on
 the install command for that host. If CodeNib runs there by another command,
 such as a virtual environment's, enter it instead.
 
+### Choose where a thread runs
+
+The bar under a new thread names its project and, beside it, the machine it
+runs on. Click the machine to choose another: this Mac, or a host you use. Each
+line says in which folder the project is there, *not there yet*, or *offline*.
+**Add a machine…** lists the rest of your `~/.ssh/config`.
+
+Choosing a machine that does not have the project changes nothing yet. When you
+send, CodeNib puts the project there and then starts the thread, also when you
+look at something else meanwhile. You can change the folder first; if the
+project is already in the one you name, that copy is used as it is. If CodeNib
+is missing on that host, it is installed first.
+
+The host clones the project itself, with its own access to GitHub or to
+wherever the project comes from. If it has none, you can send this Mac's copy
+over SSH instead: the committed files with their history, not your uncommitted
+edits. Your GitHub sign-in is never sent to a host.
+
+The project's menu opens it on the machine you used last. Each machine keeps
+its own notes, tasks and agent sign-ins.
+
+### Open a project that is on a host
+
 To open a repository on a host, choose **Open a project**, then **Another
 machine**, pick the host, then the checkout's folder: the field starts at your
 home folder on the host and lists the folders that complete what you type,
@@ -419,7 +442,8 @@ at the bottom of the sidebar, shows what it found.
   last pick becomes the default.
 - **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
   finds your repositories by name when you are signed in, and clones into
-  `~/CodeNib/<owner>/<repo>`. A public repository needs no sign-in. For a
+  `~/CodeNib/<owner>/<repo>`, on this Mac or on a host you pick below the
+  list. A public repository needs no sign-in. On this Mac, for a
   private one the app uses, in order: a token you pasted (kept in the macOS
   keychain), the GitHub CLI's sign-in, `GITHUB_TOKEN` or `GH_TOKEN`, and the
   token git already keeps for github.com. The token reaches git only for that
@@ -489,6 +513,7 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `src-tauri/src/terminal_env.rs` | The search path and proxy your terminal has, which an app opened from the Dock starts without |
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
+| `src-tauri/src/placing.rs` | Putting a project on a machine: a clone made there, or this Mac's copy sent over SSH |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |

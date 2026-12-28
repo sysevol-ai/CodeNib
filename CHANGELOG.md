@@ -20,6 +20,12 @@ All notable user-facing changes are recorded here. CodeNib follows
 - `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
   any agent as MCP tools: open a project, start, read, message, hand over and
   stop threads.
+- A new thread in the Mac app can run on another machine: the bar under it has
+  a machine to choose beside the project. If the project is not on that SSH host
+  yet, sending puts it there first and the thread starts by itself. The host
+  clones with its own access, or gets this Mac's copy over SSH when it has none;
+  your GitHub sign-in stays on the Mac. *Open a project* can clone a GitHub
+  project to a host too.
 - A resting thread can go on with the other agent, chosen in the bar below it.
   It works in the same files and is told what it has not heard; each agent
   keeps its own session for when it comes back.

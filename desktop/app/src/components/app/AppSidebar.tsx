@@ -57,7 +57,9 @@ import { backend, message, type RepoView } from "@/lib/backend";
 import { useAgent } from "@/lib/agent";
 import { ago, holdPlace, placeOf, recentThreads, type HeldPlace, type Need, taskNeed, threadNeeds, type RecentThread, type Subagent, type Task } from "@/lib/model";
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
-import { dropThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
+import { THIS_MAC } from "@/lib/machines";
+import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
+import { dropThread, type NewThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
@@ -176,6 +178,14 @@ function Tree({ lines }: { lines: boolean[] }) {
       style={{ "--at": i } as CSSProperties}
     />
   ));
+}
+
+/** A thread not sent yet; one on its way to a machine that did not take its
+ *  project needs the person. */
+function UnsentMark({ thread }: { thread: NewThread }) {
+  const placing = usePlacing(thread.id);
+  if (placing && placing.state !== "going") return <StatusMark status="needs" />;
+  return thread.sending || thread.held || placing ? <StatusMark status="working" /> : <PenLine />;
 }
 
 /** A repository's threads (its questions and changes) right under it, the
@@ -310,13 +320,18 @@ function RepoThreads({ repo }: { repo: RepoView }) {
                 showThread(repo.path, t.id);
                 go({ kind: "start", repo: repo.path });
               }}
-              title={t.sending ? "Starting" : t.text.trim() ? "Not sent yet" : "New thread"}
+              title={t.sending ? "Starting" : t.held ? "Sends once the project is open" : t.text.trim() ? "Not sent yet" : "New thread"}
             >
-              {t.sending ? <StatusMark status="working" /> : <PenLine />}
+              <UnsentMark thread={t} />
               <span className="sb-task-name">{threadTitle(t)}</span>
+              {t.to && <span className="co-host">{t.to.alias || THIS_MAC}</span>}
             </SidebarMenuSubButton>
             {t.text.trim() && !t.sending && (
-              <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => dropThread(repo.path, t.id)}>
+              <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => {
+                  if (isGoing(t.id)) stopPlacing(t.id);
+                  else forgetPlacing(t.id);
+                  dropThread(repo.path, t.id);
+                }}>
                 <X />
               </button>
             )}
@@ -501,6 +516,11 @@ function RepoTree({ repo }: { repo: RepoView }) {
     if (isHere && tasks.length > count.current) setExpanded(true);
     count.current = tasks.length;
   }, [isHere, tasks.length]);
+  // One sent to it from another project or machine: there it is.
+  const arrives = useNewThreads(repo.path).list.some((t) => t.held);
+  useEffect(() => {
+    if (arrives) setExpanded(true);
+  }, [arrives]);
   const annotations = d?.notes?.annotations ?? [];
   const needs = tasks.filter((t) => taskNeed(t, annotations) === "needs").length;
   // Its name goes to the repository, where a task starts, and opens its list;

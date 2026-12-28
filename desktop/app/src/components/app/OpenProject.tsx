@@ -1,13 +1,18 @@
-import { ArrowLeft, Folder, FolderOpen, Github, LoaderCircle, Lock, Server } from "lucide-react";
+import { ArrowLeft, Folder, FolderOpen, Github, Laptop, LoaderCircle, Lock, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { backend, listen, message, type CloneProgress, type GitHubLookup, type GitHubRepository } from "@/lib/backend";
+import { THIS_MAC } from "@/lib/machines";
+import { forgetPlacing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { useStore } from "@/lib/store";
 import { HostSide } from "./Checkouts";
 import { IconButton } from "./IconButton";
+import { howFar } from "./Machine";
+import { Choice, Pick } from "./WhereBar";
 
 function ago(iso: string | null): string {
   if (!iso) return "";
@@ -47,7 +52,7 @@ const ADDRESS = /^\s*(https?:\/\/(www\.)?github\.com\/|github\.com\/|git@github\
  *  repository on GitHub, or a checkout on another machine. What is chosen
  *  opens at once. Everything CodeNib prepares for it happens afterwards. */
 export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBusy?: (busy: boolean) => void }) {
-  const { adding, setAdding, addRepository, projects: repos, go, open, github, setAccountsOpen } = useStore();
+  const { adding, setAdding, addRepository, projects: repos, go, open, github, setAccountsOpen, hosts, refreshHosts, probeHost } = useStore();
   const [input, setInput] = useState(adding?.tab === "find" ? adding.input : "");
   const [host, setHost] = useState<{ host: string; path: string } | null>(null);
   const [busy, setBusyNow] = useState("");
@@ -158,7 +163,39 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
       setBusy("");
     }
   };
-  const clone = (name: string) => void add(`Getting ${name}…`, () => backend.cloneRepository(name));
+
+  // The machine a GitHub project is cloned to, and the folder it stands in there.
+  const [machine, setMachine] = useState("");
+  const [base, setBase] = useState("~/CodeNib");
+  const [asked, setAsked] = useState("");
+  const run = `open:${machine}:${asked}`;
+  const placing = usePlacing(run);
+  const placeProject = usePlaceProject();
+  useEffect(() => void refreshHosts(), [refreshHosts]);
+  const cloneThere = async (slug: string) => {
+    if (busy) return;
+    setAsked(slug);
+    setBusy(`Getting ${slug}…`);
+    const path = await placeProject(`open:${machine}:${slug}`, { slug }, { alias: machine, folder: `${base.trim().replace(/\/+$/, "")}/${slug}` });
+    setBusy("");
+    if (!path) return;
+    go({ kind: "start", repo: path });
+    setAdding(null);
+    onOpened?.();
+  };
+  const clone = (name: string) => {
+    forgetPlacing(run);
+    if (machine) void cloneThere(name);
+    else void add(`Getting ${name}…`, () => backend.cloneRepository(name));
+  };
+  const refused =
+    placing?.state === "failed"
+      ? placing.error
+      : placing?.state === "refused"
+        ? placing.why === "network"
+          ? `${machine} cannot reach GitHub.`
+          : `${machine} cannot read ${asked} on GitHub. Give that machine access of its own, or open the project on this Mac first and copy it there.`
+        : "";
 
   if (host)
     return (
@@ -219,7 +256,11 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
                   {!found ? <LoaderCircle className="status-spin" /> : found.repository.private ? <Lock aria-label="Private" /> : <Github />}
                   <span className="op-name">{found?.repository.full_name ?? typed}</span>
                   <span className="op-what">
-                    {found ? `${found.present ? "already at" : "clones to"} ${home(found.destination)}` : "looking on GitHub…"}
+                    {!found
+                      ? "looking on GitHub…"
+                      : machine
+                        ? `clones to ${machine}`
+                        : `${found.present ? "already at" : "clones to"} ${home(found.destination)}`}
                   </span>
                 </CommandItem>
               )}
@@ -290,11 +331,55 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
           </CommandGroup>
         </CommandList>
       </Command>
-      {busy && (
+      {refused && !busy && (
+        <p className="op-busy" role="alert">
+          <span className="op-why">{refused}</span>
+        </p>
+      )}
+      {busy ? (
         <p className="op-busy" role="status">
           <LoaderCircle className="status-spin" />
-          <span>{busy}</span>
+          <span>{placing?.state === "going" ? howFar(placing, asked, machine) : busy}</span>
+          {placing?.state === "going" && (
+            <button type="button" className="sb-link" onClick={() => stopPlacing(run)}>
+              Cancel
+            </button>
+          )}
         </p>
+      ) : (
+        !folder &&
+        (github?.signed_in || address) &&
+        hosts.length > 0 && (
+          <div className="op-to" role="group" aria-label="Where a GitHub project goes">
+            <span>GitHub projects go to</span>
+            <Pick icon={machine ? <Server /> : <Laptop />} label={machine || THIS_MAC} title="The machine it is cloned to">
+              {["", ...hosts.filter((h) => h.added).map((h) => h.alias), ...hosts.filter((h) => !h.added).map((h) => h.alias)].map((alias) => {
+                const h = hosts.find((x) => x.alias === alias);
+                return (
+                  <Choice
+                    key={alias}
+                    on={alias === machine}
+                    label={alias || THIS_MAC}
+                    detail={h?.probed && !h.reachable ? "offline" : undefined}
+                    onPick={() => {
+                      forgetPlacing(run);
+                      setMachine(alias);
+                      if (alias) void probeHost(alias);
+                    }}
+                  />
+                );
+              })}
+            </Pick>
+            {machine ? (
+              <label className="op-in">
+                <span>in</span>
+                <Input className="mono" aria-label="Folder" value={base} spellCheck={false} autoComplete="off" onChange={(e) => setBase(e.target.value)} />
+              </label>
+            ) : (
+              <span className="op-in">in ~/CodeNib</span>
+            )}
+          </div>
+        )
       )}
     </div>
   );

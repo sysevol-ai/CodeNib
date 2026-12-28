@@ -614,6 +614,30 @@ code.md-file {
   padding-left: 16px;
 }
 
+/* A folder far down a machine keeps the menu's width: its end is cut. */
+.wb-menu .wb-detail {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-menu .wb-more {
+  padding: 4px 8px 4px 32px;
+  font-size: 13px;
+}
+
+.wb-hosts {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.wb-hint {
+  margin: 0;
+  padding: 4px 8px 4px 32px;
+  color: var(--muted-ink);
+}
+
 .wb-check[data-on="no"] {
   visibility: hidden;
 }
@@ -2448,6 +2472,20 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
+/* The machine a thread will run on, at the end of its row. */
+.app-sidebar .sb-unsent .sb-task > .co-host {
+  flex: none;
+  max-width: 96px;
+  padding: 0;
+  border: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-unsent:is(:hover, :has(.sb-unsent-x:focus-visible)):has(.sb-unsent-x) .co-host {
+  visibility: hidden;
+}
+
 .sb-unsent-x {
   position: absolute;
   top: 50%;
@@ -3124,6 +3162,50 @@ input:is([type="radio"], [type="checkbox"]) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.op-busy .op-why {
+  white-space: normal;
+}
+
+.op-busy .sb-link {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Where a project chosen from GitHub is cloned to. */
+.op-to {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.op-to svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.op-to .wb-chev {
+  width: 12px;
+  height: 12px;
+}
+
+.op-in {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.op-in input {
+  height: 28px;
+  font-size: 13px;
 }
 
 .open-project[data-busy] [cmdk-list] {

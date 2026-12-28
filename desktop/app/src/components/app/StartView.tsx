@@ -14,7 +14,7 @@ export function StartScreen({ repo }: { repo: string }) {
   const entry = repos.find((r) => r.path === repo);
   const d = data[repo];
   const needsStart = entry?.status === "stopped";
-  const { on } = useNewThreads(repo);
+  const { list, on } = useNewThreads(repo);
   useEffect(() => someThread(repo), [repo, on]);
   useEffect(() => {
     if (needsStart) open(repo);
@@ -30,7 +30,8 @@ export function StartScreen({ repo }: { repo: string }) {
   const opening = entry.status !== "ready" || !d?.notes;
   // Nothing of it was ever read: what is sent waits for its first open, a few
   // seconds; a later open is quicker, and the mark in the sidebar is enough.
-  const firstTime = opening && !d?.tree;
+  // Once something is sent, its own line says that it waits.
+  const firstTime = opening && !d?.tree && !list.find((t) => t.id === on)?.held;
   return (
     <>
       <Toolbar parts={[entry.home ? "Ask CodeNib" : entry.name]} />
