@@ -62,6 +62,10 @@ jobs:
             echo "tag $GITHUB_REF_NAME, tauri.conf.json ($VERSION) and Cargo.toml ($CRATE) must name one version" >&2
             exit 1
           fi
+          if [[ ! -s "desktop/releases/$VERSION.md" ]]; then
+            echo "write what the release page should say in desktop/releases/$VERSION.md" >&2
+            exit 1
+          fi
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
@@ -292,6 +296,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout the release notes
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: desktop/releases
+
       - name: Download the disk image
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
@@ -311,14 +321,16 @@ jobs:
           if [[ "$VERSION" == *-beta.* ]]; then
             FLAGS+=(--prerelease)
           fi
+          NOTES="$RUNNER_TEMP/notes.md"
           if [[ "$NOTARIZED" == "true" ]]; then
-            NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. Open the disk image and drag CodeNib to Applications."
+            echo "Signed and notarized by Apple: it opens with a double-click." > "$NOTES"
           else
             # Without the Apple secrets the build is signed ad hoc: say so,
             # and keep it a pre-release.
             [[ "$VERSION" == *-beta.* ]] || FLAGS+=(--prerelease)
-            NOTES="CodeNib for macOS $VERSION, for Apple silicon Macs on macOS 12 or later. This build is not notarized: open it once, then choose Open Anyway in System Settings, then Privacy & Security."
+            echo "**This build is not notarized:** open it once, then choose Open Anyway in System Settings, then Privacy & Security." > "$NOTES"
           fi
+          { echo; cat "desktop/releases/$VERSION.md"; } >> "$NOTES"
           gh release create "$GITHUB_REF_NAME" "$DMG" dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "CodeNib for macOS $VERSION" \
-            --notes "$NOTES" "${FLAGS[@]}"
+            --notes-file "$NOTES" "${FLAGS[@]}"

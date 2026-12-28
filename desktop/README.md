@@ -44,31 +44,31 @@ installs the newest release in Applications, and run again later, updates it:
 curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scripts/install.sh | bash
 ```
 
-The app looks for a newer version once a day and says so in the sidebar. While
-releases are not signed with a Developer ID, a click there opens the download
-page; from a signed version on, it installs the update and restarts.
+Or download the disk image from the newest
+[CodeNib for macOS release](https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22),
+open it and drag CodeNib to Applications. Your repositories, notes and settings
+are kept through an update.
 
-Your repositories, notes and settings are kept through an update. To install a
-disk image you already have, such as a build from a pull request, run
-`desktop/scripts/install.sh path/to/CodeNib.dmg` in a checkout.
+From 1.0.0-beta.1 on, releases are signed and notarized by Apple, so they open
+with a double-click. The app looks for a newer version once a day and says so
+in the sidebar; a click installs it and restarts. Version 0.1.0 cannot update
+itself: install a newer one over it once.
 
-Or download the disk image from
-[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
-open it and drag CodeNib to Applications. This beta is signed ad hoc, not with
-a Developer ID, so macOS stops a copy your browser downloaded the first time.
-Open it once, close the warning, then open System Settings, then Privacy &
-Security, and choose **Open Anyway** for CodeNib. The button shows for a while
-after the blocked attempt. Later releases open without this step once release
-signing is set up (see [Sign and notarize](#sign-and-notarize)).
+### Try a build before it is released
 
-Every pull request that touches `desktop/` also builds the app. To try one,
-download `CodeNib-macos-apple-silicon` from its run's artifacts.
+Every pull request that touches `desktop/` builds the app. Download
+`CodeNib-macos-apple-silicon` from its run's artifacts, and install the disk
+image in it from a checkout:
 
-`xattr -dr com.apple.quarantine /Applications/CodeNib.app` works only when
-Terminal has App Management access (System Settings, then Privacy & Security,
-then App Management); without it macOS answers "Operation not permitted".
-Alternatively, clear the flag on the download before copying the app:
-`xattr -d com.apple.quarantine ~/Downloads/CodeNib*.dmg`.
+```bash
+desktop/scripts/install.sh path/to/CodeNib.dmg
+```
+
+Such a build is not notarized, and does not update itself: a click on a newer
+version opens the download page. If you open its disk image by hand instead,
+macOS stops the app the first time. Close the warning, then open System
+Settings, then Privacy & Security, and choose **Open Anyway** for CodeNib. The
+button shows for a while after the blocked attempt.
 
 ## Checkouts and worktrees
 
@@ -121,9 +121,11 @@ A repository, or one of its clones, can live on a machine you reach over
 SSH. **Accounts**, then **Hosts**, lists the hosts you added. Add another
 from the list of hosts in `~/.ssh/config`, which filters as you type, and
 CodeNib checks what it has: git, CodeNib, and whether Claude Code or
-Codex is installed and signed in there. **Install CodeNib** opens Terminal on
-the install command for that host. If CodeNib runs there by another command,
-such as a virtual environment's, enter it instead.
+Codex is installed and signed in there. **Install CodeNib** sends the CodeNib
+this app carries to the host and installs it, which takes a few minutes. After
+an update of the app, press **Update CodeNib** there to bring the host up to
+the same version. If CodeNib runs there by another command, such as a virtual
+environment's, enter it instead.
 
 ### Choose where a thread runs
 
@@ -552,10 +554,14 @@ calls to that service, and the check opens each step in Chromium and WebKit.
 ## Sign and notarize
 
 A build signed with a Developer ID and notarized by Apple opens with a
-double-click: no warning, no Open Anyway. Every build already signs each
-binary with the hardened runtime that notarization requires, and
-`scripts/check-notarizable.sh` checks the result, so turning release signing
-on only needs an Apple Developer Program membership and five secrets.
+double-click: no warning, no Open Anyway. In this repository, every build of
+`main` and of a release tag is. Pull requests are signed ad hoc, because they
+do not get the secrets.
+
+To set it up in a fork, or again, you need an Apple Developer Program
+membership and five secrets. Every build already signs each binary with the
+hardened runtime that notarization requires, and
+`scripts/check-notarizable.sh` checks the result.
 
 1. Enroll in the [Apple Developer Program](https://developer.apple.com/programs/enroll/).
    An individual membership is enough; the signature then names you.
@@ -581,7 +587,7 @@ on only needs an Apple Developer Program membership and five secrets.
    Run workflow). It signs the bundled Python and the app with your Developer
    ID, has Apple notarize the app and staples its ticket, builds the disk
    image around it, notarizes and staples that too, and checks both with
-   `spctl`. Pull requests keep building ad hoc.
+   `spctl`.
 
 To sign on your own Mac, pass the identity to both steps:
 `CODENIB_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
@@ -592,20 +598,28 @@ src-tauri/target/release/bundle/macos/CodeNib.app`.
 ## Publish a release
 
 A release puts the disk image on a GitHub release page, where anyone can
-download it without a GitHub account. Set the new version in
-`src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, merge that to `main`,
-then tag the merge and push the tag:
+download it without a GitHub account.
 
-```bash
-git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
-```
+1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+   `package.json` and `app/package.json`.
+2. Write what the release page should say in `releases/<version>.md`: what is
+   new for someone who has the last version, and what they have to do.
+3. Merge both to `main`, and wait until **Full CI** and **Desktop app** pass
+   there.
+4. Try that build on a Mac: install it, and let an agent finish a real task.
+5. Tag the merge and push the tag:
 
-The **Desktop app** workflow checks that the tag names that version, builds,
-signs and notarizes the app (with the secrets above), and creates the release
-**CodeNib for macOS 0.1.0** with `CodeNib-0.1.0-macos-apple-silicon.dmg` and
-its checksum. A version such as `1.0.0-beta.1` is
-marked as a pre-release: the app offers it to those who run a beta already, and
-offers `1.0.0` to everyone. A desktop release is never marked as the repository's latest
-release, which stays the Python package's. Without the Apple secrets the build
-is signed ad hoc, and the release is marked as a pre-release that says how to
-open it.
+   ```bash
+   git tag desktop-v1.0.0-beta.1 && git push origin desktop-v1.0.0-beta.1
+   ```
+
+The **Desktop app** workflow checks that the tag names that version and that
+its notes are there, then builds, signs and notarizes the app. It creates the
+release **CodeNib for macOS 1.0.0-beta.1** with your notes,
+`CodeNib-1.0.0-beta.1-macos-apple-silicon.dmg` and its checksum.
+
+A version such as `1.0.0-beta.1` is marked as a pre-release: the app offers it
+to those who run a beta already, and offers `1.0.0` to everyone. A desktop
+release is never marked as the repository's latest release, which stays the
+Python package's. Without the Apple secrets the build is signed ad hoc, and
+the release is marked as a pre-release that says how to open it.
