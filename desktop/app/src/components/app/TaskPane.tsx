@@ -95,6 +95,7 @@ import { RepoContents } from "./ContextPane";
 import type { Trail } from "./RepoFiles";
 import { Composer } from "./Composer";
 import { Impact, type Reached } from "./Impact";
+import { Versions } from "./Versions";
 import { GoalPart } from "./GoalPart";
 import { Picture, SentPictures, TalkPlace } from "./Pictures";
 import { bring, originOf } from "@/lib/machines";
@@ -107,6 +108,7 @@ import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
+import { choose, trialsOf } from "@/lib/trials";
 import { foldTurn, foldTurns, readingAt, useTalkPlan } from "@/lib/talkPlan";
 import { firstLine, Folding, FoldMark, TalkContents } from "./TalkContents";
 import { RunningHead } from "./RunningHead";
@@ -2098,6 +2100,7 @@ export function TaskView({
    *  line of the file. */
   const openAny = (file: string, line?: number) =>
     changedPaths.has(file) && ((!line && seesChanges()) || !checkout) ? openFile(file) : readFile(file, line);
+  const trials = trialsOf(task);
   // The repository's docs that link to lines this change edited: each may
   // now say something wrong, and can be updated in the same change.
   const repoDocs = d?.tree?.docs ?? [];
@@ -2637,6 +2640,15 @@ export function TaskView({
             onPage={(page) => go({ kind: "page", repo, page, checkout })}
             tail={
               <>
+                {trials && (
+                  <Versions
+                    trials={trials}
+                    onPick={(version) => {
+                      choose(task.id, version);
+                      go({ kind: "review", repo, task: task.id });
+                    }}
+                  />
+                )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
                 {!running && task.status === "needs_review" && (
                   <Impact

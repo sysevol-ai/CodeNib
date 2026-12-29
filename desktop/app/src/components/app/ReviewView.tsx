@@ -19,6 +19,7 @@ import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/li
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { choose, chosenOf, hunksOf, movesOf, trialsOf, type Move } from "@/lib/trials";
 import { seekStep } from "@/lib/wrote";
 import { Behaviours } from "./Behaviours";
 import { Near } from "./Near";
@@ -27,6 +28,7 @@ import { CodeLine } from "./CodeLines";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
+import { DataPath, DataPathHead, Named, Versions } from "./Versions";
 
 export interface Hunk {
   /** As a commit the agent pulled in left it. */
@@ -60,12 +62,17 @@ export function HunkDiff({
   hunk,
   onLine,
   under,
+  beside,
+  stops,
   bare,
 }: {
   hunk: Pick<Hunk, "header" | "lines" | "path">;
   onLine?: (line: DiffLine, index: number) => void;
   /** What stands under a line, such as a comment on it. */
   under?: (index: number) => React.ReactNode;
+  /** What each line moves through the chip, and where data can stand there. */
+  beside?: Move[][];
+  stops?: string[];
   /** Its header is shown elsewhere. */
   bare?: boolean;
 }) {
@@ -76,8 +83,9 @@ export function HunkDiff({
     return parts;
   }, [hunk.header, hunk.lines]);
   return (
-    <pre className="diff">
+    <pre className={cn("diff", beside && "has-path")}>
       <code>
+        {beside && <DataPathHead stops={stops ?? []} />}
         {!bare && (
           <span className="diff-row is-meta">
             <span className="diff-n" aria-hidden="true" />
@@ -112,6 +120,7 @@ export function HunkDiff({
             <span className="diff-t">
               <CodeLine text={l.text} lang={hunk.path} />
             </span>
+            {beside && <DataPath moves={beside[i] ?? []} stops={stops ?? []} />}
           </span>
           {under?.(i)}
           </Fragment>
@@ -244,6 +253,14 @@ export function ReviewView({
   };
   const unseen = files.filter((f) => !isSeen(seen, f.path, f.lines));
   const notes = useLineNotes({ repo, task, hunks: hunks ?? NO_HUNKS });
+  // Code that has to be fast: the version in the change, or another one that
+  // was tried, to read beside it.
+  const trials = trialsOf(task);
+  const [picked, setPicked] = useState(() => chosenOf(taskId));
+  const version = trials?.versions.find((v) => v.id === (picked ?? trials.now)) ?? trials?.versions[0];
+  const other = version && version.id !== trials?.now ? version : undefined;
+  const now = trials ? trials.versions.findIndex((v) => v.id === trials.now) + 1 : 0;
+  const stops = trials?.chips[0]?.stops;
 
   // The keys act on the first open hunk that can be read.
   const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
@@ -321,6 +338,8 @@ export function ReviewView({
           <HunkDiff
             hunk={hunk}
             bare
+            beside={version && !other && hunk.path === version.path ? movesOf(version, hunk) : undefined}
+            stops={stops}
             {...notes.on(hunk)}
           />
         </div>
@@ -405,7 +424,7 @@ export function ReviewView({
             .
           </p>
         )}
-        {summary && (
+        {summary && !version && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />
           </div>
@@ -415,7 +434,7 @@ export function ReviewView({
             {whole && (
               // With comments to send, sending them is the main thing to do.
               <Button variant={notes.drafts ? "outline" : "default"} size="sm" disabled={busy} title={`Everything goes into ${target ?? "the main checkout"}`} onClick={() => void finish("merge")}>
-                {commits ? `Add to ${target ?? "main"}` : "Merge"}
+                {commits ? `Add to ${target ?? "main"}` : now ? `Merge version ${now}` : "Merge"}
               </Button>
             )}
             {whole && (
@@ -448,6 +467,35 @@ export function ReviewView({
         )}
       </div>
 
+      {trials && version && (
+        <>
+          <Versions
+            trials={trials}
+            picked={version.id}
+            onPick={(v) => {
+              choose(taskId, v);
+              setPicked(v);
+            }}
+          />
+          <p className="review-sub vs-why">
+            <Named text={version.why} />
+          </p>
+        </>
+      )}
+      {other && (
+        <section className="hunk rv-file" aria-label={other.path}>
+          <div className="hunk-head">
+            <span className="mono hunk-file">{other.path}</span>
+            <span className="rv-seen">Tried, not in the change</span>
+          </div>
+          {hunksOf(other.diff).map((h) => (
+            <div key={h.header} className="rv-hunk">
+              <HunkDiff hunk={{ ...h, path: other.path }} bare beside={movesOf(other, h)} stops={stops} />
+            </div>
+          ))}
+        </section>
+      )}
+
       {hunks === null && <p className="empty-wait">Reading the change…</p>}
       {hunks?.length === 0 && <p className="empty-wait">This task changed no code.</p>}
       {pulled && (
@@ -458,7 +506,7 @@ export function ReviewView({
           </button>
         </p>
       )}
-      {!!hunks?.length && (
+      {!!hunks?.length && !other && (
         <div className="seg rv-by" role="radiogroup" aria-label="Read the change by">
           {(["behaviour", "file"] as const).map((way) => (
             <button key={way} type="button" role="radio" aria-checked={by === way} className={cn("seg-option", by === way && "is-on")} onClick={() => readBy(way)}>
@@ -467,7 +515,7 @@ export function ReviewView({
           ))}
         </div>
       )}
-      {by === "behaviour" && base && !!hunks?.length && (
+      {by === "behaviour" && !other && base && !!hunks?.length && (
         <Behaviours
           repo={repo}
           base={base}
@@ -480,7 +528,7 @@ export function ReviewView({
           onFiles={() => readBy("file")}
         />
       )}
-      {by === "file" && files.length > 1 && (
+      {by === "file" && !other && files.length > 1 && (
         <p className="rv-count">
           {files.length - unseen.length} of {files.length} files seen
           {unseen.length > 0 && (
@@ -490,7 +538,7 @@ export function ReviewView({
           )}
         </p>
       )}
-      {by === "file" && files.map((file, at) => {
+      {by === "file" && !other && files.map((file, at) => {
         const done = isSeen(seen, file.path, file.lines);
         return (
           <section key={file.path} className={cn("hunk rv-file", done && "is-seen")} aria-label={file.path}>

@@ -1,4 +1,5 @@
 import { addedName, wordsOnly } from "./pictures";
+import type { Trials } from "./trials";
 // What CodeNib's local service returns, as far as the window reads it.
 
 export interface PageRef {
@@ -227,6 +228,8 @@ export interface Task {
     output?: string;
     seconds?: number;
   };
+  /** The versions it tried of code that has to be fast, each measured. */
+  trials?: Trials | Record<string, never>;
   /** The permissions its agent waits for. */
   asking?: string[];
   /** Ids of the messages its agent heard while it worked. */

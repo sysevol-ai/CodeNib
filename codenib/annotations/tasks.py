@@ -106,6 +106,9 @@ class Task:
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: The versions it tried of code that has to be fast, and what was measured
+    #: of each: ``{"chips", "versions", "now"}``.
+    trials: Dict[str, Any] = field(default_factory=dict)
     #: Ids of the messages its agent heard while it worked, newest last.
     heard: List[str] = field(default_factory=list)
     #: The permissions its agent waits for (``ask`` events), by request id.

@@ -57,6 +57,11 @@ for (const [name, grammar] of Object.entries(languages)) hljs.registerLanguage(n
 const aliases: Record<string, keyof typeof languages> = {
   "c#": "csharp",
   cc: "cpp",
+  cu: "cpp",
+  cuh: "cpp",
+  metal: "cpp",
+  hip: "cpp",
+  cl: "cpp",
   cs: "csharp",
   cxx: "cpp",
   docker: "dockerfile",

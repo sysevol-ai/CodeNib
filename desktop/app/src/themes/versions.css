@@ -1,0 +1,349 @@
+/* The versions of one piece of code that has to be fast. The rows are a
+   crew's: a neutral bar each, blue for the one in view, red for a wrong
+   answer, and words where a bar would tell less. */
+
+.vs {
+  --vs-name: minmax(0, 46%);
+  margin: 18px 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.vs-head,
+.vs-row,
+.vs-lines {
+  width: 100%;
+  display: grid;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.vs-head {
+  grid-template-columns: var(--vs-name) minmax(0, 1fr);
+  grid-template-areas: "said lane";
+  height: 28px;
+}
+
+.vs-head h3 {
+  grid-area: said;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-left: 24px;
+}
+
+.vs-head .seg {
+  grid-area: said;
+  justify-self: end;
+}
+
+.vs-rows {
+  position: relative;
+}
+
+.vs-row {
+  grid-template-columns: calc(46% - 60px - 8px) 60px minmax(0, 1fr);
+  height: 32px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.vs-row > :is(.status-mark, .vs-idle, .vs-num, .vs-title) {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.vs-row > :is(.status-mark, .vs-idle) {
+  width: 14px;
+  height: 14px;
+}
+
+.vs-idle {
+  display: grid;
+  place-items: center;
+}
+
+.vs-idle::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--muted-ink);
+  border-radius: 50%;
+}
+
+.vs-num {
+  margin-left: 24px;
+  color: var(--muted-ink);
+}
+
+.vs-title {
+  margin-left: 42px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-saved {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.vs-row[data-state="measuring"] .vs-saved {
+  color: var(--muted-ink);
+}
+
+.vs-row:hover {
+  background: var(--hover);
+}
+
+.vs-row[aria-pressed="true"] {
+  background: var(--plate);
+  color: var(--ink);
+}
+
+/* ---------- the lane ---------- */
+
+.vs-lane {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  margin-left: 8px;
+}
+
+.vs-lane > * {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.vs-axis {
+  grid-area: lane;
+  color: var(--muted-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vs-axis > .is-limit {
+  translate: -100% -50%;
+}
+
+/* In a review the marks hang beside the column, as in a conversation. */
+.review-page > .vs {
+  width: calc(100% + 24px);
+  margin: 6px 0 0 -24px;
+}
+
+.vs-lines {
+  position: absolute;
+  inset: 0;
+  grid-template-columns: var(--vs-name) minmax(0, 1fr);
+  pointer-events: none;
+}
+
+.vs-lines > .vs-lane {
+  grid-column: 2;
+}
+
+.vs-lines i {
+  top: 0;
+  bottom: 0;
+  translate: none;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.vs-lines .is-limit {
+  width: 0;
+  background: none;
+  border-left: 1px dashed var(--faint);
+}
+
+.vs-bar {
+  box-sizing: border-box;
+  height: 18px;
+  min-width: 2px;
+  padding: 0 7px;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 3px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  background: var(--line-strong);
+  transition: left 180ms ease-out, width 180ms ease-out;
+}
+
+.vs-bar.is-slower {
+  text-align: right;
+}
+
+.vs-bar:empty {
+  padding: 0;
+}
+
+.vs-row:is([aria-pressed="true"], [data-state="measuring"]) .vs-bar {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--nib) 38%, var(--desk));
+}
+
+/* Where the measurement may still put its end. */
+.vs-range {
+  height: 1px;
+  background: var(--ink-2);
+}
+
+.vs-range::before,
+.vs-range::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 7px;
+  background: var(--ink-2);
+}
+
+.vs-range::after {
+  right: 0;
+}
+
+.vs-says {
+  padding-left: 10px;
+  white-space: nowrap;
+  color: var(--muted-ink);
+}
+
+.vs-row[data-state="wrong"] .vs-says {
+  color: var(--danger);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs-bar {
+    transition: none;
+  }
+}
+
+/* ---------- beside a line: how far its data goes ---------- */
+
+.diff.has-path {
+  --step: clamp(40px, calc((100cqi - 560px) / 3), 72px);
+  --dp-end: 34px;
+}
+
+.diff.has-path .diff-row {
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * 3 + var(--dp-end) + 14px);
+  padding-right: 0;
+}
+
+.dp {
+  position: sticky;
+  right: 0;
+  grid-column: 4;
+  align-self: stretch;
+  padding-left: 14px;
+}
+
+/* Long code goes under it, not through it. */
+.dp {
+  background: var(--code-bg);
+}
+
+.is-add > .dp {
+  background: var(--add-bg);
+}
+
+.is-del > .dp {
+  background: var(--del-bg);
+}
+
+.dp > * {
+  position: absolute;
+  left: 14px;
+}
+
+.dp-stop {
+  top: 0;
+  bottom: 0;
+  margin-left: calc(var(--to) * var(--step));
+  width: 1px;
+  background: var(--line);
+}
+
+.is-add .dp-stop,
+.is-del .dp-stop {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.dp-head {
+  height: 24px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.dp-head .dp > span {
+  margin-left: calc(var(--to) * var(--step));
+  translate: -50% 0;
+}
+
+.dp-move {
+  top: 50%;
+  width: calc(var(--sure) * var(--step));
+  border-top: 2px solid currentColor;
+  translate: 0 -50%;
+  color: var(--ink);
+}
+
+/* What stays on the chip costs next to nothing. */
+.dp-move.is-near,
+.is-del .dp-move {
+  color: var(--muted-ink);
+}
+
+/* Two on one line: in above, out below. */
+.dp-move:has(+ .dp-move) {
+  top: calc(50% - 4px);
+}
+
+.dp-move + .dp-move {
+  top: calc(50% + 4px);
+}
+
+/* The way it goes: a point at the end it comes to. */
+.dp-move::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 6px;
+  height: 8px;
+  background: currentColor;
+}
+
+.dp-move.is-in::after {
+  left: -1px;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.dp-move.is-out::after {
+  right: 0;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.dp-maybe {
+  position: absolute;
+  top: -2px;
+  left: 100%;
+  width: calc((var(--to) - var(--sure)) * var(--step));
+  border-top: 2px dotted currentColor;
+}
+
+.dp-move.is-out:has(.dp-maybe)::after {
+  right: calc((var(--to) - var(--sure)) * var(--step) * -1);
+}
+
+/* Said of the version in view, between its bar and its code. */
+.vs-why {
+  margin: 0 0 6px;
+  max-width: 660px;
+}
