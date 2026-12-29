@@ -194,6 +194,15 @@ changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
 
+In a project with GPU kernels (CUDA or Metal), a finished change also says which
+kernels it ends up in. One function in a shared header can be built into
+several, and a change that speeds up one may slow down another, so this is the
+list to measure before you merge. Each line gives the kernel, how many builds
+of it there are, and the place that uses the function; point at it to see the
+calls in between. A CUDA kernel that nothing starts is marked. The list comes
+from reading the source and needs no compiler, so it can miss a kernel that is
+reached in an unusual way, such as through a table of functions.
+
 Write again at any time. The agent reads a message sent while it works at its
 next step; until then you can take it back from Claude Code, not from Codex. A
 slash command and an agent still planning get it when the turn is done, even if
