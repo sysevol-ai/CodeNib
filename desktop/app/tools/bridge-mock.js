@@ -22,6 +22,10 @@
     part_of: r.part_of || null,
     startDelayMs: r.startDelayMs || 0,
   }));
+  // localStorage "codenib.mock-saved" = [path]: projects of the app that did not
+  // open yet when it came back; each is another copy of the first.
+  for (const path of JSON.parse(localStorage.getItem("codenib.mock-saved") || "[]"))
+    repos.push({ ...repos[0], path, clones: [], status: "stopped", port: undefined, session: undefined });
   const handlers = {};
   const usage = (window.__USAGE__ = Object.assign({ enabled: false, since: null, days: {} }, window.__MOCK_USAGE__ || {}));
   const usageStatus = () => ({
@@ -153,7 +157,21 @@
     shows_repository: () => null,
     launch_repository: () => window.__MOCK_OPEN_REPO__ ?? null,
     pick_folder: () => window.__MOCK_PICK__ || null,
-    start_repository: ({ path }) => view(repos.find((r) => r.path === path)),
+    // window.__MOCK_NO_START__ = "why": one that is closed does not open.
+    start_repository: ({ path }) => {
+      const r = repos.find((x) => x.path === path);
+      if (r.status === "stopped" || r.status === "failed") {
+        (window.__STARTED__ = window.__STARTED__ || []).push(path);
+        Object.assign(r, { status: "starting", error: "" });
+        if (window.__MOCK_NO_START__)
+          setTimeout(() => {
+            Object.assign(r, { status: "failed", error: window.__MOCK_NO_START__ });
+            emit("codenib://status", view(r));
+          }, 300);
+        else serve(r);
+      }
+      return view(r);
+    },
     restart_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     add_repository: ({ path: typed }) => {
       const asked = typed.replace(/^~(?=\/)/, "/Users/me");
