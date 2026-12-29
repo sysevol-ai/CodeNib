@@ -485,6 +485,8 @@ code.md-file {
 }
 
 .tv-tail {
+  /* A long line of code must not widen the conversation. */
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 12px;
   margin-top: 6px;
@@ -2103,6 +2105,33 @@ input:is([type="radio"], [type="checkbox"]) {
 .tp-impact-at {
   flex: none;
   margin-left: auto;
+  color: var(--muted-ink);
+}
+
+/* How many builds of a kernel, in a column of its own. */
+.tp-kernels-builds {
+  flex: none;
+  margin-left: auto;
+}
+
+.tp-kernels .tp-impact-at {
+  width: 176px;
+  margin-left: 0;
+  text-align: right;
+}
+
+/* The names are long and alike: in a narrow window they keep the room. */
+.tp-kernels {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .tp-kernels .tp-impact-at {
+    display: none;
+  }
+}
+
+.tp-kernels [data-unused] :is(.tp-impact-code, .tp-kernels-builds) {
   color: var(--muted-ink);
 }
 

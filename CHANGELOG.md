@@ -145,6 +145,12 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
   command.
+- A change to GPU code in the Mac app says which kernels it is built into, how
+  many builds each has, and which CUDA kernel nothing starts. It reads CUDA and
+  Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
+- `codenib kernels` prints the same list in a terminal, for the edits not yet
+  committed, a branch, a function or a line.
+- CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed
 
@@ -221,6 +227,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A long line of code at the end of a conversation in the Mac app no longer
+  pushes the conversation wider than its pane.
 - In the desktop app, the answer to a comment on a line a change removed no
   longer lands under the added line next to it. Each answer goes back to the
   comment it is for, instead of being matched by file and line number. Comments
