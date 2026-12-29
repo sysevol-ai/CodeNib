@@ -24,7 +24,8 @@ from uuid import uuid4
 
 from pydantic import Field, model_validator
 
-from .cuda import _publish
+from .cuda import _publish, require_idle
+from .experiment import Launch, Stage, Variant, check_plan
 from .pair import Record, Samples, Source, comparison
 from .sweep import CannotRun
 
@@ -80,6 +81,7 @@ class Trial(Record):
     blocks: int = Field(gt=0)
     repeats: int = Field(gt=0)
     error: float = Field(ge=0, le=TOLERANCE)
+    graph_error: float | None = Field(default=None, ge=0, le=TOLERANCE)
     graph: dict[str, Samples]
     eager: dict[str, Samples]
 
@@ -94,15 +96,23 @@ class Pipeline(Record):
     resident: int = Field(gt=0)
     runs: int = Field(ge=5, le=31)
     resources: dict[str, Resources]
+    variants: dict[str, Variant] | None = None
     trials: list[Trial]
     counters: dict[str, list[Counts]] = Field(default_factory=dict)
     profile_error: str = ""
+    complete: bool = True
+    failed: str = ""
 
     @model_validator(mode="after")
     def contract(self) -> Self:
+        if self.variants is not None:
+            check_plan(self.variants, set(STAGES), len(self.trials))
         if self.program.file != FILE:
             raise ValueError("Unexpected pipeline program")
-        if [t.side for t in self.trials] != list(SIDES):
+        if self.complete and self.failed:
+            raise ValueError("A failed pipeline cannot be complete")
+        expected = SIDES if self.complete else SIDES[: len(self.trials)]
+        if not self.trials or [t.side for t in self.trials] != list(expected):
             raise ValueError("Missing problem sizes")
         if set(self.resources) != set(sum(STAGES.values(), [])):
             raise ValueError("Missing compiled stages")
@@ -135,6 +145,60 @@ class Pipeline(Record):
         return {**data, "stages": STAGES}
 
 
+def _grids(n, blocks):
+    return {
+        "split": [n * n // 256, n, (n // 32) ** 2, n],
+        "fused": [n, (n // 32) ** 2, n],
+        "matched": [blocks] * 3,
+        "persistent": [blocks],
+    }
+
+
+def launch_plan(trials: list[Trial], resources: dict[str, Resources]):
+    sizes = [t.side for t in trials]
+    grids = [_grids(t.side, t.blocks) for t in trials]
+    stages = {
+        "residual": Stage(
+            name="Add", work=[n * n // 256 for n in sizes], unit="chunks"
+        ),
+        "residual_rms": Stage(name="Add + RMSNorm", work=sizes, unit="rows"),
+        "rms": Stage(name="RMSNorm", work=sizes, unit="rows"),
+        "transpose_stage": Stage(
+            name="Transpose", work=[(n // 32) ** 2 for n in sizes], unit="tiles"
+        ),
+    }
+    result = {}
+    for key, kernels in STAGES.items():
+        launches = []
+        for i, kernel in enumerate(kernels):
+            coop = kernel == "persistent_rms"
+            launches.append(
+                Launch(
+                    kernel=kernel,
+                    regs=resources[kernel].registers,
+                    smem=resources[kernel].shared,
+                    threads=256,
+                    grid=[g[key][i] for g in grids],
+                    cooperative=coop,
+                    stages=(
+                        [stages[k] for k in STAGES["fused"]]
+                        if coop
+                        else [stages[kernel]]
+                    ),
+                )
+            )
+        # The separate add writes and rereads one extra temporary.
+        traffic, live = (9, 6) if key == "split" else (7, 5)
+        result[key] = Variant(
+            label="Capped" if key == "matched" else key.capitalize(),
+            launches=launches,
+            barrier="grid.sync" if key == "persistent" else None,
+            bytes=[traffic * n * n * 4 for n in sizes],
+            footprint=[live * n * n * 4 for n in sizes],
+        )
+    return result
+
+
 def _plans(cp, modules, n: int, blocks: int):
     import numpy as np
 
@@ -148,17 +212,20 @@ def _plans(cp, modules, n: int, blocks: int):
         packed = (*args, width)
         return lambda: fn((grid,), (256,), packed)
 
-    split = [call("residual", n * n // 256, x, skip, tmp), call("rms", n, tmp, a)]
-
-    def last(grid, tiles):
-        return [call("transpose_stage", tiles, a, b), call("rms", grid, b, out)]
-
-    plans = {
-        "split": split + last(n, (n // 32) ** 2),
-        "fused": [call("residual_rms", n, x, skip, a)] + last(n, (n // 32) ** 2),
-        "matched": [call("residual_rms", blocks, x, skip, a)] + last(blocks, blocks),
-        "persistent": [call("persistent_rms", blocks, x, skip, a, b, out)],
+    grids = _grids(n, blocks)
+    args = {
+        "residual": (x, skip, tmp),
+        "residual_rms": (x, skip, a),
+        "transpose_stage": (a, b),
+        "persistent_rms": (x, skip, a, b, out),
     }
+    plans = {}
+    for key, kernels in STAGES.items():
+        steps = []
+        for i, kernel in enumerate(kernels):
+            buffers = args.get(kernel, (b, out) if i == len(kernels) - 1 else (tmp, a))
+            steps.append(call(kernel, grids[key][i], *buffers))
+        plans[key] = steps
     return plans, (x, skip, tmp, a, b, out)
 
 
@@ -183,7 +250,7 @@ def _verify(cp, plans, arrays):
     return worst
 
 
-def _sample(cp, plans, repeats, runs, graph_mode):
+def _sample(cp, plans, repeats, runs, graph_mode, arrays):
     """Time the whole chain, never the sum of separately profiled stages."""
     stream = cp.cuda.Stream(non_blocking=True)
     cp.cuda.Device().synchronize()
@@ -197,6 +264,16 @@ def _sample(cp, plans, repeats, runs, graph_mode):
                 for fn in plan:
                     fn()
                 graphs[key] = stream.end_capture()
+
+        # Verify the actual captured graphs before measuring them. Refill every
+        # destination with NaN so prior eager launches cannot mask missing writes.
+        graph_error = None
+        if graph_mode:
+            graph_error = _verify(
+                cp,
+                {key: [lambda g=g: g.launch(stream)] for key, g in graphs.items()},
+                arrays,
+            )
 
         def batch(key):
             if graph_mode:
@@ -221,7 +298,7 @@ def _sample(cp, plans, repeats, runs, graph_mode):
                     round(cp.cuda.get_elapsed_time(start, end) * 1000 / repeats, 6)
                 )
             order = order[1:] + order[:1]
-    return records
+    return records, graph_error
 
 
 def _load(cp, binary):
@@ -247,6 +324,7 @@ def _replay(binary, blocks):
 
 
 def _counts(binary: Path, blocks: int):
+    require_idle()
     result = subprocess.run(
         [
             "ncu",
@@ -294,6 +372,7 @@ def _counts(binary: Path, blocks: int):
 
 
 def run(root: Path, runs: int, profile: bool):
+    require_idle()
     import cupy as cp
 
     device = cp.cuda.Device()
@@ -340,27 +419,69 @@ def run(root: Path, runs: int, profile: bool):
             )
             for k, fn in funcs.items()
         }
+        folder = root / "measurements"
+        if folder.is_symlink():
+            raise CannotRun("Use a local measurements folder")
+        folder.mkdir(exist_ok=True)
+        path = folder / f"pipeline-{uuid4().hex}.json"
         trials = []
-        for n in SIDES:
-            blocks = min(sms * resident, n)
-            plans, arrays = _plans(cp, funcs, n, blocks)
-            error = _verify(cp, plans, arrays)
-            repeats = max(4, min(64, 2**26 // (n * n)))
-            graph = _sample(cp, plans, repeats, runs, True)
-            eager = _sample(cp, plans, repeats, runs, False)
-            trials.append(
-                Trial(
-                    side=n,
-                    blocks=blocks,
-                    repeats=repeats,
-                    error=error,
-                    graph=graph,
-                    eager=eager,
-                )
-            )
-            print(n, comparison(graph["fused"], graph["persistent"]), flush=True)
         counters = {}
         issue = ""
+        compiler = subprocess.check_output(
+            ["nvcc", "--version"], text=True, timeout=10
+        ).splitlines()[-1]
+
+        def checkpoint(complete=False, failed=""):
+            report = Pipeline(
+                complete=complete,
+                failed=failed,
+                schema=SCHEMA,
+                chip=props["name"].decode(),
+                measured=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                environment={
+                    "os": platform.platform(),
+                    "arch": "sm_" + device.compute_capability,
+                    "driver": str(cp.cuda.runtime.driverGetVersion()),
+                    "cupy": cp.__version__,
+                    "nvcc": compiler,
+                },
+                program=Source(file=FILE, sha256=hashlib.sha256(program).hexdigest()),
+                sms=sms,
+                resident=resident,
+                runs=runs,
+                trials=trials,
+                resources=resources,
+                variants=launch_plan(trials, resources),
+                counters=counters,
+                profile_error=issue,
+            )
+            _publish(report, path)
+
+        try:
+            for n in SIDES:
+                blocks = min(sms * resident, n)
+                plans, arrays = _plans(cp, funcs, n, blocks)
+                error = _verify(cp, plans, arrays)
+                repeats = max(4, min(64, 2**26 // (n * n)))
+                graph, graph_error = _sample(cp, plans, repeats, runs, True, arrays)
+                eager, _ = _sample(cp, plans, repeats, runs, False, arrays)
+                trials.append(
+                    Trial(
+                        side=n,
+                        blocks=blocks,
+                        repeats=repeats,
+                        error=error,
+                        graph=graph,
+                        graph_error=graph_error,
+                        eager=eager,
+                    )
+                )
+                checkpoint()
+                print(n, comparison(graph["fused"], graph["persistent"]), flush=True)
+        except (CannotRun, RuntimeError, ValueError) as exc:
+            if trials:
+                checkpoint(failed=str(exc)[:400])
+            raise
         if profile:
             try:
                 counters = _counts(binary, trials[-1].blocks)
@@ -373,34 +494,7 @@ def run(root: Path, runs: int, profile: bool):
             ) as exc:
                 issue = f"Nsight Compute unavailable ({type(exc).__name__})"
                 print(issue, file=sys.stderr)
-        pipeline = Pipeline(
-            schema=SCHEMA,
-            chip=props["name"].decode(),
-            measured=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            environment={
-                "os": platform.platform(),
-                "arch": "sm_" + device.compute_capability,
-                "driver": str(cp.cuda.runtime.driverGetVersion()),
-                "cupy": cp.__version__,
-                "nvcc": subprocess.check_output(
-                    ["nvcc", "--version"], text=True
-                ).splitlines()[-1],
-            },
-            program=Source(file=FILE, sha256=hashlib.sha256(program).hexdigest()),
-            sms=sms,
-            resident=resident,
-            runs=runs,
-            trials=trials,
-            resources=resources,
-            counters=counters,
-            profile_error=issue,
-        )
-        folder = root / "measurements"
-        if folder.is_symlink():
-            raise CannotRun("Use a local measurements folder")
-        folder.mkdir(exist_ok=True)
-        path = folder / f"pipeline-{uuid4().hex}.json"
-        _publish(pipeline, path)
+        checkpoint(complete=True)
         return path
 
 

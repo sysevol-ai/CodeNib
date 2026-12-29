@@ -35,8 +35,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 
-from ..lens import pair, pipeline
+from ..lens import cuda, experiment, pair, pipeline
 from ..lens import sweep as lens
+from ..lens import system
 from . import annotations as wiki_annotations
 from .repo_memory import _checkout
 
@@ -419,6 +420,8 @@ def told(root: Path) -> Dict[str, Any]:
     sweeps: List[Dict[str, Any]] = []
     pairs = []
     pipelines = []
+    systems = []
+    experiments = []
     problems: List[Dict[str, str]] = []
     seen: set = set()
     for place, branch in _checkouts(root):
@@ -436,11 +439,30 @@ def told(root: Path) -> Dict[str, Any]:
             if isinstance(content, dict) and content.get("schema") in (
                 pair.SCHEMA,
                 pipeline.SCHEMA,
+                system.SCHEMA,
             ):
                 try:
                     if content["schema"] == pair.SCHEMA:
                         run = pair.Pair.model_validate(content)
                         collection, sources = pairs, (run.base, run.candidate)
+                    elif content["schema"] == system.SCHEMA:
+                        evidence = system.System.model_validate(content)
+                        key = (
+                            system.SCHEMA,
+                            name,
+                            evidence.program.sha256,
+                            evidence.chip,
+                        )
+                        if key not in seen:
+                            seen.add(key)
+                            systems.append(
+                                {
+                                    **evidence.model_dump(by_alias=True),
+                                    "source": name,
+                                    "branch": branch,
+                                }
+                            )
+                        continue
                     else:
                         run = pipeline.Pipeline.model_validate(content)
                         collection, sources = pipelines, (run.program,)
@@ -456,15 +478,19 @@ def told(root: Path) -> Dict[str, Any]:
                 )
                 if key not in seen:
                     seen.add(key)
-                    collection.append(
-                        {
-                            **run.result(),
-                            "source": name,
-                            "branch": branch,
-                            "at": str(place) if branch else "",
-                            "current": all(_matches(place, item) for item in sources),
-                        }
+                    origin = dict(
+                        source=name,
+                        branch=branch,
+                        at=str(place) if branch else "",
+                        current=all(_matches(place, item) for item in sources),
                     )
+                    collection.append({**run.result(), **origin})
+                    summary = (
+                        experiment.from_pair(run)
+                        if isinstance(run, pair.Pair)
+                        else experiment.from_pipeline(run)
+                    )
+                    experiments.append({**summary, **origin})
                 continue
             if _sweep(content):
                 try:
@@ -498,12 +524,18 @@ def told(root: Path) -> Dict[str, Any]:
                 one["at"] = str(place) if branch else ""
                 one["branch"] = branch
                 found.append((name, one))
+    # Group repeats by program in the UI. Prefer the latest measurement
+    # within each group, independent of directory enumeration order.
+    experiments.sort(key=lambda e: e["measured"], reverse=True)
+    experiments.sort(key=lambda e: ("targets" in e, e["file"]))
     return {
         "folder": PATHS_DIR.as_posix(),
+        **({"experiments": experiments} if experiments else {}),
         "schema": SCHEMA,
         "kernels": laid_out(found[:MAX_MEASUREMENTS]),
         "sweeps": swept(sweeps[:MAX_MEASUREMENTS]),
         "problems": problems,
+        **({"systems": systems} if systems else {}),
         **(
             {"pipelines": sorted(pipelines, key=lambda p: p["measured"], reverse=True)}
             if pipelines
@@ -528,6 +560,12 @@ def keep(root: Path, name: str, content: Any) -> Dict[str, Any]:
             except ValueError as exc:
                 raise Unreadable("invalid CUDA pair") from exc
             many = [{"kernel": kernel.name} for kernel in run.kernels]
+        elif isinstance(content, dict) and content.get("schema") == system.SCHEMA:
+            try:
+                system.System.model_validate(content)
+            except ValueError as exc:
+                raise Unreadable("invalid system evidence") from exc
+            many = [{"kernel": "persistent_rms"}]
         elif isinstance(content, dict) and content.get("schema") == pipeline.SCHEMA:
             try:
                 pipeline.Pipeline.model_validate(content)
@@ -611,6 +649,7 @@ async def datapath_kernels(repo_id: str, request: Request) -> dict:
         "kernels": await asyncio.to_thread(kernels, root),
         "cuda": [file for file in available if file != pipeline.FILE],
         "pipeline": pipeline.FILE in available,
+        "gpu": await asyncio.to_thread(cuda.device_status) if available else {},
     }
 
 
@@ -658,6 +697,7 @@ def cuda_files(root: Path) -> list[str]:
         file
         for file in listed.stdout.split("\0")
         if file
+        and file != "pipeline/instrument.cu"
         and (root / file).is_file()
         and (root / file).resolve().is_relative_to(root.resolve())
     )[:200]
@@ -681,6 +721,10 @@ def cuda_pair(root: Path, base: str, candidate: str, profile: bool) -> dict:
 def _run_cuda(root: Path, profile: bool, files: list[str]) -> dict:
     # Keep project paths out of Python's import path. Only compiled device code
     # is loaded, in a separate process, with the same fixed ABI as the CLI.
+    try:
+        cuda.require_idle()
+    except lens.CannotRun as exc:
+        raise HTTPException(409, str(exc)) from exc
     module = "codenib.lens.cuda" if files else "codenib.lens.pipeline"
     cmd = [sys.executable, "-m", module, "--root", str(root.resolve())]
     if profile:

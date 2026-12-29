@@ -1,4 +1,4 @@
-# Kernel ADE on an H100
+# System ADE on an H100
 
 Would a persistent kernel still help if the existing pipeline used CUDA
 Graphs? In this FP32 example at 512 × 512, one persistent launch beat
@@ -6,13 +6,13 @@ three eager CuPy launches by 1.38× and 1.11× in two runs. Replaying each
 schedule as a graph reversed the result. The persistent schedule delivered
 0.83× the throughput of the three-launch graph in both runs.
 
-Open this directory as a Git project in CodeNib and choose **Kernel ADE ·
-Data path**. The saved comparisons need no GPU. Move across the plot or
-use the arrow keys to inspect sizes. Click a schedule to change the control.
-Click a run below the schedule to keep that size and control while
-switching measurements. The short digest identifies the CUDA source.
-Choose **Kernel pairs** to see which entries include an edited function.
-**Draft next iteration** carries the selected evidence into an unsent thread.
+Open this directory as a Git project and choose **System ADE · Data path**
+in CodeNib. Choose an experiment, then a kernel, baseline or timing mode
+when available. Hover for provenance. Click a size bar, drag, or use
+Left, Right, Home and End. **Runs** opens repeat measurements, min–max
+ranges, the experiment download and a draft action. **Source** and
+**SASS** open the recorded code evidence. **Kernel pairs** opens the
+workload estimator and comparison runner.
 
 ## Measure a change
 
@@ -87,6 +87,77 @@ active warps per launch. Its traffic includes all buffers, and profiler
 replay can change cache state. It cannot apportion the persistent launch
 between phases or give the time spent in barriers.
 
+## Read the system plots
+
+The desktop reader adapts `codenib.pipeline/1` and `codenib.kernel-pair/1`
+to `codenib.system-experiment/1`. Each exported experiment describes
+a single sweep, comparison chain, device and one or more targets. All
+arrays share a sweep index. Timings contain the median, minimum and
+maximum in microseconds. An interrupted sweep keeps its measured prefix.
+Import the original measurement to retain individual samples.
+
+New runner files store `variants` on the pipeline or on each kernel.
+Launch grids, stage work, logical bytes and live footprints follow the
+launch plan. The legacy reader reconstructs these fields from the same
+runner definitions. The model assumes two FP32 matrices for pairs.
+The split pipeline touches six matrices and transfers nine matrix
+equivalents. The remaining schedules touch five and transfer seven.
+
+| View | How to read it |
+| --- | --- |
+| Speedup | Divide the baseline median by the candidate median. A decisive change requires disjoint sample ranges and more than 3% separation. Identical SASS indicates an A/A check. The bracket compares the candidate footprint to rated L2 capacity. |
+| GPU | Each box represents a launch. Dashed separators mark barriers. Compare stage work with grid size to count idle and repeated blocks. The meter shows busy blocks relative to available slots, capped at one wave. |
+| Capacity | Bound blocks per SM by threads, warps, blocks, registers rounded up to 256 per warp, and shared memory including a 1024-byte reserve per block. These are H100 estimates. Placement needs a separate trace. |
+| Gap | Follow the selected chain and subtract unrounded medians. A step can change several resources together. A single comparison shows min–max ranges and the copy reference when available. |
+| Profiler | Use only the named ncu size. DRAM bytes sum reads and writes. Kernel ranges use the nearest edges for relative changes. The pipeline counters do not resolve individual cooperative phases. |
+| Bandwidth | Divide logical bytes by median time. Caching can put effective bandwidth above the [rated H100 PCIe roof](https://i.dell.com/sites/csdocuments/App-Merchandizing_Documents/en/us/h100-gpu.pdf). A working set that fits does not establish a cache hit rate. |
+| Source and SASS | The [compiler evidence](measurements/h100-system.json) joins by program digest, chip and architecture. Source counts include all instructions from all launches. Pair records carry source links and binary digests. |
+
+The optional roofline uses static useful operations per element and
+logical traffic. It omits reduction overhead. Hardware cache-level
+points require a separate collection.
+
+## Capture independent observations
+
+The checkout-only script targets the trusted example. Each pass updates
+`measurements/h100-system.json` atomically after validating the
+`codenib.system/1` schema. Keep the same source, architecture and compiler.
+Run the following commands separately when the device is idle. A busy or
+unreadable device stops a capture. The script bounds each profiler child.
+The source-counter pass needs the Nsight Compute Python extras on PYTHONPATH.
+
+```bash
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
+python scripts/measure_system_ade.py compile
+python scripts/measure_system_ade.py stamps --sizes 512 4096
+python scripts/measure_system_ade.py timeline --sizes 512 4096
+python scripts/measure_system_ade.py probes
+python scripts/measure_system_ade.py traffic --sizes 512 4096
+python scripts/measure_system_ade.py stalls --sizes 4096
+```
+
+`compile` uses only nvcc and nvdisasm. The [observation kernel](pipeline/instrument.cu)
+records SM ID, six global timer boundaries and three clock deltas per
+block. The Gantt gaps include instrumentation and waiting. None of these
+timestamps enters event timing. The copy and independent FMA loops
+provide empirical ceilings. Nsight Systems runs with CUDA graph node
+tracing. SourceCounters and WarpStateStats collect PC samples. Unmapped
+samples remain separate. Missing passes leave their fields empty.
+
+## Verify the board without a GPU
+
+From the checkout, set `CUDA_VISIBLE_DEVICES=""` and `PYTHONPATH="$PWD"`.
+Build with `npm run build` in `desktop/app`. Run
+`python desktop/app/tools/design-check.py`,
+`desktop/app/tools/window-check.sh /tmp/windows python -m codenib` and
+`node desktop/app/tools/ade-check.mjs runs/ade-shots/local`.
+Set `PLAYWRIGHT_FROM` to a package.json with Playwright installed if needed.
+`ADE_ONLY=1` selects the Data path scenarios of the window check.
+The browser report saves the offline board, viewport and full-page
+screenshots, comparison views and audit JSON. Synthetic UI states are
+labeled. Performance samples cover offline load through font readiness
+and two frames, then selection through layout.
+
 ## Which edits paid off
 
 Each comparison below used two affected kernels, 17 sizes per kernel, nine
@@ -130,7 +201,12 @@ regression blocks an overall gain. The CLI returns 1 for either outcome,
 2 for an execution error and 0 for a gain or no clear gain. Inspect the
 verdict before promoting an edit. A unique file in `measurements/` is
 atomically replaced after each point. Interrupted pairs stay incomplete.
-The pipeline writes one report after verification of all four schedules.
+The pipeline publishes a verified prefix after each size. The reader
+rejects skipped sizes, mismatched sample counts and out-of-tolerance
+errors. Earlier saved runs only checked eager output. They carry no
+separate Graph attestation. New runs poison destinations before checking
+each captured graph against the FP64 reference and record the worst
+error across schedules in `trials[].graph_error`.
 
 **Serial workload estimate** sums per-size median durations times the
 selected call counts and adds the fixed time once. Its range substitutes

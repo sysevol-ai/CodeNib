@@ -81,4 +81,5 @@ def test_hardware_pipeline_matches_float64_for_all_schedules(tmp_path):
     report = pipeline.Pipeline.model_validate_json(output.read_bytes())
     assert report.trials[-1].side == 4096
     assert len(report.trials) == len(pipeline.SIDES)
+    assert all(t.graph_error is not None for t in report.trials)
     assert not report.counters

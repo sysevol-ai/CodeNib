@@ -14,6 +14,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -23,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .experiment import matrix_grid, matrix_plan
 from .pair import SCHEMA, Counters, Image, Kernel, Pair, Point, Record, Source
 from .sweep import CannotRun
 
@@ -54,11 +56,37 @@ METRICS = {
 }
 
 
+def device_status() -> dict:
+    """Check the shared host without creating a CUDA context or exposing PIDs."""
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader,nounits"],
+            timeout=5,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        owners = {int(pid) for pid in out.splitlines() if pid.strip()}
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return {}
+    return {
+        "foreign": len(owners - {os.getpid()}),
+        "observed": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def require_idle():
+    status = device_status()
+    if not status:
+        raise CannotRun("Could not check GPU occupancy.")
+    if status["foreign"]:
+        raise CannotRun("GPU busy. Wait for other compute processes to exit.")
+
+
 def _launch(fn, src, dst, width, height):
     import numpy as np
 
     fn(
-        ((width + 31) // 32, (height + 31) // 32),
+        (matrix_grid(width), matrix_grid(height)),
         (32, 8),
         (src, dst, np.int32(width), np.int32(height)),
     )
@@ -76,6 +104,7 @@ def _profile_launch(binary: str, name: str, side: int):
 
 def profile(binary: Path, name: str, side: int) -> Counters:
     """Profile one separate launch so profiler replay cannot affect event times."""
+    require_idle()
     done = subprocess.run(
         [
             "ncu",
@@ -195,6 +224,7 @@ def _publish(pair: Record, path: Path):
 def run(
     base: Path, candidate: Path, runs: int, sides: list[int], counters: bool, root: Path
 ) -> tuple[Pair, Path]:
+    require_idle()
     try:
         import cupy as cp
     except ImportError as exc:
@@ -234,6 +264,10 @@ def run(
             kernels.append(
                 Kernel(name=name, links=links, base=images[0], candidate=images[1])
             )
+        for kernel in kernels:
+            kernel.variants = matrix_plan(
+                kernel, {"base": a.file, "candidate": b.file}, sides
+            )
         pair = Pair(
             schema=SCHEMA,
             measured=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -249,7 +283,7 @@ def run(
                 "runtime": str(cp.cuda.runtime.runtimeGetVersion()),
                 "cupy": cp.__version__,
                 "nvcc": subprocess.check_output(
-                    ["nvcc", "--version"], text=True
+                    ["nvcc", "--version"], text=True, timeout=10
                 ).splitlines()[-1],
             },
             kernels=kernels,

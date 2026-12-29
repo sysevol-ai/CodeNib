@@ -11,6 +11,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .experiment import Variant, check_plan
 from .sweep import found
 
 SCHEMA = "codenib.kernel-pair/1"
@@ -96,6 +97,7 @@ class Kernel(Record):
     candidate: Image
     points: list[Point] = Field(default_factory=list)
     failed: str = ""
+    variants: dict[str, Variant] | None = None
 
     def result(self, complete: bool) -> dict:
         points = [point.result() for point in self.points]
@@ -144,6 +146,11 @@ class Pair(Record):
         if len(names) != len(set(names)) or set(names).intersection(self.skipped):
             raise ValueError("Conflicting kernel names")
         for kernel in self.kernels:
+            if kernel.variants is not None:
+                check_plan(kernel.variants, {"base", "candidate"}, len(self.sides))
+                for key, variant in kernel.variants.items():
+                    if variant.sass != getattr(kernel, key).sass:
+                        raise ValueError("Launch plan contradicts compiled code")
             expected = (
                 self.sides
                 if self.complete and not kernel.failed
