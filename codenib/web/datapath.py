@@ -13,11 +13,10 @@ A *measurement* is one version of one kernel on one chip: how full each part
 of the path was, how fast the kernel ran, and the lines of code that load each
 part. Measurements are files the person (or an agent) keeps in the
 project's ``measurements/`` folder, beside the code they measured, so that a
-branch carries its own and a change shows them. This module only reads them,
+branch carries its own and a change shows them. This module reads them,
 from the checkout and from every worktree of it, says which part is the
-tightest, and lays the versions of a kernel on a chip beside each other: how
-much faster each is than the one it came from, and whether the tightest part
-moved. It measures nothing itself and tells no more than the files say.
+tightest, and lays versions side by side. The local sweep routes also run
+Metal kernels or paired CUDA experiments in a trusted project.
 
 The file format, ``codenib.datapath/1``, is told in ``desktop/README.md`` under *Data path*.
 """
@@ -25,13 +24,18 @@ The file format, ``codenib.datapath/1``, is told in ``desktop/README.md`` under 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 
+from ..lens import pair, pipeline
 from ..lens import sweep as lens
 from . import annotations as wiki_annotations
 from .repo_memory import _checkout
@@ -413,6 +417,8 @@ def told(root: Path) -> Dict[str, Any]:
 
     found: List[Tuple[str, Dict[str, Any]]] = []
     sweeps: List[Dict[str, Any]] = []
+    pairs = []
+    pipelines = []
     problems: List[Dict[str, str]] = []
     seen: set = set()
     for place, branch in _checkouts(root):
@@ -426,6 +432,39 @@ def told(root: Path) -> Dict[str, Any]:
                 content = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 # Not ours to judge: the folder may hold the project's own files.
+                continue
+            if isinstance(content, dict) and content.get("schema") in (
+                pair.SCHEMA,
+                pipeline.SCHEMA,
+            ):
+                try:
+                    if content["schema"] == pair.SCHEMA:
+                        run = pair.Pair.model_validate(content)
+                        collection, sources = pairs, (run.base, run.candidate)
+                    else:
+                        run = pipeline.Pipeline.model_validate(content)
+                        collection, sources = pipelines, (run.program,)
+                except ValueError:
+                    problems.append({"file": name, "problem": "invalid CUDA evidence"})
+                    continue
+                key = (
+                    content["schema"],
+                    run.measured,
+                    name,
+                    run.chip,
+                    *(s.sha256 for s in sources),
+                )
+                if key not in seen:
+                    seen.add(key)
+                    collection.append(
+                        {
+                            **run.result(),
+                            "source": name,
+                            "branch": branch,
+                            "at": str(place) if branch else "",
+                            "current": all(_matches(place, item) for item in sources),
+                        }
+                    )
                 continue
             if _sweep(content):
                 try:
@@ -465,6 +504,16 @@ def told(root: Path) -> Dict[str, Any]:
         "kernels": laid_out(found[:MAX_MEASUREMENTS]),
         "sweeps": swept(sweeps[:MAX_MEASUREMENTS]),
         "problems": problems,
+        **(
+            {"pipelines": sorted(pipelines, key=lambda p: p["measured"], reverse=True)}
+            if pipelines
+            else {}
+        ),
+        **(
+            {"pairs": sorted(pairs, key=lambda p: p["measured"], reverse=True)}
+            if pairs
+            else {}
+        ),
     }
 
 
@@ -473,14 +522,28 @@ def keep(root: Path, name: str, content: Any) -> Dict[str, Any]:
 
     stem = slug(Path(name).stem) or "measurement"
     try:
-        if _sweep(content):
+        if isinstance(content, dict) and content.get("schema") == pair.SCHEMA:
+            try:
+                run = pair.Pair.model_validate(content)
+            except ValueError as exc:
+                raise Unreadable("invalid CUDA pair") from exc
+            many = [{"kernel": kernel.name} for kernel in run.kernels]
+        elif isinstance(content, dict) and content.get("schema") == pipeline.SCHEMA:
+            try:
+                pipeline.Pipeline.model_validate(content)
+            except ValueError as exc:
+                raise Unreadable("invalid pipeline") from exc
+            many = [{"kernel": "persistent_rms"}]
+        elif _sweep(content):
             many = [lens.read(content, stem)]
         elif not _ours(content):
-            raise Unreadable(f'it does not say "schema": "{SCHEMA}"')
+            raise Unreadable(f"expected schema {SCHEMA}")
         else:
             many = read_all(content, stem)
     except (Unreadable, lens.Unreadable) as exc:
-        raise HTTPException(status_code=422, detail=f"Not a measurement: {exc}.")
+        raise HTTPException(
+            status_code=422, detail=f"Not a measurement: {exc}."
+        ) from exc
     folder = _folder(root)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{stem}.json"
@@ -505,9 +568,7 @@ async def datapaths(repo_id: str, request: Request) -> dict:
 
 
 @router.post("/api/repos/{repo_id}/datapaths")
-async def add_datapath(
-    repo_id: str, request: Request, body: Dict[str, Any] = Body(...)
-) -> dict:
+async def add_datapath(repo_id: str, request: Request, body: Dict[str, Any]) -> dict:
     """Keep a measurement file the person chose in the window."""
 
     wiki_annotations._authorize(request)
@@ -519,8 +580,6 @@ async def add_datapath(
 
 def kernels(root: Path) -> List[str]:
     """The kernels of the project a lens can run: its Metal files."""
-
-    import subprocess
 
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "*.metal"],
@@ -546,13 +605,17 @@ def sweep(root: Path, file: str, name: str, parent: str) -> Dict[str, Any]:
 @router.get("/api/repos/{repo_id}/datapaths/kernels")
 async def datapath_kernels(repo_id: str, request: Request) -> dict:
     wiki_annotations._authorize(request)
-    return {"kernels": await asyncio.to_thread(kernels, _checkout(repo_id))}
+    root = _checkout(repo_id)
+    available = await asyncio.to_thread(cuda_files, root)
+    return {
+        "kernels": await asyncio.to_thread(kernels, root),
+        "cuda": [file for file in available if file != pipeline.FILE],
+        "pipeline": pipeline.FILE in available,
+    }
 
 
 @router.post("/api/repos/{repo_id}/datapaths/sweep")
-async def run_sweep(
-    repo_id: str, request: Request, body: Dict[str, Any] = Body(...)
-) -> dict:
+async def run_sweep(repo_id: str, request: Request, body: Dict[str, Any]) -> dict:
     """Run the size sweep on a kernel of the project, on this machine."""
 
     wiki_annotations._authorize(request)
@@ -561,3 +624,109 @@ async def run_sweep(
     if not all(isinstance(v, str) and len(v) <= 200 for v in (file, name, parent)):
         raise HTTPException(status_code=422, detail="Name a kernel and a version.")
     return await asyncio.to_thread(sweep, _checkout(repo_id), file, name, parent)
+
+
+def _matches(root: Path, version: pair.Source) -> bool:
+    path = root / version.file
+    try:
+        return (
+            path.resolve().is_relative_to(root.resolve())
+            and path.is_file()
+            and path.stat().st_size <= 1024 * 1024
+            and hashlib.sha256(path.read_bytes()).hexdigest() == version.sha256
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def cuda_files(root: Path) -> list[str]:
+    """An operator opts one trusted checkout into GPU execution, never all repos."""
+    trusted = os.environ.get("CODENIB_CUDA_PROJECT")
+    if (
+        not trusted
+        or not Path(trusted).is_absolute()
+        or Path(trusted).resolve() != root.resolve()
+    ):
+        return []
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z", "*.cu"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted(
+        file
+        for file in listed.stdout.split("\0")
+        if file
+        and (root / file).is_file()
+        and (root / file).resolve().is_relative_to(root.resolve())
+    )[:200]
+
+
+def cuda_pair(root: Path, base: str, candidate: str, profile: bool) -> dict:
+    allowed = [file for file in cuda_files(root) if file != pipeline.FILE]
+    if (
+        not isinstance(base, str)
+        or not isinstance(candidate, str)
+        or base == candidate
+        or base not in allowed
+        or candidate not in allowed
+    ):
+        raise HTTPException(
+            422, "Choose two different CUDA files in an enabled project."
+        )
+    return _run_cuda(root, profile, [base, candidate])
+
+
+def _run_cuda(root: Path, profile: bool, files: list[str]) -> dict:
+    # Keep project paths out of Python's import path. Only compiled device code
+    # is loaded, in a separate process, with the same fixed ABI as the CLI.
+    module = "codenib.lens.cuda" if files else "codenib.lens.pipeline"
+    cmd = [sys.executable, "-m", module, "--root", str(root.resolve())]
+    if profile:
+        cmd.append("--profile")
+    try:
+        done = subprocess.run(
+            [*cmd, "--", *files] if files else cmd,
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(
+            422, "CUDA comparison timed out. Any partial results are kept."
+        ) from exc
+    if (done.returncode and (not files or done.returncode != 1)) or not done.stdout:
+        raise HTTPException(
+            422, done.stderr.strip()[-500:] or "CUDA comparison failed."
+        )
+    if not files:
+        return {"file": done.stdout.splitlines()[-1]}
+    try:
+        return json.loads(done.stdout.splitlines()[-1])
+    except ValueError as exc:
+        raise HTTPException(422, "CUDA comparison stopped before a verdict.") from exc
+
+
+@router.post("/api/repos/{repo_id}/datapaths/cuda")
+async def compare_cuda(repo_id: str, request: Request, body: Dict[str, Any]) -> dict:
+    wiki_annotations._authorize(request)
+    return await asyncio.to_thread(
+        cuda_pair,
+        _checkout(repo_id),
+        body.get("base"),
+        body.get("candidate"),
+        body.get("profile") is True,
+    )
+
+
+@router.post("/api/repos/{repo_id}/datapaths/pipeline")
+async def run_pipeline(repo_id: str, request: Request) -> dict:
+    wiki_annotations._authorize(request)
+    root = _checkout(repo_id)
+    if pipeline.FILE not in await asyncio.to_thread(cuda_files, root):
+        raise HTTPException(
+            422, "Enable a trusted project containing the normalization pipeline."
+        )
+    return await asyncio.to_thread(_run_cuda, root, True, [])

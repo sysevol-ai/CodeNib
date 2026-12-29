@@ -153,7 +153,12 @@ def found(sweep: Dict[str, Any]) -> Dict[str, Any]:
     top = statistics.median(p["ns"]["best"] for p in tail) if tail else best[low]
     small = [p for p in points[start:] if p["ns"]["best"] <= RISE * best[low]]
     large = tail
-    if tail and top >= RISE * best[low]:
+    if (
+        tail
+        and top >= RISE * best[low]
+        and best[-1] >= 0.8 * top
+        and best[-1] > 1.15 * best[low]
+    ):
         # The last size still at the cheap level, the first at the dear one.
         last = max(n for n in range(low, len(points)) if best[n] <= 1.15 * best[low])
         first = next(n for n in range(last, len(points)) if best[n] >= 0.8 * top)

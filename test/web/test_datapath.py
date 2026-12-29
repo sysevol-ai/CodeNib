@@ -200,7 +200,8 @@ def test_a_worktree_adds_the_versions_only_it_has(tmp_path: Path):
 
 # ---------- sweeps ----------
 
-EXAMPLE = Path(__file__).parents[2] / "desktop/examples/blur/measurements"
+# Synthetic shapes live only in tests. The upstream Mac JSON was not tracked.
+EXAMPLE = Path(__file__).parent / "fixtures/datapath"
 
 
 def _measured(name: str) -> dict:
