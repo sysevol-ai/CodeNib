@@ -256,9 +256,8 @@ def _said_so_far(
     only what came after that event."""
 
     tasks = TaskStore(repo, state)
-    source = tasks.get(parent)
-    log_ = EventLog(tasks.run_dir(source.id) / EVENTS_FILE)
-    last = _turn_of(source, until).get("seq") if until else None
+    log_ = EventLog(tasks.run_dir(parent) / EVENTS_FILE)
+    last = _turn_of(tasks.get(parent), until).get("seq") if until else None
     parts: List[str] = []
     room = MAX_HANDED_OVER
     for event in reversed(log_.read(limit=100_000)):

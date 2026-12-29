@@ -110,7 +110,9 @@ checkouts above its docs and code:
 
 The app knows a repository by its origin address (`git@github.com:a/b.git`
 and `https://github.com/a/b` are the same repository), or, without one, by
-its first commit. Adding a folder that is another checkout of a repository
+its first commit. If you gave a server a name of your own in `~/.ssh/config`,
+such as `github-work` for a second GitHub account, `git@github-work:a/b` counts
+as the same repository too. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
 
 A project is a whole repository, since an agent works on a copy of all of it.
@@ -176,7 +178,13 @@ over SSH instead: the committed files with their history, not your uncommitted
 edits. A project that is only on GitHub is cloned to this Mac for that first.
 Your GitHub sign-in is never sent to a host.
 
-Each machine keeps its own notes, tasks and agent sign-ins.
+A project is in the sidebar once, whatever machines it is on. Its threads from
+all of them stand in one list, those that work or wait for you first; one that
+is not on this Mac has its machine's name at the end of its row. When a machine
+does not answer, its threads stay in the list as they were last seen. The **…**
+menu asks which machine you mean before it restarts or removes anything.
+
+Each machine still keeps its own notes, tasks and agent sign-ins.
 
 ### Open a project that is on a host
 
