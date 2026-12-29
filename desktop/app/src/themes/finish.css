@@ -2160,11 +2160,6 @@ input:is([type="radio"], [type="checkbox"]) {
   margin-left: 0;
 }
 
-.tp-far-unread {
-  margin-left: 24px;
-  color: var(--muted-ink);
-}
-
 /* In a narrow window its line is enough: most are in the file it changed. */
 @container (max-width: 520px) {
   .tp-far-file {

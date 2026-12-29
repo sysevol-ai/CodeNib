@@ -223,8 +223,9 @@ done
 FRESH_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$FRESH_LOG" | grep -o '[0-9]*$' | head -1)"
 FRESH_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$FRESH_LOG" | head -1 | cut -d= -f2)"
 
-# A project with a GPU kernel, where the agent takes a loop out: it reads its
-# input again instead of the result it had written.
+# A project with GPU kernels, where the agent takes a loop out of one: it reads
+# its input again instead of the result it had written. It also edits a function
+# that the other is given as an argument, which cannot be followed.
 NORM="$WORK/norm"
 NORM_LOG="$WORK/norm.log"
 mkdir -p "$NORM"
@@ -260,20 +261,38 @@ kernel void kernel_norm(
     }
 }
 METAL
+cat > "$NORM/cast.cu" <<'CUDA'
+// Eight bits as a number from zero to one.
+__device__ void load_q8(const unsigned char * src, int i, float & x) {
+    x = src[i] / 255.0f;
+}
+
+template <void (*load)(const unsigned char *, int, float &)>
+__global__ void kernel_cast(const unsigned char * src, float * dst) {
+    float x;
+    load(src, threadIdx.x, x);
+    dst[threadIdx.x] = x;
+}
+
+void cast_q8(const unsigned char * src, float * dst, int n) {
+    kernel_cast<load_q8><<<1, n>>>(src, dst);
+}
+CUDA
 git_ -C "$NORM" init -q -b main
 git_ -C "$NORM" add .
 git_ -C "$NORM" commit -qm init
-python3 - "$NORM/norm.metal" <<'PY'
+python3 - "$NORM/norm.metal" "$NORM/cast.cu" <<'PY'
 import sys
 from pathlib import Path
-p = Path(sys.argv[1])
+p, cast = map(Path, sys.argv[1:])
+cast.write_text(cast.read_text().replace("src[i] / 255.0f", "src[i] * (1.0f / 255.0f)"))
 p.write_text(p.read_text().replace(
     "        const float x = exp(src[k]);\n        sum += x;\n        dst[k] = x;\n",
     "        sum += exp(src[k]);\n",
 ).replace("dst[k] = dst[k] / all;", "dst[k] = exp(src[k]) / all;"))
 PY
 { printf 'Each result is written once now.\n\n'; git_ -C "$NORM" diff; } > "$WORK/norm.patch"
-git_ -C "$NORM" checkout -q norm.metal
+git_ -C "$NORM" checkout -q .
 env STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
 PIDS+=($!)
 disown
@@ -1474,20 +1493,24 @@ import json, sys
 from pathlib import Path
 norm, work = sys.argv[1:]
 rows = "[...document.querySelectorAll('.tp-far .tp-impact-row')].map((r) => r.innerText.replace(/\\s+/g, ' '))"
-says = (f"((all) => all.length === 2 && /^src.k. also read on line 14 New .*:26$/.test(all[0])"
-        f" && /^dst.k. no longer read back/.test(all[1]))({rows})")
+says = (f"((all) => all.length === 3 && /^src.k. also read on line 14 New .*:26$/.test(all[0])"
+        f" && /^dst.k. no longer read back/.test(all[1])"
+        f" && /^load_q8 no kernel was seen to run it .*:2$/.test(all[2]))({rows})")
 fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r.scrollWidth <= r.clientWidth + 1)"
-        " && document.querySelector('.tp-far h3').textContent === 'Read from device memory more than once'")
+        " && [...document.querySelectorAll('.tp-far h3')].map((h) => h.textContent).join()"
+        " === 'Read from device memory more than once,Memory not fully followed'")
 # The words over the lines stand apart, and the line that reads again names
-# where it was read first, in the colour of what to look at.
-beside = """((pres) => pres.length === 2 && pres.every((pre) => {
+# where it was read first, in the colour of what to look at. A line that was not
+# followed has a mark too, before the change and after it.
+beside = """((pres) => pres.length === 3 && pres.every((pre) => {
   const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
   return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
 }))([...document.querySelectorAll('.diff.has-path')])
  && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
  && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
- && [...document.querySelectorAll('.is-del .dp-move')].length === 4"""
-review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move", "timeout": 30000, "settle": 500, "expect": beside}
+ && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 4
+ && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
+review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
     {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
     {"name": "18a-again", "click": ".start textarea", "type": "Write each result once", "press": "Enter", "wait": ".tp-far", "timeout": 60000, "settle": 500, "expect": f"{says} && {fits}"},

@@ -40,10 +40,13 @@ _NAMES = {
     "cuda": {"__shared__": NEAR, "__constant__": CONSTANT, "__device__": FAR},
 }
 
+_INNER = r"[^()]"
+for _ in range(4):
+    _INNER = rf"(?:[^()]|\({_INNER}*\))"
 _COMMENT = re.compile(r'(")(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S)
 _ATTRIBUTE = re.compile(
-    r"\[\[[^\[\]]*\]\]|__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)"
-    r"|\b(?:__launch_bounds__|__align__|alignas)\s*\((?:[^()]|\([^()]*\))*\)"
+    r"\[\[[^\[\]]*\]\]"
+    rf"|\b(?:__attribute__|__launch_bounds__|__align__|alignas)\s*\({_INNER}*\)"
 )
 _PLAIN = re.compile(
     r"\b__(?:global|device|host|forceinline|noinline|inline|shared|constant|managed"
@@ -112,6 +115,22 @@ class Param:
         return bool(re.search(r"\bconst\b", self.type))
 
 
+class Word:
+    """A name in a macro's text, as if it stood where the macro is used."""
+
+    type = "identifier"
+    named_children: Tuple[Any, ...] = ()
+    children: Tuple[Any, ...] = ()
+
+    def __init__(self, start: int, end: int, used: Any):
+        self.start_byte, self.end_byte = start, end
+        self.start_point, self.next_sibling = used.start_point, None
+        self.id = -start - 1
+
+    def child_by_field_name(self, _: str) -> None:
+        return None
+
+
 @dataclass(eq=False)
 class Fn:
     """One function with its body."""
@@ -128,10 +147,22 @@ class Fn:
     variadic: bool = False
     #: What a constructor sets before its body: ``: seqlen(params.lens[b])``.
     sets: Any = None
+    #: Its own template's parameters, in order: ``load<float, 4>`` gives them.
+    asks: Tuple[str, ...] = ()
 
     @property
     def path(self) -> str:
         return self.unit.path
+
+    @property
+    def on_chip(self) -> bool:
+        """Whether it is written to run on the GPU, whoever calls it."""
+
+        if self.unit.language == "metal":
+            return self.path.endswith(".metal") or any(p.memory for p in self.params)
+        lines = self.unit.text.decode().split("\n")
+        head = "\n".join(lines[self.start - 1 : self.body.start_point[0] + 1])
+        return bool(re.search(r"\b__(?:device|global)__\b|_DEVICE\b", head))
 
     def takes(self, count: int) -> bool:
         need = sum(not p.optional for p in self.params)
@@ -169,6 +200,27 @@ class Unit:
         start = self._back(start)
         at = bisect_left(self._at, start)
         return self._named[at] if at < len(self._at) and self._at[at] < end else None
+
+    def listed(self, macro: str, node: Any) -> List["Word"]:
+        """The names a macro stands for, ``#define ARGS x, y, n``, by its last
+        definition above a place in the file."""
+
+        before = self.text[: node.start_byte]
+        defined = list(
+            re.finditer(
+                rb"^[ \t]*#[ \t]*define[ \t]+%s[ \t]+(\w+(?:[ \t]*,[ \t]*\w+)+)[ \t]*$"
+                % re.escape(macro.encode()),
+                before,
+                re.M,
+            )
+        )
+        if not defined:
+            return []
+        said = defined[-1]
+        return [
+            Word(said.start(1) + one.start(), said.start(1) + one.end(), node)
+            for one in re.finditer(rb"\w+", said.group(1))
+        ]
 
     def _back(self, start: int) -> int:
         while start and self.bare[start - 1].isspace():
@@ -315,10 +367,13 @@ def _collect(
                 unit.aliases[unit.words(name)] = unit.words(what)
         elif kind == "type_definition":
             _collect(unit, child, owner, given, heads, parser)
-            inner = _struct(child.child_by_field_name("type"))
+            what = child.child_by_field_name("type")
+            inner = _struct(what)
             name = child.child_by_field_name("declarator")
             if name is not None and inner is not None:
                 _fields(unit, inner, unit.words(name))
+            elif name is not None and what is not None and name.type.endswith("ier"):
+                unit.aliases.setdefault(unit.words(name), unit.words(what))
         elif kind == "declaration" and not owner:
             for param in declared(unit, child):
                 unit.outside.setdefault(param.name, param)
@@ -402,6 +457,13 @@ def _function(
                 takes[called] = _params(unit, inner.child_by_field_name("parameters"))[
                     0
                 ]
+    asks = []
+    listed = first.child_by_field_name("parameters") if given else None
+    for item in listed.named_children if listed is not None else ():
+        if item.type.startswith("variadic"):
+            break
+        words = [c for c in item.named_children if c.type.endswith("identifier")]
+        asks.append(unit.words(words[-1]) if words else "")
     unit.functions.append(
         Fn(
             name,
@@ -416,6 +478,7 @@ def _function(
             next(
                 (c for c in node.children if c.type == "field_initializer_list"), None
             ),
+            tuple(asks),
         )
     )
 
@@ -476,11 +539,12 @@ def declarator_of(unit: Unit, node: Any, item: Any) -> Param:
     )
     pointer = reference = array = False
     while item.type not in ("identifier", "field_identifier", "type_identifier"):
-        if item.type == "pointer_declarator":
+        # ``abstract_…`` where it has no name, as in ``void (*act)(T *)``.
+        if item.type.endswith("pointer_declarator"):
             # ``T (*rows)[2]`` points to arrays, ``T *rows[2]`` holds pointers.
             pointer, array = True, False
-        reference = reference or item.type == "reference_declarator"
-        array = array or item.type == "array_declarator"
+        reference = reference or item.type.endswith("reference_declarator")
+        array = array or item.type.endswith("array_declarator")
         inner = item.child_by_field_name("declarator")
         inner = inner or next(
             (

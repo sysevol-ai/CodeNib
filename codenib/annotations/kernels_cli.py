@@ -138,7 +138,7 @@ def moved(found: Mapping[str, Any]) -> str:
 
     listed = found["functions"]
     if not listed:
-        return "No line of this code was seen to go to memory."
+        return "No kernel was seen to run it, so its memory is not known."
     parts = []
     for fn in listed:
         again: Dict[Any, List[str]] = {}
@@ -172,18 +172,47 @@ def moved(found: Mapping[str, Any]) -> str:
             f"{row[3]:<{wide[3]}}  {row[4]}".rstrip()
             for row in rows
         ]
-        if not fn["kernels"]:
-            table.append("  No kernel was seen to run it: only what it names itself.")
-        if fn["unread"]:
-            numbers = ", ".join(str(line) for line in fn["unread"])
-            lines = "line" if len(fn["unread"]) == 1 else "lines"
-            table.append(f"  Not followed to the end: {lines} {numbers}")
-        parts.append("\n".join([head, *table]))
+        parts.append("\n".join([head, *table, *(f"  {one}" for one in _left(fn))]))
     for one in found["gone"]:
         parts.append(f"{one['name']} no longer {gone(one)}")
-    if not found["whole"]:
-        parts.append("There may be more: the search stopped at a limit.")
     return "\n\n".join(parts)
+
+
+def _left(fn: Mapping[str, Any]) -> List[str]:
+    """What is not known of a function, so that no silence is taken for an
+    answer: a line that is not told goes to memory unless this says nothing."""
+
+    if fn["followed"]:
+        return [] if fn["lines"] else ["No line of it was seen to go to memory."]
+    if not fn["kernels"]:
+        why = (
+            "Not followed from the kernels that run it"
+            if fn["missed"]
+            else "No kernel was seen to run it"
+        )
+        only = ": only what it names itself." if fn["lines"] else ""
+        return [why + (only or ", so its memory is not known.")]
+    left = []
+    if fn["unread"]:
+        lines = "line" if len(fn["unread"]) == 1 else "lines"
+        left.append(f"Not followed to the end: {lines} {_runs(fn['unread'])}")
+    if fn["missed"]:
+        some, more = fn["missed"][:4], len(fn["missed"]) - 4
+        others = f" and {more} more" if more > 0 else ""
+        left.append(f"Not followed from {', '.join(some)}{others}")
+    return left
+
+
+def _runs(numbers: List[int]) -> str:
+    """``4, 7-9``: lines in order, those next to each other as one."""
+
+    runs: List[List[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1][1] = number
+        else:
+            runs.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
 
 
 def gone(one: Mapping[str, Any]) -> str:

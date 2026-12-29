@@ -372,3 +372,485 @@ def test_a_line_taken_out_keeps_the_number_the_review_gives_it(metal):
     (was,) = found["before"]["soft_max.metal"]
     assert was["line"] == third
     assert [move["what"] for move in was["moves"]] == ["pdst[i]", "pdst[i]"]
+
+
+def _cuda(root: Path, load: str, run: str) -> dict:
+    """What is said of ``load.cuh`` after a change to its lines that end in
+    ``// edited``, by function, where ``run`` is what the one kernel does."""
+
+    files = {
+        "load.cuh": load,
+        "run.cu": '#include "load.cuh"\n\n'
+        "__global__ void work(const float *x, float *y, int n) {\n"
+        "    extern __shared__ float tile[];\n"
+        f"    {run}\n}}\n\n"
+        "void start(float *x, float *y, int n) {\n    work<<<1, 1>>>(x, y, n);\n}\n",
+    }
+    _repo(root, files)
+    path = root / "load.cuh"
+    path.write_text(load.replace("// edited", "// was edited"), encoding="utf-8")
+    from codenib.web.uncommitted import changes
+
+    found = data_path(root, changes(str(root), "HEAD")["hunks"])
+    return {fn["name"]: fn for fn in found["functions"]}
+
+
+def _seen(root: Path, fn: dict) -> dict:
+    """``{text of the line: [way memory, …]}`` of a function."""
+
+    lines = (root / fn["path"]).read_text(encoding="utf-8").split("\n")
+    return {
+        lines[line - 1].strip(): [f"{way} {memory}" for way, memory, _ in moves]
+        for line, moves in _moves(fn).items()
+    }
+
+
+UNROLL = """template <int n>
+struct unroll {
+    template <typename Func, typename... Args>
+    __device__ void operator()(const Func & f, Args... args) const {
+        f(n - 1, args...);
+        unroll<n - 1>{}(f, args...);
+    }
+};
+
+template <>
+struct unroll<1> {
+    template <typename Func, typename... Args>
+    __device__ void operator()(const Func & f, Args... args) const {
+        f(0, args...);
+    }
+};
+"""
+
+
+def test_a_lambda_given_to_a_temporary_object_is_read_where_it_is_run(tmp_path):
+    load = (
+        UNROLL
+        + """
+__device__ void load_tile(const float * from, float * to) {
+    auto load = [&] __device__ (const int n) {
+        const float held = from[n]; // edited
+        to[n] = held;
+    };
+    unroll<6>{}(load);
+}
+"""
+    )
+    fn = _cuda(tmp_path, load, "load_tile(x + blockIdx.x, tile);")["load_tile"]
+    assert _seen(tmp_path, fn) == {
+        "const float held = from[n]; // was edited": ["in global"],
+        "to[n] = held;": ["out shared"],
+        "unroll<6>{}(load);": ["in global", "out shared"],
+    }
+    assert fn["followed"] and fn["unread"] == [] and fn["missed"] == []
+
+
+def test_a_lambda_nobody_runs_is_not_followed(tmp_path):
+    load = """__device__ void load_tile(const float * from, float * to) {
+    auto load = [&] __device__ (const int n) {
+        to[n] = from[n]; // edited
+    };
+    somebody_elses(load);
+}
+"""
+    fn = _cuda(tmp_path, load, "load_tile(x, tile);")["load_tile"]
+    assert not fn["followed"] and fn["lines"] == []
+    assert _line(tmp_path, "load.cuh", "to[n] = from[n]") in fn["unread"]
+
+
+def test_a_call_that_was_not_come_to_counts_by_the_addresses_it_is_given(tmp_path):
+    load = """__device__ float first(const float * row) {
+    return row[0];
+}
+
+__device__ void load_tile(const float * from, float * to) {
+    auto later = [&] __device__ (const int n) {
+        const float * row = from + n;
+        const float held = first(row);
+    };
+    to[0] = 1; // edited
+}
+"""
+    fn = _cuda(tmp_path, load, "load_tile(x, tile);")["load_tile"]
+    assert _seen(tmp_path, fn) == {"to[0] = 1; // was edited": ["out shared"]}
+    assert fn["unread"] == [_line(tmp_path, "load.cuh", "first(row);")]
+
+
+GETTER = """typedef void (*load_t)(const float * from, float * to);
+
+__device__ void load_near(const float * from, float * to) {
+    to[0] = from[0]; // edited
+}
+
+__device__ void load_far(const float * from, float * to) {
+    to[1] = from[1]; // edited
+    to[2] = 0;
+}
+
+template <int type>
+static constexpr __device__ load_t get_load() {
+    if constexpr (type == 0) {
+        return load_near;
+    } else {
+        return load_far;
+    }
+}
+
+template <int type>
+__device__ void through(const float * from, float * to) {
+    constexpr load_t load = get_load<type>();
+    load(from, to); // edited
+}
+"""
+
+
+def test_a_function_a_getter_chose_is_one_or_the_other(tmp_path):
+    found = _cuda(tmp_path, GETTER, "through<1>(x, tile);")
+
+    assert _seen(tmp_path, found["load_near"]) == {
+        "to[0] = from[0]; // was edited": ["in global", "out shared"]
+    }
+    assert _seen(tmp_path, found["load_far"]) == {
+        "to[1] = from[1]; // was edited": ["in global", "out shared"],
+        "to[2] = 0;": ["out shared"],
+    }
+    assert all(fn["followed"] for fn in found.values())
+
+
+def test_a_getter_that_may_give_something_unknown_is_not_followed(tmp_path):
+    load = GETTER.replace("return load_near;", "return somebody_elses;")
+    through = _cuda(tmp_path, load, "through<1>(x, tile);")["through"]
+    assert not through["followed"]
+    assert _line(tmp_path, "load.cuh", "load(from, to);") in through["unread"]
+
+
+def test_an_edited_function_that_was_never_entered_says_so(tmp_path):
+    # What a template is given to run is not followed.
+    load = """__device__ void convert(const float * from, float * to) {
+    to[0] = from[0]; // edited
+}
+
+template <void (*act)(const float *, float *)>
+__device__ void each(const float * from, float * to) {
+    act(from, to); // edited
+}
+"""
+    found = _cuda(tmp_path, load, "each<convert>(x, y);")
+    convert, each = found["convert"], found["each"]
+    assert convert["lines"] == [] and not convert["followed"]
+    assert (convert["kernels"], convert["missed"]) == ([], ["work"])
+    assert not each["followed"]
+    assert each["unread"] == [_line(tmp_path, "load.cuh", "act(from, to)")]
+
+
+def test_a_function_given_to_a_metal_template_reads_what_it_may_not_change(tmp_path):
+    root = _repo(
+        tmp_path,
+        {
+            "mul.metal": """
+template <void (*dequantize)(device const uchar *, short, thread float4 &)>
+kernel void kernel_mul(
+        device const uchar * src,
+        device float4 * dst,
+        uint i[[thread_position_in_grid]]) {
+    float4 held;
+    dequantize(src + i, 0, held);
+    dst[i] = held;
+}
+"""
+        },
+    )
+    hunks = _edit(root, "mul.metal", "src + i, 0", "src + i, 1")
+    (fn,) = data_path(root, hunks)["functions"]
+    assert _seen(root, fn) == {
+        "dequantize(src + i, 1, held);": ["in device"],
+        "dst[i] = held;": ["out device"],
+    }
+
+
+def test_a_function_read_to_the_end_that_touches_no_memory_is_followed(tmp_path):
+    load = """__device__ float shift(const float * row, int i) {
+    float held[2] = {1, 2}; // edited
+    return held[i & 1] * i;
+}
+"""
+    fn = _cuda(tmp_path, load, "y[n] = shift(x, n);")["shift"]
+    assert (fn["kernels"], fn["missed"]) == (["work"], [])
+    assert fn["followed"] and fn["lines"] == [] and fn["unread"] == []
+
+
+def test_a_function_for_the_chip_that_no_kernel_runs_is_listed(tmp_path):
+    load = """__device__ void idle(float * to) {
+    to[0] = 1; // edited
+}
+
+void on_the_host(float * to) {
+    to[0] = 1; // edited
+}
+"""
+    found = _cuda(tmp_path, load, "y[n] = x[n];")
+    # A pointer says no memory by itself, and the host's code is not asked of.
+    assert list(found) == ["idle"]
+    assert (found["idle"]["kernels"], found["idle"]["missed"]) == ([], [])
+    assert found["idle"]["lines"] == [] and not found["idle"]["followed"]
+
+
+@pytest.mark.parametrize("limit, to", [("MAX_SECONDS", 0.0), ("MAX_EVENTS", 1)])
+def test_a_limit_that_cuts_a_kernel_short_shows_on_the_function(
+    tmp_path, monkeypatch, limit, to
+):
+    from codenib.annotations import data_path as module
+
+    load = """__device__ void move(const float * from, float * to) {
+    to[0] = from[0]; // edited
+    to[1] = from[1];
+}
+"""
+    monkeypatch.setattr(module, limit, to)
+    fn = _cuda(tmp_path, load, "move(x, y);")["move"]
+    assert not fn["followed"] and fn["missed"] == ["work"]
+
+
+def test_lines_there_was_no_room_for_are_not_passed_over(tmp_path, monkeypatch):
+    from codenib.annotations import data_path as module
+
+    load = """__device__ void move(const float * from, float * to) {
+    to[0] = from[0]; // edited
+    to[1] = from[1];
+    to[2] = from[2];
+}
+"""
+    monkeypatch.setattr(module, "MAX_LISTED", 2)
+    fn = _cuda(tmp_path, load, "move(x, y);")["move"]
+    assert [line["line"] for line in fn["lines"]] == [2, 3]
+    assert fn["unread"] == [4] and not fn["followed"]
+
+
+def test_which_of_two_functions_is_run_is_told_only_as_far_as_they_agree(tmp_path):
+    load = """__device__ void move(const float * from, float * to) {
+    to[0] = from[0]; // edited
+}
+
+__device__ void move(const float * from, double * to) {
+    to[0] = from[1]; // edited
+}
+
+__device__ void mark(const float * from, int * to) {
+    to[0] = 1; // edited
+}
+
+__device__ void mark(const float * from, long * to) {
+    to[0] = from[0]; // edited
+}
+
+template <typename T>
+__device__ void both(const float * from, T * to) {
+    move(from, to); // edited
+    mark(from, to);
+}
+"""
+    root = _repo(
+        tmp_path,
+        {
+            "load.cuh": load,
+            "run.cu": '#include "load.cuh"\n\ntemplate <typename T>\n'
+            "__global__ void work(const float *x, T *y) {\n    both(x, y);\n}\n\n"
+            "void start(float *x, int *y) {\n    work<<<1, 1>>>(x, y);\n}\n",
+        },
+    )
+    hunks = _edit(root, "load.cuh", "move(from, to); // edited", "move(from, to);")
+    (fn,) = data_path(root, hunks)["functions"]
+    assert _seen(root, fn)["move(from, to);"] == ["in global", "out global"]
+    # One of the two reads ``from``, the other does not.
+    assert "in global" not in _seen(root, fn).get("mark(from, to);", [])
+    assert fn["unread"] == [_line(root, "load.cuh", "mark(from, to);")]
+    assert not fn["followed"]
+
+
+def test_a_condition_known_where_a_template_is_named_takes_one_way(tmp_path):
+    load = """template <typename T, bool scaled>
+__device__ void put(const float * from, const float * by, T * to) {
+    const float scale = scaled && by ? *by : 1.0f; // edited
+    if constexpr (std::is_same_v<T, float>) {
+        to[0] = from[0];
+    } else {
+        to[0] = from[1]*scale;
+    }
+}
+"""
+    fn = _cuda(tmp_path, load, "put<float, false>(x, x, tile);")["put"]
+    assert _seen(tmp_path, fn) == {"to[0] = from[0];": ["in global", "out shared"]}
+    # The other way is not compiled here, and is not said to be read either.
+    assert not fn["followed"]
+    assert _line(tmp_path, "load.cuh", "to[0] = from[1]*scale;") in fn["unread"]
+
+    other = tmp_path / "other"
+    fn = _cuda(other, load, "put<half, true>(x, x, tile);")["put"]
+    assert _seen(other, fn) == {
+        "const float scale = scaled && by ? *by : 1.0f; // was edited": ["in global"],
+        "to[0] = from[1]*scale;": ["in global", "out shared"],
+    }
+
+
+def test_arguments_a_macro_holds_and_arrays_of_a_thread_are_followed(tmp_path):
+    load = """#define ARGS from, to
+
+__device__ void fill(float (&row)[2], const float * from) {
+    row[0] = from[0]; // edited
+}
+
+__device__ void inner(const float * from, float * to) {
+    float rows[2][2];
+    fill(rows[1], from); // edited
+    to[0] = rows[1][0];
+}
+
+__device__ void outer(const float * from, float * to) {
+    inner(ARGS); // edited
+}
+"""
+    found = _cuda(tmp_path, load, "outer(x, tile);")
+    assert _seen(tmp_path, found["fill"]) == {
+        "row[0] = from[0]; // was edited": ["in global"]
+    }
+    assert _seen(tmp_path, found["inner"]) == {
+        "fill(rows[1], from); // was edited": ["in global"],
+        "to[0] = rows[1][0];": ["out shared"],
+    }
+    assert _seen(tmp_path, found["outer"]) == {
+        "inner(ARGS); // was edited": ["in global", "out shared"]
+    }
+    assert all(fn["followed"] for fn in found.values())
+
+
+def test_memory_that_is_a_register_from_one_caller_is_said_to_be(tmp_path):
+    load = """__device__ void set(float * to) {
+    to[0] = 1; // edited
+}
+"""
+    fn = _cuda(tmp_path, load, "float own[1]; set(own); set(tile);")["set"]
+    ((_, memory, _),) = _moves(fn)[2]
+    assert sorted(memory.split("/")) == ["registers", "shared"]
+
+
+def test_a_macro_a_kernel_uses_is_not_followed_by_itself(tmp_path):
+    load = """#define PUT(at, what) at = (what) // edited
+
+__device__ void one(float * to) {
+    PUT(to[0], 1);
+}
+"""
+    fn = _cuda(tmp_path, load, "one(y);")["PUT"]
+    assert fn["missed"] == ["work"] and not fn["followed"]
+
+
+def test_assembly_names_the_memory_of_both_its_sides(tmp_path):
+    load = """__device__ void copy(unsigned to, const float * from) {
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;" // edited
+        :: "r"(to), "l"(from));
+}
+"""
+    fn = _cuda(tmp_path, load, "copy(__cvta_generic_to_shared(tile), x);")["copy"]
+    assert fn["followed"]
+    assert list(_moves(fn).values()) == [
+        [("out", "shared", "to"), ("in", "global", "from")]
+    ]
+
+
+def test_an_address_kept_in_an_object_is_not_followed(tmp_path):
+    load = """struct view {
+    const float * from;
+    __device__ view(const float * f) : from(f) {}
+    __device__ float at(int i) const {
+        return from[i]; // edited
+    }
+};
+
+__device__ float through(const float * p) {
+    view v(p);
+    return v.at(0); // edited
+}
+"""
+    found = _cuda(tmp_path, load, "y[0] = through(x);")
+    assert not found["at"]["followed"] and not found["through"]["followed"]
+    assert found["at"]["unread"] == [5] and found["through"]["unread"] == [11]
+
+
+def test_a_kernel_whose_ifs_hold_half_a_block_is_still_found(tmp_path):
+    load = """__device__ void move(const float * from, float * to) {
+    to[0] = from[0]; // edited
+}
+"""
+    run = """#ifdef FAST
+    if (n > 1) {
+#else
+    if (n > 2) {
+#endif
+        move(x, y);
+    }"""
+    fn = _cuda(tmp_path, load, run)["move"]
+    assert fn["kernels"] == ["work"] and fn["followed"]
+    assert _seen(tmp_path, fn) == {
+        "to[0] = from[0]; // was edited": ["in global", "out global"]
+    }
+
+
+def test_a_line_taken_out_that_was_not_followed_is_marked(tmp_path):
+    root = _repo(
+        tmp_path,
+        {
+            "run.cu": """__global__ void work(const float *x, float *y) {
+    y[0] = x[0];
+    somebody_elses(x);
+}
+
+void start(float *x) { work<<<1, 1>>>(x, x); }
+"""
+        },
+    )
+    hunks = _edit(root, "run.cu", "    somebody_elses(x);\n", "")
+    found = data_path(root, hunks)
+    assert found["before"] == {"run.cu": [{"line": 3, "moves": [], "unread": True}]}
+    assert found["functions"][0]["followed"]
+
+
+def _command(root: Path, capsys) -> str:
+    from codenib.cli import build_parser
+
+    args = build_parser().parse_args(["kernels", "--memory", "--repo", str(root)])
+    assert args.handler(args) == 0
+    return capsys.readouterr().out
+
+
+def test_the_command_does_not_pass_over_what_was_not_followed(tmp_path, capsys):
+    load = """__device__ float shift(int i) {
+    return i * 2.0f; // edited
+}
+
+__device__ void convert(const float * from, float * to) {
+    to[0] = from[0]; // edited
+}
+
+__device__ void idle(float * to) {
+    to[0] = 1; // edited
+}
+
+template <void (*act)(const float *, float *)>
+__device__ void each(const float * from, float * to) {
+    act(from, to); // edited
+    act(from, to);
+    to[4] = 0;
+    act(from, to);
+}
+"""
+    _cuda(tmp_path, load, "each<convert>(x, y); y[1] = shift(n);")
+    said = {
+        part.split(" ")[0]: part for part in _command(tmp_path, capsys).split("\n\n")
+    }
+    assert "No line of it was seen to go to memory." in said["shift"]
+    assert "Not followed from the kernels that run it" in said["convert"]
+    assert "No kernel was seen to run it" in said["idle"]
+    assert "Not followed to the end: lines 15-16, 18" in said["each"]
+    # The sentence stands only where the function was read to its end.
+    assert [name for name in said if "No line of it" in said[name]] == ["shift"]

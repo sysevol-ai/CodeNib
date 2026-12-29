@@ -9,8 +9,10 @@ export interface Move {
   way: "in" | "out";
   to: number;
   /** The stop it is certain to reach; how far past it, up to `to`, only the
-   *  chip's counters could tell. `to` when absent. */
+   *  chip's counters could tell. `to` when absent, 0 where it may stay in a register. */
   sure?: number;
+  /** Not followed: it may go anywhere, or nowhere. */
+  lost?: boolean;
   what: string;
   /** All of it in words, where the source alone was read. */
   said?: string;

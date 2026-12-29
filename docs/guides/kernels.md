@@ -88,9 +88,10 @@ that was not there before the change.
 | CUDA | `shared` | `constant` | `global` |
 | Metal | `threadgroup` | `constant` | `device` |
 
-Local variables are left out: the compiler keeps most of them in registers.
-Where a function is called with one memory here and another there, the line says
-both, as in `shared or global`.
+Local variables are left out: the compiler keeps most of them in registers. So
+are the settings a kernel is started with, such as `args.n`. Where a function is
+called with one memory here and another there, the line says both, as in
+`shared or global`.
 
 These words are the ones your source uses. They do not say how long an access
 takes, whether a cache already has the data, or which line is the slow one. Only
@@ -114,12 +115,30 @@ cost.
 It reads CUDA (`.cu`, `.cuh`) and Metal (`.metal`), with the C++ headers they
 include. It follows calls by name, through macros and templates. A function
 reached through a table of function pointers, a functor given to a kernel as it
-is started, or a kernel put together by a build script can be missing. The list says what to measure; it does not
-measure.
+is started, or a kernel put together by a build script can be missing. The list
+says what to measure; it does not measure.
 
-With `--memory`, a line whose pointer it cannot follow is not guessed at. It is
-listed under **Not followed to the end**. Typical ones are a pointer kept in a
-structure in memory, a table that a macro declares, and Metal's tensor objects.
+With `--memory`, nothing is guessed. What it could not follow is named, below
+the lines of each function:
+
+- **Not followed to the end** lists the lines that go to memory, or may, in a
+  way it could not follow. Typical ones are a pointer kept in a structure in
+  memory, a table that a macro declares, and Metal's tensor objects.
+- **Not followed from** names the kernels that run the function in a way it
+  could not follow, or that were too large to read in the time it allows.
+- **No kernel was seen to run it** means nothing says which memory its pointers
+  go to.
+
+*No line of it was seen to go to memory* is said only of a function that was
+read to its end, from every kernel in the list.
+
+A function kept in a variable is followed where the project's own code chooses
+it, as in `auto load = get_load<type>();`. The memory of each function it may be
+is told, and the line that calls it says only what all of them do. A function
+given to a template as an argument, as in `mul<load_q4>`, is not gone into, and
+the list says so. The line that calls it says only what is read through a
+`const` pointer.
+
 A repeated read is named only when the source shows that both lines mean the
 same element, so there can be more of them than it lists.
 
@@ -127,6 +146,9 @@ same element, so there can be more of them than it lists.
 
 The end of a conversation that changed kernel code shows the kernels, and what
 they read from far memory more than once. Click a line to open it; the list
-stays beside the code. In the review, an arrow beside each line shows which
-memory it reads from or writes to, and **first at** names the line that had the
-same element before.
+stays beside the code. **Memory not fully followed** names the changed functions
+that were not read to the end, and why.
+
+In the review, an arrow beside each line shows which memory it reads from or
+writes to, and **first at** names the line that had the same element before. A
+dotted line without an arrow marks a line that was not followed.

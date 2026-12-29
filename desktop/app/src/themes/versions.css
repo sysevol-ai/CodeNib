@@ -300,8 +300,9 @@
   color: var(--ink);
 }
 
-/* What stays on the chip costs next to nothing. */
+/* What stays near, was not followed or is gone is not what to look at. */
 .dp-move.is-near,
+.dp-move.is-lost,
 .is-del .dp-move {
   color: var(--muted-ink);
 }
@@ -323,6 +324,11 @@
   width: 6px;
   height: 8px;
   background: currentColor;
+}
+
+/* Not followed: it may go anywhere, either way. */
+.dp-move.is-lost::after {
+  content: none;
 }
 
 .dp-move.is-in::after {

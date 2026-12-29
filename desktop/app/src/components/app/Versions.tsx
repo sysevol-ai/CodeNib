@@ -152,7 +152,7 @@ export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
         return (
           <i
             key={i}
-            className={cn("dp-move", m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
+            className={cn("dp-move", m.lost ? "is-lost" : m.way === "out" ? "is-out" : "is-in", m.to === 1 && "is-near")}
             style={{ "--sure": sure, "--to": m.to } as React.CSSProperties}
             role="img"
             aria-label={said}

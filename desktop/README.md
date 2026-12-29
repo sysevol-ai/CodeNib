@@ -271,7 +271,12 @@ Click one to see it in its file; the list stays beside the code, so you can go
 on to the next. In the review, an arrow beside each line of kernel code shows
 which memory it reads from or writes to; it is dotted where that depends on the
 code that calls it. This too comes from the source. It does not say what a read
-costs or which one is slow, and a line it cannot follow is left out and counted.
+costs or which one is slow.
+
+Not all code can be followed this way. *Memory not fully followed* names the
+edited functions where a line, or all of it, was not, and in the review such a
+line has a dotted line without an arrow. A function that is not named there was
+read to its end.
 [The guide](../docs/guides/kernels.md) says how to read it.
 
 Write again at any time. The agent reads a message sent while it works at its

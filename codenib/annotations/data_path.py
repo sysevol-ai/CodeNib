@@ -20,6 +20,8 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from itertools import zip_longest
 from pathlib import Path
 from typing import (
     Any,
@@ -27,6 +29,7 @@ from typing import (
     Dict,
     FrozenSet,
     Iterable,
+    Iterator,
     List,
     Mapping,
     Optional,
@@ -43,7 +46,9 @@ from .kernel_source import (
     Fn,
     Param,
     Unit,
+    _last_name,
     declarator_of,
+    declared,
     read,
 )
 from .kernels import _DEFINE, _KERNEL, SOURCES, _Source, kernels
@@ -51,9 +56,11 @@ from .reach import MAX_CHANGED, Uses, changed_lines
 
 #: Seconds for one change, functions followed into each other, and what is
 #: noted of one kernel before it counts as too large.
-MAX_SECONDS = 8.0
+MAX_SECONDS = 12.0
 MAX_DEPTH = 14
-MAX_EVENTS = 6_000
+MAX_EVENTS = 20_000
+#: Functions of one name that a call may mean.
+MAX_WAYS = 32
 #: Lines listed of one function.
 MAX_LISTED = 400
 
@@ -113,6 +120,35 @@ _ASKS = {
 _ASM_MEMORY = re.compile(
     r"\b(?:ld|st|atom|red|tex|sust|suld|ldu)\.|\bcp\.async\.(?!wait|commit)|\["
 )
+#: What may go to memory, by the grammar's names, and what never does.
+_ACCESSES = {
+    *("subscript_expression", "pointer_expression", "field_expression"),
+    *("call_expression", "gnu_asm_expression", "ERROR"),
+}
+_TYPES = {
+    *("template_argument_list", "type_descriptor", "static_assert_declaration"),
+    *("sizeof_expression", "alignof_expression", "decltype", "alias_declaration"),
+    *("type_definition", "preproc_call", "preproc_def", "preproc_function_def"),
+}
+#: A number that may be an address.
+_ADDRESS = re.compile(r"(?:u?int(?:ptr|64)_t|size_t|u?long|void)?")
+_YES, _NO = ("text", "true"), ("text", "false")
+#: What a template can be given that is known by its name alone: no two of these
+#: types are one.
+_PLAIN = {
+    *("true", "false"),
+    *("half", "half2", "float", "float2", "float4", "double", "void", "int", "char"),
+    *("nv_bfloat16", "nv_bfloat162", "__nv_bfloat16", "__nv_bfloat162"),
+}
+_SAME = re.compile(r"(?:std::)?is_same(?:_v)?\s*<\s*(\w+)\s*,\s*(\w+)\s*>(?:::value)?")
+#: What a line has to say to go to memory: ``a[i]``, ``p->x``, ``*p``, ``f(p)``.
+_MAY = re.compile(
+    r"\[|->|(?:^|[=(,;+])\s*\*\s*\w"
+    r"|\b(?!(?:for|if|while|switch|return|constexpr|sizeof|static_assert)\b)\w+\s*\("
+)
+#: What reads an address or takes one, in the text of a macro.
+_GOES = re.compile(r"\[|->|(?:^|[^\w)\s&])\s*(?:\*|&(?!&))\s*\w")
+_GIVEN = "template_argument_list"
 _CASTS = {"static_cast", "reinterpret_cast", "const_cast", "bit_cast"}
 _SCALAR = re.compile(
     r"^(?:(?:const|constexpr|static|volatile|unsigned|signed|register|mutable|inline"
@@ -121,6 +157,8 @@ _SCALAR = re.compile(
     r"|(?:float|half|u?int|u?short|u?char|bool|long|double|bfloat|packed_float)"
     r"[1-4](?:x[2-4])?)\b"
 )
+#: The parts of a small vector, as both languages name them.
+_PART = re.compile(r"[xyzwrgba]{1,4}$|s[0-9a-fA-F]$")
 _NOWHERE = {("text", "nullptr"), ("text", "NULL"), ("text", "0")}
 
 
@@ -131,7 +169,8 @@ class Value:
     ``kind`` is ``value`` (a number), ``place`` (an address or an accessor:
     reading through it touches memory), ``element`` (one thing in memory, not
     read yet), ``table`` (a thread's own array of addresses), ``object``,
-    ``given`` (the struct a kernel is started with), ``lambda`` or ``unknown``.
+    ``given`` (the struct a kernel is started with), ``lambda``, ``functions``
+    (one of those that ``node`` names) or ``unknown``.
     ``key`` numbers what it is worth: two expressions of one key are worth the
     same.
     """
@@ -143,8 +182,11 @@ class Value:
     buffers: FrozenSet[str] = frozenset()
     #: The class of an object; the way to a field of what a kernel is given.
     name: str = ""
-    #: The struct a kernel is given.
+    #: The struct a kernel is given; ``?`` for an object made of what is not
+    #: known, and ``*`` for an address in a memory that is not.
     type: str = ""
+    #: A lambda with its function; the names of functions; of an object, those
+    #: that its fields hold.
     node: Any = None
 
 
@@ -170,6 +212,18 @@ class Event:
     when: Tuple[int, ...]
     waits: int
     calls: Tuple[Call, ...]
+    #: How many of the calls it is not known to happen in: those above one of
+    #: several functions, any of which may be the one that is called.
+    above: int = 0
+
+
+@dataclass
+class _Frame:
+    """A function that waits for one it called, with its names."""
+
+    fn: Fn
+    scopes: List[Dict[str, Value]]
+    this: Optional[Value]
 
 
 class _Full(Exception):
@@ -186,6 +240,9 @@ class Library:
         self._seen: Dict[Tuple[str, str], List[str]] = {}
         self._makers: Dict[str, Dict[str, Tuple[List[str], str]]] = {}
         self._macros: Dict[str, Dict[str, Tuple[List[str], str]]] = {}
+        self._words: Dict[str, FrozenSet[str]] = {}
+        self._sets: Dict[Tuple[str, str], FrozenSet[int]] = {}
+        self._counts: Dict[Fn, bool] = {}
         self._named: Dict[Tuple[str, str, str], List[Fn]] = {}
         self._looked: Dict[Tuple[str, str, str, str], List[Any]] = {}
 
@@ -250,16 +307,23 @@ class Library:
         # A word of the project's own between the types, such as a modifier.
         return re.sub(r"\b[A-Z][A-Z0-9_]{3,}\b(?!\s*\()", " ", body)
 
+    def _has(self, path: str, name: str) -> bool:
+        """Whether a file has a word at all, to read no more files than needed."""
+
+        if path not in self._words:
+            text = self.source.file(path).text
+            self._words[path] = frozenset(re.findall(r"\w+", text))
+        return re.match(r"\w*", name).group(0) in self._words[path]  # type: ignore
+
     def named(self, name: str, path: str, language: str) -> List[Fn]:
         """The functions of a name that a file can see."""
 
         key = (name, path, language)
         if key not in self._named:
-            word = re.compile(rf"\b{re.escape(name)}\b")
             self._named[key] = [
                 fn
                 for file in self.files(path)
-                if word.search(self.source.file(file).text)
+                if self._has(file, name)
                 for fn in self.unit(file, language).functions
                 if fn.name == name
             ]
@@ -271,11 +335,10 @@ class Library:
 
         key = (what, name, path, language)
         if key not in self._looked:
-            word = re.compile(rf"\b{re.escape(name)}\b")
             units = [
                 self.unit(file, language)
                 for file in self.files(path)
-                if word.search(self.source.file(file).text)
+                if self._has(file, name)
             ]
             self._looked[key] = (
                 [
@@ -304,6 +367,80 @@ class Library:
             }
         return self._macros[path].get(name)
 
+    def sets(self, name: str, path: str) -> FrozenSet[int]:
+        """Which of its arguments a macro gives a new value, by their order."""
+
+        if (name, path) not in self._sets:
+            names, body = self.macro(name, path) or ([], "")
+            self._sets[name, path] = frozenset(
+                at
+                for at, word in enumerate(names)
+                if re.search(rf"\b{re.escape(word)}\b\s*\)?\s*[-+*/|&^]?=(?!=)", body)
+            )
+        return self._sets[name, path]
+
+    def counts(self, fn: Fn, path: str) -> bool:
+        """Whether a function only counts with the numbers it is given, as one
+        that chooses a tile size does: neither it nor what it calls can go to
+        memory, or give an address or a function back."""
+
+        if fn not in self._counts:
+            seen, queue = {fn}, [fn]
+            only = True
+            while queue and only:
+                calls = self._counted(queue.pop(), path)
+                only = calls is not None and self._counts.get(fn, True)
+                more = set(calls or ()) - seen
+                seen |= more
+                queue.extend(more)
+            self._counts.update(dict.fromkeys(seen if only else [fn], only))
+        return self._counts[fn]
+
+    def _counted(self, fn: Fn, path: str) -> Optional[Set[Fn]]:
+        """The functions one calls, if it goes to no memory itself."""
+
+        words, language = fn.unit.words, fn.unit.language
+        parts = [part for part in (fn.sets, fn.body) if part is not None]
+        if (
+            any(
+                p.pointer or p.array or p.memory or (p.reference and not p.const)
+                for p in fn.params
+            )
+            or any(_accesses(fn))
+            or any(_find(fn.body, "lambda_expression"))
+        ):
+            return None
+        called: Set[str] = set()
+        for call in _find(fn.body, "call_expression"):
+            name = _last_name(words(call.named_children[0]))
+            given = call.named_children[-1].named_children
+            if self.named(name, path, language) or _asks(name):
+                called.add(name)
+            elif self.macro(name, path):
+                called.add(name)
+                queue, seen = [name], {name}
+                while queue:  # what it stands for, and the macros in that
+                    body = (self.macro(queue.pop(), path) or ([], ""))[1]
+                    if _GOES.search(body):
+                        return None
+                    more = set(re.findall(r"(\w+)\s*(?:<[^<>]*>\s*)?\(", body)) - seen
+                    seen |= more
+                    for one in more:
+                        if self.named(one, path, language):
+                            called.add(one)
+                        elif self.macro(one, path):
+                            queue.append(one)
+                        elif not _asks(one) and one not in ("if", "return", "switch"):
+                            return None
+            elif not all(one.type.endswith("literal") for one in given):
+                return None
+        for name in {words(one) for part in parts for one in _find(part, "identifier")}:
+            if name in _WAITS or name in fn.unit.outside:
+                return None
+            if name not in called and self.named(name, path, language):
+                return None  # the function itself, not what it gives
+        return {one for name in called for one in self.named(name, path, language)}
+
     def at(self, path: str, line: int, language: str) -> Optional[Fn]:
         around = [
             fn
@@ -316,12 +453,23 @@ class Library:
 class Reader:
     """Follows one kernel from its arguments through the calls it makes."""
 
-    def __init__(self, library: Library, kernel: Fn, language: str, until: float):
+    def __init__(
+        self,
+        library: Library,
+        kernel: Fn,
+        language: str,
+        until: float,
+        told: Iterable[Fn] = (),
+    ):
         self.library = library
         self.kernel = kernel
         self.language = language
         self.until = until
         self.events: List[Event] = []
+        #: Functions to tell of, and the lines of each that went to a thread's
+        #: own memory: for another caller the same line may go further.
+        self.told = frozenset(told)
+        self.nearby: Dict[Fn, Set[Tuple[int, str, str]]] = {}
         #: What each key is made of, and the key of each such thing.
         self.made: List[Tuple[Any, ...]] = [()]
         self._keys: Dict[Tuple[Any, ...], int] = {}
@@ -334,10 +482,15 @@ class Reader:
         self.waits = 0
         self.writes = 0
         self.returned: List[Value] = []
+        self.frames: List[_Frame] = []
+        self.above = 0
         self.fn = kernel
         #: What a method was called on, where that is in memory.
         self.this: Optional[Value] = None
         self.whole = True
+        #: The functions gone into, and the expressions gone through in them.
+        self.entered: Set[Fn] = {kernel}
+        self.heard: Set[Tuple[Fn, int, int]] = set()
 
     # ---------- keys ----------
 
@@ -444,8 +597,9 @@ class Reader:
 
     def _blind(self, param: Param) -> Value:
         key = self.key("text", param.name)
-        plain = _SCALAR.match(param.type) and not (param.pointer or param.array)
-        return Value(key) if plain else Value(key, "unknown")
+        if param.pointer or param.array:
+            return Value(key, "unknown", type="*")
+        return Value(key) if _SCALAR.match(param.type) else Value(key, "unknown")
 
     # ---------- what is noted ----------
 
@@ -453,42 +607,39 @@ class Reader:
         return self.fn.unit.words(node)
 
     def note(self, way: str, value: Value, node: Any) -> None:
-        if value.memory and value.memory != {OWN}:
+        if value.memory == {OWN}:
+            event = None
+            for depth in range(max(1, self.above), len(self.calls)):
+                fn = self.calls[depth].fn
+                if fn in self.told:
+                    event = event or self._event(way, value, node)
+                    key = _line(event, depth), way, _what(self, event, depth)
+                    self.nearby.setdefault(fn, set()).add(key)
+        elif value.memory:
             if len(self.events) >= MAX_EVENTS or time.monotonic() > self.until:
                 raise _Full
-            text = " ".join(self.words(node).split())
-            self.events.append(
-                Event(
-                    way,
-                    value,
-                    node.start_point[0] + 1,
-                    text,
-                    self.loops,
-                    self.when,
-                    self.waits,
-                    self.calls,
-                )
-            )
+            self.events.append(self._event(way, value, node))
         self.writes += way != "in"
+
+    def _event(self, way: str, value: Value, node: Any) -> Event:
+        return Event(
+            way,
+            value,
+            node.start_point[0] + 1,
+            " ".join(self.words(node).split()),
+            self.loops,
+            self.when,
+            self.waits,
+            self.calls,
+            self.above,
+        )
 
     def lost(self, node: Any, value: Optional[Value] = None) -> None:
         """Something reached memory in a way this does not follow."""
 
         if value is not None and value.memory == {OWN}:
             return
-        known = value or Value(0, "unknown")
-        self.events.append(
-            Event(
-                "?",
-                known,
-                node.start_point[0] + 1,
-                " ".join(self.words(node).split()),
-                self.loops,
-                self.when,
-                self.waits,
-                self.calls,
-            )
-        )
+        self.events.append(self._event("?", value or Value(0, "unknown"), node))
 
     # ---------- names ----------
 
@@ -538,7 +689,60 @@ class Reader:
                     frozenset((memory,)),
                     frozenset((name,)),
                 )
+        if any(
+            self.library.named(name, path, self.language)
+            for path in dict.fromkeys((self.kernel.path, self.fn.path))
+        ):
+            key = self.key("text", name)
+            return Value(key, "functions", node=frozenset((name,)))
         return Value(self.key("text", name))
+
+    def _template_function(self, node: Any) -> Value:
+        """``load<T, 4>``, not called: the function itself."""
+
+        value = self._name(self.words(node.child_by_field_name("name")), node)
+        text = " ".join(self.words(node).split())
+        if value.kind == "functions":
+            told = ",".join(self._types(node))
+            names = frozenset(f"{name}<{told}" for name in value.node)
+            value = replace(value, node=names)
+        return replace(value, key=self.key("text", text))
+
+    def _types(self, node: Any) -> Tuple[str, ...]:
+        """What ``load<T, 4, true>`` gives the template: each type and each
+        yes or no that is known here, and nothing for the others."""
+
+        listed = next((c for c in node.children if c.type == _GIVEN), None)
+        return tuple(
+            self._plain(self.words(one))
+            for one in (listed.named_children if listed is not None else ())
+            if one.type != "comment"
+        )
+
+    def _plain(self, name: str) -> str:
+        name = name.strip()
+        kind, held = self.find(f"<{name}>"), self.find(name)
+        if kind is not None:
+            return kind.name
+        sure = self.sure(held) if held is not None else None
+        name = name if sure is None else str(sure).lower()
+        return name if name in _PLAIN else ""
+
+    def _same(self, node: Any) -> Optional[Value]:
+        """``is_same_v<T, half>``, where it is known what ``T`` is."""
+
+        said = _SAME.fullmatch(self.words(node).strip())
+        one, two = (self._plain(said.group(at)) if said else "" for at in (1, 2))
+        return self.told_as(one == two) if one and two else None
+
+    def sure(self, value: Value) -> Optional[bool]:
+        """Whether a condition always holds, or never does."""
+
+        made = self.made[value.key]
+        return made == _YES if made in (_YES, _NO) else None
+
+    def told_as(self, sure: bool) -> Value:
+        return Value(self.key(*(_YES if sure else _NO)))
 
     def _field_of(self, field_: Param, made: Tuple[Any, ...]) -> Value:
         """What a field of an object of the kernel's own is."""
@@ -599,8 +803,16 @@ class Reader:
                     self.do(child)
         elif kind == "ERROR":
             self.lost(node)
+        elif kind in ("alias_declaration", "type_definition"):
+            name = node.child_by_field_name("name") or node.child_by_field_name(
+                "declarator"
+            )
+            what = self.words(node.child_by_field_name("type"))
+            if name is not None:
+                one = Value(self.new(), "object", name=self._kind(what))
+                self.scopes[-1][f"type {self.words(name)}"] = one
         elif kind in (
-            *("comment", "using_declaration", "alias_declaration", "type_definition"),
+            *("comment", "using_declaration"),
             *("static_assert_declaration", "break_statement", "continue_statement"),
             *(
                 "preproc_def",
@@ -647,10 +859,33 @@ class Reader:
     def either(self, values: List[Value], key: int) -> Value:
         """One of several values, told as far as all of them agree."""
 
+        chosen = [value for value in values if value.node is not None]
+        if chosen and all(
+            (
+                value.kind == chosen[0].kind
+                if value.node is not None
+                else self.made[value.key] in _NOWHERE
+            )
+            for value in values
+        ):
+            if chosen[0].kind == "functions":
+                names = frozenset().union(*(value.node for value in chosen))
+                return replace(chosen[0], key=key, node=names)
+            if chosen[0].kind == "object" and len({v.name for v in chosen}) == 1:
+                fields: Dict[str, List[Value]] = {}
+                for value in chosen:
+                    for name, held in value.node:
+                        fields.setdefault(name, []).append(held)
+                node = tuple((n, self.either(v, key)) for n, v in fields.items())
+                return replace(chosen[0], key=key, node=node)
         if any(value.kind == "place" for value in values):
             # No address on one way is no other memory.
-            some = [v for v in values if self.made[v.key] not in _NOWHERE]
-            values = some or values
+            values = [
+                v
+                for v in values
+                if self.made[v.key] not in _NOWHERE
+                and not (v.kind == "unknown" and v.name == "unset")
+            ]
         kinds = {value.kind for value in values}
         if len(kinds) > 1 or kinds & {"unknown", "lambda", "object", "given", "table"}:
             if kinds == {"table"}:
@@ -679,9 +914,16 @@ class Reader:
             if child.type in ("init_statement", "declaration"):
                 self.do(child)
         value = condition and condition.child_by_field_name("value")
-        asked = self.value(value).key if value is not None else self.new()
+        held = self.value(value) if value is not None else None
+        asked = held.key if held is not None else self.new()
         then = node.child_by_field_name("consequence")
         other = node.child_by_field_name("alternative")
+        sure = self.sure(held) if held is not None else None
+        if sure is not None:
+            if sure or other is not None:
+                self.do(then if sure else other)
+            self.scopes.pop()
+            return
         ways = [self.under(self.key("is", asked), lambda: self.do(then))]
         no = self.key("not", asked)
         ways.append(self.under(no, lambda: other is not None and self.do(other)))
@@ -880,6 +1122,12 @@ class Reader:
                 continue
             self.scopes[-1][param.name] = self._made(param, first)
 
+    def _kind(self, told: str) -> str:
+        """The class a type names, or what a name for it here stands for."""
+
+        held = self.find(f"type {_class(told)}")
+        return held.name if held is not None and held.name else _class(told)
+
     def _made(self, param: Param, first: Any) -> Value:
         """What a new variable is, from its type and its first value."""
 
@@ -889,9 +1137,15 @@ class Reader:
             # The array itself, not something that points into the memory.
             kind = "place" if param.array or param.pointer else "element"
             key = self.key("text", param.name, id(param) if not param.array else 0)
-            return Value(key, kind, frozenset((static,)), names)
+            of = self._kind(param.type) if param.array else ""
+            return Value(key, kind, frozenset((static,)), names, of)
         if param.array and param.pointer:
             return self._table(param, first)
+        if param.array and param.reference and first is not None:
+            value = self.expression(first)
+            if value.kind in ("place", "element"):
+                return replace(value, kind="place", name=self._kind(param.type))
+            return Value(self.new(), "unknown", type="*")
         if param.array:
             if first is not None:
                 self.value(first)
@@ -901,7 +1155,7 @@ class Reader:
                 "place",
                 frozenset((memory or OWN,)),
                 names,
-                _class(param.type),
+                self._kind(param.type),
             )
         if first is None:
             if self.language == "metal" and param.memory and not param.pointer:
@@ -909,10 +1163,10 @@ class Reader:
             if param.pointer and self.language == "metal" and param.memory:
                 return Value(self.new(), "place", frozenset((param.memory,)), names)
             if param.pointer:
-                return Value(self.new(), "unknown")
+                return Value(self.new(), "unknown", name="unset", type="*")
             if _SCALAR.match(param.type):
                 return Value(self.new())
-            return Value(self.new(), "object", name=_class(param.type))
+            return Value(self.new(), "object", name=self._kind(param.type))
         if first.type == "argument_list":
             self._begun(_class(param.type), first.named_children, first)
             if len(first.named_children) == 1:
@@ -929,7 +1183,7 @@ class Reader:
             # An address as a number is still one, if it is made one again.
             return value if value.kind == "place" else Value(value.key)
         if value.kind == "value" and not re.search(r"\b(?:auto|Tensor)\b", param.type):
-            return Value(value.key, "object", name=_class(param.type))
+            return Value(value.key, "object", name=self._kind(param.type), type="?")
         return value
 
     def _table(self, param: Param, first: Any) -> Value:
@@ -958,18 +1212,35 @@ class Reader:
         if fns and name:
             self._into(fns, given, node, None)
 
+    def _set(self, node: Any) -> None:
+        """``: rows(n), wait(params, 0)``: what a constructor starts with."""
+
+        name = _last_name(self.words(node.named_children[0]))
+        for fields in self.look("fields", self.fn.owner):
+            if name in fields:
+                name = _class(fields[name].type)
+                break
+        given = node.named_children[-1].named_children
+        if self._candidates(name, len(given), "", None, owner=name):
+            self._begun(name, given, node)
+            return
+        for one in given:
+            self.value(one)
+
     def _pointer(self, param: Param, value: Value, node: Any) -> Value:
         """A pointer variable: in Metal its type says which memory."""
 
+        if value.kind == "functions":
+            return value
         if self.language == "metal":
             if param.memory is None:
-                return Value(value.key, "unknown")
+                return Value(value.key, "unknown", type="*")
             buffers = value.buffers or frozenset((param.name,))
             memory = frozenset((param.memory,))
             return Value(value.key, "place", memory, buffers, _type(param, value))
         if value.kind == "place":
             return replace(value, name=_type(param, value))
-        return Value(value.key, "unknown")
+        return Value(value.key, "unknown", type="*")
 
     # ---------- expressions ----------
 
@@ -1004,7 +1275,11 @@ class Reader:
     def at(self, node: Any) -> Value:
         """An expression as an address: an array in memory is where it is."""
 
-        value = self.expression(node)
+        return self._address(self.expression(node), node)
+
+    def _address(self, value: Value, node: Any) -> Value:
+        if value.kind == "element" and self._row(value):
+            return replace(value, kind="place")
         if value.kind == "element":
             self.note("in", value, _bare(node))
             return Value(self.key("load", value.key, self.since()), "unknown")
@@ -1012,7 +1287,24 @@ class Reader:
             return replace(value, kind="place")  # nothing is read through it
         return value
 
+    def _row(self, value: Value) -> bool:
+        """Whether this is ``a[i]`` of an array declared here: taken as an
+        address it is a row of it, for one that holds addresses is a table."""
+
+        made, name = self.made[value.key], value.name
+        if made[0] not in ("[]", "part") or _ADDRESS.fullmatch(name):
+            return False
+        while made[0] in ("[]", "part"):
+            made = self.made[made[1]]
+        return value.memory == {OWN} or (made[0] == "text" and len(made) == 3)
+
     def expression(self, node: Any) -> Value:
+        if node.type in _ACCESSES:
+            self.heard.add((self.fn, node.id, len(self.calls)))
+        if node.type in ("template_function", "qualified_identifier"):
+            same = self._same(node)
+            if same is not None:
+                return same
         act = getattr(self, "_" + node.type, None)
         if act is not None:
             return act(node)
@@ -1037,10 +1329,20 @@ class Reader:
         names what it reads and writes itself."""
 
         code = self.words(node.child_by_field_name("assembly_code"))
-        operands: List[Any] = []
-        for part in ("output_operands", "input_operands"):
-            listed = node.child_by_field_name(part)
-            operands += listed.named_children if listed is not None else []
+        given = [
+            node.child_by_field_name(part)
+            for part in ("output_operands", "input_operands")
+        ]
+        outs, ins = (
+            (
+                [one for one in part.named_children if one.type != "comment"]
+                if part is not None
+                else []
+            )
+            for part in given
+        )
+        operands = [*outs, *ins]
+        asked = set()
         for line in re.split(r";|\\n", code):
             if not _ASM_MEMORY.search(line):
                 continue
@@ -1050,23 +1352,58 @@ class Reader:
                 ways = ["out"]
             elif re.search(r"\bcp\.async", line):
                 ways = ["out", "in"]
-            known = len(to) == len(ways) and not re.search(r"\b(?:atom|red)\.", line)
+            # A prefetch gives the thread nothing.
+            known = len(to) == len(ways) and not re.search(
+                r"\b(?:atom|red|prefetch\w*)\.", line
+            )
             for at, way in zip(to, ways, strict=False):
                 if not known or int(at) >= len(operands):
                     known = False
                     break
                 one = operands[int(at)].child_by_field_name("value")
                 value = self.value(one)
+                asked.add(one.id)
                 if value.kind == "place":
                     self.note(way, value, one)
                 else:
                     self.lost(one)
             if not known:
                 self.lost(node)
+        for one in ins:
+            value = one.child_by_field_name("value")
+            if value is not None and value.id not in asked:
+                self.value(value)
+        for one in outs:
+            value = one.child_by_field_name("value")
+            if value is not None and value.id not in asked:
+                kept = self.expression(value).kind in ("value", "element", "object")
+                left = Value(self.new()) if kept else Value(self.new(), "unknown")
+                self.change(value, "+=" if '"+' in self.words(one) else "=", left)
         return Value(self.new())
 
     def _identifier(self, node: Any) -> Value:
         return self._name(self.words(node), node)
+
+    def _type_identifier(self, node: Any) -> Value:
+        return self._name(self.words(node), node)
+
+    def _parameter_declaration(self, node: Any) -> Value:
+        """An argument the grammar takes for a parameter: ``T sum(x);``."""
+
+        if len(node.named_children) == 1:
+            return self.expression(node.named_children[0])
+        self.lost(node)
+        return Value(self.new(), "unknown")
+
+    def _compound_literal_expression(self, node: Any) -> Value:
+        """``float4{a, b}``, or an object made where it is used."""
+
+        kind = " ".join(self.words(node.child_by_field_name("type")).split())
+        listed = node.child_by_field_name("value").named_children
+        key = self.key("made", kind, *[self.value(one).key for one in listed])
+        if _SCALAR.match(kind):
+            return Value(key)
+        return Value(key, "object", name=_class(kind), type="?" if listed else "")
 
     def _this(self, node: Any) -> Value:
         return Value(self.key("text", "this"), "object", name=self.fn.owner)
@@ -1101,7 +1438,13 @@ class Reader:
                 if value.kind == "place"
                 else Value(self.key("as", " ".join(told.split()), value.key))
             )
-        value = self.at(inner) if "*" in told else self.expression(inner)
+        value = self.expression(inner)
+        if "*" in told:
+            value = self._address(value, inner)
+        if "*" not in told and value.kind in ("value", "object"):
+            # A variable of the thread's own, read as another type.
+            name = self._kind(told)
+            return Value(value.key, "element", frozenset((OWN,)), name=name)
         if value.kind not in ("place", "element"):
             return Value(value.key, "unknown")
         memory = self.fn.unit.said(kind.start_byte, kind.end_byte)
@@ -1110,7 +1453,8 @@ class Reader:
         unit = re.sub(
             r"\b(?:const|device|constant|threadgroup|thread)\b|[\s*&]", "", told
         )
-        return replace(value, key=self.key("as", unit, value.key), name=_class(told))
+        key = self.key("as", unit, value.key)
+        return replace(value, key=key, name=self._kind(told))
 
     def _binary_expression(self, node: Any) -> Value:
         left, right = node.child_by_field_name("left"), node.child_by_field_name(
@@ -1118,6 +1462,8 @@ class Reader:
         )
         sign = self.words(node.child_by_field_name("operator"))
         one = self.value(left)
+        if sign in ("&&", "||") and self.sure(one) is not None:
+            return one if self.sure(one) == (sign == "||") else self.value(right)
         if sign in ("&&", "||"):
             asked = self.key("is" if sign == "&&" else "not", one.key)
             when, self.when = self.when, (*self.when, asked)
@@ -1141,11 +1487,24 @@ class Reader:
                 place, key=self.key("+" if sign == "+" else "-", place.key, by.key)
             )
         if sign in ("+", "-") and "unknown" in (one.kind, two.kind):
-            return Value(self.key(sign, one.key, two.key), "unknown")
+            from_ = one if one.kind == "unknown" else two
+            return replace(from_, key=self.key(sign, one.key, two.key))
         return Value(self.key(sign, one.key, two.key))
 
+    def _unary_expression(self, node: Any) -> Value:
+        sign = self.words(node)[:1]
+        value = self.value(node.child_by_field_name("argument"))
+        sure = self.sure(value) if sign == "!" else None
+        return (
+            Value(self.key(sign, value.key)) if sure is None else self.told_as(not sure)
+        )
+
     def _conditional_expression(self, node: Any) -> Value:
-        asked = self.value(node.child_by_field_name("condition")).key
+        held = self.value(node.child_by_field_name("condition"))
+        sure, asked = self.sure(held), held.key
+        if sure is not None:
+            way = "consequence" if sure else "alternative"
+            return self.value(node.child_by_field_name(way))
         ways: List[Value] = []
         for name, yes in (("consequence", True), ("alternative", False)):
             child = node.child_by_field_name(name)
@@ -1194,6 +1553,8 @@ class Reader:
                 return Value(key, "unknown")
             buffers = base.buffers or frozenset((base.name,))
             return Value(key, "place", base.memory, buffers)
+        if base.kind == "functions":
+            return base
         if base.kind == "unknown":
             self.lost(node)
             return Value(self.key("[]", base.key, index), "unknown")
@@ -1246,20 +1607,37 @@ class Reader:
             if arrow:
                 self.lost(node)
             return Value(self.key("field", base.key, name), "unknown")
-        return Value(self.key("field", base.key, name))
+        kind = "value" if _PART.match(name) else "unknown"
+        return Value(self.key("field", base.key, name), kind)
 
     def _part(self, base: Value, name: str) -> Value:
         """A field of an object of the thread's own."""
 
+        for held, value in base.node or ():
+            if held == name:
+                return value
         said = [
-            fields[name]
-            for fields in (self.look("fields", base.name) if base.name else ())
-            if name in fields
+            fields[name] for fields in self._class_of(base.name) if name in fields
         ] or self.look("field", name)
         ways = {(one.pointer or one.reference, one.array) for one in said}
         if len(ways) != 1:
             return Value(self.new(), "unknown")
         return self._field_of(said[0], ("field", base.key, name))
+
+    def _class_of(self, name: str) -> List[Dict[str, Param]]:
+        """The fields of a class, or of what a name for it stands for."""
+
+        queue, seen = [name] if name else [], set()
+        while queue:
+            here = queue.pop(0)
+            if here in seen:
+                continue
+            seen.add(here)
+            found = self.look("fields", here)
+            if found:
+                return found
+            queue += [_class(kind) for kind in self.look("aliases", here)]
+        return []
 
     def _fields_with(self, name: str, kind: str) -> List[Param]:
         """How a struct, or one it is made from, declares a field; how every
@@ -1296,6 +1674,20 @@ class Reader:
     # ---------- changes ----------
 
     def _assignment_expression(self, node: Any) -> Value:
+        named = re.fullmatch(
+            r"(\w+)\s*\(\s*&\s*(\w+)\s*\)\s*\[[^][]*\]",
+            self.words(node.child_by_field_name("left")),
+        )
+        if named and self.find(named.group(2)) is None:
+            # ``char (&bytes)[16] = ...``: another name for an array.
+            value = self.expression(node.child_by_field_name("right"))
+            known = value.kind in ("place", "element")
+            self.scopes[-1][named.group(2)] = (
+                replace(value, kind="place", name=self._kind(named.group(1)))
+                if known
+                else Value(self.new(), "unknown", type="*")
+            )
+            return value
         left = node.child_by_field_name("left")
         sign = self.words(node.child_by_field_name("operator"))
         right = self.value(node.child_by_field_name("right"))
@@ -1368,22 +1760,40 @@ class Reader:
     def _call_expression(self, node: Any) -> Value:
         of = node.child_by_field_name("function")
         listed = node.child_by_field_name("arguments")
-        given = [c for c in listed.named_children if c.type != "comment"]
+        given = self._spread(c for c in listed.named_children if c.type != "comment")
         if of.type == "parenthesized_expression":
+            inner = of.named_children[0]
+            if inner.type == "pointer_expression":  # ``(*run)(x)``
+                held = self.expression(inner)
+                if held.kind == "functions":
+                    return self._applied(held, given, node)
             if len(given) == 1:  # ``(float4)(x)``
-                return self.cast(of.named_children[0], given[0])
-            keys = [self.value(one).key for one in given]
+                return self.cast(inner, given[0])
+            keys = [self._passed(one).key for one in given]
             return Value(self.key("call", self.words(of), *keys))
+        if of.type in (
+            *("compound_literal_expression", "lambda_expression", "call_expression"),
+        ):
+            # ``unroll<6>{}(load)``: an object without a name.
+            return self._applied(self.expression(of), given, node)
         receiver, name, scope = self._called(of)
         if name in _CASTS and len(given) == 1:
             kind = next(iter(_find(of, "type_descriptor")), None)
             return self.cast(kind, given[0])
         if receiver is None and not scope:
             held = self.find(name)
+            if held is not None and of.type == "template_function":
+                # ``i < size<0>(t)`` reads as a call of a function ``i``.
+                if _asks(self.words(of).partition("<")[2].partition("<")[0].strip()):
+                    return Value(self.new())
             if held is not None:
                 return self._applied(held, given, node)
-        if name in _ASKS or re.search(r"UNUSED|STATIC_ASSERT", name):
+        if name in ("forward", "move") and scope == "std" and len(given) == 1:
+            return self.expression(given[0])
+        if _asks(name):
             return Value(self.key("text", "".join(self.words(node).split())))
+        if len(given) == 1 and re.fullmatch(r"u?intptr_t|size_t", name):
+            return Value(self.key("as", name, self.value(given[0]).key))
         if name in _WAITS:
             self.waits += 1
             return Value(self.new())
@@ -1392,22 +1802,69 @@ class Reader:
             return self._handed(self.fn.given[name], given, node)
         fns = [] if library else self._candidates(name, len(given), scope, receiver)
         if fns:
-            return self._into(fns, given, node, receiver)
+            while of.type == "qualified_identifier":
+                of = of.child_by_field_name("name")
+            return self._into(fns, given, node, receiver, self._types(of))
         if receiver is None and not scope and self._macro(name, given):
             return Value(self.new())
+        if receiver is None:
+            made = self._bundle(name, given)
+            if made is not None:
+                return made
+        if not library and any(
+            param.pointer or param.array
+            for path in dict.fromkeys((self.kernel.path, self.fn.path))
+            for fn in self.library.named(name, path, self.language)
+            for param in fn.params
+        ):
+            # A function of the project's, but none that takes what this gives.
+            self.lost(node)
         return self._foreign(name, receiver, given, node)
+
+    def _spread(self, given: Iterable[Any]) -> List[Any]:
+        """``run(ARGS)``: a macro that stands for a list of names, as those."""
+
+        listed: List[Any] = []
+        for one in given:
+            names: List[Any] = []
+            if one.type == "identifier" and self.find(self.words(one)) is None:
+                names = self.fn.unit.listed(self.words(one), one)
+            listed += names or [one]
+        return listed
+
+    def _bundle(self, name: str, given: List[Any]) -> Optional[Value]:
+        """An object made with functions, ``funcs(4, load<T>, store<T>)``: which
+        of its fields holds which, where its constructor only sets them."""
+
+        if not given:
+            made = self.look("fields", name)
+            return Value(self.new(), "object", name=name) if made else None
+        if not any(
+            one.type in ("identifier", "template_function", "null") for one in given
+        ):
+            return None
+        makers = self._candidates(name, len(given), "", None, owner=name)
+        if len(makers) != 1 or makers[0].sets is None:
+            return None
+        values = [self.value(one) for one in given]
+        by = {p.name: v for p, v in zip(makers[0].params, values, strict=False)}
+        fields = []
+        for one in _find(makers[0].sets, "field_initializer"):
+            words = [makers[0].unit.words(part) for part in one.named_children]
+            value = by.get(words[-1].strip("(){} "))
+            if value is not None and value.kind == "functions":
+                fields.append((words[0], value))
+            elif value is None or value.kind not in ("value", "functions"):
+                return Value(self.new(), "unknown")
+        return Value(self.new(), "object", name=name, node=tuple(fields))
 
     def _macro(self, name: str, given: List[Any]) -> bool:
         """``SWAP(a[i], a[j])``: a macro that gives its arguments new values."""
 
-        names, body = self.library.macro(name, self.kernel.path) or ([], "")
-        changed = [
-            one
-            for word, one in zip(names, given, strict=False)
-            if re.search(rf"\b{re.escape(word)}\b\s*\)?\s*[-+*/|&^]?=(?!=)", body)
-        ]
+        sets = self.library.sets(name, self.kernel.path)
+        changed = [one for at, one in enumerate(given) if at in sets]
         for one in given if changed else ():
-            self.value(one)
+            self.value(one) if one in changed else self._passed(one)
         for one in changed:
             self.change(one, "=", Value(self.new()))
         return bool(changed)
@@ -1468,6 +1925,8 @@ class Reader:
 
         if held.kind == "lambda":
             return self._lambda(held, given, node)
+        if held.kind == "functions":
+            return self._one_of(held, given, node)
         whole = any(re.search(r"(^|\W)_(\W|$)", self.words(one)) for one in given)
         values = [self.value(one) for one in given]
         keys = [value.key for value in values]
@@ -1483,18 +1942,43 @@ class Reader:
             fns = self._candidates("operator()", len(given), "", None, held.name)
             if fns:
                 return self._into(fns, given, node, None)
+        if self._may_point(held):
+            self.lost(node)
+            return Value(self.new(), "unknown")
         for one, value in zip(given, values, strict=False):
             if value.kind == "unknown" or (
                 value.kind == "place" and value.memory != {OWN}
             ):
                 # A function kept in a variable: which one is not known.
                 self.lost(one, value)
-        return Value(self.key("call", held.key, *keys))
+        return Value(self.key("applied", held.key, *keys))
+
+    def _may_point(self, held: Value) -> bool:
+        """Whether what is called as a function may hold an address, by the
+        fields of its class, or by where it is from."""
+
+        if held.kind == "value":
+            return self.made[held.key][0] == "call"
+        said = self._class_of(held.type if held.kind == "given" else held.name)
+        if not said:
+            return bool(held.type)
+        return any(
+            one.pointer or one.reference for fields in said for one in fields.values()
+        )
 
     def _lambda(self, held: Value, given: List[Any], node: Any) -> Value:
+        """Runs a lambda where it is called: in the function that wrote it, or
+        in one that this was handed to."""
+
         inner, home = held.node
-        if home is not self.fn or len(self.calls) > MAX_DEPTH:
-            return self._foreign("", None, given, node)
+        frame = next((f for f in reversed(self.frames) if f.fn is home), None)
+        here = home is self.fn
+        body = inner.child_by_field_name("body")
+        if len(self.calls) > MAX_DEPTH or not (here or frame):
+            self.lost(node)
+            for one in given:
+                self.value(one)
+            return Value(self.new(), "unknown")
         head = inner.child_by_field_name("declarator")
         listed = head and head.child_by_field_name("parameters")
         names, texts = {}, []
@@ -1503,41 +1987,69 @@ class Reader:
         ):
             item = param.child_by_field_name("declarator")
             if item is not None:
-                told = declarator_of(self.fn.unit, param, item)
+                told = declarator_of(home.unit, param, item)
                 text, names[told.name] = self._bound(told, one)
                 texts.append((text, names[told.name]))
         returned, self.returned = self.returned, []
-        self.scopes.append(names)
         when, calls = self.when, self.calls
         at = node.start_point[0] + 1
-        self.calls = (*calls, Call(self.fn, self.fn.path, at, tuple(texts)))
+        self.calls = (*calls, Call(home, self.fn.path, at, tuple(texts)))
+        mine = _Frame(self.fn, self.scopes, self.this)
+        changed: Dict[str, Value] = {}
+        if not here and frame is not None:
+            self.frames.append(mine)
+            self.fn, self.scopes, self.this = home, frame.scopes, frame.this
+            # How often it ran before is up to the function that runs it: what
+            # it changes is known only by the memory it is in.
+            for name in self.assigned(body):
+                value = self.find(name)
+                if value is not None:
+                    changed[name] = replace(value, key=self.new())
+                    self.put(name, changed[name])
+        self.scopes.append(names)
         try:
-            self.block(inner.child_by_field_name("body"))
+            self.block(body)
         finally:
             self.when, self.calls = when, calls
             self.scopes.pop()
-            mine, self.returned = self.returned, returned
-        return self._result(mine)
+            back, self.returned = self.returned, returned
+            if not here and frame is not None:
+                for name, value in changed.items():
+                    after = self.find(name)
+                    if after is not None:
+                        self.put(name, self.either([value, after], self.new()))
+                frame.scopes = self.scopes
+                self.frames.pop()
+                self.fn, self.scopes, self.this = mine.fn, mine.scopes, mine.this
+        return self._result(back)
 
     def _result(self, returned: List[Value]) -> Value:
         if len(returned) == 1:
             return returned[0]
         return self.either(returned, self.new()) if returned else Value(self.new())
 
+    def _passed(self, one: Any) -> Value:
+        """An argument of something not followed: an address goes to memory
+        there, in a way that is not known."""
+
+        value = self.value(one)
+        if value.kind in ("place", "lambda", "functions") or self._holds(value):
+            self.lost(one, value)
+        return value
+
     def _handed(self, takes: List[Param], given: List[Any], node: Any) -> Value:
         """A function given as a template argument: its body is chosen where
         the kernel is named, but what it may do to each argument is said."""
 
-        for param, one in zip(takes, given, strict=False):
-            if not param.pointer and not param.reference:
-                self.value(one)
+        for param, one in zip_longest(takes[: len(given)], given):
+            if param is None or not (param.pointer or param.reference):
+                self._passed(one)
                 continue
             value = self.at(one) if param.pointer else self.expression(one)
-            if value.kind in ("place", "element"):
-                if param.const:
-                    self.note("in", value, one)
-                else:
-                    self.lost(one, value)
+            if value.kind in ("place", "element") and param.const:
+                self.note("in", value, one)
+            elif value.kind in ("place", "element", "unknown", "lambda", "functions"):
+                self.lost(one, value)
         return Value(self.new())
 
     def _foreign(self, name: str, receiver: Any, given: List[Any], node: Any) -> Value:
@@ -1558,9 +2070,9 @@ class Reader:
             else:
                 return Value(self.new(), "unknown")
             if value.kind != "place":
-                return Value(
-                    self.new(), "unknown" if value.kind == "unknown" else "value"
-                )
+                if value.kind == "unknown":
+                    return replace(value, key=self.new())
+                return Value(self.new())
             of = self.key("text", self.words(node.child_by_field_name("function")))
             return replace(value, key=self.key("view", value.key, of, *keys))
         if name in _INTO:
@@ -1583,10 +2095,10 @@ class Reader:
         reads, writes = self._does(name, len(given))
         if reads is not None:
             for at, one in enumerate(given):
-                value = self.at(one) if at in (*reads, *writes) else self.value(one)
+                value = self.at(one) if at in (*reads, *writes) else self._passed(one)
                 if value.kind == "unknown" and at in (*reads, *writes):
                     self.lost(one)
-                if value.kind == "place":
+                if value.kind == "place" and at in (*reads, *writes):
                     at in reads and self.note("in", value, one)
                     at in writes and self.note("out", value, one)
             return Value(self.new())
@@ -1600,10 +2112,16 @@ class Reader:
                     self.put(named, replace(kept, key=self.new()))
             value = self.value(one)
             keys.append(value.key)
+            if value.kind in ("lambda", "functions"):
+                self.lost(one)  # what runs it is not read
             if value.memory != {OWN} if value.kind == "place" else self._holds(value):
                 self.lost(one, value)
                 moved |= value.buffers
-        if on is not None and on.kind == "place" and on.memory != {OWN}:
+        if (
+            on.memory != {OWN}
+            if on is not None and on.kind in ("place", "element")
+            else on is not None and self._holds(on)
+        ):
             self.lost(node, on)
             moved |= on.buffers
         if moved or (on is not None and on.kind == "unknown"):
@@ -1618,10 +2136,10 @@ class Reader:
 
     @staticmethod
     def _holds(value: Value) -> bool:
-        """Whether something not known was made of an address, as Metal's
+        """Whether something not known is an address, or made of one, as Metal's
         ``tensor(p, ...)`` is: what takes it goes to memory."""
 
-        return value.kind == "unknown" and bool(value.buffers)
+        return value.kind == "unknown" and (bool(value.buffers) or value.type == "*")
 
     def _does(self, name: str, count: int) -> Any:
         """Which arguments of a known function are read, and which written."""
@@ -1658,18 +2176,25 @@ class Reader:
                 return text, Value(value.key, "place", memory, buffers, kind)
             if value.kind == "place":
                 return text, replace(value, name=_type(param, value))
-            if value.kind == "unknown":
+            if value.kind in ("unknown", "functions"):
                 return text, value
-            return text, Value(value.key, "unknown")
-        if param.reference:
-            value = self.expression(one)
-            return text, value
+            return text, Value(value.key, "unknown", type="*")
+        if param.reference and not (param.const and _SCALAR.match(param.type)):
+            return text, self.expression(one)
+        # A number is read where it is given, though it is told to be one kept.
         value = self.value(one)
         if _SCALAR.match(param.type) and value.kind != "place":
             value = Value(value.key)
         return text, value
 
-    def _into(self, fns: List[Fn], given: List[Any], node: Any, receiver: Any) -> Value:
+    def _into(
+        self,
+        fns: List[Fn],
+        given: List[Any],
+        node: Any,
+        receiver: Any,
+        types: Tuple[str, ...] = (),
+    ) -> Value:
         """Reads what a function of the project does with its arguments. Of
         several with one name, only what all of them do is known."""
 
@@ -1683,20 +2208,30 @@ class Reader:
             )
         if len(fns) > 1:
             fns = self._fitting(fns, given) or fns
+        if all(self.library.counts(fn, self.kernel.path) for fn in fns):
+            self.entered.update(fns)
+            on = [self.expression(receiver).key] if receiver is not None else []
+            keys = [value.key for _, value in self._taken(fns[0], given)]
+            return Value(self.key("call", fns[0].name, *on, *keys))
+        line = node.start_point[0] + 1
+        if len(fns) == 1:
+            return self._one(fns[0], given, line, receiver, types=types)
         start = len(self.events)
         told: List[Tuple[List[Event], Value]] = []
-        line = node.start_point[0] + 1
-        for fn in fns[:6]:
+        near: List[Dict[Fn, Set[Tuple[int, str, str]]]] = []
+        entered, heard, nearby = self.entered, self.heard, self.nearby
+        gone: List[Tuple[Set[Fn], Set[Tuple[Fn, int, int]]]] = []
+        for fn in fns[:MAX_WAYS]:
             mark = len(self.events)
             before = [dict(scope) for scope in self.scopes]
-            result = self._one(fn, given, line, receiver)
+            self.entered, self.heard, self.nearby = set(), set(), {}
+            result = self._one(fn, given, line, receiver, types=types)
             told.append((self.events[mark:], result))
+            gone.append((self.entered, self.heard))
             del self.events[mark:]
-            if fn is not fns[:6][-1]:
+            near.append(self.nearby)
+            if fn is not fns[:MAX_WAYS][-1]:
                 self.scopes = before
-        if len(told) == 1:
-            self.events.extend(told[0][0])
-            return told[0][1]
         # What each of them does to memory, in words that can be compared.
         does = [
             {(e.way, e.value.memory, e.value.buffers) for e in events}
@@ -1706,12 +2241,113 @@ class Reader:
         self.events.extend(
             e for e in told[0][0] if (e.way, e.value.memory, e.value.buffers) in all_
         )
-        if any(one != all_ for one in does):
+        same = len(fns) <= MAX_WAYS and all(one == all_ for one in does)
+        depth = len(self.calls)
+        self.entered, self.heard, self.nearby = entered, heard, nearby
+        if same:
+            # Whichever of them it is, its own lines do this too. Under a key
+            # of its own, for only one of them is run.
+            for events, _ in told[1:]:
+                for e in events:
+                    if not any(call.fn in self.told for call in e.calls[depth:]):
+                        continue
+                    key = self.key("one", e.value.key, self.new())
+                    value = replace(e.value, key=key)
+                    self.events.append(
+                        replace(e, value=value, above=max(e.above, depth))
+                    )
+            entered.update(*(some for some, _ in gone))
+            heard.update(*(some for _, some in gone))
+            for some in near:
+                for fn, keys in some.items():
+                    nearby.setdefault(fn, set()).update(keys)
+        else:
+            # None of them is known to be run, but for what led to the call.
+            heard.update(
+                one
+                for one in set.intersection(*(some for _, some in gone))
+                if one[2] <= depth
+            )
             self.lost(node)
         results = [result for _, result in told]
         if len({(r.kind, r.memory, r.buffers) for r in results}) == 1:
             return replace(results[0], key=results[0].key if start else self.new())
         return Value(self.new(), "unknown")
+
+    def _one_of(self, held: Value, given: List[Any], node: Any) -> Value:
+        """Calls one of several functions, as ``get_load<type>()`` chooses it
+        where the kernel is compiled. Each is read as if it were the one; of the
+        line that calls it, only what all of them do is known."""
+
+        fns, every, types = [], True, []
+        around = {call.fn for call in self.calls}
+        for text in sorted(held.node):
+            name, _, told = text.partition("<")
+            named = [
+                fn
+                for fn in self._candidates(name, len(given), "", None)
+                if fn not in around
+            ]
+            fns += named if len(named) == 1 else []
+            types += [tuple(told.split(","))] if len(named) == 1 else []
+            every = every and len(named) == 1
+        if not fns or len(self.calls) > MAX_DEPTH:
+            self.lost(node)
+            for one in given:
+                self.value(one)
+            return Value(self.new(), "unknown")
+        if len(fns) == 1 and every:
+            return self._into(fns, given, node, None, types[0])
+        line, depth = node.start_point[0] + 1, len(self.calls)
+        taken = self._taken(fns[0], given)
+        waits, above = self.waits, self.above
+        ways, ends, does, results = [], [], [], []
+        for at, fn in enumerate(fns):
+            mark, self.waits, self.above = len(self.events), waits, depth
+            one = self.key("is", self.key("picked", fn.path, fn.start, types[at]))
+            try:
+                ways.append(
+                    self.under(
+                        one,
+                        lambda fn=fn, at=at: results.append(  # type: ignore[misc]
+                            self._one(fn, given, line, None, taken, types[at])
+                        ),
+                    )
+                )
+            finally:
+                self.above = above
+            ends.append(self.waits)
+            does.append(
+                {
+                    (e.way, _what(self, e, depth - 1), e.value.memory): e
+                    for e in reversed(self.events[mark:])
+                }
+            )
+        self.waits = waits if waits in ends else max(ends)
+        self.join(ways)
+        for what, event in does[0].items():
+            if event.way != "?" and all(what in one for one in does):
+                key = self.key("one", event.value.key, self.new())
+                self.events.append(
+                    Event(
+                        event.way,
+                        replace(event.value, key=key),
+                        line,
+                        what[1],
+                        self.loops,
+                        self.when,
+                        self.waits,
+                        self.calls,
+                        above,
+                    )
+                )
+        if (
+            not every
+            or any(one.keys() != does[0].keys() for one in does)
+            or any(way == "?" for way, _, _ in does[0])
+        ):
+            self.lost(node)
+        return self.either(results, self.new())
 
     def _fitting(self, fns: List[Fn], given: List[Any]) -> List[Fn]:
         """The functions whose parameters can take these arguments."""
@@ -1763,14 +2399,37 @@ class Reader:
             return replace(on, kind="element", key=key)
         return on if on.kind == "element" else None
 
-    def _one(self, fn: Fn, given: List[Any], line: int, receiver: Any) -> Value:
+    def _taken(self, fn: Fn, given: List[Any]) -> List[Tuple[str, Value]]:
+        """What a function is called with, as its parameters take it."""
+
+        for one in given[len(fn.params) :]:
+            value = self.value(one)  # ``args...``, known only as a whole
+            if value.kind == "place" or self._holds(value):
+                self.lost(one, value)
+        return [
+            self._bound(param, one)
+            for param, one in zip(fn.params, given, strict=False)
+        ]
+
+    def _one(
+        self,
+        fn: Fn,
+        given: List[Any],
+        line: int,
+        receiver: Any,
+        taken: Optional[List[Tuple[str, Value]]] = None,
+        types: Tuple[str, ...] = (),
+    ) -> Value:
+        told = self._taken(fn, given) if taken is None else list(taken)
         names: Dict[str, Value] = {}
-        told = []
+        for name, kind in zip(fn.asks, types, strict=False):
+            if kind in ("true", "false"):
+                names[name] = self.told_as(kind == "true")
+            elif kind:
+                names[f"<{name}>"] = Value(self.key("text", kind), name=kind)
         back: List[Tuple[str, str]] = []
-        for param, one in zip(fn.params, given, strict=False):
-            text, value = self._bound(param, one)
+        for param, one, (text, value) in zip(fn.params, given, told, strict=False):
             names[param.name] = value
-            told.append((text, value))
             if param.reference and one.type == "identifier":
                 back.append((param.name, text))
         for param in fn.params[len(given) :]:
@@ -1778,20 +2437,23 @@ class Reader:
         on = self._on(fn, receiver)
         if on is not None and receiver is not None:
             told.append((" ".join(self.words(receiver).split()), on))
-        held = self.fn, self.scopes, self.returned, self.calls, self.when, self.this
+        mine = _Frame(self.fn, self.scopes, self.this)
+        held = self.returned, self.calls, self.when
         call = Call(fn, self.fn.path, line, tuple(told))
+        self.entered.add(fn)
+        self.frames.append(mine)
         self.fn, self.scopes, self.returned, self.this = fn, [names], [], on
         self.calls = (*self.calls, call)
         try:
-            for one in _find(fn.sets, "argument_list") if fn.sets is not None else ():
-                if one.parent.type == "field_initializer":
-                    for child in one.named_children:
-                        self.value(child)
+            for one in fn.sets.named_children if fn.sets is not None else ():
+                if one.type == "field_initializer":
+                    self._set(one)
             self.block(fn.body)
             after, returned = self.scopes[0], self.returned
         finally:
-            self.fn, self.scopes, self.returned, self.calls, self.when = held[:5]
-            self.this = held[5]
+            self.frames.pop()
+            self.fn, self.scopes, self.this = mine.fn, mine.scopes, mine.this
+            self.returned, self.calls, self.when = held
         for name, text in back:
             if self.find(text) is not None and name in after:
                 self.put(text, after[name])
@@ -1845,6 +2507,54 @@ def _find(node: Any, kind: str) -> Iterable[Any]:
         queue.extend(here.named_children)
 
 
+@lru_cache(maxsize=None)
+def _asks(name: str) -> bool:
+    return name in _ASKS or bool(re.search(r"UNUSED|STATIC_ASSERT", name))
+
+
+def _accesses(fn: Fn) -> Iterator[Any]:
+    """The expressions of a function that go to memory, or may. All of them
+    have to be gone through before its silence means anything."""
+
+    words = fn.unit.words
+    kept = [p for one in _find(fn.body, "declaration") for p in declared(fn.unit, one)]
+    far = {
+        p.name
+        for p in (*fn.params, *kept)
+        if p.pointer or p.array or p.memory or re.search(r"\bauto\b", p.type)
+    }
+    queue = [part for part in (fn.sets, fn.body) if part is not None]
+    while queue:
+        node = queue.pop()
+        kind = node.type
+        if kind in _TYPES:
+            continue
+        inner = list(node.named_children)
+        goes = kind in ("subscript_expression", "ERROR")
+        if kind == "pointer_expression":
+            goes = words(node).startswith("*")
+        elif kind == "field_expression":
+            goes = inner[0].type != "this" and any(
+                c.type == "->" for c in node.children
+            )
+        elif kind == "gnu_asm_expression":
+            goes = bool(_ASM_MEMORY.search(words(node)))
+        elif kind == "call_expression":
+            of, listed = inner[0], inner[-1].named_children
+            name = _last_name(words(of))
+            if _asks(name):
+                continue
+            goes = name in _KNOWN or bool(_ATOMIC.match(name))
+            for one in listed:
+                said = re.match(r"&?\s*(\w+)\b(?!\s*\[)", words(one))
+                goes = goes or said is not None and said.group(1) in far
+            # ``p->at(i)``: the call is the whole of it, but for what it is on.
+            inner = [*of.named_children[:1], *listed]
+        if goes:
+            yield node
+        queue.extend(inner)
+
+
 # ---------- what a reader is told ----------
 
 
@@ -1872,17 +2582,29 @@ def _what(reader: Reader, event: Event, depth: int) -> str:
 
     if depth + 1 >= len(event.calls):
         return event.text
-    given = [
-        (text, value.key)
+    memory = event.value.memory
+    around = [
+        (text, value)
         for text, value in event.calls[depth + 1].given
-        if value.buffers & event.value.buffers and value.memory == event.value.memory
+        if value.memory & memory
+        and (
+            reader.made_from(event.value.key, value.key)
+            if memory == {OWN}
+            else value.buffers & event.value.buffers
+        )
     ]
+    exact = [one for one in around if one[1].memory == memory]
+    given = [(text, value.key) for text, value in exact or around]
     if len(given) > 1:
         # Two tiles of one buffer: the one this was made from.
         made = [one for one in given if reader.made_from(event.value.key, one[1])]
         given = made or given
     if len({text for text, _ in given}) == 1:
         return given[0][0]
+    # A lambda that something else runs is written in this function's words.
+    for at in range(len(event.calls) - 1, depth, -1):
+        if event.calls[at].fn is event.calls[depth].fn:
+            return _what(reader, event, at)
     return ", ".join(sorted(event.value.buffers))
 
 
@@ -1934,10 +2656,27 @@ class _Told:
         self.fn = fn
         self.words = WORDS[language]
         self.kernels: List[str] = []
+        #: The kernels that run it by a way that was not followed.
+        self.missed: List[str] = []
         #: By line, way and what is moved: each memory, and in which kernels.
         self.moves: Dict[Tuple[int, str, str], Dict[str, Set[str]]] = {}
+        #: The same for what stays in the thread's own memory.
+        self.nearby: Dict[Tuple[int, str, str], Set[str]] = {}
         self.unread: Set[int] = set()
         self.again: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
+
+    @property
+    def listed(self) -> bool:
+        """Whether there is something to say of it, if only that it was not
+        followed: not of what runs beside the kernels and not in them."""
+
+        return bool(self.moves or self.kernels or self.missed) or self.fn.on_chip
+
+    @property
+    def followed(self) -> bool:
+        """Whether a line of it that is not told goes to no such memory."""
+
+        return bool(self.kernels) and not self.missed and not self.unread
 
     def add(self, line: int, what: str, event: Event, kernel: str) -> None:
         if event.way == "?":
@@ -1957,7 +2696,7 @@ class _Told:
             "way": one.way,
             "what": _what(reader, one, depth),
         }
-        for at in range(depth, len(event.calls)):
+        for at in range(max(depth, event.above), len(event.calls)):
             if event.calls[at].fn != self.fn:
                 continue
             line, what = _line(event, at), _what(reader, event, at)
@@ -2017,19 +2756,22 @@ class _Told:
         listed = [
             {"line": line, "moves": moves} for line, moves in sorted(lines.items())
         ]
+        cut = set(sorted(lines)[MAX_LISTED:])
         return {
             "name": self.fn.name,
             "path": self.fn.path,
             "line": self._named(),
             "end": self.fn.end,
             "kernels": self.kernels,
+            "missed": self.missed,
+            "followed": self.followed and not cut,
             "memories": [self.words[one] for one in order[1:]],
             "lines": listed[:MAX_LISTED],
             "again": [
                 {key: part for key, part in told.items() if key != "buffers"}
                 for told in self.repeats()
             ],
-            "unread": sorted(self.unread),
+            "unread": sorted(self.unread | cut),
         }
 
 
@@ -2091,13 +2833,15 @@ def _taken_out(hunks: List[Mapping[str, Any]]) -> Tuple[Dict[int, int], List[int
 def _side(
     source: _Source,
     lines: Mapping[str, List[int]],
-    reached: List[Mapping[str, Any]],
+    reached: Mapping[str, Any],
     parser: Any,
 ) -> Tuple[List[_Told], bool]:
-    """What the functions that hold these lines move, in these kernels."""
+    """What the functions that hold these lines move, in the kernels that were
+    found to run them."""
 
     library = Library(source, parser)
     told: Dict[Fn, _Told] = {}
+    whole = True
     for path in sorted(lines):
         if path not in source.tracked and path not in source.texts:
             continue
@@ -2106,51 +2850,113 @@ def _side(
             fn = library.at(path, line, language)
             if fn is not None and len(told) < MAX_CHANGED:
                 told.setdefault(fn, _Told(fn, language))
-    whole = True
-    for kernel in reached:
-        if time.monotonic() > source.until:
-            whole = False
-            break
+            whole = whole and (fn is None or fn in told)
+    heard: Set[Tuple[Fn, int]] = set()
+    entered: Set[Tuple[Fn, str, str]] = set()
+    for kernel in reached["kernels"]:
         path, name = str(kernel["path"]), str(kernel["name"])
         language = library.language(path)
-        fns = [fn for fn in library.unit(path, language).functions if fn.name == name]
-        if not fns:
-            whole = False
-            continue
-        fn = min(fns, key=lambda one: abs(one.start - int(kernel["line"])))
-        reader = Reader(library, fn, language, source.until)
-        reader.run()
-        whole = whole and reader.whole
-        _gather(reader, told)
+        fns = (
+            [fn for fn in library.unit(path, language).functions if fn.name == name]
+            if time.monotonic() < source.until
+            else []
+        )
+        whole = whole and bool(fns)
+        if fns:
+            fn = min(fns, key=lambda one: abs(one.start - int(kernel["line"])))
+            reader = Reader(library, fn, language, source.until, told)
+            reader.run()
+            whole = whole and reader.whole
+            if reader.whole:  # else what is left of it may run them again
+                entered |= {(one, path, name) for one in reader.entered if one in told}
+            heard |= _gather(reader, told)
+    for one in reached["edited"]:
+        for fn, here in told.items():
+            if (fn.path, fn.name) == (one["path"], one["name"]):
+                here.missed = _missed(one, {way[1:] for way in entered if way[0] == fn})
     for fn, here in told.items():
+        for key, names in here.nearby.items():
+            if key in here.moves:
+                here.moves[key][OWN] = names
         if not here.kernels:
-            # Nothing was seen to run it: it says what it says itself.
+            # Nothing was followed to it: it says what it says itself.
             reader = Reader(library, fn, library.language(fn.path), source.until)
             reader.unbound()
             whole = whole and reader.whole
-            _gather(reader, told, called=False)
-            here.unread.clear()  # its caller would have to say what they are
-            continue
-        here.unread.update(at for at in fn.unit.left_out if fn.start <= at <= fn.end)
+            heard |= _gather(reader, told, called=False)
+        said = fn.unit.text.decode().split("\n")
+        here.unread.update(
+            at
+            for at in fn.unit.left_out
+            if fn.start <= at <= fn.end and _MAY.search(said[at - 1].split("//")[0])
+        )
+        # What goes to memory, or may, and was not come to at all: a limit cut
+        # the reading short, or nothing was seen to run the lambda it is in.
+        here.unread.update(
+            node.start_point[0] + 1
+            for node in _accesses(fn)
+            if (fn, node.id) not in heard
+        )
     return list(told.values()), whole
 
 
-def _gather(reader: Reader, told: Dict[Fn, _Told], called: bool = True) -> None:
-    """Gives each function what one kernel was seen to move in it."""
+def _missed(edited: Mapping[str, Any], read: Iterable[Tuple[str, str]]) -> List[str]:
+    """The kernels that run a function, but for those it was read in."""
+
+    done = set(read)
+    ways = [(str(one["path"]), str(one["name"])) for one in edited["kernels"]]
+    return list(dict.fromkeys(way[1] for way in ways if way not in done))
+
+
+def _gather(
+    reader: Reader, told: Dict[Fn, _Told], called: bool = True
+) -> Set[Tuple[Fn, int]]:
+    """Gives each function what one kernel was seen to move in it, and gives
+    back which of their expressions it went through."""
 
     name = reader.kernel.name
     repeats = _repeats(reader)
+    mine = told if called else {reader.kernel: told[reader.kernel]}
+    for fn in reader.entered & mine.keys() if called else ():
+        name in mine[fn].kernels or mine[fn].kernels.append(name)
     for at, event in enumerate(reader.events):
         for depth, call in enumerate(event.calls):
-            here = told.get(call.fn)
-            if here is None or (not called and here.fn is not reader.kernel):
-                continue
-            if called and name not in here.kernels:
-                here.kernels.append(name)
-            here.add(_line(event, depth), _what(reader, event, depth), event, name)
+            if call.fn in mine and depth >= event.above:
+                what = _what(reader, event, depth)
+                mine[call.fn].add(_line(event, depth), what, event, name)
         for fn in {call.fn for call in event.calls} if at in repeats else ():
-            if fn in told and (called or fn is reader.kernel):
-                told[fn].repeat(reader, event, *repeats[at])
+            if fn in mine:
+                mine[fn].repeat(reader, event, *repeats[at])
+    for fn, keys in reader.nearby.items():
+        for key in keys:
+            mine[fn].nearby.setdefault(key, set()).add(name)
+    return {(fn, node) for fn, node, _ in reader.heard if fn in mine}
+
+
+def _others(
+    library: Library, told: Iterable[_Told], reached: Mapping[str, Any]
+) -> List[Dict[str, Any]]:
+    """What the change edited and a kernel runs, but was not gone into at all: a
+    macro, or more functions than are read. It says that nothing is known."""
+
+    known = {(one.fn.path, one.fn.name) for one in told}
+    found = []
+    for one in reached["edited"]:
+        if (one["path"], one["name"]) in known:
+            continue
+        words = WORDS[library.language(str(one["path"]))]
+        found.append(
+            {
+                **{key: one[key] for key in ("name", "path", "line")},
+                "end": one["line"],
+                "kernels": [],
+                "missed": _missed(one, ()),
+                "followed": False,
+                "memories": [words[NEAR], words[CONSTANT], words[FAR]],
+                **{"lines": [], "again": [], "unread": []},
+            }
+        )
+    return found
 
 
 def _compared(now: Iterable[_Told], was: Iterable[_Told]) -> List[Dict[str, Any]]:
@@ -2184,7 +2990,7 @@ def _compared(now: Iterable[_Told], was: Iterable[_Told]) -> List[Dict[str, Any]
             else:
                 left.remove(twin)
         # A repeat may only be out of sight, on a line that cannot be followed.
-        if len(here.unread) <= len(old.unread):
+        if len(here.unread) <= len(old.unread) and not here.missed:
             gone += [
                 {
                     "name": here.fn.name,
@@ -2224,8 +3030,12 @@ def data_path(
     false when a limit was met before every kernel was read. Of each function:
 
     - ``name``, ``path``, ``line``, ``end``, and ``kernels``, the names of
-      those that were read and run it; none for one nothing was seen to call,
-      which is then told only as far as it names the memory itself;
+      those that were read and run it;
+    - ``missed``: the names of kernels that run it by a way that was not
+      followed. Where all of them are, or nothing was seen to run it, it is told
+      only as far as it names the memory itself;
+    - ``followed``: whether every line that goes to memory is told. Where it is
+      not, a line without a move may be one that was not followed;
     - ``memories``: the words its language has for them, nearest first;
     - ``lines``: ``{"line", "moves"}``, where a move has a ``way`` (``in`` is
       read, ``out`` is written), ``what`` as the line writes it, and
@@ -2236,11 +3046,13 @@ def data_path(
     - ``unread``: lines that go to memory, or may, in a way that was not followed
       to the end.
 
-    ``reached`` is what ``kernels`` found of the same hunks, where that is known.
-    ``before`` holds, by path, the lines the change took out, and ``gone`` the
-    repeated reads that went with them. ``edited_since`` names the files that no
-    longer read as the hunks say: the lines are those of the file as it is now,
-    not of the hunks.
+    A function that no kernel was seen to run is listed where it is written for
+    the chip. ``reached`` is what ``kernels`` found of the same hunks, where that
+    is known.
+    ``before`` holds, by path, the lines the change took out, ``unread`` those
+    that were not followed, and ``gone`` the repeated reads that went with them.
+    ``edited_since`` names the files that no longer read as the hunks say: the
+    lines are those of the file as it is now, not of the hunks.
     """
 
     edits: Dict[str, List[Mapping[str, Any]]] = {}
@@ -2266,7 +3078,7 @@ def data_path(
         path: sorted({line for hunk in some for line in changed_lines(hunk)})
         for path, some in edits.items()
     }
-    now, whole = _side(source, lines, reached["kernels"], parser)
+    now, whole = _side(source, lines, reached, parser)
 
     texts = {
         path: _before(source.file(path).text, some) for path, some in edits.items()
@@ -2282,18 +3094,23 @@ def data_path(
             {path: text for path, text in texts.items() if text is not None},
         )
         touched = {path: lines for path, (_, lines) in taken.items()}
-        was, all_of_it = _side(old, touched, reached["kernels"], parser)
+        was, all_of_it = _side(old, touched, reached, parser)
         for told in was:
             out = taken[told.fn.path][0]
-            before.setdefault(told.fn.path, []).extend(
-                {**one, "line": out[one["line"]]}
-                for one in told.json()["lines"]
-                if one["line"] in out
-            )
+            if not told.listed:
+                continue
+            here = {one["line"]: one for one in told.json()["lines"]}
+            for line in sorted((here.keys() | told.unread) & out.keys()):
+                one = {**here.get(line, {"moves": []}), "line": out[line]}
+                if line in told.unread:
+                    one["unread"] = True
+                before.setdefault(told.fn.path, []).append(one)
         if whole and all_of_it:
             gone = _compared(now, was)
+    functions = [told.json() for told in now if told.listed]
+    functions += _others(Library(source, parser), now, reached)
     return {
-        "functions": [told.json() for told in now if told.moves or told.unread],
+        "functions": functions,
         "before": {path: some for path, some in before.items() if some},
         "gone": gone,
         "edited_since": [path for path, text in texts.items() if text is None],

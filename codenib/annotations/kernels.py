@@ -245,6 +245,7 @@ class _Source:
                 owner = self._class_around(path, start)
             found.append((path, start, end, name, owner.rpartition(".")[2]))
         text = self._files[path].text
+        found += self._lost(path, text, found)
         for match in _NAMED.finditer(text) if "host_name" in text else ():
             start = text.count("\n", 0, match.start()) + 1
             end = start + match.group(0).count("\n")
@@ -252,6 +253,31 @@ class _Source:
             self.template[named] = match.group(2)
             found.append(named)
         return found
+
+    def _lost(self, path: str, text: str, found: List[Function]) -> List[Function]:
+        """The kernels the grammar lost its way in, as where the ways of an
+        ``#if`` hold half a block each: read again with such ways taken out."""
+
+        spans = [(start - 1, end) for _, start, end, _, _ in found]
+        heads = (text.count("\n", 0, m.end()) + 1 for m in re.finditer(_KERNEL, text))
+        if all(any(a <= line <= b for a, b in spans) for line in heads):
+            return []
+        from tree_sitter import Parser
+
+        from ..grammars import get_language
+        from .kernel_source import read
+
+        language = "metal" if path.endswith(".metal") else "cuda"
+        parser = Parser(get_language("cpp"))
+        lines = text.split("\n")
+        return [
+            (path, fn.start, fn.end, fn.name, fn.owner)
+            for fn in read(path, text, language, parser, lambda _: None).functions
+            if re.search(
+                _KERNEL, "\n".join(lines[fn.start - 1 : fn.body.start_point[0] + 1])
+            )
+            and not any(a < fn.end and fn.start <= b for a, b in spans)
+        ]
 
     def _class_around(self, path: str, line: int) -> str:
         """The class an operator is written inside, which the grammar's name
@@ -504,8 +530,8 @@ def kernels(
 ) -> Dict[str, Any]:
     """The kernels the functions a change edited are compiled into.
 
-    ``{"kernels", "whole"}``; ``whole`` is false when a limit was met or a use
-    could not be followed, so there may be more. ``graph`` loads who uses a
+    ``{"kernels", "edited", "whole"}``; ``whole`` is false when a limit was met or
+    a use could not be followed, so there may be more. ``graph`` loads who uses a
     symbol, when a name needs it. Of each kernel:
 
     - ``name``, ``path``, ``line``;
@@ -515,9 +541,13 @@ def kernels(
     - ``uses``: the edited function it runs, with ``by``, the functions between
       the two from the kernel down, and ``at``, the ``{"path", "line"}`` where
       the last of them uses it.
+
+    ``edited`` holds each edited function that a kernel runs, ``{"name", "path",
+    "line", "kernels"}``, with the ``{"name", "path"}`` of every one of them,
+    also of those there was no room to list.
     """
 
-    nothing: Dict[str, Any] = {"kernels": [], "whole": True}
+    nothing: Dict[str, Any] = {"kernels": [], "edited": [], "whole": True}
 
     edits: Dict[str, List[int]] = {}
     for hunk in hunks:
@@ -571,6 +601,16 @@ def kernels(
     plain = {(f[0], f[3]) for f in seen - source.template.keys()}
 
     ends = [function for function in seen if source.is_kernel(function)]
+    # Of each edited function, all that lead to it.
+    over: Dict[Function, Set[Function]] = {}
+    for function in start:
+        above, queue = {function}, [function]
+        while queue:
+            more = users.get(queue.pop(), set()) - above
+            above |= more
+            queue.extend(more)
+        over[function] = above
+    running: Dict[Function, List[Dict[str, str]]] = {one: [] for one in start}
     idle = _unused(source, ends)
     listed = []
     for kernel in ends:
@@ -596,9 +636,13 @@ def kernels(
             at = {"path": path, "line": line}
             way.append(step[3])
         unused = kernel in idle
+        name = source.template.get(kernel, kernel[3])
+        for one in start:
+            if over[one].intersection((kernel, *made)):
+                running[one].append({"name": name, "path": kernel[0]})
         listed.append(
             {
-                "name": source.template.get(kernel, kernel[3]),
+                "name": name,
                 "path": kernel[0],
                 "line": kernel[1],
                 "builds": 0 if unused else len(made) or len(files),
@@ -611,6 +655,11 @@ def kernels(
     listed.sort(key=lambda k: (k["unused"], -k["builds"], k["name"], k["path"]))
     return {
         "kernels": listed[:MAX_KERNELS],
+        "edited": [
+            {"name": one[3], "path": one[0], "line": one[1], "kernels": running[one]}
+            for one in start
+            if running[one]
+        ],
         "whole": source.whole and len(listed) <= MAX_KERNELS,
     }
 

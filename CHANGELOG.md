@@ -154,7 +154,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   to, and which lines read the same element from far memory again: at the end of
   the conversation, beside the lines in the review, and with
   `codenib kernels --memory`. It comes from the source alone and measures
-  nothing.
+  nothing. A changed function or line that could not be followed is named as
+  such.
 - CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed

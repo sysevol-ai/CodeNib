@@ -583,8 +583,9 @@ it was not opened again for this.
   goes, from `threadgroup` or `shared` to `device` or `global`, and names the
   line that had the same element first. The words are the source's own.
 - **Only what the source shows.** No times, no hit rates and no "bottleneck":
-  nothing was measured. A line that cannot be followed says nothing and is
-  counted.
+  nothing was measured. What could not be followed is said too, by function
+  under the conversation and by line in the review, so that no silence reads as
+  "no memory here".
 - **The list stays when a line of it opens.** It moves with the conversation to
   the left of the file, at the same height, so its rows can be gone through one
   after the other.
