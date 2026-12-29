@@ -2472,8 +2472,8 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-/* The machine a thread will run on, at the end of its row. */
-.app-sidebar .sb-unsent .sb-task > .co-host {
+/* The machine a thread is on, at the end of its row. */
+.app-sidebar .sb-task > .co-host {
   flex: none;
   max-width: 96px;
   padding: 0;

@@ -31,6 +31,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   address, a folder here or on a host. *Start from scratch* makes a new, empty
   one. A GitHub project, or a new one, is put on the chosen machine when you
   send, and what you wrote goes along.
+- A project that is on several machines stands in the Mac app's sidebar once,
+  with its threads from all of them in one list. A thread that is not on this
+  Mac says which machine it is on.
 - A resting thread can go on with the other agent, chosen in the bar below it.
   It works in the same files and is told what it has not heard; each agent
   keeps its own session for when it comes back.

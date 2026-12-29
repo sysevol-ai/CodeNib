@@ -701,7 +701,11 @@ pub fn copy(
     let (branch, head) = ask(&["symbolic-ref", "-q", "--short", "HEAD"])
         .and_then(|branch| Some((branch, ask(&["rev-parse", "-q", "--verify", "HEAD"])?)))
         .ok_or("The copy on this Mac is not on a branch with a commit")?;
-    let origin = ask(&["config", "--get", "remote.origin.url"])
+    let here = Location {
+        host: Host::Local,
+        path: from.to_owned(),
+    };
+    let origin = workbench::origin(exec, &here)
         .as_deref()
         .and_then(without_sign_in);
     let kept = ask(&[

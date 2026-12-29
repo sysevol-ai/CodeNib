@@ -80,7 +80,9 @@
   // __MOCK_CHANGES__ = { checkoutKey: Changes }, __MOCK_HOSTS__ = [HostView].
   const checkouts = window.__MOCK_CHECKOUTS__ || {};
   const changes = window.__MOCK_CHANGES__ || {};
-  const hosts = window.__MOCK_HOSTS__ || [];
+  // localStorage "codenib.mock-away" = an alias: that machine does not answer.
+  const away = localStorage.getItem("codenib.mock-away");
+  const hosts = (window.__MOCK_HOSTS__ || []).map((h) => (h.alias === away ? { ...h, reachable: false } : h));
   const sourceOf = (repo) => ({ key: repo, host: "This Mac", alias: null, path: repo, branch: "main", head: "e9a8857f193c", kind: "source", task: null, dirty: 0, clone: repo, error: null });
   const taskTrees = {};
   // Open a project just added: with a real service, if there is one for it.

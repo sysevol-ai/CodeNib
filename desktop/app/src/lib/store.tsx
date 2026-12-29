@@ -693,6 +693,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return list;
   }, []);
 
+  const start = useCallback(
+    (path: string) =>
+      backend
+        .start(path)
+        .then((started) => setRepos((all) => all.map((r) => (r.path === path ? started : r))))
+        .catch((error) => toast.error(message(error))),
+    [],
+  );
   const open = useCallback(
     (path: string) => {
       const repo = repos.find((r) => r.path === path);
@@ -701,14 +709,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!d?.info || !d.tree) void reload(path);
         return;
       }
-      if (repo?.status === "starting") return;
-      backend
-        .start(path)
-        .then((started) => setRepos((all) => all.map((r) => (r.path === path ? started : r))))
-        .catch((error) => toast.error(message(error)));
+      if (repo?.status !== "starting") void start(path);
     },
-    [repos, reload],
+    [repos, reload, start],
   );
+
+  // A project's threads stand in one list, whatever machines they are on: with
+  // one copy in use, the others that have some come up too, each once, and do
+  // not wait for it, since its machine may be the one that does not answer. A
+  // host that does not is left alone: its threads stay as last seen.
+  const cameUp = useRef(new Set<string>());
+  useEffect(() => {
+    const used = "repo" in view ? repos.find((r) => r.path === view.repo) : undefined;
+    if (!used?.id || used.home || used.status === "stopped") return;
+    for (const r of repos) {
+      if (r.id !== used.id || r === used || r.status !== "stopped" || cameUp.current.has(r.path)) continue;
+      if (!dataRef.current[r.path]?.recent?.length || (r.alias && !hosts.find((h) => h.alias === r.alias)?.reachable)) continue;
+      cameUp.current.add(r.path);
+      void start(r.path);
+    }
+  }, [view, repos, hosts, start]);
 
   // Status and progress come from the app process as events.
   useEffect(() => {

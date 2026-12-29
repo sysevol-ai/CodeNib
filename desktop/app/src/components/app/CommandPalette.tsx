@@ -37,6 +37,7 @@ import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar } from "@/lib/panes";
+import { projectsOnce } from "@/lib/machines";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { WEB } from "@/lib/openFiles";
 import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
@@ -333,7 +334,8 @@ export function CommandPalette() {
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),
     },
-    ...projects
+    ...projectsOnce(projects, here ?? "")
+      .map((p) => p.repo)
       .filter((r) => r.path !== here)
       .map((r) => ({
         id: `repo:${r.path}`,
@@ -507,7 +509,7 @@ export function CommandPalette() {
           <CommandGroup heading="Tasks">
             {foundTasks.map((t) => (
               <CommandItem
-                key={t.id}
+                key={`${t.repo.path} ${t.id}`}
                 value={`task ${t.id}`}
                 onSelect={run(() => go({ kind: "task", repo: t.repo.path, task: t.id }))}
               >
@@ -516,8 +518,7 @@ export function CommandPalette() {
                   <Marked text={t.title} query={q} />
                 </span>
                 <span className="palette-dir">
-                  {repos.length > 1 ? `${t.repo.name} · ` : ""}
-                  {ago(t.at)}
+                  {[repos.length > 1 && t.repo.name, t.repo.alias, ago(t.at)].filter(Boolean).join(" · ")}
                 </span>
               </CommandItem>
             ))}

@@ -69,9 +69,9 @@ export function toggleTag(repo: string, thread: string, tag: string) {
   });
 }
 
-/** Every tag used in a repository, most used first. */
-export function tagsIn(marks: ThreadMarks): string[] {
+/** Every tag used in a project, most used first, by its copies' marks. */
+export function tagsIn(marks: ThreadMarks[]): string[] {
   const n = new Map<string, number>();
-  for (const list of Object.values(marks.tags)) for (const t of list) n.set(t, (n.get(t) ?? 0) + 1);
+  for (const list of marks.flatMap((m) => Object.values(m.tags))) for (const t of list) n.set(t, (n.get(t) ?? 0) + 1);
   return [...n.keys()].sort((a, b) => n.get(b)! - n.get(a)! || a.localeCompare(b));
 }

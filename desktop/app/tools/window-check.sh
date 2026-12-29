@@ -1045,7 +1045,7 @@ print(json.dumps([
     {"name": "14we4-usual", "run": "localStorage.removeItem('codenib.mock-early'); location.reload()", "wait": ".tp-events .tp-fork", "timeout": 30000, "settle": 500},
     # An error in one page leaves the rest of the window standing. The report
     # is shown in full, without the home folder's name, before GitHub opens.
-    {"name": "14wd-broken", "run": "window.__flat = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0] && this[0].alias !== undefined) throw new Error('no rows in /Users/me/code'); return window.__flat.apply(this, a); }; window.__MENU__('inbox')",
+    {"name": "14wd-broken", "run": "window.__flat = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0] && this[0].placeTitle !== undefined) throw new Error('no rows in /Users/me/code'); return window.__flat.apply(this, a); }; window.__MENU__('inbox')",
      "wait": ".window-main .report-page", "settle": 300, "allowErrors": True,
      "expect": "!!document.querySelector('.app-sidebar') && /no rows in ~.code/.test(document.querySelector('.report-text').textContent) && !/Users/.test(document.querySelector('.report-text').textContent)"},
     {"name": "14wd1-github", "click": "text=Continue on GitHub", "settle": 200,
@@ -1171,6 +1171,15 @@ print(json.dumps([
     {"name": "16g-there", "click": ".app-sidebar .sb-task:has-text('Say in the README')", "wait": ".tp-events", "timeout": 30000, "settle": 800,
      "expect": "/Say in the README where coupons live/.test(document.querySelector('.tp-events').textContent) && !!document.querySelector('[aria-label=\"Mode: Auto\"]') && !!document.querySelector('[aria-label=\"Model: Default\"]')"},
     {"name": "16g1-usual", "run": "localStorage.removeItem('codenib.task-mode'); localStorage.removeItem('codenib.task-model:claude-code')", "settle": 50},
+    # What a person does with a row goes to the copy it is in.
+    {"name": "16g2-pin", "run": "window.__MENU__('pin-task')", "settle": 300,
+     "expect": "((row) => /Say in the README/.test(row.textContent) && row.dataset.pinned === 'yes' && document.querySelectorAll('.app-sidebar .sb-task[data-pinned]').length === 1)(document.querySelector('.app-sidebar li:not(.sb-unsent) > .sb-task[data-repo$=shop]'))"},
+    {"name": "16g3-unpin", "run": "window.__MENU__('pin-task')", "settle": 300, "expect": "!document.querySelector('.app-sidebar .sb-task[data-pinned]')"},
+    {"name": "16g4-more", "run": "(() => { const b = document.querySelector('.app-sidebar [aria-label=\"More for example/shop\"]'); b.focus(); })()", "press": "Enter", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200,
+     "expect": "[...document.querySelectorAll('[role=menuitem]')].map((x) => x.textContent).join('|') === 'This Mac|gpu-01' && getComputedStyle(document.querySelector('.app-sidebar [aria-label=\"More for example/shop\"]').closest('li').querySelector('.sb-right')).opacity === '0'"},
+    {"name": "16g5-there", "press": "ArrowDown", "settle": 100},
+    {"name": "16g6-there", "press": "ArrowRight", "wait": "[role=menuitem] >> text=Open in Terminal on gpu-01", "settle": 200},
+    {"name": "16g7-closed", "press": "Escape", "settle": 300, "expect": "!document.querySelector('[role=menuitem]')"},
     # A project is listed once, with the machines it is on; and the next thread
     # of this one starts there too.
     {"name": "16h-next", "press": "Meta+n", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 15000, "settle": 800,
@@ -1207,6 +1216,9 @@ print(json.dumps([
     {"name": "16h8-sent", "click": ".start textarea", "press": "Enter", "wait": '.tp-say[data-kind="you"]:has-text("Does the till agree with the coupons?") .pic-open img', "timeout": 30000, "settle": 800,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you] .pic-open img').length === 2"},
     {"name": "16h9-usual", "run": "localStorage.removeItem('codenib.task-mode')", "settle": 50},
+    # The project still stands there once, with the threads from both machines
+    # in one list, and only those that are not on this Mac say where they are.
+    {"name": "16h9a-one-list", "expect": "((heads, rows) => heads.length === 1 && !heads[0].querySelector('.co-host') && /gpu-01/.test(heads[0].title) && new Set(rows.map((r) => r.dataset.repo)).size === 2 && rows.filter((r) => !r.dataset.depth).every((r) => (r.querySelector('.co-host')?.textContent ?? '') === (/^gpu-01:/.test(r.dataset.repo) ? 'gpu-01' : '')) && rows[0].closest('ul') === rows.at(-1).closest('ul'))([...document.querySelectorAll('.app-sidebar .sb-repo')].filter((x) => /shop/.test(x.textContent)), [...document.querySelectorAll('.app-sidebar .sb-task[data-repo$=shop]')])"},
     # The app is closed before a picture got to where its thread is now, and
     # comes back with that thread's project alone. Sending opens the one that
     # still has the picture, or says why it cannot; the words stay either way.
@@ -1226,14 +1238,39 @@ print(json.dumps([
      "expect": "document.querySelector('.start textarea').value === 'Which total is right?' && !document.querySelector('[data-sonner-toast]')"},
     {"name": "16hh-says", "click": ".start textarea", "press": "Enter", "wait": "[data-sonner-toast] >> text=shop on gpu-01 has them, and is not in CodeNib any more", "timeout": 10000, "settle": 300,
      "expect": "document.querySelector('.start textarea').value === 'Which total is right?' && !document.querySelector('.nt-sent')"},
-    {"name": "16hi-saved", "run": "localStorage.setItem('codenib.mock-saved', JSON.stringify(['gpu-01:/home/dev/CodeNib/example/shop']))", "settle": 50},
+    # That machine does not answer: nothing is started there unasked, and its
+    # threads stand in the list as they were last seen.
+    {"name": "16hi-saved", "run": "localStorage.setItem('codenib.mock-saved', JSON.stringify(['gpu-01:/home/dev/CodeNib/example/shop'])); localStorage.setItem('codenib.mock-away', 'gpu-01')", "settle": 50},
     {"name": "16hj-back", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start .pics.is-draft .pic", "timeout": 30000, "settle": 1200,
-     "expect": "!window.__STARTED__ && !document.querySelector('[data-sonner-toast]')"},
+     "expect": "!window.__STARTED__ && !document.querySelector('[data-sonner-toast]') && ((rows) => rows.length > 0 && rows.every((r) => r.dataset.stale === 'yes'))([...document.querySelectorAll('.app-sidebar .sb-task[data-repo^=\"gpu-01:\"]')]) && document.querySelectorAll('.app-sidebar .sb-task[data-repo^=\"/\"]:not([data-stale])').length > 0"},
     {"name": "16hk-offline", "run": "window.__MOCK_NO_START__ = 'gpu-01 did not answer in time'", "click": ".start textarea", "press": "Enter", "wait": "[data-sonner-toast] >> text=gpu-01 did not answer in time", "timeout": 10000, "settle": 300,
      "expect": "window.__STARTED__.length === 1 && document.querySelector('.start textarea').value === 'Which total is right?' && !!document.querySelector('.start .pics.is-draft .pic') && !document.querySelector('.nt-sent')"},
     {"name": "16hl-sent", "run": "delete window.__MOCK_NO_START__; window.__MOCK_HOLD__ = 'POST .*/pictures$'", "click": ".start textarea", "press": "Enter", "wait": ".nt-sent >> text=Sends once the files with it are here", "timeout": 10000, "settle": 600,
      "expect": "window.__STARTED__.length === 2"},
-    {"name": "16hm-goes", "run": "delete window.__MOCK_HOLD__; localStorage.removeItem('codenib.mock-saved')", "wait": '.tp-say[data-kind="you"]:has-text("Which total is right?") .pic-open img', "timeout": 30000, "settle": 800},
+    {"name": "16hm-goes", "run": "delete window.__MOCK_HOLD__; localStorage.removeItem('codenib.mock-away')", "wait": '.tp-say[data-kind="you"]:has-text("Which total is right?") .pic-open img', "timeout": 30000, "settle": 800},
+    # When it answers, what is there comes up with the project, so its threads
+    # are those of now.
+    {"name": "16hn-both", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".app-sidebar .sb-task[data-repo^='gpu-01:']:not([data-stale]):has-text('Say in the README')", "timeout": 30000, "settle": 600,
+     "expect": "window.__STARTED__.length === 1 && /example.shop/.test(document.querySelector('.start h1').textContent) && !document.querySelector('[data-sonner-toast]')"},
+    # A change continued on the other machine stands under the one it came from,
+    # and so does one that comes back, which says that it is on this Mac.
+    {"name": "16hn1-change", "click": ".start textarea", "type": "Add NINEOFF for nine percent off", "press": "Enter", "wait": "[aria-label=Fork]", "timeout": 30000, "settle": 300},
+    {"name": "16hn2-fork", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    {"name": "16hn3-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
+    {"name": "16hn4-there", "click": "[role=menuitem] >> text=gpu-01", "wait": ".new-task .wb-pick:has-text('gpu-01')", "settle": 200},
+    {"name": "16hn5-sent", "click": ".new-task textarea", "type": "Add SIXOFF too", "press": "Enter", "wait": ".app-sidebar .sb-task[data-repo^='gpu-01:'][data-depth='1'][data-current]:has-text('SIXOFF') >> .co-host >> text=gpu-01", "timeout": 30000, "settle": 300},
+    {"name": "16hn6-back", "click": "[aria-label=Fork]", "wait": ".new-task .wb-pick", "settle": 300},
+    {"name": "16hn7-where", "click": ".new-task .wb-pick", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
+    {"name": "16hn8-here", "click": "[role=menuitem] >> text=This Mac", "wait": ".new-task .wb-pick:has-text('This Mac')", "settle": 200},
+    {"name": "16hn9-sent", "click": ".new-task textarea", "type": "Add FIVEOFF as well", "press": "Enter", "wait": ".app-sidebar .sb-task[data-depth='2'][data-current]:not([data-repo^='gpu-01:']):has-text('FIVEOFF') >> .co-host >> text=This Mac", "timeout": 30000, "settle": 300,
+     "expect": "((first) => !!first && !first.querySelector('.co-host'))([...document.querySelectorAll('.app-sidebar .sb-task')].find((x) => /NINEOFF/.test(x.textContent) && !x.dataset.depth))"},
+    # Open a project lists it once as well; the path there means the copy there.
+    {"name": "16hna-once", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item]", "settle": 300,
+     "expect": "((rows) => rows.length === 1 && /This Mac, gpu-01$/.test(rows[0].textContent))([...document.querySelectorAll('.add-dialog [cmdk-item][data-value^=\"repo \"]')].filter((x) => /example.shop/i.test(x.textContent)))"},
+    {"name": "16hnb-there", "run": "document.querySelector('.add-dialog [cmdk-input]').focus()", "type": "gpu-01:/home", "wait": ".add-dialog [cmdk-item][data-value^='repo gpu-01:'][aria-selected=true]", "settle": 200,
+     "expect": "/gpu-01:.home.dev.*shop$/.test(document.querySelector('.add-dialog [cmdk-item][data-value^=\"repo gpu-01:\"]').textContent)"},
+    {"name": "16hnc-opens", "press": "Enter", "wait": ".where-bar .wb-pick:has-text('gpu-01')", "settle": 300, "expect": "!document.querySelector('.add-dialog')"},
+    {"name": "16ho-usual", "run": "localStorage.removeItem('codenib.mock-saved')", "settle": 50},
     # A machine not in use yet, without CodeNib, whose agent is not signed in.
     {"name": "16i-lab", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
     {"name": "16j-more", "click": ".where-bar .wb-pick >> nth=1", "wait": ".wb-more", "settle": 200},
@@ -1249,7 +1286,7 @@ print(json.dumps([
     {"name": "16p-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300, "expect": "/GitHub projects go to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
     {"name": "16q-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16r-to", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300},
-    {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo:has-text('Hello-World') .co-host", "timeout": 15000, "settle": 600,
+    {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo[title='On gpu-01']:has-text('Hello-World')", "timeout": 15000, "settle": 600,
      "expect": "window.__PLACED__.folder === '~/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01' && !document.querySelector('.add-dialog') && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
     # The project is chosen beside the machine, from wherever it is. Picking one
     # that is not in CodeNib yet does nothing until the words are sent.

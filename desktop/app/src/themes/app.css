@@ -266,7 +266,8 @@
 }
 
 [data-sidebar="menu-item"]:hover .sb-right,
-[data-sidebar="menu-item"]:focus-within .sb-right {
+[data-sidebar="menu-item"]:focus-within .sb-right,
+[data-sidebar="menu-item"]:has(> [data-sidebar="menu-action"][data-state="open"]) .sb-right {
   opacity: 0;
 }
 

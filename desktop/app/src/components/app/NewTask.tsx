@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { backend, message, type RepoView, type WriterId } from "@/lib/backend";
+import { backend, hostOf, message, type RepoView, type WriterId } from "@/lib/backend";
 import { agentProblem } from "@/lib/agentProblem";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
@@ -391,7 +391,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             <>
             {machines.length > 1 && (
               <Pick
-                icon={there === here ? <Laptop /> : <Server />}
+                icon={hostOf(there) ? <Server /> : <Laptop />}
                 label={machines.find((m) => m.path === there)?.host ?? host}
                 title="The machine it works on"
                 box={box}
@@ -514,8 +514,9 @@ function FolderNote({ project, held }: { project: RepoView; held: boolean }) {
 
 /** What can be said to CodeNib, in the person's own projects. */
 function HomeExamples({ onPick }: { onPick: (words: string) => void }) {
-  const { projects } = useStore();
-  const name = (i: number) => projects[i % projects.length]?.name.split("/").pop();
+  const { projects: open } = useStore();
+  const projects = projectsOnce(open, "");
+  const name = (i: number) => projects[i % projects.length]?.repo.name.split("/").pop();
   if (!projects.length) return <p className="nt-crew-note">Open a project first, or name a folder or a GitHub repository and CodeNib opens it.</p>;
   const examples = [
     `In ${name(0)}, have Claude fix the failing tests, then let Codex review the change.`,
