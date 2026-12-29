@@ -32,8 +32,7 @@
   --code-line-here: rgba(255, 255, 255, 0.035);
 }
 
-/* Code text everywhere: no ligatures, so `!=` and `->` read as typed; the
-   interface's stylistic set does not reach it. */
+/* Code text everywhere: no ligatures, so `!=` and `->` read as typed. */
 .code-lines,
 .diff,
 .cm-editor .cm-scroller,
