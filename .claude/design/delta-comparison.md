@@ -334,7 +334,7 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   own.
 - Files and the web page open as tabs, one at a time; Delta can split that
   area.
-- The sidebar groups by repository only; Delta also groups by time, state,
+- The sidebar groups by project only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
@@ -535,3 +535,40 @@ Prompted by a person who saw "Connection lost" many times on a Mac.
 - **On another machine**, the app asks the host for an answer right after a
   wake and opens a dead connection again, instead of waiting for SSH to notice.
 - Not yet seen on a Mac: a night with the new version.
+
+### Choosing the project and the machine (2026-12-28)
+
+Prompted by a person asking how a GitHub project gets onto another machine than
+the Mac, and for a chooser like the one Claude Code starts with.
+
+- **Two picks, not one.** The bar under a new thread had one menu with every
+  checkout under its machine. It now has the project, listed once, and beside it
+  the machine. Claude Code asks the same two things; Delta has no machines.
+- **Nothing happens on a pick.** The project goes to the machine on send, and
+  what was written follows by itself, so a wrong pick costs nothing.
+- **A host uses its own access.** When it has none, this Mac sends its commits
+  over SSH. No sign-in travels.
+- Not a third pick for a cloud: CodeNib has none, and a host is that.
+- **The project from wherever it is.** The bar's list finds what *Open a
+  project* finds, and *Start from scratch* makes an empty one. Delta starts a
+  thread in a folder that is open already; here the words may come first and the
+  folder after them. A folder opens on the pick, since there is nothing to put
+  anywhere.
+- **A project still to come has its own row.** The unsent thread stands in the
+  sidebar under the name it will have, and no page shows the docs and files of
+  the project it was begun in.
+- **One list for a project (2026-12-29).** Its threads from every machine stand
+  under one row, in the order they had: what works or waits first. A person
+  looks for what they asked for, not for where it runs, so the machine is a
+  quiet word at the end of the row. This Mac goes unsaid, unless the thread came
+  back from another machine and stands under one there. Delta lists a project's
+  threads under one row too, all from the same computer.
+  A row stands three steps in at most: work that goes back and forth more often
+  than that stays listed, level with the last step.
+- **The other machines come up with the project.** The list would otherwise mix
+  what is so with what was so when the app closed. One that does not answer is
+  left alone, and its rows stay as last seen.
+- **An origin counts for the server it reaches.** `git@github-work:a/b` is
+  github.com's `a/b` when that machine's SSH says so. Projects saved before are
+  looked at again when the app opens.
+- Not tried on a Mac, nor with a real agent on a host.

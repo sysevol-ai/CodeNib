@@ -1,4 +1,5 @@
 import type { RepoView } from "@/lib/backend";
+import { comingAt, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { onTreeKey } from "@/lib/treeKeys";
 import { toChanges } from "@/lib/taskFiles";
@@ -36,6 +37,8 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
   const about = task ? data[repo]?.notes?.tasks?.find((t) => t.id === task) : undefined;
   const side = useSide(view.kind === "review" ? undefined : task, about ? runOf(about) : "");
   const scroll = useSideScroll(repo);
+  const unsent = useNewThreads(repo);
+  const coming = view.kind === "start" && comingAt(unsent);
   const entry = repos.find((r) => r.path === repo);
   if (!entry) return null;
   // Beside a file opened from a task, what the task changed stays at hand.
@@ -81,7 +84,11 @@ export function ContextPane({ repo, task }: { repo: string; task?: string }) {
       )}
       <section className="tv-files tv-tree">
         <h3>Docs and files</h3>
-        <RepoContents repo={entry} checkouts={view.kind !== "review" && !side} />
+        {coming ? (
+          <p className="tv-quiet">Those of {coming.split("/").pop()} show here once it is in CodeNib.</p>
+        ) : (
+          <RepoContents repo={entry} checkouts={view.kind !== "review" && !side} />
+        )}
       </section>
     </aside>
     </>

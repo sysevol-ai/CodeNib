@@ -203,6 +203,7 @@ export function RepoFiles({ repo, trail, onOpenFile }: {
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       ))}
+      {files && !files.length && !strayDocs.length && <li className="tv-quiet">No files yet.</li>}
       {tree ? (
         render(tree, 0)
       ) : (
