@@ -93,6 +93,9 @@ class BaseCodeChunker(ABC):
         try:
             self.tree_sitter_language = self._get_tree_sitter_language(language)
             self.parser = self._create_parser(self.tree_sitter_language)
+            # A parser refuses a second text while it is at one, and the app's
+            # service reads several files at a time.
+            self._parsing = threading.Lock()
             logger.info(
                 "Successfully loaded %s language parser from tree-sitter-language-pack",
                 language,
@@ -193,7 +196,8 @@ class BaseCodeChunker(ABC):
 
         # Parse the code
         code_bytes = code_content.encode("utf-8")
-        tree = self.parser.parse(code_bytes)
+        with self._parsing:
+            tree = self.parser.parse(code_bytes)
         root_node = tree.root_node
 
         use_skeleton = self.skeleton_mode if skeleton_mode is None else skeleton_mode
