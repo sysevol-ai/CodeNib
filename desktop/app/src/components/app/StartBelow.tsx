@@ -27,7 +27,8 @@ export function StartBelow({ repo }: { repo: string }) {
   const threads = useMemo(() => (notes ? recentThreads(notes).filter((t) => t.need === "needs" || t.need === "failed") : []), [notes]);
   const { told } = useDataPaths(repo);
   const kernels = told?.kernels ?? [];
-  if (!threads.length && !kernels.length) return null;
+  const latest = told?.pipelines?.[0] ?? told?.pairs?.[0];
+  if (!threads.length && !kernels.length && !latest) return null;
   return (
     <div className="start-tasks late-in">
       {threads.length > 0 && (
@@ -45,6 +46,15 @@ export function StartBelow({ repo }: { repo: string }) {
             ))}
           </ul>
           {threads.length > FEW && <p className="start-more">and {threads.length - FEW} more in the sidebar</p>}
+        </section>
+      )}
+      {latest && (
+        <section aria-label="Kernel ADE">
+          <h2>Kernel ADE</h2>
+          <button type="button" className="start-row" onClick={() => go({ kind: "datapath", repo })}>
+            <span className="start-row-title">{"program" in latest ? "Persistent megakernel" : latest.candidate.file} · {latest.chip}</span>
+            <span className="start-row-end">{"program" in latest ? latest.trials.length + " sizes" : latest.kernels.length + " entries · " + latest.verdict}</span>
+          </button>
         </section>
       )}
       {kernels.length > 0 && (

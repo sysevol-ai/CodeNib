@@ -186,6 +186,8 @@ export function sweepAgainst(sweep: Sweep): string {
 }
 
 export interface DataPaths {
+  pipelines?: import("./pipeline").Pipeline[];
+  pairs?: import("./kernelPair").Pair[];
   folder: string;
   schema: string;
   kernels: Kernel[];

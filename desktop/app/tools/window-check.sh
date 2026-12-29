@@ -1133,6 +1133,7 @@ REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"port
 # and starts a thread from what was measured.
 KERNELS="$WORK/blur"
 cp -R "$APP_DIR/../examples/blur" "$KERNELS"
+cp -R "$APP_DIR/../../test/web/fixtures/datapath" "$KERNELS/measurements"
 git_ -C "$KERNELS" init -q -b main
 git_ -C "$KERNELS" add .
 git_ -C "$KERNELS" commit -qm init
@@ -1195,7 +1196,7 @@ print(json.dumps([
      "expect": "/On NVIDIA H100, blur 3x3 is held up at L2: it is 88%/.test(document.querySelector('.start textarea').value)"
                " && /\"from\": \"baseline\"/.test(document.querySelector('.start textarea').value)"},
     # A project with nothing measured says what the screen is for.
-    # Over sizes: the two sweeps measured on a Mac, drawn with what they show.
+    # Over sizes: synthetic sweeps for the Mac reader.
     # The version that reads each texel once is no faster, and is said so.
     {"name": "18d1-sweep", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".sw-line", "timeout": 20000, "settle": 400},
     {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
@@ -1218,5 +1219,32 @@ print(json.dumps([
 PY
 KERNEL_REPOS="[{\"path\":\"$KERNELS\",\"name\":\"blur\",\"remote\":\"example/blur\",\"port\":$KERNELS_API,\"session\":\"$KERNELS_KEY\"}]"
 (cd "$APP_DIR" && STEPS="$(cat "$WORK/kernel-steps.json")" \
+  node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
+# Replay the checked-in H100 evidence through the same reader, without
+# installing CUDA or running any project kernels in the window check.
+cp "$APP_DIR/../examples/transpose/measurements/"h100-*.json "$KERNELS/measurements/"
+cp "$APP_DIR/../examples/transpose/kernels/"*.cu "$KERNELS/kernels/"
+cp -R "$APP_DIR/../examples/transpose/pipeline" "$KERNELS/"
+python3 - "$KERNELS" > "$WORK/cuda-steps.json" <<'PY'
+import json, sys
+repo = sys.argv[1]
+print(json.dumps([
+    {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".mk-plot",
+     "expect":"document.querySelector('.mk-readings').textContent.includes('1.11×') && document.querySelector('.mk-readings').textContent.includes('0.83×')"},
+    {"name": "18f1a-earlier", "click": ".mk-history button >> nth=1",
+     "expect":"document.querySelector('.mk-readings').textContent.includes('1.38×') && document.querySelector('.mk-readings').textContent.includes('0.83×')"},
+    {"name": "18f2-capped", "click": ".mk-title button >> nth=2", "expect":"document.querySelector('.mk-title h3').textContent.includes('Capped grid')"},
+    {"name": "18g-regression", "click": ".ka-tabs >> text=Kernel pairs", "wait": ".ka-matrix-row", "timeout": 20000,
+     "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
+    {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",
+     "expect": "document.querySelector('.ka-history strong').textContent === 'gain' && document.querySelector('.ka-metrics strong').textContent === '2.96×' && document.querySelector('.ka-link').textContent.includes('padded.cu:8')"},
+    {"name":"18i-workload", "click": ".ka-system summary", "wait": ".ka-system input"},
+    {"name":"18j-budget", "run": "document.querySelectorAll('.ka-system input')[2].select()", "type":"100", "settle":200,
+     "expect":"document.querySelector('.ka-system summary').textContent.includes('133 → 111 µs')"},
+    {"name":"18k-draft", "click":".ka-history .dp-ask", "wait":".start textarea",
+     "expect":"document.querySelector('.start textarea').value.includes('100 µs of fixed work') && document.querySelector('.start textarea').value.includes('transpose_scaled')"},
+]))
+PY
+(cd "$APP_DIR" && STEPS="$(cat "$WORK/cuda-steps.json")" \
   node tools/check.mjs "$OUT" "$KERNEL_REPOS" "http://127.0.0.1:$PORT") || exit 1
 FINISHED=yes

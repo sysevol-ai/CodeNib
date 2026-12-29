@@ -1,3 +1,4 @@
+import { CudaWorkspace } from "./CudaWorkspace";
 import { SweepView } from "./SweepView";
 import { ArrowRight, CornerDownRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -357,10 +358,13 @@ export function useDataPaths(repo: string, again = 0): { told: DataPaths | null;
   const [told, setTold] = useState<DataPaths | null>(null);
   const [error, setError] = useState("");
   const was = useRef("");
+  const request = useRef(0);
   const reload = useCallback(() => {
     if (!base) return;
+    const order = ++request.current;
     call<DataPaths>(repo, "GET", base)
       .then((got) => {
+        if (order !== request.current) return;
         // The same answer draws nothing again.
         const now = JSON.stringify(got);
         if (now !== was.current) {
@@ -413,45 +417,32 @@ export function DataPathView({ repo }: { repo: string }) {
     </ul>
   );
 
+  const pairs = told.pairs ?? [];
+  const pipelines = told.pipelines ?? [];
+  const hasCuda = pairs.length || pipelines.length;
+  const lab = <CudaWorkspace repo={repo} pairs={pairs} pipelines={pipelines} reload={reload}
+    add={hasCuda ? <Add repo={repo} onAdded={reload}>Import</Add> : null} />;
   const sweeps = told.sweeps?.length ? <SweepView repo={repo} sweeps={told.sweeps} onRan={reload} /> : null;
-  if ((!kernel || !chip || !version || !part) && sweeps)
-    return (
-      <div className="dp">
-        <header className="dp-head">
-          <div>
-            <h1>Data path</h1>
-          </div>
-          <Add repo={repo} onAdded={reload}>
-            Add a measurement
-          </Add>
-        </header>
-        {problems}
-        {sweeps}
-      </div>
-    );
   if (!kernel || !chip || !version || !part)
     return (
-      <div className="dp dp-none">
-        <h1>Data path</h1>
-        <p>
-          The path the data takes through a chip while a kernel runs, how full each part of it was, and the lines of code that load the fullest part. Each version you
-          measure stands beside the one it came from.
-        </p>
-        <p className="dp-quiet">
-          Nothing is measured here yet. A measurement is a JSON file in <span className="mono">{told.folder}/</span> of this project that says{" "}
-          <span className="mono">"schema": "{told.schema}"</span>, written from what your profiler reports: one version of one kernel on one chip.
-        </p>
-        <Add repo={repo} onAdded={reload}>
-          Add a measurement
-        </Add>
-        <SweepView repo={repo} sweeps={[]} onRan={reload} />
+      <div className="dp">
+        {lab}
+        {!hasCuda && <header className="dp-head">
+          <div>
+            <h1>Data path</h1>
+            {!sweeps && <p>Run a sweep or import a measurement to compare kernels on this project.</p>}
+          </div>
+          <Add repo={repo} onAdded={reload}>Add a measurement</Add>
+        </header>}
         {problems}
+        {sweeps ?? (!hasCuda && <SweepView repo={repo} sweeps={[]} onRan={reload} />)}
       </div>
     );
 
   const count = kernel.chips.reduce((n, c) => n + c.versions.length, 0);
   return (
     <div className="dp">
+      {lab}
       <header className="dp-head">
         <div>
           <h1>{kernel.name}</h1>

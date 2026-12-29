@@ -1,18 +1,14 @@
-# Blur: an example for the Data path screen
+# Blur source for the Data path screen
 
-A 3x3 blur, for an Apple GPU (`kernels/blur.metal`) and for an
-NVIDIA GPU (`kernels/blur.cu`), with measurements of both in `measurements/`.
+This folder contains the Metal kernels and a CUDA source example.
+On a Mac, run the Metal size sweep from this directory.
 
-Two kinds of file are in `measurements/`:
+```bash
+python -m codenib.lens.sweep kernels/blur.metal --name baseline
+python -m codenib.lens.sweep kernels/blur-one-read.metal --name "one read" --from baseline
+```
 
-- **The two sweeps were measured**, on an Apple M6 on 2026-12-29, with
-  **Sweep a kernel**: `blur.metal`, and `blur-one-read.metal`, which reads each
-  texel once instead of twice. They take the same time at every size.
-- **The path measurements are examples written by hand.** Nobody ran the
-  kernels on an M3 Max or an H100. They show the file format and what the
-  screen does with it, and say nothing about either chip. They tell of a gain
-  from reading once that the measured sweeps do not show.
-
-Open this folder as a project in CodeNib, then choose **Data path** from the
-command palette (⌘K). The format is described in
-[the app's README](../../README.md#data-path).
+The original Mac measurement files are unavailable in this checkout.
+For a project with captured GPU runs, open the [H100 example](../transpose).
+The blur CUDA signature uses float4 pixels and is outside the float
+matrix pair runner's contract.

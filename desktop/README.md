@@ -363,11 +363,31 @@ seen.
 
 ## Data path
 
-For a kernel, the speed is set by one part of the chip: the memory it reads
-from, a cache, the registers, or the arithmetic itself. The Data path screen
-shows which part that was each time the kernel was measured, and the lines of
-code that load it. Open it with ⌘K, **Data path**; a project that has
-measurements also lists where each chip is held up on its first page.
+Open **Kernel ADE · Data path** with ⌘K to compare changes against
+GPU measurements. The [H100 example](examples/transpose) includes
+recorded data you can explore without a GPU.
+
+### Megakernel and CUDA pairs
+
+**Megakernel** times the same four operations under four schedules.
+Choose a baseline and move across the matrix sizes to see when a single
+cooperative launch helps. Eager and CUDA Graph results share the same
+1× line. The schedule shows launch boundaries, while a separate Nsight
+Compute pass shows traffic and active warps at the largest size.
+
+**Kernel pairs** links an edited function to compiled CUDA entries, checks
+outputs, and compares time, effective bandwidth and cost per element.
+Each row compares an edit with its own baseline. Choose a cell and
+adjust call counts in **Serial workload estimate** to explore a possible
+workload. **Draft next iteration** prepares a thread with the selected
+measurements, source digests and checks.
+
+For the GPU setup, supported input shapes, comparison rule and commands,
+see [Measure a change](examples/transpose#measure-a-change). GPU execution
+from the window is opt-in for one trusted project. Saved reports also
+open on machines without the CUDA tools.
+
+### Imported paths
 
 - **One path for each chip.** The parts stand in the order the data passes
   them, each with how full it was. The fullest is marked *Tightest*.
@@ -381,7 +401,7 @@ measurements also lists where each chip is held up on its first page.
 - **From a part to a thread.** *Start a thread* writes what was measured into a
   new thread for you to finish and send.
 
-CodeNib does not measure. It reads what you or your tools wrote: JSON files in
+The path reader accepts JSON files in
 the project's `measurements/` folder, tracked with the code so that an agent's
 change can bring its own. **Add a measurement** copies a file there. One file
 holds one measurement, or several under `"measurements"`:
@@ -416,8 +436,7 @@ holds one measurement, or several under `"measurements"`:
 
 Only files that name the schema are read, so other JSON in the folder is left
 alone; one that names it and cannot be read is listed with the reason.
-[`examples/blur`](examples/blur) is a small project to try the screen on. Its
-path measurements are written by hand; its sweeps were measured.
+[`examples/blur`](examples/blur) contains the Metal source for trying a sweep.
 
 ### Over sizes
 
@@ -438,11 +457,6 @@ Under the curve the screen says what the times show:
   does.
 - **Whether a version is faster than the one it came from**, below and past the
   step. A difference smaller than the runs of one size lie apart is called none.
-
-The example shows why this is worth measuring. `blur.metal` reads every texel
-twice, and reading it once looks like a sure gain. On the Mac it was measured
-on, the two versions take the same time at every size: the compiler had
-already removed the second read.
 
 Every size is timed over as many pixels (a small picture is run many times in
 one go), from the GPU's own clock, best of seven runs after two to warm up.
