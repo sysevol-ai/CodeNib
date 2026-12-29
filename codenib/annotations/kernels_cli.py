@@ -105,7 +105,7 @@ def told(found: Mapping[str, Any]) -> str:
         return (
             "No kernel runs this code."
             if found["whole"]
-            else "Found no kernel that runs this code, but did not get to the end."
+            else "Found no kernel that runs this code, but could not follow every use of it."
         )
     subject = edited[0] if len(edited) == 1 else _count(len(edited), "function")
     runs = "runs" if len(edited) == 1 else "run"
@@ -129,7 +129,7 @@ def told(found: Mapping[str, Any]) -> str:
             way = [*kernel["by"], kernel["uses"]]
             lines.append(f"    calls {' > '.join(way)}")
     if not found["whole"]:
-        lines += ["", "There may be more: the search stopped at a limit."]
+        lines += ["", "There may be more: not every use of it could be followed."]
     return "\n".join(lines)
 
 

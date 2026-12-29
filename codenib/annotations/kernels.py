@@ -18,6 +18,7 @@ are found by name.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
@@ -25,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple
 
-from .crew_plan import Uses, _is_code
+from .crew_plan import Uses
 from .reach import MAX_CHANGED, changed_lines
 
 #: Files a GPU compiler is given, each a build of the kernels it reaches.
@@ -36,6 +37,7 @@ SOURCES = (
     *(".cuh", ".h", ".hh", ".hpp", ".hxx"),
     *(".c", ".cc", ".cpp", ".cxx"),
 )
+_ONLY = ("--", *(f"*{end}" for end in SOURCES))
 #: Functions followed for one change, and lines read for one round of them.
 MAX_FOLLOWED = 400
 MAX_LINES = 20_000
@@ -51,6 +53,11 @@ MAX_HOMES = 4
 _KERNEL = r"(?:__global__|\bkernel\b(?=[^;{}()]*\bvoid\b)|\[\[\s*kernel\b)"
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)\(([^)]*)\)((?:.*\\\n)*.*)", re.M)
 _DEFINES = re.compile(r"[ \t]*#[ \t]*define\b")
+_BLOCK = re.compile(r'/\*.*?(?:\*/|\Z)|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.S)
+_REMARK = re.compile(r'("(?:\\.|[^"\\])*")|//.*|/\*.*?(?:\*/|$)')
+_CLASS = re.compile(
+    r"^[ \t]*(?:template\s*<[^;{}]*>\s*)?(?:struct|class)\s+(\w+)[^;{}()]*\{", re.M
+)
 _INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', re.M)
 #: Metal makes a kernel of a template and names it, outside any function:
 #: ``template [[host_name("sum_4")]] kernel sum_t sum<4>;``
@@ -71,6 +78,21 @@ class _File:
     macros: List[Function] = field(default_factory=list)
     #: Read when first asked for: finding them takes the grammar.
     functions: Optional[List[Function]] = None
+    _remarks: Optional[Set[int]] = None
+
+    def in_remark(self, line: int) -> bool:
+        """Whether a line starts inside a ``/* ... */``."""
+
+        if self._remarks is None:
+            self._remarks = set()
+            line_of, at = 1, 0
+            for match in _BLOCK.finditer(self.text) if "/*" in self.text else ():
+                if match.group(0).startswith("/*"):
+                    line_of += self.text.count("\n", at, match.start())
+                    at = match.start()
+                    more = match.group(0).count("\n")
+                    self._remarks.update(range(line_of + 1, line_of + 1 + more))
+        return line in self._remarks
 
 
 class _Source:
@@ -116,23 +138,58 @@ class _Source:
                 errors="replace",
                 timeout=20,
                 stdin=subprocess.DEVNULL,
+                # Names are plain ASCII, and git searches bytes much faster.
+                env={**os.environ, "LC_ALL": "C"},
             )
         except (OSError, subprocess.TimeoutExpired):
             self.whole = False
             return ""
         return done.stdout
 
-    def lines_with(self, *names: str) -> List[Tuple[str, int, str]]:
-        """Each line that holds one of these words: ``(path, line, text)``."""
+    def lines_with(
+        self, *names: str, anywhere: bool = False
+    ) -> List[Tuple[str, int, str]]:
+        """Each line of the sources, or of any file, that holds one of these
+        words: ``(path, line, text)``."""
 
-        words = [part for name in names for part in ("-e", name)]
+        return self._grep(names, "([^[:alnum:]_]|$)", anywhere)
+
+    def calls_of(self, *names: str) -> List[Tuple[str, int, str]]:
+        """Each line that calls one of these, which a word alone does not say
+        of a name as short as ``op``."""
+
+        return self._grep(names, "[[:space:]]*[(<]", False)
+
+    def _grep(
+        self, names: Iterable[str], after: str, anywhere: bool
+    ) -> List[Tuple[str, int, str]]:
+        # One expression for all of them: git looks for each ``-e`` in turn,
+        # which takes ten times as long for a few dozen names.
+        words = "|".join(name for name in names if re.fullmatch(r"\w+", name))
+        if not words:
+            return []
+        said = f"(^|[^[:alnum:]_])({words}){after}"
+        only = () if anywhere else _ONLY
         found = []
-        for hit in self.git("grep", "--untracked", "-nwzIF", *words).splitlines():
+        for hit in self.git(
+            "grep", "--untracked", "-nzIE", "-e", said, *only
+        ).splitlines():
             path, _, rest = hit.partition("\0")
             number, _, text = rest.partition("\0")
             if number.isdigit():
                 found.append((path, int(number), text))
         return found
+
+    def code(self, path: str, line: int, text: str) -> str:
+        """What a line says to the compiler: not its comments, nor a
+        directive other than a macro. ``*out = f(x);`` is code, and the same
+        star in front of a comment's words is not."""
+
+        if path not in self.tracked or self.file(path).in_remark(line):
+            return ""
+        said = _REMARK.sub(lambda match: match.group(1) or " ", text)
+        directive = said.lstrip().startswith("#") and not _DEFINES.match(said)
+        return "" if directive else said
 
     def has_kernels(self) -> bool:
         return any(path.endswith(UNITS) for path in self.tracked)
@@ -179,6 +236,8 @@ class _Source:
                 head = " ".join(self._files[path].lines[start - 1 : start + 4])
                 said = re.search(r"\bvoid\s+(\w+)\s*\(", head)
                 name = said.group(1) if said else name
+            if name.startswith("operator") and not owner:
+                owner = self._class_around(path, start)
             found.append((path, start, end, name, owner.rpartition(".")[2]))
         text = self._files[path].text
         for match in _NAMED.finditer(text) if "host_name" in text else ():
@@ -188,6 +247,19 @@ class _Source:
             self.template[named] = match.group(2)
             found.append(named)
         return found
+
+    def _class_around(self, path: str, line: int) -> str:
+        """The class an operator is written inside, which the grammar's name
+        of it leaves out."""
+
+        lines = self._files[path].lines
+        head = "\n".join(lines[line - 1 : line + 3]).partition("operator")[0]
+        before = "\n".join([*lines[: line - 1], head])
+        for match in reversed(list(_CLASS.finditer(before))):
+            inside = before[match.start() :]
+            if inside.count("{") > inside.count("}"):
+                return match.group(1)
+        return ""
 
     def makers(self) -> Dict[str, int]:
         """Macros that write a kernel's head, and which of their arguments
@@ -209,6 +281,18 @@ class _Source:
                     if head and head.group(1) in names:
                         self._makers[name] = names.index(head.group(1))
         return self._makers
+
+    def origin(self, named: Function) -> Tuple[str, str]:
+        """The template one of Metal's named kernels is made of, as ``(file,
+        name)``: two files may each have their own of one name."""
+
+        name = self.template[named]
+        for path in sorted(self.reads(named[0]), key=lambda f: (f != named[0], f)):
+            if name in self.file(path).text and any(
+                f[3] == name and f not in self.template for f in self.functions(path)
+            ):
+                return path, name
+        return named[0], name
 
     def _argument(self, path: str, line: int, index: int) -> str:
         head = " ".join(self._files[path].lines[line - 1 : line + 3])
@@ -280,25 +364,36 @@ class _Source:
         for function in functions:
             if function in self.template:
                 continue  # the host asks for it by name: nothing calls it
-            if len(function[3]) > 2 and not function[3].startswith("operator"):
-                wanted.setdefault(function[3], []).append(function)
+            word = _word(function)
+            if word != function[3] or len(word) < 3:
+                # A functor is followed by its class, and a name as short as
+                # ``op`` only where it is called: either can miss a use.
+                self.whole = False
+            if word:
+                wanted.setdefault(word, []).append(function)
         found: Dict[Function, List[Tuple[str, int, Optional[Function]]]] = {}
         if not wanted:
             return found
-        hits = self.lines_with(*sorted(wanted))
+        long = sorted(word for word in wanted if len(word) > 2)
+        short = sorted(wanted.keys() - set(long))
+        hits = self.lines_with(*long) if long else []
+        hits += self.calls_of(*short) if short else []
         self.whole = self.whole and len(hits) <= MAX_LINES
         for path, line, text in hits[:MAX_LINES]:
             if time.monotonic() > self.until:
                 self.whole = False
                 break
-            if path not in self.tracked:
-                continue
-            if not _is_code(text) and not _DEFINES.match(text):
+            code = self.code(path, line, text)
+            if not code:
                 continue
             macro = next(
                 (m for m in self.file(path).macros if m[1] <= line <= m[2]), None
             )
-            for name in set(re.findall(r"\w+", text)) & wanted.keys():
+            for name in set(re.findall(r"\w+", code)) & wanted.keys():
+                if re.search(rf"<[^;(]*\b{name}\b[^;]*<<<", code):
+                    # ``run<Twice><<<1, 1>>>()`` builds it into the kernel it
+                    # starts, which this does not follow.
+                    self.whole = False
                 for function in wanted[name]:
                     if macro is None and function[0] not in self.reads(path):
                         continue
@@ -324,7 +419,8 @@ class _Source:
     ) -> bool:
         """Whether a name on a line is this function and is used there."""
 
-        home, start, _, name, owner = function
+        home, _, _, _, owner = function
+        name = _word(function)
         if user is not None:
             if user == function:
                 return False  # it calls itself, or this is its own head
@@ -346,7 +442,7 @@ class _Source:
             f
             for f in self.reads(path)
             if name in self.file(f).text
-            and any(other[3] == name for other in self.functions(f))
+            and any(name in (other[3], _word(other)) for other in self.functions(f))
         }
         if path in homes and path != home:
             return False
@@ -362,6 +458,14 @@ class _Source:
             self.whole = False
             return False
         return True
+
+
+def _word(function: Function) -> str:
+    """What the code says where it uses a function. An ``operator()`` is used
+    by the name of its class, and another operator by no name at all."""
+
+    name, owner = function[3], function[4]
+    return owner if name.startswith("operator") else name
 
 
 def has_kernels(root: Path) -> bool:
@@ -395,9 +499,9 @@ def kernels(
 ) -> Dict[str, Any]:
     """The kernels the functions a change edited are compiled into.
 
-    ``{"kernels", "whole"}``; ``whole`` is false when a limit was met and there
-    may be more. ``graph`` loads who uses a symbol, when a name needs it. Of
-    each kernel:
+    ``{"kernels", "whole"}``; ``whole`` is false when a limit was met or a use
+    could not be followed, so there may be more. ``graph`` loads who uses a
+    symbol, when a name needs it. Of each kernel:
 
     - ``name``, ``path``, ``line``;
     - ``unused``: nothing starts it;
@@ -456,16 +560,19 @@ def kernels(
     source.whole = source.whole and not level
 
     # Metal's named kernels are listed as the template they are made of.
-    named: Dict[str, List[Function]] = {}
+    named: Dict[Tuple[str, str], List[Function]] = {}
     for function in sorted(seen & source.template.keys()):
-        named.setdefault(source.template[function], []).append(function)
+        named.setdefault(source.origin(function), []).append(function)
+    plain = {(f[0], f[3]) for f in seen - source.template.keys()}
 
+    ends = [function for function in seen if source.is_kernel(function)]
+    idle = _unused(source, ends)
     listed = []
-    for kernel in seen:
-        made = named.get(source.template.get(kernel, kernel[3]), [])
-        if not source.is_kernel(kernel) or (kernel in made and kernel != made[0]):
-            continue
-        if kernel in made and any(f[3] == source.template[kernel] for f in seen):
+    for kernel in ends:
+        ours = kernel in source.template
+        origin = source.origin(kernel) if ours else (kernel[0], kernel[3])
+        made = named.get(origin, [])
+        if ours and (kernel != made[0] or origin in plain):
             continue
         files: Set[str] = set()
         above, queue = {kernel}, [kernel]
@@ -483,7 +590,7 @@ def kernels(
             step, path, line = down[step]
             at = {"path": path, "line": line}
             way.append(step[3])
-        unused = _is_unused(source, kernel)
+        unused = kernel in idle
         listed.append(
             {
                 "name": source.template.get(kernel, kernel[3]),
@@ -503,15 +610,25 @@ def kernels(
     }
 
 
-def _is_unused(source: _Source, kernel: Function) -> bool:
-    """Whether nothing but its own head names a CUDA kernel. The host asks for
-    a Metal one by a string, often put together as it runs, so of those this
-    says nothing."""
+def _unused(source: _Source, kernels: Iterable[Function]) -> Set[Function]:
+    """The CUDA kernels that nothing but their own head names, in a file of
+    any kind: a script may start one by its name. The host asks for a Metal one
+    by a string, often put together as it runs, so of those this says nothing.
+    """
 
-    if "__global__" not in source.file(kernel[0]).text:
-        return False
-    return not any(
-        _is_code(text)
-        for path, line, text in source.lines_with(kernel[3])
-        if path != kernel[0] or not kernel[1] - 1 <= line <= kernel[2]
-    )
+    cuda = [k for k in kernels if "__global__" in source.file(k[0]).text]
+    named: Dict[str, List[Tuple[str, int]]] = {kernel[3]: [] for kernel in cuda}
+    lines = source.lines_with(*sorted(named), anywhere=True) if named else []
+    for path, line, text in lines:
+        said = source.code(path, line, text) if path in source.tracked else text
+        for name in set(re.findall(r"\w+", said)):
+            if name in named:
+                named[name].append((path, line))
+    return {
+        kernel
+        for kernel in cuda
+        if not any(
+            path != kernel[0] or not kernel[1] - 1 <= line <= kernel[2]
+            for path, line in named[kernel[3]]
+        )
+    }
