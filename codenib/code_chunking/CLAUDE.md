@@ -15,6 +15,10 @@ changing a chunker. This file is the short list of rules that bite.
 - **`.c` files use the `cpp` chunker.** There is no separate C chunker; the
   language→chunker map sends `.c` to `cpp`. Forgetting this produces empty
   `code_blocks` (the bug that silently broke redis/jqlang instances).
+- **CUDA and Metal use the `cpp` chunker too** (`.cu`, `.cuh`, `.metal`). The
+  grammar does not know their qualifiers, so a name may come out wrong: the
+  name after `__launch_bounds__(...)`, or a type left before the name.
+  `annotations/kernels.py` puts these right for its own use.
 - **Graph backends are per-language — check `codenib/languages.py`, don't
   assume.** C#, Java, Ruby, PHP, Kotlin, and Scala have *active* SCIP cold-start
   routes in the language registry (`scip-dotnet` / `scip-java` / `scip-ruby` /
