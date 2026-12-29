@@ -134,6 +134,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 - A change to GPU code in the Mac app says which kernels it is built into, how
   many builds each has, and which CUDA kernel nothing starts. It reads CUDA and
   Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
+- `codenib kernels` prints the same list in a terminal, for the edits not yet
+  committed, a branch, a function or a line.
 - CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed

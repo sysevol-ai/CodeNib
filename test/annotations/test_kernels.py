@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -288,3 +290,91 @@ def test_the_index_and_the_threads_read_kernel_files():
     for name in ("a.cu", "a.cuh", "a.metal"):
         assert language_for_path(name) == "cpp"
         assert known[Path(name).suffix] == "cpp"
+
+
+def _told(capsys, *args):
+    from codenib.cli import run
+
+    assert run(["kernels", *args]) == 0
+    return capsys.readouterr().out
+
+
+def test_the_command_lists_the_kernels_of_a_function(cuda, capsys):
+    out = _told(capsys, "scale", "--repo", str(cuda / "src"))
+
+    assert out.startswith("scale runs in 3 kernels, 4 builds\n")
+    assert "  forward_kernel  (2 builds)\n    src/forward.h:" in out
+    assert "    calls rescale > scale\n" in out
+    assert "  old_backward_kernel  (not started)\n" in out
+
+
+def test_the_command_reads_a_line_from_where_one_stands(cuda, capsys):
+    out = _told(capsys, "softmax.h:8", "--repo", str(cuda / "src"))
+
+    assert out.startswith("rescale runs in 1 kernel, 2 builds\n")
+
+
+def test_the_command_reads_what_changed(cuda, capsys):
+    def git(*args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        command = ["git", "-C", str(cuda), *who, *args]
+        subprocess.run(command, check=True, capture_output=True)
+
+    git("add", "-A")
+    git("commit", "-qm", "one")
+    git("branch", "before")
+    assert _told(capsys, "--repo", str(cuda)).startswith("Nothing has changed.")
+
+    softmax = cuda / "src/softmax.h"
+    softmax.write_text(softmax.read_text().replace("i < n; i++", "i < n; ++i"))
+    out = _told(capsys, "--repo", str(cuda))
+    assert out.startswith("rescale runs in 1 kernel, 2 builds\n")
+
+    git("commit", "-qam", "two")
+    assert _told(capsys, "--repo", str(cuda)).startswith("Nothing has changed.")
+    found = json.loads(
+        _told(capsys, "--repo", str(cuda), "--since", "before", "--json")
+    )
+    assert [k["name"] for k in found["kernels"]] == ["forward_kernel"]
+    assert found["whole"]
+
+
+@pytest.mark.parametrize(
+    "args, reason",
+    [
+        (["nosuch"], "no function named nosuch"),
+        (["src/none.h:3"], "no file src/none.h"),
+        (["README.md:1"], "README.md is not a C++ or kernel file"),
+        (["--since", "nosuch"], "no commit nosuch"),
+        (["scale", "--since", "HEAD"], "not both"),
+    ],
+)
+def test_the_command_says_what_is_wrong(cuda, args, reason):
+    from codenib.cli import run
+
+    (cuda / "README.md").write_text("x\n")
+    with pytest.raises(SystemExit, match=re.escape(reason)):
+        run(["kernels", *args, "--repo", str(cuda)])
+
+
+def test_the_command_does_not_call_a_missing_grammar_an_answer(
+    cuda, capsys, monkeypatch
+):
+    from codenib.cli import run
+    from codenib.parser_errors import ParserUnavailableError
+
+    def missing(language):
+        raise ParserUnavailableError(f"no {language} grammar")
+
+    monkeypatch.setattr("codenib.memory.symbols._chunker", missing)
+
+    assert run(["kernels", "scale", "--repo", str(cuda)]) != 0
+    assert "no cpp grammar" in capsys.readouterr().err
+
+
+def test_a_project_without_kernels_says_so(tmp_path):
+    from codenib.cli import run
+
+    root = _repo(tmp_path, {"a.h": "int one() { return 1; }\n"})
+    with pytest.raises(SystemExit, match="no .cu or .metal file"):
+        run(["kernels", "one", "--repo", str(root)])

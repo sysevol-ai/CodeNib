@@ -364,6 +364,30 @@ class _Source:
         return True
 
 
+def has_kernels(root: Path) -> bool:
+    """Whether the project has a file a GPU compiler is given."""
+
+    return _Source(Path(root), None, time.monotonic() + MAX_SECONDS).has_kernels()
+
+
+def places_named(root: Path, name: str) -> List[Tuple[str, int]]:
+    """Where the project defines a function, as ``(path, line)``; ``name`` may
+    carry its class, as in ``Softmax::rescale``."""
+
+    source = _Source(Path(root), None, time.monotonic() + MAX_SECONDS)
+    owner, _, bare = name.rpartition("::")
+    if not re.fullmatch(r"\w+", bare):
+        return []
+    owner = owner.rpartition("::")[2]
+    files = {path for path, _, _ in source.lines_with(bare)} & source.tracked
+    return [
+        (path, function[1])
+        for path in sorted(files)
+        for function in source.functions(path)
+        if function[3] == bare and owner in ("", function[4])
+    ]
+
+
 def kernels(
     root: Path,
     hunks: Iterable[Mapping[str, Any]],

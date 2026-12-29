@@ -4924,6 +4924,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_memory_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
 
+    from .annotations.kernels_cli import add_kernels_parser
+
+    add_kernels_parser(subparsers)
+
     from .wiki.doc_cli import add_docs_parser
 
     add_docs_parser(subparsers, argparse.ArgumentDefaultsHelpFormatter)
