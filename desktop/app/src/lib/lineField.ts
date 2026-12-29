@@ -50,6 +50,8 @@ function shapesOf(text: string): Uint16Array {
 /** A long file is told by less than its length, so that short ones are seen. */
 const units = (lines: number) => (lines ? Math.max(3, Math.pow(lines, 0.72)) : 0);
 
+/** So few files are drawn large: see `layout`. */
+export const FEW = 12;
 const GAP = 7;
 const LABEL = 24;
 /** How many steps a line takes to cool. */
@@ -84,6 +86,8 @@ export class LineField {
   private height = 0;
   private dpr = 1;
   private column = 20;
+  /** How much taller than wide a strip is drawn; see `layout`. */
+  private stretch = 1;
   labels: { text: string; x: number; room: number }[] = [];
   /** The field at rest, drawn once for each step. */
   private readonly still = document.createElement("canvas");
@@ -168,13 +172,25 @@ export class LineField {
     const order = this.strips.map((_, i) => i).filter((i) => this.strips[i].most);
     const groups = grouped(order.map((i) => ({ i, path: this.strips[i].path, size: units(this.strips[i].most) })));
     let low = 0.05;
-    let high = 8;
+    // A handful of files may be drawn larger than a whole project's are, so
+    // that a small change, or a young project, is not a mark in a corner.
+    let high = order.length <= FEW ? 24 : 8;
     for (let i = 0; i < 18; i++) {
       const middle = (low + high) / 2;
       if (this.place(groups, middle) <= width) low = middle;
       else high = middle;
     }
+    this.stretch = 1;
     this.place(groups, low);
+    if (order.length > FEW) return;
+    // Few files reach their width long before their height: let them stand
+    // taller, up to most of the room, as long as they still fit side by side.
+    const lowest = Math.max(...order.map((i) => this.strips[i].y + this.strips[i].room));
+    this.stretch = Math.max(1, Math.min(3, (height * 0.8 - LABEL) / Math.max(1, lowest - LABEL)));
+    if (this.place(groups, low) > width) {
+      this.stretch = 1;
+      this.place(groups, low);
+    }
   }
 
   private place(groups: Group[], scale: number): number {
@@ -187,7 +203,7 @@ export class LineField {
       const start = x;
       let y = LABEL;
       for (const { i, size } of group.files) {
-        const room = Math.min(bottom - LABEL, size * scale);
+        const room = Math.min(bottom - LABEL, size * scale * this.stretch);
         if (y > LABEL && y + room > bottom) {
           x += column;
           y = LABEL;
@@ -234,7 +250,8 @@ export class LineField {
     const tall = this.tall(s, lines) * dpr;
     const pitch = Math.max(dpr > 1 ? 2 : 1, tall / lines);
     const count = Math.max(1, Math.min(lines, Math.floor(tall / pitch)));
-    const h = pitch >= 3 ? Math.min(pitch - 1, 3 * dpr) : pitch >= 2 ? pitch - 0.8 : 1;
+    // Rows that stand far apart are drawn heavier, so that they still read as one file.
+    const h = pitch >= 3 ? Math.min(pitch - 1, Math.max(3 * dpr, 0.5 * pitch)) : pitch >= 2 ? pitch - 0.8 : 1;
     const wide = (this.column * dpr) / 88;
     for (let r = 0; r < count; r++) {
       const first = Math.floor((r * lines) / count);

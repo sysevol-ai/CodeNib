@@ -4,11 +4,12 @@ import { someThread, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { NewTaskForm } from "./NewTask";
 import { Opening, Welcome } from "./Screens";
+import { StartBelow } from "./StartBelow";
 import { Toolbar } from "./Toolbar";
 
-/** A repository before anything in it is chosen: an empty page to write the
- *  task on, with where and how it runs in the bar below. Its tasks, docs and
- *  files are in the sidebar; work starts from what should happen. */
+/** A repository before anything in it is chosen: a page to write the task
+ *  on, with where and how it runs in the bar below, and under the box what is
+ *  waiting for the person and where its kernels are held up. */
 export function StartScreen({ repo }: { repo: string }) {
   const { repos, data, open } = useStore();
   const entry = repos.find((r) => r.path === repo);
@@ -44,6 +45,7 @@ export function StartScreen({ repo }: { repo: string }) {
         >
           <h1 className="sr-only">{entry.home ? "Ask CodeNib" : `New thread in ${entry.name}`}</h1>
           {on && <NewTaskForm key={on} repo={repo} thread={on} />}
+          {!opening && !entry.home && <StartBelow repo={repo} />}
           {firstTime && (
             <div className="start-opening late-in" role="status">
               <p>

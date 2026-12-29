@@ -1,5 +1,5 @@
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
-import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -16,7 +16,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { backend, message } from "@/lib/backend";
 import { numbered } from "@/lib/lineComments";
 import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/lib/model";
-import { mergeTarget } from "@/lib/places";
+import { checkoutOf, mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { seekStep } from "@/lib/wrote";
@@ -27,6 +27,9 @@ import { CodeLine } from "./CodeLines";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
+import { Impact } from "./Impact";
+import { useReach, useTaskEvents } from "./TaskPane";
+import { whatFailed } from "@/lib/failed";
 
 export interface Hunk {
   /** As a commit the agent pulled in left it. */
@@ -147,6 +150,10 @@ export function ReviewView({
   // Opening the review makes merging the task's main action.
   useEffect(() => markReviewed(taskId), [taskId]);
   const task = d?.notes?.tasks.find((t) => t.id === taskId);
+  // The agent's own steps say whether its last command failed.
+  const { events } = useTaskEvents(repo, taskId);
+  const failed = useMemo(() => (task ? whatFailed(task, events) : null), [task, events]);
+  const reach = useReach(repo, task?.kind === "change" && task.worktree && task.status === "needs_review" ? repoPath(d, `/tasks/${task.id}`) : null, 0);
   const asked = annotations.find((a) => task?.inputs.includes(a.id));
   const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);
   const base = repoPath(d, `/tasks/${taskId}`);
@@ -385,6 +392,14 @@ export function ReviewView({
             </>
           )}
         </p>
+        {failed && (
+          <p className="review-sub review-failed" role="status">
+            <AlertTriangle aria-hidden="true" />
+            <span>
+              Before you merge: {failed.words}.{failed.detail && <span className="mono"> {failed.detail}</span>}
+            </span>
+          </p>
+        )}
         {designs.length > 0 && (
           <p className="review-sub review-builds">
             Builds what {designs.length === 1 ? "the design" : "the designs"}{" "}
@@ -458,6 +473,8 @@ export function ReviewView({
           </button>
         </p>
       )}
+      {/* Code the change left alone that uses what it edits: read before merging. */}
+      <Impact places={reach} docs={[]} onOpen={(path, line) => go({ kind: "files", repo, page: "", file: path, line, checkout: task?.worktree ? checkoutOf(repo, task.worktree) : undefined })} />
       {!!hunks?.length && (
         <div className="seg rv-by" role="radiogroup" aria-label="Read the change by">
           {(["behaviour", "file"] as const).map((way) => (

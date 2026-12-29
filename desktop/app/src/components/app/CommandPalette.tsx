@@ -1,3 +1,4 @@
+import { setExperiment, useExperiment } from "@/lib/experiments";
 import {
   AlignVerticalJustifyCenter,
   ArrowLeft,
@@ -11,6 +12,7 @@ import {
   History,
   Inbox,
   Keyboard,
+  Cpu,
   ListTree,
   MessageCircleQuestion,
   Maximize,
@@ -100,6 +102,7 @@ interface StepHit {
 }
 
 export function CommandPalette() {
+  const crewOn = useExperiment("crew");
   const {
     palette,
     setPalette,
@@ -284,6 +287,24 @@ export function CommandPalette() {
           },
         ]
       : []),
+    ...(here
+      ? [
+          {
+            id: "datapath",
+            title: "Data path: where a kernel is held up on the chip",
+            words: "gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
+            icon: <Cpu />,
+            run: () => go({ kind: "datapath", repo: here }),
+          },
+        ]
+      : []),
+    {
+      id: "experiment-crew",
+      title: crewOn ? "Experiments: stop offering Crew" : "Experiments: offer Crew (several agents on one goal)",
+      words: "experiment crew team agents parallel swarm multi",
+      icon: <Waypoints />,
+      run: () => setExperiment("crew", !crewOn),
+    },
     ...(here && paths.some(isPython)
       ? [
           {

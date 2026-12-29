@@ -271,6 +271,20 @@ def main() -> int:
     parent = re.search(r"- `(\w+)`: .*you were forked from", prompt)
     prompt = prompt.split("\n\n## Other threads")[0]  # their titles ask it nothing
     schema = argv[argv.index("--json-schema") + 1] if "--json-schema" in argv else ""
+    if schema and list(json.loads(schema).get("properties", {})) == ["title"]:
+        # Asked to name a thread, it has no better name than the first words.
+        done = {"type": "result", "subtype": "success", "result": "", "usage": {}}
+        print(
+            json.dumps(
+                {
+                    **done,
+                    "structured_output": {
+                        "title": os.environ.get("STUB_AGENT_TITLE", "")
+                    },
+                }
+            )
+        )
+        return 0
     if '"behaviours"' in schema:
         # What a change does, as the review shows it: one thing asked for, and
         # one that came along with it.

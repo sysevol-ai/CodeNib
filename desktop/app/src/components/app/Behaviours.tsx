@@ -105,7 +105,15 @@ export function Behaviours({
 
   return (
     <div className="bh">
-      {told && told.field.files.length > 0 && <ChangeField field={told.field} lit={lit} />}
+      {told && told.field.files.length > 0 && (
+        <>
+          <ChangeField field={told.field} lit={lit} />
+          <p className="bh-legend">
+            {told.field.files.length === 1 ? "The changed file" : `The ${told.field.files.length} changed files`}, each line a stroke.{" "}
+            <span className="rp-legend-new">Bright</span> is what this change wrote; point at a behaviour below to see its lines alone.
+          </p>
+        </>
+      )}
       {failed ? (
         <p className="bh-state">
           <span>{failed}</span>
@@ -220,7 +228,7 @@ function ChangeField({ field, lit }: { field: Told["field"]; lit: string[] | nul
   // Asked about again while it is read, the change is the same: drawn once.
   const key = JSON.stringify(field.files.map((f) => [f.path, f.before.length, f.marks]));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const lines = useMemo(() => Object.assign(new LineField(field.files, field.steps), { widest: 110 }), [key]);
+  const lines = useMemo(() => Object.assign(new LineField(field.files, field.steps), { widest: field.files.length <= 3 ? 260 : 110 }), [key]);
   const began = useRef(0);
   // As tall as its longest file needs, two characters a line and one line a row.
   const tall = Math.min(172, 24 + 4 * Math.max(8, ...field.files.map((f) => f.before.length / 2 + f.marks.reduce((n, [a, b]) => n + b - a + 1, 0))));

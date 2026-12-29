@@ -56,6 +56,12 @@ export function newThread(repo: string) {
   put(repo, { list: [blank, ...list.filter((t) => t !== blank)], on: blank.id });
 }
 
+/** A blank thread with words to begin from, for the person to finish and send. */
+export function draftThread(repo: string, text: string) {
+  newThread(repo);
+  writeThread(repo, of(repo).on, text);
+}
+
 /** The start page is shown: it needs a thread to be about. */
 export function someThread(repo: string) {
   const { list, on } = of(repo);

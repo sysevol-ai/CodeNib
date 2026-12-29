@@ -263,6 +263,10 @@ Questions still run read-only in the Wiki source; they need no worktree.
 
 ## Several agents on one goal
 
+This is an experiment, and the app does not offer it until you turn it on: in
+our one test, a crew solved fewer tasks than one agent did (see below). Press
+⌘K and choose **Experiments: offer Crew**; the same entry turns it off again.
+
 For a goal with parts that do not depend on each other, choose **Crew** in the
 new task box. One agent reads the code and proposes the parts; CodeNib checks
 them against the code and shows the order, and nothing starts until you press
@@ -356,6 +360,64 @@ exception: their graph needs a build, which runs in a copy.
 Without the tool a language needs, names are matched in the text, and the app
 says *matched by name*. In Rust, uses written inside a procedural macro are not
 seen.
+
+## Data path
+
+For a kernel, the speed is set by one part of the chip: the memory it reads
+from, a cache, the registers, or the arithmetic itself. The Data path screen
+shows which part that was each time the kernel was measured, and the lines of
+code that load it. Open it with ⌘K, **Data path**; a project that has
+measurements also lists where each chip is held up on its first page.
+
+- **One path for each chip.** The parts stand in the order the data passes
+  them, each with how full it was. The fullest is marked *Tightest*.
+- **Versions beside each other.** Each later version says how much faster it is
+  than the one it came from, whether the tightest part moved, and what became of
+  the part it aimed at. A version measured with another compiler or driver says
+  so, because the two numbers are then not a fair pair.
+- **From a part to its code.** Choose a part to see the lines the measurement
+  names for it, read from the checkout the version was measured in. A version
+  in a task's worktree is listed with its branch, before it is merged.
+- **From a part to a thread.** *Start a thread* writes what was measured into a
+  new thread for you to finish and send.
+
+CodeNib does not measure. It reads what you or your tools wrote: JSON files in
+the project's `measurements/` folder, tracked with the code so that an agent's
+change can bring its own. **Add a measurement** copies a file there. One file
+holds one measurement, or several under `"measurements"`:
+
+```json
+{
+  "schema": "codenib.datapath/1",
+  "kernel": "blur 3x3",
+  "chip": "Apple M3 Max",
+  "version": { "name": "one read", "from": "baseline", "aims": "Unified memory" },
+  "speed": { "value": 5.1, "unit": "ms", "runs": 20 },
+  "error": { "value": 2e-7, "limit": 1e-6 },
+  "environment": { "os": "macOS 15.2", "compiler": "metal 32023.404" },
+  "path": [
+    { "name": "Unified memory", "used": 0.58, "of": "memory bandwidth",
+      "at": ["kernels/blur.metal:14"] },
+    { "name": "L2", "used": 0.81,
+      "at": [{ "file": "kernels/blur.metal", "line": 11, "end": 13,
+               "why": "Three rows of the picture are live at once." }] }
+  ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `kernel`, `chip` | What was measured and on what. Versions are compared within one pair. |
+| `version.name`, `version.from` | This version and the one it is compared with. `aims` names the part it set out to change, `aim` says how. |
+| `speed` | A number and its unit. Lower is better unless `"better": "higher"`. |
+| `path[].used` | How full the part was, from 0 to 1. `of` says of what. |
+| `path[].at` | The lines that load the part: `"file:line"`, `"file:line-end"`, or an object with `why`. |
+| `error`, `environment`, `measured`, `tool`, `version.commit` | Shown as written. |
+
+Only files that name the schema are read, so other JSON in the folder is left
+alone; one that names it and cannot be read is listed with the reason.
+[`examples/blur`](examples/blur) is a small project to try the screen on. Its
+numbers are written by hand.
 
 ## The time machine
 

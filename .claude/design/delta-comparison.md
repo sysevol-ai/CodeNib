@@ -535,3 +535,47 @@ Prompted by a person who saw "Connection lost" many times on a Mac.
 - **On another machine**, the app asks the host for an answer right after a
   wake and opens a dead connection again, instead of waiting for SSH to notice.
 - Not yet seen on a Mac: a night with the new version.
+
+### A view of our own: the data path (2026-12-29)
+
+Prompted by a look at t3code 0.1.18 beside CodeNib, and by the choice to build a
+research prototype around one claim: for kernel work, the window should show
+where the chip holds the kernel up, at which lines, version beside version.
+
+- **Delta has nothing here, and neither has t3code.** Both manage agents for
+  any software. Neither knows what a kernel, a chip or a measurement is.
+- **Now.** A Data path screen reads measurements kept with the code
+  (`measurements/*.json`): each chip's path with how full each part was, the
+  fullest marked, the lines that load it, and each version against the one it
+  came from. A version in a task's worktree stands beside the others before it
+  is merged. A thread can be started from a part. The first page of a project
+  lists where each chip is held up. CodeNib does not measure; it reads.
+- **A number for the claim.** `codenib/eval/benchmarks/data_path` starts a
+  thread through the service's own routes, with and without what the screen
+  would write into it, and measures the kernel again in the agent's worktree.
+  Three small cases so far. Checked with a stand-in agent only: no model has
+  run it, so there is no result yet.
+- **Not built.** Reading a profiler's own output (Instruments, Nsight,
+  `perf`); a diagram of a real chip instead of a row of parts; anything on a
+  GPU server over SSH.
+
+Along with it, from the same look:
+
+- A failed command or failed tests are said in the thread's state line and at
+  the head of the review, in red, until a later command passes.
+- What uses the changed code is listed once in a thread, and on the review.
+- The line field is drawn larger when there are few files and says what its
+  strokes are.
+- A thread's title bar has Review, Merge and one *More* menu with words, in
+  place of five icons.
+- The first page lists the threads that wait for the person.
+- The bar under the box reads "Default model · Default effort".
+- A thread whose first line is long, or the same as another's, is named by the
+  agent in a few words (its smallest model; `CODENIB_THREAD_TITLES=0` to stop).
+- Crew is an experiment, off until turned on from the palette: in the one test
+  it solved fewer tasks than a single agent.
+
+**Decided for the prototype (2026-12-29):** no further work on signing,
+updates, SSH hosts, accounts, more kinds of agent, or matching t3code's
+breadth (phone, other code hosts, terminal) until the data path claim has a
+number. What exists stays as it is.

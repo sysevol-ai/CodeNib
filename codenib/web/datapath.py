@@ -1,0 +1,465 @@
+# SPDX-FileCopyrightText: 2026 CodeNib Contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""How data moves through a chip while a kernel runs, and where it is held up.
+
+A systems engineer does not start from the code. They start from the path the
+data takes: out of device memory, through the caches, into the registers and
+at last to the units that compute. Each part of that path has a capacity, and
+the fullest part sets the speed.
+
+A *measurement* is one version of one kernel on one chip: how full each part
+of the path was, how fast the kernel ran, and the lines of code that load each
+part. Measurements are files the person (or an agent) keeps in the
+project's ``measurements/`` folder, beside the code they measured, so that a
+branch carries its own and a change shows them. This module only reads them,
+from the checkout and from every worktree of it, says which part is the
+tightest, and lays the versions of a kernel on a chip beside each other: how
+much faster each is than the one it came from, and whether the tightest part
+moved. It measures nothing itself and tells no more than the files say.
+
+The file format, ``codenib.datapath/1``, is told in ``desktop/README.md`` under *Data path*.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import APIRouter, Body, HTTPException, Request
+
+from . import annotations as wiki_annotations
+from .repo_memory import _checkout
+
+router = APIRouter()
+
+SCHEMA = "codenib.datapath/1"
+#: Beside the code and kept by git, not in ``.codenib/``: a task's worktree
+#: is given the project's files, and what an agent measures there is part of
+#: its change.
+PATHS_DIR = Path("measurements")
+#: Files read, measurements in all, parts of one path, and places of one part.
+MAX_FILES = 400
+MAX_MEASUREMENTS = 2_000
+MAX_PARTS = 40
+MAX_PLACES = 20
+MAX_BYTES = 2_000_000
+_NAME = re.compile(r"[^a-z0-9]+")
+_PLACE = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?:-(?P<end>\d+))?$")
+
+
+class Unreadable(ValueError):
+    """A measurement that cannot be shown, with the reason in plain words."""
+
+
+def slug(words: str) -> str:
+    return _NAME.sub("-", words.strip().lower()).strip("-")
+
+
+def _text(value: Any, what: str, *, needed: bool = False, limit: int = 400) -> str:
+    if value is None or value == "":
+        if needed:
+            raise Unreadable(f"it does not say {what}")
+        return ""
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        raise Unreadable(f"{what} is not text")
+    return str(value).strip()[:limit]
+
+
+def _number(value: Any, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise Unreadable(f"{what} is not a number")
+    if value != value or value in (float("inf"), float("-inf")):
+        raise Unreadable(f"{what} is not a number")
+    return float(value)
+
+
+def _place(value: Any) -> Dict[str, Any]:
+    """A place in the code: ``"file:42"``, ``"file:42-48"`` or the same as an
+    object, with why those lines load this part of the path."""
+
+    why = ""
+    if isinstance(value, str):
+        found = _PLACE.match(value.strip())
+        if not found:
+            raise Unreadable(f"`{value[:80]}` is not a place such as `file.c:42`")
+        file, line, end = found["file"], int(found["line"]), found["end"]
+        last = int(end) if end else line
+    elif isinstance(value, dict):
+        file = _text(value.get("file"), "the file of a place", needed=True)
+        line = int(_number(value.get("line"), "the line of a place"))
+        last = int(_number(value.get("end", line), "the last line of a place"))
+        why = _text(value.get("why"), "why a place matters")
+    else:
+        raise Unreadable("a place in the code is neither text nor an object")
+    if file.startswith("/") or ".." in Path(file).parts:
+        raise Unreadable(f"`{file[:80]}` is not a path inside the project")
+    if line < 1 or last < line:
+        raise Unreadable(f"`{file[:80]}` has no such lines")
+    return {"file": file, "line": line, "end": last, "why": why}
+
+
+def _part(value: Any, seen: set) -> Dict[str, Any]:
+    if not isinstance(value, dict):
+        raise Unreadable("a part of the path is not an object")
+    name = _text(
+        value.get("name") or value.get("id"), "the name of a part", needed=True
+    )
+    key = slug(_text(value.get("id"), "the id of a part") or name)
+    if not key or key in seen:
+        raise Unreadable(f"two parts of the path are both called `{name}`")
+    seen.add(key)
+    used = _number(value.get("used"), f"how full `{name}` was")
+    if not 0 <= used <= 1:
+        raise Unreadable(
+            f"`{name}` is {used:g} full; write a share from 0 to 1, as 0.94 for 94%"
+        )
+    places = value.get("at") or []
+    if isinstance(places, (str, dict)):
+        places = [places]
+    if not isinstance(places, list) or len(places) > MAX_PLACES:
+        raise Unreadable(f"the places of `{name}` are not a short list")
+    return {
+        "id": key,
+        "name": name,
+        "used": used,
+        "of": _text(value.get("of"), f"the capacity of `{name}`"),
+        "at": [_place(p) for p in places],
+    }
+
+
+def read_one(value: Any, fallback: str) -> Dict[str, Any]:
+    """One measurement, checked. *fallback* names a version that has no name."""
+
+    if not isinstance(value, dict):
+        raise Unreadable("it is not an object")
+    schema = value.get("schema", SCHEMA)
+    if schema != SCHEMA:
+        raise Unreadable(f"its schema is `{schema}`, and this reads `{SCHEMA}`")
+    parts_in = value.get("path")
+    if not isinstance(parts_in, list) or not parts_in:
+        raise Unreadable("it has no path: a list of the parts the data goes through")
+    if len(parts_in) > MAX_PARTS:
+        raise Unreadable(f"its path has more than {MAX_PARTS} parts")
+    seen: set = set()
+    parts = [_part(p, seen) for p in parts_in]
+
+    version_in = value.get("version") or {}
+    if isinstance(version_in, str):
+        version_in = {"name": version_in}
+    if not isinstance(version_in, dict):
+        raise Unreadable("its version is neither text nor an object")
+    commit = _text(version_in.get("commit"), "the commit of the version", limit=40)
+    aims = slug(_text(version_in.get("aims"), "the part the version aims at"))
+    if aims and aims not in seen:
+        raise Unreadable(f"it aims at `{aims}`, which is not a part of its path")
+
+    speed: Optional[Dict[str, Any]] = None
+    speed_in = value.get("speed")
+    if speed_in is not None:
+        if not isinstance(speed_in, dict):
+            raise Unreadable("its speed is not an object")
+        amount = _number(speed_in.get("value"), "the speed")
+        if amount <= 0:
+            raise Unreadable("its speed is not above zero")
+        better = _text(speed_in.get("better"), "which speed is better") or "lower"
+        if better not in ("lower", "higher"):
+            raise Unreadable("`better` is neither `lower` nor `higher`")
+        speed = {
+            "value": amount,
+            "unit": _text(speed_in.get("unit"), "the unit of the speed", limit=24),
+            "better": better,
+            "runs": (
+                int(_number(speed_in["runs"], "the number of runs"))
+                if speed_in.get("runs") is not None
+                else None
+            ),
+        }
+
+    error: Optional[Dict[str, Any]] = None
+    error_in = value.get("error")
+    if error_in is not None:
+        if not isinstance(error_in, dict):
+            raise Unreadable("its error is not an object")
+        amount = _number(error_in.get("value"), "the error")
+        limit = (
+            _number(error_in["limit"], "the limit of the error")
+            if error_in.get("limit") is not None
+            else None
+        )
+        error = {
+            "value": amount,
+            "limit": limit,
+            "within": None if limit is None else amount <= limit,
+        }
+
+    environment_in = value.get("environment") or {}
+    if not isinstance(environment_in, dict) or len(environment_in) > 40:
+        raise Unreadable("its environment is not a short object")
+    environment = {
+        _text(k, "a name in the environment", limit=60): _text(
+            v, "a value in the environment", limit=120
+        )
+        for k, v in environment_in.items()
+    }
+
+    return {
+        "kernel": _text(value.get("kernel"), "which kernel it measured", needed=True),
+        "chip": _text(value.get("chip"), "which chip it ran on", needed=True),
+        "name": _text(version_in.get("name"), "the name of the version")
+        or commit[:7]
+        or fallback,
+        "commit": commit,
+        "from": _text(version_in.get("from"), "the version it came from"),
+        "aim": _text(version_in.get("aim"), "what the version set out to do"),
+        "aims": aims,
+        "speed": speed,
+        "error": error,
+        "environment": environment,
+        "measured": _text(value.get("measured"), "when it was measured", limit=40),
+        "tool": _text(value.get("tool"), "what measured it", limit=120),
+        "path": parts,
+    }
+
+
+def read_all(content: Any, fallback: str) -> List[Dict[str, Any]]:
+    """Every measurement of one file: an object, a list, or ``measurements``."""
+
+    if isinstance(content, dict) and isinstance(content.get("measurements"), list):
+        content = content["measurements"]
+    many = content if isinstance(content, list) else [content]
+    if not many:
+        raise Unreadable("it holds no measurement")
+    if len(many) > MAX_MEASUREMENTS:
+        raise Unreadable(f"it holds more than {MAX_MEASUREMENTS} measurements")
+    return [
+        read_one(one, fallback if len(many) == 1 else f"{fallback} {n + 1}")
+        for n, one in enumerate(many)
+    ]
+
+
+def tightest(parts: List[Dict[str, Any]]) -> str:
+    """The fullest part, and of equals the one the data reaches first."""
+
+    return max(parts, key=lambda p: p["used"])["id"]
+
+
+def _faster(now: Optional[dict], before: Optional[dict]) -> Optional[float]:
+    """How many times as fast *now* is: 1.3 is thirty percent faster."""
+
+    if not now or not before or now["unit"] != before["unit"]:
+        return None
+    if now["better"] != before["better"]:
+        return None
+    if now["better"] == "lower":
+        return before["value"] / now["value"]
+    return now["value"] / before["value"]
+
+
+def _compared(versions: List[Dict[str, Any]]) -> None:
+    """Set each version against the one it came from, in place."""
+
+    by_name: Dict[str, Dict[str, Any]] = {}
+    for version in versions:
+        by_name.setdefault(version["name"], version)
+    first = versions[0]
+    for version in versions:
+        version["tightest"] = tightest(version["path"])
+    for version in versions:
+        base = by_name.get(version["from"]) if version["from"] else None
+        if base is None and version is not first and not version["from"]:
+            base = first
+        if base is None or base is version:
+            version.update(
+                against="", faster=None, moved_from="", changed=[], aimed=None
+            )
+            continue
+        was = {p["id"]: p for p in base["path"]}
+        keys = set(version["environment"]) | set(base["environment"])
+        aimed = None
+        if version["aims"] and version["aims"] in was:
+            now = next(p for p in version["path"] if p["id"] == version["aims"])
+            aimed = {
+                "id": version["aims"],
+                "before": was[version["aims"]]["used"],
+                "after": now["used"],
+            }
+        version.update(
+            against=base["name"],
+            faster=_faster(version["speed"], base["speed"]),
+            moved_from=(
+                base["tightest"] if base["tightest"] != version["tightest"] else ""
+            ),
+            # The same code under another driver or compiler is another result.
+            changed=sorted(
+                k
+                for k in keys
+                if version["environment"].get(k) != base["environment"].get(k)
+            ),
+            aimed=aimed,
+        )
+
+
+def laid_out(found: List[Tuple[str, Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Measurements by kernel, then by chip, each chip's versions in the order
+    they were measured (the files' own order when they do not say)."""
+
+    kernels: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for file, one in found:
+        kernels.setdefault(one["kernel"], {}).setdefault(one["chip"], []).append(
+            {**one, "file": file}
+        )
+    told = []
+    for kernel, chips in kernels.items():
+        shown = []
+        for chip, versions in chips.items():
+            order = sorted(
+                range(len(versions)), key=lambda n: (versions[n]["measured"] or "~", n)
+            )
+            # One that says where it came from never stands before that one.
+            versions = [versions[n] for n in order]
+            names = [v["name"] for v in versions]
+            for version in list(versions):
+                if version["from"] in names:
+                    at, parent = versions.index(version), names.index(version["from"])
+                    if at < parent:
+                        versions.insert(parent, versions.pop(at))
+                        names = [v["name"] for v in versions]
+            _compared(versions)
+            parts: List[Dict[str, str]] = []
+            for version in versions:
+                for part in version["path"]:
+                    if all(p["id"] != part["id"] for p in parts):
+                        parts.append({"id": part["id"], "name": part["name"]})
+            shown.append({"chip": chip, "parts": parts, "versions": versions})
+        told.append({"name": kernel, "chips": shown})
+    return told
+
+
+def _folder(root: Path) -> Path:
+    return root / PATHS_DIR
+
+
+def _ours(content: Any) -> bool:
+    """Whether a JSON file in the folder is a measurement at all: the folder
+    is the project's own, and may hold other things."""
+
+    if isinstance(content, dict) and isinstance(content.get("measurements"), list):
+        content = content["measurements"]
+    many = content if isinstance(content, list) else [content]
+    return any(
+        isinstance(one, dict)
+        and str(one.get("schema", "")).startswith("codenib.datapath/")
+        for one in many
+    )
+
+
+def _checkouts(root: Path) -> List[Tuple[Path, str]]:
+    """The checkout and its other worktrees, each with its branch: a version
+    an agent is still working on stands beside the ones already merged."""
+
+    from ..work.git import worktrees
+
+    places: List[Tuple[Path, str]] = [(root, "")]
+    try:
+        listed = worktrees(root)
+    except Exception:  # noqa: BLE001 - a folder without git has only itself
+        listed = []
+    for tree in listed:
+        path = Path(tree.path)
+        if path.resolve() != root.resolve() and path.is_dir():
+            places.append((path, tree.branch or path.name))
+    return places
+
+
+def told(root: Path) -> Dict[str, Any]:
+    """Everything measured in this project, and the files that did not read."""
+
+    found: List[Tuple[str, Dict[str, Any]]] = []
+    problems: List[Dict[str, str]] = []
+    seen: set = set()
+    for place, branch in _checkouts(root):
+        folder = _folder(place)
+        files = sorted(folder.glob("*.json"))[:MAX_FILES] if folder.is_dir() else []
+        for path in files:
+            name = f"{PATHS_DIR.as_posix()}/{path.name}"
+            try:
+                if path.stat().st_size > MAX_BYTES:
+                    continue
+                content = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                # Not ours to judge: the folder may hold the project's own files.
+                continue
+            if not _ours(content):
+                continue
+            try:
+                many = read_all(content, path.stem)
+            except Unreadable as exc:
+                if not branch:
+                    problems.append({"file": name, "problem": str(exc)})
+                continue
+            for one in many:
+                # A worktree has the files of the branch it came from as well.
+                key = (one["kernel"], one["chip"], one["name"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                one["at"] = str(place) if branch else ""
+                one["branch"] = branch
+                found.append((name, one))
+    return {
+        "folder": PATHS_DIR.as_posix(),
+        "schema": SCHEMA,
+        "kernels": laid_out(found[:MAX_MEASUREMENTS]),
+        "problems": problems,
+    }
+
+
+def keep(root: Path, name: str, content: Any) -> Dict[str, Any]:
+    """Check a measurement the person chose and put it with the others."""
+
+    stem = slug(Path(name).stem) or "measurement"
+    try:
+        if not _ours(content):
+            raise Unreadable(f'it does not say "schema": "{SCHEMA}"')
+        many = read_all(content, stem)
+    except Unreadable as exc:
+        raise HTTPException(status_code=422, detail=f"Not a measurement: {exc}.")
+    folder = _folder(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{stem}.json"
+    count = 2
+    while path.exists():
+        path = folder / f"{stem}-{count}.json"
+        count += 1
+    path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+    return {
+        "file": f"{PATHS_DIR.as_posix()}/{path.name}",
+        "kernel": many[0]["kernel"],
+        "count": len(many),
+    }
+
+
+@router.get("/api/repos/{repo_id}/datapaths")
+async def datapaths(repo_id: str, request: Request) -> dict:
+    """The measurements of the Wiki source's checkout, laid beside each other."""
+
+    wiki_annotations._authorize(request)
+    return await asyncio.to_thread(told, _checkout(repo_id))
+
+
+@router.post("/api/repos/{repo_id}/datapaths")
+async def add_datapath(
+    repo_id: str, request: Request, body: Dict[str, Any] = Body(...)
+) -> dict:
+    """Keep a measurement file the person chose in the window."""
+
+    wiki_annotations._authorize(request)
+    name = body.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise HTTPException(status_code=422, detail="The file has no name.")
+    return await asyncio.to_thread(keep, _checkout(repo_id), name, body.get("content"))

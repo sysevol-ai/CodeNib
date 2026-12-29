@@ -98,6 +98,9 @@ class Task:
     #: A fork on its way into its parent: ``settling`` while its agent settles
     #: a conflict, ``waiting`` for the parent's own turn to end; else "".
     joining: str = ""
+    #: A short name its agent gave it, when its first words are too long for
+    #: a list or the same as another thread's (see ``titles.py``); "" else.
+    title: str = ""
     #: Of one that came from another machine: ``{"machine", "id", "title"}``.
     away: Dict[str, str] = field(default_factory=dict)
     #: How each turn ended, oldest first, for a fork to start there:

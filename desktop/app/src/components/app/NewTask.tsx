@@ -17,6 +17,7 @@ import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
 import { agentProblem } from "./WikiView";
 import { usePastedPictures } from "./Pictures";
 import { dropThread, moveThread, onScreen, sendingThread, useNewThreads, writeThread } from "@/lib/newThreads";
+import { useExperiment } from "@/lib/experiments";
 
 
 /** A command the repository keeps in .claude/commands. */
@@ -102,7 +103,10 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   };
   const opening = there !== here && !data[there]?.info;
   /** Several agents: the goal is split first, and starts on a go. */
-  const [crew, setCrew] = useState(false);
+  const crewOffered = useExperiment("crew");
+  const [crewOn, setCrew] = useState(false);
+  // Turned off again, a goal is not split unasked.
+  const crew = crewOn && crewOffered;
   /** Sent while the repository was still opening: it goes once that is done. */
   const [held, setHeld] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -340,7 +344,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               <SettingPicks repo={here} settings={settings} />
             </>
           )}
-          {!fork && !home && (
+          {!fork && !home && crewOffered && (
             <button
               type="button"
               className="crew-pick"
@@ -349,7 +353,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
                 setCrew((on) => !on);
                 box.current?.focus();
               }}
-              title="Several agents: the goal is split into parts that run side by side where the code allows it"
+              title="An experiment: several agents, the goal split into parts that run side by side where the code allows it"
             >
               <Network />
               Crew

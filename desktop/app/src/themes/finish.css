@@ -2146,6 +2146,14 @@ input:is([type="radio"], [type="checkbox"]) {
   display: none;
 }
 
+/* Without their icons the choices are words in a row: a dot keeps one from
+   reading on into the next. */
+.tv-by .mp-pick + .mp-pick::before {
+  content: "·";
+  margin: 0 8px 0 -4px;
+  color: var(--faint);
+}
+
 .mp-menu {
   max-width: 340px;
 }
@@ -3541,4 +3549,36 @@ input:is([type="radio"], [type="checkbox"]) {
   flex: none;
   width: 14px;
   height: 14px;
+}
+
+/* ---------- what failed, said where the eye rests ---------- */
+.tv-failed {
+  color: var(--danger);
+}
+
+.review-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--danger);
+}
+
+.review-failed > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
+.review-failed .mono {
+  color: var(--ink-2);
+}
+
+/* On the review, the same list starts at the page's own left edge. */
+.review .tp-impact {
+  margin: 18px 0 4px;
+}
+
+.review .tp-impact h3 {
+  margin-left: 0;
 }

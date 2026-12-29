@@ -22,6 +22,7 @@ import { StartScreen } from "@/components/app/StartView";
 import { ShortcutsDialog } from "@/components/app/Shortcuts";
 import { InboxView } from "@/components/app/InboxView";
 import { ReplayView } from "@/components/app/ReplayView";
+import { DataPathView } from "@/components/app/DataPathView";
 import { ReviewView } from "@/components/app/ReviewView";
 import { RevisionView } from "@/components/app/RevisionView";
 import { DocUpdateView } from "@/components/app/DocUpdateView";
@@ -353,6 +354,24 @@ function ReplayScreen({ repo, file }: { repo: string; file?: string }) {
   );
 }
 
+function DataPathScreen({ repo }: { repo: string }) {
+  const { repos, data, go } = useStore();
+  const entry = repos.find((r) => r.path === repo);
+  if (!entry) return <Welcome />;
+  return (
+    <>
+      <Toolbar parts={[entry.name, "Data path"]} onCrumb={(i) => i === 0 && go({ kind: "start", repo })} />
+      {entry.status === "ready" && data[repo]?.info ? (
+        <ScrollArea className="main-scroll">
+          <DataPathView key={repo} repo={repo} />
+        </ScrollArea>
+      ) : (
+        <Opening repo={entry} />
+      )}
+    </>
+  );
+}
+
 function Shell() {
   const { view, go, goBack, goForward, setPalette, palette, openAdd, openFromGitHub, setAccountsOpen, startTask, setShortcutsOpen } =
     useStore();
@@ -524,7 +543,7 @@ function Shell() {
   const sidebar = useSidebarWidth();
   const talks = useAgent().talks;
   // A review is read on its own; the conversation is a key away.
-  const besideTask = agentOpen && "repo" in view && !["task", "start", "review", "replay"].includes(view.kind);
+  const besideTask = agentOpen && "repo" in view && !["task", "start", "review", "replay", "datapath"].includes(view.kind);
   // Opened from a conversation, a file or a page lies over its right side and
   // the conversation stays as it was. With none open before, the task is a
   // pane beside what is read.
@@ -611,6 +630,7 @@ function Shell() {
             {view.kind === "review" && <ReviewScreen repo={view.repo} task={view.task} />}
             {view.kind === "task" && <TaskScreen repo={view.repo} task={view.task} inside={view.inside} />}
             {view.kind === "replay" && <ReplayScreen repo={view.repo} file={view.file} />}
+            {view.kind === "datapath" && <DataPathScreen repo={view.repo} />}
             {view.kind === "uncommitted" && <UncommittedScreen repo={view.repo} />}
             {view.kind === "revision" && (
               <>

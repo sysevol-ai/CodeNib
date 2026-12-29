@@ -168,6 +168,9 @@ export interface Task {
   id: string;
   /** The agent that ran it: "claude-code" or "codex". */
   agent?: string;
+  /** A short name its agent gave it, when its first words are too long for a
+   *  list or the same as another thread's. */
+  title?: string;
   /** The model it ran on ("opus"…); "" or absent for the agent's default. */
   model?: string;
   /** How hard it thinks, as the agent takes it; absent for its default. */
@@ -565,6 +568,7 @@ export function taskTitle(task: Task, annotations: Annotation[]): string {
   const asked = task.away?.words || (first?.text ?? (task.kind === "change" ? "A change" : "A question"));
   // A crew's part starts with its title, on a line of its own.
   const said = task.crew && task.crew !== task.id ? asked.split("\n")[0] : asked;
+  if (task.title) return task.title;
   // A goal is named by what it asks for, a picture by the words with it.
   const text = wordsOnly(said).replace(/^\/goal\s+(?=\S)/, "") || addedName(said);
   return text.length > 90 ? `${text.slice(0, 88)}…` : text;
