@@ -24,7 +24,7 @@ from codenib.annotations.agents import (
     trusted_folder,
     work_for,
 )
-from codenib.annotations.model import AnnotationStore
+from codenib.annotations.model import AnnotationError, AnnotationStore
 from codenib.annotations.runner import review  # noqa
 from codenib.annotations.runner import (
     FinishConflict,
@@ -224,6 +224,35 @@ def test_the_change_is_only_what_the_agent_did(home: Path) -> None:
     accept(repo, done.id, mode="merge")
     assert "mine" not in _sh(repo, "git show HEAD:b").stdout
     assert _sh(repo, "git diff --name-only").stdout == "b\n"
+
+
+@pytest.mark.parametrize("after", ["", "echo mine >> a"])
+@pytest.mark.parametrize("broke", ["git init -q lib/n", "echo no > $(cat lock)"])
+def test_edits_git_cannot_read_stay_in_the_worktree(
+    home: Path, after: str, broke: str
+) -> None:
+    add = "git -c protocol.file.allow=always submodule add -q ../sub lib"
+    repo = _repo(home / "repo", f"echo x > a; {add}", after)
+    index = 'echo "$(git -C lib rev-parse --absolute-git-dir)/index" > ../lock'
+    broke = broke.replace("lock", "../lock")
+    done = _task(repo, home, f"echo more >> lib/s; {index}; {broke}")
+
+    assert done.status == "failed" and "submodule lib" in done.error
+    assert (Path(done.worktree) / "lib/s").read_text() == "sub\nmore\n"
+
+
+def test_a_fork_is_not_merged_into_a_thread_git_cannot_read(home: Path) -> None:
+    add = "git -c protocol.file.allow=always submodule add -q ../sub lib"
+    repo = _repo(home / "repo", f"echo x > a; {add}", "")
+    first = _task(repo, home, "echo more >> lib/s")
+    fork = _task(repo, home, "echo y >> a", parent=first.id)
+    into = Path(first.worktree)
+    assert _sh(into, "git init -q lib/n").returncode == 0
+
+    with pytest.raises(AnnotationError, match="submodule lib could not be read"):
+        accept(repo, fork.id, mode="parent")
+    assert (into / "a").read_text() == "x\n"
+    assert TaskStore(repo).get(fork.id).status == "needs_review"
 
 
 def test_a_secret_is_reviewed_but_never_put_in_git(home: Path) -> None:

@@ -234,6 +234,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   comment it is for, instead of being matched by file and line number. Comments
   and answers are now saved in `.codenib/notes/`, where they were kept in one
   window before, and a comment the agent did not get to can be sent again.
+- What an agent changes in a git submodule no longer goes missing from its
+  change. CodeNib looks at the parts of a crew while they work, and could lock
+  git just as a part ended; the edits in the submodule were then left out and
+  nothing said so. Where git cannot read a submodule at all, the thread now says
+  so and its folder stays, with the edits in it.
 - The Mac app no longer reports a lost connection for a drop that the agent's
   first new try mends, and takes the line back as soon as the agent goes on
   instead of at its next step. It says when the computer was asleep rather than

@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import sharing
+from .model import AnnotationError
 
 log = logging.getLogger(__name__)
 
@@ -550,41 +551,64 @@ def _loose_edits(
             yield name, theirs, None
 
 
+class SubmoduleUnread(AnnotationError):
+    """What the agent changed in a submodule could not be read. It is in no
+    commit and no patch, only in the worktree, which must then stay."""
+
+
+def _unread(path: str, why: object) -> SubmoduleUnread:
+    return SubmoduleUnread(
+        f"What changed in the submodule {path} could not be read; it is still in "
+        f"the worktree. Git says: {why}"
+    )
+
+
 def _edited_inside(
     worktree: Path, record: Dict[str, Any]
-) -> Iterator[Tuple[str, str, List[str]]]:
-    """``(path, commit, files)`` of each submodule the agent changed files in."""
+) -> Iterator[Tuple[str, str, List[str], Dict[str, str]]]:
+    """``(path, commit, files, index)`` of each submodule the agent changed
+    files in; with ``index`` as its environment, git has them all staged."""
 
     given: Dict[str, str] = record.get("given") or {}
     for path, commit in (record.get("submodules") or {}).items():
         inside = worktree / path
         if not _is_checkout(inside):
             continue
-        try:
-            _git(inside, "add", "-A")
-            names = _git(
-                inside, *_DIFF, "--cached", "--name-only", "--no-renames", "-z", commit
-            )
-        except OSError as exc:
-            log.warning("could not read what changed in %s: %s", path, exc)
-            continue
-        files = [
-            name
-            for name in names.split("\0")
-            if name and given.get(f"{path}/{name}") != _hash(inside / name)
-        ]
-        if files:
-            yield path, commit, files
+        with tempfile.TemporaryDirectory(prefix="codenib-index-") as scratch:
+            # Staged in a copy: the submodule's own index stays as the agent left
+            # it, and whoever has that locked, or left it locked, is not in the way.
+            index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+            try:
+                own = Path(_git(inside, "rev-parse", "--git-path", "index").strip())
+                if (inside / own).is_file():
+                    # With its time: git looks again at files as new as that.
+                    shutil.copy2(inside / own, index["GIT_INDEX_FILE"])
+                _git(inside, "add", "-A", env=index)
+                names = _git(
+                    *(inside, *_DIFF, "--cached", "--name-only", "--no-renames"),
+                    *("-z", commit),
+                    env=index,
+                )
+            except OSError as exc:
+                raise _unread(path, exc) from exc
+            files = [
+                name
+                for name in names.split("\0")
+                if name and given.get(f"{path}/{name}") != _hash(inside / name)
+            ]
+            if files:
+                yield path, commit, files, index
 
 
 def outside_patch(checkout: Path, worktree: Path, run_dir: Path) -> str:
-    """What the agent changed where the worktree's own diff does not look."""
+    """What the agent changed where the worktree's own diff does not look.
+    ``SubmoduleUnread`` where that cannot be told of a submodule."""
 
     record = _carried(run_dir)
     if not record:
         return ""
     out = [_file_patch(*edit) for edit in _loose_edits(checkout, worktree, record)]
-    for path, commit, files in _edited_inside(worktree, record):
+    for path, commit, files, index in _edited_inside(worktree, record):
         try:
             out.append(
                 _git(
@@ -596,10 +620,11 @@ def outside_patch(checkout: Path, worktree: Path, run_dir: Path) -> str:
                     f"--dst-prefix=b/{path}/",
                     commit,
                     *(["--", *files] if record.get("given") else []),
+                    env=index,
                 )
             )
         except OSError as exc:
-            log.warning("could not read what changed in %s: %s", path, exc)
+            raise _unread(path, exc) from exc
     return "".join(part for part in out if part.strip())
 
 
@@ -618,7 +643,8 @@ def _outside_edits(
     given: Dict[str, str] = record.get("given") or {}
     with tempfile.TemporaryDirectory(prefix="codenib-join-") as scratch:
         found = list(_loose_edits(checkout, worktree, record))
-        for at, (path, commit, files) in enumerate(_edited_inside(worktree, record)):
+        for at, edited in enumerate(_edited_inside(worktree, record)):
+            path, commit, files, _ = edited
             inside, old = worktree / path, Path(scratch) / str(at)
             index = {"GIT_INDEX_FILE": f"{old}.index"}
             _git(inside, "read-tree", commit, env=index)

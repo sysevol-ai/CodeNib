@@ -606,6 +606,8 @@ def _bring_in(repo: Path, crew: Crew, part: Dict[str, Any], hands: Hands) -> Non
         try:
             clashes = workspace.join_outside(*outside, check=True)[1]
             why = f"It conflicts in {', '.join(clashes[:8])}" if clashes else ""
+        except workspace.SubmoduleUnread as exc:
+            why = str(exc)
         except OSError as exc:
             why = f"Its ignored files could not be read: {exc}"
         if why:
