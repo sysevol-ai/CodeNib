@@ -1207,6 +1207,33 @@ print(json.dumps([
     {"name": "16h8-sent", "click": ".start textarea", "press": "Enter", "wait": '.tp-say[data-kind="you"]:has-text("Does the till agree with the coupons?") .pic-open img', "timeout": 30000, "settle": 800,
      "expect": "document.querySelectorAll('.tp-say[data-kind=you] .pic-open img').length === 2"},
     {"name": "16h9-usual", "run": "localStorage.removeItem('codenib.task-mode')", "settle": 50},
+    # The app is closed before a picture got to where its thread is now, and
+    # comes back with that thread's project alone. Sending opens the one that
+    # still has the picture, or says why it cannot; the words stay either way.
+    {"name": "16ha-next", "press": "Meta+n", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 15000, "settle": 600},
+    {"name": "16hb-machines", "click": ".where-bar .wb-pick >> nth=1", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
+    {"name": "16hc-far", "click": "[role=menuitem] >> text=gpu-01", "wait": ".where-bar .wb-label >> text=gpu-01", "settle": 600},
+    {"name": "16hd-picture", "click": ".start textarea", "type": "Which total is right?", "run": """(async () => {
+        const c = Object.assign(document.createElement('canvas'), { width: 500, height: 300 }), g = c.getContext('2d');
+        g.fillStyle = '#204a31'; g.fillRect(0, 0, 500, 300);
+        const file = new File([await new Promise((ok) => c.toBlob(ok))], 'total.png', { type: 'image/png' });
+        const data = new DataTransfer(); data.items.add(file);
+        document.querySelector('.start textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      })()""", "wait": ".start .pics.is-draft .pic-open img", "timeout": 20000, "settle": 300},
+    {"name": "16he-machines", "run": "window.__MOCK_FAIL__ = 'POST .*/pictures$'", "click": ".where-bar .wb-pick >> nth=1", "wait": "[role=menuitem] >> text=This Mac", "settle": 200},
+    {"name": "16hf-lost", "click": "[role=menuitem] >> text=This Mac", "wait": "[data-sonner-toast] >> text=The files with your words did not go along", "timeout": 20000, "settle": 600},
+    {"name": "16hg-removed", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start .pics.is-draft .pic", "timeout": 30000, "settle": 1200,
+     "expect": "document.querySelector('.start textarea').value === 'Which total is right?' && !document.querySelector('[data-sonner-toast]')"},
+    {"name": "16hh-says", "click": ".start textarea", "press": "Enter", "wait": "[data-sonner-toast] >> text=shop on gpu-01 has them, and is not in CodeNib any more", "timeout": 10000, "settle": 300,
+     "expect": "document.querySelector('.start textarea').value === 'Which total is right?' && !document.querySelector('.nt-sent')"},
+    {"name": "16hi-saved", "run": "localStorage.setItem('codenib.mock-saved', JSON.stringify(['gpu-01:/home/dev/CodeNib/example/shop']))", "settle": 50},
+    {"name": "16hj-back", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start .pics.is-draft .pic", "timeout": 30000, "settle": 1200,
+     "expect": "!window.__STARTED__ && !document.querySelector('[data-sonner-toast]')"},
+    {"name": "16hk-offline", "run": "window.__MOCK_NO_START__ = 'gpu-01 did not answer in time'", "click": ".start textarea", "press": "Enter", "wait": "[data-sonner-toast] >> text=gpu-01 did not answer in time", "timeout": 10000, "settle": 300,
+     "expect": "window.__STARTED__.length === 1 && document.querySelector('.start textarea').value === 'Which total is right?' && !!document.querySelector('.start .pics.is-draft .pic') && !document.querySelector('.nt-sent')"},
+    {"name": "16hl-sent", "run": "delete window.__MOCK_NO_START__; window.__MOCK_HOLD__ = 'POST .*/pictures$'", "click": ".start textarea", "press": "Enter", "wait": ".nt-sent >> text=Sends once the files with it are here", "timeout": 10000, "settle": 600,
+     "expect": "window.__STARTED__.length === 2"},
+    {"name": "16hm-goes", "run": "delete window.__MOCK_HOLD__; localStorage.removeItem('codenib.mock-saved')", "wait": '.tp-say[data-kind="you"]:has-text("Which total is right?") .pic-open img', "timeout": 30000, "settle": 800},
     # A machine not in use yet, without CodeNib, whose agent is not signed in.
     {"name": "16i-lab", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
     {"name": "16j-more", "click": ".where-bar .wb-pick >> nth=1", "wait": ".wb-more", "settle": 200},

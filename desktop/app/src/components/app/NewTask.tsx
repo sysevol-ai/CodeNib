@@ -368,7 +368,11 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       {(busy || (held && !to && !project?.no_git)) && !fork && (
         <p className="nt-sent" role="status">
           <LoaderCircle className="status-spin" />
-          {busy ? "Sent. Starting the thread…" : "Sends once the project is open"}
+          {busy
+            ? "Sent. Starting the thread…"
+            : ready && unsent && filesAway(unsent).length
+              ? "Sends once the files with it are here"
+              : "Sends once the project is open"}
         </p>
       )}
       <div className="composer-row">

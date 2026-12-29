@@ -1,9 +1,9 @@
 // Sending a new thread, from its box or, once its project is open, for the
 // person who looks at something else by then.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { backend, message, type RepoView, type WriterId } from "./backend";
+import { backend, hostOf, message, type RepoView, type WriterId } from "./backend";
 import { agentsAt } from "./machines";
 import { agentProblem } from "./agentProblem";
 import type { Annotation, Task } from "./model";
@@ -99,16 +99,69 @@ export function useSendThread() {
   }).current;
 }
 
+/** Opens the projects that still keep files of threads that were sent: once the
+ *  app was closed, only the one on screen opens by itself. */
+function useKeepers() {
+  const { repos, data, open, refreshRepos } = useStore();
+  // Each that was asked to open, and whether it is known by now how that went:
+  // until then its state is the one from before.
+  const asked = useRef(new Map<string, { known: boolean; error: string }>());
+  const [news, tell] = useState(0);
+  const keepers = {
+    ready: (path: string) => repos.find((r) => r.path === path)?.status === "ready" && !!data[path]?.info,
+    /** Opens it. Says why it cannot be, once that is known. */
+    open: (path: string): string | null => {
+      const project = repos.find((r) => r.path === path);
+      const host = hostOf(path);
+      const name = (project?.name ?? path.split("/").pop()) + (host ? ` on ${host}` : "");
+      if (!project) return `${name} has them, and is not in CodeNib any more. Open it again, or take them out.`;
+      const before = asked.current.get(path);
+      if (before) {
+        if (!before.known || project.status === "starting") return null;
+        const error = before.error || (project.status === "ready" ? data[path]?.error : project.error || "It stopped.");
+        return error ? `${name} has them, and did not open. ${error}` : null;
+      }
+      const mine = { known: false, error: "" };
+      asked.current.set(path, mine);
+      // It answers, and is only to be read.
+      if (project.status === "ready") open(path);
+      void (project.status === "ready" ? Promise.resolve() : backend.start(path).then(() => undefined))
+        .catch((error) => void (mine.error = message(error)))
+        .then(refreshRepos)
+        .catch(() => undefined)
+        .then(() => {
+          mine.known = true;
+          tell((n) => n + 1);
+        });
+      return null;
+    },
+    /** What no thread waits for is asked anew the next time. */
+    forget: (but: Set<string>) => {
+      for (const path of asked.current.keys()) if (!but.has(path)) asked.current.delete(path);
+    },
+  };
+  const now = useRef(keepers);
+  now.current = keepers;
+  return { keepers: now, news };
+}
+
 /** Sees to the threads that wait for their project to open: what their words
  *  name goes along to its machine, and those that were sent start. */
 export function WaitingThreads() {
   const { repos, data } = useStore();
+  const { keepers, news } = useKeepers();
   const threads = useAllNewThreads();
   const send = useSendThread();
   const moving = useRef(new Set<string>());
   // Its files did not go along: they are tried again when the person sends it.
   const failed = useRef(new Set<string>());
   useEffect(() => {
+    const wanted = new Set<string>();
+    const lost = (repo: string, id: string, why: string) => {
+      failed.current.add(`${repo}\0${id}`);
+      unholdThread(repo, id);
+      toast.error("The files with your words did not go along. Send to try again.", { description: why });
+    };
     for (const [repo, { list }] of Object.entries(threads)) {
       if (!canStart(repos.find((r) => r.path === repo), data[repo])) continue;
       for (const t of list) {
@@ -121,8 +174,14 @@ export function WaitingThreads() {
         }
         if (failed.current.has(key) && !t.held) continue;
         const from = t.kept![file];
-        // The project that has it is opened by the person, if at all.
-        if (!data[from]?.info) continue;
+        if (!keepers.current.ready(from)) {
+          // Nothing is opened for words that are still being written.
+          if (!t.held) continue;
+          wanted.add(from);
+          const why = keepers.current.open(from);
+          if (why) lost(repo, t.id, why);
+          continue;
+        }
         moving.current.add(key);
         failed.current.delete(key);
         // One at a time: each that is there makes this run again for the next.
@@ -133,12 +192,11 @@ export function WaitingThreads() {
           })
           .catch((error) => {
             moving.current.delete(key);
-            failed.current.add(key);
-            unholdThread(repo, t.id);
-            toast.error("The files with your words did not go along. Send to try again.", { description: message(error) });
+            lost(repo, t.id, message(error));
           });
       }
     }
-  }, [threads, repos, data, send]);
+    keepers.current.forget(wanted);
+  }, [threads, repos, data, send, keepers, news]);
   return null;
 }
