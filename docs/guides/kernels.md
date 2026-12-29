@@ -44,6 +44,15 @@ forward pass would leave a kernel unmeasured.
 `--json` prints the same list for a script or an agent, and `--repo` names
 another checkout.
 
+The command came after release 0.2.6. Until the next release, run it from the
+source with [uv](https://docs.astral.sh/uv/). The variable leaves out the web
+pages, which the command does not need:
+
+```bash
+export CODENIB_BUILD_WITHOUT_FRONTEND=1
+uvx --from git+https://github.com/sysevol-ai/CodeNib codenib kernels NAME
+```
+
 ## How to read it
 
 - **A build** is one source file that compiles the kernel. In Metal it is one
