@@ -223,6 +223,68 @@ done
 FRESH_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$FRESH_LOG" | grep -o '[0-9]*$' | head -1)"
 FRESH_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$FRESH_LOG" | head -1 | cut -d= -f2)"
 
+# A project with a GPU kernel, where the agent takes a loop out: it reads its
+# input again instead of the result it had written.
+NORM="$WORK/norm"
+NORM_LOG="$WORK/norm.log"
+mkdir -p "$NORM"
+cat > "$NORM/norm.metal" <<'METAL'
+#include <metal_stdlib>
+using namespace metal;
+
+// Each row, divided by the sum of its exponentials.
+kernel void kernel_norm(
+        device const float * src [[buffer(0)]],
+        device       float * dst [[buffer(1)]],
+        constant     uint  & n   [[buffer(2)]],
+        threadgroup  float * part [[threadgroup(0)]],
+        uint i  [[thread_position_in_threadgroup]],
+        uint nt [[threads_per_threadgroup]]) {
+    float sum = 0.0f;
+    for (uint k = i; k < n; k += nt) {
+        const float x = exp(src[k]);
+        sum += x;
+        dst[k] = x;
+    }
+
+    part[i] = sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float all = 0.0f;
+    for (uint j = 0; j < nt; j++) {
+        all += part[j];
+    }
+
+    for (uint k = i; k < n; k += nt) {
+        dst[k] = dst[k] / all;
+    }
+}
+METAL
+git_ -C "$NORM" init -q -b main
+git_ -C "$NORM" add .
+git_ -C "$NORM" commit -qm init
+python3 - "$NORM/norm.metal" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+p.write_text(p.read_text().replace(
+    "        const float x = exp(src[k]);\n        sum += x;\n        dst[k] = x;\n",
+    "        sum += exp(src[k]);\n",
+).replace("dst[k] = dst[k] / all;", "dst[k] = exp(src[k]) / all;"))
+PY
+{ printf 'Each result is written once now.\n\n'; git_ -C "$NORM" diff; } > "$WORK/norm.patch"
+git_ -C "$NORM" checkout -q norm.metal
+env STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$NORM_LOG" && break
+  kill -0 "${PIDS[5]}" 2>/dev/null || { cat "$NORM_LOG"; echo "the service of the kernel project exited early" >&2; exit 1; }
+  sleep 1
+done
+NORM_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$NORM_LOG" | grep -o '[0-9]*$' | head -1)"
+NORM_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$NORM_LOG" | head -1 | cut -d= -f2)"
+
 # What the app process would answer for checkouts, changes and hosts.
 python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
 import json, subprocess, sys
@@ -1404,4 +1466,47 @@ STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"id\":\"github.com/example/shop\",\"clones\":[\"build-box:/srv/shop\"],\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
+
+# The kernel, in a window of its own and then in a small one: which memory its
+# lines go to, at the end of the conversation and beside the change.
+python3 - "$NORM" "$WORK" <<'PY'
+import json, sys
+from pathlib import Path
+norm, work = sys.argv[1:]
+rows = "[...document.querySelectorAll('.tp-far .tp-impact-row')].map((r) => r.innerText.replace(/\\s+/g, ' '))"
+says = (f"((all) => all.length === 2 && /^src.k. also read on line 14 New .*:26$/.test(all[0])"
+        f" && /^dst.k. no longer read back/.test(all[1]))({rows})")
+fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r.scrollWidth <= r.clientWidth + 1)"
+        " && document.querySelector('.tp-far h3').textContent === 'Read from device memory more than once'")
+# The words over the lines stand apart, and the line that reads again names
+# where it was read first, in the colour of what to look at.
+beside = """((pres) => pres.length === 2 && pres.every((pre) => {
+  const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+  return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
+}))([...document.querySelectorAll('.diff.has-path')])
+ && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
+ && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
+ && [...document.querySelectorAll('.is-del .dp-move')].length === 4"""
+review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move", "timeout": 30000, "settle": 500, "expect": beside}
+large = [
+    {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
+    {"name": "18a-again", "click": ".start textarea", "type": "Write each result once", "press": "Enter", "wait": ".tp-far", "timeout": 60000, "settle": 500, "expect": f"{says} && {fits}"},
+    review,
+    {"name": "18c-line", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "settle": 500},
+    {"name": "18d-line", "click": ".tp-far .tp-impact-row >> nth=0", "wait": ".file-editor .cm-content", "timeout": 15000, "settle": 500,
+     # The list stays beside the code, to go on to its next line.
+     "expect": f"/exp.src.k.. . all/.test(document.querySelector('.file-editor .cm-content').textContent) && {says}"},
+]
+small = [
+    {"name": "18e-small", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
+    {"name": "18f-again", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "timeout": 30000, "settle": 500, "expect": fits},
+    {**review, "name": "18g-beside"},
+]
+for name, steps in (("large", large), ("small", small)):
+    Path(work, f"norm-{name}.json").write_text(json.dumps(steps))
+PY
+for size in large:1320x860 small:1000x650; do
+  (cd "$APP_DIR" && VIEWPORT="${size#*:}" STEPS="$(cat "$WORK/norm-${size%%:*}.json")" \
+    node tools/check.mjs "$OUT" "[{\"path\":\"$NORM\",\"name\":\"norm\",\"port\":$NORM_API,\"session\":\"$NORM_KEY\"}]" "http://127.0.0.1:$PORT") || exit 1
+done
 FINISHED=yes

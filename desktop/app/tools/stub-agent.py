@@ -9,7 +9,9 @@ and reads the same ``stream-json`` lines, so tasks, worktrees, steps, diffs and
 follow-ups are the product's own; only the thinking is canned. A message sent
 while it works is printed back at its next step, and named in its answer; comments
 on lines of a change are answered one by one, by their marks. A request that
-says "add <CODE>" edits ``shop/pricing.py``; anything else is answered.
+says "add <CODE>" edits ``shop/pricing.py``; anything else is answered. With
+``STUB_AGENT_PATCH`` it makes the change in that file, and says what stands
+above its first ``diff --git``.
 """
 
 import json
@@ -464,6 +466,24 @@ def main() -> int:
         results = [{"annotation": i, "answer": answer} for i in ids]
         done = {"type": "result", "subtype": "success", "result": answer, **spent}
         emit({**done, "structured_output": {"results": results}})
+        return 0
+    patch = os.environ.get("STUB_AGENT_PATCH")
+    if patch and os.environ.get("CODENIB_TASK_EDIT") == "1":
+        answer, _, diff = Path(patch).read_text().partition("diff --git ")
+        subprocess.run(
+            ["git", "apply", "-"], input=f"diff --git {diff}", text=True, check=True
+        )
+        for own in diff.split("\ndiff --git "):
+            path = re.search(r"^\+\+\+ b/(.+)$", own, re.M).group(1)
+            say(tool("Edit", file_path=str(Path(path).resolve())))
+            hunks = []
+            for part in re.split(r"^(?=@@ )", own, flags=re.M)[1:]:
+                head, *lines = part.rstrip("\n").split("\n")
+                old, new = (int(n) for n in re.findall(r"[-+](\d+)", head)[:2])
+                hunks.append({"oldStart": old, "newStart": new, "lines": lines})
+            came("Edit", "updated", {"structuredPatch": hunks})
+        say(text(answer.strip()))
+        emit({"type": "result", "subtype": "success", "result": answer, **spent})
         return 0
     say(
         text("I'll look at how `shop/pricing.py` handles codes today."),

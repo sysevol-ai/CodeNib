@@ -572,3 +572,23 @@ the Mac, and for a chooser like the one Claude Code starts with.
   github.com's `a/b` when that machine's SSH says so. Projects saved before are
   looked at again when the app opens.
 - Not tried on a Mac, nor with a real agent on a host.
+
+### How data moves in kernel code (2026-12-29)
+
+Prompted by a person asking what an ADE for systems work has that a plain one
+does not. Nothing seen of Delta so far treats kernel code apart from other code;
+it was not opened again for this.
+
+- **The memory stands beside the line.** The review draws how far each line
+  goes, from `threadgroup` or `shared` to `device` or `global`, and names the
+  line that had the same element first. The words are the source's own.
+- **Only what the source shows.** No times, no hit rates and no "bottleneck":
+  nothing was measured. A line that cannot be followed says nothing and is
+  counted.
+- **The list stays when a line of it opens.** It moves with the conversation to
+  the left of the file, at the same height, so its rows can be gone through one
+  after the other.
+- **One width for a file's marks**, so that they stand in line from one hunk to
+  the next.
+- Not tried on a Mac, nor beside a measured run. A profiler's counters per line
+  would go on the same marks.

@@ -12,6 +12,11 @@ export interface Move {
    *  chip's counters could tell. `to` when absent. */
   sure?: number;
   what: string;
+  /** All of it in words, where the source alone was read. */
+  said?: string;
+  /** It goes there for what was there before: the line that had it first, and
+   *  whether the change made it so. */
+  again?: { at: string; new: boolean };
 }
 
 export interface Chip {

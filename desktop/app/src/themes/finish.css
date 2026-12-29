@@ -2135,6 +2135,43 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* What is read from far memory again: the line that had it, then whether the
+   change made it so, which is the one to look at. */
+.tp-far {
+  container-type: inline-size;
+}
+
+.tp-far-first {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tp-far-new {
+  flex: none;
+  margin-left: auto;
+  color: var(--warn);
+}
+
+.tp-far [data-new] > svg {
+  color: var(--warn);
+}
+
+.tp-far-new + .tp-impact-at {
+  margin-left: 0;
+}
+
+.tp-far-unread {
+  margin-left: 24px;
+  color: var(--muted-ink);
+}
+
+/* In a narrow window its line is enough: most are in the file it changed. */
+@container (max-width: 520px) {
+  .tp-far-file {
+    display: none;
+  }
+}
+
 .tp-impact-doc {
   min-width: 0;
   overflow: hidden;

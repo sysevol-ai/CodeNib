@@ -19,12 +19,14 @@ import { agentName, isDocPage, mergedNote, ago, taskNeed, taskTitle } from "@/li
 import { mergeTarget } from "@/lib/places";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { besideOf, isKernelCode } from "@/lib/dataPath";
 import { choose, chosenOf, hunksOf, movesOf, trialsOf, type Move } from "@/lib/trials";
 import { seekStep } from "@/lib/wrote";
 import { Behaviours } from "./Behaviours";
 import { Near } from "./Near";
 import { pulledWords, type Pulled } from "./ChangedFiles";
 import { CodeLine } from "./CodeLines";
+import { useDataPaths } from "./FarReads";
 import { useLineNotes } from "./LineNotes";
 import { Markdown } from "./markdown";
 import { StatusMark } from "./StatusMark";
@@ -64,6 +66,7 @@ export function HunkDiff({
   under,
   beside,
   stops,
+  again = 0,
   bare,
 }: {
   hunk: Pick<Hunk, "header" | "lines" | "path">;
@@ -72,6 +75,8 @@ export function HunkDiff({
   under?: (index: number) => React.ReactNode;
   /** What each line moves through the chip, and where data can stand there. */
   beside?: Move[][];
+  /** How long the places are that had something first, in this file. */
+  again?: number;
   stops?: string[];
   /** Its header is shown elsewhere. */
   bare?: boolean;
@@ -82,10 +87,12 @@ export function HunkDiff({
     for (let i = 0; i < rows.length; i += CHUNK) parts.push(rows.slice(i, i + CHUNK));
     return parts;
   }, [hunk.header, hunk.lines]);
+  // Room for each word over its line, and for the longest place named.
+  const room = { "--stops": stops?.length, "--word": Math.max(0, ...(stops?.slice(1).map((s) => s.length) ?? [])), "--again": again };
   return (
-    <pre className={cn("diff", beside && "has-path")}>
+    <pre className={cn("diff", beside && "has-path", again > 0 && "has-again")} style={beside && (room as React.CSSProperties)}>
       <code>
-        {beside && <DataPathHead stops={stops ?? []} />}
+        {beside && <DataPathHead stops={stops ?? []} again={again > 0} />}
         {!bare && (
           <span className="diff-row is-meta">
             <span className="diff-n" aria-hidden="true" />
@@ -262,6 +269,19 @@ export function ReviewView({
   const now = trials ? trials.versions.findIndex((v) => v.id === trials.now) + 1 : 0;
   const stops = trials?.chips[0]?.stops;
 
+  // Kernel code says beside each line which memory it goes to.
+  const kernels = !trials && !!task?.worktree && files.some((f) => isKernelCode(f.path));
+  const paths = useDataPaths(repo, kernels && settled ? base : null, task?.finished);
+  const beside = useMemo(() => {
+    const by = new Map<string, { moves: Move[][]; stops: string[]; again: number }>();
+    for (const f of files) {
+      const own = f.own.filter((h) => !h.pulled);
+      const found = besideOf(paths, f.path, own);
+      if (found) own.forEach((h, i) => by.set(h.id, { moves: found.marks[i]!, stops: found.stops, again: found.again }));
+    }
+    return by;
+  }, [files, paths]);
+
   // The keys act on the first open hunk that can be read.
   const next = unseen.flatMap((f) => f.own).find((h) => h.state === "open");
 
@@ -338,8 +358,9 @@ export function ReviewView({
           <HunkDiff
             hunk={hunk}
             bare
-            beside={version && !other && hunk.path === version.path ? movesOf(version, hunk) : undefined}
-            stops={stops}
+            beside={version ? (!other && hunk.path === version.path ? movesOf(version, hunk) : undefined) : beside.get(hunk.id)?.moves}
+            stops={version ? stops : beside.get(hunk.id)?.stops}
+            again={version ? 0 : beside.get(hunk.id)?.again}
             {...notes.on(hunk)}
           />
         </div>

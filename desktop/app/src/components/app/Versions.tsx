@@ -122,10 +122,11 @@ export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: 
 }
 
 /** Over the lines of a diff: where the marks beside them end. */
-export function DataPathHead({ stops }: { stops: string[] }) {
+export function DataPathHead({ stops, again }: { stops: string[]; again?: boolean }) {
   return (
     <span className="diff-row dp-head" aria-hidden="true">
       <span className="dp">
+        {again && <span className="dp-again">first at</span>}
         {stops.map((s, i) => (
           <span key={s} style={{ "--to": i + 1 } as React.CSSProperties}>
             {s}
@@ -137,7 +138,8 @@ export function DataPathHead({ stops }: { stops: string[] }) {
 }
 
 /** Beside a line of code: how far from the unit that computes its data goes,
- *  hollow where only the chip's counters could tell. */
+ *  hollow where only the chip's counters could tell. What it reads a second
+ *  time names the line that had it. */
 export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
   return (
     <span className="dp" data-moves={moves.length || undefined}>
@@ -146,7 +148,7 @@ export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
       ))}
       {moves.map((m, i) => {
         const sure = m.sure ?? m.to;
-        const said = `${m.what} ${m.way === "out" ? "to" : "from"} ${stops[sure - 1]}${sure < m.to ? `, or as far as ${stops[m.to - 1]}: the chip's counters would tell` : ""}`;
+        const said = m.said ?? `${m.what} ${m.way === "out" ? "to" : "from"} ${stops[sure - 1]}${sure < m.to ? `, or as far as ${stops[m.to - 1]}: the chip's counters would tell` : ""}`;
         return (
           <i
             key={i}
@@ -160,6 +162,11 @@ export function DataPath({ moves, stops }: { moves: Move[]; stops: string[] }) {
           </i>
         );
       })}
+      {moves.map((m) => m.again && (
+        <span key="again" className={cn("dp-again", m.again.new && "is-new")} title={m.said}>
+          {m.again.at}
+        </span>
+      ))}
     </span>
   );
 }

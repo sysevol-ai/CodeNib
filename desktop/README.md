@@ -264,6 +264,16 @@ calls in between. A CUDA kernel that nothing starts is marked. The list comes
 from reading the source and needs no compiler, so it can miss a kernel that is
 reached in an unusual way, such as through a table of functions.
 
+Below the kernels stands what the edited functions read from far memory more
+than once: `device` memory in Metal, `global` memory in CUDA. Each line names
+the element, the line that had it first, and whether your change made it so.
+Click one to see it in its file; the list stays beside the code, so you can go
+on to the next. In the review, an arrow beside each line of kernel code shows
+which memory it reads from or writes to; it is dotted where that depends on the
+code that calls it. This too comes from the source. It does not say what a read
+costs or which one is slow, and a line it cannot follow is left out and counted.
+[The guide](../docs/guides/kernels.md) says how to read it.
+
 Write again at any time. The agent reads a message sent while it works at its
 next step; until then you can take it back from Claude Code, not from Codex. A
 slash command and an agent still planning get it when the turn is done, even if

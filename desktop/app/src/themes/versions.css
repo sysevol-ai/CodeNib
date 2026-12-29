@@ -227,12 +227,17 @@
 /* ---------- beside a line: how far its data goes ---------- */
 
 .diff.has-path {
-  --step: clamp(40px, calc((100cqi - 560px) / 3), 72px);
-  --dp-end: 34px;
+  --step: clamp(calc(var(--word) * 8px + 8px), calc((100cqi - 560px) / 3), 72px);
+  --dp-end: 10px;
+}
+
+/* Room for the line that had it first. */
+.diff.has-again {
+  --dp-end: calc(min(var(--again), 20) * 7px + 26px);
 }
 
 .diff.has-path .diff-row {
-  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * 3 + var(--dp-end) + 14px);
+  grid-template-columns: 52px 20px minmax(max-content, 1fr) calc(var(--step) * var(--stops, 3) + var(--dp-end) + 14px);
   padding-right: 0;
 }
 
@@ -282,9 +287,9 @@
   color: var(--muted-ink);
 }
 
-.dp-head .dp > span {
+.dp-head .dp > span:not(.dp-again) {
   margin-left: calc(var(--to) * var(--step));
-  translate: -50% 0;
+  translate: -100% 0;
 }
 
 .dp-move {
@@ -340,6 +345,23 @@
 
 .dp-move.is-out:has(.dp-maybe)::after {
   right: calc((var(--to) - var(--sure)) * var(--step) * -1);
+}
+
+.dp > .dp-again {
+  left: calc(14px + var(--step) * var(--stops, 3) + 14px);
+  right: 8px;
+  margin: 0;
+  translate: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.dp > .dp-again.is-new {
+  color: var(--warn);
 }
 
 /* Said of the version in view, between its bar and its code. */
