@@ -450,19 +450,27 @@ for words in map(str.strip, sys.stdin):
 <h2 id="s15">未来：每个领域都会有自己的 ADE</h2>
 <p>先看一张设想图。三个窗口的骨架完全一样：你说一句话，agent 去做，拿出证据，等你点头。</p>
 <figure><div class="wins">
-<div class="win"><h4>Software</h4><p class="q">“10% off from 10 items on”</p><div class="ev"><code class="del">- return n * unit</code><code class="add">+ total = n * unit</code><code class="add">+ if n >= 10: total *= 0.9</code><small>12 tests passed</small></div><p class="gate">Waiting for you: <strong>merge</strong></p></div>
-<div class="win"><h4>GPU development</h4><p class="q">“Make this operator faster, without more error”</p><div class="ev"><div class="rk"><i>Compute</i><b style="width:38%"></b><em>38%</em></div><div class="rk"><i>L1</i><b style="width:46%"></b><em>46%</em></div><div class="rk"><i>L2</i><b style="width:71%"></b><em>71%</em></div><div class="rk hot"><i>Memory</i><b style="width:94%"></b><em>94%</em></div><small>Memory bandwidth is the limit; line 42 reads the same block twice</small></div><p class="gate">Waiting for you: <strong>pick a version, or spend 2 more card-hours</strong></p></div>
-<div class="win"><h4>Biology</h4><p class="q">“Does this treatment really work?”</p><div class="ev"><svg viewBox="0 0 200 96" role="img" aria-label="Points of a control and a treated group; the treated group is higher"><line x1="14" y1="80" x2="190" y2="80"/><circle cx="51" cy="62" r="3.5"/><circle cx="64" cy="55" r="3.5"/><circle cx="57" cy="66" r="3.5"/><circle cx="70" cy="58" r="3.5"/><circle cx="60" cy="50" r="3.5"/><circle cx="131" cy="34" r="3.5"/><circle cx="144" cy="42" r="3.5"/><circle cx="137" cy="25" r="3.5"/><circle cx="150" cy="48" r="3.5"/><circle cx="140" cy="30" r="3.5"/><text x="60" y="93">control</text><text x="140" y="93">treated</text></svg><small>Third analysis tried; the first two are kept</small></div><p class="gate">Waiting for you: <strong>approve the next experiment</strong></p></div>
-</div><figcaption>同一个循环，三个领域。设想图，数字是编的。</figcaption></figure>
+<div class="win"><h4>Software</h4><p class="q">“10% off from 10 items on”</p><div class="ev"><code class="del">- return n * unit</code><code class="add">+ total = n * unit</code><code class="add">+ if n >= 10: total *= 0.9</code><small>The tests pass</small></div><p class="gate">Waiting for you: <strong>merge</strong></p></div>
+<div class="win"><h4>GPU development</h4><p class="q">“Make this operator faster, without more error”</p><div class="ev"><ul><li>Half the <code>exp</code> calls: <strong>9% more time</strong></li><li>Row kept on the chip: <strong>12% less time</strong></li></ul><small>Both answers are within the error allowed</small></div><p class="gate">Waiting for you: <strong>pick a version</strong></p></div>
+<div class="win"><h4>Biology</h4><p class="q">“Does this treatment really work?”</p><div class="ev"><ul><li>What counts as an effect was locked before the data was opened</li><li>Every analysis tried is kept</li></ul><small>From a point in a plot to its sample, code and hypothesis</small></div><p class="gate">Waiting for you: <strong>approve the next experiment</strong></p></div>
+</div><figcaption>同一个循环，三个领域。窗口是设想的，中间两个 GPU 结果是我们在 H100 上实测的。</figcaption></figure>
 <p><strong>但中间那块，没有一处能通用。</strong> 软件看 diff，GPU 看数据在芯片里怎么走、堵在哪，生物看实验数据。下面等你点头的事也不同：合并错了可以撤销，算力花掉了退不回来，样本用掉了就没有了。</p>
 <p>IDE 时代不需要分得这么细。编辑器只管写字，换个领域装个插件就行。ADE 管的是从一句话到一个可信结果的全过程，而“可信”在每个领域的意思都不一样。</p>
 <p>过去，为一个小领域造一套专用环境太贵。现在 agent 能写掉其中大部分代码，这笔账就变了。<strong>我们认为，接下来是定制 ADE 的时代。</strong></p>
+<p>其实已经开始了。<a href="https://phylo.bio/blog/the-integrated-biology-environment-a-new-way-biologists-work">Phylo</a> 把自己的产品叫作“集成生物学环境”，<a href="https://chipagents.ai/">ChipAgents</a> 在做设计和验证芯片用的 agent 环境，<a href="https://marketplace.visualstudio.com/items?itemName=Wafer.wafer">Wafer</a> 把 NVIDIA 的性能分析工具放进了 VS Code 和 Cursor，它的命令行 agent 也能用。它们都是从一个领域做起，而不是先造一个通用底座。</p>
 <h3>一个 GPU 工程师的下午</h3>
 <p>她说：“把这个算子在这款显卡上再快一点，误差不能变大。”</p>
 <p>软件工程师的第一反应是看代码，她要看的是<strong>数据在芯片里怎么走</strong>。数据从显存出发，经过 L2、L1，进到寄存器，最后才到计算单元。每一段都有自己的容量和带宽，最堵的那一段决定了速度。</p>
-<p>所以窗口中间是一张这样的通路图，每一段用掉了多少，一眼能看到。上面那张设想图里，计算单元只忙了 38%，显存带宽已经用到 94%。这时再怎么优化计算都没用，要做的是少读显存。图旁边直接指到代码：第 42 行把同一块数据读了两遍。</p>
+<p>所以窗口中间是一张这样的通路图，每一段用掉了多少，一眼能看到。如果显存已经跑满，计算单元却在等，再怎么优化计算都没用，要做的是少读显存。图旁边直接指到代码：这一行把同一块数据又读了一遍。</p>
 <p>有了这个判断，agent 才开始改，而且每个版本都要说清<strong>想改变通路上的哪一段</strong>：合并两次读取，换一种数据排列，把一块数据留在共享内存里。编译放在普通机器上，测量才去占卡。先验对错，再反复测快慢。</p>
-<p>最后才轮到比较。每个版本旁边写着快了多少、瓶颈移到了哪里。有时显存不堵了，变成 L2 堵，下一轮就从那里开始。换一代架构，缓存大小和带宽都变了，同样的改法可能完全不管用，所以结论必须连着显卡型号一起存。</p>
+<p>最后才轮到比较。每个版本旁边写着快了多少、瓶颈移到了哪里。有时显存不堵了，变成 L2 堵，下一轮就从那里开始。换一种芯片，缓存大小和带宽都变了，同样的改法可能适得其反。我们拿按行计算的 softmax 试过：</p>
+<div class="tbl"><table class="res words chips">
+<thead><tr><th>版本</th><th>云端 CPU</th><th>H100</th></tr></thead>
+<tbody>
+<tr><td><code>exp</code> 少算一半，但多读写一趟内存</td><td>用时少 46%</td><td>用时多 9%</td></tr>
+<tr><td>整行留在芯片的共享内存里</td><td>不适用</td><td>用时少 12%</td></tr>
+</tbody></table></div>
+<p>只看代码，第一个版本在哪里都像是优化。所以<strong>结论必须连着芯片型号一起存。</strong></p>
 <p>软件 ADE 缺的是四样东西：</p>
 <ul>
 <li><strong>懂硬件的视图。</strong> 性能分析工具早就能采到这些数据，但它们是给人单独打开的。ADE 要把它们和代码行、对话、每个版本连在一起，agent 也要能读。</li>
@@ -470,6 +478,21 @@ for words in map(str.strip, sys.stdin):
 <li><strong>给环境也记版本。</strong> 驱动、编译器、依赖变了，同一份代码就是另一个结果。</li>
 <li><strong>给每个版本记两个名字。</strong> 一个记来历：从谁改来、想改变什么，用来回答“哪个想法有用”。一个记内容：代码和环境一样，就不用再编译一次。</li>
 </ul>
+<h3>其中一小块，今天就能试</h3>
+<p>动手测量之前，她得先知道该测什么。共用头文件里的一个函数，会被编译进很多个 kernel。同一处改动，可能让这个变快、那个变慢，而性能分析工具只显示她跑过的那一个。</p>
+<p>我们把这一步单独做成了一条命令。在 <a href="https://github.com/Dao-AILab/flash-attention">FlashAttention</a> 的代码目录里，问一下你准备改的函数：</p>
+<pre class="excerpt scroll-y" tabindex="0">$ export CODENIB_BUILD_WITHOUT_FRONTEND=1
+$ uvx --from git+https://github.com/sysevol-ai/CodeNib \
+    codenib kernels scale_apply_exp2
+
+scale_apply_exp2 runs in 3 kernels, 72 builds
+
+  flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel  (24 builds)
+  flash_fwd_kernel  (24 builds)
+  flash_fwd_splitkv_kernel  (24 builds)
+  flash_bwd_dq_dk_dv_loop_kernel  (not started)</pre>
+<p>反向传播的 kernel 也在清单里，只顾着调正向时很容易忘掉它。这条命令直接读 CUDA 和 Metal 源码，不需要 GPU，也不需要编译器。它<strong>只告诉你该测什么，不告诉你有多快。</strong> 不写函数名时，它看的是你还没提交的改动；其他用法见<a href="https://docs.codenib.ai/guides/kernels/">使用说明</a>。</p>
+<p>如果你也在调 kernel，拿自己的项目试一下，然后<a href="https://github.com/sysevol-ai/CodeNib/issues">告诉我们它漏了哪个</a>。这比我们在这里设想什么都有用。</p>
 <h3>一个生物学家的一周</h3>
 <p>他问：“这种处理真的有效吗？”</p>
 <p>这里最大的危险不是代码写错，而是 <strong>agent 太能干</strong>。它一小时能试五十种分析方法，总有一种会显得“有效”。</p>
@@ -491,7 +514,8 @@ for words in map(str.strip, sys.stdin):
 证据:  误差不超过基准；重复 20 次，比较中位数
 视图:  数据通路和瓶颈，指到代码行；各版本对比
 关口:  合并；单个任务超过 5 卡时</pre>
-<p>真正难写的不是格式，而是第二行。<strong>怎么算做对了，只有这个领域的人知道。</strong> 所以定制 ADE 最好的作者，不是做工具的人，而是每天做这件事的人。</p>
+<p>这样的底座，现在已经有了几块。<a href="https://theia-ide.org/theia-platform/">Theia</a> 是一个开放框架，用来造自己的 AI 工具和 IDE；<a href="https://paseo.sh/docs/plugins">Paseo 的插件</a>可以加上自己的面板。它们让你改变窗口里显示什么；什么才算证据，还得你自己定。</p>
+<p>最难的正是这一点：不是格式，而是第二行。<strong>怎么算做对了，只有这个领域的人知道。</strong> 所以定制 ADE 最好的作者，不是做工具的人，而是每天做这件事的人。</p>
 <h3>当几十个 agent 同时在场</h3>
 <p>今天的办法是一人一个分支，做完再合。人和 agent 一多，就会有大量时间花在等待和合并上。</p>
 <p>CRDT 是一种能让许多人同时修改、最后自动变成同一份的数据结构。<a href="https://zed.dev/blog/introducing-deltadb">Delta 的 DeltaDB</a> 已经把它用在代码副本上，不同机器上的人和 agent 可以同时改同一批文件。它很可能成为多人 ADE 的底座。</p>
@@ -502,7 +526,7 @@ for words in map(str.strip, sys.stdin):
 <p><strong>agent 会做的，直接用；agent 做不到的，才是你的产品。</strong></p>
 <p>它不知道你的领域里什么叫“对”，不知道你什么时候改了主意，也不该替你按下最后的确认。模型会越来越强，agent 会换了一个又一个，但<strong>事情为什么变成今天这样，只有你的环境能记住。</strong></p>
 <p>通用的 agent 会越来越像，真正不同的，是你为自己的工作造的那个环境。从 73 行开始就行。</p>
-<details><summary>资料和数字的来源</summary><ul><li>别家的做法来自 2026 年 12 月 27 日各自的官方页面和公开仓库。Electron 和 Monaco 见 Orca 的 package.json，Lody 的 Electron 和 Loro 见它的公开代码。Paseo 当时的版本是 0.22.4。除注明外，我们没有逐个实测。</li><li>73 行脚本用 Claude Code 2.1.358 在 Linux 上跑通，只作演示：没有处理断线、权限提问和同时运行。</li><li>“103 个任务”是我们用 DeepSWE 题目做的一次封闭测试：多 agent 51.5%，加上实时冲突提醒 53.4%，单个 agent 59%。</li><li>“49 个任务”是我们在 sde-bench 上的封闭测试，比较的是带会话记忆和不带记忆的同一个 agent。</li><li>“未来”一节是我们的判断，不是已有功能。DeltaDB 的说法来自 Zed 的博客。</li><li>截图来自真的 Claude Code 在小项目上的运行，中英两版共用英文截图，界面用 Linux 上的浏览器打开，所以状态栏里的“This Mac”只是固定文字。</li><li>其余数字来自 CodeNib 开发时的测量，机器和项目不同，结果会不一样。</li></ul></details>
+<details><summary>资料和数字的来源</summary><ul><li>别家的做法来自 2026 年 12 月 27 日各自的官方页面和公开仓库。Electron 和 Monaco 见 Orca 的 package.json，Lody 的 Electron 和 Loro 见它的公开代码。Paseo 当时的版本是 0.22.4。除注明外，我们没有逐个实测。</li><li>73 行脚本用 Claude Code 2.1.358 在 Linux 上跑通，只作演示：没有处理断线、权限提问和同时运行。</li><li>“103 个任务”是我们用 DeepSWE 题目做的一次封闭测试：多 agent 51.5%，加上实时冲突提醒 53.4%，单个 agent 59%。</li><li>“49 个任务”是我们在 sde-bench 上的封闭测试，比较的是带会话记忆和不带记忆的同一个 agent。</li><li>“未来”一节是我们的判断。其中那条命令已经能用，窗口和配置文件还不存在。DeltaDB 的说法来自 Zed 的博客。</li><li>Phylo、ChipAgents、Wafer、Theia 和 Paseo 插件的说法，来自 2026 年 12 月 29 日搜索结果里它们自己官网的介绍，我们没有用过这些产品。</li><li>softmax 的几个版本是我们自己写的，不是 agent 写的。用时取多次运行的中位数，新旧版本交替运行，每个变快的结果都重测过一次。H100 上的输入是 16,384 行、每行 4,096 个数。云端 CPU 噪声大，用时减少的幅度在 27% 到 53% 之间。我们没有读硬件计数器，所以不下结论说第一个版本为什么变慢。</li><li>kernel 的数量来自 FlashAttention 2.8.3.post2。输出有删减：命令还会列出每个 kernel 的位置，以及一路调用到这个函数的过程。</li><li>截图来自真的 Claude Code 在小项目上的运行，中英两版共用英文截图，界面用 Linux 上的浏览器打开，所以状态栏里的“This Mac”只是固定文字。</li><li>其余数字来自 CodeNib 开发时的测量，机器和项目不同，结果会不一样。</li></ul></details>
     </article>
   </main>
 
