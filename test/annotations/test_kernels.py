@@ -292,6 +292,113 @@ def test_the_index_and_the_threads_read_kernel_files():
         assert known[Path(name).suffix] == "cpp"
 
 
+LAUNCH = "void launch(float *o) {{ {0}<<<1, 1>>>(o, 1.0f); }}\n"
+
+
+def _names(root, path, text):
+    found = kernels(root, _edited(root, path, text))
+    return [(k["name"], k["builds"]) for k in found["kernels"]], found["whole"]
+
+
+def test_a_star_begins_code_as_well_as_a_comment(tmp_path):
+    kernel = """#include "h.h"
+__global__ void writes(float *out, float x) {
+  *out = twice(x);
+}
+/* An old kernel said
+ * twice(x) here
+   twice(x) and here */
+__global__ void does_not(float *out, float x) {
+  *out = x;  // not twice(x)
+  /* nor twice(x) */ out[1] = x;
+}
+"""
+    root = _repo(
+        tmp_path,
+        {
+            "h.h": "__device__ float twice(float x) { return x * 2; }\n",
+            "k.cu": kernel + LAUNCH.format("writes") + LAUNCH.format("does_not"),
+        },
+    )
+
+    assert _names(root, "h.h", "float twice") == ([("writes", 1)], True)
+
+
+def test_a_short_name_is_followed_where_it_is_called(tmp_path):
+    kernel = """__device__ float op(float x) { return x * 2; }
+__global__ void calls(float *out, float x) { out[0] = op(x); }
+__global__ void names(float *out, float op) { out[0] = op; }
+"""
+    root = _repo(
+        tmp_path,
+        {"k.cu": kernel + LAUNCH.format("calls") + LAUNCH.format("names")},
+    )
+
+    # It may be used in ways a call does not show, so more are possible.
+    assert _names(root, "k.cu", "float op(") == ([("calls", 1)], False)
+
+
+def test_a_kernel_a_script_starts_by_name_is_not_called_unused(tmp_path):
+    kernel = """__device__ float twice(float x) { return x * 2; }
+__global__ void from_script(float *out, float x) { out[0] = twice(x); }
+__global__ void from_nowhere(float *out, float x) { out[0] = twice(x); }
+"""
+    root = _repo(
+        tmp_path,
+        {"k.cu": kernel, "run.py": "run = module.get_function('from_script')\n"},
+    )
+
+    assert _names(root, "k.cu", "float twice") == (
+        [("from_script", 1), ("from_nowhere", 0)],
+        True,
+    )
+
+
+def test_a_functor_is_followed_by_its_class(tmp_path):
+    kernel = """struct Twice {
+  __device__ float operator()(float x) const { return x * 2; }
+};
+__global__ void inside(float *out, float x) { out[0] = Twice()(x); }
+__device__ float half(float x) { return x / 2; }
+template <float (*F)(float)>
+__global__ void given(float *out, float x) { out[0] = F(x); }
+"""
+    root = _repo(
+        tmp_path,
+        {"k.cu": kernel + LAUNCH.format("inside") + LAUNCH.format("given<half>")},
+    )
+
+    assert _names(root, "k.cu", "operator()") == ([("inside", 1)], False)
+    # What a launch builds into a template is not followed, and it says so.
+    assert _names(root, "k.cu", "float half(") == ([], False)
+
+
+def test_two_files_may_each_have_a_template_of_one_name(tmp_path):
+    template = """#include "h.h"
+template <typename T>
+kernel void mul(device T *out [[buffer(0)]], uint i [[thread_position_in_grid]]) {{
+  out[i] = twice(out[i]);
+}}
+typedef decltype(mul<float>) mul_t;
+template [[host_name("{0}_f32")]] kernel mul_t mul<float>;
+template [[host_name("{0}_f16")]] kernel mul_t mul<half>;
+"""
+    root = _repo(
+        tmp_path,
+        {
+            "h.h": "inline float twice(float x) { return x * 2; }\n",
+            "one.metal": template.format("one"),
+            "two.metal": template.format("two"),
+        },
+    )
+    found = kernels(root, _edited(root, "h.h", "float twice"))
+
+    assert [(k["path"], k["builds"]) for k in found["kernels"]] == [
+        ("one.metal", 2),
+        ("two.metal", 2),
+    ]
+
+
 def _told(capsys, *args):
     from codenib.cli import run
 

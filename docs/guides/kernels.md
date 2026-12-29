@@ -105,15 +105,16 @@ cost.
 - **not started** marks a CUDA kernel that no code in the project launches.
   Metal kernels are asked for by a name that is often put together while the
   program runs, so this is never said of them.
-- **at least** means the search met a limit in a very large project, and there
-  may be more kernels than the ones listed.
+- **at least** means there may be more kernels than the ones listed. The search
+  met a limit in a very large project, or could not follow every use, as with a
+  function named `op` or with a functor.
 
 ## What it can miss
 
 It reads CUDA (`.cu`, `.cuh`) and Metal (`.metal`), with the C++ headers they
 include. It follows calls by name, through macros and templates. A function
-reached through a table of function pointers, or a kernel put together by a
-build script, can be missing. The list says what to measure; it does not
+reached through a table of function pointers, a functor given to a kernel as it
+is started, or a kernel put together by a build script can be missing. The list says what to measure; it does not
 measure.
 
 With `--memory`, a line whose pointer it cannot follow is not guessed at. It is
