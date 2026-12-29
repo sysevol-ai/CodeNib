@@ -5,7 +5,7 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { backend, listen, message, type CloneProgress } from "@/lib/backend";
-import { THIS_MAC } from "@/lib/machines";
+import { projectsOnce, THIS_MAC, type Once } from "@/lib/machines";
 import { forgetPlacing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { ownThread } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
@@ -17,7 +17,7 @@ import { Choice, Pick } from "./WhereBar";
  *  repository on GitHub, or a checkout on another machine. What is chosen
  *  opens at once. Everything CodeNib prepares for it happens afterwards. */
 export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBusy?: (busy: boolean) => void }) {
-  const { adding, setAdding, addRepository, projects: repos, go, open, github, setAccountsOpen, hosts, refreshHosts, probeHost } = useStore();
+  const { adding, setAdding, addRepository, projects: repos, view, go, open, github, setAccountsOpen, hosts, refreshHosts, probeHost } = useStore();
   const [input, setInput] = useState(adding?.tab === "find" ? adding.input : "");
   const [onHost, setOnHost] = useState(false);
   const [busy, setBusyNow] = useState("");
@@ -67,8 +67,12 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   const [machine, setMachine] = useState("");
   const it = useFinder(input, !!machine);
   const { typed, folder, asked: address, theirs } = it;
-  const known = repos.filter(it.names).slice(0, 5);
-  const first = it.first(known);
+  const known = projectsOnce(repos, "repo" in view ? view.repo : "")
+    // Where the words fit another copy only, as its path does, that one is meant.
+    .map((p) => (it.names(p.repo) ? p : { ...p, repo: p.all.find(it.names), all: [] }))
+    .filter((p): p is Once => !!p.repo)
+    .slice(0, 5);
+  const first = it.first(known.map((p) => p.repo));
   useEffect(() => setSelected(typed ? first : ""), [typed, first]);
   const [base, setBase] = useState("~/CodeNib");
   const [asked, setAsked] = useState("");
@@ -210,7 +214,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
           {!listed && typedRows}
           {listed && (
             <CommandGroup heading="In CodeNib">
-              {known.map((r) => (
+              {known.map(({ repo: r, all }) => (
                 <CommandItem
                   key={r.path}
                   value={`repo ${r.path}`}
@@ -225,7 +229,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
                   <Folder />
                   <span className="op-name">{r.name}</span>
                   <span className="op-what">
-                    <bdi>{home(r.path)}</bdi>
+                    <bdi>{all.length > 1 ? all.map((c) => c.host).join(", ") : home(r.path)}</bdi>
                   </span>
                 </CommandItem>
               ))}

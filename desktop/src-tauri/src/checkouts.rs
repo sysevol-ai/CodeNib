@@ -1038,10 +1038,7 @@ pub async fn place_project(
         if project.is_empty() {
             return placing::begin(&exec, &wanted, &folder, &stop, &mut progress);
         }
-        let origin = from.and_then(|at| {
-            let ask = ["config", "--get", "remote.origin.url"];
-            exec.git(&at.host, &at.path, &ask).ok()
-        });
+        let origin = from.and_then(|at| workbench::origin(&exec, &at));
         let urls = placing::sources(&project, origin.as_deref());
         if copy || urls.is_empty() {
             let here = here.ok_or("This Mac has no copy of it to send")?;

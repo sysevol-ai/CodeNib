@@ -334,7 +334,7 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   own.
 - Files and the web page open as tabs, one at a time; Delta can split that
   area.
-- The sidebar groups by repository only; Delta also groups by time, state,
+- The sidebar groups by project only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
@@ -557,7 +557,18 @@ the Mac, and for a chooser like the one Claude Code starts with.
 - **A project still to come has its own row.** The unsent thread stands in the
   sidebar under the name it will have, and no page shows the docs and files of
   the project it was begun in.
-- Not done: one project's threads from all machines under one row in the
-  sidebar; origins written with an SSH alias, which still count as another
-  project.
+- **One list for a project (2026-12-29).** Its threads from every machine stand
+  under one row, in the order they had: what works or waits first. A person
+  looks for what they asked for, not for where it runs, so the machine is a
+  quiet word at the end of the row. This Mac goes unsaid, unless the thread came
+  back from another machine and stands under one there. Delta lists a project's
+  threads under one row too, all from the same computer.
+  A row stands three steps in at most: work that goes back and forth more often
+  than that stays listed, level with the last step.
+- **The other machines come up with the project.** The list would otherwise mix
+  what is so with what was so when the app closed. One that does not answer is
+  left alone, and its rows stay as last seen.
+- **An origin counts for the server it reaches.** `git@github-work:a/b` is
+  github.com's `a/b` when that machine's SSH says so. Projects saved before are
+  looked at again when the app opens.
 - Not tried on a Mac, nor with a real agent on a host.

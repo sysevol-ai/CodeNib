@@ -444,6 +444,11 @@ pub fn normalize_remote(url: &str) -> Option<String> {
         let host = authority.rsplit('@').next()?;
         (host.to_owned(), path.to_owned())
     };
+    let host = if host.eq_ignore_ascii_case("www.github.com") {
+        "github.com".to_owned()
+    } else {
+        host
+    };
     let path = path.trim_matches('/');
     let path = path
         .strip_suffix(".git")
@@ -467,18 +472,155 @@ pub fn github_slug(identity: &str) -> Option<String> {
     parts.next().is_none().then(|| format!("{owner}/{repo}"))
 }
 
-/// The repository a checkout belongs to: its origin, else its first commit,
-/// else the checkout itself.
-pub fn identity(exec: &Exec, location: &Location) -> String {
-    if let Ok(url) = exec.git(
-        &location.host,
-        &location.path,
-        &["config", "--get", "remote.origin.url"],
-    ) {
-        if let Some(id) = normalize_remote(&url) {
-            return id;
-        }
+/// Where `ssh` goes for a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Server {
+    host: String,
+    user: String,
+    port: String,
+}
+
+/// What `ssh` makes of a name, by the configuration of the machine it is run
+/// on. It asks no one: `ssh -G` only reads.
+fn ssh_server(exec: &Exec, on: &Host, name: &str) -> Option<Server> {
+    let mut args: Vec<&str> = Vec::new();
+    if *on == Host::Local {
+        args.extend(exec.ssh_options.iter().map(String::as_str));
     }
+    args.extend(["-G", "--", name]);
+    let said = exec.output(on, None, "ssh", &args).ok()?;
+    let value = |key: &str| {
+        said.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(' '))
+            .map(|value| value.trim().to_owned())
+    };
+    Some(Server {
+        host: value("hostname")?,
+        user: value("user")?,
+        port: value("port")?,
+    })
+}
+
+const FORGES: [&str; 3] = ["github.com", "gitlab.com", "bitbucket.org"];
+
+/// An origin as any machine reads it. People with two accounts give a server
+/// names of their own in `~/.ssh/config`: `git@github-work:a/b` is a project
+/// of github.com there, and nothing anywhere else.
+fn plain_origin(url: &str, ssh: impl Fn(&str) -> Option<Server>) -> String {
+    let url = url.trim();
+    known_server(url, ssh).unwrap_or_else(|| url.to_owned())
+}
+
+/// The address with the server in place of a name that stands for it; none
+/// when the address says the server already, or it cannot be told.
+fn known_server(url: &str, ssh: impl Fn(&str) -> Option<Server>) -> Option<String> {
+    let (scheme, rest) = match url.split_once("://") {
+        Some((scheme @ ("ssh" | "git+ssh" | "ssh+git"), rest)) => (Some(scheme), rest),
+        Some(_) => return None,
+        None if url.starts_with('/') || url.starts_with('.') => return None,
+        None => (None, url),
+    };
+    let end = rest.find(if scheme.is_some() { '/' } else { ':' })?;
+    let (authority, path) = rest.split_at(end);
+    let (user, name) = match authority.rsplit_once('@') {
+        Some((user, name)) => (Some(user), name),
+        None => (None, authority),
+    };
+    let (name, port) = match name.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (name, None),
+    };
+    if !valid_alias(name) || FORGES.iter().any(|forge| name.eq_ignore_ascii_case(forge)) {
+        return None;
+    }
+    let server = ssh(name)?;
+    let host = match server.host.to_ascii_lowercase() {
+        // Where these answer SSH on the port of https.
+        host if host == "ssh.github.com" => "github.com".to_owned(),
+        host if host == "altssh.gitlab.com" => "gitlab.com".to_owned(),
+        host if host == "altssh.bitbucket.org" => "bitbucket.org".to_owned(),
+        host => host,
+    };
+    let scheme = scheme
+        .map(|scheme| format!("{scheme}://"))
+        .unwrap_or_default();
+    if FORGES.contains(&host.as_str()) {
+        return Some(format!("{scheme}git@{host}{path}"));
+    }
+    // A full name is one that other machines use as well, whatever this one
+    // does with it; and a bare number says less than the name did.
+    let domain = host.contains('.') && host.parse::<std::net::IpAddr>().is_err();
+    if name.contains('.') || !domain || server.port != "22" {
+        return None;
+    }
+    let user = user.unwrap_or(&server.user);
+    let port = port.map(|port| format!(":{port}")).unwrap_or_default();
+    Some(format!("{scheme}{user}@{host}{port}{path}"))
+}
+
+/// A checkout's origin as any machine reads it, when it has one.
+pub fn origin(exec: &Exec, location: &Location) -> Option<String> {
+    let ask = ["config", "--get", "remote.origin.url"];
+    let url = exec.git(&location.host, &location.path, &ask).ok()?;
+    Some(plain_origin(&url, |name| {
+        ssh_server(exec, &location.host, name)
+    }))
+}
+
+/// Whether an identity may have been made of a name that stands for another
+/// server, as earlier versions did.
+pub fn may_be_alias(id: &str) -> bool {
+    id.split_once('/').is_some_and(|(host, _)| {
+        !host.contains(':')
+            && !FORGES.contains(&host)
+            && (!host.contains('.')
+                || ["github", "gitlab", "bitbucket"]
+                    .iter()
+                    .any(|forge| host.contains(forge)))
+    })
+}
+
+/// Which project a checkout is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+    /// Its origin, else its first commit, else the checkout itself.
+    pub id: String,
+    /// `owner/repo` as its origin writes it, when that is on GitHub.
+    pub slug: Option<String>,
+}
+
+pub fn project(exec: &Exec, location: &Location) -> Project {
+    let origin = origin(exec, location);
+    let id = origin.as_deref().and_then(normalize_remote);
+    match (id, origin) {
+        (Some(id), Some(url)) => Project {
+            slug: github_slug(&id).map(|slug| written_as(&url, slug)),
+            id,
+        },
+        _ => Project {
+            id: identity_without_origin(exec, location),
+            slug: None,
+        },
+    }
+}
+
+/// `owner/repo` with the capitals it has in an address.
+fn written_as(url: &str, slug: String) -> String {
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    url.len()
+        .checked_sub(slug.len())
+        .and_then(|from| url.get(from..))
+        .filter(|end| end.eq_ignore_ascii_case(&slug))
+        .map_or_else(|| slug.clone(), str::to_owned)
+}
+
+/// [`Project::id`] of a checkout.
+pub fn identity(exec: &Exec, location: &Location) -> String {
+    project(exec, location).id
+}
+
+fn identity_without_origin(exec: &Exec, location: &Location) -> String {
     if let Ok(roots) = exec.git(
         &location.host,
         &location.path,
@@ -1737,11 +1879,87 @@ mod tests {
             normalize_remote("/srv/git/thing.git"),
             Some("file:/srv/git/thing".to_owned())
         );
+        assert_eq!(
+            normalize_remote("https://www.github.com/sysevol-ai/CodeNib"),
+            want
+        );
         assert_eq!(normalize_remote(""), None);
         assert_eq!(normalize_remote("https://github.com/"), None);
         assert_eq!(github_slug("github.com/a/b"), Some("a/b".to_owned()));
         assert_eq!(github_slug("gitlab.com/a/b"), None);
         assert_eq!(github_slug("github.com/a/b/c"), None);
+    }
+
+    #[test]
+    fn an_origin_says_the_server_and_not_a_name_for_it() {
+        let ssh = |name: &str| {
+            let (host, port) = match name {
+                "github-work" | "github.com-work" => ("github.com", "22"),
+                "gh443" => ("ssh.github.com", "443"),
+                "work" => ("Git.Example.com", "22"),
+                "odd-port" => ("git.example.com", "2222"),
+                "box" => ("10.0.0.5", "22"),
+                "git.example.com" => ("10.0.0.6", "22"),
+                "gone" => return None,
+                other => (other, "22"),
+            };
+            Some(Server {
+                host: host.to_owned(),
+                user: "me".to_owned(),
+                port: port.to_owned(),
+            })
+        };
+        for (url, plain) in [
+            (
+                "git@github-work:Me/Thing.git\n",
+                "git@github.com:Me/Thing.git",
+            ),
+            ("github.com-work:Me/Thing", "git@github.com:Me/Thing"),
+            ("git@gh443:me/thing", "git@github.com:me/thing"),
+            (
+                "ssh://git@gh443:443/me/thing",
+                "ssh://git@github.com/me/thing",
+            ),
+            ("git@work:a/b", "git@git.example.com:a/b"),
+            ("work:a/b", "me@git.example.com:a/b"),
+            ("ssh://git@work:22/a/b", "ssh://git@git.example.com:22/a/b"),
+        ] {
+            assert_eq!(plain_origin(url, ssh), plain, "{url}");
+        }
+        // What other machines read as well stays, and so does what no other
+        // address can stand for.
+        for url in [
+            "git@github.com:me/thing.git",
+            "https://github-work/me/thing",
+            "git@git.example.com:a/b",
+            "git@odd-port:a/b",
+            "git@box:a/b",
+            "git@gone:a/b",
+            "git@plain:a/b",
+            "git@-oProxyCommand=x:a/b",
+            "../origin.git",
+            "/srv/git/a.git",
+            "file:///srv/git/a.git",
+        ] {
+            assert_eq!(plain_origin(url, ssh), url);
+        }
+        assert_eq!(
+            written_as("git@github.com:Me/Thing.git", "me/thing".into()),
+            "Me/Thing"
+        );
+        assert_eq!(written_as("x", "me/thing".into()), "me/thing");
+        for (id, may) in [
+            ("github-work/a/b", true),
+            ("github.com-work/a/b", true),
+            ("github.com/a/b", false),
+            ("gitlab.com/a/b", false),
+            ("git.example.com/a/b", false),
+            ("root:abc", false),
+            ("path:/Users/me/x", false),
+            ("file:/srv/git/a", false),
+        ] {
+            assert_eq!(may_be_alias(id), may, "{id}");
+        }
     }
 
     #[test]
@@ -1806,7 +2024,28 @@ mod tests {
         let here = local(&dir);
         assert!(identity(&exec, &here).starts_with("root:"));
         sh(&dir, "git remote add origin git@github.com:Me/Thing.git");
-        assert_eq!(identity(&exec, &here), "github.com/me/thing");
+        let found = project(&exec, &here);
+        assert_eq!(found.id, "github.com/me/thing");
+        assert_eq!(found.slug.as_deref(), Some("Me/Thing"));
+        // The same project by the name that the person's SSH has for it.
+        let config = dir.with_extension("ssh");
+        std::fs::write(&config, "Host github-work\n  HostName github.com\n").unwrap();
+        let mut named = exec.clone();
+        named.ssh_options = vec!["-F".into(), config.display().to_string()];
+        sh(
+            &dir,
+            "git remote set-url origin git@github-work:Me/Thing.git",
+        );
+        assert_eq!(project(&named, &here), found);
+        assert_eq!(
+            origin(&named, &here).as_deref(),
+            Some("git@github.com:Me/Thing.git")
+        );
+        sh(
+            &dir,
+            "git remote set-url origin git@github.com:Me/Thing.git",
+        );
+        let _ = std::fs::remove_file(&config);
         let base = exec
             .git(&Host::Local, &here.path, &["rev-parse", "HEAD"])
             .unwrap()

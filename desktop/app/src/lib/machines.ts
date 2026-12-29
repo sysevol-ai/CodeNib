@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { backend, hostOf, pathOf, type AgentStatus, type HostView, type RepoView, type WriterId } from "./backend";
-import { agentName, taskTitle, type NotesState, type Task } from "./model";
+import { agentName, mergeThreads, recentThreads, taskTitle, type NotesState, type RecentThread, type Task } from "./model";
 import { repoPath, useStore, type RepoData } from "./store";
 import { taskEffort, taskMode, taskModel } from "./taskModel";
 
@@ -81,6 +81,56 @@ export interface Once {
   on: string[];
   /** As what it is open, on one or several of them. */
   all: RepoView[];
+}
+
+/** What tells one copy of a project from its others: the machine, if that is
+ *  not this Mac, and the folder, if the machine has more than one. */
+export function placeName(repo: RepoView, all: RepoView[]): string {
+  const more = all.some((r) => r !== repo && r.host === repo.host);
+  return [repo.alias, more && pathOf(repo.path).split("/").pop()].filter(Boolean).join(" · ");
+}
+
+/** A thread among all of its project's. Copies of a project can hold the same
+ *  thread, so `id` (and `parent`) also say which copy it is in. */
+export interface ListedThread extends RecentThread {
+  repo: RepoView;
+  /** Its id in that copy. */
+  task: string;
+  /** From the service there, not as last seen. */
+  live: boolean;
+}
+
+export const listedId = (repo: string, task: string) => `${task} ${repo}`;
+
+const threadsOf = new WeakMap<NotesState, RecentThread[]>();
+function threadsIn(notes: NotesState): RecentThread[] {
+  const known = threadsOf.get(notes) ?? recentThreads(notes);
+  threadsOf.set(notes, known);
+  return known;
+}
+
+/** The threads of a project from every machine it is open on, in one list: a
+ *  person looks for what they asked for, not for where it runs. One continued
+ *  on another machine stands under the thread it came from, as any fork. */
+export function projectThreads(all: RepoView[], data: Data): ListedThread[] {
+  const lists = all.map((repo) => {
+    const { notes, recent } = data[repo.path] ?? {};
+    return (notes ? threadsIn(notes) : (recent ?? [])).map((t): ListedThread => ({
+      ...t,
+      id: listedId(repo.path, t.id),
+      parent: t.parent && listedId(repo.path, t.parent),
+      repo,
+      task: t.id,
+      live: !!notes,
+    }));
+  });
+  const threads = all.length > 1 ? lists.flat() : [];
+  for (const t of threads) {
+    if (t.parent || !t.from) continue;
+    const { machine, id } = t.from;
+    t.parent = threads.find((o) => o.repo !== t.repo && o.task === id && machineName(o.repo.host) === machine)?.id;
+  }
+  return mergeThreads(lists, (t) => t.task);
 }
 
 /** The latest a person worked on, first; one with no thread stays in its place
