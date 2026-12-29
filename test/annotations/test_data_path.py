@@ -854,3 +854,69 @@ __device__ void each(const float * from, float * to) {
     assert "Not followed to the end: lines 15-16, 18" in said["each"]
     # The sentence stands only where the function was read to its end.
     assert [name for name in said if "No line of it" in said[name]] == ["shift"]
+
+
+TEXTURES = """#include <metal_stdlib>
+using namespace metal;
+
+static float4 fetch(texture2d<float, access::read> from, uint2 p) {
+    return from.read(p);
+}
+
+kernel void spread(texture2d<float, access::read> src [[texture(0)]],
+                   texture2d<float, access::read_write> dst [[texture(1)]],
+                   texture2d<float> soft [[texture(2)]],
+                   array<texture2d<float>, 4> many [[texture(3)]],
+                   sampler s [[sampler(0)]],
+                   uint2 at [[thread_position_in_grid]]) {
+    float4 top = 0;
+    uint wide = src.get_width();
+    for (uint i = 0; i < wide; i++) {
+        top = max(top, src.read(uint2(i, at.y)) + src.read(uint2(i, at.y)).a);
+    }
+    float4 sum = soft.sample(s, float2(at));
+    for (uint i = 0; i < wide; i++) {
+        sum += fetch(src, uint2(i, at.y)) / top; // again
+    }
+    dst.write(sum, at);
+    dst.fence();
+    sum += dst.read(at); // back
+    dst.write(sum + many[1].read(at), at + 1); // which
+}
+"""
+
+
+def test_a_texture_is_device_memory(tmp_path):
+    _repo(tmp_path, {"spread.metal": TEXTURES})
+    hunks = _edit(tmp_path, "spread.metal", "float4 top = 0;", "float4 top = 0.0;")
+    (fn,) = data_path(tmp_path, hunks)["functions"]
+
+    at = lambda text: _line(tmp_path, "spread.metal", text)  # noqa: E731
+    moves = _moves(fn)
+    assert at("get_width") not in moves
+    assert moves[at("top = max")] == [("in", "device", "src.read(uint2(i, at.y))")]
+    assert moves[at("soft.sample")] == [("in", "device", "soft.sample(s, float2(at))")]
+    assert moves[at("dst.write(sum, at)")] == [("out", "device", "dst")]
+    assert moves[at("// back")] == [("in", "device", "dst.read(at)")]
+    # Two reads side by side are one to a compiler; those of two loops are not.
+    assert [(one["line"], one["first"]["line"]) for one in fn["again"]] == [
+        (at("// again"), at("top = max")),
+        (at("// back"), at("dst.write(sum, at)")),
+    ]
+    # Which of several textures a line takes is not followed, and says so.
+    assert fn["unread"] == [at("// which")] and not fn["followed"]
+
+
+def test_a_cuda_texture_is_not_followed_and_says_so(tmp_path):
+    kernel = """__global__ void k(cudaTextureObject_t t, float *y) {
+    float a = tex2D<float>(t, threadIdx.x, 0);
+    y[0] = a; // edited
+}
+
+void run(cudaTextureObject_t t, float *y) { k<<<1, 1>>>(t, y); }
+"""
+    _repo(tmp_path, {"tex.cu": kernel})
+    (fn,) = data_path(tmp_path, _edit(tmp_path, "tex.cu", "// edited", "//"))[
+        "functions"
+    ]
+    assert fn["unread"] == [2] and not fn["followed"]

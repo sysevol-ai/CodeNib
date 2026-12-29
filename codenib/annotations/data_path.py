@@ -105,6 +105,16 @@ _ATOMIC = re.compile(
     r"atomic(Add|Sub|Exch|Min|Max|Inc|Dec|CAS|And|Or|Xor"
     r"|_(fetch|exchange|compare)_\w+)$"
 )
+#: Metal's textures: the language keeps them all in device memory. What each
+#: does with one of its elements, and what only asks about it.
+_TEXTURE = re.compile(r"(?:texture|depth)(?:[123]d|cube|_buffer)\w*$")
+_TEXELS = {
+    **dict.fromkeys(("read", "sample", "sample_compare", "sample_min_max"), ("in",)),
+    **dict.fromkeys(("gather", "gather_compare", "atomic_load"), ("in",)),
+    **dict.fromkeys(("write", "atomic_store"), ("out",)),
+}
+#: CUDA's, asked for by a handle that does not say what is behind it.
+_FETCH = re.compile(r"(?:tex|surf)(?:[123]D|Cubemap)\w*$")
 #: Where threads wait for each other: no compiler keeps a value across it.
 _WAITS = {
     *("threadgroup_barrier", "simdgroup_barrier", "__syncthreads", "sync"),
@@ -573,6 +583,10 @@ class Reader:
                 kind = _class(param.type)
                 return Value(key, "place", frozenset((memory,)), names, kind)
             return Value(key, "unknown")
+        if self.language == "metal" and _TEXTURE.match(_class(param.type)):
+            return Value(key, "place", frozenset((FAR,)), names, _class(param.type))
+        if self.language == "metal" and _holds_textures(param.type):
+            return Value(key, "unknown", type="*")
         if param.memory in (FAR, NEAR) and param.reference:
             return Value(key, "element", frozenset((param.memory,)), names)
         if _SCALAR.match(param.type):
@@ -596,6 +610,8 @@ class Reader:
             self.whole = False
 
     def _blind(self, param: Param) -> Value:
+        if self.language == "metal" and _TEXTURE.match(_class(param.type)):
+            return self._start(param)
         key = self.key("text", param.name)
         if param.pointer or param.array:
             return Value(key, "unknown", type="*")
@@ -1777,6 +1793,10 @@ class Reader:
             # ``unroll<6>{}(load)``: an object without a name.
             return self._applied(self.expression(of), given, node)
         receiver, name, scope = self._called(of)
+        if receiver is not None and self.language == "metal":
+            texture = self._texture(receiver)
+            if texture is not None:
+                return self._texel(name, texture, given, node, receiver)
         if name in _CASTS and len(given) == 1:
             kind = next(iter(_find(of, "type_descriptor")), None)
             return self.cast(kind, given[0])
@@ -1820,6 +1840,38 @@ class Reader:
             # A function of the project's, but none that takes what this gives.
             self.lost(node)
         return self._foreign(name, receiver, given, node)
+
+    def _texture(self, node: Any) -> Optional[Value]:
+        node = _bare(node)
+        held = self.find(self.words(node)) if node.type == "identifier" else None
+        known = held is not None and held.kind == "place" and _TEXTURE.match(held.name)
+        return held if known else None
+
+    def _texel(
+        self, name: str, on: Value, given: List[Any], node: Any, receiver: Any
+    ) -> Value:
+        """What a method of a texture does with one of its elements."""
+
+        keys = [self.value(one).key for one in given]
+        if name == "fence":  # what was written is read again only after it
+            self.waits += 1
+            return Value(self.new())
+        ways = _TEXELS.get(name)
+        if ways is None and name.startswith("atomic_"):
+            ways = ("in", "out")
+        if ways is None:
+            if not re.match(r"get_|is_null_", name):
+                self.lost(node)
+            return Value(self.key("call", name, on.key, *keys))
+        # ``write(colour, at)`` is where ``read(at)`` is; a sampler takes
+        # several elements together, and is the same only with all it was given.
+        if ways == ("out",) and name == "write":
+            keys = keys[1:]
+        kind = "texel" if name in ("read", "write") else name
+        value = replace(on, kind="element", key=self.key(kind, on.key, *keys), name="")
+        for way in ways:
+            self.note(way, value, receiver if ways == ("out",) else node)
+        return Value(self.key("load", value.key, self.since()))
 
     def _spread(self, given: Iterable[Any]) -> List[Any]:
         """``run(ARGS)``: a macro that stands for a list of names, as those."""
@@ -2092,6 +2144,16 @@ class Reader:
             if values and values[0].kind == "unknown":
                 return Value(self.new(), "unknown")
             return Value(self.new(), "place", frozenset((OWN,)))
+        if receiver is not None and self.language == "metal" and name in _TEXELS:
+            for one in given:
+                self.value(one)
+            self.lost(node)  # a texture kept in an array or a structure
+            return Value(self.new())
+        if receiver is None and self.language == "cuda" and _FETCH.match(name):
+            for one in given:
+                self.value(one)
+            self.lost(node)
+            return Value(self.new())
         reads, writes = self._does(name, len(given))
         if reads is not None:
             for at, one in enumerate(given):
@@ -2488,6 +2550,12 @@ def _class(kind: str) -> str:
     return names[-1] if names else ""
 
 
+def _holds_textures(kind: str) -> bool:
+    """``array<texture2d<float>, 8>``: which one a line takes is not told."""
+
+    return any(_TEXTURE.match(word) for word in re.findall(r"\w+", kind))
+
+
 def _plain(text: str) -> str:
     return " ".join(text.split())
 
@@ -2517,11 +2585,17 @@ def _accesses(fn: Fn) -> Iterator[Any]:
     have to be gone through before its silence means anything."""
 
     words = fn.unit.words
+    metal = fn.unit.language == "metal"
     kept = [p for one in _find(fn.body, "declaration") for p in declared(fn.unit, one)]
     far = {
         p.name
         for p in (*fn.params, *kept)
-        if p.pointer or p.array or p.memory or re.search(r"\bauto\b", p.type)
+        if p.pointer
+        or p.array
+        or p.memory
+        or re.search(r"\bauto\b", p.type)
+        or metal
+        and _holds_textures(p.type)
     }
     queue = [part for part in (fn.sets, fn.body) if part is not None]
     while queue:
@@ -2545,6 +2619,10 @@ def _accesses(fn: Fn) -> Iterator[Any]:
             if _asks(name):
                 continue
             goes = name in _KNOWN or bool(_ATOMIC.match(name))
+            if metal:
+                goes = goes or of.type == "field_expression" and name in _TEXELS
+            else:
+                goes = goes or bool(_FETCH.match(name))
             for one in listed:
                 said = re.match(r"&?\s*(\w+)\b(?!\s*\[)", words(one))
                 goes = goes or said is not None and said.group(1) in far
