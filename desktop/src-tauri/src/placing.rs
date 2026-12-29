@@ -805,13 +805,23 @@ echo three >> "a file.txt"; git commit -qam three; echo four >> "a file.txt""#,
         dir.join("shop")
     }
 
-    /// An `ssh` that is this machine, for tests without a server.
+    /// The home folder of the host that [`exec`]'s `ssh` reaches.
+    fn home(dir: &Path) -> PathBuf {
+        dir.join("home")
+    }
+
+    /// An `ssh` that is this machine, with another home, for tests without a
+    /// server.
     fn exec(dir: &Path) -> Exec {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(home(dir)).unwrap();
         std::fs::write(
             bin.join("ssh"),
-            "#!/bin/sh\nwhile :; do case \"$1\" in -o|-F|-p) shift 2;; --) shift;; -*) shift;; *) break;; esac; done\nshift\nexec sh -c \"$*\"\n",
+            format!(
+                "#!/bin/sh\nwhile :; do case \"$1\" in -o|-F|-p) shift 2;; --) shift;; -*) shift;; *) break;; esac; done\nshift\nHOME={}; export HOME\nexec sh -c \"$*\"\n",
+                quote(home(dir).to_str().unwrap())
+            ),
         )
         .unwrap();
         std::fs::set_permissions(bin.join("ssh"), std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1022,15 +1032,20 @@ echo three >> "a file.txt"; git commit -qam three; echo four >> "a file.txt""#,
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A `git` that takes its time and then says what it did.
+    /// A `git` that takes its time and then says what it did, on this Mac and
+    /// on the host. The host's is in its home: a login shell may put the
+    /// system's folders before all of PATH, as macOS's does.
     fn slow_git(dir: &Path) {
-        std::fs::write(
-            dir.join("bin/git"),
-            "#!/bin/sh\nfor to; do :; done\nmkdir -p \"$to\"; echo x > \"$to/x\"\necho 'Receiving objects:  10% (1/10)' >&2\nexec sleep 30\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(dir.join("bin/git"), std::fs::Permissions::from_mode(0o755))
+        for bin in [dir.join("bin"), home(dir).join(".local/bin")] {
+            std::fs::create_dir_all(&bin).unwrap();
+            let git = bin.join("git");
+            std::fs::write(
+                &git,
+                "#!/bin/sh\nfor to; do :; done\nmkdir -p \"$to\"; echo x > \"$to/x\"\necho 'Receiving objects:  10% (1/10)' >&2\nexec sleep 30\n",
+            )
             .unwrap();
+            std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     #[test]
