@@ -1,0 +1,48 @@
+import type { ReactNode } from "react";
+
+type OverviewProps = {
+  toolbar: ReactNode;
+  question: ReactNode;
+  controls?: ReactNode;
+  answer: ReactNode;
+  reason?: ReactNode;
+  selection?: ReactNode;
+  children: ReactNode;
+};
+
+/** The experiment supplies all claims and evidence. Layout owns reading order. */
+export function ExperimentLayout({ toolbar, controls, question, answer, reason, selection, children }: OverviewProps) {
+  return (
+    <div className="ade-overview">
+      <header className="ade-toolbar">{toolbar}</header>
+      <div className="ade-page">
+        {controls}
+        <div className="ade-summary">
+          <div>
+            <div className="ade-question">{question}</div>
+            <h1>{answer}</h1>
+            {reason && <p>{reason}</p>}
+          </div>
+          {selection && (
+            <div className="ade-pick" aria-live="polite" aria-atomic="true">
+              {selection}
+            </div>
+          )}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ExperimentFigure({ title, subtitle, children }: { title: ReactNode; subtitle?: ReactNode; children: ReactNode }) {
+  return (
+    <figure className="ade-comparison">
+      <figcaption>
+        <h2>{title}</h2>
+        {subtitle && <span>{subtitle}</span>}
+      </figcaption>
+      {children}
+    </figure>
+  );
+}

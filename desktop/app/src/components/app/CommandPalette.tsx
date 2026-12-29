@@ -291,8 +291,8 @@ export function CommandPalette() {
       ? [
           {
             id: "datapath",
-            title: "Kernel ADE · Data path",
-            words: "megakernel persistent cuda nsight gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
+            title: "System ADE · Data path",
+            words: "kernel ade megakernel persistent cuda nsight gpu chip kernel bottleneck memory cache bandwidth profile measurement performance systems",
             icon: <Cpu />,
             run: () => go({ kind: "datapath", repo: here }),
           },

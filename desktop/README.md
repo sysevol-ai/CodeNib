@@ -363,17 +363,24 @@ seen.
 
 ## Data path
 
-Open **Kernel ADE · Data path** with ⌘K to compare changes against
+Open **System ADE · Data path** with ⌘K to compare changes against
 GPU measurements. The [H100 example](examples/transpose) includes
 recorded data you can explore without a GPU.
 
-### Megakernel and CUDA pairs
+### System ADE and CUDA pairs
 
-**Megakernel** times the same four operations under four schedules.
-Choose a baseline and move across the matrix sizes to see when a single
-cooperative launch helps. Eager and CUDA Graph results share the same
-1× line. The schedule shows launch boundaries, while a separate Nsight
-Compute pass shows traffic and active warps at the largest size.
+**System ADE** shows the verdict, speedup by size and the GPU work for
+the chosen comparison. Select a program tab. **Kernel**, **Against** and
+**Timing** appear when a run has multiple choices. Click a bar, drag across
+bars, or use the arrow keys. Hover to inspect a measurement and its field
+in the exported experiment. **Runs** switches between saved measurements,
+shows timing ranges and exports the experiment JSON.
+
+The view uses the same launch, work, memory and timing fields for a
+schedule comparison and an edited CUDA pair. It marks logical traffic and
+occupancy as derived, labels profiler coverage by size and calls out
+unchecked outputs. **Replay** steps through saved measurements.
+**Run pipeline** requires a trusted project and checks the GPU before launch.
 
 **Kernel pairs** links an edited function to compiled CUDA entries, checks
 outputs, and compares time, effective bandwidth and cost per element.

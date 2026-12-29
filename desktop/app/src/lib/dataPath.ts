@@ -186,6 +186,8 @@ export function sweepAgainst(sweep: Sweep): string {
 }
 
 export interface DataPaths {
+  experiments?: import("../components/app/ade/model").Experiment[];
+  systems?: import("../components/app/ade/model").SystemData[];
   pipelines?: import("./pipeline").Pipeline[];
   pairs?: import("./kernelPair").Pair[];
   folder: string;

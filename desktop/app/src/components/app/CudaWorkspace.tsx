@@ -13,12 +13,16 @@ export function CudaWorkspace({
   repo,
   pairs,
   pipelines,
+  systems,
+  experiments,
   reload,
   add,
 }: {
   repo: string;
   pairs: Pair[];
   pipelines: Pipeline[];
+  experiments?: import("./ade/model").Experiment[];
+  systems?: import("./ade/model").SystemData[];
   reload: () => void;
   add: ReactNode;
 }) {
@@ -26,24 +30,42 @@ export function CudaWorkspace({
   const path = repoPath(data[repo], "/datapaths");
   const [files, setFiles] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [gpu, setGpu] = useState<import("./ade/model").Gpu>();
   const [canReplay, setCanReplay] = useState(false);
   const [running, setRunning] = useState(false);
+  const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ revision: 0, showPairs: false });
   useEffect(() => {
     if (!path) return;
-    void call<{ cuda?: string[]; pipeline?: boolean }>(repo, "GET", `${path}/kernels`)
-      .then((result) => {
-        setFiles(result.cuda ?? []);
-        setCanReplay(!!result.pipeline);
-      })
-      .catch(() => setFiles([]));
-  }, [call, path, repo, open]);
+    let alive = true;
+    const refresh = () =>
+      void call<{ cuda?: string[]; pipeline?: boolean; gpu?: import("./ade/model").Gpu }>(repo, "GET", `${path}/kernels`)
+        .then((result) => {
+          if (!alive) return;
+          setGpu(result.gpu?.observed ? { ...result.gpu, source: "GET /datapaths/kernels · $.gpu" } : undefined);
+          setFiles(result.cuda ?? []);
+          setCanReplay(!!result.pipeline);
+        })
+        .catch(() => {
+          if (alive) {
+            setFiles([]);
+            setGpu(undefined);
+            setCanReplay(false);
+          }
+        });
+    refresh();
+    const timer = canReplay ? window.setInterval(refresh, 15000) : undefined;
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [call, path, repo, open, canReplay]);
   useEffect(() => {
-    if (!busy) return;
+    if (!busy && !running) return;
     const id = window.setInterval(reload, 500);
     return () => window.clearInterval(id);
-  }, [busy, reload]);
+  }, [busy, running, reload]);
 
   async function compare(form: FormData) {
     setBusy(true);
@@ -64,13 +86,14 @@ export function CudaWorkspace({
     }
   }
   async function replay() {
+    setFailure("");
     setRunning(true);
     try {
       await call(repo, "POST", `${path}/pipeline`, {});
       setView(({ revision }) => ({ revision: revision + 1, showPairs: false }));
       toast("Measured all four schedules");
     } catch (e) {
-      toast.error(message(e));
+      setFailure(message(e));
     } finally {
       setRunning(false);
       reload();
@@ -82,11 +105,17 @@ export function CudaWorkspace({
       key={view.revision}
       showPairs={view.showPairs}
       pairs={pairs}
+      systems={systems}
+      experiments={experiments}
+      gpu={gpu}
+      running={running}
+      failure={failure}
+      canReplay={canReplay}
       pipelines={pipelines}
       header={add}
       replay={
         canReplay && (
-          <button className="dp-add" disabled={busy || running} onClick={() => void replay()}>
+          <button className="dp-add" disabled={busy || running || !gpu || gpu.foreign > 0} onClick={() => void replay()}>
             <Play />
             {running ? "Measuring…" : "Run pipeline"}
           </button>
@@ -126,7 +155,7 @@ export function CudaWorkspace({
               <label>
                 <input type="checkbox" name="profile" defaultChecked disabled={busy || running} /> Nsight Compute
               </label>
-              <button type="submit" className="dp-ask" disabled={busy || running}>
+              <button type="submit" className="dp-ask" disabled={busy || running || !gpu || gpu.foreign > 0}>
                 Run on GPU
               </button>
               <span className="dp-quiet">Run trusted float matrix kernels only · 32 × 8 threads per 32 × 32 tile</span>

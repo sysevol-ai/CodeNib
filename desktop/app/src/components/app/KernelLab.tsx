@@ -1,4 +1,5 @@
-import { Megakernel } from "./Megakernel";
+import { SystemBoard } from "./ade/SystemBoard";
+import type { SystemData, Experiment } from "./ade/model";
 import type { Pipeline } from "@/lib/pipeline";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Cpu, GitFork, MessagesSquare, ScanLine } from "lucide-react";
@@ -365,6 +366,12 @@ function SystemEstimate({ pair, entry, at, work, change }: { pair: Pair; entry: 
 interface Props {
   pairs: Pair[];
   pipelines?: Pipeline[];
+  systems?: SystemData[];
+  experiments?: Experiment[];
+  gpu?: import("./ade/model").Gpu;
+  failure?: string;
+  running?: boolean;
+  canReplay?: boolean;
   showPairs?: boolean;
   header?: ReactNode;
   replay?: ReactNode;
@@ -373,11 +380,24 @@ interface Props {
   onDraft?: (text: string) => void;
 }
 
-export function KernelLab({ pairs, pipelines = [], showPairs, header, replay, action, onLine, onDraft }: Props) {
+export function KernelLab({
+  pairs,
+  pipelines = [],
+  experiments = [],
+  systems,
+  gpu,
+  failure,
+  running,
+  canReplay,
+  showPairs,
+  header,
+  replay,
+  action,
+  onLine,
+  onDraft,
+}: Props) {
   const [page, setPage] = useState<"mega" | "pair">(showPairs ? "pair" : "mega");
-  const mega = page === "mega" && !!pipelines.length;
-  const [runKey, setRunKey] = useState("");
-  const run = pipelines.find((item) => recordKey(item) === runKey) ?? pipelines[0];
+  const mega = page === "mega" && (!!experiments.length || canReplay || !!failure || running);
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [side, pick] = useState(0);
@@ -390,39 +410,62 @@ export function KernelLab({ pairs, pipelines = [], showPairs, header, replay, ac
   const [notes, setNotes] = useState(false);
   const done = pair?.kernels.reduce((n, k) => n + k.points.length, 0);
   const prompt = pair && entry ? [iteration(pair, entry, at), scenario && scenario.description].filter(Boolean).join("\n") : "";
+  if (mega)
+    return (
+      <SystemBoard
+        gpu={gpu}
+        experiments={experiments.map((e) => ({
+          ...e,
+          evidence: systems?.find((sys) => sys.chip === e.chip.name && sys.arch === e.arch && sys.program.sha256 === e.digest),
+        }))}
+        running={running}
+        failure={failure}
+        onPair={
+          pairs.length || action
+            ? (e) => {
+                const match = pairs.find((p) => e?.source === p.source && e?.at === p.at);
+                setKey(match ? recordKey(match) : "");
+                setPage("pair");
+              }
+            : undefined
+        }
+        onDraft={onDraft}
+        onLine={
+          onLine &&
+          ((e, f, n) => {
+            const r = [...pipelines, ...pairs].find((p) => p.source === e.source && p.at === e.at);
+            if (r) onLine(r, f, n);
+          })
+        }
+        replay={replay}
+        header={header}
+      />
+    );
   return (
     <section className="ka" aria-label="Kernel ADE">
       <header className="ka-row">
         <h1>Kernel ADE</h1>
-        {pipelines.length > 0 && (
+        {experiments.length > 0 && (
           <div className="ka-tabs">
-            <button aria-pressed={mega} onClick={() => setPage("mega")}>
-              Megakernel
+            <button aria-pressed={false} onClick={() => setPage("mega")}>
+              System ADE
             </button>
-            <button aria-pressed={!mega} onClick={() => setPage("pair")}>
+            <button aria-pressed={true} onClick={() => setPage("pair")}>
               Kernel pairs
             </button>
           </div>
         )}
-        {(mega || pair) && (
+        {pair && (
           <span className="ka-device">
             <Cpu />
-            {mega ? run.chip : pair.chip}
+            {pair.chip}
           </span>
         )}
         {header}
-        {(mega || !pipelines.length) && replay}
-        {!mega && action}
+        {!pipelines.length && replay}
+        {action}
       </header>
-      {mega ? (
-        <Megakernel
-          runs={pipelines}
-          run={run}
-          onSelect={(item) => setRunKey(recordKey(item))}
-          onDraft={onDraft}
-          onOpen={onLine && (() => onLine(run, run.program.file, 1))}
-        />
-      ) : !pair ? (
+      {!pair ? (
         <p>Compare two CUDA files to see which kernels changed and where the edit pays off.</p>
       ) : (
         <>

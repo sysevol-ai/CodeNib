@@ -1122,10 +1122,14 @@ print(json.dumps([
     {"name": "17c-there", "click": ".tp-handed >> nth=0", "wait": '.tv-title:has-text("What does HALF do"), .tb-path:has-text("What does HALF do"), .toolbar:has-text("What does HALF do")', "timeout": 15000, "settle": 600},
 ]))
 PY
+# A fast, real-service pass for chart iterations. The default still
+# exercises the whole shell before the two data path scenarios.
+if [[ "${ADE_ONLY:-0}" != 1 ]]; then
 STEPS="$(cat "$WORK/steps.json")"
 REPOS="[{\"path\":\"$REPO\",\"name\":\"shop\",\"remote\":\"example/shop\",\"port\":$API,\"session\":\"$KEY\"}]"
 (cd "$APP_DIR" && MOCK_EXTRA="$WORK/mock-extra.js" STEPS="$STEPS" \
   node tools/check.mjs "$OUT" "$REPOS" "http://127.0.0.1:$PORT") || exit 1 # Bash 3.2 goes on past a failed ( )
+fi
 
 # The data path: a project of two kernels with measurements beside them, one
 # version of which only a worktree has. The screen lays the versions of each
@@ -1229,12 +1233,16 @@ python3 - "$KERNELS" > "$WORK/cuda-steps.json" <<'PY'
 import json, sys
 repo = sys.argv[1]
 print(json.dumps([
-    {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".mk-plot",
-     "expect":"document.querySelector('.mk-readings').textContent.includes('1.11×') && document.querySelector('.mk-readings').textContent.includes('0.83×')"},
-    {"name": "18f1a-earlier", "click": ".mk-history button >> nth=1",
-     "expect":"document.querySelector('.mk-readings').textContent.includes('1.38×') && document.querySelector('.mk-readings').textContent.includes('0.83×')"},
-    {"name": "18f2-capped", "click": ".mk-title button >> nth=2", "expect":"document.querySelector('.mk-title h3').textContent.includes('Capped grid')"},
-    {"name": "18g-regression", "click": ".ka-tabs >> text=Kernel pairs", "wait": ".ka-matrix-row", "timeout": 20000,
+    {"name": "18f1-pipeline", "local": {"kind":"datapath", "repo": repo}, "reload": True, "wait": ".ade-lane",
+     "expect":"document.querySelector('.ade-summary').textContent.includes('0.83×') && document.querySelectorAll('.ade-tabs button').length === 4"},
+    {"name": "18f1a-runs", "click": ".ade-footer >> text=Runs", "wait": ".ade-record"},
+    {"name": "18f1b-earlier", "click": ".ade-record >> nth=1",
+     "expect":"document.querySelector('.ade-toolbar').textContent.includes('07:23 UTC')"},
+    {"name": "18f2-capped", "click": "[aria-label=Against] button >> nth=2", "expect":"document.querySelector('.ade-question').textContent.includes('Capped')"},
+    {"name": "18f3-pair", "click": ".ade-tabs button >> nth=1", "wait":"[aria-label=Kernel]"},
+    {"name": "18f4-second", "click": "[aria-label=Kernel] button >> nth=1", "expect":"document.querySelector('.ade-device').textContent.includes('transpose_scaled')"},
+    {"name": "18f5-overview", "click": ".ade-tabs button >> nth=0", "wait":"[aria-label=Against]"},
+    {"name": "18g-regression", "click": ".ade-toolbar >> text=Kernel pairs", "wait": ".ka-matrix-row", "timeout": 20000,
      "expect": "document.querySelectorAll('.ka-matrix-row').length === 3 && document.querySelector('.ka-history strong').textContent === 'regression' && document.querySelectorAll('.ka-strip [data-verdict=slower]').length === 7"},
     {"name": "18h-padded", "click": ".ka-matrix-row >> nth=1 >> .ka-strip button >> nth=4",
      "expect": "document.querySelector('.ka-history strong').textContent === 'gain' && document.querySelector('.ka-metrics strong').textContent === '2.96×' && document.querySelector('.ka-link').textContent.includes('padded.cu:8')"},

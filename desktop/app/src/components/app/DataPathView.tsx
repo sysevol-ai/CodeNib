@@ -420,8 +420,23 @@ export function DataPathView({ repo }: { repo: string }) {
   const pairs = told.pairs ?? [];
   const pipelines = told.pipelines ?? [];
   const hasCuda = pairs.length || pipelines.length;
-  const lab = <CudaWorkspace repo={repo} pairs={pairs} pipelines={pipelines} reload={reload}
-    add={hasCuda ? <Add repo={repo} onAdded={reload}>Import</Add> : null} />;
+  const lab = (
+    <CudaWorkspace
+      repo={repo}
+      pairs={pairs}
+      pipelines={pipelines}
+      systems={told.systems}
+      experiments={told.experiments}
+      reload={reload}
+      add={
+        hasCuda ? (
+          <Add repo={repo} onAdded={reload}>
+            Import
+          </Add>
+        ) : null
+      }
+    />
+  );
   const sweeps = told.sweeps?.length ? <SweepView repo={repo} sweeps={told.sweeps} onRan={reload} /> : null;
   if (!kernel || !chip || !version || !part)
     return (

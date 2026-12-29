@@ -49,8 +49,8 @@ export function StartBelow({ repo }: { repo: string }) {
         </section>
       )}
       {latest && (
-        <section aria-label="Kernel ADE">
-          <h2>Kernel ADE</h2>
+        <section aria-label="System ADE">
+          <h2>System ADE</h2>
           <button type="button" className="start-row" onClick={() => go({ kind: "datapath", repo })}>
             <span className="start-row-title">{"program" in latest ? "Persistent megakernel" : latest.candidate.file} · {latest.chip}</span>
             <span className="start-row-end">{"program" in latest ? latest.trials.length + " sizes" : latest.kernels.length + " entries · " + latest.verdict}</span>

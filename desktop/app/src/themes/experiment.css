@@ -1,0 +1,110 @@
+/* A shared reading order for experiments of different shapes. */
+.ade-overview {
+  --page-inset: 32px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 20px;
+}
+.ade-toolbar,
+.ade-page {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: var(--page-inset);
+}
+.ade-toolbar {
+  min-height: 44px;
+  padding-block: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.ade-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px 32px;
+  padding-block: 16px;
+}
+.ade-summary h1 {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 28px;
+  line-height: 36px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.ade-summary p {
+  margin-top: 8px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.ade-question,
+.ade-comparison figcaption span {
+  color: var(--muted-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ade-pick {
+  text-align: end;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.ade-pick strong {
+  display: block;
+  font: 500 28px/36px var(--font-mono);
+  color: var(--nib);
+}
+.ade-comparison {
+  margin: 0;
+  padding-bottom: 16px;
+}
+.ade-comparison + .ade-comparison {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ade-comparison figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+.ade-comparison figcaption h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+@container (max-width: 1200px) {
+  .ade-overview {
+    --page-inset: 24px;
+  }
+  .ade-summary {
+    padding-block: 16px;
+  }
+}
+@container (max-width: 900px) {
+  .ade-overview {
+    --page-inset: 16px;
+  }
+  .ade-summary h1 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+}
+@container (max-width: 640px) {
+  .ade-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ade-pick {
+    text-align: start;
+  }
+}
