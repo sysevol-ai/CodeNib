@@ -1,24 +1,25 @@
-import { Bot, Check, ChevronDown, Laptop, Server, SquareTerminal } from "lucide-react";
+import { Bot, Check, ChevronDown, Folder, SquareTerminal } from "lucide-react";
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { WriterId } from "@/lib/backend";
 import { choosePython, pythonName, useChoosing, type Environment } from "@/lib/environment";
+import { agentProblem } from "@/lib/agentProblem";
+import { projectsOnce, THIS_MAC, useAgentsAt, type Machine } from "@/lib/machines";
 import { agentName } from "@/lib/model";
+import type { Place } from "@/lib/newThreads";
 import { repoPath, useStore } from "@/lib/store";
-import { agentProblem } from "./WikiView";
+import { MachinePick } from "./Machine";
 
 /** With *box*, a choice leaves the words being written in focus, so Enter
  *  still sends them. */
-export function Pick({ icon, label, title, children, box, disabled }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode; box?: RefObject<HTMLElement | null>; disabled?: boolean }) {
+export function Pick({ icon, label, title, children, box, disabled, onOpen }: { icon: ReactNode; label: ReactNode; title: string; children: ReactNode; box?: RefObject<HTMLElement | null>; disabled?: boolean; onOpen?: () => void }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button type="button" className="wb-pick" title={title}>
           {icon}
@@ -51,20 +52,26 @@ export function Choice({ on, label, detail, onPick, disabled }: { on: boolean; l
   );
 }
 
-/** The agent that does a new task. */
-export function AgentPick() {
-  const { agents, taskAgent, setTaskAgent } = useStore();
+/** The agent that does a new task in *repo*, or on the machine *alias*. A
+ *  thread that has its own names it as *agent*, and is told of another. */
+export function AgentPick({ repo, alias, agent, onPick }: { repo: string; alias?: string; agent?: WriterId; onPick?: (id: WriterId) => void }) {
+  const { taskAgent, setTaskAgent } = useStore();
+  const chosen = agent ?? taskAgent;
+  const agents = useAgentsAt(repo, alias);
   return (
-    <Pick icon={<Bot />} label={agentName(taskAgent)} title="The agent that does it">
+    <Pick icon={<Bot />} label={agentName(chosen)} title="The agent that does it">
       {(["claude-code", "codex"] as WriterId[]).map((id) => {
         const problem = agentProblem(agents, id);
         return (
           <Choice
             key={id}
-            on={taskAgent === id}
+            on={chosen === id}
             label={agentName(id)}
             detail={problem ? (/not installed/.test(problem) ? "not installed" : "not signed in") : undefined}
-            onPick={() => setTaskAgent(id)}
+            onPick={() => {
+              setTaskAgent(id);
+              onPick?.(id);
+            }}
           />
         );
       })}
@@ -73,9 +80,24 @@ export function AgentPick() {
 }
 
 /** Where a task will run, said before it starts and changed in place: the
- *  machine and repository, the branch it starts from, and the Python if the person
- *  chose one. Once *sent*, it stays where it was sent. */
-export function WhereBar({ repo, onRepo, sent }: { repo: string; onRepo: (path: string) => void; sent?: boolean }) {
+ *  project with the branch it starts from, the machine, and the Python if the
+ *  person chose one. *to* is a machine that does not have the project yet.
+ *  Once *sent*, it stays where it was sent. */
+export function WhereBar({
+  repo,
+  to,
+  onRepo,
+  onMachine,
+  box,
+  sent,
+}: {
+  repo: string;
+  to?: Place;
+  onRepo: (path: string) => void;
+  onMachine: (machine: Machine) => void;
+  box?: RefObject<HTMLElement | null>;
+  sent?: boolean;
+}) {
   const { repos, projects, data, checkouts, call } = useStore();
   const here = repos.find((r) => r.path === repo);
   const path = here?.status === "ready" && !here.no_git ? repoPath(data[repo], "/environment") : null;
@@ -95,36 +117,40 @@ export function WhereBar({ repo, onRepo, sent }: { repo: string; onRepo: (path: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [repo, path, chosen]);
   const branch = (checkouts[repo] ?? []).find((c) => c.kind === "source")?.branch;
-  const hosts = [...new Set(projects.map((r) => r.host))];
+  const listed = projectsOnce(projects, repo);
   const using = env?.chosen ? env.pythons.find((p) => p.id === env.chosen) : undefined;
   return (
     <div className="where-bar" role="group" aria-label="Where it runs">
       {here && (
         <Pick
-          icon={here.alias ? <Server /> : <Laptop />}
+          icon={<Folder />}
           label={
             <>
               {here.name.split("/").pop()}
-              {branch && <span className="wb-branch"> / {branch}</span>}
+              {branch && !to && <span className="wb-branch"> / {branch}</span>}
             </>
           }
           disabled={sent}
-          title={`Runs on ${here.alias ?? "this Mac"}: a change gets a new worktree that starts from ${branch || "here"}, with your uncommitted edits. Your own files stay as they are.`}
+          box={box}
+          title={
+            to
+              ? "The project it is about"
+              : `A change gets a new worktree that starts from ${branch || "here"}, with your uncommitted edits. Your own files stay as they are.`
+          }
         >
-          {hosts.map((host, i) => (
-            <div key={host}>
-              {i > 0 && <DropdownMenuSeparator />}
-              <DropdownMenuLabel>{host}</DropdownMenuLabel>
-              {projects
-                .filter((r) => r.host === host)
-                .map((r) => (
-                  <Choice key={r.path} on={r.path === repo} label={r.name} onPick={() => r.path !== repo && onRepo(r.path)} />
-                ))}
-            </div>
+          {listed.map(({ repo: r, on }) => (
+            <Choice
+              key={r.path}
+              on={r.path === repo}
+              label={r.name}
+              detail={on.length > 1 || on[0] !== THIS_MAC ? on.join(", ") : undefined}
+              onPick={() => r.path !== repo && onRepo(r.path)}
+            />
           ))}
         </Pick>
       )}
-      {using && (
+      {here && <MachinePick repo={repo} to={to} onMachine={onMachine} box={box} disabled={sent} />}
+      {using && !to && (
         <button
           type="button"
           className="wb-pick"

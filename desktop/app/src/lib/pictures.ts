@@ -21,6 +21,11 @@ export const joinPictures = (words: string, paths: string[]): string =>
  *  names it where it is there. */
 export async function sendAlong(call: Call, data: Record<string, RepoData | undefined>, from: string, to: string, text: string): Promise<string> {
   const { words, paths } = splitPictures(text);
+  return joinPictures(words, await keepAlong(call, data, from, to, paths));
+}
+
+/** Have another project's service keep files that one keeps: their paths there. */
+export async function keepAlong(call: Call, data: Record<string, RepoData | undefined>, from: string, to: string, paths: string[]): Promise<string[]> {
   const kept: string[] = [];
   for (const p of paths) {
     const picture = isPicture(p);
@@ -33,7 +38,7 @@ export async function sendAlong(call: Call, data: Record<string, RepoData | unde
     const body = picture ? { data: found.data } : { name, data: found.data };
     kept.push((await call<{ path: string }>(to, "POST", there, body)).path);
   }
-  return joinPictures(words, kept);
+  return kept;
 }
 
 /** The words of a message, for a title or a line. */

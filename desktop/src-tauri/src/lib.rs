@@ -12,6 +12,7 @@ mod accounts;
 mod checkouts;
 mod github;
 mod outside;
+mod placing;
 mod terminal_env;
 mod update;
 mod usage;
@@ -139,6 +140,8 @@ struct State {
     github: github::Session,
     /// Set to stop a device sign-in that is waiting for the person.
     device_cancel: AtomicBool,
+    /// The projects on their way to a machine.
+    placing: Mutex<Vec<checkouts::Placing>>,
     /// How many reads each project has open: see `READS_AT_ONCE`.
     reads: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
@@ -2102,6 +2105,8 @@ pub fn run() {
             checkouts::install_codenib_on_host,
             checkouts::list_host_folders,
             checkouts::agent_on_host,
+            checkouts::place_project,
+            checkouts::stop_placing,
             usage_status,
             usage_set,
             usage_record,

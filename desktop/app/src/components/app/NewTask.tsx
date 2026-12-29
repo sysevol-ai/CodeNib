@@ -5,43 +5,21 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { backend, message, type RepoView, type WriterId } from "@/lib/backend";
+import { agentProblem } from "@/lib/agentProblem";
 import { agentName, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { taskEffort, taskMode, taskModel } from "@/lib/taskModel";
+import { taskMode } from "@/lib/taskModel";
 import { useComposerMenu } from "./ComposerMenu";
 import { SettingPicks, useNextSettings, WRITERS } from "./ModelPick";
-import { bring, siblings } from "@/lib/machines";
+import { bring, siblings, useAgentsAt, worksThere, type Machine } from "@/lib/machines";
 import { sendAlong } from "@/lib/pictures";
 import { AgentPick, Choice, Pick, WhereBar } from "./WhereBar";
-import { agentProblem } from "./WikiView";
+import { HostAgentNote, MachineNote, stuck, usualFolder } from "./Machine";
 import { usePastedPictures } from "./Pictures";
-import { dropThread, moveThread, onScreen, sendingThread, useNewThreads, writeThread } from "@/lib/newThreads";
-
-
-/** A command the repository keeps in .claude/commands. */
-interface RepoCommand {
-  name: string;
-  description: string;
-  hint: string;
-  body: string;
-}
-
-/** A task that starts with one of the repository's commands becomes that
- *  command's text, with what follows the name as its $ARGUMENTS (and $1,
- *  $2… word by word), so either agent gets the whole prompt. */
-export function expandCommand(text: string, commands: RepoCommand[]): string {
-  const m = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
-  const command = m && commands.find((c) => c.name === m[1]);
-  if (!m || !command) return text.trim();
-  const args = (m[2] ?? "").trim();
-  const words = args ? args.split(/\s+/) : [];
-  let used = false;
-  const body = command.body
-    .replace(/\$ARGUMENTS/g, () => ((used = true), args))
-    .replace(/\$([1-9])/g, (_, n: string) => ((used = true), words[Number(n) - 1] ?? ""));
-  return (used || !args ? body : `${body}\n\n${args}`).trim();
-}
+import { aimThread, chooseThread, filesAway, holdThread, moveThread, onScreen, theThread, unholdThread, useNewThreads, writeThread } from "@/lib/newThreads";
+import { forgetPlacing, isGoing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
+import { canStart, chosenFor, expandCommand, runBy, useSendThread, type RepoCommand } from "@/lib/sending";
 
 /** The box a task starts from, not tied to a page or to lines of a file: a
  *  change runs in a worktree of its own, a question just answers. Typing @
@@ -49,10 +27,10 @@ export function expandCommand(text: string, commands: RepoCommand[]): string {
  *  starts from that change instead of the repository; else its words are those
  *  of the unsent *thread*, which keeps them while the person reads elsewhere. */
 export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo: string; fork?: string; thread?: string; onCancel?: () => void }) {
-  const { repos, data, checkouts, open, refreshRepos, call, go, refreshNotes, loadFiles, agents, taskAgent, setAccountsOpen } = useStore();
-  const threads = useNewThreads(here);
+  const { repos, data, checkouts, open, refreshRepos, call, go, refreshNotes, loadFiles, taskAgent, setAccountsOpen } = useStore();
+  const unsent = useNewThreads(here).list.find((t) => t.id === thread);
   const [forkText, setForkText] = useState("");
-  const text = fork ? forkText : (threads.list.find((t) => t.id === thread)?.text ?? "");
+  const text = fork ? forkText : (unsent?.text ?? "");
   // Several changes in one go (a picture that comes in) each see the last.
   const now = useRef(text);
   now.current = text;
@@ -64,8 +42,14 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
   const [forking, setForking] = useState(false);
   // Kept with the thread: a person who looks elsewhere meanwhile comes back to
   // one on its way, not to words that seem unsent.
-  const busy = fork ? forking : !!threads.list.find((t) => t.id === thread)?.sending;
-  const setBusy = (on: boolean) => (fork ? setForking(on) : sendingThread(here, thread, on));
+  const busy = fork ? forking : !!unsent?.sending;
+  /** Sent while its project was still opening, or on its way to a machine: it
+   *  goes once that is done, also when the person looks elsewhere by then. */
+  const held = !!unsent?.held;
+  /** Once sent it has its own choices: those made elsewhere since are not for
+   *  it, and those made in its bar are. */
+  const own = fork ? undefined : unsent?.by;
+  const agent = own?.agent ?? taskAgent;
   useEffect(() => {
     onScreen.add(thread);
     return () => void onScreen.delete(thread);
@@ -101,14 +85,52 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     }
   };
   const opening = there !== here && !data[there]?.info;
+  const agents = useAgentsAt(there, unsent?.to?.alias);
   /** Several agents: the goal is split first, and starts on a go. */
-  const [crew, setCrew] = useState(false);
-  /** Sent while the repository was still opening: it goes once that is done. */
-  const [held, setHeld] = useState(false);
+  const [crewNext, setCrewNext] = useState(false);
+  const crew = own?.crew ?? crewNext;
   const box = useRef<HTMLTextAreaElement>(null);
   const d = data[here];
   const project = repos.find((r) => r.path === here);
-  const ready = project?.status === "ready" && !project.no_git && !!d?.info && !!d.notes;
+  const ready = canStart(project, d);
+  const sendThread = useSendThread();
+
+  // The machine it runs on, when that one does not have the project yet.
+  const to = unsent?.to;
+  const placing = usePlacing(thread);
+  const placeProject = usePlaceProject();
+  const place = async (copying = false) => {
+    const target = theThread(here, thread)?.to;
+    if (!target) return;
+    const path = await placeProject(thread, { repo: here }, target, copying);
+    if (!path) return;
+    // Someone reading elsewhere by now is not pulled away.
+    const waits = onScreen.has(thread);
+    worksThere(project?.id, path);
+    moveThread(here, path, thread);
+    if (waits) go({ kind: "start", repo: path });
+  };
+  const onMachine = async (m: Machine) => {
+    if (!project || isGoing(thread)) return;
+    forgetPlacing(thread);
+    if (!m.key) {
+      aimThread(here, thread, { alias: m.alias, folder: to?.alias === m.alias ? to.folder : usualFolder(project) });
+      return;
+    }
+    try {
+      if (m.via) {
+        await backend.openClone(m.via, m.key);
+        await refreshRepos();
+      }
+      aimThread(here, thread, undefined);
+      worksThere(project.id, m.key);
+      if (m.key === here) return;
+      moveThread(here, m.key, thread);
+      go({ kind: "start", repo: m.key });
+    } catch (error) {
+      toast.error(message(error));
+    }
+  };
   // A fork: a new change that starts on this change's branch.
   const parent = fork ? d?.notes?.tasks.find((t) => t.id === fork) : undefined;
 
@@ -138,91 +160,80 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
     // Read again only for another repository or once it opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here, ready]);
-  const settings = useNextSettings(taskAgent, !crew && !home);
-  const pics = usePastedPictures({ repo: here, text, setText });
+  const next = useNextSettings(agent, !crew && !home);
+  const settings = own
+    ? {
+        ...next,
+        model: own.model,
+        effort: own.effort,
+        mode: own.mode,
+        set: (change: Parameters<typeof next.set>[0]) => {
+          next.set(change);
+          chooseThread(here, thread, { ...own, ...change, mode: change.mode === undefined ? own.mode : taskMode(agent) });
+        },
+      }
+    : next;
+  const pics = usePastedPictures({ repo: here, kept: unsent?.kept, text, setText });
   const { words, setWords } = pics;
-  const menu = useComposerMenu({ repo: here, agent: taskAgent, text: words, setText: setWords, box, settings, extra: commands });
+  const menu = useComposerMenu({ repo: here, agent, text: words, setText: setWords, box, settings, extra: commands });
 
   const send = async () => {
-    if (busy) return;
-    if (pics.busy) return pics.whenHere(() => void sendHeld.current());
+    // One that waits is sent once; what stopped on its way is tried again.
+    if (busy || (held && (!to || isGoing(thread)))) return;
+    if (pics.busy) return pics.whenHere(() => void sendNow.current());
     if (!text.trim()) return;
-    if (!ready) return setHeld(true);
-    const problem = (parent ? takers : [taskAgent]).map((id) => agentProblem(agents, id)).find(Boolean);
+    if (to && (!project || stuck(project, repos, to.alias))) return;
+    const problem = (fork ? takers : [agent]).map((id) => agentProblem(agents, id)).find(Boolean);
     if (problem) {
-      setAccountsOpen(true);
+      // What to do about one on a host stands under the box.
+      if (fork || !(to ? to.alias : project?.alias)) setAccountsOpen(true);
       toast.error(problem);
       return;
     }
+    if (!fork) {
+      const by = own ?? chosenFor(agent, crew);
+      if (to || !ready || (unsent && filesAway(unsent).length)) holdThread(here, thread, by);
+      else void sendThread(here, thread, by);
+      if (to && !isGoing(thread)) void place();
+      return;
+    }
     const base = repoPath(data[here], "");
-    if (!base) return toast.error("This project is not open yet");
-    setBusy(true);
+    if (!base || !parent) return toast.error("This project is not open yet");
+    setForking(true);
     try {
-      const write = () =>
-        call<Annotation>(here, "POST", `${base}/annotations`, {
-          kind: parent ? "change" : "request",
-          text: expandCommand(text, commands),
-          on: {},
-        });
-      const runBy = (id: WriterId) => ({ agent: id, model: taskModel(id), effort: taskEffort(id) });
-      // CodeNib itself changes nothing: a mode chosen for changes, such as Plan,
-      // would hold it back where no bar shows it.
-      const modeFor = (id: WriterId) => (home ? "" : taskMode(id));
-      const forkTo = async (id: WriterId) =>
-        call<Task>(here, "POST", `${base}/tasks`, {
-          annotations: [(await write()).id],
+      const forkTo = async (id: WriterId) => {
+        const said = await call<Annotation>(here, "POST", `${base}/annotations`, { kind: "change", text: expandCommand(text, commands), on: {} });
+        return call<Task>(here, "POST", `${base}/tasks`, {
+          annotations: [said.id],
           ...runBy(id),
-          mode: modeFor(id),
+          mode: taskMode(id),
           separate: true,
-          parent: parent!.id,
+          parent: parent.id,
         });
-      if (parent) {
-        const made: Task[] = [];
-        for (const id of takers) {
-          if (there === here) {
-            made.push(await forkTo(id));
-            continue;
-          }
-          // First what is with the words: a thread is not brought for a message that cannot go.
-          const said = await sendAlong(call, data, here, there, text);
-          const task = await bring(data, here, parent, there, { agent: id });
-          await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(said, commands) });
-          made.push(task);
+      };
+      const made: Task[] = [];
+      for (const id of takers) {
+        if (there === here) {
+          made.push(await forkTo(id));
+          continue;
         }
-        await refreshNotes(there);
-        onCancel?.();
-        return go({ kind: "task", repo: there, task: made[0].id });
+        // First what is with the words: a thread is not brought for a message that cannot go.
+        const said = await sendAlong(call, data, here, there, text);
+        const task = await bring(data, here, parent, there, { agent: id });
+        await call(there, "POST", repoPath(data[there], `/tasks/${task.id}/messages`)!, { text: expandCommand(said, commands) });
+        made.push(task);
       }
-      const note = await write();
-      const how = runBy(taskAgent);
-      const task = crew
-        ? await call<Task>(here, "POST", `${base}/crews`, { annotation: note.id, ...how })
-        : await call<Task>(here, "POST", `${base}/tasks`, {
-            annotations: [note.id],
-            ...how,
-            mode: modeFor(taskAgent),
-            separate: true,
-          });
-      // The task's own screen reads it from the notes: have them first.
-      await refreshNotes(here);
+      await refreshNotes(there);
       onCancel?.();
-      // Someone reading elsewhere by now is not pulled away.
-      const waits = onScreen.has(thread);
-      dropThread(here, thread);
-      if (waits) go({ kind: "task", repo: here, task: task.id });
+      go({ kind: "task", repo: there, task: made[0].id });
     } catch (error) {
       toast.error(message(error));
     } finally {
-      setBusy(false);
+      setForking(false);
     }
   };
-  const sendHeld = useRef(send);
-  sendHeld.current = send;
-  useEffect(() => {
-    if (!held || !ready) return;
-    setHeld(false);
-    void sendHeld.current();
-  }, [held, ready]);
+  const sendNow = useRef(send);
+  sendNow.current = send;
 
   return (
     <div className="nt-form">
@@ -247,7 +258,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
           onChange={(e) => {
             setWords(e.target.value);
             menu.track(e);
-            setHeld(false);
+            if (held) unholdThread(here, thread);
           }}
           onSelect={menu.track}
           onKeyDown={(e) => {
@@ -281,23 +292,50 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
       {crew && text.trim() && (
         <p className="nt-crew-note">One agent plans the split and CodeNib checks it against the code. Nothing starts until you say go.</p>
       )}
-      {!fork && project && <FolderNote project={project} held={held} />}
-      {(busy || (held && !project?.no_git)) && !fork && (
+      {!fork && project && !to && <FolderNote project={project} held={held} />}
+      {project && to && (
+        <MachineNote
+          project={project}
+          to={to}
+          placing={placing}
+          held={held}
+          onFolder={(folder) => {
+            aimThread(here, thread, { ...to, folder });
+            // What went wrong was about the folder it had.
+            if (placing?.state === "failed") forgetPlacing(thread);
+          }}
+          onPlace={(copying) => void place(copying)}
+          onStop={() => {
+            unholdThread(here, thread);
+            stopPlacing(thread);
+          }}
+        />
+      )}
+      {!fork && !home && !placing && <HostAgentNote alias={to ? to.alias : (project?.alias ?? "")} agent={agent} />}
+      {(busy || (held && !to && !project?.no_git)) && !fork && (
         <p className="nt-sent" role="status">
           <LoaderCircle className="status-spin" />
-          {busy ? "Sent. Starting the thread…" : "Sends once the project is open"}
+          {busy
+            ? "Sent. Starting the thread…"
+            : ready && unsent && filesAway(unsent).length
+              ? "Sends once the files with it are here"
+              : "Sends once the project is open"}
         </p>
       )}
       <div className="composer-row">
         {!fork && !home && (
           <WhereBar
             repo={here}
-            sent={busy}
+            to={to}
+            box={box}
+            sent={busy || placing?.state === "going"}
             onRepo={(path) => {
               // The words go along to the repository they turn out to be about.
+              forgetPlacing(thread);
               moveThread(here, path, thread);
               go({ kind: "start", repo: path });
             }}
+            onMachine={(m) => void onMachine(m)}
           />
         )}
         <span className="composer-hint">
@@ -336,7 +374,7 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
             </>
           ) : (
             <>
-              <AgentPick />
+              <AgentPick repo={here} alias={to?.alias} agent={agent} onPick={(id) => own && chooseThread(here, thread, chosenFor(id, crew))} />
               <SettingPicks repo={here} settings={settings} />
             </>
           )}
@@ -346,7 +384,8 @@ export function NewTaskForm({ repo: here, fork, thread = "", onCancel }: { repo:
               className="crew-pick"
               aria-pressed={crew}
               onClick={() => {
-                setCrew((on) => !on);
+                setCrewNext(!crew);
+                if (own) chooseThread(here, thread, { ...own, crew: !crew });
                 box.current?.focus();
               }}
               title="Several agents: the goal is split into parts that run side by side where the code allows it"

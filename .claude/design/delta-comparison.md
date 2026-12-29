@@ -535,3 +535,21 @@ Prompted by a person who saw "Connection lost" many times on a Mac.
 - **On another machine**, the app asks the host for an answer right after a
   wake and opens a dead connection again, instead of waiting for SSH to notice.
 - Not yet seen on a Mac: a night with the new version.
+
+### Choosing the project and the machine (2026-12-28)
+
+Prompted by a person asking how a GitHub project gets onto another machine than
+the Mac, and for a chooser like the one Claude Code starts with.
+
+- **Two picks, not one.** The bar under a new thread had one menu with every
+  checkout under its machine. It now has the project, listed once, and beside it
+  the machine. Claude Code asks the same two things; Delta has no machines.
+- **Nothing happens on a pick.** The project goes to the machine on send, and
+  what was written follows by itself, so a wrong pick costs nothing.
+- **A host uses its own access.** When it has none, this Mac sends its commits
+  over SSH. No sign-in travels.
+- Not a third pick for a cloud: CodeNib has none, and a host is that.
+- Not done: *Start from scratch* and the rest of *Open a project* in the bar;
+  one project's threads from all machines under one row in the sidebar; origins
+  written with an SSH alias, which still count as another project.
+- Not tried on a Mac, nor with a real agent on a host.

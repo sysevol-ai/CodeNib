@@ -176,7 +176,7 @@ interface Store {
   loadOverlay: (repo: string, checkout: string) => Promise<void>;
   hosts: HostView[];
   refreshHosts: () => Promise<void>;
-  probeHost: (alias: string) => Promise<void>;
+  probeHost: (alias: string) => Promise<HostView | undefined>;
   /** Install or update CodeNib on a host with the one this app carries, then
    *  restart the repositories there on it. Resolves to the install's log when
    *  it failed, else null. */
@@ -680,6 +680,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const probed = await backend.probeHost(alias);
       setHosts((all) => (all.some((h) => h.alias === alias) ? all.map((h) => (h.alias === alias ? probed : h)) : [...all, probed]));
+      return probed;
     } catch (error) {
       toast.error(message(error));
     }

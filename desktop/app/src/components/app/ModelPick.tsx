@@ -11,7 +11,8 @@ import { useOffers, type AgentModel } from "@/lib/agentOffers";
 import { message, type WriterId } from "@/lib/backend";
 import { agentName, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
-import { agentProblem } from "./WikiView";
+import { agentProblem } from "@/lib/agentProblem";
+import { useAgentsAt } from "@/lib/machines";
 import {
   COMMON_EFFORTS,
   EFFORTS,
@@ -60,7 +61,8 @@ export function useNextSettings(agent: WriterId, modes = true): Settings {
 
 /** What a task's next turn runs with. */
 export function useTaskSettings(repo: string, task: Task | undefined, fallback: Settings): Settings {
-  const { repos, data, call, refreshNotes, agents, setAccountsOpen } = useStore();
+  const { repos, data, call, refreshNotes, setAccountsOpen } = useStore();
+  const agents = useAgentsAt(repo);
   if (!task) return fallback;
   const rests = task.kind === "change" && task.status !== "running" && task.status !== "queued";
   const planning = task.mode === "plan" && !task.approved;
