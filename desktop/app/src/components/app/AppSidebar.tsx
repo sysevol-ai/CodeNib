@@ -193,6 +193,24 @@ function NewTag({ thread, onClose }: { thread: ListedThread; onClose: () => void
  *  working or waiting for you is ever hidden. */
 const ended = (t: RecentThread) => t.need === "done" || t.need === "failed";
 
+/** How far in a row can stand. What comes further down stands level with it, so
+ *  a long chain of forks is all there. */
+const DEEPEST = 3;
+
+/** For rows that stand this deep, one after another: whether the line of each
+ *  step in runs on past the row, to a later one. */
+function treeLines(depths: number[]): boolean[][] {
+  const lines: boolean[][] = [];
+  const on: boolean[] = [];
+  for (let at = depths.length - 1; at >= 0; at--) {
+    const depth = depths[at];
+    lines[at] = Array.from({ length: depth }, (_, i) => !!on[i]);
+    on.length = depth;
+    if (depth) on[depth - 1] = true;
+  }
+  return lines;
+}
+
 /** The lines from a thread to what hangs under it. */
 function Tree({ lines }: { lines: boolean[] }) {
   return lines.map((on, i) => (
@@ -348,32 +366,31 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   // waiting for the person or in view.
   const lively = (t: ListedThread): boolean =>
     !ended(t) || t.id === current || (subs.get(t.id) ?? []).some(lively);
-  type Row = { t: ListedThread; tree: boolean[]; under: number; sub?: Subagent; need?: Need };
+  type Row = { t: ListedThread; depth: number; under: number; sub?: Subagent; need?: Need };
   const rows: Row[] = [];
-  // `tree` says, for each thread above, whether its line runs on past the row.
-  const add = (t: ListedThread, tree: boolean[]) => {
+  const add = (t: ListedThread, depth: number) => {
     const under = [...(subs.get(t.id) ?? [])].sort((a, b) => a.id.localeCompare(b.id));
     const task = taskOf(t.repo, t.task);
     const helpers = listedSubagents(task, t.need, t.id === current, t.id === current ? inside : undefined);
-    rows.push({ t, tree, under: under.length + helpers.length });
-    if (tree.length >= 3) return;
+    rows.push({ t, depth, under: under.length + helpers.length });
     const isFolded = marked(t, "folded");
     const shown = isFolded ? under.filter(lively) : under;
     const works = (s: Subagent) => subagentNeed(s, task!) === "working" || s.call === inside;
     const seen = isFolded ? helpers.filter(works) : helpers;
     const calls = new Set(seen.map((s) => s.call));
-    const hang = (from: string | undefined, line: boolean[]) => {
-      const here = seen.filter((s) => (s.within && calls.has(s.within) ? s.within : undefined) === from);
-      here.forEach((s, i) => {
-        const more = i < here.length - 1 || (!from && shown.length > 0);
-        rows.push({ t, tree: [...line, more], under: 0, sub: s, need: subagentNeed(s, task!) });
-        if (line.length < 2) hang(s.call, [...line, more]);
-      });
+    const next = (depth: number) => Math.min(depth + 1, DEEPEST);
+    const hang = (from: string | undefined, depth: number) => {
+      for (const s of seen) {
+        if ((s.within && calls.has(s.within) ? s.within : undefined) !== from) continue;
+        rows.push({ t, depth, under: 0, sub: s, need: subagentNeed(s, task!) });
+        hang(s.call, next(depth));
+      }
     };
-    hang(undefined, tree);
-    shown.forEach((s, i) => add(s, [...tree, i < shown.length - 1]));
+    hang(undefined, next(depth));
+    for (const s of shown) add(s, next(depth));
   };
-  for (const t of firsts) add(t, []);
+  for (const t of firsts) add(t, 0);
+  const lines = treeLines(rows.map((r) => r.depth));
   const archive = (t: ListedThread) => {
     mark(t, "pinned", false);
     mark(t, "archived", true);
@@ -413,8 +430,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
             .map((t) => <UnsentRow key={t.id} repo={repo.path} thread={t} on={isOn(t)} place={placeName(repo, copies)} />)
         );
       })}
-      {rows.map(({ t, tree, under, sub, need }) => {
-        const depth = tree.length;
+      {rows.map(({ t, depth, under, sub, need }, i) => {
         if (sub && need) {
           const isOpen = current === t.id && inside === sub.call;
           return (
@@ -431,7 +447,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                 title={`${sub.name}\nSubagent of “${t.title}”`}
               >
                 <StatusMark status={need} />
-                <Tree lines={tree} />
+                <Tree lines={lines[i]} />
                 <span className="sb-task-name">{sub.name}</span>
                 <span className="sb-task-age">{ago(sub.at)}</span>
               </SidebarMenuSubButton>
@@ -465,7 +481,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
                   title={t.live ? t.title : `${t.title} (as last seen)`}
                 >
                   <StatusMark status={t.need} />
-                  <Tree lines={tree} />
+                  <Tree lines={lines[i]} />
                   <span className="sb-task-name">{t.title}</span>
                   {itsTags.slice(0, 1).map((tag) => (
                     <span key={tag} className="sb-tag" title={itsTags.map((x) => `#${x}`).join(" ")}>

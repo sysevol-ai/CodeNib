@@ -37,7 +37,8 @@ import { choosePython, isPython } from "@/lib/environment";
 import { rankBy } from "@/lib/fileMatch";
 import { askAgent, closeAgent, isAgentOpen, showAgent } from "@/lib/agent";
 import { toggleFocus, toggleSidebar } from "@/lib/panes";
-import { projectsOnce } from "@/lib/machines";
+import type { RepoView } from "@/lib/backend";
+import { placeName, projectsOnce, THIS_MAC } from "@/lib/machines";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { WEB } from "@/lib/openFiles";
 import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
@@ -185,6 +186,7 @@ export function CommandPalette() {
     [tasksOnly, repos, data],
   );
 
+  const q = query.trim();
   const commands: Command[] = [
     {
       id: "new-task",
@@ -334,23 +336,25 @@ export function CommandPalette() {
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),
     },
-    ...projectsOnce(projects, here ?? "")
-      .map((p) => p.repo)
-      .filter((r) => r.path !== here)
-      .map((r) => ({
+    // Each project once. Its copy on another machine is meant by words that fit
+    // no other, and while the usual one is in view.
+    ...projectsOnce(projects, here ?? "").flatMap(({ repo, all }) => {
+      const words = (r: RepoView) => `open project ${r.name} ${all.length > 1 ? r.host : ""} ${r.path}`;
+      const fit = q ? rankBy(all, words, q) : [repo];
+      return (repo.path !== here && fit.includes(repo) ? [repo] : fit.filter((r) => r.path !== here)).map((r) => ({
         id: `repo:${r.path}`,
-        title: `Open ${r.name}`,
-        words: `project ${r.path}`,
+        title: ["Open " + r.name, placeName(r, all) || (all.length > 1 && THIS_MAC)].filter(Boolean).join(" · "),
+        words: words(r),
         icon: <FolderGit2 />,
         run: () => {
           open(r.path);
           ownThread(r.path);
           go({ kind: "start", repo: r.path });
         },
-      })),
+      }));
+    }),
   ];
 
-  const q = query.trim();
   const foundTasks = tasksOnly ? rankBy(everyTask, (t) => t.title, q, 60) : [];
   const fileHits = !tasksOnly && (q || filesOnly) ? rankBy(paths, (p) => p, q, filesOnly ? 60 : 8) : [];
   const pageHits = only ? [] : rankBy(pages, (p) => `${p.title} ${p.id}`, q, q ? 8 : 12);

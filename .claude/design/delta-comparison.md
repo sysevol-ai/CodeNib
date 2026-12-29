@@ -563,6 +563,8 @@ the Mac, and for a chooser like the one Claude Code starts with.
   quiet word at the end of the row. This Mac goes unsaid, unless the thread came
   back from another machine and stands under one there. Delta lists a project's
   threads under one row too, all from the same computer.
+  A row stands three steps in at most: work that goes back and forth more often
+  than that stays listed, level with the last step.
 - **The other machines come up with the project.** The list would otherwise mix
   what is so with what was so when the app closed. One that does not answer is
   left alone, and its rows stay as last seen.

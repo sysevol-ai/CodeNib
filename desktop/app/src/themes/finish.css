@@ -112,7 +112,8 @@
   border-bottom-left-radius: 5px;
 }
 
-[data-under][data-open] > .sb-task::after {
+/* What comes under the deepest stands level with it, on the line it is on. */
+[data-under][data-open] > .sb-task:not([data-depth="3"])::after {
   content: "";
   position: absolute;
   top: 23px;
