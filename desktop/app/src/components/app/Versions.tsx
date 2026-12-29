@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import type { Need } from "@/lib/model";
-import { ms, percent, type Chip, type Move, type Result, type Trials } from "@/lib/trials";
+import { isSame, ms, percent, type Chip, type Move, type Result, type Trials } from "@/lib/trials";
 import { cn } from "@/lib/utils";
 import { StatusMark } from "./StatusMark";
 
@@ -24,6 +24,9 @@ function elsewhere(trials: Trials, chip: Chip, on: Record<string, Result>): stri
   return `${there > 0 ? "saves" : "costs"} ${percent(there)} on the ${other.name}`;
 }
 
+/** A share of the time with its sign, as a range needs it. */
+const signed = (share: number) => `${share < 0 ? "−" : ""}${percent(share)}`;
+
 /** From where to where the lane runs, with room at its end for words. */
 function span(trials: Trials, chip: Chip): [number, number] {
   const all = trials.versions.flatMap((v) => [v.on[chip.id]?.saved ?? 0, ...(v.on[chip.id]?.range ?? [])]);
@@ -42,15 +45,26 @@ export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: 
   const x = (saved: number) => ((saved - lo) / (hi - lo)) * 100;
   const before = chip.before;
   const limit = chip.limit && before ? 1 - chip.limit.ms / before : undefined;
+  const told = chip.told;
+  // One kernel at several sizes: the size alone tells them apart.
+  const one = trials.chips.every((c) => c.told && c.told.kernel === told?.kernel && c.told.device === told.device);
   return (
     <section className="vs" aria-label="The versions tried">
-      <header className="vs-head">
-        <h3>Time saved</h3>
+      <header className={cn("vs-head", told && "is-told")}>
+        <h3>
+          Time saved
+          {told && (
+            <>
+              {" in "}
+              <code>{told.kernel}</code> on {told.device}
+            </>
+          )}
+        </h3>
         {trials.chips.length > 1 && (
           <span className="seg" role="radiogroup" aria-label="On which chip">
             {trials.chips.map((c) => (
               <button key={c.id} type="button" role="radio" aria-checked={c === chip} className={cn("seg-option", c === chip && "is-on")} onClick={() => setOn(c.id)}>
-                {c.name}
+                {one ? c.told!.size : c.name}
               </button>
             ))}
           </span>
@@ -95,8 +109,8 @@ export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: 
               <span className="vs-title">
                 <Named text={v.title} />
               </span>
-              <span className="vs-saved" title={r.turns && "Turns taken against the code before"}>
-                {r.turns ? `${r.turns[0]} of ${r.turns[1]}` : r.saved !== undefined && `${saved < 0 ? "−" : ""}${percent(saved)}`}
+              <span className="vs-saved" title={r.turns ? "Turns taken against the code before" : (r.note ?? (isSame(r) ? "No difference these runs can tell" : undefined))}>
+                {r.turns ? `${r.turns[0]} of ${r.turns[1]}` : isSame(r) ? "Same" : r.saved !== undefined && signed(saved)}
               </span>
               <span className="vs-lane">
                 {r.saved !== undefined && (
@@ -105,7 +119,7 @@ export function Versions({ trials, picked, onPick }: { trials: Trials; picked?: 
                   </span>
                 )}
                 {r.range && r.range[1] - r.range[0] > (hi - lo) * 0.03 && (
-                  <i className="vs-range" style={{ left: `${x(r.range[0])}%`, width: `${x(r.range[1]) - x(r.range[0])}%` }} title={`Between ${percent(r.range[0])} and ${percent(r.range[1])}`} />
+                  <i className="vs-range" style={{ left: `${x(r.range[0])}%`, width: `${x(r.range[1]) - x(r.range[0])}%` }} title={`Between ${signed(r.range[0])} and ${signed(r.range[1])}`} />
                 )}
                 {says && (
                   <span className="vs-says" style={{ left: `${Math.max(x(0), r.range ? x(r.range[1]) : 0, x(saved))}%` }}>

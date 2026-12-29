@@ -83,6 +83,7 @@ from .events import (
 )
 from .hunks import all_hunks, parse_patch, patch_for
 from .live_input import talk_in
+from .measuring import as_it_is
 from .model import Annotation, AnnotationError, AnnotationStore, utc_now
 from .places import Place, PlaceError, branch_worktree, resolve
 from .prompt import (
@@ -2734,6 +2735,15 @@ def follow_up(
             _drop_branch(repo, task.id, False)
             cleared = {"worktree": "", "branch": ""}
             turns = []
+        trials = tasks.get(task.id).trials
+        if trials:  # another turn may have left another version
+            pulled = set((diff.get("pulled") or {}).get("paths") or [])
+            files = parse_patch(read_patch(patch_path)) if diff else []
+            left_now = [
+                {**hunk.to_json(), "lines": [shown(line) for line in hunk.lines]}
+                for hunk in all_hunks([one for one in files if one.path not in pulled])
+            ]
+            cleared["trials"] = as_it_is(trials, left_now)
         return tasks.update(
             task.id,
             **cleared,

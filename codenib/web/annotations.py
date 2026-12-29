@@ -72,6 +72,7 @@ from ..annotations.edits import (
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
 from ..annotations.kernels import kernels
+from ..annotations.measuring import can_measure, measure
 from ..annotations.model import COMMENT_KIND, HUMAN_KINDS
 from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
@@ -107,6 +108,7 @@ from ..annotations.sandbox import available as sandbox_available
 from ..annotations.sandbox import check_key, provider_of
 from ..annotations.session import session_view
 from ..annotations.tasks import Task
+from ..lens import sweep
 from ..paths import repo_state_dir
 from ..wiki.left_behind import left_behind
 from ..wiki.repo_docs import is_doc_id
@@ -1213,6 +1215,64 @@ async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> di
     space = await _space(request, repo_id)
     try:
         return await asyncio.to_thread(_data_path, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _can_measure(space: Space, task_id: str) -> List[str]:
+    if space.hosted or not sweep.here():
+        return []
+    worktree, hunks = _own_hunks(space, task_id)
+    found = kernels(worktree, hunks, lambda: _uses(space))["kernels"] if hunks else []
+    return can_measure(worktree, hunks, found)
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def get_task_measure(repo_id: str, task_id: str, request: Request) -> dict:
+    """The kernels of this change that this machine can measure."""
+
+    space = await _space(request, repo_id)
+    try:
+        return {"kernels": await asyncio.to_thread(_can_measure, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+class Measuring(BaseModel):
+    #: What tells this version from the others: what the person asked for.
+    title: str = Field(default="", max_length=400)
+
+
+def _measure(space: Space, task_id: str, title: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    found = kernels(worktree, hunks, lambda: _uses(space))["kernels"]
+    tasks = TaskStore(space.repo, space.state)
+    told = measure(worktree, hunks, found, tasks.get(task_id).trials, title.strip())
+    if tasks.get(task_id).status in ("queued", "running"):
+        told["now"] = ""  # its agent went on meanwhile
+    return tasks.update(task_id, trials=told).trials
+
+
+@router.post("/api/repos/{repo_id}/tasks/{task_id}/measure")
+async def measure_task(
+    repo_id: str, task_id: str, body: Measuring, request: Request
+) -> dict:
+    """Run the kernels of a change beside what they were, on this machine."""
+
+    space = await _space(request, repo_id)
+    if space.hosted:
+        raise HTTPException(
+            status_code=403, detail="Kernels run only in the app on your machine"
+        )
+    try:
+        task = await asyncio.to_thread(look, space.repo, task_id, space.state)
+        if task.status in ("queued", "running"):
+            raise HTTPException(
+                status_code=409, detail="The agent is working in this worktree"
+            )
+        return {"trials": await asyncio.to_thread(_measure, space, task_id, body.title)}
+    except sweep.CannotRun as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

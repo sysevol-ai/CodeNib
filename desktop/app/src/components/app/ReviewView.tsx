@@ -264,13 +264,15 @@ export function ReviewView({
   // was tried, to read beside it.
   const trials = trialsOf(task);
   const [picked, setPicked] = useState(() => chosenOf(taskId));
-  const version = trials?.versions.find((v) => v.id === (picked ?? trials.now)) ?? trials?.versions[0];
+  // None of them once the agent went on with the code: then the change itself.
+  const version = trials?.versions.find((v) => v.id === (picked ?? trials.now));
   const other = version && version.id !== trials?.now ? version : undefined;
   const now = trials ? trials.versions.findIndex((v) => v.id === trials.now) + 1 : 0;
   const stops = trials?.chips[0]?.stops;
 
   // Kernel code says beside each line which memory it goes to.
-  const kernels = !trials && !!task?.worktree && files.some((f) => isKernelCode(f.path));
+  const told = !!version && Object.keys(version.moves).length > 0;
+  const kernels = !told && !!task?.worktree && files.some((f) => isKernelCode(f.path));
   const paths = useDataPaths(repo, kernels && settled ? base : null, task?.finished);
   const beside = useMemo(() => {
     const by = new Map<string, { moves: Move[][]; stops: string[]; again: number }>();
@@ -358,9 +360,9 @@ export function ReviewView({
           <HunkDiff
             hunk={hunk}
             bare
-            beside={version ? (!other && hunk.path === version.path ? movesOf(version, hunk) : undefined) : beside.get(hunk.id)?.moves}
-            stops={version ? stops : beside.get(hunk.id)?.stops}
-            again={version ? 0 : beside.get(hunk.id)?.again}
+            beside={told ? (!other && hunk.path === version.path ? movesOf(version, hunk) : undefined) : beside.get(hunk.id)?.moves}
+            stops={told ? stops : beside.get(hunk.id)?.stops}
+            again={told ? 0 : beside.get(hunk.id)?.again}
             {...notes.on(hunk)}
           />
         </div>
@@ -445,7 +447,7 @@ export function ReviewView({
             .
           </p>
         )}
-        {summary && !version && (
+        {summary && !version?.why && (
           <div className="note-text note-md review-summary">
             <Markdown text={summary.text} />
           </div>
@@ -488,19 +490,23 @@ export function ReviewView({
         )}
       </div>
 
-      {trials && version && (
+      {trials && (
         <>
           <Versions
             trials={trials}
-            picked={version.id}
+            picked={version?.id}
             onPick={(v) => {
-              choose(taskId, v);
-              setPicked(v);
+              // The one in view, chosen again, gives the change back.
+              const next = v === picked ? undefined : v;
+              choose(taskId, next);
+              setPicked(next);
             }}
           />
-          <p className="review-sub vs-why">
-            <Named text={version.why} />
-          </p>
+          {version?.why && (
+            <p className="review-sub vs-why">
+              <Named text={version.why} />
+            </p>
+          )}
         </>
       )}
       {other && (
@@ -511,7 +517,7 @@ export function ReviewView({
           </div>
           {hunksOf(other.diff).map((h) => (
             <div key={h.header} className="rv-hunk">
-              <HunkDiff hunk={{ ...h, path: other.path }} bare beside={movesOf(other, h)} stops={stops} />
+              <HunkDiff hunk={{ ...h, path: other.path }} bare beside={told ? movesOf(other, h) : undefined} stops={stops} />
             </div>
           ))}
         </section>

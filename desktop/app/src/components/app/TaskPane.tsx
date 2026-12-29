@@ -104,6 +104,7 @@ import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
 import { FarReads, useDataPaths } from "./FarReads";
+import { Measure, useMeasured } from "./Measure";
 import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
 import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
@@ -1962,6 +1963,11 @@ export function TaskView({
     task?.kind === "change" && task.worktree && !running && files?.some((f) => isKernelCode(f.path)) ? base : null,
     task?.finished,
   );
+  const measured = useMeasured(
+    repo,
+    task?.kind === "change" && task.worktree && !running && files?.some((f) => f.path.endsWith(".metal")) ? base : null,
+    task?.finished,
+  );
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2660,6 +2666,15 @@ export function TaskView({
                       choose(task.id, version);
                       go({ kind: "review", repo, task: task.id });
                     }}
+                  />
+                )}
+                {!running && task.status === "needs_review" && base && (
+                  <Measure
+                    kernels={measured}
+                    repo={repo}
+                    base={base}
+                    title={events.reduce((said, e) => (e.kind === "you" && e.text ? e.text : said), first?.text ?? "")}
+                    again={!!trials?.now}
                   />
                 )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}

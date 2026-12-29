@@ -278,13 +278,15 @@ void cast_q8(const unsigned char * src, float * dst, int n) {
     kernel_cast<load_q8><<<1, n>>>(src, dst);
 }
 CUDA
+cp "$APP_DIR/../examples/blur/kernels/blur.metal" "$NORM/blur.metal"
 git_ -C "$NORM" init -q -b main
 git_ -C "$NORM" add .
 git_ -C "$NORM" commit -qm init
-python3 - "$NORM/norm.metal" "$NORM/cast.cu" <<'PY'
+python3 - "$NORM/norm.metal" "$NORM/cast.cu" "$NORM/blur.metal" <<'PY'
 import sys
 from pathlib import Path
-p, cast = map(Path, sys.argv[1:])
+p, cast, blur = map(Path, sys.argv[1:])
+blur.write_text(blur.read_text().replace("float weight = src.read(p).a;", "float weight = colour.a;"))
 cast.write_text(cast.read_text().replace("src[i] / 255.0f", "src[i] * (1.0f / 255.0f)"))
 p.write_text(p.read_text().replace(
     "        const float x = exp(src[k]);\n        sum += x;\n        dst[k] = x;\n",
@@ -293,7 +295,19 @@ p.write_text(p.read_text().replace(
 PY
 { printf 'Each result is written once now.\n\n'; git_ -C "$NORM" diff; } > "$WORK/norm.patch"
 git_ -C "$NORM" checkout -q .
-env STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
+# Stands in for a GPU: its times are made up, and its name says so.
+cat > "$WORK/stand-in-gpu.py" <<'PY'
+import json, sys, time
+time.sleep(2)
+def point(side, ns):
+    n = side * side
+    three = lambda x: {"best": x, "median": x, "worst": x}
+    turns = [[ns * n / 1e9, ns * n / 1e9 * (1 + d / 100)] for d in range(-3, 4)]
+    return {"side": side, "elements": n, "ns": three(ns), "before_ns": three(ns), "copy_ns": three(ns / 2), "turns": turns}
+print(json.dumps({"kernel": "blur", "chip": "Stand-in", "points": [point(512, 1), point(8192, 2)],
+                  "answers": {"apart": 0, "most": 1, "broken": 0, "right": True}}))
+PY
+env CODENIB_SWEEP_COMMAND="python3 $WORK/stand-in-gpu.py" STUB_AGENT_PATCH="$WORK/norm.patch" "${SERVE[@]}" "$NORM" --no-open --port 0 --api-port 0 --preset fast >"$NORM_LOG" 2>&1 &
 PIDS+=($!)
 disown
 for _ in $(seq 1 180); do
@@ -1502,14 +1516,19 @@ fits = ("[...document.querySelectorAll('.tp-far .tp-impact-row')].every((r) => r
 # The words over the lines stand apart, and the line that reads again names
 # where it was read first, in the colour of what to look at. A line that was not
 # followed has a mark too, before the change and after it.
-beside = """((pres) => pres.length === 3 && pres.every((pre) => {
+beside = """((pres) => pres.length === 4 && pres.every((pre) => {
   const words = [...pre.querySelectorAll('.dp-head .dp > span')].map((w) => w.getBoundingClientRect()).sort((a, b) => a.left - b.left);
   return words.length >= 2 && words.every((w, i) => !i || w.left >= words[i - 1].right + 4);
 }))([...document.querySelectorAll('.diff.has-path')])
  && [...document.querySelectorAll('.is-add .dp-again.is-new')].map((a) => a.textContent).join() === 'line 14'
  && [...document.querySelectorAll('.is-add .dp-move')].some((m) => m.title === 'Reads src[k] from device memory, also read on line 14')
- && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 4
+ && [...document.querySelectorAll('.is-del .dp-move:not(.is-lost)')].length === 5
  && ['.is-del', '.is-add'].every((side) => document.querySelector(`${side} .dp-move.is-lost`)?.title === 'May go to memory: it was not followed')"""
+measured = """((v) => v.querySelectorAll('.vs-row').length === 1 && v.querySelector('.vs-saved').textContent === 'Same'
+ && [...v.querySelectorAll('.seg-option')].map((o) => o.textContent).join() === '512×512,8192×8192'
+ && v.querySelector('h3').textContent === 'Time saved in blur on Stand-in'
+ && document.querySelector('.tp-measure').innerText === 'Measure again: blur on the GPU')(document.querySelector('.vs'))"""
+marked = "[...document.querySelectorAll('.is-del .dp-move')].some((m) => m.title === 'Reads src.read(p) from device memory')"
 review = {"name": "18b-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": beside}
 large = [
     {"name": "18-kernel", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": ".start textarea", "timeout": 60000, "settle": 500},
@@ -1519,11 +1538,21 @@ large = [
     {"name": "18d-line", "click": ".tp-far .tp-impact-row >> nth=0", "wait": ".file-editor .cm-content", "timeout": 15000, "settle": 500,
      # The list stays beside the code, to go on to its next line.
      "expect": f"/exp.src.k.. . all/.test(document.querySelector('.file-editor .cm-content').textContent) && {says}"},
+    # The kernel run beside what it was: as fast, at both sizes, and the marks
+    # of its source stay beside the change.
+    {"name": "18h-measuring", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
+    {"name": "18i-measuring", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-measure:enabled", "timeout": 30000, "settle": 300,
+     "expect": "document.querySelector('.tp-measure').innerText === 'Measure blur on the GPU' && !document.querySelector('.vs')"},
+    {"name": "18j-measured", "click": ".tp-measure", "wait": ".vs-row", "timeout": 30000, "settle": 500, "expect": measured},
+    {"name": "18k-review", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
 ]
 small = [
     {"name": "18e-small", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
     {"name": "18f-again", "click": '.app-sidebar >> text="Write each result once"', "wait": ".tp-far", "timeout": 30000, "settle": 500, "expect": fits},
-    {**review, "name": "18g-beside"},
+    {"name": "18l-measured", "local": {"kind": "start", "repo": norm}, "reload": True, "wait": '.app-sidebar >> text="Write each result once"', "timeout": 60000, "settle": 500},
+    {"name": "18m-measured", "click": '.app-sidebar >> text="Write each result once"', "wait": ".vs-row", "timeout": 30000, "settle": 500,
+     "expect": f"{measured} && [...document.querySelectorAll('.vs-head > *')].every((e) => e.scrollWidth <= e.clientWidth + 1)"},
+    {"name": "18g-beside", "click": ".toolbar >> text=Review", "wait": ".rv-hunk .dp-move:not(.is-lost)", "timeout": 30000, "settle": 500, "expect": f"{marked} && !!document.querySelector('.vs-row')"},
 ]
 for name, steps in (("large", large), ("small", small)):
     Path(work, f"norm-{name}.json").write_text(json.dumps(steps))

@@ -156,6 +156,10 @@ All notable user-facing changes are recorded here. CodeNib follows
   `codenib kernels --memory`. It comes from the source alone and measures
   nothing. A changed function or line that could not be followed is named as
   such.
+- **Measure** in the Mac app runs a changed Metal kernel on the Mac's GPU beside
+  the kernel before the change: the answers are compared first, then how much
+  time the change saves on a small picture and on a large one. For now it takes
+  kernels that read one picture and write another.
 - CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed

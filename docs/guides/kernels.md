@@ -88,6 +88,9 @@ that was not there before the change.
 | CUDA | `shared` | `constant` | `global` |
 | Metal | `threadgroup` | `constant` | `device` |
 
+A Metal texture is in `device` memory too, whether the code reads one pixel or
+samples between several.
+
 Local variables are left out: the compiler keeps most of them in registers. So
 are the settings a kernel is started with, such as `args.n`. Where a function is
 called with one memory here and another there, the line says both, as in
@@ -123,7 +126,8 @@ the lines of each function:
 
 - **Not followed to the end** lists the lines that go to memory, or may, in a
   way it could not follow. Typical ones are a pointer kept in a structure in
-  memory, a table that a macro declares, and Metal's tensor objects.
+  memory, a table that a macro declares, Metal's tensor objects, textures kept
+  in an array, and CUDA's textures.
 - **Not followed from** names the kernels that run the function in a way it
   could not follow, or that were too large to read in the time it allows.
 - **No kernel was seen to run it** means nothing says which memory its pointers
@@ -140,7 +144,8 @@ the list says so. The line that calls it says only what is read through a
 `const` pointer.
 
 A repeated read is named only when the source shows that both lines mean the
-same element, so there can be more of them than it lists.
+same element, so there can be more of them than it lists. Two reads side by
+side in one loop are not named: a compiler makes one of them.
 
 ## In the Mac app
 
@@ -152,3 +157,29 @@ that were not read to the end, and why.
 In the review, an arrow beside each line shows which memory it reads from or
 writes to, and **first at** names the line that had the same element before. A
 dotted line without an arrow marks a line that was not followed.
+
+### Measure the change on a Mac
+
+The source says which lines go to memory. Whether a change to them matters,
+only a run on the chip can tell. **Measure** at the end of a conversation runs
+the changed Metal kernel on the Mac's GPU beside the kernel as it was before,
+and says how much of the time the change saves.
+
+- **The answers come first.** Both versions get the same picture. If the
+  results differ by more than rounding, the window says so and gives no time.
+- **Two sizes are shown:** the one where a pixel was cheapest before the
+  change, and the largest one. Data that no longer fits near the GPU comes from
+  further away, so a change can help at one size and not at the other.
+- **Same** means that the runs lie on both sides of the time before: there is
+  no difference that they can tell.
+- **Plain copy** marks the time of a kernel that only copies each pixel. A
+  kernel close to it spends its time on moving the picture, and less arithmetic
+  will not make it faster.
+
+When the agent changes the code again, measure again: the versions stand beside
+each other, and a click opens the code of each.
+
+For now this works for a kernel that reads one picture, writes another and
+takes nothing else. A kernel with buffers or settings needs inputs that only
+its own project knows, and **Measure** is not shown for it. It needs Apple's
+command line tools (`xcode-select --install`).

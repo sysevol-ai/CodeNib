@@ -37,6 +37,26 @@
   justify-self: end;
 }
 
+/* Named in full, it has a line of its own over the choice of size. */
+.vs-head.is-told {
+  grid-template-areas: "told told" "said lane";
+  grid-template-rows: 24px 28px;
+  height: auto;
+}
+
+.vs-head.is-told h3 {
+  grid-area: told;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-head.is-told .seg {
+  justify-self: start;
+  margin-left: 14px;
+}
+
 .vs-rows {
   position: relative;
 }
@@ -374,4 +394,39 @@
 .vs-why {
   margin: 0 0 6px;
   max-width: 660px;
+}
+
+/* Below the versions, or in their place until one was measured. */
+.tp-measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  max-width: 100%;
+  margin: 6px 0;
+  color: var(--nib);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+
+.tp-measure > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.tp-measure > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-measure:hover:enabled {
+  color: var(--ink);
+}
+
+.tp-measure:disabled {
+  color: var(--muted-ink);
 }
