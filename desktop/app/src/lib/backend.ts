@@ -323,6 +323,8 @@ export const backend = {
     invoke<RepoView & { joined: string | null; part: string | null }>("add_repository", { path, writer: null }),
   /** Have git keep a project's folder; its files stay as they are. */
   startGit: (path: string) => invoke<RepoView>("start_git", { path }),
+  /** Look again which project it is, for one that had no commits. */
+  identify: (path: string) => invoke<RepoView>("identify_repository", { path }),
   remove: (path: string) => invoke<void>("remove_repository", { path }),
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),
@@ -352,9 +354,9 @@ export const backend = {
   openInHerdr: (checkout: string, label: string) => invoke<void>("open_in_herdr", { checkout, label }),
   setWikiSource: (repo: string, checkout: string) => invoke<RepoView>("set_wiki_source", { repo, checkout }),
   openClone: (repo: string, clone: string) => invoke<RepoView>("open_clone", { repo, clone }),
-  /** Put a project (one in the app, or a GitHub one by its name) in a folder
-   *  on a machine and open it there; no alias is this Mac. */
-  placeProject: (ask: { run: string; alias: string | null; folder: string; repo: string | null; slug: string | null; copy: boolean }) =>
+  /** Put a project (one in the app, a GitHub one by its name, or a new, empty
+   *  one) in a folder on a machine and open it there; no alias is this Mac. */
+  placeProject: (ask: { run: string; alias: string | null; folder: string; repo: string | null; slug: string | null; copy: boolean; fresh: boolean }) =>
     invoke<Placed>("place_project", ask),
   stopPlacing: (run: string) => invoke<void>("stop_placing", { run }),
   hosts: () => invoke<HostView[]>("hosts"),

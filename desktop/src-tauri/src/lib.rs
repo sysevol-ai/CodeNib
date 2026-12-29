@@ -1175,6 +1175,42 @@ async fn start_git(app: AppHandle, path: String) -> Result<RepoView, String> {
     Ok(view(&app.state::<State>(), &config))
 }
 
+/// Look again which project it is, for one that had no commit and no origin
+/// when it was opened: once it has, it can be put on another machine.
+#[tauri::command]
+async fn identify_repository(app: AppHandle, path: String) -> Result<RepoView, String> {
+    let mut config = find_repo(&app, &path)?;
+    if config
+        .id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("path:"))
+    {
+        let at = checkouts::location(&path)?;
+        let probe = at.clone();
+        let id = tauri::async_runtime::spawn_blocking(move || {
+            workbench::identity(&checkouts::exec(), &probe)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        // A host that does not answer gives none either.
+        if !id.starts_with("path:") {
+            config.remote = match &at.host {
+                workbench::Host::Local => github::origin_slug(Path::new(&at.path), &search_path()),
+                workbench::Host::Ssh(_) => workbench::github_slug(&id),
+            };
+            config.id = Some(id);
+            let state = app.state::<State>();
+            let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+            if let Some(saved) = repos.iter_mut().find(|r| r.path == path) {
+                saved.id = config.id.clone();
+                saved.remote = config.remote.clone();
+            }
+            save_repos(&app, &repos);
+        }
+    }
+    Ok(view(&app.state::<State>(), &config))
+}
+
 /// Run threads in another clone of a project, such as one on a host: it gets
 /// a service of its own and is listed beside the project.
 #[tauri::command]
@@ -2068,6 +2104,7 @@ pub fn run() {
             outside::open_home,
             pick_folder,
             add_repository,
+            identify_repository,
             start_git,
             remove_repository,
             start_repository,

@@ -3219,6 +3219,15 @@ input:is([type="radio"], [type="checkbox"]) {
   padding: 8px 16px 16px;
 }
 
+.op-form {
+  display: contents;
+}
+
+/* Said in place of a project's files: it starts where their rows do. */
+.sb-sub > .tv-quiet {
+  padding-left: 8px;
+}
+
 .op-back {
   display: flex;
   align-items: center;
@@ -3230,6 +3239,56 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .op-go {
   justify-self: end;
+}
+
+/* The same, opened from the bar under a new thread. */
+.wb-projects {
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  font-size: 13px;
+}
+
+.wb-projects [data-slot="command-input-wrapper"],
+.wb-projects [cmdk-input] {
+  height: 42px;
+}
+
+.wb-projects [data-slot="command-input-wrapper"] {
+  padding: 0 14px;
+}
+
+.wb-projects [cmdk-input] {
+  font-size: 13px;
+}
+
+.wb-projects [cmdk-list] {
+  max-height: calc(min(620px, var(--radix-popover-content-available-height)) - 44px);
+}
+
+/* Room for the check, so that every name starts on one line. */
+.wb-projects [cmdk-item] {
+  gap: 8px;
+  padding-left: 30px;
+}
+
+.wb-projects [cmdk-item]:has(.wb-check) {
+  padding-left: 8px;
+}
+
+.wb-projects .wb-else {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.wb-projects .wb-else:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.wb-projects .op-host {
+  padding: 8px 14px 14px;
 }
 
 /* ---------- why some lines are there ---------- */

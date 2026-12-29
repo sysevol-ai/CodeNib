@@ -600,6 +600,11 @@ __pycache__/
 .DS_Store
 ";
 
+/// [`LEFT_OUT`] as a repository's `info/exclude` says it.
+pub fn left_out() -> String {
+    format!("# Left out by CodeNib; a .gitignore can say more.\n{LEFT_OUT}")
+}
+
 /// Have git keep a folder of this Mac, so that an agent can work on a copy of
 /// it. No file of it is changed and nothing is committed. Without a
 /// `.gitignore`, what [`LEFT_OUT`] names is left out by the repository's own
@@ -630,12 +635,7 @@ pub fn start_git(exec: &Exec, folder: &Path, home: &Path) -> Result<(), String> 
                     .append(true)
                     .open(info.join("exclude"))
             })
-            .and_then(|mut file| {
-                write!(
-                    file,
-                    "# Left out by CodeNib; a .gitignore can say more.\n{LEFT_OUT}"
-                )
-            })
+            .and_then(|mut file| file.write_all(left_out().as_bytes()))
             .map_err(|error| format!("Git was started, but not told what to leave out: {error}"))?;
     }
     Ok(())

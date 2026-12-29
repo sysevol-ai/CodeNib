@@ -187,6 +187,7 @@
       setTimeout(() => emit("codenib://progress", { repo: path, line: "  bm25           fresh (0.41s)" }), 400);
       return { ...view(added), joined: null, part };
     },
+    identify_repository: ({ path }) => view(repos.find((r) => r.path === path)),
     open_clone: ({ repo, clone }) => {
       const main = repos.find((r) => r.path === repo);
       let there = repos.find((r) => r.path === clone);
@@ -198,20 +199,20 @@
     },
     // window.__MOCK_REFUSED__ = "access" | "network": the machine cannot
     // clone it. window.__MOCK_PLACE_MS__: how long each step takes.
-    place_project: async ({ run, alias, folder, repo, slug, copy }) => {
+    place_project: async ({ run, alias, folder, repo, slug, copy, fresh }) => {
       const mine = (placing[run] = { on: true });
-      const main = repos.find((r) => r.path === repo) || { name: slug.split("/").pop(), id: `github.com/${slug.toLowerCase()}`, remote: slug, clones: [] };
+      const at = folder.replace(/^~(?=\/)/, alias ? "/home/dev" : "/Users/me");
+      const clone = alias ? `${alias}:${at}` : at;
+      const main = repos.find((r) => r.path === repo) || (fresh ? { name: folder.split("/").pop(), id: `path:${clone}`, clones: [] } : { name: slug.split("/").pop(), id: `github.com/${slug.toLowerCase()}`, remote: slug, clones: [] });
       const ended = (project, refused = null) => ({ project, refused, copy: !!repo && repo.startsWith("/") });
-      window.__PLACED__ = { alias, folder, repo, slug, copy };
-      for (const [step, percent] of [["connect", null], ["receive", 12], ["receive", 62], ["receive", 100], ["unpack", null]]) {
+      window.__PLACED__ = { alias, folder, repo, slug, copy, fresh };
+      for (const [step, percent] of fresh ? [["connect", null]] : [["connect", null], ["receive", 12], ["receive", 62], ["receive", 100], ["unpack", null]]) {
         emit("codenib://placing", { run, step, percent });
         await new Promise((r) => setTimeout(r, window.__MOCK_PLACE_MS__ || 150));
         if (!mine.on) return ended(null);
-        if (!copy && window.__MOCK_REFUSED__) return ended(null, window.__MOCK_REFUSED__);
+        if (alias && !copy && !fresh && window.__MOCK_REFUSED__) return ended(null, window.__MOCK_REFUSED__);
       }
-      if (folder.includes("/full")) throw `${folder} on ${alias} has other files in it. Choose another folder`;
-      const at = folder.replace(/^~(?=\/)/, alias ? "/home/dev" : "/Users/me");
-      const clone = alias ? `${alias}:${at}` : at;
+      if (folder.includes("/full")) throw `${folder} on ${alias || "This Mac"} has other files in it. Choose another folder`;
       const host = hosts.find((h) => h.alias === alias);
       if (host) host.added = true;
       main.clones = [...(main.clones || []), clone];
@@ -262,6 +263,7 @@
       const m = /([\w.-]+)\/([\w.-]+?)(\.git)?\/?$/.exec(input.trim().replace(/^https?:\/\/github\.com\//, ""));
       if (!m) throw "Enter a GitHub repository as owner/repo or its github.com address";
       const slug = `${m[1]}/${m[2]}`;
+      if (slug === "acme/vault") throw "acme/vault was not found. If it is private, sign in to GitHub first";
       const known = accounts.mine.find((r) => r.full_name === slug);
       return {
         repository: known || { full_name: slug, description: null, private: false, pushed_at: null, language: null },

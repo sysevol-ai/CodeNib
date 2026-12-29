@@ -59,7 +59,7 @@ import { ago, holdPlace, placeOf, recentThreads, type HeldPlace, type Need, task
 import { listedSubagents, subagentNeed } from "@/lib/subagents";
 import { THIS_MAC } from "@/lib/machines";
 import { forgetPlacing, isGoing, stopPlacing, usePlacing } from "@/lib/placing";
-import { dropThread, type NewThread, showThread, threadTitle, useNewThreads } from "@/lib/newThreads";
+import { comingAt, comingProject, dropThread, type NewThread, ownThread, showThread, threadTitle, useAllNewThreads, useNewThreads } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
 import { useUncommitted } from "@/lib/uncommitted";
 import { cleanTag, tagsIn, toggleTag, useThreadMarks } from "@/lib/threadMarks";
@@ -188,6 +188,72 @@ function UnsentMark({ thread }: { thread: NewThread }) {
   return thread.sending || thread.held || placing ? <StatusMark status="working" /> : <PenLine />;
 }
 
+function UnsentRow({ repo, thread: t, on }: { repo: string; thread: NewThread; on: boolean }) {
+  const { go } = useStore();
+  return (
+    <SidebarMenuSubItem className="sb-unsent">
+      <SidebarMenuSubButton
+        isActive={on}
+        data-current={on ? "yes" : undefined}
+        className="sb-task"
+        onClick={() => {
+          showThread(repo, t.id);
+          go({ kind: "start", repo });
+        }}
+        title={t.sending ? "Starting" : t.held ? "Sends once the project is open" : t.text.trim() ? "Not sent yet" : "New thread"}
+      >
+        <UnsentMark thread={t} />
+        <span className="sb-task-name">{threadTitle(t)}</span>
+        {t.to && <span className="co-host">{t.to.alias || THIS_MAC}</span>}
+      </SidebarMenuSubButton>
+      {t.text.trim() && !t.sending && (
+        <button
+          type="button"
+          className="sb-unsent-x"
+          aria-label="Discard this thread"
+          title="Discard; it was not sent"
+          onClick={() => {
+            if (isGoing(t.id)) stopPlacing(t.id);
+            else forgetPlacing(t.id);
+            dropThread(repo, t.id);
+          }}
+        >
+          <X />
+        </button>
+      )}
+    </SidebarMenuSubItem>
+  );
+}
+
+/** Projects that threads not sent yet are about and that are not in CodeNib
+ *  so far: sending the thread clones or creates them. */
+function ComingProjects() {
+  const { view } = useStore();
+  const all = useAllNewThreads();
+  const shown = new Map<string, { repo: string; thread: NewThread; on: boolean }[]>();
+  for (const [repo, { list, on }] of Object.entries(all))
+    for (const thread of list) {
+      const name = comingProject(thread.to);
+      const here = view.kind === "start" && view.repo === repo && thread.id === on;
+      if (name && (here || thread.text.trim())) shown.set(name, [...(shown.get(name) ?? []), { repo, thread, on: here }]);
+    }
+  return [...shown].map(([name, threads]) => (
+    <SidebarMenuItem key={name}>
+      <SidebarMenuButton className="sb-repo" asChild>
+        <div title="Comes when you send the thread">
+          <ChevronRight className="sb-chev" data-open="yes" />
+          <span className="sb-repo-name">{name}</span>
+        </div>
+      </SidebarMenuButton>
+      <SidebarMenuSub className="sb-sub">
+        {threads.map(({ repo, thread, on }) => (
+          <UnsentRow key={thread.id} repo={repo} thread={thread} on={on} />
+        ))}
+      </SidebarMenuSub>
+    </SidebarMenuItem>
+  ));
+}
+
 /** A repository's threads (its questions and changes) right under it, the
  *  way an agent workspace lists them: working or waiting for you first, then
  *  the latest; each opens its steps, changes and worktree. Before the service
@@ -309,33 +375,9 @@ function RepoThreads({ repo }: { repo: RepoView }) {
     <>
       {threads.list
         // One nothing was typed in is there while it is open.
-        .filter((t) => t.text.trim() || (!repo.home && writing && t.id === threads.on))
+        .filter((t) => !comingProject(t.to) && (t.text.trim() || (!repo.home && writing && t.id === threads.on)))
         .map((t) => (
-          <SidebarMenuSubItem key={t.id} className="sb-unsent">
-            <SidebarMenuSubButton
-              isActive={writing && t.id === threads.on}
-              data-current={writing && t.id === threads.on ? "yes" : undefined}
-              className="sb-task"
-              onClick={() => {
-                showThread(repo.path, t.id);
-                go({ kind: "start", repo: repo.path });
-              }}
-              title={t.sending ? "Starting" : t.held ? "Sends once the project is open" : t.text.trim() ? "Not sent yet" : "New thread"}
-            >
-              <UnsentMark thread={t} />
-              <span className="sb-task-name">{threadTitle(t)}</span>
-              {t.to && <span className="co-host">{t.to.alias || THIS_MAC}</span>}
-            </SidebarMenuSubButton>
-            {t.text.trim() && !t.sending && (
-              <button type="button" className="sb-unsent-x" aria-label="Discard this thread" title="Discard; it was not sent" onClick={() => {
-                  if (isGoing(t.id)) stopPlacing(t.id);
-                  else forgetPlacing(t.id);
-                  dropThread(repo.path, t.id);
-                }}>
-                <X />
-              </button>
-            )}
-          </SidebarMenuSubItem>
+          <UnsentRow key={t.id} repo={repo.path} thread={t} on={writing && t.id === threads.on} />
         ))}
       {rows.map(({ t, tree, under, sub, need }) => {
         const depth = tree.length;
@@ -505,7 +547,10 @@ function AskCodeNib() {
 function RepoTree({ repo }: { repo: RepoView }) {
   const { data, view, go, open, restart, startTask } = useStore();
   const d = data[repo.path];
-  const isHere = "repo" in view && view.repo === repo.path;
+  const unsent = useNewThreads(repo.path);
+  // What is shown may be about a project still to come, listed as its own.
+  const elsewhere = view.kind === "start" && !!comingAt(unsent);
+  const isHere = "repo" in view && view.repo === repo.path && !elsewhere;
   // Open when it has threads to show, as an agent workspace lists every
   // project's threads; opening it does not start its service.
   const [expanded, setExpanded] = useState(isHere || !!d?.recent?.length || !!d?.notes?.tasks.length);
@@ -517,7 +562,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
     count.current = tasks.length;
   }, [isHere, tasks.length]);
   // One sent to it from another project or machine: there it is.
-  const arrives = useNewThreads(repo.path).list.some((t) => t.held);
+  const arrives = unsent.list.some((t) => t.held && !comingProject(t.to));
   useEffect(() => {
     if (arrives) setExpanded(true);
   }, [arrives]);
@@ -529,6 +574,7 @@ function RepoTree({ repo }: { repo: RepoView }) {
     if (isHere) return setExpanded(next);
     setExpanded(true);
     open(repo.path);
+    ownThread(repo.path);
     go({ kind: "start", repo: repo.path });
   };
 
@@ -683,6 +729,7 @@ export function AppSidebar() {
             {projects.map((repo) => (
               <RepoTree key={repo.path} repo={repo} />
             ))}
+            <ComingProjects />
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => openAdd()} className="sb-quiet">
                 <Plus />

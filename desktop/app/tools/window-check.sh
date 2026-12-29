@@ -206,6 +206,23 @@ done
 FAR_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$FAR_LOG" | grep -o '[0-9]*$' | head -1)"
 FAR_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$FAR_LOG" | head -1 | cut -d= -f2)"
 
+# A project started from scratch: a repository with nothing in it, not even a
+# commit, which is what the app makes.
+FRESH="$WORK/notes-app"
+FRESH_LOG="$WORK/fresh.log"
+mkdir -p "$FRESH"
+git_ -C "$FRESH" init -q
+"${SERVE[@]}" "$FRESH" --no-open --port 0 --api-port 0 --preset fast >"$FRESH_LOG" 2>&1 &
+PIDS+=($!)
+disown
+for _ in $(seq 1 180); do
+  grep -aq 'CodeNib Wiki is ready' "$FRESH_LOG" && break
+  kill -0 "${PIDS[4]}" 2>/dev/null || { cat "$FRESH_LOG"; echo "the service of a new project exited early" >&2; exit 1; }
+  sleep 1
+done
+FRESH_API="$(grep -ao 'CodeNib API is ready: http://127.0.0.1:[0-9]*' "$FRESH_LOG" | grep -o '[0-9]*$' | head -1)"
+FRESH_KEY="$(grep -ao 'session=[A-Za-z0-9_-]*' "$FRESH_LOG" | head -1 | cut -d= -f2)"
+
 # What the app process would answer for checkouts, changes and hosts.
 python3 - "$REPO" "$TREE" "$WORK/mock-extra.js" <<'PY'
 import json, subprocess, sys
@@ -254,6 +271,7 @@ printf 'window.__MOCK_HOME__ = {"path": "%s", "port": %s, "session": "%s"};\n' "
 
 printf 'window.__MOCK_SERVICES__ = {"%s": {"port": %s, "session": "%s", "no_git": true}};\n' "$NOTES" "$NOTES_API" "$NOTES_KEY" >> "$WORK/mock-extra.js"
 printf 'window.__MOCK_SERVICES__["gpu-01:/home/dev/CodeNib/example/shop"] = {"port": %s, "session": "%s"};\n' "$FAR_API" "$FAR_KEY" >> "$WORK/mock-extra.js"
+printf 'window.__MOCK_SERVICES__["/Users/me/CodeNib/notes-app"] = {"port": %s, "session": "%s"};\n' "$FRESH_API" "$FRESH_KEY" >> "$WORK/mock-extra.js"
 printf 'window.__MOCK_PARTS__ = {"%s": "%s"};\n' "$REPO/docs" "$REPO" >> "$WORK/mock-extra.js"
 
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -1157,9 +1175,9 @@ print(json.dumps([
     # of this one starts there too.
     {"name": "16h-next", "press": "Meta+n", "wait": ".where-bar .wb-pick >> nth=1", "timeout": 15000, "settle": 800,
      "expect": "[...document.querySelectorAll('.where-bar .wb-label')].map((x) => x.textContent).join('|') === 'shop / main|gpu-01'"},
-    {"name": "16h1-once", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-menu [role=menuitem]", "settle": 300,
-     "expect": "((t) => t.length === 1 && /This Mac, gpu-01/.test(t[0]))([...document.querySelectorAll('.wb-menu [role=menuitem]')].map((x) => x.textContent).filter((t) => /shop/.test(t)))"},
-    {"name": "16h2-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.wb-menu')"},
+    {"name": "16h1-once", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item]", "settle": 300,
+     "expect": "((t) => t.length === 1 && /This Mac, gpu-01/.test(t[0]))([...document.querySelectorAll('.wb-projects [cmdk-item]')].map((x) => x.textContent).filter((t) => /shop/.test(t)))"},
+    {"name": "16h2-back", "press": "Escape", "settle": 300, "expect": "!document.querySelector('.wb-projects') && document.activeElement.matches('.start textarea')"},
     # A picture that does not get to the other machine stays with the words, and
     # sending tries again: the thread never starts without it.
     {"name": "16h3-picture", "click": ".start textarea", "type": "Does the till agree with the coupons?", "run": """(async () => {
@@ -1233,6 +1251,85 @@ print(json.dumps([
     {"name": "16r-to", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300},
     {"name": "16s-clone", "click": "[cmdk-item] >> text=octocat/Hello-World", "wait": ".app-sidebar .sb-repo:has-text('Hello-World') .co-host", "timeout": 15000, "settle": 600,
      "expect": "window.__PLACED__.folder === '~/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01' && !document.querySelector('.add-dialog') && /octocat.Hello-World/.test(document.querySelector('.start h1').textContent)"},
+    # The project is chosen beside the machine, from wherever it is. Picking one
+    # that is not in CodeNib yet does nothing until the words are sent.
+    {"name": "16t-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
+    {"name": "16t1-written", "click": ".start textarea", "type": "Greet people in French too", "settle": 200},
+    {"name": "16t2-projects", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "settle": 400,
+     "expect": "((t) => /example.shop.*This Mac, build-box/.test(t[0]) && !!document.querySelector('.wb-projects [cmdk-item] .wb-check[data-on=yes]') && t.slice(-3).map((x) => x.split('…')[0]).join('|') === 'Choose a folder|A folder on another machine|Start from scratch' && document.activeElement.matches('.wb-projects [cmdk-input]'))([...document.querySelectorAll('.wb-projects [cmdk-item]')].map((x) => x.textContent))"},
+    {"name": "16t3-github", "click": ".wb-projects [cmdk-item] >> text=octocat/Hello-World", "wait": ".nt-machine .nt-where input", "settle": 500,
+     "expect": "/Hello-World is not on This Mac yet. Sending clones it there from GitHub first, with your sign-in here/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/CodeNib/octocat/Hello-World' && [...document.querySelectorAll('.where-bar .wb-label')].map((x) => x.textContent).join('|') === 'Hello-World|This Mac' && /New thread in octocat.Hello-World/.test(document.querySelector('.start h1').textContent) && document.querySelector('.start textarea').value === 'Greet people in French too' && document.activeElement.matches('.start textarea') && !window.__PLACED__ && /Those of Hello-World show here once/.test(document.querySelector('.context-pane').textContent) && !/README/.test(document.querySelector('.context-pane').textContent)"},
+    # It stands in the sidebar as a project of its own, and the project it was
+    # begun in has its own page.
+    {"name": "16t4-listed", "click": ".app-sidebar .sb-repo:has-text('example/shop')", "wait": ".where-bar .wb-branch", "settle": 400,
+     "expect": "/New thread in example.shop/.test(document.querySelector('.start h1').textContent) && document.querySelector('.start textarea').value === '' && /Greet people/.test([...document.querySelectorAll('.app-sidebar [data-sidebar=menu-item]')].find((x) => /^octocat.Hello-World/.test(x.textContent)).textContent)"},
+    {"name": "16t5-back", "click": ".sb-unsent >> text=Greet people in French too", "wait": ".nt-machine .nt-where input", "settle": 300},
+    {"name": "16t6-machines", "click": ".where-bar .wb-pick >> nth=1", "wait": "[role=menuitem]:has-text('gpu-01')", "settle": 300,
+     "expect": "/Run Hello-World on/.test(document.querySelector('.wb-menu').textContent) && /This Macnot there yet/.test(document.querySelector('.wb-menu').textContent)"},
+    {"name": "16t7-gpu", "click": "[role=menuitem] >> text=gpu-01", "wait": ".nt-machine >> text=not on gpu-01 yet", "settle": 300},
+    {"name": "16t8-restart", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".sb-unsent >> text=Greet people in French too", "timeout": 30000, "settle": 800,
+     "expect": "/New thread in example.shop/.test(document.querySelector('.start h1').textContent) && document.querySelector('.sb-unsent .co-host').textContent === 'gpu-01'"},
+    {"name": "16t9-again", "click": ".sb-unsent >> text=Greet people in French too", "wait": ".nt-machine .nt-where input", "settle": 600},
+    # That machine cannot read it: this Mac gets it, and sends its copy there.
+    {"name": "16u-refused", "run": "window.__MOCK_REFUSED__ = 'access'", "click": ".start textarea", "press": "Enter", "wait": ".nt-machine button >> text=Send it from this Mac", "settle": 400,
+     "expect": "/gpu-01 cannot read octocat.Hello-World on GitHub. This Mac can clone it with your sign-in/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.start textarea').value === 'Greet people in French too'"},
+    {"name": "16u1-here", "run": "window.__MOCK_PLACE_MS__ = 700", "click": ".nt-machine button >> text=Send it from this Mac", "wait": ".nt-going >> text=Cloning Hello-World to This Mac: 12%", "settle": 50,
+     "expect": "window.__PLACED__.slug === 'octocat/Hello-World' && !window.__PLACED__.alias && document.querySelector('.where-bar .wb-pick').disabled"},
+    {"name": "16u2-on", "wait": ".nt-going >> text=Copying Hello-World to gpu-01: 62%", "timeout": 20000, "settle": 50,
+     "expect": "window.__PLACED__.copy && window.__PLACED__.repo === '/Users/me/CodeNib/octocat/Hello-World' && window.__PLACED__.alias === 'gpu-01'"},
+    {"name": "16u3-there", "wait": ".nt-sent >> text=Sends once the project is open", "timeout": 20000, "settle": 400,
+     "expect": "document.querySelector('.start textarea').value === 'Greet people in French too' && [...document.querySelectorAll('.where-bar .wb-label')].map((x) => x.textContent.split(' /')[0]).join('|') === 'Hello-World|gpu-01'"},
+    # What is in CodeNib nowhere starts from a name, and an agent works in it.
+    {"name": "16v-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
+    {"name": "16v1-named", "click": ".where-bar .wb-pick >> nth=0", "type": "notes-app", "wait": ".wb-projects [cmdk-item] >> text=Create notes-app", "settle": 300,
+     "expect": "((all) => /^Create notes-app/.test(all[0].textContent) && all[0].dataset.selected === 'true')([...document.querySelectorAll('.wb-projects [cmdk-item]')])"},
+    {"name": "16v2-chosen", "press": "Enter", "wait": ".nt-machine .nt-where input", "settle": 400,
+     "expect": "/notes-app is a new, empty project on This Mac. Sending creates it there first/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/CodeNib/notes-app' && document.activeElement.matches('.start textarea') && !window.__PLACED__"},
+    {"name": "16v3-step", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item] >> text=Start from scratch…", "settle": 200},
+    {"name": "16v3a-other", "click": ".wb-projects [cmdk-item] >> text=Start from scratch…", "wait": "#new-project", "settle": 300, "expect": "document.activeElement.id === 'new-project' && document.querySelector('.wb-projects .op-go').disabled"},
+    {"name": "16v3b-other", "type": "/ledger/", "press": "Enter", "wait": ".nt-machine >> text=ledger is a new, empty project", "settle": 300, "expect": "document.querySelector('.nt-where input').value === '~/CodeNib/ledger'"},
+    {"name": "16v3c-again", "click": ".where-bar .wb-pick >> nth=0", "type": "notes-app", "press": "Enter", "wait": ".nt-machine >> text=notes-app is a new, empty project", "settle": 300},
+    {"name": "16v4-at", "type": "@", "wait": ".ag-menu-empty >> text=Its files show here once it is in CodeNib", "settle": 200},
+    {"name": "16v5-clear", "press": "Backspace", "settle": 200},
+    {"name": "16v6-full", "run": "(() => { const i = document.querySelector('.nt-where input'); i.focus(); i.select(); })()", "type": "~/full/notes-app", "press": "Enter", "wait": ".nt-machine [role=alert]", "timeout": 15000, "settle": 300,
+     "expect": "/has other files in it/.test(document.querySelector('.nt-machine').textContent) && window.__PLACED__.fresh"},
+    {"name": "16v7-folder", "run": "(() => { const i = document.querySelector('.nt-where input'); i.focus(); i.select(); })()", "type": "~/CodeNib/notes-app", "settle": 200},
+    {"name": "16v8-sent", "click": ".start textarea", "type": "Start a README that says what this is", "press": "Enter", "wait": ".tp-events", "timeout": 30000, "settle": 1500,
+     "expect": "/Start a README/.test(document.querySelector('.tp-events').textContent) && window.__PLACED__.folder === '~/CodeNib/notes-app' && !window.__PLACED__.copy && !document.querySelector('.sb-unsent')"},
+    {"name": "16v9-empty", "wait": ".cx >> text=No files yet", "timeout": 15000, "settle": 200},
+    # A folder opens at once, and what is written goes along.
+    {"name": "16w-shop", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".where-bar .wb-pick >> nth=1", "timeout": 30000, "settle": 1000},
+    {"name": "16w1-written", "click": ".start textarea", "type": "Which receipts are open?", "settle": 200},
+    {"name": "16w2-projects", "run": "window.__MOCK_PICK__ = '/Volumes/work/receipts'", "click": ".where-bar .wb-pick >> nth=0", "wait": ".wb-projects [cmdk-item] >> text=A folder on another machine…", "settle": 200},
+    {"name": "16w3-host", "click": ".wb-projects [cmdk-item] >> text=A folder on another machine…", "wait": ".wb-projects #host-alias", "settle": 300, "expect": "document.querySelector('.wb-projects .op-go').disabled"},
+    {"name": "16w4-back", "click": ".wb-projects [aria-label=Back]", "wait": ".wb-projects [cmdk-input]", "settle": 200, "expect": "document.activeElement.matches('.wb-projects [cmdk-input]')"},
+    {"name": "16w5-folder", "click": ".wb-projects [cmdk-item] >> text=Choose a folder…", "wait": ".start h1:has-text('New thread in receipts')", "settle": 500,
+     "expect": "document.querySelector('.start textarea').value === 'Which receipts are open?' && document.activeElement.matches('.start textarea') && document.querySelectorAll('.sb-unsent').length === 1"},
+    # One typed in full is the one in CodeNib, not a second copy of it.
+    {"name": "16w6-typed", "click": ".where-bar .wb-pick >> nth=0", "type": "https://github.com/Example/Shop", "press": "Enter", "wait": ".where-bar .wb-label:has-text('shop / main')", "settle": 500,
+     "expect": "!document.querySelector('.nt-machine') && document.querySelector('.start textarea').value === 'Which receipts are open?'"},
+    # Half a name is the project in CodeNib that it fits, before GitHub's.
+    {"name": "16w7-half", "click": ".where-bar .wb-pick >> nth=0", "type": "example/sh", "settle": 300,
+     "expect": "((all) => /^example.shop/.test(all[0].textContent) && all[0].dataset.selected === 'true' && all.some((r) => /^example.sh($|looking|on GitHub)/.test(r.textContent)))([...document.querySelectorAll('.wb-projects [cmdk-item]')])"},
+    {"name": "16w8-kept", "press": "Enter", "settle": 300, "expect": "!document.querySelector('.wb-projects') && document.activeElement.matches('.start textarea')"},
+    # A folder on a host: the first return takes the one that fits, the next opens it.
+    {"name": "16wa-host", "click": ".where-bar .wb-pick >> nth=0", "settle": 200},
+    {"name": "16wb-host", "click": ".wb-projects [cmdk-item] >> text=A folder on another machine…", "wait": ".wb-projects #host-alias", "settle": 200},
+    {"name": "16wc-alias", "click": ".wb-projects #host-alias", "wait": ".picker-menu >> text=build-box", "settle": 200},
+    {"name": "16wd-chosen", "click": ".picker-menu >> text=build-box", "wait": ".wb-projects #host-path", "settle": 400},
+    {"name": "16we-fits", "click": ".wb-projects #host-path", "type": "/home/dev/code/re", "wait": ".add-suggest >> text=receipts", "settle": 300},
+    {"name": "16wf-taken", "press": "Enter", "wait": ".wb-projects >> text=A git checkout.", "settle": 400, "expect": "document.querySelector('.wb-projects #host-path').value.replace(/[/]$/, '') === '/home/dev/code/receipts'"},
+    {"name": "16wg-open", "press": "Enter", "wait": ".start h1:has-text('New thread in receipts')", "timeout": 15000, "settle": 400, "expect": "!document.querySelector('.wb-projects') && document.querySelector('.start textarea').value === 'Which receipts are open?'"},
+    # One this Mac may not see can still be another machine's to clone.
+    {"name": "16w9-unseen", "click": ".where-bar .wb-pick >> nth=0", "type": "https://github.com/acme/vault", "wait": ".wb-projects .op-note >> text=acme/vault was not found", "settle": 300,
+     "expect": "((all) => /^acme.vault.*not seen from this Mac/.test(all[0].textContent) && all[0].dataset.selected === 'true')([...document.querySelectorAll('.wb-projects [cmdk-item]')])"},
+    {"name": "16w10-chosen", "press": "Enter", "wait": ".nt-machine .nt-where input", "settle": 300, "expect": "document.querySelector('.nt-where input').value === '~/CodeNib/acme/vault'"},
+    # The same from Open a project, where it is made at once.
+    {"name": "16x-dialog", "click": "text=Open a project", "wait": ".add-dialog [cmdk-item] >> text=Start from scratch…", "settle": 200},
+    {"name": "16x1-step", "click": ".add-dialog [cmdk-item] >> text=Start from scratch…", "wait": ".add-dialog #new-project", "settle": 300,
+     "expect": "document.querySelector('.add-dialog .op-go').disabled && /It goes to\\s*This Mac/.test(document.querySelector('.op-to').textContent)"},
+    {"name": "16x2-made", "type": "sketches", "press": "Enter", "wait": ".start h1:has-text('New thread in sketches')", "timeout": 15000, "settle": 400,
+     "expect": "!document.querySelector('.add-dialog') && window.__PLACED__.fresh && window.__PLACED__.folder === '~/CodeNib/sketches' && document.activeElement.matches('.start textarea')"},
     # CodeNib itself: told what to do, it has a thread do it in a project, and
     # its own conversation leads there. A mode chosen for changes is not for it:
     # Plan would have it start nothing.

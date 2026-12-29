@@ -549,7 +549,15 @@ the Mac, and for a chooser like the one Claude Code starts with.
 - **A host uses its own access.** When it has none, this Mac sends its commits
   over SSH. No sign-in travels.
 - Not a third pick for a cloud: CodeNib has none, and a host is that.
-- Not done: *Start from scratch* and the rest of *Open a project* in the bar;
-  one project's threads from all machines under one row in the sidebar; origins
-  written with an SSH alias, which still count as another project.
+- **The project from wherever it is.** The bar's list finds what *Open a
+  project* finds, and *Start from scratch* makes an empty one. Delta starts a
+  thread in a folder that is open already; here the words may come first and the
+  folder after them. A folder opens on the pick, since there is nothing to put
+  anywhere.
+- **A project still to come has its own row.** The unsent thread stands in the
+  sidebar under the name it will have, and no page shows the docs and files of
+  the project it was begun in.
+- Not done: one project's threads from all machines under one row in the
+  sidebar; origins written with an SSH alias, which still count as another
+  project.
 - Not tried on a Mac, nor with a real agent on a host.

@@ -70,6 +70,32 @@ macOS stops the app the first time. Close the warning, then open System
 Settings, then Privacy & Security, and choose **Open Anyway** for CodeNib. The
 button shows for a while after the blocked attempt.
 
+## Choose a project
+
+Every new thread is about one project, named in the bar under it. Click the
+name to choose another; what you have written goes along. The list finds a
+project from wherever it is:
+
+- **Recent**: the projects in CodeNib, the ones you worked on last first. Each
+  is listed once and says which machines have it.
+- **On GitHub**: your own repositories, once you are signed in. For any other,
+  paste its address or type `owner/name`.
+- **Choose a folder…**, or type its path. **A folder on another machine…** is
+  the same over SSH.
+- **Start from scratch…**: a new, empty project. Give it a name, or just type
+  one that nothing has yet.
+
+A folder opens at once. A GitHub project, or a new one, waits until you send:
+it is then cloned or created in `~/CodeNib` on the machine chosen beside it, and
+the thread starts by itself. Until then the sidebar lists it with your unsent
+thread, and nothing is made anywhere. You can change the folder first.
+
+A new project is a folder with a git repository and nothing else in it.
+CodeNib does not put it on GitHub.
+
+**Open a project**, in the sidebar, has the same list for when you have nothing
+to say yet, and clones or creates at once.
+
 ## Checkouts and worktrees
 
 **Docs and files**, on the right of the window (⌥⌘B), lists a repository's
@@ -129,10 +155,10 @@ environment's, enter it instead.
 
 ### Choose where a thread runs
 
-The bar under a new thread names its project and, beside it, the machine it
-runs on. Click the machine to choose another: this Mac, or a host you use. Each
-line says in which folder the project is there, *not there yet*, or *offline*.
-**Add a machine…** lists the rest of your `~/.ssh/config`.
+The bar under a new thread names [its project](#choose-a-project) and, beside
+it, the machine it runs on. Click the machine to choose another: this Mac, or a
+host you use. Each line says in which folder the project is there, *not there
+yet*, or *offline*. **Add a machine…** lists the rest of your `~/.ssh/config`.
 
 Choosing a machine that does not have the project changes nothing yet. When you
 send, CodeNib puts the project there and then starts the thread, also when you
@@ -147,10 +173,10 @@ start, and sending again tries it again.
 The host clones the project itself, with its own access to GitHub or to
 wherever the project comes from. If it has none, you can send this Mac's copy
 over SSH instead: the committed files with their history, not your uncommitted
-edits. Your GitHub sign-in is never sent to a host.
+edits. A project that is only on GitHub is cloned to this Mac for that first.
+Your GitHub sign-in is never sent to a host.
 
-The project's menu opens it on the machine you used last. Each machine keeps
-its own notes, tasks and agent sign-ins.
+Each machine keeps its own notes, tasks and agent sign-ins.
 
 ### Open a project that is on a host
 

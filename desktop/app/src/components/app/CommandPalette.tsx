@@ -40,6 +40,7 @@ import { toggleFocus, toggleSidebar } from "@/lib/panes";
 import { agentName, ago, recentThreads, taskNeed, taskTitle } from "@/lib/model";
 import { WEB } from "@/lib/openFiles";
 import { checkoutOf, usePlaceFiles, useShown, withPlace } from "@/lib/places";
+import { ownThread } from "@/lib/newThreads";
 import { repoPath, useStore } from "@/lib/store";
 import { prefetchFile } from "@/lib/fileCache";
 import { prefetchOnHover } from "@/lib/pageCache";
@@ -341,6 +342,7 @@ export function CommandPalette() {
         icon: <FolderGit2 />,
         run: () => {
           open(r.path);
+          ownThread(r.path);
           go({ kind: "start", repo: r.path });
         },
       })),
