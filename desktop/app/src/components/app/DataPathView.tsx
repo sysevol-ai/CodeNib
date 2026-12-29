@@ -1,3 +1,4 @@
+import { SweepView } from "./SweepView";
 import { ArrowRight, CornerDownRight, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -412,6 +413,22 @@ export function DataPathView({ repo }: { repo: string }) {
     </ul>
   );
 
+  const sweeps = told.sweeps?.length ? <SweepView repo={repo} sweeps={told.sweeps} onRan={reload} /> : null;
+  if ((!kernel || !chip || !version || !part) && sweeps)
+    return (
+      <div className="dp">
+        <header className="dp-head">
+          <div>
+            <h1>Data path</h1>
+          </div>
+          <Add repo={repo} onAdded={reload}>
+            Add a measurement
+          </Add>
+        </header>
+        {problems}
+        {sweeps}
+      </div>
+    );
   if (!kernel || !chip || !version || !part)
     return (
       <div className="dp dp-none">
@@ -427,6 +444,7 @@ export function DataPathView({ repo }: { repo: string }) {
         <Add repo={repo} onAdded={reload}>
           Add a measurement
         </Add>
+        <SweepView repo={repo} sweeps={[]} onRan={reload} />
         {problems}
       </div>
     );
@@ -476,6 +494,7 @@ export function DataPathView({ repo }: { repo: string }) {
         </div>
         <About repo={repo} kernel={kernel.name} chip={chip} version={version} part={part} folder={told.folder} />
       </div>
+      {sweeps}
     </div>
   );
 }

@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
+from ..lens import sweep as lens
 from . import annotations as wiki_annotations
 from .repo_memory import _checkout
 
@@ -358,6 +359,37 @@ def _ours(content: Any) -> bool:
     )
 
 
+def _sweep(content: Any) -> bool:
+    return isinstance(content, dict) and str(content.get("schema", "")).startswith(
+        "codenib.sweep/"
+    )
+
+
+def swept(found: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Sweeps by kernel and chip, each version with what its times show and
+    how it stands beside the version it came from."""
+
+    kernels: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for one in found:
+        kernels.setdefault(one["kernel"], {}).setdefault(one["chip"], []).append(one)
+    out = []
+    for kernel, chips in kernels.items():
+        laid = []
+        for chip, versions in chips.items():
+            by_name = {v["name"]: v for v in versions}
+            for version in versions:
+                version["found"] = lens.found(version)
+                before = by_name.get(version["from"])
+                version["against"] = (
+                    lens.against(version, before)
+                    if before and before is not version
+                    else {}
+                )
+            laid.append({"chip": chip, "versions": versions})
+        out.append({"kernel": kernel, "chips": laid})
+    return out
+
+
 def _checkouts(root: Path) -> List[Tuple[Path, str]]:
     """The checkout and its other worktrees, each with its branch: a version
     an agent is still working on stands beside the ones already merged."""
@@ -380,6 +412,7 @@ def told(root: Path) -> Dict[str, Any]:
     """Everything measured in this project, and the files that did not read."""
 
     found: List[Tuple[str, Dict[str, Any]]] = []
+    sweeps: List[Dict[str, Any]] = []
     problems: List[Dict[str, str]] = []
     seen: set = set()
     for place, branch in _checkouts(root):
@@ -393,6 +426,21 @@ def told(root: Path) -> Dict[str, Any]:
                 content = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 # Not ours to judge: the folder may hold the project's own files.
+                continue
+            if _sweep(content):
+                try:
+                    one = lens.read(content, path.stem)
+                except lens.Unreadable as exc:
+                    if not branch:
+                        problems.append({"file": name, "problem": str(exc)})
+                    continue
+                key = ("sweep", one["kernel"], one["chip"], one["name"])
+                if key not in seen:
+                    seen.add(key)
+                    one.update(
+                        source=name, at=str(place) if branch else "", branch=branch
+                    )
+                    sweeps.append(one)
                 continue
             if not _ours(content):
                 continue
@@ -415,6 +463,7 @@ def told(root: Path) -> Dict[str, Any]:
         "folder": PATHS_DIR.as_posix(),
         "schema": SCHEMA,
         "kernels": laid_out(found[:MAX_MEASUREMENTS]),
+        "sweeps": swept(sweeps[:MAX_MEASUREMENTS]),
         "problems": problems,
     }
 
@@ -424,10 +473,13 @@ def keep(root: Path, name: str, content: Any) -> Dict[str, Any]:
 
     stem = slug(Path(name).stem) or "measurement"
     try:
-        if not _ours(content):
+        if _sweep(content):
+            many = [lens.read(content, stem)]
+        elif not _ours(content):
             raise Unreadable(f'it does not say "schema": "{SCHEMA}"')
-        many = read_all(content, stem)
-    except Unreadable as exc:
+        else:
+            many = read_all(content, stem)
+    except (Unreadable, lens.Unreadable) as exc:
         raise HTTPException(status_code=422, detail=f"Not a measurement: {exc}.")
     folder = _folder(root)
     folder.mkdir(parents=True, exist_ok=True)
@@ -463,3 +515,49 @@ async def add_datapath(
     if not isinstance(name, str) or not name.strip() or len(name) > 200:
         raise HTTPException(status_code=422, detail="The file has no name.")
     return await asyncio.to_thread(keep, _checkout(repo_id), name, body.get("content"))
+
+
+def kernels(root: Path) -> List[str]:
+    """The kernels of the project a lens can run: its Metal files."""
+
+    import subprocess
+
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "*.metal"],
+        capture_output=True,
+        text=True,
+    )
+    return sorted(line for line in listed.stdout.splitlines() if line)[:200]
+
+
+def sweep(root: Path, file: str, name: str, parent: str) -> Dict[str, Any]:
+    """Run the size sweep on one of the project's kernels and keep the result."""
+
+    if file not in kernels(root):
+        raise HTTPException(status_code=422, detail=f"{file} is not a kernel here.")
+    try:
+        result = lens.run(root / file, name=name, parent=parent, cwd=root)
+    except lens.CannotRun as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result["file"] = file  # as the project names it, not as this machine does
+    return keep(root, f"{result['kernel']}-{name}-sweep", result)
+
+
+@router.get("/api/repos/{repo_id}/datapaths/kernels")
+async def datapath_kernels(repo_id: str, request: Request) -> dict:
+    wiki_annotations._authorize(request)
+    return {"kernels": await asyncio.to_thread(kernels, _checkout(repo_id))}
+
+
+@router.post("/api/repos/{repo_id}/datapaths/sweep")
+async def run_sweep(
+    repo_id: str, request: Request, body: Dict[str, Any] = Body(...)
+) -> dict:
+    """Run the size sweep on a kernel of the project, on this machine."""
+
+    wiki_annotations._authorize(request)
+    file, name = body.get("file"), body.get("name") or "baseline"
+    parent = body.get("from") or ""
+    if not all(isinstance(v, str) and len(v) <= 200 for v in (file, name, parent)):
+        raise HTTPException(status_code=422, detail="Name a kernel and a version.")
+    return await asyncio.to_thread(sweep, _checkout(repo_id), file, name, parent)

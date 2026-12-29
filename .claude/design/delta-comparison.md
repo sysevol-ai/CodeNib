@@ -579,3 +579,29 @@ Along with it, from the same look:
 updates, SSH hosts, accounts, more kinds of agent, or matching t3code's
 breadth (phone, other code hosts, terminal) until the data path claim has a
 number. What exists stays as it is.
+
+### A lens: the size sweep (2026-12-29)
+
+The person's point: the code does not show where the hardware holds a kernel
+up, so the app needs lenses. The first one needs nothing from the chip's maker.
+
+- **What it does.** Runs a Metal kernel on the Mac's GPU over picture sizes
+  from 64 to 8192 a side, with a plain copy beside it, and reads the GPU's own
+  time for each. The screen draws a pixel's cost against the data worked on and
+  says where it steps up, how the kernel stands beside the copy on each side,
+  and whether a version is faster than its parent beyond the runs' own spread.
+- **Measured on an Apple M6** (24 GB, macOS 27.0), the example blur: cheapest
+  at 8 MB of data (0.088 ns a pixel); about 2.2 times as dear from 64 MB on.
+  Below the step the blur takes 1.7 times as long as a copy; past it, as long
+  as a copy. Reading each texel once instead of twice changed nothing at any
+  size. None of this can be read from the kernel's code.
+- **A trap found on the way.** The first sweep ran small pictures many times in
+  one go and large ones once. A single short run was timed at two to three times
+  the cost of the same picture run many times, so sizes were not comparable.
+  Every size is now timed over as many pixels.
+- **Not known.** Why the step is where it is: Apple does not publish the GPU's
+  cache sizes, and the sweep was run once, on one Mac. Only kernels of the form
+  read-one-picture, write-one-picture are swept. The Python wrapper and the
+  button were checked on Linux, where they refuse; the Swift program was run on
+  the Mac by hand.
+- **Delta and t3code** have nothing that runs a kernel.

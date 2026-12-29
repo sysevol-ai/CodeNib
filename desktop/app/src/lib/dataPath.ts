@@ -64,10 +64,132 @@ export interface Kernel {
   chips: Chip[];
 }
 
+/** A time for one element in nanoseconds, over the runs of one size. */
+export interface Times {
+  best: number;
+  median: number;
+  worst: number;
+}
+
+export interface SweepPoint {
+  /** The data the kernel works on at this size. */
+  bytes: number;
+  side?: number;
+  elements?: number;
+  ns: Times;
+  /** A kernel that only copies each element, on the same data. */
+  copy_ns?: Times;
+}
+
+/** What the times of one sweep show (see `codenib/lens/sweep.py`). */
+export interface SweepFound {
+  floor: { bytes: number; ns: number };
+  /** How far the runs of one size lie apart, as a share. */
+  spread: number;
+  /** Below this the cost of starting the kernel is most of the time. */
+  start?: { bytes: number };
+  /** Where an element comes to cost more, and how many times as much. */
+  step?: { from: number; to: number; times: number; ns: number };
+  small?: { over_copy: number; own_work: boolean };
+  large?: { over_copy: number; own_work: boolean };
+}
+
+export interface SweepSide {
+  faster: number;
+  /** Closer than the runs lie apart: no difference to tell. */
+  same: boolean;
+}
+
+export interface Sweep {
+  kernel: string;
+  chip: string;
+  name: string;
+  from: string;
+  file: string;
+  element: string;
+  runs: number | null;
+  environment: Record<string, string>;
+  measured: string;
+  tool: string;
+  source: string;
+  at: string;
+  branch: string;
+  points: SweepPoint[];
+  found: SweepFound;
+  against: { against?: string; noise?: number; small?: SweepSide; large?: SweepSide; all?: SweepSide };
+}
+
+export interface SweptKernel {
+  kernel: string;
+  chips: { chip: string; versions: Sweep[] }[];
+}
+
+/** 8388608 -> "8 MB". */
+export function bytesOf(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB"];
+  let n = bytes;
+  let u = 0;
+  while (n >= 1024 && u < units.length - 1) {
+    n /= 1024;
+    u++;
+  }
+  return `${n >= 100 || Number.isInteger(n) ? Math.round(n) : n >= 10 ? n.toFixed(0) : n.toFixed(1)} ${units[u]}`;
+}
+
+/** A time for one element: "0.088 ns". */
+export const nsOf = (ns: number) => `${ns >= 100 ? ns.toFixed(0) : ns >= 10 ? ns.toFixed(1) : ns >= 1 ? ns.toFixed(2) : ns.toFixed(3)} ns`;
+
+export const timesOf = (times: number) => `${times.toFixed(times >= 10 ? 0 : 1)}×`;
+
+/** What a sweep shows, in sentences: only what its times say. */
+export function sweepSays(sweep: Sweep): string[] {
+  const { found, kernel, element } = sweep;
+  const out: string[] = [];
+  const copy = (over: number) => (over < 1.05 ? "as long as" : `${timesOf(over)} as long as`);
+  if (found.step) {
+    out.push(
+      `From ${bytesOf(found.step.from)} to ${bytesOf(found.step.to)} of data, a ${element} comes to cost ${timesOf(found.step.times)} as much (${nsOf(found.floor.ns)} to ${nsOf(found.step.ns)}) and stays there.`,
+    );
+    if (found.small)
+      out.push(
+        found.small.own_work
+          ? `Up to ${bytesOf(found.step.from)}, ${kernel} takes ${copy(found.small.over_copy)} a plain copy: its own work shows there.`
+          : `Up to ${bytesOf(found.step.from)}, ${kernel} takes ${copy(found.small.over_copy)} a plain copy.`,
+      );
+    if (found.large)
+      out.push(
+        found.large.own_work
+          ? `Past ${bytesOf(found.step.to)} it takes ${copy(found.large.over_copy)} a plain copy: its own work still shows.`
+          : `Past ${bytesOf(found.step.to)} it takes ${copy(found.large.over_copy)} a plain copy: moving the data sets the speed, and less work in the kernel will not show there.`,
+      );
+  } else {
+    out.push(`A ${element} costs about the same at every size measured: ${nsOf(found.floor.ns)} at its cheapest. No step was found up to ${bytesOf(sweep.points[sweep.points.length - 1].bytes)}.`);
+    if (found.small) out.push(`${kernel} takes ${copy(found.small.over_copy)} a plain copy.`);
+  }
+  if (found.start) out.push(`Under ${bytesOf(found.start.bytes)} a ${element} costs more again: the cost of starting the kernel is shared among few.`);
+  return out;
+}
+
+/** A version beside the one it came from. */
+export function sweepAgainst(sweep: Sweep): string {
+  const { against, small, large, all, noise } = sweep.against;
+  if (!against) return "";
+  const one = (side: SweepSide) => (side.same ? "no faster" : side.faster > 1 ? `${timesOf(side.faster)} faster` : `${timesOf(1 / side.faster)} slower`);
+  const spread = noise ? ` The runs of one size lie up to ${percent(noise)} apart.` : "";
+  if (all) return `Against ${against}: ${one(all)}.${all.same ? spread : ""}`;
+  if (small && large) {
+    if (small.same && large.same) return `Against ${against}: no faster at any size, below the step or past it.${spread}`;
+    return `Against ${against}: ${one(small)} below the step, ${one(large)} past it.`;
+  }
+  const side = small ?? large;
+  return side ? `Against ${against}: ${one(side)}.` : "";
+}
+
 export interface DataPaths {
   folder: string;
   schema: string;
   kernels: Kernel[];
+  sweeps: SweptKernel[];
   problems: { file: string; problem: string }[];
 }
 

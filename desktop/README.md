@@ -417,7 +417,45 @@ holds one measurement, or several under `"measurements"`:
 Only files that name the schema are read, so other JSON in the folder is left
 alone; one that names it and cannot be read is listed with the reason.
 [`examples/blur`](examples/blur) is a small project to try the screen on. Its
-numbers are written by hand.
+path measurements are written by hand; its sweeps were measured.
+
+### Over sizes
+
+The code of a kernel does not say where the chip holds it up, and for a Mac's
+GPU the sizes of its caches are not published. A size sweep finds out by
+experiment. **Sweep a kernel** runs one of the project's Metal kernels on this
+Mac's GPU, on pictures from 64×64 to 8192×8192, and draws what one pixel costs
+against the data the kernel works on. Beside it runs a kernel that only copies
+each pixel, the least a kernel can do with one read and one write.
+
+Under the curve the screen says what the times show:
+
+- **Where a pixel comes to cost more**, and how many times as much. Data that
+  no longer fits near the GPU has to come from further away.
+- **How the kernel stands beside the plain copy**, below that size and past it.
+  Where the two take the same time, moving the data sets the speed, and less
+  work in the kernel will not show. Where the kernel takes longer, its own work
+  does.
+- **Whether a version is faster than the one it came from**, below and past the
+  step. A difference smaller than the runs of one size lie apart is called none.
+
+The example shows why this is worth measuring. `blur.metal` reads every texel
+twice, and reading it once looks like a sure gain. On the Mac it was measured
+on, the two versions take the same time at every size: the compiler had
+already removed the second read.
+
+Every size is timed over as many pixels (a small picture is run many times in
+one go), from the GPU's own clock, best of seven runs after two to warm up.
+The band behind the line reaches to the worst run. From a terminal:
+
+```bash
+python -m codenib.lens.sweep kernels/blur.metal --name baseline
+```
+
+The kernel must read texture 0, write texture 1 and take no other argument.
+It needs `swift` from Apple's command line tools (`xcode-select --install`).
+A sweep is a `codenib.sweep/1` file in `measurements/`, so one measured
+elsewhere can be added like any other measurement.
 
 ## The time machine
 

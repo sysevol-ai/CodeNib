@@ -5,7 +5,7 @@
 // Sweep a Metal compute kernel over picture sizes on this Mac's GPU.
 //
 //   swift metal_sweep.swift <kernel.metal> [--function name] [--runs 7]
-//                           [--smallest 64] [--largest 8192]
+//                           [--smallest 64] [--largest 8192] [--repeats n]
 //
 // The kernel is compiled from its source as it stands, and run on pictures
 // from small to large. For each size the time the GPU itself spent is read
@@ -32,6 +32,7 @@ var wanted = ""
 var runs = 7
 var smallest = 64
 var largest = 8192
+var fixed = 0
 var args = Array(CommandLine.arguments.dropFirst())
 while !args.isEmpty {
     let arg = args.removeFirst()
@@ -44,6 +45,7 @@ while !args.isEmpty {
     case "--runs": runs = max(3, Int(value()) ?? 7)
     case "--smallest": smallest = max(8, Int(value()) ?? 64)
     case "--largest": largest = Int(value()) ?? 8192
+    case "--repeats": fixed = max(1, Int(value()) ?? 1)
     default: file = arg
     }
 }
@@ -150,7 +152,7 @@ func heat() -> String {
 let heatBefore = heat()
 var sides: [Int] = []
 var side = Double(smallest)
-let most = min(largest, device.maxTextureDimension2D ?? 16384)
+let most = min(largest, 16384)
 // Two pictures at once; keep them well inside what the GPU is advised to hold.
 let room = Double(device.recommendedMaxWorkingSetSize) / 4
 while Int(side.rounded()) <= most && 2 * side * side * Double(bytesPerPixel) <= room {
@@ -163,8 +165,10 @@ for side in sides {
     guard let src = picture(side), let dst = picture(side) else { break }
     _ = spent(fill, [src], side: side, times: 1)
     let elements = side * side
-    // Enough pixels in one buffer that the GPU's clock has something to time.
-    let times = min(256, max(1, 4_000_000 / elements))
+    // As many pixels in each timed buffer whatever the size, so that every
+    // size is timed with the GPU at work for as long: a short burst runs on a
+    // GPU that has not come up to speed, and would look slow for that alone.
+    let times = fixed > 0 ? fixed : min(4096, max(1, 134_217_728 / elements))
     var mine: [Double] = []
     var plain: [Double] = []
     for run in 0..<(runs + 2) {

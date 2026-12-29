@@ -1195,6 +1195,22 @@ print(json.dumps([
      "expect": "/On NVIDIA H100, blur 3x3 is held up at L2: it is 88%/.test(document.querySelector('.start textarea').value)"
                " && /\"from\": \"baseline\"/.test(document.querySelector('.start textarea').value)"},
     # A project with nothing measured says what the screen is for.
+    # Over sizes: the two sweeps measured on a Mac, drawn with what they show.
+    # The version that reads each texel once is no faster, and is said so.
+    {"name": "18d1-sweep", "local": {"kind": "datapath", "repo": repo}, "reload": True, "wait": ".sw-line", "timeout": 20000, "settle": 400},
+    {"name": "18d2-shown", "run": "document.querySelector('.sw').scrollIntoView()", "settle": 400,
+     "expect": "/From 8 MB to 64 MB of data, a pixel comes to cost 2\\.\\d× as much/.test(document.querySelector('.sw-says').textContent)"
+               " && /moving the data sets the speed/.test(document.querySelector('.sw-says').textContent)"
+               " && /Against baseline: no faster at any size/.test(document.querySelector('.sw-version.is-on').textContent)"
+               " && document.querySelectorAll('.sw-other, .sw-copy').length === 2"},
+    {"name": "18d3-point", "hover": ".sw-chart svg", "wait": ".sw-tip", "settle": 300,
+     "expect": "/plain copy: 0\\.\\d+ ns/.test(document.querySelector('.sw-tip').textContent)"},
+    {"name": "18d4-other", "click": ".sw-version >> nth=0", "wait": ".sw-version.is-on >> text=baseline", "settle": 300,
+     "expect": "/Where it started/.test(document.querySelector('.sw-version.is-on').textContent)"},
+    # Off a Mac the sweep says why it cannot run, and nothing is kept.
+    {"name": "18d5-run", "click": "text=Sweep a kernel", "wait": ".sw-run select", "settle": 200,
+     "expect": "[...document.querySelectorAll('.sw-run option')].map((o) => o.textContent).join() === 'kernels/blur-one-read.metal,kernels/blur.metal'"},
+    {"name": "18d6-refused", "click": "text=Run on this Mac", "wait": "[data-sonner-toast] >> text=on a Mac only", "timeout": 20000, "settle": 300, "allowErrors": True},
     {"name": "18e-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "18e1-palette", "type": "data path", "wait": "[cmdk-item] >> text=Data path", "settle": 200},
     {"name": "18f-back", "press": "Enter", "wait": ".dp-path", "settle": 400},

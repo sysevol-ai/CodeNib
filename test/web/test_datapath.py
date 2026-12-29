@@ -140,6 +140,7 @@ def test_nothing_measured_is_nothing_told(tmp_path: Path):
     assert datapath.told(tmp_path) == {
         "folder": "measurements",
         "schema": datapath.SCHEMA,
+        "sweeps": [],
         "kernels": [],
         "problems": [],
     }
@@ -195,3 +196,93 @@ def test_a_worktree_adds_the_versions_only_it_has(tmp_path: Path):
     assert (base["at"], base["branch"]) == ("", "")
     assert (fast["at"], fast["branch"]) == (str(tree), "fast")
     assert fast["faster"] == pytest.approx(1.25) and fast["moved_from"] == "vram"
+
+
+# ---------- sweeps ----------
+
+EXAMPLE = Path(__file__).parents[2] / "desktop/examples/blur/measurements"
+
+
+def _measured(name: str) -> dict:
+    return json.loads((EXAMPLE / name).read_text())
+
+
+def test_a_sweep_says_where_an_element_comes_to_cost_more():
+    from codenib.lens import sweep as lens
+
+    base = lens.read(_measured("blur-baseline-sweep.json"))
+    found = lens.found(base)
+    # Cheapest at 8 MB, about twice as dear from 64 MB on.
+    assert found["floor"]["bytes"] == 8 * 2**20
+    assert found["step"]["from"] == 8 * 2**20 and 1.8 < found["step"]["times"] < 2.6
+    # Below the step the kernel's own work shows; above it, it runs like a copy.
+    assert found["small"]["own_work"] and not found["large"]["own_work"]
+    assert found["start"]["bytes"] < found["floor"]["bytes"]
+
+
+def test_a_version_no_faster_than_the_runs_differ_is_called_the_same():
+    from codenib.lens import sweep as lens
+
+    base = lens.read(_measured("blur-baseline-sweep.json"))
+    one = lens.read(_measured("blur-one-read-sweep.json"))
+    told = lens.against(one, base)
+    assert told["against"] == "baseline"
+    assert told["small"]["same"] and told["large"]["same"]
+    twice = json.loads(json.dumps(one))
+    for point in twice["points"]:
+        point["ns"] = {k: v / 2 for k, v in point["ns"].items()}
+    fast = lens.against(twice, base)
+    assert not fast["small"]["same"] and 1.9 < fast["small"]["faster"] < 2.1
+
+
+def test_a_flat_sweep_has_no_step():
+    from codenib.lens import sweep as lens
+
+    flat = {
+        "schema": "codenib.sweep/1",
+        "kernel": "k",
+        "chip": "c",
+        "points": [{"bytes": 2**n, "ns": 1.0 + n / 1000} for n in range(10, 20)],
+    }
+    found = lens.found(lens.read(flat))
+    assert "step" not in found and "large" not in found
+
+
+@pytest.mark.parametrize(
+    "change, why",
+    [
+        ({"points": []}, "three"),
+        ({"chip": ""}, "chip"),
+        ({"points": [{"bytes": 1, "ns": -1}] * 3}, "not a time"),
+        ({"points": [{"ns": 1}] * 3}, "bytes"),
+    ],
+)
+def test_a_sweep_that_does_not_read_says_why(change, why):
+    from codenib.lens import sweep as lens
+
+    with pytest.raises(lens.Unreadable, match=why):
+        lens.read({**_measured("blur-baseline-sweep.json"), **change})
+
+
+def test_sweeps_are_told_with_the_measurements(tmp_path: Path):
+    folder = tmp_path / "measurements"
+    folder.mkdir()
+    for name in ("blur-baseline-sweep.json", "blur-one-read-sweep.json"):
+        (folder / name).write_text((EXAMPLE / name).read_text())
+    (folder / "bad-sweep.json").write_text('{"schema": "codenib.sweep/1"}')
+    told = datapath.told(tmp_path)
+    (kernel,) = told["sweeps"]
+    (chip,) = kernel["chips"]
+    assert kernel["kernel"] == "blur" and chip["chip"] == "Apple M6"
+    assert [v["name"] for v in chip["versions"]] == ["baseline", "one read"]
+    assert chip["versions"][1]["against"]["small"]["same"]
+    assert chip["versions"][0]["found"]["step"]
+    assert [p["file"] for p in told["problems"]] == ["measurements/bad-sweep.json"]
+
+
+def test_the_sweep_says_why_it_cannot_run_off_a_mac(tmp_path: Path, monkeypatch):
+    from codenib.lens import sweep as lens
+
+    monkeypatch.setattr(lens.platform, "system", lambda: "Linux")
+    with pytest.raises(lens.CannotRun, match="on a Mac"):
+        lens.run(tmp_path / "k.metal")
