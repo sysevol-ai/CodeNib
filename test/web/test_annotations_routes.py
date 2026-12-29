@@ -226,6 +226,15 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     built = client.get(f"/api/repos/calc/tasks/{done['id']}/kernels")
     assert built.json() == {"kernels": [], "whole": True}
     assert client.get("/api/repos/calc/tasks/none/kernels").status_code == 404
+    moved = client.get(f"/api/repos/calc/tasks/{done['id']}/data-path")
+    assert moved.json() == {
+        "functions": [],
+        "before": {},
+        "gone": [],
+        "edited_since": [],
+        "whole": True,
+    }
+    assert client.get("/api/repos/calc/tasks/none/data-path").status_code == 404
     behind = client.get(f"/api/repos/calc/tasks/{done['id']}/docs")
     assert behind.status_code == 200 and behind.json() == {"docs": []}
     assert client.get("/api/repos/calc/tasks/none/docs").status_code == 404

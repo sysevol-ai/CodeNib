@@ -60,6 +60,7 @@ from ..annotations import (
 from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
+from ..annotations.data_path import data_path
 from ..annotations.doing import doing
 from ..annotations.doing import stamp as doing_stamp
 from ..annotations.edits import (
@@ -1196,6 +1197,22 @@ async def get_task_kernels(repo_id: str, task_id: str, request: Request) -> dict
     space = await _space(request, repo_id)
     try:
         return await asyncio.to_thread(_kernels, space, task_id)
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _data_path(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return data_path(worktree, hunks, lambda: _uses(space))
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/data-path")
+async def get_task_data_path(repo_id: str, task_id: str, request: Request) -> dict:
+    """Which memory each line of the kernel code this change edited goes to."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_data_path, space, task_id)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

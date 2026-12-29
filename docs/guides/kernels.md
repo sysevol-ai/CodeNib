@@ -11,6 +11,9 @@ change that speeds up one of them can slow down another, and a profiler shows
 only the kernel you ran. `codenib kernels` lists all of them, so you know what
 to measure before you keep the change.
 
+With `--memory` it also says which memory each line of the changed functions
+goes to, and which lines read the same element from far memory again.
+
 It reads the source in your checkout. It needs no compiler, no GPU and no
 index, and it calls no model.
 
@@ -41,8 +44,8 @@ forward pass would leave a kernel unmeasured.
 | `codenib kernels path/to/file.h:120` | the function around a line |
 | `codenib kernels --since origin/main` | everything your branch changed |
 
-`--json` prints the same list for a script or an agent, and `--repo` names
-another checkout.
+Add `--memory` to any of them for the memory of each line. `--json` prints the
+same answer for a script or an agent, and `--repo` names another checkout.
 
 The command came after release 0.2.6. Until the next release, run it from the
 source with [uv](https://docs.astral.sh/uv/). The variable leaves out the web
@@ -53,7 +56,49 @@ export CODENIB_BUILD_WITHOUT_FRONTEND=1
 uvx --from git+https://github.com/sysevol-ai/CodeNib codenib kernels NAME
 ```
 
-## How to read it
+## See which memory each line goes to
+
+A GPU has memory that is large and far, which every thread shares, and memory
+that is small and near. Reading the same element from far memory twice is work
+you may be able to save: keep it in a register or in near memory instead. This
+is llama.cpp's softmax for Metal, after an edit that writes each result once
+instead of reading it back:
+
+```console
+$ codenib kernels --memory
+...
+kernel_soft_max  ggml/src/ggml-metal/kernels/softmax.metal:4
+   42  reads   device       psrc2[i02]
+   45  reads   device       psrc0[i00]
+   45  reads   device       pmask[i00]
+   52  writes  threadgroup  buf[tiisg]
+   ...
+  103  reads   device       psrc0[i00]  line 45 read it before, new
+  103  reads   device       pmask[i00]  line 45 read it before, new
+  103  writes  device       pdst[i00]
+
+kernel_soft_max no longer reads pdst[i00] back from device memory
+```
+
+The edit took one read out and brought two in. **new** marks a repeated read
+that was not there before the change.
+
+| | Near | For constants | Far |
+| --- | --- | --- | --- |
+| CUDA | `shared` | `constant` | `global` |
+| Metal | `threadgroup` | `constant` | `device` |
+
+Local variables are left out: the compiler keeps most of them in registers.
+Where a function is called with one memory here and another there, the line says
+both, as in `shared or global`.
+
+These words are the ones your source uses. They do not say how long an access
+takes, whether a cache already has the data, or which line is the slow one. Only
+a run on the chip can tell. A compiler may also join two reads that the source
+writes separately, so treat a repeated read as a place to look at, not as a
+cost.
+
+## How to read the list
 
 - **A build** is one source file that compiles the kernel. In Metal it is one
   named function, the kind made with `template [[host_name("...")]]`.
@@ -71,5 +116,16 @@ reached through a table of function pointers, or a kernel put together by a
 build script, can be missing. The list says what to measure; it does not
 measure.
 
-The Mac app shows the same list at the end of a conversation that changed
-kernel code.
+With `--memory`, a line whose pointer it cannot follow is not guessed at. It is
+listed under **Not followed to the end**. Typical ones are a pointer kept in a
+structure in memory, a table that a macro declares, and Metal's tensor objects.
+A repeated read is named only when the source shows that both lines mean the
+same element, so there can be more of them than it lists.
+
+## In the Mac app
+
+The end of a conversation that changed kernel code shows the kernels, and what
+they read from far memory more than once. Click a line to open it; the list
+stays beside the code. In the review, an arrow beside each line shows which
+memory it reads from or writes to, and **first at** names the line that had the
+same element before.

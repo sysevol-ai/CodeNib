@@ -81,8 +81,11 @@ class _Source:
         root: Path,
         graph: Optional[Callable[[], Optional[Uses]]],
         until: float,
+        texts: Optional[Mapping[str, str]] = None,
     ):
         self.root = root
+        #: What some files are to be read as, such as what they were before.
+        self.texts = texts or {}
         self.until = until
         #: The symbol graph takes a while to load, and most names need none.
         self.graph = graph
@@ -140,7 +143,9 @@ class _Source:
     def file(self, path: str) -> _File:
         if path not in self._files:
             try:
-                text = (self.root / path).read_text(encoding="utf-8", errors="replace")
+                text = self.texts.get(path)
+                if text is None:
+                    text = (self.root / path).read_text("utf-8", errors="replace")
             except OSError:
                 text = ""
             read = _File(text, text.split("\n"))
