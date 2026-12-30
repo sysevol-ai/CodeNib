@@ -70,7 +70,8 @@ print(json.dumps({"type": "result", "subtype": "success", "result": "done",
 @pytest.fixture
 def kernel_repo(git_repo: Path, tmp_path: Path, monkeypatch) -> Path:
     (git_repo / "blur.metal").write_text(BEFORE)
-    for args in (["add", "."], ["commit", "-qm", "kernel"]):
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["add", "."], [*who, "commit", "-qm", "kernel"]):
         subprocess.run(["git", "-C", str(git_repo), *args], check=True)
     gpu = tmp_path / "gpu.py"
     gpu.write_text(RUNNER)
@@ -119,7 +120,9 @@ def test_an_agent_is_told_only_of_kernels_that_can_be_measured(
     assert "`blur` in blur.metal" in told and "measure_kernel.py" in told
     (kernel_repo / "blur.metal").write_text("kernel void k(device float *a) {}")
     assert agent_measuring.tool(kernel_repo) == ""
-    subprocess.run(["git", "-C", str(kernel_repo), "commit", "-qam", "b"], check=True)
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    commit = ["git", "-C", str(kernel_repo), *who, "commit", "-qam", "b"]
+    subprocess.run(commit, check=True)
     _run(kernel_repo, tmp_path, monkeypatch, "")
     assert "measure_kernel" not in (tmp_path / "seen").read_text()
     monkeypatch.delenv(sweep.STAND_IN)
