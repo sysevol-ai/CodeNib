@@ -104,7 +104,10 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
         }
       }
       if (there) path = there.key!;
-      aimThread(path, newThread(path), there ? undefined : { alias: picked, folder: usualFolder(repo) });
+      const thread = newThread(path);
+      // What went wrong on its way to another machine is not about this one.
+      forgetPlacing(thread);
+      aimThread(path, thread, there ? undefined : { alias: picked, folder: usualFolder(repo) });
     }
     open(path);
     ownThread(path);
