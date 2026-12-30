@@ -182,6 +182,9 @@ jobs:
       - name: Check which reads share a request
         run: node --experimental-strip-types desktop/app/tools/reads-check.mts
 
+      - name: Check where the Inbox's rows lead
+        run: node --experimental-strip-types desktop/app/tools/inbox-check.mts
+
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
       # repository with a changed worktree.
