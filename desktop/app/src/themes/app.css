@@ -1498,6 +1498,13 @@ mark.anchor.is-focus {
   }
 }
 
+/* Words wrap in a text box, so it never scrolls sideways. With the window
+   zoomed in, WebKit makes a placeholder wider than its box, and the bar for
+   that covers the words. */
+textarea {
+  overflow-x: hidden;
+}
+
 /* Scrollbars: thin and out of the way, as in a native editor. A scroller
    shows its bar while the pointer is over it; the sidebar only while it is
    being scrolled, so the tree does not carry a grey bar beside it. */

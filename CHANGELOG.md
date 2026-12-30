@@ -18,6 +18,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   the agent tries, against the code before and with its answer checked. Point at
   a line to say what to try there, and keep the version you want. See
   [Make a kernel faster](desktop/README.md#make-a-kernel-faster).
+- Threads in the Mac app can be renamed: right-click one in the sidebar, or
+  *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
@@ -232,6 +234,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The model menu in the Mac app asks the agent for its models again when the list
+  is more than ten minutes old, so a new model shows without opening the app again.
 - A long line of code at the end of a conversation in the Mac app no longer
   pushes the conversation wider than its pane.
 - In the desktop app, the answer to a comment on a line a change removed no
@@ -244,6 +248,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   git just as a part ended; the edits in the submodule were then left out and
   nothing said so. Where git cannot read a submodule at all, the thread now says
   so and its folder stays, with the edits in it.
+- A thread that only answered a question in a large project no longer shows
+  thousands of deleted lines when it ends. Its temporary folder was read while
+  it was being removed, and the desktop app kept that as the last word.
 - The Mac app no longer reports a lost connection for a drop that the agent's
   first new try mends, and takes the line back as soon as the agent goes on
   instead of at its next step. It says when the computer was asleep rather than

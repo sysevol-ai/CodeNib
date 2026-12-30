@@ -68,6 +68,7 @@ import { useUncommitted } from "@/lib/uncommitted";
 import { changeMarks, cleanTag, readMarks, tagsIn, toggleTag, useMarksVersion } from "@/lib/threadMarks";
 import { onTreeKey } from "@/lib/treeKeys";
 import { NibMark } from "./NibMark";
+import { RenameTask } from "./RenameTask";
 import { UpdateRow } from "./UpdateRow";
 import { StatusMark } from "./StatusMark";
 
@@ -338,6 +339,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
   const tagsOf = (t: ListedThread) => readMarks(t.repo.path).tags[t.task] ?? [];
   const tags = tagsIn(copies.map((r) => readMarks(r.path)));
   const [tagging, setTagging] = useState<ListedThread | null>(null);
+  const [renaming, setRenaming] = useState<ListedThread | null>(null);
   const kept = all.filter((t) => t.id === current || !(ended(t) && marked(t, "archived")));
   // A fork is a subthread: listed under the thread it came from, as long as
   // that one is listed; otherwise, or once pinned, on its own.
@@ -396,7 +398,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
     mark(t, "archived", true);
     toast("Archived; it stays in the Inbox", { action: { label: "Undo", onClick: () => mark(t, "archived", false) } });
   };
-  // File ▸ Pin Task, Archive Task and Tag Task act on the task in view,
+  // Go ▸ Pin, Rename, Tag and Archive Task act on the task in view,
   // as Delta's thread commands do.
   const actOn = useRef({ all, current, marked, mark, archive, setTagging });
   actOn.current = { all, current, marked, mark, archive, setTagging };
@@ -414,6 +416,11 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         if (ended(t)) archive(t);
         else toast("A task can be archived once it ends", { id: "archive", duration: 2000 });
       } else if (id === "tag-task") setTagging(t);
+      else if (id === "rename-task") {
+        // The name is kept with the task, by the repository's service.
+        if (t.live) setRenaming(t);
+        else toast("A task can be renamed once its repository is open", { id: "rename", duration: 2000 });
+      }
     };
     window.addEventListener("codenib:task-action", onAction);
     return () => window.removeEventListener("codenib:task-action", onAction);
@@ -496,6 +503,9 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
               </ContextMenuTrigger>
               <ContextMenuContent>
                 <ContextMenuItem onSelect={() => mark(t, "pinned", !isPinned)}>{isPinned ? "Unpin" : "Pin to top"}</ContextMenuItem>
+                <ContextMenuItem disabled={!t.live} onSelect={() => setRenaming(t)}>
+                  Rename…
+                </ContextMenuItem>
                 <ContextMenuItem disabled={!ended(t)} onSelect={() => archive(t)}>
                   {ended(t) ? "Archive" : "Archive once it ends"}
                 </ContextMenuItem>
@@ -536,6 +546,7 @@ function ProjectThreads({ all: copies }: { all: RepoView[] }) {
         );
       })}
       {tagging && <NewTag thread={tagging} onClose={() => setTagging(null)} />}
+      {renaming && <RenameTask repo={renaming.repo.path} task={renaming.task} onClose={() => setRenaming(null)} />}
       {listed.some((t) => t.live) && top.length > THREADS_SHOWN && (
         <li className="sb-note">
           <button type="button" className="sb-link" onClick={() => setEvery((x) => !x)} aria-expanded={every}>
