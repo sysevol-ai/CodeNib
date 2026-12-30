@@ -624,22 +624,33 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   time and its lines about 70% of theirs. The lines' figure was the GPU's own
   stall reasons, which count threads that wait while others work. Every line is
   now measured the way the whole is.
-- **On an M6, the terminal won.** The same words to Claude Code for the same
-  softmax, once in the window and once in a terminal. The models differed too,
-  so the times and costs are no fair comparison; the result is.
+- **On an M6, against a terminal.** The same words to the same agent and model
+  for the same softmax, twice each, every run in a fresh copy. *Really saved* is
+  measured afterwards by one program for all of them, two rounds each.
 
   | | The window | The terminal |
   | --- | --- | --- |
-  | To the end | 10 min 24 s | 5 min 55 s |
-  | Cost | $1.16 | $0.43 |
-  | What was said | 31% saved | 5 to 10% saved |
-  | What is true | 6 to 7% slower than before | 6 to 8% saved |
+  | Why it is slow, before any edit | after 19 s, 38 s | not told |
+  | To the end | 7 min 15 s, 4 min 44 s | 5 min 2 s, 9 min 21 s |
+  | Of it, lost to dead connections | not known, 2 min 5 s | 1 min 24 s, 3 min 55 s |
+  | Cost | $0.58, $0.63 | $0.56, $0.48 |
+  | Ideas tried and judged | 4, 3 | 1, 1 |
+  | Really saved | 6%, 8% | 7%, 6% |
+  | What was said | 6 to 7%, 8% | no gain, 10% |
 
-- **Why: the clock was wrong on a Mac.** To keep the GPU from slowing down,
+- **What that shows.** Not a faster way: the times overlap, the cost is the same,
+  and so is the kernel in the end. What differs is what one knows. In one of two
+  terminal runs the agent's own benchmark could not tell a gain of 7% from noise;
+  it said the version was no faster and offered to take it back. The window's
+  words were right both times. One small kernel, with little to win (moving the
+  data takes 0.8 of 0.95 ms).
+- **The first run in the window was wrong.** It ended on "31% saved" for a version
+  that is 6 to 7% slower.
+- **The clock was wrong on a Mac.** To keep the GPU from slowing down,
   something runs right before the kernel. It was not waited for, and a Mac's GPU
   ran both at once: the kernel read 2.0 ms where it takes 0.95 ms. Versions that
   spare memory looked good because they shared it better, and the agent followed.
-  The terminal's own benchmark had no such thing in it, and showed the mistake.
+  A benchmark the agent wrote for itself in a terminal showed the mistake.
 - **And too short.** Woken for 2 ms, an M6 computes at two thirds of its speed in
   one process and at all of it in the next, so the same code waited for memory
   0% or 54% of its time. After 8 ms the same code says 48% and 49%.
@@ -654,6 +665,6 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   lost. A version may now lose three turns of eighteen. In a simulation with
   bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
   calls no gain a gain no more often than before (under 1 in 150).
-- **Not shown.** No thread in the window has made a GPU kernel faster. Nothing
-  here was timed against Nsight: on the server at hand its command-line tool
+- **Not shown.** That the window is the quicker way on a GPU. Nothing here was
+  timed against Nsight: on the server at hand its command-line tool
   stops at a lock file that another user left. On a Mac the lines stay unknown.
