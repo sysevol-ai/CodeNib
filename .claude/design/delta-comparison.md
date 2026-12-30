@@ -572,3 +572,37 @@ the Mac, and for a chooser like the one Claude Code starts with.
   github.com's `a/b` when that machine's SSH says so. Projects saved before are
   looked at again when the app opens.
 - Not tried on a Mac, nor with a real agent on a host.
+
+### Making a kernel faster (2026-12-30)
+
+The aim: from "why is it slow" to "which version stays" without leaving the
+window, and quicker than a terminal with a profiler. Delta has nothing for it.
+
+- **The loop.** The agent writes down once how the kernel is called. CodeNib
+  runs it, says how much is computing and how much is waiting for memory, and on
+  which lines; then it measures each version against the code before and against
+  the best so far. A line can be pointed at, a version kept from the sheet.
+- **Against a terminal.** SciPy's `cdist_euclidean` on 1,000 by 1,000 points of
+  64 columns, one thread of a shared Intel Xeon, the same words to the same
+  agent (Claude Code), one after the other:
+
+  | | The window, twice | The terminal, once |
+  | --- | --- | --- |
+  | To the end | 5 min 12 s, 4 min 5 s | 13 min 34 s |
+  | Time saved in the end | 82%, 79% | 85% |
+  | Cost | $1.83, $1.29 | $4.77 |
+  | One more idea, afterwards | 39 s, its verdict after 25 s | 44 s |
+
+- **What that shows.** The time won is at the start: in the terminal the agent
+  first writes its own benchmark, answer check and profile. Once it has them, one
+  more idea takes as long as here. The terminal's version was also a little
+  better. What the window adds from then on is that the numbers are not the
+  agent's own, and that every version stays on one sheet.
+- **A kernel that waits for memory.** A 2048 by 2048 transpose: the sheet said
+  81% waiting after 22 s, and an 89% saving stood after 83 s.
+- **What was wrong at first.** Two good versions were compared by their savings
+  over the old code, which a noisy machine moves by more than they differ. They
+  now run side by side.
+- **Not shown.** No GPU has run this yet: the CUDA part compiles, the Metal part
+  compiles on a Mac. So nothing here compares it with Nsight.
+

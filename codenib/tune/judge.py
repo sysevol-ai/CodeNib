@@ -22,7 +22,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextvars import ContextVar
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -34,6 +35,8 @@ FIRST, ALL, NEEDED = 6, 12, 11
 #: Enough for a gain this large that is there in every turn.
 CLEAR, CLEAR_TURNS = 0.10, 8
 START_TIMEOUT = 120.0
+#: Bytes of data up to which other sizes are checked at the same time.
+SIDE_BY_SIDE = 128 << 20
 #: Asked while a kernel runs: whether nobody waits for it any more.
 STOPPED: ContextVar[Callable[[], bool]] = ContextVar("stopped", default=lambda: False)
 
@@ -260,6 +263,24 @@ def _verdict(pairs: List[Tuple[float, float]], checked: int = 0) -> Verdict:
     )
 
 
+def _elsewhere(launch: Launch, root: Path, before: Path, after: Path) -> str:
+    """How ``after`` is wrong at one of the other sizes, or "". Nothing is
+    timed, so small ones run side by side."""
+
+    def one(sizes: Dict[str, int]) -> str:
+        where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
+        try:
+            _, bad = _turn(launch, root, [before, after], sizes)
+        except RunError as exc:
+            bad = str(exc)
+        return f"At {where}, {bad}" if bad else ""
+
+    small = all(sum(launch.bytes(sizes)) < SIDE_BY_SIDE for sizes in launch.also)
+    with ThreadPoolExecutor(4 if small else 1) as pool:
+        runs = [pool.submit(copy_context().run, one, s) for s in launch.also]
+        return next((bad for bad in (r.result() for r in runs) if bad), "")
+
+
 def judge(
     launch: Launch,
     root: Path,
@@ -271,16 +292,10 @@ def judge(
     """``before`` and ``after`` are libraries of the same launch, and so is
     ``best``, the best version there was."""
 
-    checked = 0
-    for sizes in launch.also:
-        where = ", ".join(f"{k} {v:,}" for k, v in sizes.items())
-        try:
-            _, bad = _turn(launch, root, [before, after], sizes)
-        except RunError as exc:
-            return Verdict("wrong", note=f"At {where}, {exc}")
-        if bad:
-            return Verdict("wrong", note=f"At {where}, {bad}")
-        checked += 1
+    checked = len(launch.also)
+    bad = _elsewhere(launch, root, before, after)
+    if bad:
+        return Verdict("wrong", note=bad)
     all_of = [before, after, *([best] if best else [])]
     pairs: List[Tuple[float, float]] = []
     over: List[Tuple[float, float]] = []
