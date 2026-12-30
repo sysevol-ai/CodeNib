@@ -1039,6 +1039,7 @@ print(json.dumps([
     # A crew is an experiment: not offered until it is turned on from the palette.
     {"name": "14x0-not-offered", "local": {"kind": "start", "repo": repo}, "reload": True, "wait": ".start textarea", "settle": 500,
      "expect": "!document.querySelector('.crew-pick')"},
+    {"name": "14x0-lately", "expect": "/^Last 7 days\\d+ threads? started: /.test(document.querySelector('.start-lately')?.textContent ?? '')"},
     {"name": "14x0a-find", "press": "Meta+k", "wait": "[cmdk-input]", "settle": 300},
     {"name": "14x0b-palette", "type": "experiment crew", "wait": "[cmdk-item] >> text=Experiments: offer Crew", "settle": 200},
     {"name": "14x-crew", "press": "Enter", "wait": ".crew-pick", "settle": 500},

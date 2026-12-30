@@ -623,5 +623,14 @@ no view of the code. Its reader is the careful part.
   that wrote it and marks it.
 - **Not taken:** the glow and grain of its backdrop (against `DESIGN.md`), the
   recap cards, the archive of many agents.
-- **Still to take:** sentence headings for what happened in a project lately;
-  saying why threads are put away in the sidebar.
+- **Taken too:** the start page says what happened in the project's threads
+  in the last seven days, in one sentence.
+- **Still to take:** saying why threads are put away in the sidebar.
+
+### Apple's own tools, on the person's Mac (2026-12-30)
+
+Looked up on the Mac, read-only: only the Command Line Tools are installed.
+There is no Xcode, so no Metal debugger, no Instruments and no `xctrace`, and
+no offline `metal` compiler; `powermetrics` (needs an administrator) and
+`sample` are there. The size sweep is the one lens that runs on this Mac as it
+stands. Reading an Instruments trace would need Xcode installed first.

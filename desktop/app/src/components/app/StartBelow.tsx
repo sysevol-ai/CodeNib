@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { percent, speedOf, partOf, type Kernel } from "@/lib/dataPath";
-import { ago, recentThreads } from "@/lib/model";
+import { ago, latelySays, recentThreads } from "@/lib/model";
 import { useStore } from "@/lib/store";
 import { useDataPaths } from "./DataPathView";
 import { StatusMark } from "./StatusMark";
@@ -27,9 +27,16 @@ export function StartBelow({ repo }: { repo: string }) {
   const threads = useMemo(() => (notes ? recentThreads(notes).filter((t) => t.need === "needs" || t.need === "failed") : []), [notes]);
   const { told } = useDataPaths(repo);
   const kernels = told?.kernels ?? [];
-  if (!threads.length && !kernels.length) return null;
+  const lately = notes ? latelySays(notes, Date.now()) : "";
+  if (!threads.length && !kernels.length && !lately) return null;
   return (
     <div className="start-tasks late-in">
+      {lately && (
+        <p className="start-lately">
+          <span className="start-lately-when">Last 7 days</span>
+          {lately}
+        </p>
+      )}
       {threads.length > 0 && (
         <section aria-label="Waiting for you">
           <h2>Waiting for you</h2>

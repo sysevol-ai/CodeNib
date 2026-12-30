@@ -610,6 +610,22 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
     .map((x) => x.thread);
 }
 
+/** What happened in a repository's threads in the last days, as a sentence:
+ *  "3 threads started: 2 finished, 1 failed". Empty when nothing did. */
+export function latelySays(notes: Pick<NotesState, "tasks" | "annotations">, now: number, days = 7): string {
+  const since = now - days * 86_400_000;
+  const threads = recentThreads({ ...notes, tasks: notes.tasks.filter((t) => Date.parse(t.created) >= since) });
+  if (!threads.length) return "";
+  const n = (need: Need) => threads.filter((t) => t.need === need).length;
+  const parts = [
+    n("done") && `${n("done")} finished`,
+    n("needs") && `${n("needs")} waiting for you`,
+    n("working") && `${n("working")} at work`,
+    n("failed") && `${n("failed")} failed`,
+  ].filter(Boolean);
+  return `${threads.length} ${threads.length === 1 ? "thread" : "threads"} started: ${parts.join(", ")}`;
+}
+
 /** Where a thread stood in the list when it was opened: how it stood then, and
  *  the threads listed after it. */
 export interface HeldPlace {
