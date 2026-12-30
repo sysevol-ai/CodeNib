@@ -227,6 +227,8 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- The model menu in the Mac app asks the agent for its models again when the list
+  is more than ten minutes old, so a new model shows without opening the app again.
 - A long line of code at the end of a conversation in the Mac app no longer
   pushes the conversation wider than its pane.
 - In the desktop app, the answer to a comment on a line a change removed no
