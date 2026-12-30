@@ -16,7 +16,6 @@ export function ExperimentLayout({ toolbar, controls, question, answer, reason, 
     <div className="ade-overview">
       <header className="ade-toolbar">{toolbar}</header>
       <div className="ade-page">
-        {controls}
         <div className="ade-summary">
           <div>
             <div className="ade-question">{question}</div>
@@ -29,6 +28,7 @@ export function ExperimentLayout({ toolbar, controls, question, answer, reason, 
             </div>
           )}
         </div>
+        {controls}
         {children}
       </div>
     </div>

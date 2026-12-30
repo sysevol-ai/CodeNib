@@ -71,17 +71,30 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
       <strong>
         <Activity /> System ADE
       </strong>
-      <span title={e.file} data-ref={ref("file")}>
-        {short(e.file, 44)}
-      </span>
+      {groups.length > 1 && (
+        <nav aria-label="Experiments" className="ade-tabs">
+          {groups.map((r) => {
+            const v = targetsOf(r)[0].variants,
+              title = v[r.candidate].label + " vs " + v[r.base].label;
+            return (
+              <button
+                key={groupOf(r)}
+                aria-pressed={groupOf(r) === groupOf(e)}
+                onClick={() => choose(r)}
+                title={r.file + " · " + title}
+                data-ref={r.source + " · " + r.file}
+              >
+                <span className="ade-tab-name">{short(title, 32)}</span>
+                <span className="ade-tab-short">{short(title.replace(/\.cu\b/g, ""), 20)}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
       <div className="ade-space" />
-      {running && <span data-ref={timingRef()}>Measuring · {count} points</span>}
-      {gpu && gpu.foreign > 0 && <span data-ref={gpu.source + ".foreign"}>{gpu.foreign} foreign processes · paused</span>}
-      <span data-ref={ref("measured", "$.chip.name · $.runs")}>
-        {e.chip.name} · {time(e)} · {e.runs} runs/point
+      <span className="ade-chip" data-ref={ref("chip.name")}>
+        {e.chip.name}
       </span>
-      {props.header}
-      {props.onPair && <button onClick={() => props.onPair?.(e)}>Kernel pairs</button>}
       {props.replay && e.digest ? (
         props.replay
       ) : (
@@ -101,25 +114,6 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
   );
   const switches = (
     <>
-      {groups.length > 1 && (
-        <nav aria-label="Experiments" className="ade-tabs">
-          {groups.map((r) => {
-            const v = targetsOf(r)[0].variants,
-              title = v[r.candidate].label + " vs " + v[r.base].label;
-            return (
-              <button
-                key={groupOf(r)}
-                aria-pressed={groupOf(r) === groupOf(e)}
-                onClick={() => choose(r)}
-                title={r.file + " · " + title}
-                data-ref={r.source + " · " + r.file}
-              >
-                {short(title, 32)}
-              </button>
-            );
-          })}
-        </nav>
-      )}
       <div className="ade-controls">
         <Options
           label="Kernel"
@@ -138,6 +132,12 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
           pick={setTiming}
         />
       </div>
+      {running && <span data-ref={timingRef()}>Measuring · {count} points</span>}
+      {gpu && gpu.foreign > 0 && (
+        <span className="ade-notice" data-ref={gpu.source + ".foreign"}>
+          {gpu.foreign} foreign processes · paused
+        </span>
+      )}
       {failure && (
         <p className="ade-notice" role="alert">
           {failure}
@@ -169,9 +169,10 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
         selection={
           sel && (
             <>
-              <span data-ref={ref("sweep[" + i + "]")}>{points[i].n}²</span>
               <strong data-ref={timingRef(i)}>{points[i].ratio.toFixed(2)}×</strong>
-              <span>{points[i].verdict}</span>
+              <span data-ref={ref("sweep[" + i + "]")}>
+                {short(c.label, 20)} at {points[i].n}² · {points[i].verdict}
+              </span>
             </>
           )
         }
@@ -188,6 +189,9 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
           </>
         )}
         <footer className="ade-footer">
+          <span title={e.file} data-ref={ref("measured", "$.file · $.chip.name · $.runs")}>
+            {short(e.file, 36)} · {time(e)} · {e.runs} runs
+          </span>
           <span data-ref={ref("margin")}>Win requires disjoint ranges and &gt;{e.margin * 100}%</span>
           {e.error != null && <span data-ref={ref("error", "Maximum recorded absolute error")}>FP64 error {e.error.toExponential(1)}</span>}
           {!e.current && <span className="ade-notice">Source changed</span>}
@@ -197,6 +201,8 @@ function Board({ e, groups, choose, props }: { e: Experiment; groups: Experiment
             </span>
           ))}
           <div className="ade-space" />
+          {props.header}
+          {props.onPair && <button onClick={() => props.onPair?.(e)}>Kernel pairs</button>}
           {sel &&
             [...(e.evidence?.spec ? ["Roofline"] : []), "SASS", "Runs", "Source"].map((k) => (
               <button key={k} onClick={() => open(k)}>

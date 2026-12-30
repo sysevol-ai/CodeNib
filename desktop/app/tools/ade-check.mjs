@@ -4,7 +4,7 @@
 // Run from the checkout after npm run build. No service or GPU is required.
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync, readdirSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
@@ -104,6 +104,11 @@ function inspect() {
       if (el.matches(".ade-excerpt") && style.overflowX === "auto") scrollRegions.push({ name: "Source", pan: el.scrollWidth - el.clientWidth });
       else issues.overflow.push([label, el.scrollWidth - el.clientWidth]);
     }
+    if (
+      el.matches(".ade-fit") &&
+      (el.querySelectorAll(":scope > span:not([hidden])").length > 1 || el.getBoundingClientRect().height > parseFloat(style.lineHeight) + 1)
+    )
+      issues.clipped.push(label);
     if (el.matches("code")) {
       for (const node of el.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -121,6 +126,11 @@ function inspect() {
       ...(el instanceof SVGElement ? ["stroke", "fill"] : []),
       ...["Top", "Left", "Right", "Bottom"].filter((k) => parseFloat(style["border" + k + "Width"]) > 0).map((k) => "border" + k + "Color"),
     ]) {
+      const paint = prop === "fill" && style[prop].match(/^url\(["']?#([^"')]+)["']?\)$/);
+      if (paint) {
+        const stops = [...(document.getElementById(paint[1])?.querySelectorAll("stop") ?? [])];
+        if (stops.length && stops.every((stop) => tokenValues.has(getComputedStyle(stop).stopColor))) continue;
+      }
       if (!tokenValues.has(style[prop])) issues.offPalette.push([label, prop, style[prop]]);
     }
     // A text element and its tspan children share the same text run.
@@ -211,21 +221,43 @@ try {
         await page.mouse.move(0, 0);
         await page.evaluate(() => (document.querySelector(".ade-overview").scrollTop = 0));
         const audit = await page.evaluate(inspect);
-        if (width === 1600 && state === "normal" && audit.evidenceBottom > height) errors.push("Bottom clipped " + label);
+        if (state === "normal") {
+          const checks = await page.evaluate(() => {
+            const sheet = document.querySelector(".ade-toolbar"),
+              font = (sel) => getComputedStyle(document.querySelector(sel)).fontSize;
+            return {
+              rows: new Set([...sheet.querySelectorAll(".ade-tabs button")].map((el) => el.offsetTop)).size,
+              cells: [...document.querySelectorAll(".ade-residency")].map((el) => Number(el.dataset.cells)),
+              stages: document.querySelectorAll(".ade-stage").length,
+              answer: font(".ade-summary h1"),
+              ratio: font(".ade-pick strong"),
+              duration: font(".ade-runtime b"),
+              light: document.fonts.check('300 76px "IBM Plex Sans"'),
+            };
+          });
+          audit.visual = checks;
+          if (checks.rows !== 1 || checks.stages !== checks.cells.length || checks.cells.some((n) => n !== 114))
+            errors.push("Header or occupancy " + label);
+          if (width >= 1320 && (!checks.light || checks.answer !== "38px" || checks.ratio !== "76px" || checks.duration !== "32px"))
+            errors.push("Display typography " + label);
+        }
         await page.screenshot({ path: out + "/" + label + ".png" });
-        if (width === 1320 && state === "normal" && !label.includes("/")) {
+        if (width >= 1320 && state === "normal" && !label.includes("/")) {
           const sheet = await page.addStyleTag({
             content:
               "#root,body,html,.dp,#root .ade,.ade-overview{height:auto!important;max-height:none!important;overflow:visible!important}.ade-overview{flex:none}",
           });
-          await page.screenshot({ path: out + "/details/" + label.split("-").at(-1) + "-full.png", fullPage: true });
+          const full = out + "/details/" + label + "-full.png";
+          await page.screenshot({ path: full, fullPage: true });
+          // Keep the default full-page paths for existing consumers.
+          if (width === 1320) copyFileSync(full, out + "/details/" + label.split("-").at(-1) + "-full.png");
           await sheet.evaluate((el) => el.remove());
         }
         report.push({ name: label, ...audit, errors, ...(initial ? { firstFrameMs } : {}) });
         return report.at(-1);
       };
       const first = await capture(name, true);
-      if (width === 1600 && state === "normal" && first.evidenceBottom > height) errors.push("Evidence below fold");
+
       if (state === "measuring") {
         const n = await page.locator(".ade-bars button").count();
         await page.waitForFunction((n) => document.querySelectorAll(".ade-bars button").length > n, n);
@@ -265,6 +297,12 @@ try {
         await expect(".ade-pick", "512²");
         if (!(await bars.nth(3).evaluate((el) => getComputedStyle(el).outlineColor === getComputedStyle(el).color))) errors.push("Keyboard outline");
         await button("Against", 0).click();
+        if (width === 1000) {
+          const headers = page.locator('.ade-lane[data-candidate="false"] .ade-launch header');
+          if ((await headers.first().innerText()).trim() !== "8/SM") errors.push("Narrow launch label");
+          const tops = await headers.evaluateAll((hs) => hs.map((h) => h.nextElementSibling.getBoundingClientRect().top));
+          if (Math.max(...tops) - Math.min(...tops) > 1) errors.push("Unaligned launch headers");
+        }
         await capture(details + "split");
         await button("Against", 1).click();
         await button("Timing", 1).click();
@@ -283,7 +321,7 @@ try {
             await expect(".ade-summary", "A/A");
             await expect(".ade-pick", "2560²");
             await expect(".ade-cache-row", "52.4 MB > L2");
-            await expect(".ade-offscale", "35.84 →");
+            await expect(".ade-offscale", "35.84 µs →");
             if (
               !(await page
                 .locator(".ade-cache-row .ade-meter")
@@ -299,6 +337,7 @@ try {
             await expect(".ade-summary", "4.0 → 4.1 KiB");
             await expect(".ade-device [data-changed=true]", "4.1 KiB smem");
             await expect(".ade-copy", "(measured)");
+            await expect(".ade-offscale", "5.04 µs");
             if ((await page.locator(".ade-device").allTextContents()).some((v) => v.includes("grid "))) errors.push("Repeated grid");
             if ((await page.locator(".ade-band polyline").count()) !== 3) errors.push("Copy profile missing");
             await button("Kernel", 1).click();

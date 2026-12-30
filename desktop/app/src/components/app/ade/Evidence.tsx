@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { delta, fmt, short, us, type Selection, type Reading } from "./model";
 
@@ -13,13 +14,25 @@ export function Gap({ s }: { s: Selection }) {
     const low = Math.min(...rows.map((r) => r.x[1]));
     const high = Math.max(...rows.map((r) => r.x[2]));
     const pos = (x: number) => (high === low ? 50 : 3 + (94 * (Math.max(low, Math.min(high, x)) - low)) / (high - low));
+    const gap = Math.max(samples[base][i][1] - samples[cand][i][2], samples[cand][i][1] - samples[base][i][2]);
     const reference = mode.reference?.[i];
     const name = s.e.reference_label || "Reference";
     const outside = reference && (reference[0] < low || reference[0] > high);
     if (reference && !outside) rows.push({ label: name, x: reference });
     const source = reference && field("modes.*.reference[" + i + "]", name + " · " + reference[1] + " – " + reference[2] + " µs");
     return (
-      <ExperimentFigure title="Timing spread" subtitle="Median and min–max · µs">
+      <ExperimentFigure
+        title={
+          <span data-ref={timingRef(i, "Distance between sample intervals")}>
+            {gap <= 0 ? "Timing ranges overlap" : "Ranges " + us(gap) + " µs apart"}
+          </span>
+        }
+        subtitle={
+          <span data-ref={timingRef(i)}>
+            {s.point.n}² · median and min–max of {s.e.runs} runs · µs
+          </span>
+        }
+      >
         {rows.map(({ label, x }, j) => (
           <div
             className="ade-stat"
@@ -38,7 +51,7 @@ export function Gap({ s }: { s: Selection }) {
         {reference && outside && (
           <div className="ade-offscale" data-ref={source} style={{ textAlign: reference[0] < low ? "left" : "right" }}>
             {reference[0] < low && "← "}
-            {name} {us(reference[0])}
+            {name} {us(reference[0])} µs
             {reference[0] > high && " →"}
           </div>
         )}
@@ -49,7 +62,14 @@ export function Gap({ s }: { s: Selection }) {
     high = Math.max(0, ...steps.map((p) => p.end));
   const pos = (x: number) => (100 * (x - low)) / (high - low || 1);
   return (
-    <ExperimentFigure title="Where the gap comes from" subtitle="µs · faded ranges overlap">
+    <ExperimentFigure
+      title={
+        <span data-ref={timingRef(i, "Candidate median − baseline median")}>
+          {total < 0 ? "Where " + us(-total) + " µs are saved" : total > 0 ? "Where the " + us(total) + " µs go" : "The medians match"}
+        </span>
+      }
+      subtitle={<span data-ref={s.ref("sweep[" + i + "]")}>{s.point.n}² · changes in µs · faded steps overlap</span>}
+    >
       {[...steps, { label: "Total", change: total, start: 0, end: total, overlap: false }].map((p, j) => (
         <div
           key={j}
@@ -120,9 +140,26 @@ export function Counters({ s }: { s: Selection }) {
     });
   const moving = rows.filter((r) => Math.abs(r.d) >= 0.05).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   const other = rows.length - moving.length;
+  const largest = moving[0];
+  const headline = !largest
+    ? "No clear counter change"
+    : !Number.isFinite(largest.d)
+      ? (names[largest.k] || largest.k) + " rose from zero"
+      : (names[largest.k] || largest.k) +
+        (largest.d > 0 ? " up " : " down ") +
+        Math.round(Math.abs(largest.d * 100)) +
+        "%" +
+        (largest.change.includes("≤") || largest.change.includes("≥") ? " or more" : "");
   return (
-    <ExperimentFigure title="Profiler" subtitle={<span data-ref={s.field("counters.at")}>ncu at {data.at}² only</span>}>
-      {moving.slice(0, 3).map(({ k, change }) => (
+    <ExperimentFigure
+      title={<span data-ref={s.field("counters.values", "Largest relative difference at nearest range boundaries")}>{headline}</span>}
+      subtitle={
+        <span data-ref={s.field("counters.at")}>
+          ncu at {data.at}² only · {short(s.b.label, 16)} → {short(s.c.label, 16)}
+        </span>
+      }
+    >
+      {moving.slice(0, 3).map(({ k, change, d }) => (
         <div
           className="ade-stat"
           key={k}
@@ -136,6 +173,9 @@ export function Counters({ s }: { s: Selection }) {
           <small>
             {reading(a[k], k)} → {reading(b[k], k)}
           </small>
+          <div className="ade-difference" aria-hidden="true">
+            <i style={{ [d > 0 ? "left" : "right"]: "50%", width: (Number.isFinite(d) ? (50 * Math.abs(d)) / Math.abs(largest.d) : 50) + "%" }} />
+          </div>
         </div>
       ))}
       {other > 0 && (
@@ -149,16 +189,38 @@ export function Counters({ s }: { s: Selection }) {
 
 export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void }) {
   const { i, e, b, c, base, cand, points, samples, field, timingRef } = s;
+  const gradient = useId();
   const roof = (e.chip.dram || 0) / 1e12;
   const series = [base, cand].map((k) => points.map((p) => s.variants[k].bytes[p.i] / samples[k][p.i][0] / 1e6));
   const copy = s.mode.reference?.map((r, j) => (e.reference_bytes || b.bytes)[j] / r[0] / 1e6);
   const max = Math.max(roof, ...(copy || []), ...series.flat(), Number.EPSILON) * 1.08;
   const x = (j: number) => 2 + (points.length === 1 ? 196 : (392 * j) / (points.length - 1)),
     y = (v: number) => 114 - (108 * v) / max;
+  const peak = Math.max(...series[1]),
+    at = series[1].indexOf(peak);
+  const rate = (n: number) => (n < 1 ? Math.round(n * 1000) + " GB/s" : n.toFixed(2) + " TB/s");
+  const paths = series.map((row) => row.map((v, j) => x(j) + "," + y(v)).join(" "));
   return (
-    <ExperimentFigure title="Effective bandwidth" subtitle="Derived · ideal bytes ÷ median time">
+    <ExperimentFigure
+      title={
+        <span data-ref={timingRef(at, "Peak effective bandwidth · logical bytes ÷ median")}>
+          {short(c.label, 20)} peaks at {rate(peak)}
+        </span>
+      }
+      subtitle={
+        <span data-ref={timingRef(at, "Derived · ideal bytes ÷ median ÷ rated bandwidth")}>
+          {roof > 0 ? Math.round((100 * peak) / roof) + "% of rated at " + points[at].n + "² · " : ""}ideal bytes ÷ {s.mode.label} time · derived
+        </span>
+      }
+    >
       <div className="ade-band" data-ref={field("variants.*.bytes[" + i + "]", "Logical I/O ÷ median · not profiler traffic")}>
         <svg viewBox="0 0 396 116" preserveAspectRatio="none" aria-label="Effective TB/s by size">
+          <defs>
+            <linearGradient id={gradient} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="var(--nib)" stopOpacity={0.24} />
+              <stop offset="100%" stopColor="var(--nib)" stopOpacity={0.015} />
+            </linearGradient>
+          </defs>
           {points.map((p) =>
             e.chip.l2 && c.footprint[p.i] <= e.chip.l2 ? (
               <rect
@@ -172,34 +234,32 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
               />
             ) : null,
           )}
+          <polygon fill={"url(#" + gradient + ")"} points={x(0) + ",114 " + paths[1] + " " + x(points.length - 1) + ",114"} />
           {roof > 0 && <line x2="396" y1={y(roof)} y2={y(roof)} stroke="var(--muted-ink)" strokeDasharray="5 4" />}
           {copy && (
             <polyline
               fill="none"
               stroke="var(--faint)"
               strokeWidth="2"
-              strokeDasharray="4 3"
+              strokeDasharray="1 4"
+              strokeLinecap="round"
               points={copy.map((v, j) => x(j) + "," + y(v)).join(" ")}
             />
           )}
-          {series.map((r, k) => (
-            <polyline
-              key={k}
-              fill="none"
-              stroke={k ? "var(--nib)" : "var(--ink-2)"}
-              strokeWidth="2"
-              points={r.map((v, j) => x(j) + "," + y(v)).join(" ")}
-            />
+          {series.map((_, k) => (
+            <polyline key={k} fill="none" stroke={k ? "var(--nib)" : "var(--ink-2)"} strokeWidth={k ? 2 : 1.5} points={paths[k]} />
           ))}
           <line x1={x(i)} x2={x(i)} y2="114" stroke="var(--faint)" />
           {series.map((r, k) => (
-            <circle key={k} cx={x(i)} cy={y(r[i])} r="3" fill={k ? "var(--nib)" : "var(--ink)"} />
+            <circle key={k} cx={x(i)} cy={y(r[i])} r="4" stroke="var(--sheet)" strokeWidth="1.5" fill={k ? "var(--nib)" : "var(--ink)"} />
           ))}
         </svg>
         {roof > 0 && (
-          <small style={{ top: (y(roof) / 116) * 100 + "%" }} data-ref={s.ref("chip.dram", "Rated DRAM bandwidth")}>
-            {roof} TB/s
-          </small>
+          <svg className="ade-rated" data-ref={s.ref("chip.dram", "Rated DRAM bandwidth")}>
+            <text x="99%" y={Math.max(13, (y(roof) / 116) * 128 - 6)} textAnchor="end">
+              rated {roof} TB/s
+            </text>
+          </svg>
         )}
         <div className="ade-hits">
           {points.map((p) => (
@@ -236,21 +296,20 @@ export function Bandwidth({ s, pick }: { s: Selection; pick: (i: number) => void
       </div>
       <div className="ade-band-meta" data-ref={timingRef(i, "Derived · ideal bytes ÷ median (TB/s)")}>
         <span>
-          {short(b.label, 16)} {fmt(series[0][i])} TB/s
-        </span>
-        <b>
-          {short(c.label, 16)} {fmt(series[1][i])} TB/s
-        </b>
-      </div>
-      {copy && (
-        <small
-          className="ade-copy"
-          data-ref={field("modes.*.reference[" + i + "]", "Reference transfer bytes ÷ measured median · " + fmt(copy[i]) + " TB/s")}
-        >
           <i />
-          {e.reference_label || "Reference"} (measured)
-        </small>
-      )}
+          {short(b.label, 16)} <strong>{rate(series[0][i])}</strong>
+        </span>
+        <span>
+          <i />
+          {short(c.label, 16)} <strong>{rate(series[1][i])}</strong>
+        </span>
+        {copy && (
+          <span className="ade-copy" data-ref={field("modes.*.reference[" + i + "]", "Reference bytes ÷ measured median · " + rate(copy[i]))}>
+            <i />
+            {e.reference_label || "Reference"} (measured)
+          </span>
+        )}
+      </div>
     </ExperimentFigure>
   );
 }

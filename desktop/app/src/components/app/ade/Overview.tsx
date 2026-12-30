@@ -1,15 +1,16 @@
-import { useRef, type KeyboardEvent } from "react";
+import { memo, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { ExperimentFigure } from "./ExperimentLayout";
 import { kb, mb, occupancy, short, us, workLabel, type Selection } from "./model";
 
 export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }) {
   const { e, points, i, c, b, ref, field, timingRef } = s;
   const barList = useRef<HTMLDivElement>(null);
-  const top = Math.max(0, ...points.map((p) => p.ratio - 1)),
-    bottom = Math.max(0, ...points.map((p) => 1 - p.ratio));
-  const scale = 68 / (top + bottom || 1),
-    zero = 16 + scale * top;
-  const far = top >= bottom ? top : -bottom;
+  const values = points.map((p) => Math.log2(p.ratio));
+  const high = Math.max(0, ...values),
+    low = Math.min(0, ...values);
+  const scale = 96 / (high - low || 1),
+    zero = high === low ? 82 : 36 + scale * high;
+  const far = high >= -low ? high : low;
   const ranges: { start: number; span: number; fit: boolean }[] = [];
   if (e.chip.l2)
     for (const p of points) {
@@ -30,10 +31,10 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
   const stride = 2;
   return (
     <ExperimentFigure
-      title="Speedup by size"
+      title="By size"
       subtitle={
         <span data-ref={timingRef()}>
-          {short(c.label)} over {short(b.label)} · higher is faster · dashed bars are inconclusive
+          {short(c.label)} over {short(b.label)} · higher is faster · open dots are inconclusive
         </span>
       }
     >
@@ -43,10 +44,11 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
             {ranges.map((r) => (
               <div
                 key={r.start}
+                data-fit={r.fit}
                 style={{ gridColumn: r.start + 1 + " / span " + r.span }}
                 data-ref={field("variants." + s.cand + ".footprint", "Derived · working set ≤ $.chip.l2 (rated)")}
               >
-                {r.span / points.length >= 0.13 ? (r.fit ? "Fits in L2" : "Exceeds L2") : ""}
+                {r.span / points.length >= 0.13 ? (r.fit ? "Working set fits in L2" : "Exceeds " + mb(e.chip.l2!) + " L2") : ""}
               </div>
             ))}
           </div>
@@ -55,13 +57,13 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
           1×
         </span>
         {Math.abs(far * scale) >= 16 && (
-          <span className="ade-parity ade-end" data-ref={timingRef()} style={{ top: zero - far * scale + (ranges.length ? 28 : 0) }}>
-            {(1 + far).toFixed(2)}×
+          <span className="ade-parity ade-end" data-ref={timingRef()} style={{ top: zero - far * scale }}>
+            {(2 ** far).toFixed(2)}×
           </span>
         )}
         <div ref={barList} className="ade-bars" role="group" aria-label="Size" style={columns}>
           {points.map((p) => {
-            const h = Math.max(3, Math.abs(p.ratio - 1) * scale);
+            const y = zero - values[p.i] * scale;
             return (
               <button
                 key={p.n}
@@ -90,11 +92,9 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
                 )}
               >
                 <i style={{ top: zero }} />
-                <b data-open={p.verdict === "inconclusive"} style={{ height: h, top: p.ratio >= 1 ? zero - h : zero }} />
-                {p.i === i && <em style={{ top: p.ratio >= 1 ? zero - h - 18 : zero + h }}>{p.ratio.toFixed(2)}×</em>}
-                <span className={Math.abs(i - p.i) === 1 ? "ade-neighbor" : undefined} data-ref={ref("sweep[" + p.i + "]")}>
-                  {p.i === i || p.i % stride === 0 || p.i === points.length - 1 ? p.n : ""}
-                </span>
+                <b data-open={p.verdict === "inconclusive"} style={{ top: Math.min(y, zero), height: Math.abs(y - zero) }} />
+                <em data-open={p.verdict === "inconclusive"} style={{ top: y }} />
+                <span data-ref={ref("sweep[" + p.i + "]")}>{p.i === i || (p.i % stride === 0 && Math.abs(i - p.i) > 1) ? p.n + "²" : ""}</span>
               </button>
             );
           })}
@@ -102,6 +102,89 @@ export function Sweep({ s, pick }: { s: Selection; pick: (idx: number) => void }
       </div>
     </ExperimentFigure>
   );
+}
+
+/** One cell per SM. Group equal cells in paths so a size change updates
+ * only a few DOM nodes. The distribution is an even-spread model. */
+const Residency = memo(function Residency({ sms, per, grid, work }: { sms: number; per: number; grid: number; work: number }) {
+  const cols = Math.ceil(Math.sqrt(sms * 3)),
+    rows = Math.ceil(sms / cols);
+  const resident = Math.min(grid, sms * per);
+  const active = Math.min(work, resident);
+  const extra = work > grid ? work % grid : 0;
+  const layers = new Map<number, string>();
+  const spread = (n: number, j: number) => Math.floor(n / sms) + (j < n % sms ? 1 : 0);
+  let cells = "",
+    idle = "",
+    tail = "";
+  for (let j = 0; j < sms; j++) {
+    const x = (j % cols) * 10,
+      y = Math.floor(j / cols) * 10;
+    const busy = spread(active, j),
+      held = spread(resident, j);
+    const square = "M" + (x + 1) + " " + y + "h6q1 0 1 1v6q0 1 -1 1h-6q-1 0 -1 -1v-6q0 -1 1 -1Z";
+    cells += square;
+    if (busy) layers.set(busy, (layers.get(busy) || "") + square);
+    if (held > busy) idle += "M" + (x + 0.6) + " " + (y + 0.6) + "h6.8v6.8h-6.8Z";
+    if (spread(extra, j)) tail += "M" + (x + 4) + " " + (y + 4) + "h0.01";
+  }
+  return (
+    <svg
+      className="ade-residency"
+      viewBox={"0 0 " + (cols * 10 - 2) + " " + (rows * 10 - 2)}
+      data-cells={sms}
+      role="img"
+      aria-label={"Modeled residency on " + sms + " SMs. " + active + " working, " + (resident - active) + " idle, " + extra + " with extra work."}
+    >
+      <path d={cells} fill="var(--plate)" />
+      {[...layers].map(([n, d]) => (
+        <path key={n} d={d} fill="currentColor" fillOpacity={n / per} />
+      ))}
+      {idle && <path d={idle} stroke="currentColor" fill="none" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
+      {tail && <path d={tail} stroke="var(--sheet)" strokeWidth="3" strokeLinecap="square" vectorEffect="non-scaling-stroke" />}
+    </svg>
+  );
+});
+
+// The surrounding source tooltip retains the complete launch and work details.
+function FitLine({ children, compact }: { children: ReactNode; compact?: string }) {
+  return (
+    <span className="ade-fit">
+      <span>{children}</span>
+      {compact && <span>{compact}</span>}
+    </span>
+  );
+}
+
+function useLaneLabels() {
+  const lanes = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const lines = Array.from(lanes.current!.querySelectorAll<HTMLElement>(".ade-fit"), (line) => ({
+      line,
+      choices: Array.from(line.children) as HTMLElement[],
+    }));
+    // Batch reads between two writes. Measure the actual font, including
+    // tabular digits, after a resize, a font swap or a selection change.
+    function fit() {
+      for (const { choices } of lines) for (const node of choices) node.hidden = false;
+      const visible = lines.map(({ line, choices }) => {
+        const width = line.getBoundingClientRect().width;
+        return choices.find((node) => node.getBoundingClientRect().width <= width);
+      });
+      lines.forEach(({ choices }, i) => {
+        for (const node of choices) node.hidden = node !== visible[i];
+      });
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    for (const { line } of lines) observer.observe(line);
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+  });
+  return lanes;
 }
 
 function Lane({ s, id }: { s: Selection; id: string }) {
@@ -114,7 +197,10 @@ function Lane({ s, id }: { s: Selection; id: string }) {
     <div className="ade-lane" data-candidate={id === cand}>
       <div className="ade-runtime" data-ref={timingRef(i, v.label + " · median (µs)")}>
         <strong title={v.label}>{short(v.label, 18)}</strong>
-        <b>{us(value(id))} µs</b>
+        <b>
+          {us(value(id))}
+          <small> µs</small>
+        </b>
         <div className="ade-meter">
           <i style={{ width: (100 * value(id)) / Math.max(value(base), value(cand)) + "%" }} />
         </div>
@@ -133,7 +219,7 @@ function Lane({ s, id }: { s: Selection; id: string }) {
           {cooperative && <span className="ade-coop">Cooperative</span>}
         </div>
       </div>
-      <div className="ade-device">
+      <div className="ade-device" data-single={count === 1 && v.launches[0].stages.length === 1}>
         {v.launches.map((l, j) => {
           const grid = l.grid[i],
             occ = occupancy(e.chip, l);
@@ -173,16 +259,18 @@ function Lane({ s, id }: { s: Selection; id: string }) {
               )}
             >
               <header>
-                {occ?.limit === "blocks" && "Block limit"}
-                {fields.map((k, m) => (
-                  <span key={k}>
-                    {m > 0 || occ?.limit === "blocks" ? " · " : ""}
-                    <span data-changed={changed(k)}>{labels[k]}</span>
-                  </span>
-                ))}
-                {occ && " → " + occ.per + "/SM"}
-                {strided && <span> · grid {grid}</span>}
-                {!occ && !fields.length && !strided && "Capacity unknown"}
+                <FitLine compact={occ && occ.per + "/SM"}>
+                  {occ?.limit === "blocks" && "Block limit"}
+                  {fields.map((k, m) => (
+                    <span key={k}>
+                      {m > 0 || occ?.limit === "blocks" ? " · " : ""}
+                      <span data-changed={changed(k)}>{labels[k]}</span>
+                    </span>
+                  ))}
+                  {occ && " → " + occ.per + "/SM"}
+                  {strided && <span> · grid {grid}</span>}
+                  {!occ && !fields.length && !strided && "Capacity unknown"}
+                </FitLine>
               </header>
               <div className="ade-stages">
                 {l.stages.map((stage, k) => {
@@ -208,19 +296,20 @@ function Lane({ s, id }: { s: Selection; id: string }) {
                           i +
                           "] vs work[" +
                           i +
-                          "]. Fill = busy blocks ÷ " +
-                          (slots ? "resident slots (blocks/SM × SMs)" : "grid") +
-                          ", capped at one wave.",
+                          "]. Even spread assumed. Fill = working blocks ÷ slots per SM. This is not a placement trace.",
                       )}
                     >
-                      <strong title={stage.name}>{short(stage.name)}</strong>
-                      <div className="ade-meter">
-                        <i style={{ width: Math.min(100, (100 * Math.min(grid, work)) / (slots || grid)) + "%" }} />
-                      </div>
-                      <span>
+                      <strong title={stage.name}>
+                        <FitLine compact={stage.name.length > 10 ? stage.name.slice(0, 9) + "…" : undefined}>{stage.name}</FitLine>
+                      </strong>
+                      {e.chip.sms && occ?.per ? <Residency sms={e.chip.sms} per={occ.per} grid={grid} work={work} /> : null}
+                      <FitLine compact={work !== grid ? work + " " + stage.unit : undefined}>
                         {work} {stage.unit}
-                      </span>
-                      <small>{label}</small>
+                        {work !== grid && " on " + grid + " blocks"}
+                      </FitLine>
+                      <small data-unbalanced={grid > work || (grid < work && work % grid !== 0)}>
+                        <FitLine compact={label.replace(" blocks ", " ").replace(/ of [0-9]+ slots$/, " slots")}>{label}</FitLine>
+                      </small>
                       {k > 0 && <em data-ref={field(name + "barrier")}>{v.barrier || "Barrier"}</em>}
                     </div>
                   );
@@ -229,6 +318,9 @@ function Lane({ s, id }: { s: Selection; id: string }) {
             </div>
           );
         })}
+      </div>
+      <div className="ade-outlet">
+        <div className="ade-arrow" />
       </div>
     </div>
   );
@@ -252,7 +344,6 @@ function Memory({ s, id, row }: { s: Selection; id: string; row: number }) {
           "Derived working set · " + v.footprint[i] + " B" + (memory ? " ÷ " + memory + " B rated L2" : ""),
         )}
       >
-        <div className="ade-arrow" />
         {memory && (
           <div className="ade-meter">
             <i style={{ width: Math.min(100, (v.footprint[i] / memory) * 100) + "%" }} />
@@ -270,7 +361,8 @@ function Memory({ s, id, row }: { s: Selection; id: string; row: number }) {
         data-ref={field(name + "bytes[" + i + "]", "Derived · logical reads + writes, not measured DRAM traffic")}
       >
         <b>{mb(v.bytes[i])}</b>
-        <div className="ade-arrow" />
+        <div className="ade-flow" style={{ height: (10 * v.bytes[i]) / Math.max(1, s.b.bytes[i], s.c.bytes[i]) + "px" }} />
+        <small>ideal</small>
       </div>
     </>
   );
@@ -278,24 +370,40 @@ function Memory({ s, id, row }: { s: Selection; id: string; row: number }) {
 
 export function Device({ s }: { s: Selection }) {
   const { chip } = s.e;
+  const lanes = useLaneLabels();
   return (
     <ExperimentFigure
       title="What runs on the GPU"
       subtitle={
-        <span data-ref={s.ref("chip", chip.source)}>
-          {chip.sms ? chip.sms + " SMs · " : ""}capacity, work and I/O derived · box widths do not encode time
-        </span>
+        <>
+          <span data-ref={s.ref("chip", chip.source)}>
+            {s.point.n}² · {chip.sms ? chip.sms + " SMs · one cell per SM · derived assuming even placement" : "residency unavailable"}
+          </span>
+          {chip.sms && (
+            <span className="ade-key">
+              <span>
+                <i />
+                working
+              </span>
+              <span>
+                <i />
+                resident, idle
+              </span>
+              <span>
+                <i />
+                does extra work
+              </span>
+            </span>
+          )}
+        </>
       }
     >
-      <div className="ade-lanes">
-        <Lane s={s} id={s.base} />
-        <Lane s={s} id={s.cand} />
+      <div className="ade-lanes" ref={lanes}>
         <div className="ade-cache" data-ref={s.ref("chip.l2", chip.source)}>
           L2{chip.l2 && <small>{mb(chip.l2)} rated</small>}
         </div>
-        <div className="ade-link-title">Ideal I/O</div>
         <div className="ade-dram" data-ref={s.ref("chip.dram", chip.source)}>
-          DRAM
+          HBM
           {chip.dram && (
             <small>
               {(chip.dram / 1e12).toFixed(1)} TB/s
@@ -304,6 +412,8 @@ export function Device({ s }: { s: Selection }) {
             </small>
           )}
         </div>
+        <Lane s={s} id={s.base} />
+        <Lane s={s} id={s.cand} />
         <Memory s={s} id={s.base} row={1} />
         <Memory s={s} id={s.cand} row={2} />
       </div>

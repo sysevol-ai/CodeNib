@@ -1,11 +1,22 @@
-/* A shared reading order for experiments of different shapes. */
+/* @fontsource/ibm-plex-sans 6.0.1, SIL OFL 1.1. Bundled for offline use. */
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/fonts/IBMPlexSans-300-normal.woff2") format("woff2");
+  font-weight: 300; /* design: the two measurement readouts use Plex Light */
+  font-style: normal;
+  font-display: block;
+}
 .ade-overview {
   --page-inset: 32px;
+  --answer-size: 38px;
+  --readout-size: 76px;
+  --duration-size: 32px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   font-size: 14px;
   line-height: 20px;
+  font-variant-numeric: tabular-nums;
 }
 .ade-toolbar,
 .ade-page {
@@ -14,97 +25,286 @@
   padding-inline: var(--page-inset);
 }
 .ade-toolbar {
-  min-height: 44px;
-  padding-block: 8px;
+  display: flex;
+  height: 52px;
+  align-items: center;
+  gap: 24px;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line-soft);
+}
+.ade-toolbar strong,
+.ade-toolbar button,
+.ade-chip {
+  flex: none;
+  white-space: nowrap;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.ade-toolbar strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.ade-toolbar strong svg {
+  color: var(--nib);
+}
+.ade-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 24px;
+}
+.ade-tab-name,
+.ade-tab-short {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ade-tab-short {
+  display: none;
+}
+.ade .ade-tabs button {
+  flex-shrink: 1;
+  border-bottom: 1px solid transparent;
+  font-size: 14px;
+  color: var(--muted-ink);
+}
+.ade .ade-tabs button[aria-pressed="true"] {
+  border-color: var(--nib);
+  color: var(--ink);
+}
+.ade .ade-tabs button:hover {
+  color: var(--ink);
+  background: none;
+}
+.ade-chip {
+  color: var(--muted-ink);
   font-size: 13px;
+}
+.ade-chip:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.ade-toolbar .ade-play {
+  background: var(--primary);
+  border: 1px solid var(--primary-line);
+  border-radius: 6px;
+  color: var(--primary-foreground);
+  padding: 4px 12px;
+}
+.ade-toolbar .ade-play:enabled:hover {
+  background: var(--primary-hover);
+}
+.ade-space {
+  flex: 1;
 }
 .ade-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
-  gap: 12px 32px;
-  padding-block: 16px;
-}
-.ade-summary h1 {
-  margin: 4px 0 0;
-  color: var(--ink);
-  font-size: 28px;
-  line-height: 36px;
-  letter-spacing: -0.02em;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.ade-summary p {
-  margin-top: 8px;
-  color: var(--ink-2);
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
+  gap: 12px 48px;
+  padding-block: 32px 24px;
 }
 .ade-question,
-.ade-comparison figcaption span {
+.ade-pick {
+  overflow-wrap: anywhere;
   color: var(--muted-ink);
-  font-size: 13px;
+  font-size: 14px;
+}
+.ade .ade-summary h1 {
+  color: var(--ink);
+  font-size: var(--answer-size);
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+  margin: 4px 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ade-summary p {
+  max-width: 88ch;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink-2);
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .ade-pick {
   text-align: end;
-  color: var(--ink-2);
+}
+.ade .ade-pick strong {
+  display: block;
+  font-size: var(--readout-size);
+  font-weight: 300; /* design: the selected ratio is the one display metric */
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin-bottom: 12px;
+  color: var(--nib);
+}
+.ade-controls,
+.ade-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--muted-ink);
   font-size: 13px;
 }
-.ade-pick strong {
+.ade-controls {
+  gap: 8px 24px;
+}
+.ade-controls:not(:empty) {
+  margin-bottom: 24px;
+}
+.ade-options {
+  gap: 0;
+}
+.ade-options span {
+  padding-right: 12px;
+}
+.ade-options button {
+  padding: 4px 12px;
+  background: var(--well);
+  min-height: 32px;
+}
+.ade-options button:first-of-type {
+  border-radius: 8px 0 0 8px;
+}
+.ade-options button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.ade-options button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--ink);
+  border-radius: 6px;
+}
+.ade-progress {
+  height: 2px;
+  background: var(--line);
+  margin-block: 12px;
+}
+.ade-progress i {
+  background: var(--nib);
   display: block;
-  font: 500 28px/36px var(--font-mono);
-  color: var(--nib);
+  height: 100%;
+}
+.ade-notice {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.ade-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-block: 16px 24px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted-ink);
+  font-size: 13px;
+}
+.ade-footer button,
+.ade-drawer button {
+  padding: 4px 8px;
+  border-radius: var(--radius);
+}
+.ade-footer button {
+  background: var(--well);
+  color: var(--ink-2);
 }
 .ade-comparison {
   margin: 0;
   padding-bottom: 16px;
 }
 .ade-comparison + .ade-comparison {
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
+  border-top: 1px solid var(--line-soft);
+  padding-block: 20px 24px;
 }
 .ade-comparison figcaption {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
   align-items: baseline;
+  gap: 4px 12px;
   margin-bottom: 8px;
+  color: var(--muted-ink);
+  font-size: 13px;
 }
-.ade-comparison figcaption h2 {
-  margin: 0;
+.ade .ade-comparison figcaption h2 {
+  color: var(--ink);
   font-size: 15px;
   font-weight: 600;
   line-height: 20px;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
-@container (max-width: 1200px) {
+@container (max-width:1200px) {
   .ade-overview {
     --page-inset: 24px;
   }
-  .ade-summary {
-    padding-block: 16px;
+  .ade-toolbar,
+  .ade-tabs {
+    gap: 16px;
+  }
+  .ade .ade-tabs button {
+    font-size: 13px;
   }
 }
-@container (max-width: 900px) {
+@container (max-width:1100px) {
+  .ade-tab-name {
+    display: none;
+  }
+  .ade-tab-short {
+    display: block;
+  }
+}
+@container (max-width:1050px) {
+  .ade-chip:before {
+    display: none;
+  }
+  .ade-toolbar {
+    gap: 12px;
+  }
+  .ade-overview {
+    --answer-size: 32px;
+    --readout-size: 64px;
+    --duration-size: 28px;
+  }
+  .ade-summary {
+    gap: 20px;
+  }
+}
+@container (max-width:960px) {
+  .ade-chip {
+    display: none;
+  }
   .ade-overview {
     --page-inset: 16px;
   }
-  .ade-summary h1 {
-    font-size: 22px;
-    line-height: 28px;
+}
+@container (max-width:720px) {
+  .ade-overview {
+    --answer-size: 28px;
+    --readout-size: 48px;
+  }
+  .ade-summary {
+    align-items: start;
+    gap: 12px;
+  }
+  .ade-toolbar strong svg {
+    display: none;
+  }
+  .ade-tabs {
+    gap: 8px;
+  }
+  .ade-pick {
+    max-width: 156px;
   }
 }
-@container (max-width: 640px) {
+@container (max-width:560px) {
   .ade-summary {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 1fr;
   }
   .ade-pick {
     text-align: start;
+    max-width: none;
   }
 }
