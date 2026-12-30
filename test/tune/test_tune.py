@@ -643,3 +643,10 @@ def test_a_file_of_other_numbers_is_converted_or_refused(tmp_path):
     assert worker.one(arg, {}, None, str(tmp_path)).tolist() == [1, 2, 3]
     with pytest.raises(ValueError, match="holds float64, not int32"):
         worker.one({**arg, "dtype": "int32"}, {}, None, str(tmp_path))
+
+
+@needs_compiler
+def test_a_kernel_that_calls_nothing_has_its_lines(project, tune):
+    said = tune.start(project, LAUNCH)
+    (line, *_) = tune.trials["before"]["cpu"]["lines"]
+    assert line["path"] == "src/scale.c" and line["share"] > 0.3, said

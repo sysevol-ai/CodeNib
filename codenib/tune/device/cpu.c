@@ -106,7 +106,7 @@ static void look(int signal, siginfo_t *of, void *was) {
     if (n < DEPTH) n++;
     memmove(at + 3, at + 2, (size_t)(n - 3) * sizeof *at);
 #ifdef __arm64__
-    at[2] = (void *)(uintptr_t)arm_thread_state64_get_pc(((ucontext_t *)was)->uc_mcontext->__ss);
+    at[2] = (void *)(uintptr_t)__darwin_arm_thread_state64_get_pc(((ucontext_t *)was)->uc_mcontext->__ss);
 #else
     at[2] = (void *)((ucontext_t *)was)->uc_mcontext->__ss.__rip;
 #endif
