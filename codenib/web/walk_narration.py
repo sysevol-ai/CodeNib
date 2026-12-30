@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..annotations.agents import READERS, reader_for
 from . import annotations as local
 
 router = APIRouter()
@@ -243,7 +244,8 @@ async def narration(repo_id: str, body: NarrateIn, request: Request) -> dict:
         )
     if not _PAGE.fullmatch(body.page):
         raise HTTPException(status_code=400, detail="Unknown page")
-    if body.agent not in ("claude-code", "codex"):
+    body.agent = reader_for(body.agent)
+    if body.agent not in READERS:
         raise HTTPException(status_code=400, detail=f"No adapter for {body.agent!r}")
     repo = Path(space.repo)
     file = _store(repo, body.page, _key(body.page, body.steps))

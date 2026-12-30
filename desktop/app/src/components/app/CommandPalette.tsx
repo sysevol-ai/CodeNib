@@ -316,7 +316,7 @@ export function CommandPalette() {
     {
       id: "ask-codenib",
       title: "Ask CodeNib…",
-      words: "agent orchestrate threads projects claude codex assistant",
+      words: "agent orchestrate threads projects claude codex antigravity assistant",
       icon: <Waypoints />,
       run: () => void askCodeNib(),
     },
@@ -331,7 +331,7 @@ export function CommandPalette() {
     {
       id: "accounts",
       title: "Accounts…",
-      words: "github claude codex sign in",
+      words: "github claude codex antigravity agy gemini sign in",
       icon: <UserRound />,
       keys: ["⌘", ","],
       run: () => setAccountsOpen(true),

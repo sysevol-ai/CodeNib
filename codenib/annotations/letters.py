@@ -49,7 +49,11 @@ HELD = "waits for you"
 #: Threads named to an agent, its own family first.
 MAX_NAMED = 10
 OPEN = ("queued", "running", "needs_review")
-_AGENTS = {"claude-code": "Claude Code", "codex": "Codex"}
+_AGENTS = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "antigravity": "Antigravity",
+}
 
 #: Carries on a resting thread with what waits for it; set by the service.
 #: Without one, a message waits for the thread's next turn.

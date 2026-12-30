@@ -26,7 +26,12 @@ export function listen<T>(event: string, handler: (payload: T) => void): Promise
 
 export type RepoStatus = "stopped" | "starting" | "ready" | "failed";
 
-export type WriterId = "claude-code" | "codex";
+export type WriterId = "claude-code" | "codex" | "antigravity";
+
+/** The agents a task can run on, in the order the pickers show them. */
+export const AGENT_IDS: WriterId[] = ["claude-code", "codex", "antigravity"];
+
+export const isAgent = (id: unknown): id is WriterId => AGENT_IDS.includes(id as WriterId);
 
 export interface RepoView {
   /** The Wiki source: a folder on this Mac, or `alias:/path` on a host. */

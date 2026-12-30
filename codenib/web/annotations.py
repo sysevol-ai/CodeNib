@@ -57,7 +57,7 @@ from ..annotations import (
     pictures,
     travel,
 )
-from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents
+from ..annotations.agents import AGENTS, EFFORTS, agent_for, detect_agents, modes_of
 from ..annotations.anchoring import context, follow, head_commit, locate
 from ..annotations.crew_plan import graph_uses
 from ..annotations.doing import doing
@@ -970,7 +970,7 @@ def _hosted_agent(request: Request) -> SandboxedClaude:
 
 
 def _check_mode(agent: str, mode: str) -> None:
-    if mode not in ("", "plan") and agent != "claude-code":
+    if agent in AGENTS and mode not in modes_of(agent):
         raise HTTPException(status_code=422, detail=f"{agent} has no mode {mode!r}")
 
 

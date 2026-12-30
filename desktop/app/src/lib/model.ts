@@ -167,7 +167,7 @@ export interface Subagent {
 
 export interface Task {
   id: string;
-  /** The agent that ran it: "claude-code" or "codex". */
+  /** The agent that ran it: "claude-code", "codex" or "antigravity". */
   agent?: string;
   /** The model it ran on ("opus"…); "" or absent for the agent's default. */
   model?: string;
@@ -312,9 +312,9 @@ export interface TaskEvent {
   pages?: { id: string; title: string }[];
 }
 
-const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+const AGENT_NAMES: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
-/** "Claude Code" or "Codex" for an agent id. */
+/** An agent's name, such as "Claude Code", for its id. */
 export function agentName(id: string | undefined | null): string {
   return AGENT_NAMES[id ?? ""] ?? "Claude Code";
 }

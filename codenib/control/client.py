@@ -21,19 +21,25 @@ from .services import HEADER, ControlError, Service, find, open_project, running
 
 #: Longest one call waits, so that a client's own limit does not cut it off.
 MAX_WAIT = 600.0
-_NAMES = {"claude-code": "Claude Code", "codex": "Codex"}
+_NAMES = {
+    "claude-code": "Claude Code",
+    "codex": "Codex",
+    "antigravity": "Antigravity",
+}
 _AGENTS = {
     "claude": "claude-code",
     "claude code": "claude-code",
     "claude-code": "claude-code",
     "codex": "codex",
+    "antigravity": "antigravity",
+    "agy": "antigravity",
 }
 
 
 def agent_id(name: str) -> str:
     found = _AGENTS.get(name.strip().lower())
     if found is None:
-        raise ControlError(f"no agent {name!r}; use claude or codex")
+        raise ControlError(f"no agent {name!r}; use claude, codex or antigravity")
     return found
 
 

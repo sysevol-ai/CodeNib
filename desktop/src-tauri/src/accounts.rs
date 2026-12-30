@@ -1,5 +1,5 @@
-//! The coding agents on this Mac: whether Claude Code and Codex are installed
-//! and signed in, and a way to sign in.
+//! The coding agents on this Mac: whether Claude Code, Codex and Antigravity are
+//! installed and signed in, and a way to sign in.
 //!
 //! CodeNib never holds an agent's credentials. Each agent keeps its own
 //! sign-in; the app only asks the agent's command whether it is signed in and,
@@ -18,21 +18,31 @@ use serde_json::Value;
 pub enum Agent {
     ClaudeCode,
     Codex,
+    Antigravity,
 }
 
 impl Agent {
+    pub const ALL: [Agent; 3] = [Agent::ClaudeCode, Agent::Codex, Agent::Antigravity];
+
     pub fn parse(id: &str) -> Option<Agent> {
         match id {
             "claude-code" => Some(Agent::ClaudeCode),
             "codex" => Some(Agent::Codex),
+            "antigravity" => Some(Agent::Antigravity),
             _ => None,
         }
+    }
+
+    /// Whether it can write a project's Wiki (`codenib wiki --writer`).
+    pub fn writes_wiki(self) -> bool {
+        self != Agent::Antigravity
     }
 
     pub fn id(self) -> &'static str {
         match self {
             Agent::ClaudeCode => "claude-code",
             Agent::Codex => "codex",
+            Agent::Antigravity => "antigravity",
         }
     }
 
@@ -40,6 +50,7 @@ impl Agent {
         match self {
             Agent::ClaudeCode => "Claude Code",
             Agent::Codex => "Codex",
+            Agent::Antigravity => "Antigravity",
         }
     }
 
@@ -47,6 +58,7 @@ impl Agent {
         match self {
             Agent::ClaudeCode => "claude",
             Agent::Codex => "codex",
+            Agent::Antigravity => "agy",
         }
     }
 
@@ -54,6 +66,7 @@ impl Agent {
         match self {
             Agent::ClaudeCode => "curl -fsSL https://claude.ai/install.sh | bash",
             Agent::Codex => "npm install -g @openai/codex",
+            Agent::Antigravity => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
         }
     }
 
@@ -61,13 +74,14 @@ impl Agent {
         match self {
             Agent::ClaudeCode => "https://code.claude.com/docs/en/setup",
             Agent::Codex => "https://developers.openai.com/codex/cli",
+            Agent::Antigravity => "https://antigravity.google/docs/getting-started/",
         }
     }
 
     fn login_args(self) -> &'static [&'static str] {
         match self {
             Agent::ClaudeCode => &["auth", "login"],
-            Agent::Codex => &["login"],
+            Agent::Codex | Agent::Antigravity => &["login"],
         }
     }
 }
@@ -179,6 +193,22 @@ pub fn codex_detail(success: bool, out: &str, err: &str) -> (bool, Option<String
     (true, detail)
 }
 
+/// Read `agy login --status`: "Signed in as me@example.com (Google OAuth).".
+/// Only how is told, not as whom.
+pub fn antigravity_detail(success: bool, out: &str) -> (bool, Option<String>) {
+    if !success {
+        return (false, None);
+    }
+    let detail = out
+        .lines()
+        .find(|line| line.starts_with("Signed in"))
+        .and_then(|line| line.rsplit_once('('))
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(how, _)| how.trim().to_owned())
+        .filter(|how| !how.is_empty());
+    (true, detail)
+}
+
 pub fn status(agent: Agent, search: &str) -> AgentStatus {
     let path = find(search, agent.program());
     let mut result = AgentStatus {
@@ -209,6 +239,12 @@ pub fn status(agent: Agent, search: &str) -> AgentStatus {
             command.args(["login", "status"]);
             quick(command, Duration::from_secs(10))
                 .map(|(ok, out, err)| codex_detail(ok, &out, &err))
+                .unwrap_or((false, None))
+        }
+        Agent::Antigravity => {
+            command.args(["login", "--status"]);
+            quick(command, Duration::from_secs(10))
+                .map(|(ok, out, _)| antigravity_detail(ok, &out))
                 .unwrap_or((false, None))
         }
     };
@@ -298,6 +334,19 @@ mod tests {
         );
         assert_eq!(codex_detail(false, "Not logged in\n", ""), (false, None));
         assert_eq!(codex_detail(true, "Not logged in\n", ""), (false, None));
+    }
+
+    #[test]
+    fn reads_antigravity_sign_in() {
+        assert_eq!(
+            antigravity_detail(true, "Signed in as me@example.com (Google OAuth).\n"),
+            (true, Some("Google OAuth".to_owned()))
+        );
+        assert_eq!(antigravity_detail(true, "Signed in.\n"), (true, None));
+        assert_eq!(antigravity_detail(false, ""), (false, None));
+        assert!(Agent::ALL
+            .iter()
+            .all(|agent| Agent::parse(agent.id()) == Some(*agent)));
     }
 
     #[test]

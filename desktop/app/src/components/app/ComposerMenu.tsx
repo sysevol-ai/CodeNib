@@ -343,7 +343,9 @@ function MenuList({
         ? "Nothing by that name"
         : agent === "codex"
           ? "No Codex skill matches"
-          : "No command or skill matches";
+          : agent === "antigravity"
+            ? "Antigravity's commands are not listed here"
+            : "No command or skill matches";
   const at = items[Math.min(index, items.length - 1)];
   // A row has space for its first words; the one chosen is told in full.
   const about = kind === "/" ? at?.detail : "";

@@ -8,7 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOffers, type AgentModel } from "@/lib/agentOffers";
-import { message, type WriterId } from "@/lib/backend";
+import { AGENT_IDS, message, type WriterId } from "@/lib/backend";
 import { agentName, type Task } from "@/lib/model";
 import { repoPath, useStore } from "@/lib/store";
 import { agentProblem } from "@/lib/agentProblem";
@@ -28,8 +28,6 @@ import {
   useTaskModel,
 } from "@/lib/taskModel";
 
-export const WRITERS: WriterId[] = ["claude-code", "codex"];
-
 /** What an agent runs with, and how to change it. */
 export interface Settings {
   agent: WriterId;
@@ -39,7 +37,7 @@ export interface Settings {
   /** Whether a mode means anything: it does for a change. */
   modes: boolean;
   set: (change: { model?: string; effort?: string; mode?: string }) => void;
-  /** Have the other agent go on with the thread, where it can. */
+  /** Have another agent go on with the thread, where it can. */
   setAgent?: (agent: WriterId) => void;
 }
 
@@ -172,7 +170,7 @@ export function SettingPicks({ repo, settings, plain = false }: { repo: string; 
     <span className="model-picks">
       {setAgent && (
         <Pick name="Agent" title="Who goes on with this thread" icon={icon(<Bot />)} label={agentName(agent)}>
-          {WRITERS.map((id) => (
+          {AGENT_IDS.map((id) => (
             <Choice
               key={id}
               on={id === agent}

@@ -1455,10 +1455,14 @@ def _run_agent(
 def own_system(agent: Agent) -> str:
     """The instructions of a turn that ends in words, not in a result."""
 
+    from .agents import ClaudeCode
+
     if not getattr(agent, "trusted", False):
         return SYSTEM_PROMPT
     if getattr(agent, "runs_app", False):
         return home.SYSTEM_PROMPT
+    if not isinstance(agent, ClaudeCode):
+        return OWN_SYSTEM_PROMPT  # the picture is shown by Claude Code's tool
     return OWN_SYSTEM_PROMPT + page_tool()
 
 

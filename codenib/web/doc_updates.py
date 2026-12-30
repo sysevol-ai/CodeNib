@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..annotations.agents import READERS, reader_for
 from ..wiki import doc_updates as core
 from ..wiki import doc_watch, trajectories
 from . import annotations as local
@@ -51,7 +52,7 @@ IDLE_SECONDS = doc_watch.IDLE_SECONDS
 MORE_REQUESTS = doc_watch.MORE_REQUESTS
 MAX_THREADS_SHOWN = 30
 DOC_CHECK_SECONDS = doc_watch.DOC_CHECK_SECONDS
-AGENTS = ("claude-code", "codex")
+AGENTS = READERS
 
 #: repository folder -> the thread key being read now.
 _reading: Dict[str, str] = {}
@@ -288,7 +289,7 @@ async def read_thread(repo_id: str, body: ReadIn, request: Request) -> dict:
 
     space = await local._space(request, repo_id)
     local._local_only(space)
-    agent = body.agent or core.default_agent()
+    agent = reader_for(body.agent) if body.agent else core.default_agent()
     if agent not in AGENTS:
         raise HTTPException(
             status_code=400, detail="Sign in to Claude Code or Codex to read threads"

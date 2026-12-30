@@ -22,7 +22,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Dict, List, Optional, Set
+from typing import IO, Any, Callable, Dict, List, Optional, Set
 
 from .pictures import user_line
 
@@ -102,6 +102,8 @@ class Talk:
         self._asks: Dict[str, Dict[str, Any]] = {}
         #: It answered, and goes on only for what is still unheard.
         self._idle = False
+        #: Called by a talk that ends its run itself.
+        self.over: Callable[[], None] = lambda: None
 
     def open(self, stdin: IO[str], prompt: str) -> None:
         """Start a run with ``prompt``, and what an earlier one left unheard."""
@@ -218,6 +220,12 @@ class Talk:
         return self._write(
             stdin, _line({"type": "control_response", "response": response})
         )
+
+    def cancel(self) -> bool:
+        """Have the agent give up its turn itself; False when it has no way to,
+        and is simply told to end."""
+
+        return False
 
     def take_back(self, ident: str) -> bool:
         """Whether the agent will not hear this message after all."""

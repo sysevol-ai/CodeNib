@@ -20,7 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sidebar";
 import { backend, message, type CheckoutView, type HostView, type RepoView } from "@/lib/backend";
 import { branchKey, branchOf, placeOf, useShown } from "@/lib/places";
-import { ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
+import { agentName, ago, isDocPage, taskNeed, taskTitle, type Annotation, type Task } from "@/lib/model";
 import { repoPath, useStore, viewCheckout } from "@/lib/store";
 import { Row } from "./AccountRow";
 import { CheckoutSessions } from "./History";
@@ -687,9 +687,8 @@ function hostState(h: HostView): { text: string; ok: boolean | null } {
   if (!h.reachable) return { text: h.error ?? "Did not answer", ok: false };
   if (!h.version) return { text: `Reachable · CodeNib not installed${h.herdr ? " · herdr" : ""}`, ok: false };
   if (h.outdated) return { text: `${h.version} · needs an update`, ok: false };
-  const name = (id: string) => (id === "codex" ? "Codex" : "Claude Code");
-  const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => name(a.id));
-  const stale = h.agents.filter((a) => a.problem).map((a) => `${name(a.id)} needs an update`);
+  const agents = h.agents.filter((a) => a.installed && a.signed_in).map((a) => agentName(a.id));
+  const stale = h.agents.filter((a) => a.problem).map((a) => `${agentName(a.id)} needs an update`);
   return {
     text: `${h.version}${agents.length ? ` · ${agents.join(", ")} signed in` : " · no agent signed in"}${stale.map((t) => ` · ${t}`).join("")}${h.herdr ? " · herdr" : ""}`,
     ok: true,

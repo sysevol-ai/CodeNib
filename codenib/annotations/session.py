@@ -27,6 +27,7 @@ _OUTPUT = re.compile(r"\A(?:output|codex-events)-(\d+)\.jsonl\Z")
 _INSTRUCTIONS = {
     "claude-code": ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"),
     "codex": ("AGENTS.md",),
+    "antigravity": ("AGENTS.md", "GEMINI.md"),
 }
 
 
@@ -243,6 +244,7 @@ def _instructions(agent: str, folder: Optional[Path]) -> List[Dict[str, str]]:
     own = {
         "claude-code": Path.home() / ".claude" / "CLAUDE.md",
         "codex": Path.home() / ".codex" / "AGENTS.md",
+        "antigravity": Path.home() / ".gemini" / "GEMINI.md",
     }.get(agent)
     if own is not None and own.is_file():
         found.append(

@@ -13,6 +13,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Added
 
+- Threads in the Mac app can run on Google's Antigravity (`agy`), beside Claude
+  Code and Codex: pick it under a new thread, or hand a thread over to it. It
+  uses your own sign-in, takes messages while it works, and can plan first or
+  ask before it acts. On a Mac it runs inside a sandbox that keeps what it
+  writes in the thread's worktree.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,

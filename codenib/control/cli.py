@@ -79,7 +79,9 @@ def add_app_parser(subparsers, formatter_class) -> None:
         "start a thread",
     )
     one.add_argument("-p", "--project", default="", help="name or folder")
-    one.add_argument("-a", "--agent", default="claude", help="claude or codex")
+    one.add_argument(
+        "-a", "--agent", default="claude", help="claude, codex or antigravity"
+    )
     one.add_argument("-m", "--model", default="")
     one.add_argument("--effort", default="")
     one.add_argument("--plan", action="store_true", help="plan first, then ask me")
@@ -115,7 +117,7 @@ def add_app_parser(subparsers, formatter_class) -> None:
         "let the other agent go on with a thread",
     )
     one.add_argument("thread")
-    one.add_argument("agent", help="claude or codex")
+    one.add_argument("agent", help="claude, codex or antigravity")
     words(one)
 
     one = add("stop", lambda a: client.stop(a.thread), "stop a thread's agent")

@@ -18,7 +18,7 @@ from . import client
 
 INSTRUCTIONS = (
     "Drives the CodeNib app on this machine: projects, and in each project "
-    "threads, where Claude Code or Codex works on a branch of its own. Use it "
+    "threads, where Claude Code, Codex or Antigravity works on a branch of its own. Use it "
     "when the person asks for work in their projects, for several agents, or "
     "for one agent to go on from another. A thread is named <project>#<id>. "
     "start_thread returns at once; wait_for_threads tells how they ended. An "
@@ -36,7 +36,7 @@ _Project = Annotated[
     Field(description="Name or folder of an open project; empty when only one is open"),
 ]
 _Thread = Annotated[str, Field(description="A thread, as <project>#<id>")]
-_Agent = Annotated[str, Field(description="claude or codex")]
+_Agent = Annotated[str, Field(description="claude, codex or antigravity")]
 
 
 def _told(tool: Callable[..., str]) -> Callable[..., str]:
@@ -83,7 +83,7 @@ def build_server():
     @server.tool(
         name="start_thread",
         description=(
-            "Have Claude Code or Codex work on a request in a thread of its own. "
+            "Have Claude Code, Codex or Antigravity work on a request in a thread of its own. "
             "plan_first: it writes a plan, and the person agrees to it in the app. "
             "continue_from: a thread whose work and conversation it goes on from."
         ),

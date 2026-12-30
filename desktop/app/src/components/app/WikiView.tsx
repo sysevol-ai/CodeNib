@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { hostOf, message, type WriterId } from "@/lib/backend";
+import { AGENT_IDS, hostOf, isAgent, message, type WriterId } from "@/lib/backend";
 import { askAgent, showOnScreen } from "@/lib/agent";
 import { agentProblem } from "@/lib/agentProblem";
 import { useAgentsAt } from "@/lib/machines";
@@ -162,7 +162,7 @@ export function Composer({
           {kind === "note" ? "Saved in the project's .codenib/notes/." : `Runs on ${hostOf(repo) ?? "this Mac"} with`}{" "}
           {kind !== "note" && (
             <span className="agent-pick" role="radiogroup" aria-label="Send to">
-              {(["claude-code", "codex"] as WriterId[]).map((id) => {
+              {AGENT_IDS.map((id) => {
                 const problem = agentProblem(agents, id);
                 return (
                   <button
@@ -434,6 +434,8 @@ export function NoteThread({
   // thread), a generated page takes the answer under its section.
   const last = all[all.length - 1];
   const page = root.on.page ?? "";
+  // The thread's own agent goes on with it.
+  const own = isAgent(thread.task?.agent) ? thread.task.agent : taskAgent;
   const settled =
     last.author === "agent" && last.kind === "answer" && (root.kind === "question" || root.kind === "request") && !(task && ["queued", "running"].includes(task.status));
   const onDoc = page.startsWith("doc--");
@@ -443,7 +445,7 @@ export function NoteThread({
     setRecording(true);
     try {
       if (onDoc) {
-        await annotate("change", RECORD_IN_DOC, root.on, last.id, thread.task?.agent === "codex" ? "codex" : taskAgent);
+        await annotate("change", RECORD_IN_DOC, root.on, last.id, own);
       } else {
         await call(repo, "POST", `${base}/pages/${encodeURIComponent(page)}/fold`, { annotation: last.id });
         await refreshNotes(repo);
@@ -461,9 +463,9 @@ export function NoteThread({
     try {
       await call(repo, "POST", `${base}/tasks`, {
         annotations: (pending.length ? pending : [root]).map((a) => a.id),
-        agent: thread.task?.agent === "codex" ? "codex" : taskAgent,
-        model: thread.task?.model ?? taskModel(thread.task?.agent === "codex" ? "codex" : taskAgent),
-        effort: thread.task?.effort ?? taskEffort(thread.task?.agent === "codex" ? "codex" : taskAgent),
+        agent: own,
+        model: thread.task?.model ?? taskModel(own),
+        effort: thread.task?.effort ?? taskEffort(own),
       });
       await refreshNotes(repo);
     } catch (error) {
