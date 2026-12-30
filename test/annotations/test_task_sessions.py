@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -528,6 +529,86 @@ def test_a_request_that_asks_is_answered_and_leaves_no_worktree(
     assert task.status == "needs_review"
     assert store.get(asked.id).status == "needs_review"
     assert Path(task.worktree).is_dir()
+
+
+def _half_gone(monkeypatch: pytest.MonkeyPatch, then) -> None:
+    """Call ``then`` while a task's worktree is being removed: its first file
+    is gone and the rest is still there, as for a while in a large project."""
+
+    remove = runner._remove_worktree
+
+    def slowly(repo: Path, worktree: Path, shared: bool = False) -> None:
+        if (worktree / "calc.py").exists():
+            (worktree / "calc.py").unlink()
+            then()
+        remove(repo, worktree, shared)
+
+    monkeypatch.setattr(runner, "_remove_worktree", slowly)
+
+
+@pytest.mark.parametrize("turn", ["first", "follow-up"])
+def test_a_worktree_on_its_way_out_is_no_change(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch, turn: str
+) -> None:
+    """A diff asked for while the worktree of an answered request is removed
+    does not show the files that are gone as deleted by the agent."""
+
+    tasks, read = TaskStore(git_repo), []
+
+    def look() -> None:
+        (task,) = tasks.list()
+        read.append((task.status, review(git_repo, task.id)["hunks"]))
+
+    if turn == "first":
+        _half_gone(monkeypatch, look)
+    _, task = _request(git_repo, claude, "How does add work?")
+    if turn == "follow-up":
+        start_follow_up(git_repo, task.id, "How does add work with strings?")
+        _half_gone(monkeypatch, look)
+        task = follow_up(git_repo, task.id, "How does add work?", agent=claude)
+
+    assert (task.status, task.worktree) == ("done", "")
+    assert read == [("running", [])]
+
+
+def test_a_diff_that_outlasts_its_worktree_is_no_change(
+    git_repo: Path, claude, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same for a diff that began before the removal did."""
+
+    asked, going, read = threading.Event(), threading.Event(), threading.Event()
+    found, live, only_asked = [], runner._live_patch, runner._only_asked
+
+    def slow_live(repo: Path, task):
+        asked.set()
+        assert going.wait(20)
+        patch = live(repo, task)
+        read.set()
+        return patch
+
+    def look() -> None:
+        (task,) = TaskStore(git_repo).list()
+        found.append(review(git_repo, task.id)["hunks"])
+
+    reader = threading.Thread(target=look, daemon=True)
+
+    def ending(store, task) -> bool:  # the last thing before the removal
+        reader.start()
+        assert asked.wait(20)
+        return only_asked(store, task)
+
+    def gone() -> None:
+        going.set()
+        assert read.wait(20)
+
+    monkeypatch.setattr(runner, "_live_patch", slow_live)
+    monkeypatch.setattr(runner, "_only_asked", ending)
+    _half_gone(monkeypatch, gone)
+    _, task = _request(git_repo, claude, "How does add work?")
+    reader.join(20)
+
+    assert (task.status, task.worktree) == ("done", "")
+    assert found == [[]]
 
 
 def test_a_request_stopped_before_any_change_goes_on_in_its_session(

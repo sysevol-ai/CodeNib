@@ -1724,14 +1724,21 @@ export function Checks({ checks, onAgain, repo }: { checks: NonNullable<Task["ch
 type DiffHunk = Hunk;
 
 /** The files a task changed so far, from its worktree's diff: asked again
- *  after each edit, and now and then for what its commands changed. */
-function useChangedFiles(repo: string, base: string | null, running: boolean, turn = false, edits = 0) {
+ *  after each edit, and now and then for what its commands changed. One that
+ *  ended with `nothing` changed says so itself, whatever was read before. */
+function useChangedFiles(repo: string, base: string | null, running: boolean, nothing: boolean, turn = false, edits = 0) {
   const { call } = useStore();
   const [files, setFiles] = useState<Changed[] | null>(null);
   const [pulled, setPulled] = useState<Pulled | null>(null);
   const [hunks, setHunks] = useState<DiffHunk[]>([]);
   useEffect(() => {
     if (!base) return;
+    if (nothing) {
+      setFiles([]);
+      setHunks([]);
+      setPulled(null);
+      return;
+    }
     let alive = true;
     // An empty list from before is asked for again, not shown as the answer.
     setFiles((was) => (was?.length ? was : null));
@@ -1759,7 +1766,7 @@ function useChangedFiles(repo: string, base: string | null, running: boolean, tu
       window.clearInterval(timer);
     };
     // An edit just made shows at once, not at the next look.
-  }, [repo, base, running, turn, edits, call]);
+  }, [repo, base, running, nothing, turn, edits, call]);
   return { files, hunks, pulled };
 }
 
@@ -1936,6 +1943,7 @@ export function TaskView({
     repo,
     task?.kind === "change" ? base : null,
     running,
+    !running && !task?.worktree && !Object.keys(task?.diff ?? {}).length,
     hasTurn && lastTurn,
     // An edit is told when it starts and, by its result, when it is made.
     events.filter((e) => e.kind === "edit" || e.kind === "out").length,

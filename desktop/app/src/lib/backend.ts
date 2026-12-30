@@ -278,15 +278,16 @@ async function askApi<T>(repo: string, method: string, path: string, body?: unkn
 // to any other would wait behind them.
 const reading = new Map<string, { after: number; answer: Promise<unknown> }>();
 const changes = new Map<string, number>();
+const changed = (repo: string) => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
 
 /** One forwarded request; the same read asked twice at once goes out once. A
  *  read never joins one from before a change, which may not know of it. */
 function callApi<T>(repo: string, method: string, path: string, body?: unknown): Promise<T> {
   const after = changes.get(repo) ?? 0;
   if (method !== "GET") {
-    const changed = () => void changes.set(repo, (changes.get(repo) ?? 0) + 1);
     const answer = askApi<T>(repo, method, path, body);
-    void answer.then(changed, changed);
+    const over = () => changed(repo);
+    void answer.then(over, over);
     return answer;
   }
   const key = `${repo}\0${path}`;
@@ -329,6 +330,9 @@ export const backend = {
   start: (path: string) => invoke<RepoView>("start_repository", { path }),
   restart: (path: string) => invoke<RepoView>("restart_repository", { path }),
   api: <T>(repo: string, method: string, path: string, body?: unknown) => callApi<T>(repo, method, path, body),
+  /** A thread of the project began or ended. That is a change too: what is
+   *  read because of it must not be the answer to a question from before. */
+  threadsMoved: (repo: string) => changed(repo),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   showInFinder: (path: string) => invoke<void>("show_in_finder", { path }),
   agents: () => invoke<AgentStatus[]>("agents_status"),

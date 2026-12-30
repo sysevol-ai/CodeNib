@@ -1,6 +1,6 @@
 import { isSeen, markReviewed, markSeen, seenFiles } from "@/lib/reviewed";
 import { Check, ChevronRight, Copy, MessageCircleQuestion, MessageSquareText, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -151,10 +151,17 @@ export function ReviewView({
   const summary = annotations.find((a) => a.kind === "summary" && a.task === taskId);
   const base = repoPath(d, `/tasks/${taskId}`);
 
+  // Answers can overtake each other: one read while the agent worked must not
+  // take the place of the finished change.
+  const reads = useRef(0);
+  const shownRead = useRef(0);
   const load = useCallback(async () => {
     if (!base) return;
+    const read = ++reads.current;
     try {
       const review = await call<{ hunks: Hunk[]; pulled?: Pulled }>(repo, "GET", `${base}/diff`);
+      if (read < shownRead.current) return;
+      shownRead.current = read;
       setHunks(review.hunks);
       setPulled(review.pulled ?? null);
     } catch (e) {
