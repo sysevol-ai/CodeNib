@@ -38,6 +38,28 @@ function places(text: string) {
   };
 }
 
+/** The level of the path each tag belongs to. */
+const LEVEL: Record<string, string> = { shared: "conflicts", global: "dram" };
+
+function texts(s: Selection) {
+  const { e, base, cand } = s;
+  const code = (e as { code?: Record<string, string> }).code;
+  const from = e.files?.[base],
+    to = e.files?.[cand];
+  if (!code || !from || !to || code[from] == null || code[to] == null) return;
+  return { from, to, rows: lines(code[from].split("\n"), code[to].split("\n")), tag: places(code[to] + "\n" + code[from]) };
+}
+
+/** Changed lines of the new version, by the level of the path they touch. */
+export function touched(s: Selection) {
+  const t = texts(s);
+  const out: Record<string, number[]> = {};
+  if (!t) return out;
+  for (const r of t.rows)
+    if (r.kind === "add") for (const name of t.tag(r.text)) (out[LEVEL[name]] ??= []).push(r.b!);
+  return out;
+}
+
 const reading = (k: string, r: Reading) => {
   const [a, z] = typeof r === "number" ? [r, r] : r;
   const v = (x: number) => (k === "conflicts" ? (x >= 1e6 ? fmt(x / 1e6) + "M" : x >= 1e3 ? fmt(x / 1e3) + "k" : fmt(x)) : fmt(x));
@@ -78,7 +100,17 @@ export function brief(s: Selection, file: string, line: number, text: string, no
   ].join("\n");
 }
 
-export function Code({ s, onDraft }: { s: Selection; onDraft?: (text: string) => void }) {
+export function Code({
+  s,
+  onDraft,
+  lit,
+  light,
+}: {
+  s: Selection;
+  onDraft?: (text: string) => void;
+  lit?: string;
+  light?: (level: string) => void;
+}) {
   const { e, b, c, base, cand, field } = s;
   const [asking, ask] = useState(-1),
     [note, write] = useState("");
@@ -147,7 +179,14 @@ export function Code({ s, onDraft }: { s: Selection; onDraft?: (text: string) =>
             }
           };
           return [
-            <div key={k} className="ade-code-row" data-kind={r.kind} data-asking={asking === k} role="row">
+            <div
+              key={k}
+              className="ade-code-row"
+              data-kind={r.kind}
+              data-asking={asking === k}
+              data-lit={r.kind === "add" && !!lit && tag(r.text).some((name) => LEVEL[name] === lit)}
+              role="row"
+            >
               {onDraft ? (
                 <button role="cell" className="ade-code-no" title={"Ask the agent about line " + line} onClick={() => ask(asking === k ? -1 : k)}>
                   {r.a ?? ""}
@@ -165,7 +204,13 @@ export function Code({ s, onDraft }: { s: Selection; onDraft?: (text: string) =>
               <span role="cell">{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
               <code role="cell">{r.text || " "}</code>
               <span role="cell" className="ade-code-tags" data-ref={e.source + " · matched by name: __shared__ arrays and pointer parameters"}>
-                {r.kind !== "same" && tag(r.text).join(" · ")}
+                {r.kind !== "same" &&
+                  tag(r.text).map((name, j) => (
+                    <span key={name} onPointerEnter={() => light?.(LEVEL[name])} onPointerLeave={() => light?.("")}>
+                      {j ? " · " : ""}
+                      {name}
+                    </span>
+                  ))}
               </span>
             </div>,
             asking === k && (

@@ -597,3 +597,22 @@
 .ade .ade-code-ask button:disabled {
   opacity: 0.5;
 }
+.ade-path-line {
+  color: var(--nib) !important;
+}
+.ade-path > header[data-lit="true"] {
+  border-bottom-color: var(--nib);
+}
+.ade-path > header[data-lit="true"] strong {
+  color: var(--nib);
+}
+.ade-code-row[data-lit="true"] {
+  outline: 1px solid var(--nib);
+  outline-offset: -1px;
+}
+.ade-code-tags > span {
+  cursor: default;
+}
+.ade-code-tags > span:hover {
+  color: var(--nib);
+}

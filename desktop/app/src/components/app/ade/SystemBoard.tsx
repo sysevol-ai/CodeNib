@@ -6,7 +6,7 @@ import { Sweep, Device } from "./Overview";
 import { Bandwidth, Gap } from "./Evidence";
 import { Details } from "./Details";
 import { Path } from "./Path";
-import { Code } from "./Code";
+import { Code, touched } from "./Code";
 import { Versions, type Choice } from "./Versions";
 
 interface Props {
@@ -61,6 +61,7 @@ function Board({
     [against, setBase] = useState(version.base),
     [timing, setTiming] = useState(""),
     [idx, pick] = useState<number>();
+  const [lit, light] = useState("");
   const [drawer, open] = useState(""),
     [playing, play] = useState(false);
   const targets = targetsOf(e),
@@ -206,8 +207,8 @@ function Board({
         {sel && (
           <>
             <Sweep s={sel} pick={select} />
-            <Path s={sel} />
-            <Code s={sel} onDraft={props.onDraft} />
+            <Path s={sel} lines={touched(sel)} lit={lit} light={light} />
+            <Code s={sel} onDraft={props.onDraft} lit={lit} light={light} />
             <Device s={sel} />
             <section className="ade-evidence" aria-label="Evidence">
               <Gap s={sel} />

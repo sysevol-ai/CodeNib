@@ -11,7 +11,17 @@ const count = (v: number) => (v >= 1e6 ? fmt(v / 1e6) + "M" : v >= 1e3 ? fmt(v /
 
 /** Data comes from HBM through L2 and shared memory to the SMs. Each level
  * shows what ncu read of it, as a share of its peak, for both versions. */
-export function Path({ s }: { s: Selection }) {
+export function Path({
+  s,
+  lines = {},
+  lit,
+  light,
+}: {
+  s: Selection;
+  lines?: Record<string, number[]>;
+  lit?: string;
+  light?: (level: string) => void;
+}) {
   const data = s.target.counters;
   const { e, b, c, base, cand, field } = s;
   const a = data?.values[base],
@@ -40,7 +50,13 @@ export function Path({ s }: { s: Selection }) {
     : top.v >= 60
       ? "Held up by " + top.name + " at " + Math.round(top.v) + "% of peak"
       : "Nothing near its peak · " + top.name + " busiest at " + Math.round(top.v) + "%";
-  const moved = top && was && was.k !== top.k ? "was " + was.name + " at " + Math.round(was.v) + "% in " + short(b.label, 16) : "";
+  const moved = !top || !was
+    ? ""
+    : was.k !== top.k
+      ? "was " + was.name + " at " + Math.round(was.v) + "% in " + short(b.label, 16)
+      : was.v >= 60
+        ? short(b.label, 16) + " was already held up there, at " + Math.round(was.v) + "%"
+        : "";
   const left = top && top.v >= 60 ? Math.round(100 - top.v) + "% left before " + top.name + " is full" : "";
   const rows = [
     { key: base, label: b.label, values: a, top: was },
@@ -58,9 +74,20 @@ export function Path({ s }: { s: Selection }) {
       <div className="ade-path" style={{ gridTemplateColumns: "minmax(88px, 0.6fr) repeat(" + levels.length + ", minmax(0, 1fr))" }}>
         <span />
         {levels.map((l) => (
-          <header key={l.k} data-ref={field("counters.values.*." + l.k)}>
+          <header
+            key={l.k}
+            data-ref={field("counters.values.*." + l.k)}
+            data-lit={lit === l.k}
+            onPointerEnter={() => lines[l.k] && light?.(l.k)}
+            onPointerLeave={() => light?.("")}
+          >
             <strong>{l.name}</strong>
             <small>{l.rated}</small>
+            {lines[l.k] && (
+              <small className="ade-path-line" data-ref={s.e.files?.[cand] + " · changed lines that name this memory, matched by name"}>
+                {(lines[l.k].length > 1 ? "lines " : "line ") + lines[l.k].join(", ") + " changed"}
+              </small>
+            )}
           </header>
         ))}
         {rows.map((r, j) => (

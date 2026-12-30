@@ -339,6 +339,11 @@ try {
             await expect(".ade-offscale", "5.04 µs");
             if ((await page.locator(".ade-device").allTextContents()).some((v) => v.includes("grid "))) errors.push("Repeated grid");
             if ((await page.locator(".ade-band polyline").count()) !== 3) errors.push("Copy profile missing");
+            await expect(".ade-path-line", "line 8 changed");
+            await page.locator(".ade-path > header:has(.ade-path-line)").hover();
+            if ((await page.locator('.ade-code-row[data-lit="true"]').count()) !== 1) errors.push("Path does not point at the changed line");
+            await page.locator(".ade-path").scrollIntoViewIfNeeded();
+            await page.screenshot({ path: out + "/" + details + "link.png" });
             const no = page.locator('.ade-code-row[data-kind="add"] .ade-code-no').nth(1);
             await no.click();
             await page.locator(".ade-code-ask textarea").fill("Why does one column of padding remove the conflicts?");
