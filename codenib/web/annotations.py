@@ -70,6 +70,7 @@ from ..annotations.edits import (
     save_page,
 )
 from ..annotations.events import EVENTS_FILE, EventLog, saying, search_logs
+from ..annotations.kernels import kernels
 from ..annotations.model import COMMENT_KIND, HUMAN_KINDS
 from ..annotations.parking import look, park_idle, wake
 from ..annotations.places import Place, PlaceError, resolve
@@ -1145,21 +1146,36 @@ async def get_task_diff(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+def _own_hunks(space: Space, task_id: str) -> tuple[Path, List[Dict[str, Any]]]:
+    """A change's worktree and what it edited there itself; no hunks when it
+    has no worktree any more."""
+
     task = look(space.repo, task_id, space.state)
     if task.kind != "change" or not task.worktree or not Path(task.worktree).is_dir():
-        return []
+        return Path(space.repo), []
     found = review(space.repo, task_id, space.state)["hunks"]
-    hunks = [hunk for hunk in found if not hunk.get("pulled")]
-    if not hunks:
-        return []
-    uses = None
+    return Path(task.worktree), [hunk for hunk in found if not hunk.get("pulled")]
+
+
+def _uses(space: Space) -> Any:
+    """Who uses a symbol, from the project's graph where there is one."""
+
     try:
         graph = _access.graph(space.repo_id) if _access and _access.graph else None
-        uses = graph_uses(graph) if graph is not None else None
+        return graph_uses(graph) if graph is not None else None
     except Exception:  # noqa: BLE001 - the files say it too, less exactly
         log.exception("could not read the symbol graph of %s", space.repo_id)
-    return reach(Path(task.worktree), hunks, uses)
+        return None
+
+
+def _reach(space: Space, task_id: str) -> List[Dict[str, Any]]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return reach(worktree, hunks, _uses(space)) if hunks else []
+
+
+def _kernels(space: Space, task_id: str) -> Dict[str, Any]:
+    worktree, hunks = _own_hunks(space, task_id)
+    return kernels(worktree, hunks, lambda: _uses(space))
 
 
 @router.get("/api/repos/{repo_id}/tasks/{task_id}/reach")
@@ -1169,6 +1185,17 @@ async def get_task_reach(repo_id: str, task_id: str, request: Request) -> dict:
     space = await _space(request, repo_id)
     try:
         return {"places": await asyncio.to_thread(_reach, space, task_id)}
+    except AnnotationError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/api/repos/{repo_id}/tasks/{task_id}/kernels")
+async def get_task_kernels(repo_id: str, task_id: str, request: Request) -> dict:
+    """The GPU kernels the functions this change edited are compiled into."""
+
+    space = await _space(request, repo_id)
+    try:
+        return await asyncio.to_thread(_kernels, space, task_id)
     except AnnotationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

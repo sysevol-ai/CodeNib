@@ -21,7 +21,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from codenib.annotations import TaskStore, letters, parking, runner, sharing
+from codenib.annotations import (
+    TaskStore,
+    letters,
+    parking,
+    runner,
+    sharing,
+    workspace,
+)
 from codenib.annotations.agents import STOPPED
 from codenib.annotations.events import EVENTS_FILE, EventLog
 from codenib.web import annotations as routes
@@ -700,6 +707,28 @@ def test_a_conflict_is_settled_where_the_thread_comes_home(
     assert shop.task(home).status == "done", shop.events(home, "error")
     into = Path(shop.task(first).worktree)
     assert (into / "list.txt").read_text() == "one\nboth\nthree\nfour\n"
+
+
+def test_a_look_at_the_list_does_not_start_a_thread_that_is_arriving(
+    shop: Shop, box: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = shop.start("Start. RUN: echo four >> list.txt")
+    shop.rest(first)
+    carry, seen = workspace.carry, []
+
+    def looked_at(*args):
+        # The window asks for the list every few seconds, also just now.
+        seen.append(box.http.get("/api/repos/box/annotations").json()["tasks"])
+        time.sleep(0.5)  # an agent that this starts would remake the worktree
+        return carry(*args)
+
+    monkeypatch.setattr(workspace, "carry", looked_at)
+    there = _carry(shop, box, first)
+    box.rest(there["id"])
+
+    assert seen == [[]] and there["status"] == "needs_review"
+    assert box.turns(there["id"]) == []  # nobody asked an agent for anything
+    assert box.task(there["id"]).diff["files"]
 
 
 def test_much_work_goes_along_too(shop: Shop, box: Shop) -> None:

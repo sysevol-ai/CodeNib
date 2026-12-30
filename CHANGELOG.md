@@ -20,6 +20,20 @@ All notable user-facing changes are recorded here. CodeNib follows
 - `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
   any agent as MCP tools: open a project, start, read, message, hand over and
   stop threads.
+- A new thread in the Mac app can run on another machine: the bar under it has
+  a machine to choose beside the project. If the project is not on that SSH host
+  yet, sending puts it there first and the thread starts by itself. The host
+  clones with its own access, or gets this Mac's copy over SSH when it has none;
+  your GitHub sign-in stays on the Mac. *Open a project* can clone a GitHub
+  project to a host too.
+- The project of a new thread in the Mac app is chosen in the bar under it, from
+  wherever it is: the ones in CodeNib, your GitHub repositories, a pasted
+  address, a folder here or on a host. *Start from scratch* makes a new, empty
+  one. A GitHub project, or a new one, is put on the chosen machine when you
+  send, and what you wrote goes along.
+- A project that is on several machines stands in the Mac app's sidebar once,
+  with its threads from all of them in one list. A thread that is not on this
+  Mac says which machine it is on.
 - A resting thread can go on with the other agent, chosen in the bar below it.
   It works in the same files and is told what it has not heard; each agent
   keeps its own session for when it comes back.
@@ -131,6 +145,12 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
   command.
+- A change to GPU code in the Mac app says which kernels it is built into, how
+  many builds each has, and which CUDA kernel nothing starts. It reads CUDA and
+  Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
+- `codenib kernels` prints the same list in a terminal, for the edits not yet
+  committed, a branch, a function or a line.
+- CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed
 
@@ -207,11 +227,18 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- A long line of code at the end of a conversation in the Mac app no longer
+  pushes the conversation wider than its pane.
 - In the desktop app, the answer to a comment on a line a change removed no
   longer lands under the added line next to it. Each answer goes back to the
   comment it is for, instead of being matched by file and line number. Comments
   and answers are now saved in `.codenib/notes/`, where they were kept in one
   window before, and a comment the agent did not get to can be sent again.
+- What an agent changes in a git submodule no longer goes missing from its
+  change. CodeNib looks at the parts of a crew while they work, and could lock
+  git just as a part ended; the edits in the submodule were then left out and
+  nothing said so. Where git cannot read a submodule at all, the thread now says
+  so and its folder stays, with the edits in it.
 - The Mac app no longer reports a lost connection for a drop that the agent's
   first new try mends, and takes the line back as soon as the agent goes on
   instead of at its next step. It says when the computer was asleep rather than

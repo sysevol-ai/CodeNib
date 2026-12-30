@@ -11,6 +11,7 @@ to the repository.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,11 +22,16 @@ _TRUNK_NAMES = ("main", "master", "trunk", "develop")
 
 
 def git(cwd: Path | str, *args: str, timeout: float = 30.0) -> Optional[str]:
-    """Run git in ``cwd``; stdout on success, ``None`` on any failure."""
+    """Run git in ``cwd``; stdout on success, ``None`` on any failure.
+
+    An agent may be at work there. A look must not lock the index, a
+    submodule's neither, or the agent's own git fails in that moment.
+    """
 
     try:
         proc = subprocess.run(
             ["git", "-C", str(cwd), *args],
+            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
             capture_output=True,
             text=True,
             errors="surrogateescape",
@@ -213,7 +219,10 @@ def content_merged(cwd: Path | str, head: str, trunk: str) -> bool:
 def working_diff(path: Path | str, base: str) -> Optional[str]:
     """``git diff -U0`` from ``base`` to the working tree of one checkout."""
 
-    return git(path, "diff", "-U0", "--no-color", "--no-ext-diff", "-M", base, "--")
+    # Else it writes the index where a file is newer but the same, and takes
+    # the lock for that whatever GIT_OPTIONAL_LOCKS says.
+    look = ("-c", "diff.autoRefreshIndex=false", "diff")
+    return git(path, *look, "-U0", "--no-color", "--no-ext-diff", "-M", base, "--")
 
 
 def merge_heads(path: Path | str) -> list[str]:

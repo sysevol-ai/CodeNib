@@ -1041,6 +1041,51 @@
   max-width: 68ch;
 }
 
+/* What putting the project on another machine takes: its folder there, and
+   what can be done now. */
+.nt-machine {
+  width: 100%;
+}
+
+.nt-machine p {
+  overflow-wrap: anywhere;
+}
+
+.nt-where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 520px);
+}
+
+.nt-where label {
+  flex: none;
+}
+
+.nt-where input {
+  height: 28px;
+  font-size: 13px;
+}
+
+.nt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nt-going {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nt-going .status-spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+}
+
 .nt-state {
   font-size: 13px;
   color: var(--muted-ink);

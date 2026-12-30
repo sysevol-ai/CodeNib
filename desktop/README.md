@@ -70,6 +70,32 @@ macOS stops the app the first time. Close the warning, then open System
 Settings, then Privacy & Security, and choose **Open Anyway** for CodeNib. The
 button shows for a while after the blocked attempt.
 
+## Choose a project
+
+Every new thread is about one project, named in the bar under it. Click the
+name to choose another; what you have written goes along. The list finds a
+project from wherever it is:
+
+- **Recent**: the projects in CodeNib, the ones you worked on last first. Each
+  is listed once and says which machines have it.
+- **On GitHub**: your own repositories, once you are signed in. For any other,
+  paste its address or type `owner/name`.
+- **Choose a folder…**, or type its path. **A folder on another machine…** is
+  the same over SSH.
+- **Start from scratch…**: a new, empty project. Give it a name, or just type
+  one that nothing has yet.
+
+A folder opens at once. A GitHub project, or a new one, waits until you send:
+it is then cloned or created in `~/CodeNib` on the machine chosen beside it, and
+the thread starts by itself. Until then the sidebar lists it with your unsent
+thread, and nothing is made anywhere. You can change the folder first.
+
+A new project is a folder with a git repository and nothing else in it.
+CodeNib does not put it on GitHub.
+
+**Open a project**, in the sidebar, has the same list for when you have nothing
+to say yet, and clones or creates at once.
+
 ## Checkouts and worktrees
 
 **Docs and files**, on the right of the window (⌥⌘B), lists a repository's
@@ -84,7 +110,9 @@ checkouts above its docs and code:
 
 The app knows a repository by its origin address (`git@github.com:a/b.git`
 and `https://github.com/a/b` are the same repository), or, without one, by
-its first commit. Adding a folder that is another checkout of a repository
+its first commit. If you gave a server a name of your own in `~/.ssh/config`,
+such as `github-work` for a second GitHub account, `git@github-work:a/b` counts
+as the same repository too. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
 
 A project is a whole repository, since an agent works on a copy of all of it.
@@ -126,6 +154,39 @@ this app carries to the host and installs it, which takes a few minutes. After
 an update of the app, press **Update CodeNib** there to bring the host up to
 the same version. If CodeNib runs there by another command, such as a virtual
 environment's, enter it instead.
+
+### Choose where a thread runs
+
+The bar under a new thread names [its project](#choose-a-project) and, beside
+it, the machine it runs on. Click the machine to choose another: this Mac, or a
+host you use. Each line says in which folder the project is there, *not there
+yet*, or *offline*. **Add a machine…** lists the rest of your `~/.ssh/config`.
+
+Choosing a machine that does not have the project changes nothing yet. When you
+send, CodeNib puts the project there and then starts the thread, also when you
+look at something else meanwhile. You can change the folder first; if the
+project is already in the one you name, that copy is used as it is. If CodeNib
+is missing on that host, it is installed first.
+
+The thread runs with the agent, model and mode its bar had when you sent it.
+Files you added go along; if one cannot be sent over, the thread does not
+start, and sending again tries it again.
+
+The host clones the project itself, with its own access to GitHub or to
+wherever the project comes from. If it has none, you can send this Mac's copy
+over SSH instead: the committed files with their history, not your uncommitted
+edits. A project that is only on GitHub is cloned to this Mac for that first.
+Your GitHub sign-in is never sent to a host.
+
+A project is in the sidebar once, whatever machines it is on. Its threads from
+all of them stand in one list, those that work or wait for you first; one that
+is not on this Mac has its machine's name at the end of its row. When a machine
+does not answer, its threads stay in the list as they were last seen. The **…**
+menu asks which machine you mean before it restarts or removes anything.
+
+Each machine still keeps its own notes, tasks and agent sign-ins.
+
+### Open a project that is on a host
 
 To open a repository on a host, choose **Open a project**, then **Another
 machine**, pick the host, then the checkout's folder: the field starts at your
@@ -193,6 +254,15 @@ Beside a conversation, CodeNib shows what its change touches: the files it
 changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
+
+In a project with GPU kernels (CUDA or Metal), a finished change also says which
+kernels it ends up in. One function in a shared header can be built into
+several, and a change that speeds up one may slow down another, so this is the
+list to measure before you merge. Each line gives the kernel, how many builds
+of it there are, and the place that uses the function; point at it to see the
+calls in between. A CUDA kernel that nothing starts is marked. The list comes
+from reading the source and needs no compiler, so it can miss a kernel that is
+reached in an unusual way, such as through a table of functions.
 
 Write again at any time. The agent reads a message sent while it works at its
 next step; until then you can take it back from Claude Code, not from Codex. A
@@ -426,7 +496,8 @@ at the bottom of the sidebar, shows what it found.
   last pick becomes the default.
 - **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
   finds your repositories by name when you are signed in, and clones into
-  `~/CodeNib/<owner>/<repo>`. A public repository needs no sign-in. For a
+  `~/CodeNib/<owner>/<repo>`, on this Mac or on a host you pick below the
+  list. A public repository needs no sign-in. On this Mac, for a
   private one the app uses, in order: a token you pasted (kept in the macOS
   keychain), the GitHub CLI's sign-in, `GITHUB_TOKEN` or `GH_TOKEN`, and the
   token git already keeps for github.com. The token reaches git only for that
@@ -496,6 +567,7 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `src-tauri/src/terminal_env.rs` | The search path and proxy your terminal has, which an app opened from the Dock starts without |
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
+| `src-tauri/src/placing.rs` | Putting a project on a machine: a clone made there, or this Mac's copy sent over SSH |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |

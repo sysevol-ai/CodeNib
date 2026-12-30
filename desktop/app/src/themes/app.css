@@ -266,7 +266,8 @@
 }
 
 [data-sidebar="menu-item"]:hover .sb-right,
-[data-sidebar="menu-item"]:focus-within .sb-right {
+[data-sidebar="menu-item"]:focus-within .sb-right,
+[data-sidebar="menu-item"]:has(> [data-sidebar="menu-action"][data-state="open"]) .sb-right {
   opacity: 0;
 }
 
@@ -282,7 +283,7 @@
   padding-block: 4px;
 }
 
-.sb-sub [data-sidebar="menu-sub-button"] > span:last-child:not(.sb-task-name) {
+.sb-sub [data-sidebar="menu-sub-button"] > span:last-child:not(.sb-task-name, .co-host) {
   white-space: normal;
   overflow: visible;
   text-overflow: clip;

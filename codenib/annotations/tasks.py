@@ -201,7 +201,13 @@ class TaskStore:
             )
         return task
 
-    def create(
+    def create(self, *args: Any, **how: Any) -> Task:
+        """A new task, queued. Whoever makes one starts it, or the next look
+        for tasks that a restart cut off does."""
+
+        return self.save(self.draft(*args, **how))
+
+    def draft(
         self,
         inputs: List[str],
         kind: str,
@@ -210,9 +216,11 @@ class TaskStore:
         effort: str = "",
         mode: str = "",
     ) -> Task:
+        """A new task that nobody sees until it is saved."""
+
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
-        task = Task(
+        return Task(
             id=new_id(),
             inputs=list(inputs),
             kind=kind,
@@ -222,7 +230,6 @@ class TaskStore:
             mode=mode if kind == "change" else "",
             created=utc_now(),
         )
-        return self.save(task)
 
     def update(self, task_id: str, **changes: Any) -> Task:
         with self.lock:

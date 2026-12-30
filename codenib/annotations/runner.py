@@ -256,9 +256,8 @@ def _said_so_far(
     only what came after that event."""
 
     tasks = TaskStore(repo, state)
-    source = tasks.get(parent)
-    log_ = EventLog(tasks.run_dir(source.id) / EVENTS_FILE)
-    last = _turn_of(source, until).get("seq") if until else None
+    log_ = EventLog(tasks.run_dir(parent) / EVENTS_FILE)
+    last = _turn_of(tasks.get(parent), until).get("seq") if until else None
     parts: List[str] = []
     room = MAX_HANDED_OVER
     for event in reversed(log_.read(limit=100_000)):
@@ -645,14 +644,20 @@ def _edited_since(worktree: Path, tree: str) -> bool:
 
 
 def _has_changes(worktree: Path, base: str) -> bool:
+    """Whether anything was changed there, or git cannot tell."""
+
     if not worktree.is_dir():
         return False
     head = _git(worktree, "rev-parse", "HEAD", check=False).strip()
     if base and head and head not in (base, _snapshot_parent(worktree, base)):
         return True
     if not base or head == base:
-        return bool(_git(worktree, "status", "--porcelain", check=False).strip())
-    return _edited_since(worktree, _tree_of(worktree, base))
+        done = _git_run(worktree, "status", "--porcelain")
+        return done.returncode != 0 or bool(done.stdout.strip())
+    try:
+        return _snapshot_tree(worktree) != _tree_of(worktree, base)
+    except AnnotationError:
+        return True
 
 
 # --- Dispatch and the run ------------------------------------------------------
@@ -943,7 +948,8 @@ def _diff(worktree: Path, base: str) -> Dict[str, Any]:
 
 def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, Any]:
     """``_diff``, and what the agent did where git does not look: ignored
-    files and submodules (``workspace.outside_patch``)."""
+    files and submodules (``workspace.outside_patch``). A submodule that cannot
+    be read ends it: the change would look whole without those edits."""
 
     workspace.unnest(worktree, run_dir)
     found = _diff(worktree, base)
@@ -952,6 +958,8 @@ def _change(repo: Path, worktree: Path, base: str, run_dir: Path) -> Dict[str, A
         found["pulled"] = pulled
     try:
         outside = workspace.outside_patch(repo, worktree, run_dir)
+    except workspace.SubmoduleUnread:
+        raise
     except Exception:  # noqa: BLE001 - the change itself is still there
         log.exception("could not read the ignored files of %s", worktree)
         outside = ""
@@ -2195,7 +2203,10 @@ def run_task(
                 pass
         _give_back_comments(store, task.id)
         cleared = {}
-        if edit and (shared or not made or not _has_changes(worktree, base)):
+        unread = isinstance(exc, workspace.SubmoduleUnread)
+        if edit and (
+            shared or not made or not (unread or _has_changes(worktree, base))
+        ):
             _remove_worktree(repo, worktree, shared)
             _drop_branch(repo, task.id, shared)
             if keep:
@@ -3538,6 +3549,10 @@ def _merge_into_parent(repo: Path, task_id: str, state: Optional[Path]) -> Task:
             raise FinishConflict("The change it was forked from has no base commit")
         worktree = own_worktree(repo, task)
         _join_outside(repo, task, worktree, into, state, check=True)
+        # Read again after the merge: said now if it cannot be.
+        workspace.outside_patch(
+            _checkout_of(repo, parent, state), into, tasks.run_dir(parent.id)
+        )
         if worktree is not None and worktree.is_dir():
             _commit_all(worktree, _title(repo, task, state))
         _commit_all(into, _title(repo, parent, state))

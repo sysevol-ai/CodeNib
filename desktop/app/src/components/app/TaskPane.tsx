@@ -103,6 +103,7 @@ import { StepLetter } from "./StepLetter";
 import { SessionBar, useSession } from "./SessionBar";
 import { joinPictures, splitPictures } from "@/lib/pictures";
 import { TaskWhere, taskEnv } from "./TaskList";
+import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
 import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
@@ -1949,6 +1950,11 @@ export function TaskView({
     task?.kind === "change" && task.worktree && files?.length ? base : null,
     events.filter((e) => e.kind === "edit").length + (running ? 0 : 1),
   );
+  const kernels = useKernels(
+    repo,
+    task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
+    events.filter((e) => e.kind === "edit").length,
+  );
   const wrongDocs = useLeftBehind(
     repo,
     task?.kind === "change" && task.worktree && files?.length && !running ? base : null,
@@ -2650,6 +2656,7 @@ export function TaskView({
                   />
                 )}
                 {task.checks && !running && <Checks checks={task.checks} onAgain={task.worktree ? checkAgain : undefined} repo={repo} />}
+                {!running && task.status === "needs_review" && <Kernels reach={kernels} onOpen={readFile} />}
                 {!running && task.status === "needs_review" && (
                   <Impact
                     places={reach}

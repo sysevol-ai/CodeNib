@@ -10,8 +10,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
 import { Textarea } from "@/components/ui/textarea";
-import { message, type AgentStatus, type WriterId } from "@/lib/backend";
+import { hostOf, message, type WriterId } from "@/lib/backend";
 import { askAgent, showOnScreen } from "@/lib/agent";
+import { agentProblem } from "@/lib/agentProblem";
+import { useAgentsAt } from "@/lib/machines";
 import { agentName, ago, taskNeed, type Anchor, type Annotation, type Page, type Task } from "@/lib/model";
 import { cachedPage, fetchPage, rememberPage } from "@/lib/pageCache";
 import { repoPath, stillWriting, useStore, viewCheckout } from "@/lib/store";
@@ -54,19 +56,11 @@ function plain(markdown: string): string {
   );
 }
 
-/** Why the chosen agent cannot take a task now, or null when it can. */
-export function agentProblem(agents: AgentStatus[] | null, id: WriterId): string | null {
-  const agent = agents?.find((a) => a.id === id);
-  if (!agents || !agent) return null;
-  if (!agent.installed) return `${agent.name} is not installed on this Mac. Open Accounts to install it.`;
-  if (!agent.signed_in) return `${agent.name} is not signed in. Open Accounts to sign in.`;
-  return null;
-}
-
 /** Save an annotation and, for a question or a change, send it to the chosen
  *  agent, which works on the worktree or branch `at` ("" for the Wiki's). */
 export function useAnnotate(repo: string, at = "") {
-  const { data, call, refreshNotes, agents, taskAgent, setAccountsOpen } = useStore();
+  const { data, call, refreshNotes, taskAgent, setAccountsOpen } = useStore();
+  const agents = useAgentsAt(repo);
   return useCallback(
     async (kind: Kind, text: string, on: Anchor, replyTo?: string, agent: WriterId = taskAgent) => {
       const d = data[repo];
@@ -124,7 +118,9 @@ export function Composer({
   onClose: () => void;
   initial?: string;
 }) {
-  const { taskAgent, setTaskAgent, agents, view } = useStore();
+  const { taskAgent, setTaskAgent, view } = useStore();
+  const repo = "repo" in view ? view.repo : "";
+  const agents = useAgentsAt(repo);
   // Starts on the last agent used; a pick here becomes the next default.
   const [agent, setAgent] = useState<WriterId>(taskAgent);
   const [text, setText] = useState(initial);
@@ -163,7 +159,7 @@ export function Composer({
       />
       <div className="composer-row">
         <span className="composer-hint">
-          {kind === "note" ? "Saved in the project's .codenib/notes/." : "Runs on this Mac with"}{" "}
+          {kind === "note" ? "Saved in the project's .codenib/notes/." : `Runs on ${hostOf(repo) ?? "this Mac"} with`}{" "}
           {kind !== "note" && (
             <span className="agent-pick" role="radiogroup" aria-label="Send to">
               {(["claude-code", "codex"] as WriterId[]).map((id) => {
@@ -187,7 +183,7 @@ export function Composer({
               })}
             </span>
           )}
-          {kind !== "note" && <ModelPick repo={"repo" in view ? view.repo : ""} agent={agent} change={kind !== "revise"} />}
+          {kind !== "note" && <ModelPick repo={repo} agent={agent} change={kind !== "revise"} />}
           <Kbd>⌘</Kbd>
           <Kbd>Enter</Kbd>
         </span>

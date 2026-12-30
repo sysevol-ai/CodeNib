@@ -291,6 +291,8 @@ _EXT_TO_LANG_ID = {
     ".cxx": "cpp",
     ".hpp": "cpp",
     ".hxx": "cpp",
+    ".cu": "cuda-cpp",
+    ".cuh": "cuda-cpp",
     ".java": "java",
     ".cs": "csharp",
     ".rb": "ruby",

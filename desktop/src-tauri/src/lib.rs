@@ -12,6 +12,7 @@ mod accounts;
 mod checkouts;
 mod github;
 mod outside;
+mod placing;
 mod terminal_env;
 mod update;
 mod usage;
@@ -139,6 +140,8 @@ struct State {
     github: github::Session,
     /// Set to stop a device sign-in that is waiting for the person.
     device_cancel: AtomicBool,
+    /// The projects on their way to a machine.
+    placing: Mutex<Vec<checkouts::Placing>>,
     /// How many reads each project has open: see `READS_AT_ONCE`.
     reads: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
@@ -1054,16 +1057,10 @@ async fn add_repository(
             return Ok(Added { part, ..added });
         }
     }
-    let probe = at.clone();
-    let id = tauri::async_runtime::spawn_blocking(move || {
-        workbench::identity(&checkouts::exec(), &probe)
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let remote = match &at.host {
-        workbench::Host::Local => github::origin_slug(Path::new(&at.path), &search_path()),
-        workbench::Host::Ssh(_) => workbench::github_slug(&id),
-    };
+    let workbench::Project { id, slug: remote } =
+        tauri::async_runtime::spawn_blocking(move || workbench::project(&checkouts::exec(), &at))
+            .await
+            .map_err(|e| e.to_string())?;
     let alike: Vec<RepoConfig> = {
         let state = app.state::<State>();
         let repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
@@ -1169,6 +1166,38 @@ async fn start_git(app: AppHandle, path: String) -> Result<RepoView, String> {
     })
     .await
     .map_err(|e| e.to_string())??;
+    Ok(view(&app.state::<State>(), &config))
+}
+
+/// Look again which project it is, for one that had no commit and no origin
+/// when it was opened: once it has, it can be put on another machine.
+#[tauri::command]
+async fn identify_repository(app: AppHandle, path: String) -> Result<RepoView, String> {
+    let mut config = find_repo(&app, &path)?;
+    if config
+        .id
+        .as_deref()
+        .is_some_and(|id| id.starts_with("path:"))
+    {
+        let at = checkouts::location(&path)?;
+        let found = tauri::async_runtime::spawn_blocking(move || {
+            workbench::project(&checkouts::exec(), &at)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        // A host that does not answer gives none either.
+        if !found.id.starts_with("path:") {
+            config.remote = found.slug;
+            config.id = Some(found.id);
+            let state = app.state::<State>();
+            let mut repos = state.repos.lock().map_err(|_| "app state is unavailable")?;
+            if let Some(saved) = repos.iter_mut().find(|r| r.path == path) {
+                saved.id = config.id.clone();
+                saved.remote = config.remote.clone();
+            }
+            save_repos(&app, &repos);
+        }
+    }
     Ok(view(&app.state::<State>(), &config))
 }
 
@@ -1790,39 +1819,53 @@ fn show_in_finder(path: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Learn the identity of repositories saved before identities were kept.
+/// Learn the identity of repositories saved before identities were kept, or
+/// when an SSH name in an origin was still taken for a server's.
 fn fill_identities(app: AppHandle) {
     thread::spawn(move || {
-        let missing: Vec<String> = app
+        let asked: Vec<(String, Option<String>)> = app
             .state::<State>()
             .repos
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
-            .filter(|r| r.id.is_none())
-            .map(|r| r.path.clone())
+            .filter(|r| r.id.as_deref().is_none_or(workbench::may_be_alias))
+            .map(|r| (r.path.clone(), r.id.clone()))
             .collect();
-        if missing.is_empty() {
-            return;
-        }
         let exec = checkouts::exec();
-        let found: Vec<(String, String)> = missing
+        let found: Vec<(String, workbench::Project)> = asked
             .into_iter()
-            .filter_map(|key| {
+            .filter_map(|(key, known)| {
                 let at = workbench::parse_key(&key)?;
-                let id = workbench::identity(&exec, &at);
+                let found = workbench::project(&exec, &at);
                 // A host that is offline now gives no identity; try next launch.
-                (!id.starts_with("path:") || at.host == workbench::Host::Local).then_some((key, id))
+                let told = match (&known, found.id.split_once(':')) {
+                    // What was known holds until an origin says otherwise.
+                    (Some(known), kind) => kind.is_none() && *known != found.id,
+                    (None, Some(("path", _))) => at.host == workbench::Host::Local,
+                    (None, _) => true,
+                };
+                told.then_some((key, found))
             })
             .collect();
-        let state = app.state::<State>();
-        let mut repos = state.repos.lock().unwrap_or_else(|e| e.into_inner());
-        for (key, id) in found {
-            if let Some(repo) = repos.iter_mut().find(|r| r.path == key) {
-                repo.id = Some(id);
-            }
+        if found.is_empty() {
+            return;
         }
-        save_repos(&app, &repos);
+        {
+            let state = app.state::<State>();
+            let mut repos = state.repos.lock().unwrap_or_else(|e| e.into_inner());
+            for (key, found) in &found {
+                if let Some(repo) = repos.iter_mut().find(|r| r.path == *key) {
+                    repo.id = Some(found.id.clone());
+                    repo.remote = found.slug.clone().or(repo.remote.take());
+                }
+            }
+            save_repos(&app, &repos);
+        }
+        // The window may have listed them by what was known before.
+        for (key, _) in found {
+            let _ = app.emit("codenib://projects", key);
+        }
     });
 }
 
@@ -2065,6 +2108,7 @@ pub fn run() {
             outside::open_home,
             pick_folder,
             add_repository,
+            identify_repository,
             start_git,
             remove_repository,
             start_repository,
@@ -2102,6 +2146,8 @@ pub fn run() {
             checkouts::install_codenib_on_host,
             checkouts::list_host_folders,
             checkouts::agent_on_host,
+            checkouts::place_project,
+            checkouts::stop_placing,
             usage_status,
             usage_set,
             usage_record,

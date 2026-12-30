@@ -585,6 +585,8 @@ export interface RecentThread {
   at: string;
   /** The thread it was forked from: listed under it, as a subthread. */
   parent?: string;
+  /** The one on another machine it was continued from. */
+  from?: { machine: string; id: string };
 }
 
 const NEED_ORDER: Record<Need, number> = { working: 0, needs: 1, failed: 2, done: 3 };
@@ -602,11 +604,19 @@ export function recentThreads(notes: Pick<NotesState, "tasks" | "annotations">):
         need: taskNeed(t, notes.annotations),
         at: t.started || t.created,
         ...(t.parent ? { parent: t.parent } : {}),
+        ...(t.away?.machine && t.away.id ? { from: { machine: t.away.machine, id: t.away.id } } : {}),
       },
       created: t.created,
     }))
     .sort((a, b) => NEED_ORDER[a.thread.need] - NEED_ORDER[b.thread.need] || b.created.localeCompare(a.created))
     .map((x) => x.thread);
+}
+
+/** One list of several, each in the order above: a thread takes its place by
+ *  what it needs, then by when it was made, which its id says. */
+export function mergeThreads<T extends RecentThread>(lists: T[][], made: (t: T) => string): T[] {
+  if (lists.length < 2) return lists[0] ?? [];
+  return lists.flat().sort((a, b) => NEED_ORDER[a.need] - NEED_ORDER[b.need] || made(b).localeCompare(made(a)));
 }
 
 /** Where a thread stood in the list when it was opened: how it stood then, and
@@ -625,7 +635,7 @@ export function placeOf(threads: RecentThread[], id: string): HeldPlace | null {
 /** The same list, with the thread opened kept where it stood: reading an
  *  answer settles it, and must not move its row from under the pointer. One
  *  that starts working still goes to the top, as any does. */
-export function holdPlace(threads: RecentThread[], held: HeldPlace | null): RecentThread[] {
+export function holdPlace<T extends RecentThread>(threads: T[], held: HeldPlace | null): T[] {
   const thread = threads.find((t) => t.id === held?.id);
   if (!held || !thread || NEED_ORDER[thread.need] <= NEED_ORDER[held.need]) return threads;
   const rest = threads.filter((t) => t !== thread);

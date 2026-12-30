@@ -322,7 +322,7 @@ export function AgentPanel({ repo, wide = false }: {
         foot={
           !task && (
             <>
-              <AgentPick />
+              <AgentPick repo={repo} />
               <IconButton label="Model, effort and mode" on={options} onClick={() => setOptions((x) => !x)}>
                 <SlidersHorizontal />
               </IconButton>
