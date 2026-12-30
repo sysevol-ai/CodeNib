@@ -5,10 +5,11 @@
 
 The two take turns, each time in fresh processes, on data nobody saw before,
 in an order drawn anew. A turn also compares what both wrote. A gain counts
-when it is there in eleven of twelve turns and is 3% or more, or in each of
-eight and is 10% or more. A version that does not look better after six is
-not run further. The best version so far takes part in every turn, so that two
-good versions are told apart by runs side by side and not by their numbers.
+when it is 3% or more and there in eleven of twelve turns, or in fifteen of
+eighteen; or when it is 10% or more and there in each of eight. A version that
+does not look better after six, or has lost four, is not run further. The best
+version so far takes part in every turn, so that two good versions are told
+apart by runs side by side and not by their numbers.
 """
 
 from __future__ import annotations
@@ -31,7 +32,11 @@ from ..annotations.person_env import own_environ
 from .launch import Launch
 
 WORTH = 0.03
-FIRST, ALL, NEEDED = 6, 12, 11
+#: Turns before it may be given up, before it may count, and at most; and how
+#: many of them it may lose, before twelve are over and at the end. A machine
+#: that is busy for a moment costs a real gain of 6% two turns now and then.
+FIRST, ENOUGH, ALL = 6, 12, 18
+MAY_LOSE, MAY_LOSE_AT_ALL = 1, 3
 #: Enough for a gain this large that is there in every turn.
 CLEAR, CLEAR_TURNS = 0.10, 8
 START_TIMEOUT = 120.0
@@ -234,19 +239,25 @@ def _so_far(pairs: Sequence[Tuple[float, float]]) -> Tuple[int, float, str]:
     ``clear`` by now, ``hopeless``, or not told yet."""
 
     n, won = len(pairs), sum(b < a for a, b in pairs)
-    saved = 1 - statistics.median([b / a for a, b in pairs])
-    if n >= CLEAR_TURNS and won == n and saved >= CLEAR:
+    saved, lost = 1 - statistics.median([b / a for a, b in pairs]), n - won
+    if n >= CLEAR_TURNS and not lost and saved >= CLEAR:
         return won, saved, "clear"
-    if n >= FIRST and (won < n - (ALL - NEEDED) or saved < WORTH):
+    if n >= FIRST and (lost > MAY_LOSE_AT_ALL or saved < WORTH):
         return won, saved, "hopeless"
+    if n >= ALL or (n >= ENOUGH and lost <= MAY_LOSE):
+        return won, saved, "clear"
     return won, saved, ""
 
 
-def _verdict(pairs: List[Tuple[float, float]], checked: int = 0) -> Verdict:
-    won, _, how = _so_far(pairs)
+def _verdict(
+    pairs: List[Tuple[float, float]], told: str = "", checked: int = 0
+) -> Verdict:
+    """``told`` is what the turns said when they first said something."""
+
+    won, _, _ = _so_far(pairs)
     saved, low, high = spread(pairs)
     state = "same"
-    if how == "clear" or (not how and len(pairs) == ALL):
+    if told == "clear":
         state = "faster"
     elif won <= 1 and saved <= -WORTH:
         state = "slower"
@@ -299,6 +310,7 @@ def judge(
     all_of = [before, after, *([best] if best else [])]
     pairs: List[Tuple[float, float]] = []
     over: List[Tuple[float, float]] = []
+    told = told_over = ""
     while len(pairs) < ALL:
         try:
             took, bad = _turn(launch, root, all_of, launch.sizes)
@@ -308,13 +320,15 @@ def judge(
             return Verdict("wrong", note=bad)
         pairs.append((took[0], took[1]))
         _, saved, how = _so_far(pairs)
+        told = told or how
         if on_turn:
             on_turn(len(pairs), ALL, saved)
         if best:
             over.append((took[2], took[1]))
-        if how == "hopeless" or (how and (not best or _so_far(over)[2])):
+            told_over = told_over or _so_far(over)[2]
+        if told == "hopeless" or (told and (not best or told_over)):
             break
-    verdict = _verdict(pairs, checked + 1)
+    verdict = _verdict(pairs, told, checked + 1)
     if over:
-        verdict.over = _verdict(over)
+        verdict.over = _verdict(over, told_over)
     return verdict

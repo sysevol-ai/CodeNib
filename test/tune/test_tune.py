@@ -70,7 +70,8 @@ def project(tmp_path, monkeypatch):
 @pytest.fixture
 def tune(project, monkeypatch):
     # Fewer turns than a person gets: these gains are several times over.
-    for name, turns in (("FIRST", 2), ("ALL", 4), ("NEEDED", 4), ("CLEAR_TURNS", 3)):
+    few = {"FIRST": 2, "ENOUGH": 4, "ALL": 4, "CLEAR_TURNS": 3}
+    for name, turns in {**few, "MAY_LOSE": 0, "MAY_LOSE_AT_ALL": 0}.items():
         monkeypatch.setattr(judge, name, turns)
     tasks = TaskStore(project)
     return loop.Tune(tasks, tasks.create(["01mavezrphh9abyn9ttjn7rd1b"], "change").id)
@@ -250,10 +251,15 @@ def test_a_large_gain_is_called_after_eight_turns(monkeypatch):
     assert found.over is None
 
 
-def test_a_small_gain_needs_eleven_of_twelve(monkeypatch):
+def test_a_small_gain_may_lose_a_turn_of_twelve_or_three_of_eighteen(monkeypatch):
     small, lost = (1.0, 0.95), (1.0, 1.01)
-    assert turns(monkeypatch, [small] * 11 + [lost]).state == "faster"
-    assert turns(monkeypatch, [small] * 10 + [lost] * 2).state == "same"
+    sure = turns(monkeypatch, [lost] + [small] * 11)
+    assert (sure.state, sure.won, sure.turns) == ("faster", 11, 12)
+    # As a real gain of 6% went on an M6, that was given up after seven.
+    late = turns(monkeypatch, [small, lost, small, lost] + [small] * 14)
+    assert (late.state, late.won, late.turns) == ("faster", 16, 18)
+    none = turns(monkeypatch, [small, small, lost] * 6)
+    assert (none.state, none.won, none.turns) == ("same", 8, 12)
 
 
 def test_no_gain_ends_after_six_turns(monkeypatch):

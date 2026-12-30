@@ -649,8 +649,11 @@ window, and quicker than a terminal with a profiler. Delta has nothing for it.
   to anyone. That is done for the M6 now (0.93 to 0.97 ms here, 0.94 to 1.00 ms
   there). On the H100 an earlier, separate program agreed on which version wins,
   with 11.6% saved.
-- **Small gains can be missed.** Of two rounds on the terminal's version one said
-  5.9% faster, 12 of 12 turns; the other stopped after 7 turns as no real step.
+- **Small gains were missed.** Of two rounds on the terminal's version one said
+  5.9% faster, 12 of 12 turns; the other gave up after 7 turns, two of them
+  lost. A version may now lose three turns of eighteen. In a simulation with
+  bursts of noise that finds a gain of 6% in 93 of 100 rounds instead of 74, and
+  calls no gain a gain no more often than before (under 1 in 150).
 - **Not shown.** No thread in the window has made a GPU kernel faster. Nothing
   here was timed against Nsight: on the server at hand its command-line tool
   stops at a lock file that another user left. On a Mac the lines stay unknown.
