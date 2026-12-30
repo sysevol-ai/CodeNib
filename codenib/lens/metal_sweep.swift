@@ -70,6 +70,9 @@ kernel void codenib_fill(texture2d<float, access::write> dst, uint2 at [[thread_
     float v = float(h & 0xffffu) / 65535.0;
     dst.write(float4(v, 1.0 - v, v * 0.5, 0.25 + 0.75 * v), at);
 }
+kernel void codenib_blank(texture2d<float, access::write> dst, uint2 at [[thread_position_in_grid]]) {
+    dst.write(float4(as_type<float>(0x7fc00000u)), at);
+}
 kernel void codenib_copy(texture2d<float, access::read> src, texture2d<float, access::write> dst,
                          uint2 at [[thread_position_in_grid]]) {
     dst.write(src.read(at), at);
@@ -121,12 +124,13 @@ if !against.isEmpty {
 }
 let copy = pipeline(own.makeFunction(name: "codenib_copy")!, check: false)
 let fill = pipeline(own.makeFunction(name: "codenib_fill")!, check: false)
+let blank = pipeline(own.makeFunction(name: "codenib_blank")!, check: false)
 
 let format = MTLPixelFormat.rgba32Float
 let bytesPerPixel = 16
 
-func picture(_ side: Int) -> MTLTexture? {
-    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
+func picture(_ side: Int, high: Int? = nil) -> MTLTexture? {
+    let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: high ?? side, mipmapped: false)
     d.usage = [.shaderRead, .shaderWrite]
     d.storageMode = .private
     return device.makeTexture(descriptor: d)
@@ -134,13 +138,13 @@ func picture(_ side: Int) -> MTLTexture? {
 
 /// Run a kernel over the whole picture `times` times in one command buffer;
 /// the seconds the GPU spent on one of them.
-func spent(_ state: MTLComputePipelineState, _ textures: [MTLTexture], side: Int, times: Int) -> Double {
+func spent(_ state: MTLComputePipelineState, _ textures: [MTLTexture], side: Int, high: Int? = nil, times: Int) -> Double {
     guard let buffer = queue.makeCommandBuffer(), let pass = buffer.makeComputeCommandEncoder() else { fail("no command buffer") }
     pass.setComputePipelineState(state)
     for (n, texture) in textures.enumerated() { pass.setTexture(texture, index: n) }
     let wide = state.threadExecutionWidth
     let group = MTLSize(width: wide, height: max(1, state.maxTotalThreadsPerThreadgroup / wide), depth: 1)
-    for _ in 0..<times { pass.dispatchThreads(MTLSize(width: side, height: side, depth: 1), threadsPerThreadgroup: group) }
+    for _ in 0..<times { pass.dispatchThreads(MTLSize(width: side, height: high ?? side, depth: 1), threadsPerThreadgroup: group) }
     pass.endEncoding()
     buffer.commit()
     buffer.waitUntilCompleted()
@@ -148,22 +152,25 @@ func spent(_ state: MTLComputePipelineState, _ textures: [MTLTexture], side: Int
     return (buffer.gpuEndTime - buffer.gpuStartTime) / Double(times)
 }
 
-/// What a kernel leaves in its picture, read back.
-func answer(_ state: MTLComputePipelineState, _ src: MTLTexture, side: Int) -> [Float] {
+/// What a kernel leaves in its picture, read back. The picture holds no number
+/// before it: a new one may still hold the answer of the kernel run last, and
+/// a pixel left unwritten would pass for right.
+func answer(_ state: MTLComputePipelineState, _ src: MTLTexture, side: Int, high: Int) -> [Float] {
     let row = side * bytesPerPixel
-    guard let dst = picture(side), let out = device.makeBuffer(length: row * side, options: .storageModeShared)
+    guard let dst = picture(side, high: high), let out = device.makeBuffer(length: row * high, options: .storageModeShared)
     else { fail("no room to compare the answers") }
-    _ = spent(state, [src, dst], side: side, times: 1)
+    _ = spent(blank, [dst], side: side, high: high, times: 1)
+    _ = spent(state, [src, dst], side: side, high: high, times: 1)
     guard let buffer = queue.makeCommandBuffer(), let pass = buffer.makeBlitCommandEncoder() else { fail("no command buffer") }
     pass.copy(from: dst, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
-              sourceSize: MTLSize(width: side, height: side, depth: 1),
-              to: out, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+              sourceSize: MTLSize(width: side, height: high, depth: 1),
+              to: out, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * high)
     pass.endEncoding()
     buffer.commit()
     buffer.waitUntilCompleted()
     if let error = buffer.error { fail("the answers could not be read: \(error.localizedDescription)") }
-    let values = out.contents().bindMemory(to: Float.self, capacity: side * side * 4)
-    return Array(UnsafeBufferPointer(start: values, count: side * side * 4))
+    let values = out.contents().bindMemory(to: Float.self, capacity: side * high * 4)
+    return Array(UnsafeBufferPointer(start: values, count: side * high * 4))
 }
 
 func three(_ seconds: [Double], per elements: Int) -> [String: Double] {
@@ -198,13 +205,15 @@ while Int(side.rounded()) <= most && 2 * side * side * Double(bytesPerPixel) <= 
 var answers: [String: Any]? = nil
 var right = true
 if let before {
-    let side = 256
-    guard let src = picture(side) else { fail("no room to compare the answers") }
-    _ = spent(fill, [src], side: side, times: 1)
+    // Not a square, or a kernel that takes its width for its height would pass;
+    // and no whole number of threadgroups either way.
+    let (side, high) = (259, 131)
+    guard let src = picture(side, high: high) else { fail("no room to compare the answers") }
+    _ = spent(fill, [src], side: side, high: high, times: 1)
     var apart: Float = 0
     var most: Float = 0
     var broken = 0
-    for (a, b) in zip(answer(before, src, side: side), answer(kernel, src, side: side)) {
+    for (a, b) in zip(answer(before, src, side: side, high: high), answer(kernel, src, side: side, high: high)) {
         if a.isFinite { most = max(most, abs(a)) }
         if a == b || (a.isNaN && b.isNaN) { continue }
         if a.isFinite && b.isFinite { apart = max(apart, abs(a - b)) } else { broken += 1 }
