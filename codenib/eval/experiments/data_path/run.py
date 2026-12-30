@@ -24,7 +24,7 @@ case's own untouched script. What is recorded for each run:
 - ``beside``: how many other functions it changed;
 - ``seconds``: from the thread's start to its rest.
 
-    python -m codenib.eval.benchmarks.data_path.run --out results.json
+    python -m codenib.eval.experiments.data_path.run --out results.json
 
 The agent is the person's own Claude Code (or ``--agent codex``), so a run
 spends their plan. ``--claude PATH`` puts another program in its place, which

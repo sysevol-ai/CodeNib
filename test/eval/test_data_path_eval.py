@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.eval.benchmarks.data_path import run
+from codenib.eval.experiments.data_path import run
 from codenib.web import datapath
 
 CASES = sorted(p for p in run.CASES.iterdir() if (p / "case.json").is_file())
