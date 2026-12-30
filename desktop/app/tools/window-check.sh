@@ -1402,8 +1402,9 @@ print(json.dumps([
     {"name": "16ob-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=gpu-01", "settle": 200},
     {"name": "16oc-gpu", "click": "[role=menuitem] >> text=gpu-01", "wait": ".op-to input", "settle": 300,
      "expect": "((t) => /example.shop.*not on gpu-01 yet/.test(t) && /Choose a folder….*on gpu-01/.test(t) && !/another machine/.test(t))(document.querySelector('.add-dialog').textContent)"},
+    {"name": "16oca-folder", "run": "(() => { const i = document.querySelector('.op-to input'); i.focus(); i.select(); })()", "type": "~/work", "settle": 100},
     {"name": "16od-aimed", "click": ".add-dialog [cmdk-item] >> text=example/shop", "wait": ".where-bar .wb-pick:has-text('gpu-01')", "settle": 400,
-     "expect": "!document.querySelector('.add-dialog') && /is not on gpu-01 yet/.test(document.querySelector('.nt-machine').textContent)"},
+     "expect": "!document.querySelector('.add-dialog') && /is not on gpu-01 yet/.test(document.querySelector('.nt-machine').textContent) && document.querySelector('.nt-where input').value === '~/work/example/shop'"},
     # A folder typed there is that machine's.
     {"name": "16oe-dialog", "click": "text=Open a project", "wait": ".op-to .wb-pick", "settle": 300},
     {"name": "16of-machine", "click": ".op-to .wb-pick", "wait": "[role=menuitem] >> text=build-box", "settle": 200},

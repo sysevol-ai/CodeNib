@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from codenib.annotations import AnnotationStore, agent_measuring
+from codenib.annotations import AnnotationStore, agent_measuring, measuring
 from codenib.annotations.agents import CommandAgent
 from codenib.annotations.runner import dispatch, review, run_task
 from codenib.lens import sweep
@@ -76,6 +77,8 @@ def kernel_repo(git_repo: Path, tmp_path: Path, monkeypatch) -> Path:
     gpu = tmp_path / "gpu.py"
     gpu.write_text(RUNNER)
     monkeypatch.setenv(sweep.STAND_IN, shlex.join([sys.executable, str(gpu)]))
+    # Tests that run beside this one have a GPU of their own.
+    monkeypatch.setattr(measuring, "_gpu_lock", lambda: tmp_path / "gpu.lock")
     monkeypatch.setenv("SEEN", str(tmp_path / "seen"))
     monkeypatch.setenv("SAID", str(tmp_path / "said"))
     return git_repo
@@ -154,3 +157,79 @@ def test_the_command_says_when_nobody_listens(tmp_path, monkeypatch, capsys):
     assert "not there" in capsys.readouterr().err
     assert not list((tmp_path / ".codenib/measure").iterdir())
     assert measure_kernel.main([]) == 2
+
+
+def test_what_the_agent_left_there_leads_nowhere_else(tmp_path):
+    """CodeNib may write where the agent's sandbox may not."""
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "kept").write_text("mine")
+    (outside / "theirs.ask").write_text('{"title": "x"}')
+    tree = tmp_path / "tree"
+    folder = tree / ".codenib/measure"
+    folder.mkdir(parents=True)
+    (folder / ".demo").symlink_to(outside / "kept")
+    (folder / "demo.json").symlink_to(outside / "kept")
+    (folder / "demo.ask").write_text('{"title": "one read"}')
+    (folder / "link.ask").symlink_to(outside / "theirs.ask")
+    os.mkfifo(folder / "pipe.ask")
+    with agent_measuring._folder(tree) as at:
+        assert list(agent_measuring._requests(at)) == [("demo", "one read")]
+        # Swapped for a link while it is measured: the answer stays in the tree.
+        folder.rename(tree / "moved")
+        folder.symlink_to(outside)
+        agent_measuring._answer(at, "demo", True, "50% less")
+    assert json.loads((tree / "moved/demo.json").read_text())["text"] == "50% less"
+    assert not (tree / "moved/demo.json").is_symlink()
+    assert (outside / "kept").read_text() == "mine"
+    assert sorted(one.name for one in outside.iterdir()) == ["kept", "theirs.ask"]
+    with agent_measuring._folder(tree) as at:
+        assert at is None
+
+
+def test_one_measurement_at_a_time_on_the_machine(tmp_path, monkeypatch):
+    """Another project's service, a process of its own, waits for this one."""
+
+    monkeypatch.setattr(measuring, "_gpu_lock", lambda: tmp_path / "gpu.lock")
+    other = """import fcntl, os, sys
+file = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT)
+fcntl.flock(file, fcntl.LOCK_EX)
+print("held", flush=True)
+sys.stdin.read()
+"""
+    held = subprocess.Popen(
+        [sys.executable, "-c", other, str(tmp_path / "gpu.lock")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    try:
+        assert held.stdout.readline() == b"held\n"
+        with pytest.raises(sweep.CannotRun, match="Another kernel"):
+            with measuring._alone(None):
+                pass
+        got = threading.Event()
+
+        def wait() -> None:
+            with measuring._alone(threading.Event()):
+                got.set()
+
+        waiting = threading.Thread(target=wait)
+        waiting.start()
+        assert not got.wait(0.8)
+    finally:
+        held.communicate()
+    waiting.join(timeout=10)
+    assert got.is_set()
+
+
+def test_the_same_edit_in_two_files_is_two_versions(kernel_repo):
+    hunk = {"header": "@@ -1 +1 @@", "lines": ["-a", "+b"]}
+    one, two = ({**hunk, "path": path} for path in ("a.metal", "b.metal"))
+    ids = [
+        measuring._id(h["path"], measuring._diff([h], h["path"])) for h in (one, two)
+    ]
+    assert ids[0] != ids[1]
+    trials = {"versions": [{"id": ids[0], "path": "a.metal"}]}
+    assert measuring.as_it_is(trials, [one])["now"] == ids[0]
+    assert measuring.as_it_is(trials, [two])["now"] == ""

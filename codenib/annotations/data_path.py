@@ -2366,7 +2366,9 @@ class Reader:
         ways, ends, does, results = [], [], [], []
         for at, fn in enumerate(fns):
             mark, self.waits, self.above = len(self.events), waits, depth
-            one = self.key("is", self.key("picked", fn.path, fn.start, types[at]))
+            # Its line as text: a number in a key names another key.
+            picked = self.key("picked", fn.path, str(fn.start), types[at])
+            one = self.key("is", picked)
             try:
                 ways.append(
                     self.under(

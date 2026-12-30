@@ -21,7 +21,7 @@ import { Choice, Pick } from "./WhereBar";
 
 /** A folder as the person would type it. */
 const short = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
-const lastName = (repo: { name: string }) => repo.name.split("/").pop() ?? repo.name;
+export const lastName = (repo: { name: string }) => repo.name.split("/").pop() ?? repo.name;
 
 /** Where a project goes on a machine that does not have it, unless the person
  *  says otherwise: where this Mac puts the ones it clones. */

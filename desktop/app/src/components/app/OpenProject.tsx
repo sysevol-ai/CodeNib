@@ -9,7 +9,7 @@ import { machinesFor, projectsOnce, THIS_MAC, type Once } from "@/lib/machines";
 import { forgetPlacing, stopPlacing, usePlaceProject, usePlacing } from "@/lib/placing";
 import { aimThread, newThread, ownThread } from "@/lib/newThreads";
 import { useStore } from "@/lib/store";
-import { howFar, usualFolder } from "./Machine";
+import { howFar, lastName } from "./Machine";
 import { GitHubRows, home, HostStep, NewProjectStep, TypedRows, useFinder } from "./ProjectFinder";
 import { Choice, Pick } from "./WhereBar";
 
@@ -83,6 +83,8 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
   const placing = usePlacing(run);
   const placeProject = usePlaceProject();
   useEffect(() => void refreshHosts(), [refreshHosts]);
+  /** Where a new copy of *name* goes: *Open on* has the folder it is in. */
+  const copyAt = (name: string) => `${machine ? base.trim().replace(/\/+$/, "") : "~/CodeNib"}/${name}`;
   /** One that is in CodeNib. A machine that does not have it yet gets it with
    *  the first thread sent there: its page says so. */
   const openKnown = async ({ repo, all }: Once) => {
@@ -107,7 +109,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
       const thread = newThread(path);
       // What went wrong on its way to another machine is not about this one.
       forgetPlacing(thread);
-      aimThread(path, thread, there ? undefined : { alias: picked, folder: usualFolder(repo) });
+      aimThread(path, thread, there ? undefined : { alias: picked, folder: copyAt(repo.remote ?? lastName(repo)) });
     }
     open(path);
     ownThread(path);
@@ -127,7 +129,7 @@ export function OpenProject({ onOpened, onBusy }: { onOpened?: () => void; onBus
     if (busy) return;
     setAsked(name);
     setBusy(what.fresh ? `Creating ${name}…` : `Getting ${name}…`);
-    const made = await placeProject(`open:${machine}:${name}`, what, { alias: machine, folder: `${machine ? base.trim().replace(/\/+$/, "") : "~/CodeNib"}/${name}` });
+    const made = await placeProject(`open:${machine}:${name}`, what, { alias: machine, folder: copyAt(name) });
     setBusy("");
     if (!made) return;
     go({ kind: "start", repo: made.path });

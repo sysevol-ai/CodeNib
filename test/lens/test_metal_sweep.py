@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from codenib.annotations import measuring
 from codenib.annotations.measuring import as_it_is, can_measure, measure
 from codenib.lens import sweep
 
@@ -51,6 +52,8 @@ def runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     script = tmp_path / "runner.py"
     script.write_text(RUNNER)
     monkeypatch.setenv(sweep.STAND_IN, shlex.join([sys.executable, str(script)]))
+    # Tests that run beside this one have a GPU of their own.
+    monkeypatch.setattr(measuring, "_gpu_lock", lambda: tmp_path / "gpu.lock")
 
 
 def _change(root: Path, before: str, now: str) -> tuple:

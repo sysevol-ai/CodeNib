@@ -518,6 +518,16 @@ def test_a_function_a_getter_chose_is_one_or_the_other(tmp_path):
     assert all(fn["followed"] for fn in found.values())
 
 
+def test_functions_far_down_a_file_are_told_apart(tmp_path):
+    # Both read one address, after other waits: what chose them is compared.
+    load = GETTER.replace(
+        "    to[1] = from[1]; // edited",
+        "    __syncthreads();\n    to[1] = from[0]; // edited",
+    )
+    found = _cuda(tmp_path, "\n" * 3000 + load, "through<1>(x, tile);")
+    assert all(fn["followed"] and not fn["again"] for fn in found.values())
+
+
 def test_a_getter_that_may_give_something_unknown_is_not_followed(tmp_path):
     load = GETTER.replace("return load_near;", "return somebody_elses;")
     through = _cuda(tmp_path, load, "through<1>(x, tile);")["through"]

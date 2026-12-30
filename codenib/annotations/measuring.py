@@ -12,18 +12,54 @@ makes stands beside it.
 from __future__ import annotations
 
 import hashlib
+import os
+import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 
 from ..lens import sweep
 from .data_path import _before
 from .model import AnnotationError
 
-#: The GPU runs one measurement at a time, or both are wrong.
-_ONE = threading.Lock()
 #: Said of a change with no kernel to measure.
 NOTHING = "this change has no kernel that can be measured here"
+
+
+def _gpu_lock() -> Path:
+    who = os.getuid() if hasattr(os, "getuid") else ""
+    return Path(tempfile.gettempdir()) / f"codenib-gpu-{who}.lock"
+
+
+@contextmanager
+def _alone(stop: Optional[threading.Event]) -> Iterator[None]:
+    """The GPU, for one measurement at a time on this machine, or both are wrong.
+
+    Each project has a service of its own, so this is a lock on a file and not
+    on a thread. It is held from ``flock`` until the file is closed, which the
+    system also does for a service that died. No other lock is taken meanwhile.
+    """
+
+    try:
+        import fcntl
+    except ImportError as exc:
+        raise sweep.CannotRun("Kernels are measured on a Mac") from exc
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+    file = os.open(_gpu_lock(), flags, 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                if stop is None or stop.wait(0.5):
+                    raise sweep.CannotRun(
+                        "Another kernel is being measured: try again after it"
+                    ) from exc
+        yield
+    finally:
+        os.close(file)
 
 
 def _diff(hunks: Iterable[Mapping[str, Any]], path: str) -> str:
@@ -36,8 +72,9 @@ def _diff(hunks: Iterable[Mapping[str, Any]], path: str) -> str:
     return "\n".join(lines)
 
 
-def _id(diff: str) -> str:
-    return hashlib.sha256(diff.encode("utf-8", "replace")).hexdigest()[:12]
+def _id(path: str, diff: str) -> str:
+    whole = f"{path}\n{diff}".encode("utf-8", "replace")
+    return hashlib.sha256(whole).hexdigest()[:12]
 
 
 def as_it_is(
@@ -50,7 +87,7 @@ def as_it_is(
     now = [
         one["id"]
         for one in trials.get("versions") or []
-        if one["id"] == _id(_diff(hunks, one["path"]))
+        if one["id"] == _id(one["path"], _diff(hunks, one["path"]))
     ]
     return {**trials, "now": now[-1] if now else ""}
 
@@ -108,12 +145,7 @@ def measure(
         raise AnnotationError(NOTHING)
     path = sources[0][0]
     diff = _diff(hunks, path)
-    mine = _ONE.acquire(blocking=False)
-    while stop is not None and not mine and not stop.is_set():
-        mine = _ONE.acquire(timeout=0.5)
-    if not mine:
-        raise sweep.CannotRun("Another kernel is being measured: try again after it")
-    try:
+    with _alone(stop):
         chips = {str(chip["id"]): chip for chip in trials.get("chips") or []}
         on: Dict[str, Any] = {}
         for _, name, before, now in sources:
@@ -123,10 +155,8 @@ def measure(
                 # What it took before is told once, by the first that was timed.
                 chips.setdefault(one["chip"]["id"], one["chip"])
                 on[one["chip"]["id"]] = one["result"]
-    finally:
-        _ONE.release()
     version = {
-        "id": _id(diff),
+        "id": _id(path, diff),
         "title": title or sources[0][1],
         "why": "",
         "on": on,

@@ -16,12 +16,14 @@ import logging
 import os
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import threading
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator, List, Mapping, Tuple
+from typing import Any, Iterator, List, Mapping, Optional, Tuple
 
 from ..lens import sweep
 from . import measure_kernel
@@ -148,27 +150,76 @@ def _measured(
     return in_words(told)
 
 
-def _requests(folder: Path) -> Iterator[Tuple[Path, str]]:
-    """What was asked for, taken away: where to answer, and the title."""
+@contextmanager
+def _folder(worktree: Path) -> Iterator[Optional[int]]:
+    """The folder the agent asks in, held open; None while there is none.
 
-    if folder.is_symlink() or folder.parent.is_symlink() or not folder.is_dir():
-        return
-    for path in sorted(folder.glob("*.ask")):
-        if path.is_symlink() or not path.is_file():
-            continue
+    An agent may write only in its worktree and CodeNib anywhere, so nothing
+    the agent put there may lead CodeNib out of it: no link is followed, and all
+    that is read and written is named from this folder.
+    """
+
+    way = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    held = [os.open(worktree, os.O_RDONLY | os.O_DIRECTORY)]
+    try:
         try:
-            asked = json.loads(path.read_bytes()[:4000])
-            title = str(asked["title"]).strip().split("\n")[0][:200]
-        except (OSError, ValueError, KeyError, TypeError, IndexError):
-            title = ""
-        path.unlink(missing_ok=True)
-        yield path.with_suffix(".json"), title
+            for part in measure_kernel.FOLDER.parts:
+                held.append(os.open(part, way, dir_fd=held[-1]))
+        except OSError:
+            yield None
+            return
+        yield held[-1]
+    finally:
+        for one in held:
+            os.close(one)
 
 
-def _answer(path: Path, ok: bool, text: str) -> None:
-    draft = path.with_name(f".{path.stem}")
-    draft.write_text(json.dumps({"ok": ok, "text": text}), encoding="utf-8")
-    os.replace(draft, path)
+def _requests(folder: int) -> Iterator[Tuple[str, str]]:
+    """What was asked for, taken away: its name, and the title."""
+
+    for asked in sorted(name for name in os.listdir(folder) if name.endswith(".ask")):
+        title = ""
+        try:
+            # Not waiting: a pipe has nobody at its other end.
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(asked, flags, dir_fd=folder), "rb") as file:
+                if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    continue
+                told = json.loads(file.read(4000))
+            title = str(told["title"]).strip().split("\n")[0][:200]
+        except OSError:
+            continue
+        except (ValueError, KeyError, TypeError, IndexError):
+            pass
+        os.unlink(asked, dir_fd=folder)
+        yield asked[: -len(".ask")], title
+
+
+def _answer(folder: int, name: str, ok: bool, text: str) -> None:
+    # A name nobody could guess, made here and nowhere else.
+    draft = f".{uuid.uuid4().hex}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    with os.fdopen(os.open(draft, flags, 0o600, dir_fd=folder), "wb") as file:
+        file.write(json.dumps({"ok": ok, "text": text}).encode())
+    os.replace(draft, f"{name}.json", src_dir_fd=folder, dst_dir_fd=folder)
+
+
+def _said(
+    tasks: TaskStore, task_id: str, worktree: Path, title: str, stop: threading.Event
+) -> Tuple[bool, str]:
+    try:
+        return True, _measured(tasks, task_id, worktree, title, stop)
+    except (AnnotationError, sweep.CannotRun) as exc:
+        if str(exc) != NOTHING:
+            return False, str(exc)
+        return False, (
+            f"{NOTHING}. Save your version in the kernel's own file first. It has "
+            "to read one texture2d, write another and take nothing else but "
+            "thread_position_in_grid"
+        )
+    except Exception:  # noqa: BLE001 - the agent goes on without it
+        log.exception("could not measure for task %s", task_id)
+        return False, "CodeNib could not measure it"
 
 
 def _listen(
@@ -176,23 +227,14 @@ def _listen(
 ) -> None:
     while not stop.wait(_LOOK_SECONDS):
         try:
-            for path, title in _requests(worktree / measure_kernel.FOLDER):
-                try:
-                    ok, text = True, _measured(tasks, task_id, worktree, title, stop)
-                except (AnnotationError, sweep.CannotRun) as exc:
-                    ok, text = False, str(exc)
-                    if text == NOTHING:
-                        text += (
-                            ". Save your version in the kernel's own file first. It "
-                            "has to read one texture2d, write another and take "
-                            "nothing else but thread_position_in_grid"
-                        )
-                except Exception:  # noqa: BLE001 - the agent goes on without it
-                    log.exception("could not measure for task %s", task_id)
-                    ok, text = False, "CodeNib could not measure it"
-                if stop.is_set():
-                    return
-                _answer(path, ok, text)
+            with _folder(worktree) as folder:
+                if folder is None:
+                    continue
+                for name, title in _requests(folder):
+                    ok, text = _said(tasks, task_id, worktree, title, stop)
+                    if stop.is_set():
+                        return
+                    _answer(folder, name, ok, text)
         except OSError:
             log.exception("could not read what task %s asks to measure", task_id)
 
