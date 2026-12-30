@@ -106,6 +106,9 @@ class Task:
     #: The repository's tests, run by CodeNib in a change's worktree after the
     #: agent: ``{"command", "status", "summary", "output", "seconds"}``.
     checks: Dict[str, Any] = field(default_factory=dict)
+    #: The versions it tried of code that has to be fast, and what was measured
+    #: of each: ``{"chips", "versions", "now"}``.
+    trials: Dict[str, Any] = field(default_factory=dict)
     #: Ids of the messages its agent heard while it worked, newest last.
     heard: List[str] = field(default_factory=list)
     #: The permissions its agent waits for (``ask`` events), by request id.
@@ -120,6 +123,8 @@ class Task:
     #: For a lead: ``planning``, ``ready`` (waits for the person's go),
     #: ``running`` or ``joining``; "" once it is a change like any other.
     stage: str = ""
+    #: The name the person gave it; "" to go by its first request's words.
+    title: str = ""
 
     @property
     def planning(self) -> bool:
@@ -198,7 +203,13 @@ class TaskStore:
             )
         return task
 
-    def create(
+    def create(self, *args: Any, **how: Any) -> Task:
+        """A new task, queued. Whoever makes one starts it, or the next look
+        for tasks that a restart cut off does."""
+
+        return self.save(self.draft(*args, **how))
+
+    def draft(
         self,
         inputs: List[str],
         kind: str,
@@ -207,9 +218,11 @@ class TaskStore:
         effort: str = "",
         mode: str = "",
     ) -> Task:
+        """A new task that nobody sees until it is saved."""
+
         if kind not in TASK_KINDS:
             raise AnnotationError(f"task kind must be one of {', '.join(TASK_KINDS)}")
-        task = Task(
+        return Task(
             id=new_id(),
             inputs=list(inputs),
             kind=kind,
@@ -219,7 +232,6 @@ class TaskStore:
             mode=mode if kind == "change" else "",
             created=utc_now(),
         )
-        return self.save(task)
 
     def update(self, task_id: str, **changes: Any) -> Task:
         with self.lock:

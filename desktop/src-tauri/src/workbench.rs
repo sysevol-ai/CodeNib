@@ -242,6 +242,24 @@ impl Exec {
         command
     }
 
+    /// End the shared connection to a host, so that the next command opens
+    /// one of its own: for when it is known to be dead before `ssh` knows.
+    pub fn hang_up(&self, alias: &str) {
+        let mut command = Command::new("ssh");
+        command
+            .env("PATH", &self.search)
+            .args(&self.ssh_options)
+            .args([
+                "-o",
+                &format!("ControlPath={}/%C", self.control_dir.display()),
+                "-O",
+                "exit",
+                "--",
+                alias,
+            ]);
+        let _ = finish(command, Duration::from_secs(5));
+    }
+
     fn prepare_control_dir(&self) {
         let _ = std::fs::create_dir_all(&self.control_dir);
         #[cfg(unix)]
@@ -426,6 +444,11 @@ pub fn normalize_remote(url: &str) -> Option<String> {
         let host = authority.rsplit('@').next()?;
         (host.to_owned(), path.to_owned())
     };
+    let host = if host.eq_ignore_ascii_case("www.github.com") {
+        "github.com".to_owned()
+    } else {
+        host
+    };
     let path = path.trim_matches('/');
     let path = path
         .strip_suffix(".git")
@@ -449,18 +472,155 @@ pub fn github_slug(identity: &str) -> Option<String> {
     parts.next().is_none().then(|| format!("{owner}/{repo}"))
 }
 
-/// The repository a checkout belongs to: its origin, else its first commit,
-/// else the checkout itself.
-pub fn identity(exec: &Exec, location: &Location) -> String {
-    if let Ok(url) = exec.git(
-        &location.host,
-        &location.path,
-        &["config", "--get", "remote.origin.url"],
-    ) {
-        if let Some(id) = normalize_remote(&url) {
-            return id;
-        }
+/// Where `ssh` goes for a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Server {
+    host: String,
+    user: String,
+    port: String,
+}
+
+/// What `ssh` makes of a name, by the configuration of the machine it is run
+/// on. It asks no one: `ssh -G` only reads.
+fn ssh_server(exec: &Exec, on: &Host, name: &str) -> Option<Server> {
+    let mut args: Vec<&str> = Vec::new();
+    if *on == Host::Local {
+        args.extend(exec.ssh_options.iter().map(String::as_str));
     }
+    args.extend(["-G", "--", name]);
+    let said = exec.output(on, None, "ssh", &args).ok()?;
+    let value = |key: &str| {
+        said.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(' '))
+            .map(|value| value.trim().to_owned())
+    };
+    Some(Server {
+        host: value("hostname")?,
+        user: value("user")?,
+        port: value("port")?,
+    })
+}
+
+const FORGES: [&str; 3] = ["github.com", "gitlab.com", "bitbucket.org"];
+
+/// An origin as any machine reads it. People with two accounts give a server
+/// names of their own in `~/.ssh/config`: `git@github-work:a/b` is a project
+/// of github.com there, and nothing anywhere else.
+fn plain_origin(url: &str, ssh: impl Fn(&str) -> Option<Server>) -> String {
+    let url = url.trim();
+    known_server(url, ssh).unwrap_or_else(|| url.to_owned())
+}
+
+/// The address with the server in place of a name that stands for it; none
+/// when the address says the server already, or it cannot be told.
+fn known_server(url: &str, ssh: impl Fn(&str) -> Option<Server>) -> Option<String> {
+    let (scheme, rest) = match url.split_once("://") {
+        Some((scheme @ ("ssh" | "git+ssh" | "ssh+git"), rest)) => (Some(scheme), rest),
+        Some(_) => return None,
+        None if url.starts_with('/') || url.starts_with('.') => return None,
+        None => (None, url),
+    };
+    let end = rest.find(if scheme.is_some() { '/' } else { ':' })?;
+    let (authority, path) = rest.split_at(end);
+    let (user, name) = match authority.rsplit_once('@') {
+        Some((user, name)) => (Some(user), name),
+        None => (None, authority),
+    };
+    let (name, port) = match name.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (name, None),
+    };
+    if !valid_alias(name) || FORGES.iter().any(|forge| name.eq_ignore_ascii_case(forge)) {
+        return None;
+    }
+    let server = ssh(name)?;
+    let host = match server.host.to_ascii_lowercase() {
+        // Where these answer SSH on the port of https.
+        host if host == "ssh.github.com" => "github.com".to_owned(),
+        host if host == "altssh.gitlab.com" => "gitlab.com".to_owned(),
+        host if host == "altssh.bitbucket.org" => "bitbucket.org".to_owned(),
+        host => host,
+    };
+    let scheme = scheme
+        .map(|scheme| format!("{scheme}://"))
+        .unwrap_or_default();
+    if FORGES.contains(&host.as_str()) {
+        return Some(format!("{scheme}git@{host}{path}"));
+    }
+    // A full name is one that other machines use as well, whatever this one
+    // does with it; and a bare number says less than the name did.
+    let domain = host.contains('.') && host.parse::<std::net::IpAddr>().is_err();
+    if name.contains('.') || !domain || server.port != "22" {
+        return None;
+    }
+    let user = user.unwrap_or(&server.user);
+    let port = port.map(|port| format!(":{port}")).unwrap_or_default();
+    Some(format!("{scheme}{user}@{host}{port}{path}"))
+}
+
+/// A checkout's origin as any machine reads it, when it has one.
+pub fn origin(exec: &Exec, location: &Location) -> Option<String> {
+    let ask = ["config", "--get", "remote.origin.url"];
+    let url = exec.git(&location.host, &location.path, &ask).ok()?;
+    Some(plain_origin(&url, |name| {
+        ssh_server(exec, &location.host, name)
+    }))
+}
+
+/// Whether an identity may have been made of a name that stands for another
+/// server, as earlier versions did.
+pub fn may_be_alias(id: &str) -> bool {
+    id.split_once('/').is_some_and(|(host, _)| {
+        !host.contains(':')
+            && !FORGES.contains(&host)
+            && (!host.contains('.')
+                || ["github", "gitlab", "bitbucket"]
+                    .iter()
+                    .any(|forge| host.contains(forge)))
+    })
+}
+
+/// Which project a checkout is of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Project {
+    /// Its origin, else its first commit, else the checkout itself.
+    pub id: String,
+    /// `owner/repo` as its origin writes it, when that is on GitHub.
+    pub slug: Option<String>,
+}
+
+pub fn project(exec: &Exec, location: &Location) -> Project {
+    let origin = origin(exec, location);
+    let id = origin.as_deref().and_then(normalize_remote);
+    match (id, origin) {
+        (Some(id), Some(url)) => Project {
+            slug: github_slug(&id).map(|slug| written_as(&url, slug)),
+            id,
+        },
+        _ => Project {
+            id: identity_without_origin(exec, location),
+            slug: None,
+        },
+    }
+}
+
+/// `owner/repo` with the capitals it has in an address.
+fn written_as(url: &str, slug: String) -> String {
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    url.len()
+        .checked_sub(slug.len())
+        .and_then(|from| url.get(from..))
+        .filter(|end| end.eq_ignore_ascii_case(&slug))
+        .map_or_else(|| slug.clone(), str::to_owned)
+}
+
+/// [`Project::id`] of a checkout.
+pub fn identity(exec: &Exec, location: &Location) -> String {
+    project(exec, location).id
+}
+
+fn identity_without_origin(exec: &Exec, location: &Location) -> String {
     if let Ok(roots) = exec.git(
         &location.host,
         &location.path,
@@ -475,21 +635,152 @@ pub fn identity(exec: &Exec, location: &Location) -> String {
     format!("path:{}", location.key())
 }
 
-/// The top of the working tree a folder is in.
-pub fn toplevel(exec: &Exec, location: &Location) -> Result<String, String> {
-    exec.git(
-        &location.host,
-        &location.path,
-        &["rev-parse", "--show-toplevel"],
+/// What git says of a folder that is opened as a project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InGit {
+    /// It is the top of a working tree.
+    Top,
+    /// It is a folder of the working tree with this top.
+    Part(String),
+    /// Git keeps nothing of it: it is in no repository, or only in one that
+    /// leaves it out or that is the person's whole home folder.
+    Nowhere,
+}
+
+const IN_GIT_MARK: &str = "@@codenib-git";
+
+/// A POSIX shell script that says which [`InGit`] a folder is. It names the
+/// top by the path the person came by (`~/code`, not the disk it links to).
+fn in_git_script(path: &str) -> String {
+    format!(
+        r#"LC_ALL=C; export LC_ALL
+cd {path} || exit 1
+echo '{mark}'
+up=$(git rev-parse --show-cdup) || exit 1
+top=$(git rev-parse --show-toplevel) || exit 1
+if [ -z "$up" ]; then echo top; exit 0; fi
+if git check-ignore -q . || [ "$top" = "$(cd && pwd -P)" ]; then echo nowhere; exit 0; fi
+if cd "$up" && [ "$(pwd -P)" = "$top" ]; then top=$(pwd); fi
+printf 'part %s\n' "$top"
+"#,
+        path = quote(path),
+        mark = IN_GIT_MARK,
     )
-    .map(|text| text.trim().to_owned())
-    .and_then(|top| {
-        if top.is_empty() {
-            Err("not a git repository".to_owned())
-        } else {
-            Ok(top)
+}
+
+/// Which [`InGit`] a folder is. On this Mac git is asked only when there is a
+/// repository somewhere around it.
+pub fn in_git(exec: &Exec, location: &Location) -> Result<InGit, String> {
+    if location.host == Host::Local {
+        let folder = real_folder(Path::new(&location.path));
+        if folder.join(".git").exists() {
+            return Ok(InGit::Top);
         }
-    })
+        if !folder.ancestors().any(|up| up.join(".git").exists()) {
+            return Ok(InGit::Nowhere);
+        }
+    }
+    parse_in_git(&exec.run(
+        &location.host,
+        None,
+        "sh",
+        &["-c", &in_git_script(&location.path)],
+    )?)
+}
+
+/// What [`in_git_script`] said.
+fn parse_in_git(ran: &Ran) -> Result<InGit, String> {
+    if !ran.ok {
+        // "(or any of the parent directories)": not a `.git` file whose
+        // repository is gone, which another `git init` would not mend.
+        if ran.err.contains("not a git repository (or any") {
+            return Ok(InGit::Nowhere);
+        }
+        return Err(first_line(&ran.err).unwrap_or_else(|| "git did not answer".to_owned()));
+    }
+    // A login shell may print before the script does.
+    let mut lines = ran.out.lines().skip_while(|line| *line != IN_GIT_MARK);
+    lines.next();
+    match lines
+        .next()
+        .map(|line| line.split_once(' ').unwrap_or((line, "")))
+    {
+        Some(("top", _)) => Ok(InGit::Top),
+        Some(("nowhere", _)) => Ok(InGit::Nowhere),
+        Some(("part", top)) if !top.is_empty() => Ok(InGit::Part(top.to_owned())),
+        _ => Err("git did not answer".to_owned()),
+    }
+}
+
+/// The folder a project is opened on when a person chose `chosen`: the whole
+/// repository rather than a folder of it, since an agent works on a copy of
+/// the whole. A folder on a host must be in git.
+pub fn project_folder(exec: &Exec, chosen: &Location) -> Result<Location, String> {
+    let there = |error: String| format!("{} on {}: {error}", chosen.path, chosen.host.label());
+    match (in_git(exec, chosen), &chosen.host) {
+        (Ok(InGit::Part(top)), host) => Ok(Location {
+            host: host.clone(),
+            path: top,
+        }),
+        (Ok(InGit::Nowhere), Host::Ssh(_)) => Err(there(
+            "this folder has no git of its own. Run `git init` in it, then open it".to_owned(),
+        )),
+        (Err(error), Host::Ssh(_)) => Err(there(error)),
+        // This Mac's files can be read all the same.
+        (_, _) => Ok(chosen.clone()),
+    }
+}
+
+/// What a folder without a `.gitignore` most likely does not want in git: keys,
+/// and what a package manager can fetch again.
+const LEFT_OUT: &str = ".env
+.env.local
+node_modules/
+.venv/
+venv/
+__pycache__/
+.DS_Store
+";
+
+/// [`LEFT_OUT`] as a repository's `info/exclude` says it.
+pub fn left_out() -> String {
+    format!("# Left out by CodeNib; a .gitignore can say more.\n{LEFT_OUT}")
+}
+
+/// Have git keep a folder of this Mac, so that an agent can work on a copy of
+/// it. No file of it is changed and nothing is committed. Without a
+/// `.gitignore`, what [`LEFT_OUT`] names is left out by the repository's own
+/// `info/exclude`.
+pub fn start_git(exec: &Exec, folder: &Path, home: &Path) -> Result<(), String> {
+    let folder = real_folder(folder);
+    if real_folder(home).starts_with(&folder) {
+        return Err(
+            "Your home folder is in here, with everything in it. Open the folder of one project instead"
+                .to_owned(),
+        );
+    }
+    let at = Location {
+        host: Host::Local,
+        path: folder.display().to_string(),
+    };
+    if in_git(exec, &at)? != InGit::Nowhere {
+        return Ok(());
+    }
+    exec.git(&at.host, &at.path, &["init", "-q"])?;
+    if !folder.join(".gitignore").exists() {
+        use std::io::Write;
+        let info = folder.join(".git/info");
+        std::fs::create_dir_all(&info)
+            .and_then(|()| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(info.join("exclude"))
+            })
+            .and_then(|mut file| file.write_all(left_out().as_bytes()))
+            .map_err(|error| format!("Git was started, but not told what to leave out: {error}"))?;
+    }
+    Ok(())
 }
 
 // ---- Worktrees -------------------------------------------------------------
@@ -1406,6 +1697,159 @@ mod tests {
         let _ = std::fs::remove_dir_all(&real);
     }
 
+    fn here(path: &Path) -> Location {
+        Location {
+            host: Host::Local,
+            path: path.display().to_string(),
+        }
+    }
+
+    #[test]
+    fn a_folder_of_a_repository_opens_the_whole_of_it() {
+        let root = real_folder(&temp_dir("part"));
+        let repo = root.join("mono");
+        std::fs::create_dir_all(repo.join("it's/pkg")).unwrap();
+        std::fs::create_dir_all(repo.join("build/out")).unwrap();
+        std::fs::create_dir_all(root.join("plain")).unwrap();
+        sh(&repo, "git init -q -b main && echo build/ > .gitignore && echo a > a && git add . && git commit -qm one");
+        let exec = exec();
+        let top = repo.display().to_string();
+        let opened = |folder: &Path| project_folder(&exec, &here(folder)).unwrap().path;
+
+        assert_eq!(in_git(&exec, &here(&repo)), Ok(InGit::Top));
+        assert_eq!(opened(&repo), top);
+        let inner = repo.join("it's/pkg");
+        assert_eq!(in_git(&exec, &here(&inner)), Ok(InGit::Part(top.clone())));
+        assert_eq!(opened(&inner), top);
+        // A worktree is a checkout of its own, and so is its folder.
+        let tree = root.join("tree");
+        sh(
+            &repo,
+            "git worktree add -q -b other ../tree && mkdir ../tree/sub",
+        );
+        assert_eq!(in_git(&exec, &here(&tree)), Ok(InGit::Top));
+        assert_eq!(opened(&tree.join("sub")), tree.display().to_string());
+        // Git keeps nothing of these: they open as they are.
+        for folder in [repo.join("build/out"), root.join("plain")] {
+            assert_eq!(in_git(&exec, &here(&folder)), Ok(InGit::Nowhere));
+            assert_eq!(opened(&folder), folder.display().to_string());
+        }
+        #[cfg(unix)]
+        {
+            // By a link to the repository its name is kept; a link into it
+            // has no name for the top but git's.
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&repo, &link).unwrap();
+            assert_eq!(opened(&link.join("it's/pkg")), link.display().to_string());
+            let deep = root.join("it's");
+            std::os::unix::fs::symlink(repo.join("it's"), &deep).unwrap();
+            assert_eq!(opened(&deep.join("pkg")), top);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_home_folder_in_git_is_no_project_for_what_is_in_it() {
+        let home = real_folder(&temp_dir("dotfiles"));
+        std::fs::create_dir_all(home.join("code/x")).unwrap();
+        sh(&home, "git init -q -b main");
+        let ask = |folder: &Path, home: &Path| {
+            let ran = finish(
+                {
+                    let mut command = Command::new("sh");
+                    command
+                        .args(["-c", &in_git_script(&folder.display().to_string())])
+                        .env("HOME", home);
+                    command
+                },
+                Duration::from_secs(20),
+            );
+            parse_in_git(&ran.unwrap())
+        };
+        assert_eq!(ask(&home.join("code/x"), &home), Ok(InGit::Nowhere));
+        assert_eq!(ask(&home, &home), Ok(InGit::Top));
+        assert_eq!(
+            ask(&home.join("code/x"), Path::new("/")),
+            Ok(InGit::Part(home.display().to_string()))
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn what_a_profile_prints_is_not_gits_answer() {
+        let said = |ok, out: &str, err: &str| {
+            parse_in_git(&Ran {
+                ok,
+                out: out.to_owned(),
+                err: err.to_owned(),
+            })
+        };
+        assert_eq!(
+            said(true, "top\n@@codenib-git\npart /srv/a b\n", ""),
+            Ok(InGit::Part("/srv/a b".to_owned()))
+        );
+        assert!(said(true, "Welcome!\n", "").is_err());
+        assert_eq!(
+            said(
+                false,
+                "",
+                "hi\nfatal: not a git repository (or any of the parent directories): .git\n"
+            ),
+            Ok(InGit::Nowhere)
+        );
+        // A worktree whose repository was moved away is not an empty folder.
+        assert!(said(
+            false,
+            "",
+            "fatal: not a git repository: /gone/.git/worktrees/x\n"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn git_is_started_in_a_folder_without_touching_its_files() {
+        let home = real_folder(&temp_dir("start"));
+        let folder = home.join("notes");
+        std::fs::create_dir_all(folder.join("node_modules/x")).unwrap();
+        for file in ["a.py", ".env", "node_modules/x/i.js"] {
+            std::fs::write(folder.join(file), "x").unwrap();
+        }
+        let exec = exec();
+        start_git(&exec, &folder, &home).unwrap();
+        assert_eq!(in_git(&exec, &here(&folder)), Ok(InGit::Top));
+        let seen = |folder: &Path| {
+            let out = exec
+                .git(
+                    &Host::Local,
+                    &folder.display().to_string(),
+                    &["status", "--short"],
+                )
+                .unwrap();
+            out.lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&folder), ["?? a.py"]);
+        assert!(!folder.join(".gitignore").exists());
+        // Asked twice, it says no more; with a `.gitignore`, that decides.
+        let exclude = std::fs::read_to_string(folder.join(".git/info/exclude")).unwrap();
+        start_git(&exec, &folder, &home).unwrap();
+        assert_eq!(
+            exclude,
+            std::fs::read_to_string(folder.join(".git/info/exclude")).unwrap()
+        );
+        let own = home.join("own");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join(".gitignore"), "*.log\n").unwrap();
+        std::fs::write(own.join(".env"), "x").unwrap();
+        start_git(&exec, &own, &home).unwrap();
+        assert_eq!(seen(&own), ["?? .env", "?? .gitignore"]);
+        // Never over everything a person has.
+        for all in [home.as_path(), home.parent().unwrap()] {
+            assert!(start_git(&exec, all, &home).is_err());
+            assert!(!all.join(".git").exists());
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     #[test]
     fn quotes_for_a_posix_shell() {
         assert_eq!(quote("a b"), "'a b'");
@@ -1435,11 +1879,87 @@ mod tests {
             normalize_remote("/srv/git/thing.git"),
             Some("file:/srv/git/thing".to_owned())
         );
+        assert_eq!(
+            normalize_remote("https://www.github.com/sysevol-ai/CodeNib"),
+            want
+        );
         assert_eq!(normalize_remote(""), None);
         assert_eq!(normalize_remote("https://github.com/"), None);
         assert_eq!(github_slug("github.com/a/b"), Some("a/b".to_owned()));
         assert_eq!(github_slug("gitlab.com/a/b"), None);
         assert_eq!(github_slug("github.com/a/b/c"), None);
+    }
+
+    #[test]
+    fn an_origin_says_the_server_and_not_a_name_for_it() {
+        let ssh = |name: &str| {
+            let (host, port) = match name {
+                "github-work" | "github.com-work" => ("github.com", "22"),
+                "gh443" => ("ssh.github.com", "443"),
+                "work" => ("Git.Example.com", "22"),
+                "odd-port" => ("git.example.com", "2222"),
+                "box" => ("10.0.0.5", "22"),
+                "git.example.com" => ("10.0.0.6", "22"),
+                "gone" => return None,
+                other => (other, "22"),
+            };
+            Some(Server {
+                host: host.to_owned(),
+                user: "me".to_owned(),
+                port: port.to_owned(),
+            })
+        };
+        for (url, plain) in [
+            (
+                "git@github-work:Me/Thing.git\n",
+                "git@github.com:Me/Thing.git",
+            ),
+            ("github.com-work:Me/Thing", "git@github.com:Me/Thing"),
+            ("git@gh443:me/thing", "git@github.com:me/thing"),
+            (
+                "ssh://git@gh443:443/me/thing",
+                "ssh://git@github.com/me/thing",
+            ),
+            ("git@work:a/b", "git@git.example.com:a/b"),
+            ("work:a/b", "me@git.example.com:a/b"),
+            ("ssh://git@work:22/a/b", "ssh://git@git.example.com:22/a/b"),
+        ] {
+            assert_eq!(plain_origin(url, ssh), plain, "{url}");
+        }
+        // What other machines read as well stays, and so does what no other
+        // address can stand for.
+        for url in [
+            "git@github.com:me/thing.git",
+            "https://github-work/me/thing",
+            "git@git.example.com:a/b",
+            "git@odd-port:a/b",
+            "git@box:a/b",
+            "git@gone:a/b",
+            "git@plain:a/b",
+            "git@-oProxyCommand=x:a/b",
+            "../origin.git",
+            "/srv/git/a.git",
+            "file:///srv/git/a.git",
+        ] {
+            assert_eq!(plain_origin(url, ssh), url);
+        }
+        assert_eq!(
+            written_as("git@github.com:Me/Thing.git", "me/thing".into()),
+            "Me/Thing"
+        );
+        assert_eq!(written_as("x", "me/thing".into()), "me/thing");
+        for (id, may) in [
+            ("github-work/a/b", true),
+            ("github.com-work/a/b", true),
+            ("github.com/a/b", false),
+            ("gitlab.com/a/b", false),
+            ("git.example.com/a/b", false),
+            ("root:abc", false),
+            ("path:/Users/me/x", false),
+            ("file:/srv/git/a", false),
+        ] {
+            assert_eq!(may_be_alias(id), may, "{id}");
+        }
     }
 
     #[test]
@@ -1504,7 +2024,28 @@ mod tests {
         let here = local(&dir);
         assert!(identity(&exec, &here).starts_with("root:"));
         sh(&dir, "git remote add origin git@github.com:Me/Thing.git");
-        assert_eq!(identity(&exec, &here), "github.com/me/thing");
+        let found = project(&exec, &here);
+        assert_eq!(found.id, "github.com/me/thing");
+        assert_eq!(found.slug.as_deref(), Some("Me/Thing"));
+        // The same project by the name that the person's SSH has for it.
+        let config = dir.with_extension("ssh");
+        std::fs::write(&config, "Host github-work\n  HostName github.com\n").unwrap();
+        let mut named = exec.clone();
+        named.ssh_options = vec!["-F".into(), config.display().to_string()];
+        sh(
+            &dir,
+            "git remote set-url origin git@github-work:Me/Thing.git",
+        );
+        assert_eq!(project(&named, &here), found);
+        assert_eq!(
+            origin(&named, &here).as_deref(),
+            Some("git@github.com:Me/Thing.git")
+        );
+        sh(
+            &dir,
+            "git remote set-url origin git@github.com:Me/Thing.git",
+        );
+        let _ = std::fs::remove_file(&config);
         let base = exec
             .git(&Host::Local, &here.path, &["rev-parse", "HEAD"])
             .unwrap()
@@ -1691,6 +2232,22 @@ mod tests {
             path: dir.display().to_string(),
         };
         assert!(identity(&exec, &there).starts_with("root:"));
+        // A folder of it opens the whole; one that git does not keep does not
+        // open, nor does one that is not there.
+        let on_host = |path: String| Location {
+            host: host.clone(),
+            path,
+        };
+        std::fs::create_dir_all(dir.join("in side")).unwrap();
+        let part = on_host(format!("{}/in side", there.path));
+        assert_eq!(project_folder(&exec, &part), Ok(there.clone()));
+        assert_eq!(project_folder(&exec, &there), Ok(there.clone()));
+        let plain = temp_dir("ssh-plain");
+        let refused = project_folder(&exec, &on_host(plain.display().to_string())).unwrap_err();
+        assert!(refused.contains("Run `git init` in it"), "{refused}");
+        assert!(project_folder(&exec, &on_host("/no/such".to_owned())).is_err());
+        let _ = std::fs::remove_dir_all(&plain);
+
         let tree = format!("{}-wt", dir.display());
         add_worktree(&exec, &there, &tree, "feat/ssh", None).unwrap();
         assert_eq!(worktrees(&exec, &there).unwrap().len(), 2);
@@ -1704,6 +2261,14 @@ mod tests {
         assert_eq!(found.files, vec!["x.py"]);
         assert!(found.patch.contains("@@ -2 +2 @@"));
         remove_worktree(&exec, &there, &tree, true).unwrap();
+
+        // The shared connection ends when told to, and the next command
+        // opens another.
+        let sockets = || std::fs::read_dir(&exec.control_dir).unwrap().count();
+        assert_eq!(sockets(), 1);
+        exec.hang_up(&alias);
+        assert_eq!(sockets(), 0);
+        assert!(identity(&exec, &there).starts_with("root:"));
 
         // A Wiki started there, found again, forwarded, and stopped.
         if let Ok(program) = std::env::var("CODENIB_TEST_REMOTE_CODENIB") {

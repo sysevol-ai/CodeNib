@@ -334,7 +334,7 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   own.
 - Files and the web page open as tabs, one at a time; Delta can split that
   area.
-- The sidebar groups by repository only; Delta also groups by time, state,
+- The sidebar groups by project only; Delta also groups by time, state,
   owner or tag, and lists background terminals. There is no terminal in the
   window.
 - Dropping a task into the box does not link it; in Delta it does.
@@ -476,6 +476,12 @@ Neither is in Delta; both are what CodeNib knows that a chat does not.
   each of its own changes, and sessions stand on the timeline. On this branch,
   162 requests of one session account for 79 of 120 commits, read in 1.3 s; the
   rest came from other sessions and are left without a request.
+- **Answers go back by comment, not by line.** Items 87 and 95 matched the reply
+  to the comments by file and line number. A removed line has none, so its
+  answer landed under the added line beside it. A comment is now a note in
+  `.codenib/notes/` with an id; the agent opens each answer with the comment's
+  mark (`[c:XXXXXX]`), and the answer is saved as that note's reply. The marks
+  do not show in the conversation. A reply without one is not guessed at.
 - **TypeScript and Rust exact.** Our own repository (355 TypeScript and
   JavaScript files, 14 Rust) takes 39 s and 15 s in the background on Linux.
   Of 300 sampled names in each, every use missed in TypeScript was a string or
@@ -508,3 +514,82 @@ Prompted by a person trying the app with a project over SSH: files stayed on
 - Delta has no hosts over SSH to compare with. herdr sends a terminal's output
   as it comes, which stays the lower bound.
 - Not measured on a Mac or over a real network, nor with a real agent.
+
+### Lost connections (2026-12-28)
+
+Prompted by a person who saw "Connection lost" many times on a Mac.
+
+- **Two causes.** Overnight the Mac slept, and each short wake cut the agent's
+  connection to the model: about 20 lines in four hours, each within a second of
+  a wake in the Mac's power log. Awake, a connection dropped now and then and
+  the first new try, half a second later, got through. Why those drop is not
+  known; the network was fine when looked at.
+- **What was wrong here.** Nothing kept the Mac awake. A drop of half a second
+  was told like an outage, and the line stayed, spinner and all, until the
+  agent's next step, also while it was thinking again.
+- **Now.** The Mac stays awake while an agent works on it, as Delta does by
+  default (*Keep Computer Awake*). Delta has a switch in its settings and stops
+  when its last window closes; we have an environment variable, and stop with
+  the agent. A drop the first new try mends is not told; a longer one is, until
+  the agent goes on. A sleep is called one.
+- **On another machine**, the app asks the host for an answer right after a
+  wake and opens a dead connection again, instead of waiting for SSH to notice.
+- Not yet seen on a Mac: a night with the new version.
+
+### Choosing the project and the machine (2026-12-28)
+
+Prompted by a person asking how a GitHub project gets onto another machine than
+the Mac, and for a chooser like the one Claude Code starts with.
+
+- **Two picks, not one.** The bar under a new thread had one menu with every
+  checkout under its machine. It now has the project, listed once, and beside it
+  the machine. Claude Code asks the same two things; Delta has no machines.
+- **Nothing happens on a pick.** The project goes to the machine on send, and
+  what was written follows by itself, so a wrong pick costs nothing.
+- **A host uses its own access.** When it has none, this Mac sends its commits
+  over SSH. No sign-in travels.
+- Not a third pick for a cloud: CodeNib has none, and a host is that.
+- **The project from wherever it is.** The bar's list finds what *Open a
+  project* finds, and *Start from scratch* makes an empty one. Delta starts a
+  thread in a folder that is open already; here the words may come first and the
+  folder after them. A folder opens on the pick, since there is nothing to put
+  anywhere.
+- **A project still to come has its own row.** The unsent thread stands in the
+  sidebar under the name it will have, and no page shows the docs and files of
+  the project it was begun in.
+- **One list for a project (2026-12-29).** Its threads from every machine stand
+  under one row, in the order they had: what works or waits first. A person
+  looks for what they asked for, not for where it runs, so the machine is a
+  quiet word at the end of the row. This Mac goes unsaid, unless the thread came
+  back from another machine and stands under one there. Delta lists a project's
+  threads under one row too, all from the same computer.
+  A row stands three steps in at most: work that goes back and forth more often
+  than that stays listed, level with the last step.
+- **The other machines come up with the project.** The list would otherwise mix
+  what is so with what was so when the app closed. One that does not answer is
+  left alone, and its rows stay as last seen.
+- **An origin counts for the server it reaches.** `git@github-work:a/b` is
+  github.com's `a/b` when that machine's SSH says so. Projects saved before are
+  looked at again when the app opens.
+- Not tried on a Mac, nor with a real agent on a host.
+
+### How data moves in kernel code (2026-12-29)
+
+Prompted by a person asking what an ADE for systems work has that a plain one
+does not. Nothing seen of Delta so far treats kernel code apart from other code;
+it was not opened again for this.
+
+- **The memory stands beside the line.** The review draws how far each line
+  goes, from `threadgroup` or `shared` to `device` or `global`, and names the
+  line that had the same element first. The words are the source's own.
+- **Only what the source shows.** No times, no hit rates and no "bottleneck":
+  nothing was measured. What could not be followed is said too, by function
+  under the conversation and by line in the review, so that no silence reads as
+  "no memory here".
+- **The list stays when a line of it opens.** It moves with the conversation to
+  the left of the file, at the same height, so its rows can be gone through one
+  after the other.
+- **One width for a file's marks**, so that they stand in line from one hunk to
+  the next.
+- Not tried on a Mac, nor beside a measured run. A profiler's counters per line
+  would go on the same marks.

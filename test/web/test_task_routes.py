@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -317,6 +318,11 @@ def test_a_reader_is_held_until_there_is_news(
 
     first, took = ask("")
     assert took < 5 and first["events"] == []
+    nothing, took = ask(first["stamp"], wait=0.3)
+    assert took >= 0.3 and nothing["stamp"] == first["stamp"]
+
+    # A step being written: the file's time moves before the step can be read.
+    os.utime(log.path, ns=(1, 1))
     nothing, took = ask(first["stamp"], wait=0.3)
     assert took >= 0.3 and nothing["stamp"] == first["stamp"]
 

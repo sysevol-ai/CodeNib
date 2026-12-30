@@ -44,31 +44,61 @@ installs the newest release in Applications, and run again later, updates it:
 curl -fsSL https://raw.githubusercontent.com/sysevol-ai/CodeNib/main/desktop/scripts/install.sh | bash
 ```
 
-The app looks for a newer version once a day and says so in the sidebar. While
-releases are not signed with a Developer ID, a click there opens the download
-page; from a signed version on, it installs the update and restarts.
+Or download the disk image from the newest
+[CodeNib for macOS release](https://github.com/sysevol-ai/CodeNib/releases?q=%22CodeNib+for+macOS%22),
+open it and drag CodeNib to Applications. Your repositories, notes and settings
+are kept through an update.
 
-Your repositories, notes and settings are kept through an update. To install a
-disk image you already have, such as a build from a pull request, run
-`desktop/scripts/install.sh path/to/CodeNib.dmg` in a checkout.
+From 1.0.0-beta.1 on, releases are signed and notarized by Apple, so they open
+with a double-click. The app looks for a newer version once a day and says so
+in the sidebar; a click installs it and restarts. Version 0.1.0 cannot update
+itself: install a newer one over it once.
 
-Or download the disk image from
-[CodeNib for macOS 0.1.0](https://github.com/sysevol-ai/CodeNib/releases/tag/desktop-v0.1.0),
-open it and drag CodeNib to Applications. This beta is signed ad hoc, not with
-a Developer ID, so macOS stops a copy your browser downloaded the first time.
-Open it once, close the warning, then open System Settings, then Privacy &
-Security, and choose **Open Anyway** for CodeNib. The button shows for a while
-after the blocked attempt. Later releases open without this step once release
-signing is set up (see [Sign and notarize](#sign-and-notarize)).
+### Try a build before it is released
 
-Every pull request that touches `desktop/` also builds the app. To try one,
-download `CodeNib-macos-apple-silicon` from its run's artifacts.
+Every pull request that touches `desktop/` builds the app. Download
+`CodeNib-macos-apple-silicon` from its run's artifacts, and install the disk
+image in it from a checkout:
 
-`xattr -dr com.apple.quarantine /Applications/CodeNib.app` works only when
-Terminal has App Management access (System Settings, then Privacy & Security,
-then App Management); without it macOS answers "Operation not permitted".
-Alternatively, clear the flag on the download before copying the app:
-`xattr -d com.apple.quarantine ~/Downloads/CodeNib*.dmg`.
+```bash
+desktop/scripts/install.sh path/to/CodeNib.dmg
+```
+
+Such a build is not notarized, and does not update itself: a click on a newer
+version opens the download page. If you open its disk image by hand instead,
+macOS stops the app the first time. Close the warning, then open System
+Settings, then Privacy & Security, and choose **Open Anyway** for CodeNib. The
+button shows for a while after the blocked attempt.
+
+## Choose a project
+
+Every new thread is about one project, named right under its box. Click the
+name to choose another; what you have written goes along. The list finds a
+project from wherever it is:
+
+- **Recent**: the projects in CodeNib, the ones you worked on last first. Each
+  is listed once and says which machines have it.
+- **On GitHub**: your own repositories, once you are signed in. For any other,
+  paste its address or type `owner/name`.
+- **Choose a folder…**, or type its path. **A folder on another machine…** is
+  the same over SSH.
+- **Start from scratch…**: a new, empty project. Give it a name, or just type
+  one that nothing has yet.
+
+A folder opens at once. A GitHub project, or a new one, waits until you send:
+it is then cloned or created in `~/CodeNib` on the machine chosen beside it, and
+the thread starts by itself. Until then the sidebar lists it with your unsent
+thread, and nothing is made anywhere. You can change the folder first.
+
+A new project is a folder with a git repository and nothing else in it.
+CodeNib does not put it on GitHub.
+
+**Open a project**, in the sidebar, has the same list for when you have nothing
+to say yet, and clones or creates at once. With no project in CodeNib yet, it is
+the first page. **Open on**, below the list, names the machine: this Mac, or a
+host of your `~/.ssh/config`. Choose it first, and the folders you type or pick
+are that machine's, and a new copy is made there. A project that the machine
+does not have yet goes there with the first thread you send.
 
 ## Checkouts and worktrees
 
@@ -84,8 +114,23 @@ checkouts above its docs and code:
 
 The app knows a repository by its origin address (`git@github.com:a/b.git`
 and `https://github.com/a/b` are the same repository), or, without one, by
-its first commit. Adding a folder that is another checkout of a repository
+its first commit. If you gave a server a name of your own in `~/.ssh/config`,
+such as `github-work` for a second GitHub account, `git@github-work:a/b` counts
+as the same repository too. Adding a folder that is another checkout of a repository
 already in CodeNib joins that repository instead of starting a second Wiki.
+
+A project is a whole repository, since an agent works on a copy of all of it.
+Choose a folder inside one and the repository opens, with a line that says so.
+A project that an earlier version saved on such a folder says it too and offers
+to open the repository; its threads and notes stay where they are.
+
+A folder on this Mac that git does not keep opens as well, to read. Agents need
+git for their copy, so the box offers **Start git here**: it runs `git init` in
+the folder, changes no file and commits nothing. Without a `.gitignore`, the
+usual keys and installed packages (`.env`, `node_modules/`, `.venv/` and the
+like) are left out, by the repository's own `.git/info/exclude`. A folder that a
+repository ignores, or that only your home folder's repository contains, counts
+as one without git.
 
 Choose a checkout to read the Wiki as it applies to that checkout. A line under
 the title bar says how many files it changed since it branched from the Wiki's
@@ -108,14 +153,50 @@ A repository, or one of its clones, can live on a machine you reach over
 SSH. **Accounts**, then **Hosts**, lists the hosts you added. Add another
 from the list of hosts in `~/.ssh/config`, which filters as you type, and
 CodeNib checks what it has: git, CodeNib, and whether Claude Code or
-Codex is installed and signed in there. **Install CodeNib** opens Terminal on
-the install command for that host. If CodeNib runs there by another command,
-such as a virtual environment's, enter it instead.
+Codex is installed and signed in there. **Install CodeNib** sends the CodeNib
+this app carries to the host and installs it, which takes a few minutes. After
+an update of the app, press **Update CodeNib** there to bring the host up to
+the same version. If CodeNib runs there by another command, such as a virtual
+environment's, enter it instead.
+
+### Choose where a thread runs
+
+Under a new thread's box stands [its project](#choose-a-project) and, beside
+it, the machine it runs on. Click the machine to choose another: this Mac, or a
+host you use. Each line says in which folder the project is there, *not there
+yet*, or *offline*. **Add a machine…** lists the rest of your `~/.ssh/config`.
+
+Choosing a machine that does not have the project changes nothing yet. When you
+send, CodeNib puts the project there and then starts the thread, also when you
+look at something else meanwhile. You can change the folder first; if the
+project is already in the one you name, that copy is used as it is. If CodeNib
+is missing on that host, it is installed first.
+
+The thread runs with the agent, model and mode it had when you sent it.
+Files you added go along; if one cannot be sent over, the thread does not
+start, and sending again tries it again.
+
+The host clones the project itself, with its own access to GitHub or to
+wherever the project comes from. If it has none, you can send this Mac's copy
+over SSH instead: the committed files with their history, not your uncommitted
+edits. A project that is only on GitHub is cloned to this Mac for that first.
+Your GitHub sign-in is never sent to a host.
+
+A project is in the sidebar once, whatever machines it is on. Its threads from
+all of them stand in one list, those that work or wait for you first; one that
+is not on this Mac has its machine's name at the end of its row. When a machine
+does not answer, its threads stay in the list as they were last seen. The **…**
+menu asks which machine you mean before it restarts or removes anything.
+
+Each machine still keeps its own notes, tasks and agent sign-ins.
+
+### Open a project that is on a host
 
 To open a repository on a host, choose **Open a project**, then **Another
 machine**, pick the host, then the checkout's folder: the field starts at your
 home folder on the host and lists the folders that complete what you type,
-with git checkouts marked; arrow keys and Return pick one. The app uses
+with git checkouts marked; arrow keys and Return pick one. A folder without
+git does not open there: run `git init` in it first. The app uses
 your own SSH setup in batch mode (keys, agent, `~/.ssh/config`) and never
 asks for a password; one shared connection per host serves every command.
 
@@ -123,7 +204,9 @@ A Wiki source on a host runs `codenib wiki --port 0 --api-port 0` there,
 detached from the SSH session, so it keeps working, and its tasks keep
 running, while this Mac sleeps. The app reads the service's address from its
 log (under `~/.codenib/app/` on the host) and forwards a local port to it on a
-connection of its own. If that connection drops, the repository says so and
+connection of its own. If that connection drops, the app opens it again by
+itself, at once when this Mac wakes from sleep. The host's name says that it is
+reconnecting; after half an hour without success the repository says so and
 **Try again** reconnects to the running service. Removing the repository, or
 **Restart CodeNib for it**, stops the service on the host.
 
@@ -144,6 +227,13 @@ While the agent works, the last line says what it is doing: thinking, reading a
 file, running a command or writing, and for how long. Work it hands to a
 subagent is a line in the conversation, and is listed under the task in the
 sidebar while the task works or is open; click either to follow its steps.
+
+An agent on this Mac keeps it from falling asleep by itself until it is done,
+also while it waits for your answer; the screen may still go dark. Closing the
+lid still puts the Mac to sleep, and the agent goes on when it wakes. Set
+`CODENIB_KEEP_AWAKE=0` to let the Mac sleep as usual. When the connection to the
+model drops, Claude Code and Codex try again by themselves; the conversation
+says so only when that takes more than a moment.
 
 What you open from a conversation appears on its right. A path the agent names
 (`shop/pricing.py:17`) opens there at that line, ready to edit in the task's own
@@ -169,6 +259,30 @@ changed, the code elsewhere that uses the functions it edited, the docs about
 that code, and your notes on it. In the files below, a mark shows what the
 agent has read or changed, and where it is now.
 
+In a project with GPU kernels (CUDA or Metal), a finished change also says which
+kernels it ends up in. One function in a shared header can be built into
+several, and a change that speeds up one may slow down another, so this is the
+list to measure before you merge. Each line gives the kernel, how many builds
+of it there are, and the place that uses the function; point at it to see the
+calls in between. A CUDA kernel that nothing starts is marked. The list comes
+from reading the source and needs no compiler, so it can miss a kernel that is
+reached in an unusual way, such as through a table of functions.
+
+Below the kernels stands what the edited functions read from far memory more
+than once: `device` memory in Metal, `global` memory in CUDA. Each line names
+the element, the line that had it first, and whether your change made it so.
+Click one to see it in its file; the list stays beside the code, so you can go
+on to the next. In the review, an arrow beside each line of kernel code shows
+which memory it reads from or writes to; it is dotted where that depends on the
+code that calls it. This too comes from the source. It does not say what a read
+costs or which one is slow.
+
+Not all code can be followed this way. *Memory not fully followed* names the
+edited functions where a line, or all of it, was not, and in the review such a
+line has a dotted line without an arrow. A function that is not named there was
+read to its end.
+[The guide](../docs/guides/kernels.md) says how to read it.
+
 Write again at any time. The agent reads a message sent while it works at its
 next step; until then you can take it back from Claude Code, not from Codex. A
 slash command and an agent still planning get it when the turn is done, even if
@@ -183,8 +297,13 @@ to that point, code included. With Claude Code the fork also remembers the
 conversation up to there. Finish it like any change, or merge it back into the
 task it came from.
 
-In the review (⇧⌘R), click a line's number to comment on it. Comments stay on
-their lines while you read on, and go to the agent together.
+In the review (⇧⌘R), click a line's number to comment on it, also on a line the
+change removed. Comments stay on their lines while you read on, and go to the
+agent together. Each answer comes back under the line you asked about. If the
+agent stops before it answers one, that comment waits to be sent again.
+
+Comments and answers are saved in the repository, in `.codenib/notes/`. Commit
+that folder to have them on another machine or show them to someone else.
 
 | Keys | |
 | --- | --- |
@@ -396,7 +515,8 @@ at the bottom of the sidebar, shows what it found.
   last pick becomes the default.
 - **GitHub.** **Open a project** takes a URL, an SSH address or `owner/repo`,
   finds your repositories by name when you are signed in, and clones into
-  `~/CodeNib/<owner>/<repo>`. A public repository needs no sign-in. For a
+  `~/CodeNib/<owner>/<repo>`, on this Mac or on a host you pick below the
+  list. A public repository needs no sign-in. On this Mac, for a
   private one the app uses, in order: a token you pasted (kept in the macOS
   keychain), the GitHub CLI's sign-in, `GITHUB_TOKEN` or `GH_TOKEN`, and the
   token git already keeps for github.com. The token reaches git only for that
@@ -466,6 +586,7 @@ uses a `codenib` on your login shell's `PATH` instead.
 | `src-tauri/src/terminal_env.rs` | The search path and proxy your terminal has, which an app opened from the Dock starts without |
 | `src-tauri/src/checkouts.rs` | The commands for checkouts, worktrees and hosts, and the Wiki of a repository whose source is on a host |
 | `src-tauri/src/github.rs` | Finding a GitHub token, looking up and cloning repositories |
+| `src-tauri/src/placing.rs` | Putting a project on a machine: a clone made there, or this Mac's copy sent over SSH |
 | `src-tauri/src/accounts.rs` | Whether Claude Code and Codex are installed and signed in, and their install and sign-in commands |
 | `src-tauri/tauri.conf.json` | App name, window, content policy and bundle settings |
 | `src-tauri/Info.plist` | Lets the app load the Wiki from `127.0.0.1` |
@@ -495,10 +616,14 @@ calls to that service, and the check opens each step in Chromium and WebKit.
 ## Sign and notarize
 
 A build signed with a Developer ID and notarized by Apple opens with a
-double-click: no warning, no Open Anyway. Every build already signs each
-binary with the hardened runtime that notarization requires, and
-`scripts/check-notarizable.sh` checks the result, so turning release signing
-on only needs an Apple Developer Program membership and five secrets.
+double-click: no warning, no Open Anyway. In this repository, every build of
+`main` and of a release tag is. Pull requests are signed ad hoc, because they
+do not get the secrets.
+
+To set it up in a fork, or again, you need an Apple Developer Program
+membership and five secrets. Every build already signs each binary with the
+hardened runtime that notarization requires, and
+`scripts/check-notarizable.sh` checks the result.
 
 1. Enroll in the [Apple Developer Program](https://developer.apple.com/programs/enroll/).
    An individual membership is enough; the signature then names you.
@@ -524,7 +649,7 @@ on only needs an Apple Developer Program membership and five secrets.
    Run workflow). It signs the bundled Python and the app with your Developer
    ID, has Apple notarize the app and staples its ticket, builds the disk
    image around it, notarizes and staples that too, and checks both with
-   `spctl`. Pull requests keep building ad hoc.
+   `spctl`.
 
 To sign on your own Mac, pass the identity to both steps:
 `CODENIB_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
@@ -535,20 +660,28 @@ src-tauri/target/release/bundle/macos/CodeNib.app`.
 ## Publish a release
 
 A release puts the disk image on a GitHub release page, where anyone can
-download it without a GitHub account. Set the new version in
-`src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, merge that to `main`,
-then tag the merge and push the tag:
+download it without a GitHub account.
 
-```bash
-git tag desktop-v0.1.0 && git push origin desktop-v0.1.0
-```
+1. Set the new version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`,
+   `package.json` and `app/package.json`.
+2. Write what the release page should say in `releases/<version>.md`: what is
+   new for someone who has the last version, and what they have to do.
+3. Merge both to `main`, and wait until **Full CI** and **Desktop app** pass
+   there.
+4. Try that build on a Mac: install it, and let an agent finish a real task.
+5. Tag the merge and push the tag:
 
-The **Desktop app** workflow checks that the tag names that version, builds,
-signs and notarizes the app (with the secrets above), and creates the release
-**CodeNib for macOS 0.1.0** with `CodeNib-0.1.0-macos-apple-silicon.dmg` and
-its checksum. A version such as `1.0.0-beta.1` is
-marked as a pre-release: the app offers it to those who run a beta already, and
-offers `1.0.0` to everyone. A desktop release is never marked as the repository's latest
-release, which stays the Python package's. Without the Apple secrets the build
-is signed ad hoc, and the release is marked as a pre-release that says how to
-open it.
+   ```bash
+   git tag desktop-v1.0.0-beta.1 && git push origin desktop-v1.0.0-beta.1
+   ```
+
+The **Desktop app** workflow checks that the tag names that version and that
+its notes are there, then builds, signs and notarizes the app. It creates the
+release **CodeNib for macOS 1.0.0-beta.1** with your notes,
+`CodeNib-1.0.0-beta.1-macos-apple-silicon.dmg` and its checksum.
+
+A version such as `1.0.0-beta.1` is marked as a pre-release: the app offers it
+to those who run a beta already, and offers `1.0.0` to everyone. A desktop
+release is never marked as the repository's latest release, which stays the
+Python package's. Without the Apple secrets the build is signed ad hoc, and
+the release is marked as a pre-release that says how to open it.

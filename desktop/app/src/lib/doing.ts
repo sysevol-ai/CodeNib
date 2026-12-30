@@ -39,6 +39,7 @@ const SHORT: Record<string, string> = {
   subagent: "is waiting for a subagent",
   tool: "is using a tool",
   compacting: "is compacting the conversation",
+  retrying: "is trying again",
 };
 
 export const doingShort = (now: Doing | null): string => (now && SHORT[now.what]) || "is working";
@@ -69,10 +70,24 @@ export function doingLine(now: Doing): { does: string; on?: string; mono?: boole
       return { does: "Using", on: now.text, mono: true };
     case "compacting":
       return { does: "Compacting the conversation" };
+    case "retrying":
+      return { does: "Trying to reach the model again" };
     default:
       return { does: "Working" };
   }
 }
+
+/** Whether a `wait` step tells of a drop that was over at once: the first new
+ *  try, or a reply picked up where it broke. An older CodeNib, on a host or
+ *  when the log was written, tells of these too. */
+export const passedAtOnce = (text: string | undefined): boolean =>
+  /^(Connection lost(; trying again \(1 of \d+\)$| mid-reply)|Reconnecting\.\.\. 1\/)/.test(text ?? "");
+
+/** Whether the agent still has no connection. The step stays the last one
+ *  while the agent thinks or writes again, so what it does now decides. One
+ *  that waits for the model has not heard from it yet; an older CodeNib on a
+ *  host says no more than that while it tries again. */
+export const stillAway = (now: Doing | null): boolean => !now || now.what === "retrying" || now.what === "waiting";
 
 /** "340 tokens", "1.2k tokens". */
 export function tokensSay(n: number | undefined): string {

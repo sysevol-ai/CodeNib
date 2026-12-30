@@ -39,9 +39,9 @@ import yaml
 NOTES_DIR = Path(".codenib") / "notes"
 KINDS = ("decision", "gotcha", "invariant", "contract", "note")
 # Wiki annotations share this directory (``codenib.annotations``). These kinds
-# are conversation, a question or a change request and the agent's reply, not
-# facts about the code, so the guard leaves them out.
-CONVERSATION_KINDS = ("question", "change", "request", "answer", "summary")
+# are conversation, a question, a change request or a comment on a change and the
+# agent's reply, not facts about the code, so the guard leaves them out.
+CONVERSATION_KINDS = ("question", "change", "request", "comment", "answer", "summary")
 _NOTE_KEYS = {"kind", "anchors", "created", "source"}
 _FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
 

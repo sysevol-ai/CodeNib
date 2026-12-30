@@ -72,6 +72,10 @@ body {
   color: var(--danger);
 }
 
+.sb-note.is-failed .sb-link {
+  display: flex;
+}
+
 .sb-link {
   display: inline-flex;
   align-items: center;
@@ -1384,10 +1388,6 @@ button.sb-service:hover {
   max-width: 80px;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.sb-repo .co-host {
-  margin-left: 4px;
 }
 
 .co-dirty {

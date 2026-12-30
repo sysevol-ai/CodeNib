@@ -173,6 +173,7 @@ nav:
       - guides/index.md
       - MCP Server: mcp.md
       - Locate the files of an issue: guides/locate.md
+      - Find the kernels of a change: guides/kernels.md
       - Search with grep and Jev: guides/grep-jev.md
       - Connect OpenRouter: guides/openrouter.md
       - Browser OpenRouter trial: guides/browser-trial.md

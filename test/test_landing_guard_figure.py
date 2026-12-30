@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The homepage's agent and thread figures show recorded values."""
+"""The Wiki page's agent and thread figures show recorded values."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-PAGE = Path("landing/index.html")
+PAGE = Path("landing/wiki/index.html")
 RECORD = Path("landing/assets/demos/guard-requests.json")
 THREAD_RECORD = Path("landing/assets/demos/thread-caddy-8024.json")
 

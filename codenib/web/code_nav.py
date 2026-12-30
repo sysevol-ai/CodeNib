@@ -563,7 +563,10 @@ _FAMILIES = (
     (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"),
     (".rs",),
     (".go",),
-    (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm"),
+    (
+        *(".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm"),
+        *(".cu", ".cuh", ".metal"),
+    ),
     (".java", ".kt", ".kts", ".scala"),
     (".cs",),
     (".rb",),

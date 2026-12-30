@@ -22,11 +22,11 @@ import {
 } from "./backend";
 import { useMachines } from "./machines";
 import { deriveFileAreas, type FileAreas, type FileEdge, type FileNode, type MapArea } from "./areas";
-import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type ThreadsInbox, type Tree } from "./model";
+import { isDocPage, recentThreads, type DocUpdates, type NotesState, type RecentThread, type RepoInfo, type Revision, type Task, type ThreadsInbox, type Tree } from "./model";
 import { agentState, dropDeletedTalk, showAgent, talkTo } from "./agent";
 import { branchOf } from "./places";
 import { apiEvent, track, usageEnabled, viewEvent } from "./usage";
-import { newThread } from "./newThreads";
+import { moveThread, newThread } from "./newThreads";
 
 /** `checkout`: another checkout of the repository (a key) or a branch
  *  (`branch:name`), whose files are shown; absent for the Wiki source. */
@@ -176,7 +176,7 @@ interface Store {
   loadOverlay: (repo: string, checkout: string) => Promise<void>;
   hosts: HostView[];
   refreshHosts: () => Promise<void>;
-  probeHost: (alias: string) => Promise<void>;
+  probeHost: (alias: string) => Promise<HostView | undefined>;
   /** Install or update CodeNib on a host with the one this app carries, then
    *  restart the repositories there on it. Resolves to the install's log when
    *  it failed, else null. */
@@ -216,7 +216,10 @@ interface Store {
   openFromGitHub: (input?: string) => void;
   /** Add a repository: the one dialog, on the tab used last. */
   openAdd: () => void;
-  addRepository: (path: string) => Promise<void>;
+  /** Open a project, with the unsent *thread* that is about it. */
+  addRepository: (path: string, thread?: { repo: string; id: string }) => Promise<void>;
+  /** Have git keep a project's folder, so that agents can work in it. */
+  startGit: (path: string) => Promise<void>;
   /** Claude Code and Codex on this Mac; null until first checked. */
   agents: AgentStatus[] | null;
   github: GitHubStatus | null;
@@ -446,9 +449,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const askThreads = useCallback((path: string) => {
     const turn = (asked.current[path] = (asked.current[path] ?? 0) + 1);
     const at = Date.now();
-    return (tasks: { id: string }[]) => {
+    return (tasks: Pick<Task, "id" | "status">[]) => {
       if (turn < (told.current[path] ?? 0)) return false;
       told.current[path] = turn;
+      const was = new Map(dataRef.current[path]?.notes?.tasks.map((t) => [t.id, t.status]));
+      if (tasks.some((t) => was.has(t.id) && was.get(t.id) !== t.status)) backend.threadsMoved(path);
       dropDeletedTalk(path, tasks, at);
       return true;
     };
@@ -457,10 +462,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // find those the service reads the documents and sessions, which takes
   // seconds in a large repository: no thread's status waits for it.
   const docsAt = useRef<Record<string, number>>({});
+  /** Threads and proposals need git: without it there is nothing to ask for. */
+  const gitless = useCallback((path: string) => !!reposRef.current.find((r) => r.path === path)?.no_git, []);
   const refreshDocs = useCallback(
     async (path: string) => {
       const base = repoPath(dataRef.current[path], "");
-      if (!base) return;
+      if (!base || gitless(path)) return;
       docsAt.current[path] = Date.now();
       await Promise.all([
         backend
@@ -474,12 +481,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           .catch(() => undefined),
       ]);
     },
-    [patchData],
+    [patchData, gitless],
   );
   const refreshNotes = useCallback(
     async (path: string) => {
       const notesPath = repoPath(dataRef.current[path], "/annotations");
-      if (!notesPath) return false;
+      if (!notesPath || gitless(path)) return false;
       const isNewest = askThreads(path);
       const reading = dataRef.current[path]?.docUpdates?.proposals.some((p) => p.status === "working");
       if (Date.now() - (docsAt.current[path] ?? 0) > (reading ? 2000 : 15000)) void refreshDocs(path);
@@ -500,7 +507,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [patchData, askThreads, refreshDocs],
+    [patchData, askThreads, refreshDocs, gitless],
   );
 
   const refreshCheckouts = useCallback(async (repo: string) => {
@@ -539,7 +546,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Its tasks come at once too, and are shown at once: placing its
         // documents can take a while, and more can be started meanwhile.
         const isNewest = askThreads(path);
-        const askNotes = backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
+        const askNotes = gitless(path)
+          ? Promise.resolve(undefined)
+          : backend.api<NotesState>(path, "GET", `${base}/annotations`).catch(() => undefined);
         void askNotes.then((notes) => {
           if (notes && isNewest(notes.tasks)) patchData(path, { info, notes });
         });
@@ -611,7 +620,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loading.current.delete(path);
       }
     },
-    [patchData, refreshCheckouts, askThreads],
+    [patchData, refreshCheckouts, askThreads, gitless],
   );
   reloadRef.current = reload;
 
@@ -674,6 +683,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const probed = await backend.probeHost(alias);
       setHosts((all) => (all.some((h) => h.alias === alias) ? all.map((h) => (h.alias === alias ? probed : h)) : [...all, probed]));
+      return probed;
     } catch (error) {
       toast.error(message(error));
     }
@@ -685,6 +695,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return list;
   }, []);
 
+  const start = useCallback(
+    (path: string) =>
+      backend
+        .start(path)
+        .then((started) => setRepos((all) => all.map((r) => (r.path === path ? started : r))))
+        .catch((error) => toast.error(message(error))),
+    [],
+  );
   const open = useCallback(
     (path: string) => {
       const repo = repos.find((r) => r.path === path);
@@ -693,14 +711,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!d?.info || !d.tree) void reload(path);
         return;
       }
-      if (repo?.status === "starting") return;
-      backend
-        .start(path)
-        .then((started) => setRepos((all) => all.map((r) => (r.path === path ? started : r))))
-        .catch((error) => toast.error(message(error)));
+      if (repo?.status !== "starting") void start(path);
     },
-    [repos, reload],
+    [repos, reload, start],
   );
+
+  // A project's threads stand in one list, whatever machines they are on: with
+  // one copy in use, the others that have some come up too, each once, and do
+  // not wait for it, since its machine may be the one that does not answer. A
+  // host that does not is left alone: its threads stay as last seen.
+  const cameUp = useRef(new Set<string>());
+  useEffect(() => {
+    const used = "repo" in view ? repos.find((r) => r.path === view.repo) : undefined;
+    if (!used?.id || used.home || used.status === "stopped") return;
+    for (const r of repos) {
+      if (r.id !== used.id || r === used || r.status !== "stopped" || cameUp.current.has(r.path)) continue;
+      if (!dataRef.current[r.path]?.recent?.length || (r.alias && !hosts.find((h) => h.alias === r.alias)?.reachable)) continue;
+      cameUp.current.add(r.path);
+      void start(r.path);
+    }
+  }, [view, repos, hosts, start]);
 
   // Status and progress come from the app process as events.
   useEffect(() => {
@@ -946,9 +976,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [refreshAccounts]);
 
   const addRepository = useCallback(
-    async (path: string) => {
+    async (path: string, thread?: { repo: string; id: string }) => {
       // Saved under a path of its own: `~/x` is typed, /Users/me/x is saved.
-      const { joined, ...added } = await backend.add(path);
+      const { joined, part, ...added } = await backend.add(path);
+      if (part) {
+        const whole = added.name.split("/").pop();
+        toast(`${part.split("/").pop()} is a folder of ${whole}, so ${whole} is open.`, {
+          description: "Agents work on the whole project.",
+        });
+      }
+      if (joined && thread) {
+        // Another checkout of it, for a thread to run in: a clone does as a
+        // project of its own. A worktree does not, and its project stands in.
+        const there = await backend.openClone(added.path, joined).catch(() => added);
+        await refreshRepos();
+        void refreshCheckouts(added.path);
+        moveThread(thread.repo, there.path, thread.id);
+        go({ kind: "start", repo: there.path });
+        return;
+      }
       if (joined) {
         // Another checkout of a repository already here: one Wiki, so it
         // joins that repository and opens on its changes.
@@ -970,9 +1016,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return next;
         });
       }
+      if (thread) moveThread(thread.repo, added.path, thread.id);
       go({ kind: "start", repo: added.path });
     },
-    [go, refreshCheckouts],
+    [go, refreshCheckouts, refreshRepos],
+  );
+
+  const startGit = useCallback(
+    async (path: string) => {
+      const kept = await backend.startGit(path);
+      const now = reposRef.current.map((r) => (r.path === path ? kept : r));
+      // At once, not with the next render: its threads are asked for here.
+      reposRef.current = now;
+      setRepos(now);
+      await refreshNotes(path);
+    },
+    [refreshNotes],
   );
 
   const removeRepository = useCallback(
@@ -1084,6 +1143,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openFromGitHub,
       openAdd,
       addRepository,
+      startGit,
       agents,
       github,
       setGithub,
@@ -1135,6 +1195,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       openFromGitHub,
       openAdd,
       addRepository,
+      startGit,
       agents,
       github,
       refreshAccounts,

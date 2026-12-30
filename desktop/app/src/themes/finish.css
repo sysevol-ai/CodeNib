@@ -112,7 +112,8 @@
   border-bottom-left-radius: 5px;
 }
 
-[data-under][data-open] > .sb-task::after {
+/* What comes under the deepest stands level with it, on the line it is on. */
+[data-under][data-open] > .sb-task:not([data-depth="3"])::after {
   content: "";
   position: absolute;
   top: 23px;
@@ -242,7 +243,8 @@
 
 /* ---------- bars ---------- */
 .toolbar,
-.window-main > .toolbar {
+.window-main > .toolbar,
+.agent-panel .ag-head {
   height: 36px;
   background: var(--well);
   border-bottom-color: var(--line-soft);
@@ -484,6 +486,8 @@ code.md-file {
 }
 
 .tv-tail {
+  /* A long line of code must not widen the conversation. */
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 12px;
   margin-top: 6px;
@@ -612,6 +616,30 @@ code.md-file {
 .wb-detail {
   margin-left: auto;
   padding-left: 16px;
+}
+
+/* A folder far down a machine keeps the menu's width: its end is cut. */
+.wb-menu .wb-detail {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-menu .wb-more {
+  padding: 4px 8px 4px 32px;
+  font-size: 13px;
+}
+
+.wb-hosts {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.wb-hint {
+  margin: 0;
+  padding: 4px 8px 4px 32px;
+  color: var(--muted-ink);
 }
 
 .wb-check[data-on="no"] {
@@ -778,12 +806,12 @@ input:is([type="radio"], [type="checkbox"]) {
   padding: 0;
 }
 
-.start :is(.nt-crew-note, .start-opening) {
+.start :is(.nt-crew-note, .nt-folder, .start-opening) {
   max-width: 836px;
   margin-left: 24px;
 }
 
-/* Where and how it runs, in the bar every page of the app ends in. */
+/* How it runs, in the bar every page of the app ends in. */
 .start .composer-row {
   position: absolute;
   inset: auto 0 0;
@@ -797,11 +825,12 @@ input:is([type="radio"], [type="checkbox"]) {
   background: var(--sheet);
 }
 
+/* Where it runs, right under the words: its icon starts where they do. */
 .start .where-bar {
-  flex: 0 1 auto;
   flex-wrap: nowrap;
+  max-width: 836px;
   min-width: 0;
-  margin: 0;
+  margin: 0 0 0 16px;
 }
 
 .start .composer-hint {
@@ -829,16 +858,16 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* A narrow window keeps the choices and drops the words that repeat. */
 @container start (max-width: 760px) {
-  .start .wb-chev,
+  .start .composer-hint .wb-chev,
   .start .crew-pick:not([aria-pressed="true"]) {
     font-size: 0;
   }
 
-  .start .wb-chev {
+  .start .composer-hint .wb-chev {
     display: none;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 120px;
   }
 }
@@ -916,11 +945,11 @@ input:is([type="radio"], [type="checkbox"]) {
     gap: 0;
   }
 
-  .start .wb-pick {
+  .start .composer-hint .wb-pick {
     padding: 0 6px;
   }
 
-  .start .wb-label {
+  .start .composer-hint .wb-label {
     max-width: 150px;
   }
 }
@@ -1444,7 +1473,12 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* What the person writes looks as it will once it is sent. */
 .start .nt-form .nt-box textarea {
+  min-height: 44px;
   padding-top: 0;
+}
+
+.start .start-opening {
+  margin-top: 12px;
 }
 
 .start .nt-box::before {
@@ -1563,10 +1597,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel[data-wide] .ag-head {
-  height: 36px;
   padding: 0 14px;
-  background: var(--well);
-  border-bottom-color: var(--line-soft);
 }
 
 .agent-panel[data-wide] .ag-title {
@@ -2081,6 +2112,65 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
+/* How many builds of a kernel, in a column of its own. */
+.tp-kernels-builds {
+  flex: none;
+  margin-left: auto;
+}
+
+.tp-kernels .tp-impact-at {
+  width: 176px;
+  margin-left: 0;
+  text-align: right;
+}
+
+/* The names are long and alike: in a narrow window they keep the room. */
+.tp-kernels {
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .tp-kernels .tp-impact-at {
+    display: none;
+  }
+}
+
+.tp-kernels [data-unused] :is(.tp-impact-code, .tp-kernels-builds) {
+  color: var(--muted-ink);
+}
+
+/* What is read from far memory again: the line that had it, then whether the
+   change made it so, which is the one to look at. */
+.tp-far {
+  container-type: inline-size;
+}
+
+.tp-far-first {
+  flex: none;
+  color: var(--muted-ink);
+}
+
+.tp-far-new {
+  flex: none;
+  margin-left: auto;
+  color: var(--warn);
+}
+
+.tp-far [data-new] > svg {
+  color: var(--warn);
+}
+
+.tp-far-new + .tp-impact-at {
+  margin-left: 0;
+}
+
+/* In a narrow window its line is enough: most are in the file it changed. */
+@container (max-width: 520px) {
+  .tp-far-file {
+    display: none;
+  }
+}
+
 .tp-impact-doc {
   min-width: 0;
   overflow: hidden;
@@ -2446,6 +2536,20 @@ input:is([type="radio"], [type="checkbox"]) {
 /* A thread not sent yet can be dropped from its row. */
 .sb-unsent {
   position: relative;
+}
+
+/* The machine a thread is on, at the end of its row. */
+.app-sidebar .sb-task > .co-host {
+  flex: none;
+  max-width: 96px;
+  padding: 0;
+  border: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-unsent:is(:hover, :has(.sb-unsent-x:focus-visible)):has(.sb-unsent-x) .co-host {
+  visibility: hidden;
 }
 
 .sb-unsent-x {
@@ -2887,17 +2991,6 @@ input:is([type="radio"], [type="checkbox"]) {
   position: relative;
 }
 
-/* Beside a conversation in a small window, the way back is never pushed out. */
-.toolbar {
-  container: bar / inline-size;
-}
-
-@container bar (max-width: 520px) {
-  .toolbar-tools > .is-focus {
-    display: none;
-  }
-}
-
 /* ---------- a file added to a message ---------- */
 .added-file {
   display: inline-flex;
@@ -3126,6 +3219,51 @@ input:is([type="radio"], [type="checkbox"]) {
   white-space: nowrap;
 }
 
+.op-busy .op-why {
+  white-space: normal;
+}
+
+.op-busy .sb-link {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Where a project chosen from GitHub is cloned to. */
+.op-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+  color: var(--muted-ink);
+}
+
+.op-to svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.op-to .wb-chev {
+  width: 12px;
+  height: 12px;
+}
+
+.op-in {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.op-in input {
+  height: 28px;
+  font-size: 13px;
+}
+
 .open-project[data-busy] [cmdk-list] {
   opacity: 0.45;
   pointer-events: none;
@@ -3135,6 +3273,15 @@ input:is([type="radio"], [type="checkbox"]) {
   display: grid;
   gap: 16px;
   padding: 8px 16px 16px;
+}
+
+.op-form {
+  display: contents;
+}
+
+/* Said in place of a project's files: it starts where their rows do. */
+.sb-sub > .tv-quiet {
+  padding-left: 8px;
 }
 
 .op-back {
@@ -3148,6 +3295,56 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .op-go {
   justify-self: end;
+}
+
+/* The same, opened under a new thread's box. */
+.wb-projects {
+  width: 460px;
+  max-width: calc(100vw - 32px);
+  padding: 0;
+  font-size: 13px;
+}
+
+.wb-projects [data-slot="command-input-wrapper"],
+.wb-projects [cmdk-input] {
+  height: 42px;
+}
+
+.wb-projects [data-slot="command-input-wrapper"] {
+  padding: 0 14px;
+}
+
+.wb-projects [cmdk-input] {
+  font-size: 13px;
+}
+
+.wb-projects [cmdk-list] {
+  max-height: calc(min(620px, var(--radix-popover-content-available-height)) - 44px);
+}
+
+/* Room for the check, so that every name starts on one line. */
+.wb-projects [cmdk-item] {
+  gap: 8px;
+  padding-left: 30px;
+}
+
+.wb-projects [cmdk-item]:has(.wb-check) {
+  padding-left: 8px;
+}
+
+.wb-projects .wb-else {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.wb-projects .wb-else:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.wb-projects .op-host {
+  padding: 8px 14px 14px;
 }
 
 /* ---------- why some lines are there ---------- */

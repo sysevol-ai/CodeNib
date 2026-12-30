@@ -139,6 +139,28 @@ def test_a_wrong_token_or_a_foreign_host_is_refused(repo: Path, monkeypatch) -> 
     assert not (repo / ".codenib").exists()
 
 
+def test_git_started_under_the_service_is_all_a_folder_without_it_needs(
+    client: TestClient, repo: Path, tmp_path: Path
+) -> None:
+    (repo / ".git").rename(tmp_path / "git-of-the-repo")
+    refused = client.get("/api/repos/calc/annotations")
+    assert refused.status_code == 409
+    assert "git init" in refused.json()["detail"]
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    request = client.post(
+        "/api/repos/calc/annotations", json={"kind": "request", "text": "Fix add"}
+    )
+    assert request.status_code == 200, request.text
+    task = client.post(
+        "/api/repos/calc/tasks", json={"annotations": [request.json()["id"]]}
+    )
+    assert task.status_code == 200, task.text
+    done = _wait(client, task.json()["id"])
+    assert done["status"] == "needs_review", done["error"]
+    assert [f["path"] for f in done["diff"]["files"]] == ["calc.py"]
+
+
 def test_question_round_trip(client: TestClient, repo: Path) -> None:
     created = client.post(
         "/api/repos/calc/annotations",
@@ -180,7 +202,9 @@ def test_question_round_trip(client: TestClient, repo: Path) -> None:
     )
 
 
-def test_change_round_trip(client: TestClient, repo: Path) -> None:
+def test_change_round_trip(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     change = client.post(
         "/api/repos/calc/annotations",
         json={"kind": "change", "text": "Make add add.", "on": {"page": "math"}},
@@ -201,6 +225,23 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     reached = client.get(f"/api/repos/calc/tasks/{done['id']}/reach")
     assert reached.status_code == 200 and reached.json() == {"places": []}
     assert client.get("/api/repos/calc/tasks/none/reach").status_code == 404
+    built = client.get(f"/api/repos/calc/tasks/{done['id']}/kernels")
+    assert built.json() == {"kernels": [], "edited": [], "whole": True}
+    assert client.get("/api/repos/calc/tasks/none/kernels").status_code == 404
+    moved = client.get(f"/api/repos/calc/tasks/{done['id']}/data-path")
+    assert moved.json() == {
+        "functions": [],
+        "before": {},
+        "gone": [],
+        "edited_since": [],
+        "whole": True,
+    }
+    assert client.get("/api/repos/calc/tasks/none/data-path").status_code == 404
+    measured = f"/api/repos/calc/tasks/{done['id']}/measure"
+    monkeypatch.setenv("CODENIB_SWEEP_COMMAND", "true")
+    assert client.get(measured).json() == {"kernels": []}
+    nothing = client.post(measured, json={"title": "Add"})
+    assert nothing.status_code == 404 and "no kernel" in nothing.json()["detail"]
     behind = client.get(f"/api/repos/calc/tasks/{done['id']}/docs")
     assert behind.status_code == 200 and behind.json() == {"docs": []}
     assert client.get("/api/repos/calc/tasks/none/docs").status_code == 404
@@ -210,6 +251,93 @@ def test_change_round_trip(client: TestClient, repo: Path) -> None:
     assert "a + b" in (repo / "calc.py").read_text()
     again = client.post(f"/api/repos/calc/tasks/{done['id']}/accept")
     assert again.status_code == 409
+
+
+ANSWERS_BY_MARK = textwrap.dedent(
+    """
+    import json, re, sys
+    asked = re.findall(r"^(\\[c:\\w+\\]) on (.+)$", sys.stdin.read(), flags=re.M)
+    said = "\\n\\n".join(f"{mark}\\nAbout {place}" for mark, place in asked)
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "s-1",
+        "result": said}))
+    """
+)
+
+
+def _changed(client: TestClient) -> str:
+    """A finished change's address."""
+
+    request = {"kind": "change", "text": "Make add add.", "on": {"page": "math"}}
+    made = client.post("/api/repos/calc/annotations", json=request).json()
+    body = {"annotations": [made["id"]]}
+    task = client.post("/api/repos/calc/tasks", json=body).json()["id"]
+    assert _wait(client, task)["status"] == "needs_review"
+    return task
+
+
+def _comment(client: TestClient, task: str, text: str, **on):
+    return client.post(
+        "/api/repos/calc/annotations",
+        json={"kind": "comment", "text": text, "task": task, "on": on},
+    )
+
+
+def test_comments_on_a_change_are_answered_one_by_one(
+    client: TestClient, repo: Path, tmp_path: Path
+) -> None:
+    task = _changed(client)
+    new = {"path": "calc.py", "side": "new", "start_line": 2}
+    added = _comment(client, task, "Why?", quote="    return a + b", **new).json()
+    removed = _comment(
+        client, task, "Keep it.", path="calc.py", side="old", quote="    return a - b"
+    ).json()
+    ids = [added["id"], removed["id"]]
+    assert {added["status"], removed["status"]} == {"draft"}
+    for id_ in ids:
+        assert (repo / ".codenib" / "notes" / f"{id_}.md").is_file()
+
+    (tmp_path / "agent.py").write_text(ANSWERS_BY_MARK)
+    url = f"/api/repos/calc/tasks/{task}/messages"
+    # What is no comment on this change starts nothing.
+    asked = client.get(f"/api/repos/calc/tasks/{task}").json()["inputs"]
+    wrong = client.post(url, json={"text": "Look.", "comments": asked})
+    assert wrong.status_code in (400, 409), wrong.text
+    sent = client.post(url, json={"text": "Why? Keep it.", "comments": ids})
+    assert sent.status_code == 200, sent.text
+    assert _wait(client, task)["status"] == "needs_review"
+    notes = client.get("/api/repos/calc/annotations").json()["annotations"]
+    said = {n["reply_to"]: n["text"] for n in notes if n["kind"] == "answer"}
+    assert "calc.py:2" in said[ids[0]] and "removed" not in said[ids[0]]
+    assert "removed" in said[ids[1]]
+    assert {n["status"] for n in notes if n["id"] in ids} == {"answered"}
+
+
+def test_a_comment_needs_a_change_and_stays_one(client: TestClient) -> None:
+    line = {"path": "calc.py", "side": "old", "quote": "    return a - b"}
+    assert _comment(client, "none", "Why?", **line).status_code == 400
+    task = _changed(client)
+    assert _comment(client, task, "Why?", quote="x").status_code == 400
+    made = _comment(client, task, "Why?", **line).json()
+    url = f"/api/repos/calc/annotations/{made['id']}"
+    assert client.patch(url, json={"kind": "change"}).status_code == 400
+    assert client.patch(url, json={"text": "Why so?"}).json()["text"] == "Why so?"
+    assert client.delete(url).json() == {"deleted": made["id"]}
+
+
+def test_a_restart_gives_unanswered_comments_back(
+    client: TestClient, repo: Path, monkeypatch
+) -> None:
+    from codenib.annotations import AnnotationStore, TaskStore
+
+    task = _changed(client)
+    line = {"path": "calc.py", "side": "old", "quote": "    return a - b"}
+    made = _comment(client, task, "Why?", **line).json()
+    # The agent had it when the service stopped, and cannot be resumed.
+    AnnotationStore(repo).update(made["id"], status="dispatched")
+    TaskStore(repo).update(task, status="running")
+    monkeypatch.setattr(routes, "_resumable", lambda *_: False)
+    notes = client.get("/api/repos/calc/annotations").json()["annotations"]
+    assert [n["status"] for n in notes if n["id"] == made["id"]] == ["failed"]
 
 
 def test_a_tasks_settings_and_what_it_asks(client: TestClient, repo: Path) -> None:
@@ -255,6 +383,35 @@ def test_drafts_can_be_edited_and_deleted(client: TestClient, repo: Path) -> Non
         "/api/repos/calc/annotations", json={"kind": "answer", "text": "x"}
     )
     assert bad.status_code == 422
+
+
+def test_a_task_can_be_renamed_and_go_back_to_its_own_words(
+    client: TestClient, repo: Path
+) -> None:
+    from codenib.annotations.letters import called
+
+    task = routes.TaskStore(repo).create([], "question")
+    routes.TaskStore(repo).update(task.id, status="done")
+    url = f"/api/repos/calc/tasks/{task.id}"
+
+    renamed = client.patch(url, json={"title": "  Why add\n subtracts "})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "Why add subtracts"
+    (listed,) = client.get("/api/repos/calc/annotations").json()["tasks"]
+    assert listed["title"] == "Why add subtracts"
+    assert listed["status"] == "done"
+    # Other agents and `codenib app` call it by that name too.
+    assert "Why add subtracts" in called(repo, routes.TaskStore(repo).get(task.id))
+    # What the task does next keeps its name.
+    routes.TaskStore(repo).update(task.id, status="running")
+    assert client.get(url).json()["title"] == "Why add subtracts"
+
+    assert client.patch(url, json={"title": " "}).json()["title"] == ""
+    assert client.patch(url, json={"title": "x" * 201}).status_code == 422
+    missing = f"/api/repos/calc/tasks/{'0' * 26}"
+    assert client.patch(missing, json={"title": "x"}).status_code == 404
+    bare = client.patch(url, json={"title": "x"}, headers={"X-CodeNib-Session": ""})
+    assert bare.status_code == 403
 
 
 def test_an_interrupted_task_is_marked_failed(client: TestClient, repo: Path) -> None:

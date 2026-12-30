@@ -6,6 +6,7 @@ their own, and end as one change."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 from pathlib import Path
@@ -472,8 +473,8 @@ def test_a_part_can_undo_what_it_was_given(shop: Path) -> None:
     ]
 
 
-def test_edits_in_a_submodule_come_together(shop: Path, tmp_path: Path) -> None:
-    sub = tmp_path / "sub"
+def _with_submodule(shop: Path) -> None:
+    sub = shop.parent / "sub"
     sub.mkdir()
     (sub / "s").write_text("1\n2\n3\n4\n5\n")
     _git(sub, "init", "-q", "-b", "main")
@@ -481,6 +482,16 @@ def test_edits_in_a_submodule_come_together(shop: Path, tmp_path: Path) -> None:
     _git(sub, "commit", "-qm", "sub")
     _git(shop, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "lib")
     _git(shop, "commit", "-qm", "a submodule")
+
+
+def _index_lock(inside: Path) -> Path:
+    """The file that git makes while it, or one that was killed, has the index."""
+
+    name = _git(inside, "rev-parse", "--git-path", "index.lock").strip()
+    return inside / name
+
+
+def _three_in_a_submodule(then=lambda root: None):
     agent = _three()
     codes, stock = agent.edits["codes"], agent.edits["stock"]
 
@@ -488,14 +499,28 @@ def test_edits_in_a_submodule_come_together(shop: Path, tmp_path: Path) -> None:
         def edit(agent, root):
             first(agent, root)
             _swap("lib/s", old, new)(agent, root)
+            then(root)
 
         return edit
 
     agent.edits.update(
         codes=also(codes, "1\n", "one\n"),
         stock=also(stock, "5\n", "five\n"),
-        checkout=_swap("lib/s", "one\n", "uno\n"),
+        checkout=also(lambda agent, root: None, "one\n", "uno\n"),
     )
+    return agent
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_edits_in_a_submodule_come_together(shop: Path, locked: bool) -> None:
+    """Also where another git has the submodule's index as the agent ends."""
+
+    def then(root: Path) -> None:
+        if locked:
+            _index_lock(root / "lib").touch()
+
+    _with_submodule(shop)
+    agent = _three_in_a_submodule(then)
     lead = _planned(shop, agent)
     crew.start(shop, lead.id)
     done, _ = _run(shop, lead.id, agent)
@@ -503,6 +528,65 @@ def test_edits_in_a_submodule_come_together(shop: Path, tmp_path: Path) -> None:
     assert (done.status, done.error) == ("needs_review", "")
     accept(shop, lead.id, mode="merge")
     assert (shop / "lib/s").read_text() == "uno\n2\n3\n4\nfive\n"
+
+
+def _with_a_repository_inside(root: Path) -> None:
+    (root / "lib/new").mkdir()
+    _git(root / "lib/new", "init", "-q")  # git takes none without a commit
+
+
+def _with_a_broken_index(root: Path) -> None:
+    _index_lock(root / "lib").with_name("index").write_text("not an index")
+
+
+@pytest.mark.parametrize(
+    "then, says",
+    [
+        (
+            _with_a_repository_inside,
+            "What changed in the submodule lib could not be read",
+        ),
+        (_with_a_broken_index, "failed in submodule lib"),
+    ],
+)
+def test_a_submodule_that_cannot_be_read_is_said_and_kept(
+    shop: Path, then, says: str
+) -> None:
+    _with_submodule(shop)
+    agent = _three_in_a_submodule()
+
+    def codes(agent, root: Path) -> None:
+        agent.together.wait()
+        _swap("lib/s", "1\n", "one\n")(agent, root)
+        then(root)
+
+    agent.edits["codes"] = codes
+    lead = _planned(shop, agent)
+    crew.start(shop, lead.id)
+    done, tasks = _run(shop, lead.id, agent)
+
+    parts = {p["title"]: p for p in crew.report(shop, lead.id)["parts"]}
+    assert parts["Codes"]["state"] == "failed" and says in parts["Codes"]["note"]
+    assert parts["Stock"]["state"] == "in" and "“Codes”" in done.error
+    kept = own_worktree(shop, tasks.get(parts["Codes"]["task"]))
+    assert (kept / "lib/s").read_text() == "one\n2\n3\n4\n5\n"
+
+
+def test_a_look_at_the_parts_leaves_git_to_the_agents(shop: Path) -> None:
+    """Git notes what a look found in the index, and locks it meanwhile. An
+    agent's own git, or the end of its turn, would fail in that moment."""
+
+    from codenib.work.changes import compute
+
+    _with_submodule(shop)
+    base = _git(shop, "rev-parse", "HEAD").strip()
+    places = [shop, shop / "lib"]
+    for place, name in zip(places, ("shop/stock.py", "s")):
+        os.utime(place / name, (1, 1))  # the same as before, but git has to look
+    before = [_index_lock(p).with_name("index").read_bytes() for p in places]
+    compute(shop, base)
+
+    assert [_index_lock(p).with_name("index").read_bytes() for p in places] == before
 
 
 def test_a_part_whose_ignored_file_does_not_fit_is_kept(shop: Path) -> None:
@@ -639,6 +723,42 @@ def test_two_agents_on_the_same_lines_are_noticed_while_they_work(
     (alert,) = crew.CrewStore(shop).get(lead.id).alerts
     assert (alert["path"], alert["line"]) == ("shop/pricing.py", 1)
     assert len(told) == 1 and "shop/pricing.py around line 1" in told[0][1]
+
+
+def test_a_part_whose_worktree_goes_changes_no_lines(
+    shop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files a failed part's worktree loses as it is removed are not lines
+    that part is changing: nobody is told to keep off them."""
+
+    from codenib.annotations import runner
+    from codenib.work import changes
+
+    tasks, base, parts = TaskStore(shop), _git(shop, "rev-parse", "HEAD").strip(), []
+    for name in ("works", "fails"):
+        task = tasks.create([], "change")
+        worktree = runner.task_worktree(shop, task.id)
+        runner._make_workspace(shop, worktree, base, task.id, False)
+        tasks.update(task.id, status="running", base=base, worktree=str(worktree))
+        part = {"id": name, "title": name, "state": "running", "task": task.id}
+        parts.append({**part, "files": [], "creates": []})
+    works, fails = (runner.task_worktree(shop, p["task"]) for p in parts)
+    _swap("shop/pricing.py", '"apple": 3', '"apple": 4')(None, works)
+    compute, told = changes.compute, []
+
+    def as_it_goes(root: Path, since: str):
+        if root == fails:
+            tasks.update(parts[1]["task"], worktree="")
+            (fails / "shop/pricing.py").unlink()
+        return compute(root, since)
+
+    monkeypatch.setattr(changes, "compute", as_it_goes)
+    monkeypatch.setattr(runner, "steer_task", lambda *a, **k: told.append(a) or "sent")
+    both = crew.Crew(id=tasks.create([], "change").id, goal="", parts=parts)
+    crew.CrewStore(shop).save(both)
+    crew._watch(shop, both)
+
+    assert told == []
 
 
 def test_one_agent_instead_keeps_what_the_planning_found(shop: Path) -> None:

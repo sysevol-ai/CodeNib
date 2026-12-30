@@ -43,12 +43,14 @@ const question = (id: string, inputs: string[], status: Task["status"] = "done")
   progress: "",
 });
 
-// Two questions on two files of one repository, and one on a Wiki page. The
-// page question is listed first, as the notes store may list it.
+// Two questions on two files of one repository, one on a document, and one on
+// a page CodeNib wrote, which the app no longer shows. The page questions are
+// listed first, as the notes store may list them.
 const onTeam = { path: "agent/ext/agents/team.py", start_line: 1, end_line: 1 };
 const onSwarm = { path: "agent/ext/agents/swarm.py", start_line: 86, end_line: 113 };
 const annotations = [
-  note("page-q", "question", "resolved", { page: "agent-team", quote: "The lead model" }),
+  note("page-q", "question", "resolved", { page: "doc--docs-agent-team", quote: "The lead model" }),
+  note("wiki-q", "question", "resolved", { page: "agent-team", quote: "The lead model" }),
   note("swarm-q", "question", "resolved", onSwarm),
   note("team-q", "question", "answered", onTeam, "", "我们这个team和swarm在代码上没有任何复用么"),
   note("team-a", "answer", "open", onTeam, "team-q"),
@@ -56,6 +58,7 @@ const annotations = [
 const team = question("T1", ["team-q"]);
 const swarm = question("T2", ["swarm-q"]);
 const page = question("T3", ["page-q"]);
+const wiki = question("T6", ["wiki-q"]);
 
 same("a file question opens its file", taskPlace(team, annotations), { kind: "file", file: onTeam.path, line: 1 });
 same("the other file's question opens its own file", taskPlace(swarm, annotations), {
@@ -63,7 +66,8 @@ same("the other file's question opens its own file", taskPlace(swarm, annotation
   file: onSwarm.path,
   line: 86,
 });
-same("a page question opens its page", taskPlace(page, annotations), { kind: "page", page: "agent-team" });
+same("a document's question opens the document", taskPlace(page, annotations), { kind: "page", page: "doc--docs-agent-team" });
+same("a question on a page the app no longer shows opens nothing", taskPlace(wiki, annotations), { kind: "none" });
 same("the new answer needs you", taskNeed(team, annotations), "needs");
 same("a resolved question does not", taskNeed(swarm, annotations), "done");
 same("the row's title is its own question", taskTitle(team, annotations), "我们这个team和swarm在代码上没有任何复用么");
@@ -82,6 +86,10 @@ same("place and title come from the same input", [place.kind, taskTitle(two, ann
   "file",
   "我们这个team和swarm在代码上没有任何复用么",
 ]);
+
+// A name the person gave a task is its title; without one, its own words.
+same("a renamed task goes by its name", taskTitle({ ...two, title: "Shared code" }, annotations), "Shared code");
+same("an empty name does not hide its words", taskTitle({ ...two, title: "" }, annotations), taskTitle(two, annotations));
 
 // A follow-up asked in a thread: its answer needs you until the thread is
 // resolved, and resolving marks only the thread's first question.

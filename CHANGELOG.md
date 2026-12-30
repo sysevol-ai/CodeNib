@@ -17,6 +17,8 @@ All notable user-facing changes are recorded here. CodeNib follows
   to send to someone who was not there: where it stands, why, what fails, the
   change with each review comment under its line, and what was said. The file
   needs no account, runs no script and loads nothing.
+- Threads in the Mac app can be renamed: right-click one in the sidebar, or
+  *Go > Rename Task…*. An empty name goes back to the words it began with.
 - *Ask CodeNib* in the Mac app: say what you want done, in which project and by
   whom, and CodeNib starts the threads in your projects, follows them, hands
   work from Claude Code to Codex or back, and reports. It cannot merge a change,
@@ -24,6 +26,21 @@ All notable user-facing changes are recorded here. CodeNib follows
 - `codenib app` does the same from a terminal, and `codenib app mcp` gives it to
   any agent as MCP tools: open a project, start, read, message, hand over and
   stop threads.
+- A new thread in the Mac app can run on another machine: under its box is a
+  machine to choose beside the project. If the project is not on that SSH host
+  yet, sending puts it there first and the thread starts by itself. The host
+  clones with its own access, or gets this Mac's copy over SSH when it has none;
+  your GitHub sign-in stays on the Mac. *Open a project*, also as the first
+  page, names the machine it opens on: a folder, a GitHub project, a new one or
+  one you have already can go to a host from there.
+- The project of a new thread in the Mac app is chosen under its box, from
+  wherever it is: the ones in CodeNib, your GitHub repositories, a pasted
+  address, a folder here or on a host. *Start from scratch* makes a new, empty
+  one. A GitHub project, or a new one, is put on the chosen machine when you
+  send, and what you wrote goes along.
+- A project that is on several machines stands in the Mac app's sidebar once,
+  with its threads from all of them in one list. A thread that is not on this
+  Mac says which machine it is on.
 - A resting thread can go on with the other agent, chosen in the bar below it.
   It works in the same files and is told what it has not heard; each agent
   keeps its own session for when it comes back.
@@ -135,6 +152,24 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 - `desktop/scripts/install.sh` installs the Mac app, or updates it, in one
   command.
+- A change to GPU code in the Mac app says which kernels it is built into, how
+  many builds each has, and which CUDA kernel nothing starts. It reads CUDA and
+  Metal, and needs no compiler. An SSH host needs *Update CodeNib* for it.
+- `codenib kernels` prints the same list in a terminal, for the edits not yet
+  committed, a branch, a function or a line.
+- A change to GPU code says which memory each of its lines reads from or writes
+  to, and which lines read the same element from far memory again: at the end of
+  the conversation, beside the lines in the review, and with
+  `codenib kernels --memory`. It comes from the source alone and measures
+  nothing. A changed function or line that could not be followed is named as
+  such.
+- **Measure** in the Mac app runs a changed Metal kernel on the Mac's GPU beside
+  the kernel before the change: the answers are compared first, then how much
+  time the change saves on a small picture and on a large one. For now it takes
+  kernels that read one picture and write another. The agent can measure too:
+  each version it tries is listed beside the others while it works, also when
+  it keeps none of them.
+- CodeNib indexes `.cu`, `.cuh` and `.metal` files, which it used to skip.
 
 ### Changed
 
@@ -144,6 +179,9 @@ All notable user-facing changes are recorded here. CodeNib follows
   Before the first step it says what is being prepared.
 - An agent's subagents are listed under its thread in the Mac app's sidebar
   while the thread works, each with its state, and open from there.
+- A Mac no longer falls asleep by itself while an agent works on it, which cut
+  the agent's connection each time. The screen may still go dark, and closing
+  the lid still puts it to sleep. `CODENIB_KEEP_AWAKE=0` turns this off.
 - The Mac app is quicker with a project on another machine. It keeps its
   connections open and compressed, and the machine sends an agent's steps and
   state as they happen instead of being asked every half second. The machine
@@ -208,6 +246,41 @@ All notable user-facing changes are recorded here. CodeNib follows
 
 ### Fixed
 
+- Two files the service read at the same moment could leave one of them without
+  its functions, so that a change in it did not say what it reaches.
+- The model menu in the Mac app asks the agent for its models again when the list
+  is more than ten minutes old, so a new model shows without opening the app again.
+- A long line of code at the end of a conversation in the Mac app no longer
+  pushes the conversation wider than its pane.
+- In the desktop app, the answer to a comment on a line a change removed no
+  longer lands under the added line next to it. Each answer goes back to the
+  comment it is for, instead of being matched by file and line number. Comments
+  and answers are now saved in `.codenib/notes/`, where they were kept in one
+  window before, and a comment the agent did not get to can be sent again.
+- What an agent changes in a git submodule no longer goes missing from its
+  change. CodeNib looks at the parts of a crew while they work, and could lock
+  git just as a part ended; the edits in the submodule were then left out and
+  nothing said so. Where git cannot read a submodule at all, the thread now says
+  so and its folder stays, with the edits in it.
+- A thread that only answered a question in a large project no longer shows
+  thousands of deleted lines when it ends. Its temporary folder was read while
+  it was being removed, and the desktop app kept that as the last word.
+- The Mac app no longer reports a lost connection for a drop that the agent's
+  first new try mends, and takes the line back as soon as the agent goes on
+  instead of at its next step. It says when the computer was asleep rather than
+  that the connection was lost.
+- The Mac app looks at its connection to another machine as soon as the Mac
+  wakes, and opens a dead one again. It could take 45 seconds to notice before.
+- A click in the Mac app counts for the button you pressed, also when the page
+  moves in that moment, as a conversation does while its agent writes. It was
+  lost before.
+- A folder without git no longer holds what you send in the Mac app forever. The
+  box says that agents need git and starts it there when you press *Start git
+  here*, and what you wrote then goes. No file changes and nothing is committed.
+- Choosing a folder inside a repository in the Mac app opens the repository. It
+  used to open as a project of its own, while agents worked at the top of the
+  repository and new files landed there. A project already saved that way offers
+  to open the repository.
 - Doc updates no longer has your agent fix one document after another by itself.
   The Inbox of the Mac app folds the documents that point at code that moved into
   one line, and your agent fixes one when you press *Fix*. CodeNib's own Codex
@@ -354,6 +427,11 @@ All notable user-facing changes are recorded here. CodeNib follows
 - The Mac app and the Wiki are built with Vite, Tailwind, KaTeX, es-toolkit
   and serde_json versions without known vulnerabilities, and the dependency
   lock uses fixed releases of filelock and Pillow.
+
+### Removed
+
+- The Mac app no longer has a focus mode (⇧⌘\). Each side pane still closes with
+  its own button and keys.
 
 ## [0.2.7] - 2026-11-25
 
