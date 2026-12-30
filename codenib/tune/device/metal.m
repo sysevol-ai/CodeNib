@@ -166,13 +166,16 @@ static void move(id<MTLComputeCommandEncoder> e, id<MTLComputePipelineState> p, 
       threadsPerThreadgroup:MTLSizeMake(p.maxTotalThreadsPerThreadgroup, 1, 1)];
 }
 /* The GPU slows its clock as soon as it rests: something runs right before
- * whatever is timed. */
+ * whatever is timed. It has to be over by then: a Mac's GPU runs two command
+ * buffers at once when neither needs the other, and what is timed would share
+ * the memory with this. */
 static void wake(void) {
   id<MTLCommandBuffer> c = [queue commandBuffer];
   id<MTLComputeCommandEncoder> e = [c computeCommandEncoder];
   for (int k = 0; k < 4; k++) move(e, reads, warm);
   [e endEncoding];
   [c commit];
+  [c waitUntilCompleted];
 }
 static double done(id<MTLCommandBuffer> c) {
   [c commit];
