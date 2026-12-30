@@ -605,3 +605,23 @@ up, so the app needs lenses. The first one needs nothing from the chip's maker.
   button were checked on Linux, where they refuse; the Swift program was run on
   the Mac by hand.
 - **Delta and t3code** have nothing that runs a kernel.
+
+### Read beside Obelisk (2026-12-30)
+
+Obelisk (tommy0103/obelisk, read at c88518e, not run) is an archive of agent
+sessions with a reader on top. Its views are thinly linked (no way from a file
+to the sessions that touched it; a recap's evidence is not shown) and it has
+no view of the code. Its reader is the careful part.
+
+- **Taken:** a printout is read for its shape. Rows of the same fields are a
+  table, one object a list of fields, long text keeps its two ends with the
+  middle a click away, and "As printed" is always there. A sweep's few numbers
+  stand large above its sentences and count to their new value when the
+  version changes.
+- **Already here, found on reading our own code:** the line being read stays
+  put while the thread grows; a jump from a line of code lands on the step
+  that wrote it and marks it.
+- **Not taken:** the glow and grain of its backdrop (against `DESIGN.md`), the
+  recap cards, the archive of many agents.
+- **Still to take:** sentence headings for what happened in a project lately;
+  saying why threads are put away in the sidebar.

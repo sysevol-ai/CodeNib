@@ -170,6 +170,19 @@ export function sweepSays(sweep: Sweep): string[] {
   return out;
 }
 
+/** The few numbers a sweep comes down to, each with what it is a number of. */
+export type Reading = { value: number; digits: number; unit: string; what: string; warn?: boolean };
+
+export function sweepReadings(sweep: Sweep): Reading[] {
+  const { found, element } = sweep;
+  const at = sweep.points.find((p) => p.ns.best === found.floor.ns);
+  const out: Reading[] = [{ value: found.floor.ns, digits: 3, unit: "ns", what: `a ${element} at its cheapest${at ? `, at ${bytesOf(at.bytes)}` : ""}` }];
+  if (found.step) out.push({ value: found.step.times, digits: 1, unit: "×", what: `as much past ${bytesOf(found.step.to)}`, warn: true });
+  const side = found.step ? found.large : found.small;
+  if (side) out.push({ value: side.over_copy, digits: 1, unit: "×", what: found.step ? "a plain copy's time, past the step" : "a plain copy's time" });
+  return out;
+}
+
 /** A version beside the one it came from. */
 export function sweepAgainst(sweep: Sweep): string {
   const { against, small, large, all, noise } = sweep.against;

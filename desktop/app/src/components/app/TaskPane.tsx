@@ -40,6 +40,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { type Doing, type DoingNow, doingLine, doingNow, doingShort, passedAtOnce, secondsSay, stillAway, tokensSay } from "@/lib/doing";
 import { backend, message, type WriterId } from "@/lib/backend";
+import { ToolOutput } from "@/components/app/ToolOutput";
 import { draftOf, followUp, hearsAtOnce, keepDraft, sendLater, sendNow, takeBack, useWaiting, wereHeard, workingHint } from "@/lib/followUp";
 import {
   STOPPED,
@@ -608,7 +609,7 @@ function ToolStep({ e, result, live }: { e: TaskEvent; result?: TaskEvent; live:
           {hunks.length > 0 ? (
             hunks.map((h, i) => <HunkDiff key={i} hunk={h} />)
           ) : (
-            <pre className="tp-output">{result?.output || "It printed nothing."}</pre>
+            <ToolOutput output={result?.output ?? ""} />
           )}
         </div>
       )}

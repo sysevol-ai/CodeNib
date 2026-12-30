@@ -177,7 +177,9 @@ jobs:
         run: python3 desktop/app/tools/design-check.py
 
       - name: Check the comments on a change
-        run: node --experimental-strip-types desktop/app/tools/comments-check.mts
+        run: |
+          node --experimental-strip-types desktop/app/tools/comments-check.mts
+          node --experimental-strip-types desktop/app/tools/output-check.mts
 
       # The app's window is a WKWebView; Playwright's WebKit on macOS is that
       # engine. The window runs against the app's own CodeNib on a small
