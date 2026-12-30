@@ -20,7 +20,6 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; what: string }
       { keys: ["⌘", "\\"], what: "Show or hide the sidebar" },
       { keys: ["⌥", "⌘", "\\"], what: "Show or hide the task beside a file" },
       { keys: ["⌥", "⌘", "B"], what: "Show or hide the docs and files" },
-      { keys: ["⇧", "⌘", "\\"], what: "Focus mode: hide the panes, or bring them back" },
       { keys: ["⌘", "/"], what: "Keyboard shortcuts" },
       { keys: ["⌘", "O"], what: "Open a project" },
       { keys: ["⌘", ","], what: "Accounts" },

@@ -414,6 +414,11 @@ All notable user-facing changes are recorded here. CodeNib follows
   and serde_json versions without known vulnerabilities, and the dependency
   lock uses fixed releases of filelock and Pillow.
 
+### Removed
+
+- The Mac app no longer has a focus mode (⇧⌘\). Each side pane still closes with
+  its own button and keys.
+
 ## [0.2.7] - 2026-11-25
 
 ### Added

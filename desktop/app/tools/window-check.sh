@@ -471,14 +471,13 @@ print(json.dumps([
                " && Math.abs(document.querySelector('.ag-box textarea').getBoundingClientRect().bottom"
                " - document.querySelector('.ag-box .ag-send').getBoundingClientRect().bottom) < 4"},
     {"name": "1d-close", "press": "Meta+l", "settle": 300, "expect": "!document.querySelector('.agent-panel')"},
-    # Each side pane closes on its own; both closed is focus mode, and the
-    # same keys bring back what was open.
+    # Each side pane closes on its own.
     {"name": "1e-task-pane", "press": "Meta+Alt+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
      "expect": "!document.activeElement.closest('.agent-panel')"},
-    {"name": "1f-focus", "press": "Meta+Shift+Backslash", "settle": 300,
-     "expect": "!document.querySelector('.app-sidebar') && !document.querySelector('.agent-panel') && !document.querySelector('.context-pane') && !!document.querySelector('.cm-content')"},
-    {"name": "1g-unfocus", "press": "Meta+Shift+Backslash", "wait": ".agent-panel .ag-head", "settle": 300,
-     "expect": "!!document.querySelector('.app-sidebar')"},
+    {"name": "1f-sidebar", "press": "Meta+Backslash", "settle": 300,
+     "expect": "!document.querySelector('.app-sidebar') && !!document.querySelector('.agent-panel') && !!document.querySelector('.cm-content')"},
+    {"name": "1g-sidebar-back", "press": "Meta+Backslash", "wait": ".app-sidebar", "settle": 300,
+     "expect": "!!document.querySelector('.agent-panel')"},
     {"name": "1h-task-pane-off", "click": '[aria-label="Hide the task"]', "settle": 300,
      "expect": "!document.querySelector('.agent-panel')"},
     {"name": "2-worktree", "local": {"kind": "files", "repo": repo, "page": "", "file": "shop/pricing.py"}, "reload": True,

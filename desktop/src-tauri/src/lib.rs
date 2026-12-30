@@ -1886,7 +1886,6 @@ const MENU_ACTIONS: [&str; 27] = [
     "tag-task",
     "toggle-sidebar",
     "toggle-task-pane",
-    "focus-mode",
     "zoom-in",
     "zoom-out",
     "zoom-reset",
@@ -1972,7 +1971,6 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let view_items = [
         item("toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\")?,
         item("toggle-task-pane", "Toggle Task Pane", "Alt+CmdOrCtrl+\\")?,
-        item("focus-mode", "Focus Mode", "Shift+CmdOrCtrl+\\")?,
         item("zoom-in", "Zoom In", "CmdOrCtrl+=")?,
         item("zoom-out", "Zoom Out", "CmdOrCtrl+-")?,
         item("zoom-reset", "Actual Size", "CmdOrCtrl+0")?,
@@ -1987,21 +1985,20 @@ fn add_repository_menu(app: &AppHandle) -> tauri::Result<()> {
     let line = PredefinedMenuItem::separator(app)?;
     let line2 = PredefinedMenuItem::separator(app)?;
     let line3 = PredefinedMenuItem::separator(app)?;
-    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 10] = [
+    let ordered: [&dyn tauri::menu::IsMenuItem<_>; 9] = [
         &view_items[0],
         &view_items[1],
-        &view_items[2],
         &line,
+        &view_items[2],
         &view_items[3],
         &view_items[4],
-        &view_items[5],
         &line2,
-        &view_items[6],
+        &view_items[5],
         &line3,
     ];
     match named("View") {
         Some(view) => view.prepend_items(&ordered)?,
-        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..9])?)?,
+        None => menu.append(&Submenu::with_items(app, "View", true, &ordered[..8])?)?,
     }
     let at = submenus
         .iter()

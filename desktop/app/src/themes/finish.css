@@ -243,7 +243,8 @@
 
 /* ---------- bars ---------- */
 .toolbar,
-.window-main > .toolbar {
+.window-main > .toolbar,
+.agent-panel .ag-head {
   height: 36px;
   background: var(--well);
   border-bottom-color: var(--line-soft);
@@ -1590,10 +1591,7 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 
 .agent-panel[data-wide] .ag-head {
-  height: 36px;
   padding: 0 14px;
-  background: var(--well);
-  border-bottom-color: var(--line-soft);
 }
 
 .agent-panel[data-wide] .ag-title {
@@ -2985,17 +2983,6 @@ input:is([type="radio"], [type="checkbox"]) {
 
 .ag-log {
   position: relative;
-}
-
-/* Beside a conversation in a small window, the way back is never pushed out. */
-.toolbar {
-  container: bar / inline-size;
-}
-
-@container bar (max-width: 520px) {
-  .toolbar-tools > .is-focus {
-    display: none;
-  }
 }
 
 /* ---------- a file added to a message ---------- */
