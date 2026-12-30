@@ -19,7 +19,7 @@ import {
 import { useContextPane } from "@/lib/panes";
 import { repoPath, useStore } from "@/lib/store";
 import { IconButton } from "./IconButton";
-import { useAnswer } from "./AskCard";
+import { refuse, useAnswer } from "./AskBox";
 import { AgentPick } from "./WhereBar";
 import { ModelPick, useNextSettings, useTaskSettings } from "./ModelPick";
 import { StatusMark } from "./StatusMark";
@@ -95,7 +95,7 @@ export function AgentPanel({ repo, wide = false }: {
   const along = screen && (screen.file || screen.page) && (picked || left !== here) ? screen : null;
 
   const talk = talks[repo] ?? null;
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, talk ?? undefined);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, talk ?? undefined);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === talk)?.key;
   const talkPlace = useMemo(() => ({ repo, task: talk ?? undefined, worktree: task?.worktree, at: talkAt }), [repo, talk, task?.worktree, talkAt]);
@@ -304,7 +304,8 @@ export function AgentPanel({ repo, wide = false }: {
         onSend={() => submit()}
         onSendNow={task?.kind === "change" ? () => submit(true) : undefined}
         onStop={task?.kind === "change" ? stop : undefined}
-        onEscape={running ? stop : undefined}
+        onEscape={running ? () => void (refuse(box.current) || stop()) : undefined}
+        asks={asks}
         waiting={waiting}
         onTakeBack={takeWaiting}
         chips={
@@ -375,6 +376,7 @@ export function AgentPanel({ repo, wide = false }: {
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            onStop={task.kind === "change" ? stop : undefined}
             first={first?.text}
             lead={<FirstWords first={first} />}
             onPage={(page) => go({ kind: "page", repo, page })}

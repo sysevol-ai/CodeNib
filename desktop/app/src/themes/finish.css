@@ -482,7 +482,7 @@ code.md-file {
 /* ---------- where the person writes ---------- */
 /* The page is a document and the person writes on its last line: no box. */
 :is(.tv-log, .ag-log) > .tp-events.tv-events {
-  padding-bottom: 96px;
+  --foot: 96px;
 }
 
 .tv-tail {
@@ -1410,7 +1410,7 @@ input:is([type="radio"], [type="checkbox"]) {
 /* A page like the task's own: the line to write on ends it, with no box and
    nothing fixed to the bottom. */
 .agent-panel:not([data-wide]) .tp-events.ag-steps {
-  padding-bottom: 120px;
+  --foot: 120px;
 }
 
 .agent-panel .tv-tail {
@@ -1552,7 +1552,7 @@ input:is([type="radio"], [type="checkbox"]) {
 
 /* In a long conversation only the steps near the window are laid out. The
    ones being written or acted on always are. */
-.tp-events[data-long] > li:not(.tv-tail) {
+.tp-events[data-long] > li:not(.tv-tail, .tp-ask) {
   content-visibility: auto;
   contain-intrinsic-size: auto 80px;
   /* Such a step shows nothing outside its own box: room for a focus ring. */
@@ -2263,22 +2263,54 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--muted-ink);
 }
 
-/* The agent waits for a yes: the one thing on the page to act on. */
+/* The agent waits for a yes or a no, in the reply box's place: after the last
+   step, or at the page's foot while the person reads further up. */
 .tp-ask {
+  position: sticky;
+  z-index: 2;
+  /* A list's own padding counts as outside for what is stuck in it. */
+  bottom: calc(-1 * var(--foot, 0px));
   display: grid;
-  gap: 10px;
-  margin: 6px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 10px 8px;
+  margin-top: 6px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+}
+
+/* Blue while the keys go to it. */
+.tp-ask:focus-within {
+  border-top-color: var(--nib);
+}
+
+.tp-ask:focus-visible {
+  outline: none !important;
+}
+
+.tp-ask > :not(svg) {
+  grid-column: 2;
+}
+
+.tp-ask > svg {
+  width: 16px;
+  height: 22px;
+  color: var(--nib);
 }
 
 .tp-ask-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: start;
+  gap: 12px;
+  line-height: 22px;
+}
+
+.tp-ask-head p {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .tp-ask-head em {
@@ -2286,24 +2318,77 @@ input:is([type="radio"], [type="checkbox"]) {
   color: var(--nib);
 }
 
-.tp-ask-head svg {
+.tp-ask-count {
   flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--nib);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-ink);
 }
 
-.tp-ask .diff,
-.tp-ask-cmd {
-  max-height: 260px;
-  margin: 0;
+.tp-ask-what {
+  max-height: min(260px, 36vh);
   overflow: auto;
+}
+
+.tp-ask-what > pre {
+  margin: 0;
+  max-height: none;
+}
+
+.tp-ask-what > .tp-output {
+  padding-inline: 0;
 }
 
 .tp-ask-row {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+/* The keys are told while they go here. Where the line has no room for all of
+   it, it wraps out of sight. */
+.tp-ask-keys {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--muted-ink);
+  visibility: hidden;
+}
+
+.tp-ask-keys::before {
+  content: "";
+  width: 8px;
+  height: 20px;
+}
+
+.tp-ask:focus-within .tp-ask-keys {
+  visibility: visible;
+}
+
+/* The box gives way to the request, and is still there to be written in. */
+.ag-box[data-away] {
+  position: absolute;
+  inset-inline: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(.tv-tail, .cw-steps) {
+  position: relative;
+}
+
+.cw-steps > .ag-box[data-away] {
+  bottom: 0;
 }
 
 .tp-asked {

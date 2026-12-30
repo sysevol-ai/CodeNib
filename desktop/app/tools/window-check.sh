@@ -975,17 +975,39 @@ print(json.dumps([
                " && ((q) => { const w = q.getBoundingClientRect().right; window.__now = [q.scrollWidth, q.clientWidth, q.scrollLeft, ...[...q.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > w).slice(0, 3).map((x) => x.className)]; return q.scrollWidth <= q.clientWidth; })(document.querySelector('.tv-events'))"},
     {"name": "14t8l-pick", "type": "hai", "press": "Enter", "wait": ".tv-by >> text=Haiku", "timeout": 20000, "settle": 200,
      "expect": "document.querySelector('.tv-box textarea').value === '' && !document.querySelector('.tv-by [aria-label^=Effort]')"},
-    # In a mode that asks, the agent waits for a yes, with the lines it would change.
+    # In a mode that asks, the agent waits for a yes, with the lines it would
+    # change, in the place of the box.
     {"name": "14t8m-manual", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
     {"name": "14t8n-asks", "type": "Please add EASTER too", "press": "Enter", "wait": ".tp-ask", "timeout": 60000, "settle": 500,
-     "expect": "/wants to change pricing.py/.test(document.querySelector('.tp-ask').textContent) && !!document.querySelector('.tp-ask .diff-row.is-add')"
-               " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"},
-    # The Esc that closes a menu does not also stop the agent.
+     "expect": "/wants to change shop.pricing.py/.test(document.querySelector('.tp-ask').textContent) && !!document.querySelector('.tp-ask .diff-row.is-add')"
+               " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"
+               " && document.activeElement.matches('.tp-ask') && document.querySelector('.tv-box').dataset.away === 'yes'"},
+    # An Enter meant for a message answers nothing.
+    {"name": "14t8n0-enter", "press": "Enter", "settle": 1200,
+     "expect": "!!document.querySelector('.tp-ask [data-answer=yes]:not(:disabled)')"},
+    # It is in sight, and whole, wherever the conversation is scrolled.
+    {"name": "14t8n0a-above", "hover": ".tv-events", "run": "(async () => { const l = document.querySelector('.tv-events'); l.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true })); l.scrollTop = 0; })()", "settle": 500,
+     "expect": "((l, a) => l.scrollTop === 0 && l.scrollHeight > l.clientHeight + 200 && Math.abs(a.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom) < 2"
+               " && a.contains(document.elementFromPoint(a.getBoundingClientRect().left + 60, a.getBoundingClientRect().top + 20)))(document.querySelector('.tv-events'), document.querySelector('.tp-ask'))"},
+    # What is typed still goes to the box, which stands under it meanwhile.
+    {"name": "14t8n0b-write", "type": "and the docs", "settle": 300,
+     "expect": "((t) => t.value === 'and the docs' && document.activeElement === t && !t.form.dataset.away)(document.querySelector('.tv-box textarea')) && !!document.querySelector('.tp-ask')"},
+    # With a file open beside it, Esc closes the file and answers nothing.
+    {"name": "14t8n0c-file", "click": ".tv-side .tv-file >> text=pricing.py", "wait": ".tv-file-pane", "timeout": 20000, "settle": 500},
+    {"name": "14t8n0d-shut", "run": "document.querySelector('.tp-ask').focus()", "press": "Escape", "settle": 500,
+     "expect": "!document.querySelector('.tv-file-pane') && !!document.querySelector('.tp-ask [data-answer=yes]:not(:disabled)')"},
+    # The Esc that closes a menu does not also answer, nor stop the agent.
     {"name": "14t8n1-menu", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
     {"name": "14t8n2-esc", "press": "Escape", "settle": 1500,
-     "expect": "!document.querySelector('.mp-menu') && !!document.querySelector('.tp-ask')"},
-    {"name": "14t8o-allowed", "click": ".tp-ask button >> text=Allow", "wait": "text=Added EASTER", "timeout": 60000, "settle": 1500,
-     "expect": "!document.querySelector('.tp-ask')"},
+     "expect": "!document.querySelector('.mp-menu') && !!document.querySelector('.tp-ask [data-answer=yes]:not(:disabled)')"},
+    # The arrows choose an answer and Enter gives it. The box is back with
+    # the words it held.
+    {"name": "14t8n3-choose", "run": "document.querySelector('.tp-ask').focus()", "press": "ArrowRight", "settle": 200,
+     "expect": "document.activeElement.matches('[data-answer=yes]')"},
+    {"name": "14t8o-allowed", "press": "Enter", "wait": "text=Added EASTER", "timeout": 60000, "settle": 1500,
+     "expect": "!document.querySelector('.tp-ask') && ((t) => t.value === 'and the docs' && document.activeElement === t && !t.form.dataset.away)(document.querySelector('.tv-box textarea'))"},
+    {"name": "14t8o1-select", "press": "ControlOrMeta+a", "settle": 50},
+    {"name": "14t8o2-clear", "press": "Backspace", "settle": 100, "expect": "document.querySelector('.tv-box textarea').value === ''"},
     {"name": "14t8p-modes", "click": ".tv-by [aria-label^=Mode]", "wait": ".mp-menu >> text=Never asks", "settle": 200},
     {"name": "14t8q-auto", "click": ".mp-menu >> text=risky steps", "wait": ".tv-by >> text=Auto", "timeout": 20000, "settle": 200},
     # A long conversation has its own contents: a click goes to a message, and
@@ -1079,22 +1101,34 @@ print(json.dumps([
      "expect": "!document.querySelector('.tp-handed[data-live=yes]') && [...document.querySelectorAll('.tp-handed')].slice(-2).every((x) => /did not finish/.test(x.textContent))"},
     {"name": "14w9e-stops", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500},
     # Subagents that ask: each says which it is, and is answered in the thread
-    # or on its own page. A question cut off with its run is not asked again.
+    # or on its own page, one at a time. A question cut off with its run is not
+    # asked again.
     {"name": "14wa-manual", "click": ".tv-box textarea", "type": "/mode man", "press": "Enter", "wait": ".tv-by >> text=Manual", "timeout": 20000, "settle": 200},
-    {"name": "14wa1-ask", "type": "Have subagents check the prices again", "press": "Enter", "wait": ".tp-ask >> nth=1", "timeout": 60000, "settle": 400,
-     "expect": "((asks) => /The subagent Find where prices round wants to run this/.test(asks[0].textContent) && /asks for your OK/.test(document.querySelector('.tv-head').textContent) && /The subagent Check the notes on discounts wants/.test(asks[1].textContent))([...document.querySelectorAll('.tp-ask')])"},
-    {"name": "14wa2-stopped", "press": "Escape", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
-     "expect": "!document.querySelector('.tp-ask')"},
-    {"name": "14wa3-again", "click": ".tv-box textarea", "type": "Have subagents check them once more", "press": "Enter", "wait": ".tp-ask >> nth=1", "timeout": 60000, "settle": 400,
-     "expect": "document.querySelectorAll('.tp-ask').length === 2"},
+    {"name": "14wa1-ask", "type": "Have subagents check the prices again", "press": "Enter", "wait": ".tp-ask-count", "timeout": 60000, "settle": 400,
+     "expect": "((asks) => asks.length === 1 && /The subagent Find where prices round wants to run this/.test(asks[0].textContent) && /1 of 2/.test(asks[0].textContent))([...document.querySelectorAll('.tp-ask')])"
+               " && /asks for your OK/.test(document.querySelector('.tv-head').textContent)"},
+    {"name": "14wa1a-next", "click": ".tp-ask [aria-label='The next request']", "settle": 300,
+     "expect": "/The subagent Check the notes on discounts wants.*2 of 2.*touch notes.txt/s.test(document.querySelector('.tp-ask').textContent)"},
+    # Esc says no to the one shown; the agent goes on, and still asks the other.
+    {"name": "14wa1b-esc", "press": "Escape", "wait": "text=You said no to: touch notes.txt", "timeout": 20000, "settle": 500,
+     "expect": "/The subagent Find where prices round/.test(document.querySelector('.tp-ask').textContent) && !document.querySelector('.tp-ask-count') && document.querySelector('.tv-events').dataset.live === 'yes'"},
+    {"name": "14wa2-stopped", "click": ".tp-ask [aria-label=Stop]", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
+     "expect": "!document.querySelector('.tp-ask') && !document.querySelector('.tv-box').dataset.away"},
+    {"name": "14wa3-again", "click": ".tv-box textarea", "type": "Have subagents check them once more", "press": "Enter", "wait": ".tp-ask-count", "timeout": 60000, "settle": 400,
+     "expect": "document.querySelectorAll('.tp-ask').length === 1"},
     {"name": "14wa4-page", "run": "[...document.querySelectorAll('.tp-handed[data-live=yes]')][0].click()", "wait": ".sub-view .tp-ask", "settle": 300,
-     "expect": "document.querySelectorAll('.sub-view .tp-ask').length === 1 && /This subagent wants to run/.test(document.querySelector('.sub-view .tp-ask').textContent) && /Waits for your OK/.test(document.querySelector('.sub-about').textContent)"},
+     "expect": "document.querySelectorAll('.sub-view .tp-ask').length === 1 && /This subagent wants to run/.test(document.querySelector('.sub-view .tp-ask').textContent) && /Waits for your OK/.test(document.querySelector('.sub-about').textContent)"
+               " && document.activeElement.matches('.sub-view .tp-ask')"},
+    # Esc goes back from there, and answers nothing.
+    {"name": "14wa4a-back", "press": "Escape", "settle": 400,
+     "expect": "!document.querySelector('.sub-view') && /1 of 2/.test(document.querySelector('.tp-ask').textContent)"},
+    {"name": "14wa4b-page", "run": "[...document.querySelectorAll('.tp-handed[data-live=yes]')][0].click()", "wait": ".sub-view .tp-ask", "settle": 300},
     {"name": "14wa5-allowed", "click": ".sub-view .tp-ask button >> text=Allow", "settle": 900,
      "expect": "!document.querySelector('.sub-view .tp-ask') && /asks for your OK in the thread/.test(document.querySelector('.sub-waits').textContent)"},
     {"name": "14wa6-other", "click": ".sub-waits", "settle": 400,
      "expect": "!document.querySelector('.sub-view') && document.querySelectorAll('.tp-ask').length === 1"},
     {"name": "14wa7-no", "click": ".tp-ask button >> text=Don", "wait": ".tp-events[data-live=no]", "timeout": 60000, "settle": 500,
-     "expect": "!document.querySelector('.tp-ask') && /You said no to: touch notes.txt/.test(document.querySelector('.tv-log').textContent)"},
+     "expect": "!document.querySelector('.tp-ask') && (document.querySelector('.tv-log').textContent.match(/You said no to: touch notes.txt/g) || []).length === 2"},
     # A long conversation lays out only what is near the window. It looks the
     # same, jumps land on their message, and nothing is cut off beside a step.
     {"name": "14wb-long", "run": "localStorage.setItem('codenib.long', '3'); location.reload()", "wait": ".tp-events[data-long] .tp-fork", "timeout": 30000, "settle": 1500,

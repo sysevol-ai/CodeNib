@@ -107,7 +107,7 @@ import { FarReads, useDataPaths } from "./FarReads";
 import { Measure, useMeasured } from "./Measure";
 import { Kernels, useKernels } from "./Kernels";
 import { modelLabel } from "@/lib/taskModel";
-import { answersOf, AskCard, useAnswer, type Answer } from "./AskCard";
+import { answersOf, AskBox, AskedLine, refuse, useAnswer, type Answer } from "./AskBox";
 import { SettingPicks, useNextSettings, useTaskSettings } from "./ModelPick";
 import { fileFinder, type FileRef, type FindFile } from "@/lib/fileRefs";
 import { highlightCommand } from "@/lib/highlight";
@@ -317,7 +317,9 @@ export function useTaskEvents(repo: string, taskId: string | undefined) {
   // The steps tell of a question sooner than the list of tasks does.
   const asking = useMemo(() => (running && events.length ? openAsks(events) : null), [running, events]);
   const now = useMemo(() => (task && asking ? { ...task, asking } : task), [task, asking]);
-  return { task: now, events, missing, running, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
+  /** The agent waits for a yes or a no, and its steps hold what about. */
+  const asks = task?.status === "running" && !!asking?.length;
+  return { task: now, events, missing, running, asks, reading: reading && !!task, saying: running ? saying : "", doing: running ? doing : null };
 }
 
 /** What a working task says of itself: a stage such as the test run. What its
@@ -963,6 +965,8 @@ export function StepList({
   taskId = "",
   agent,
   onAnswer,
+  onStop,
+  ofSubagent,
   seekIn = taskId,
   inside: opened,
   onInside,
@@ -1001,6 +1005,10 @@ export function StepList({
   agent?: string;
   /** Tells a waiting agent whether it may. */
   onAnswer?: Answer;
+  /** Stops the agent, from where it asks. */
+  onStop?: () => void;
+  /** These are one subagent's own steps. */
+  ofSubagent?: boolean;
   /** The task whose steps these are, for a subagent's list. */
   seekIn?: string;
   /** The subagent whose steps show instead, where the screen keeps that; else
@@ -1338,9 +1346,15 @@ export function StepList({
     [],
   );
   const began = useMemo(() => runBegan(events), [events]);
+  // What waits for the person's word stands at the end, in the reply box's
+  // place; a list that only tells of the task says it on a line.
+  const open = useMemo(
+    () => (running ? events.filter((e) => e.kind === "ask" && e.call && e.seq > began && !answers.has(e.call)) : []),
+    [running, events, began, answers],
+  );
   const nameOf = useMemo(() => new Map(all.filter((e) => e.call && isSubagent(e)).map((e) => [e.call!, subagentName(e)])), [all]);
   const handedOut = useMemo(() => ({ all, running, began, open: setInside }), [all, running, began]);
-  const [goesOn, forks, asked] = [!!onGoOn, !!onForkAt, !!onAnswer];
+  const [goesOn, forks, answerable] = [!!onGoOn, !!onForkAt, !!onAnswer];
   const rows = useMemo(() => {
     let within = 0;
     return items.map((item, i) => {
@@ -1357,22 +1371,9 @@ export function StepList({
       ) : "looked" in item ? (
         <StepLooked key={item.looked[0].seq} events={item.looked} />
       ) : item.one.kind === "ask" ? (
-        <AskCard
-          key={item.one.seq}
-          e={item.one}
-          agent={agent}
-          from={item.one.within ? nameOf.get(item.one.within) : taskId ? undefined : ""}
-          answer={running && asked && item.one.seq > began ? told.onAnswer : undefined}
-          said={answers.get(item.one.call ?? "")}
-        >
-          {item.one.diff ? (
-            hunksOf(item.one.path ?? "", item.one.diff).map((h, n) => <HunkDiff key={n} hunk={h} />)
-          ) : item.one.command ? (
-            <pre className="tp-output tp-ask-cmd">
-              <Command text={item.one.command} />
-            </pre>
-          ) : null}
-        </AskCard>
+        answerable && open.includes(item.one) ? null : (
+          <AskedLine key={item.one.seq} e={item.one} said={open.includes(item.one) ? "waits" : answers.get(item.one.call ?? "")} />
+        )
       ) : item.one.kind === "wait" ? (
         <StepWait
           key={item.one.seq}
@@ -1402,7 +1403,7 @@ export function StepList({
       return "one" in item && item.one.kind === "you" ? [row, rest(within)] : row;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, asked, began, nameOf, taskId]);
+  }, [items, results, answers, away, folding, plan, ends, running, offline, findFile, agent, told, goesOn, forks, answerable, open]);
   if (bare) {
     const none = "This CodeNib keeps no step-by-step record for tasks.";
     if (!tail) return <p className="tp-empty">{none}</p>;
@@ -1414,7 +1415,7 @@ export function StepList({
     );
   }
   // A command still running says so on its own line.
-  const asks = running && events.some((e) => e.kind === "ask" && e.seq > began && !answers.has(e.call ?? ""));
+  const asks = open.length > 0;
   const lastStep = events[events.length - 1];
   const atWork = events.some((e) => isSubagent(e) && e.seq > began && !results.has(e.seq));
   const busyStep = (!!lastStep?.call && lastStep.kind !== "out") || atWork;
@@ -1503,6 +1504,25 @@ export function StepList({
           Working
           {runSince(events, events[0]?.at) && <Quiet since={events[events.length - 1].at} />}
         </li>
+      )}
+      {answerable && asks && (
+        <AskBox
+          asks={open}
+          agent={agent}
+          nameOf={(e) => (e.within ? nameOf.get(e.within) : ofSubagent ? "" : undefined)}
+          answer={told.onAnswer}
+          onStop={onStop}
+        >
+          {(e) =>
+            e.diff ? (
+              hunksOf(e.path ?? "", e.diff).map((h, n, all) => <HunkDiff key={n} hunk={h} bare={all.length === 1} />)
+            ) : (
+              <pre className="tp-output">
+                <Command text={e.command ?? ""} />
+              </pre>
+            )
+          }
+        </AskBox>
       )}
       {tail && <li className="tv-tail">{tail}</li>}
     </ol>
@@ -1608,6 +1628,7 @@ function SubagentWork({
         onInside={onInside}
         onPage={onPage}
         agent={agent}
+        ofSubagent
         onAnswer={onAnswer}
       />
     </SubagentView>
@@ -1896,7 +1917,7 @@ export function TaskView({
   const tools = useContext(TaskTools);
   const d = data[repo];
   const annotations = d?.notes?.annotations ?? [];
-  const { task, events, missing, running, reading, saying, doing } = useTaskEvents(repo, taskId);
+  const { task, events, missing, running, asks, reading, saying, doing } = useTaskEvents(repo, taskId);
   const session = useSession(repo, task, events.length);
   const talkAt = checkouts[repo]?.find((c) => c.task === taskId)?.key;
   const talkPlace = useMemo(() => ({ repo, task: taskId, worktree: task?.worktree, at: talkAt }), [repo, taskId, task?.worktree, talkAt]);
@@ -2072,7 +2093,7 @@ export function TaskView({
     if (!here) return;
     const timer = window.setTimeout(() => {
       const at = document.activeElement;
-      if (at?.matches("input, textarea, [contenteditable=true]")) return;
+      if (at?.matches("input, textarea, [contenteditable=true], .tp-ask")) return;
       if (document.querySelector("[role=dialog], [role=menu]")) return;
       box.current?.focus({ preventScroll: true });
     }, 0);
@@ -2527,15 +2548,18 @@ export function TaskView({
         // A menu opened from this page bubbles its keys here though it is drawn
         // elsewhere: the Esc that closes it is not one that stops the agent.
         if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+        // Nor is one that ends a word typed with an input method.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         // Esc stops the agent, as in a terminal.
         if (e.key === "Escape" && shown) {
           e.preventDefault();
           closeFiles();
           return;
         }
-        if (e.key === "Escape" && task.status === "running" && task.kind === "change") {
+        // While it asks for something, Esc says no to that instead.
+        if (e.key === "Escape" && task.status === "running" && (asks || task.kind === "change")) {
           e.preventDefault();
-          stop();
+          if (!e.repeat && !refuse(e.currentTarget)) stop();
           return;
         }
         // Otherwise Esc leaves the box for the words above it (⌘L comes back).
@@ -2638,6 +2662,7 @@ export function TaskView({
                 setQuote(offer.text);
                 setOffer(null);
                 window.getSelection()?.removeAllRanges();
+                box.current?.focus({ preventScroll: true });
               }}
             >
               <Quote /> Quote in reply
@@ -2658,6 +2683,7 @@ export function TaskView({
             findFile={findFile}
             agent={task.agent}
             onAnswer={onAnswer}
+            onStop={task.kind === "change" ? stop : undefined}
             onGoOn={canGoOn ? () => void say(GO_ON) : undefined}
             turns={task.turns}
             onForkAt={
@@ -2755,6 +2781,7 @@ export function TaskView({
                       : undefined
                   }
                   onStop={task.status === "running" && task.kind === "change" ? stop : undefined}
+                  asks={asks}
                   waiting={waiting}
                   onTakeBack={takeWaiting}
                   chips={

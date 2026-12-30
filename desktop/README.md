@@ -290,6 +290,13 @@ you are reading something else by then. **Send now** (⌥⌘↩) stops the agent
 runs one of the agent's commands and, in a change, `!` runs a shell command in
 its worktree.
 
+In a mode that asks first, such as Manual, the agent's request stands where you
+would write, with the lines it wants to change or the command it wants to run.
+It stays in sight while you scroll. **Allow**, **Allow all like this** and
+**Don't allow** can be clicked, or chosen with ← and → and given with ↩. Esc says
+no to that request, and the agent goes on without it. Typing brings the box back
+under the request.
+
 To try something without losing what you have, send it to a fork: a new task
 that starts from this one's code, while this one stays as it is. ⌘↩ forks from
 the end of the conversation; the fork button beside an earlier reply goes back
